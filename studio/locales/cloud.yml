@@ -492,15 +492,15 @@ cloud.live_over_mine_back:
   fr: 'Garder les miens'
   pt: 'Usar os meus'
 cloud.live_dropped:
-  en: '%{n} changes made while offline could not be applied: what they changed was deleted on another device. They are still in the version history.'
-  zh: '%{n} 处修改没能应用：离线时改的内容已在另一台设备上删除。它们仍在版本历史里。'
-  zh-Hant: '%{n} 處修改沒能套用：離線時改的內容已在另一台裝置上刪除。它們仍在版本紀錄裡。'
-  ja: 'オフライン中の変更 %{n} 件を適用できませんでした：変更した内容が別のデバイスで削除されています。バージョン履歴には残っています。'
-  ko: '오프라인 중 변경 %{n}건을 적용하지 못했습니다: 바꾼 내용이 다른 기기에서 삭제되었습니다. 버전 기록에는 남아 있습니다.'
-  es: 'No se pudieron aplicar %{n} cambios hechos sin conexión: lo que cambiaban se eliminó en otro dispositivo. Siguen en el historial de versiones.'
-  de: '%{n} offline gemachte Änderungen ließen sich nicht anwenden: Was sie änderten, wurde auf einem anderen Gerät gelöscht. Sie bleiben im Versionsverlauf.'
-  fr: '%{n} changements faits hors ligne n’ont pas pu s’appliquer : ce qu’ils modifiaient a été supprimé sur un autre appareil. Ils restent dans l’historique des versions.'
-  pt: '%{n} mudanças feitas offline não puderam ser aplicadas: o que mudavam foi apagado em outro dispositivo. Continuam no histórico de versões.'
+  en: '%{n} changes made while offline could not be applied: what they changed was deleted on another device. They are still in the version history, and the files they were in are kept in .moga/dropped/.'
+  zh: '%{n} 处修改没能应用：离线时改的内容已在另一台设备上删除。它们仍在版本历史里，所在文件也保留在 .moga/dropped/。'
+  zh-Hant: '%{n} 處修改沒能套用：離線時改的內容已在另一台裝置上刪除。它們仍在版本紀錄裡，所在檔案也保留在 .moga/dropped/。'
+  ja: 'オフライン中の変更 %{n} 件を適用できませんでした：変更した内容が別のデバイスで削除されています。バージョン履歴に残っており、そのファイルは .moga/dropped/ に保存されています。'
+  ko: '오프라인 중 변경 %{n}건을 적용하지 못했습니다: 바꾼 내용이 다른 기기에서 삭제되었습니다. 버전 기록에 남아 있고, 해당 파일은 .moga/dropped/에 보관되어 있습니다.'
+  es: 'No se pudieron aplicar %{n} cambios hechos sin conexión: lo que cambiaban se eliminó en otro dispositivo. Siguen en el historial de versiones, y sus archivos se guardan en .moga/dropped/.'
+  de: '%{n} offline gemachte Änderungen ließen sich nicht anwenden: Was sie änderten, wurde auf einem anderen Gerät gelöscht. Sie bleiben im Versionsverlauf, und ihre Dateien liegen in .moga/dropped/.'
+  fr: '%{n} changements faits hors ligne n’ont pas pu s’appliquer : ce qu’ils modifiaient a été supprimé sur un autre appareil. Ils restent dans l’historique des versions, et leurs fichiers sont gardés dans .moga/dropped/.'
+  pt: '%{n} mudanças feitas offline não puderam ser aplicadas: o que mudavam foi apagado em outro dispositivo. Continuam no histórico de versões, e os arquivos ficam em .moga/dropped/.'
 cloud.status_full:
   en: 'Cloud full'
   zh: '云端空间已满'
@@ -511,6 +511,36 @@ cloud.status_full:
   de: 'Cloud voll'
   fr: 'Cloud plein'
   pt: 'Nuvem cheia'
+cloud.live_held_parse:
+  en: '%{file} is not syncing: it is not a whole file (cut short, or being written). The other devices keep their copy; once it is written whole again it syncs, or undo brings back the version before. Deleting it here deletes it on the other devices too.'
+  zh: '%{file} 暂不同步：它不是完整的文件（写到一半或正在写）。其他设备保留各自的版本；重新完整写好后会继续同步，也可以撤回到之前的版本。在这里删除它，其他设备上也会删除。'
+  zh-Hant: '%{file} 暫不同步：它不是完整的檔案（寫到一半或正在寫）。其他裝置保留各自的版本；重新完整寫好後會繼續同步，也可以撤回到之前的版本。在這裡刪除它，其他裝置上也會刪除。'
+  ja: '%{file} は同期を止めています：完全なファイルではありません（途中で切れたか書き込み中）。他のデバイスは自分のコピーを保ちます。完全に書き直すと同期が続き、取り消しで前の版に戻せます。ここで削除すると、他のデバイスからも削除されます。'
+  ko: '%{file}은(는) 동기화를 멈췄습니다: 온전한 파일이 아닙니다(중간에 끊겼거나 쓰는 중). 다른 기기는 자기 사본을 유지합니다. 다시 온전히 쓰면 동기화가 이어지고, 실행 취소로 이전 버전을 되돌릴 수 있습니다. 여기서 삭제하면 다른 기기에서도 삭제됩니다.'
+  es: '%{file} no se sincroniza: no es un archivo completo (cortado o a medio escribir). Los demás dispositivos conservan su copia; cuando se escriba completo de nuevo se sincroniza, o deshacer recupera la versión anterior. Si lo borras aquí, también se borra en los demás dispositivos.'
+  de: '%{file} wird nicht synchronisiert: Die Datei ist nicht vollständig (abgebrochen oder wird gerade geschrieben). Die anderen Geräte behalten ihre Kopie; sobald sie wieder vollständig geschrieben ist, geht es weiter, oder Rückgängig holt die Version davor zurück. Löschst du sie hier, wird sie auch auf den anderen Geräten gelöscht.'
+  fr: '%{file} n’est pas synchronisé : ce n’est pas un fichier complet (coupé ou en cours d’écriture). Les autres appareils gardent leur copie ; une fois réécrit en entier, il se synchronise, ou annuler rétablit la version d’avant. Le supprimer ici le supprime aussi sur les autres appareils.'
+  pt: '%{file} não está sincronizando: não é um arquivo completo (cortado ou sendo escrito). Os outros dispositivos mantêm sua cópia; quando for escrito inteiro de novo, sincroniza, ou desfazer traz de volta a versão anterior. Excluí-lo aqui também o exclui nos outros dispositivos.'
+cloud.live_held_empty:
+  en: '%{file} is not syncing: it is empty on this computer where it was not (a full disk or a power cut can leave it so). The other devices keep their copy; write it again, or undo brings back the version before. Deleting it here deletes it on the other devices too.'
+  zh: '%{file} 暂不同步：它在这台电脑上变成了空文件（磁盘已满或断电可能造成）。其他设备保留各自的版本；重新写好它，或撤回到之前的版本。在这里删除它，其他设备上也会删除。'
+  zh-Hant: '%{file} 暫不同步：它在這台電腦上變成了空檔案（磁碟已滿或斷電可能造成）。其他裝置保留各自的版本；重新寫好它，或撤回到之前的版本。在這裡刪除它，其他裝置上也會刪除。'
+  ja: '%{file} は同期を止めています：このコンピュータで空になりました（ディスクの空き不足や停電で起こり得ます）。他のデバイスは自分のコピーを保ちます。書き直すか、取り消しで前の版に戻せます。ここで削除すると、他のデバイスからも削除されます。'
+  ko: '%{file}은(는) 동기화를 멈췄습니다: 이 컴퓨터에서 빈 파일이 되었습니다(디스크 부족이나 정전으로 생길 수 있음). 다른 기기는 자기 사본을 유지합니다. 다시 쓰거나 실행 취소로 이전 버전을 되돌리세요. 여기서 삭제하면 다른 기기에서도 삭제됩니다.'
+  es: '%{file} no se sincroniza: quedó vacío en este equipo (un disco lleno o un corte de luz puede dejarlo así). Los demás dispositivos conservan su copia; escríbelo de nuevo, o deshacer recupera la versión anterior. Si lo borras aquí, también se borra en los demás dispositivos.'
+  de: '%{file} wird nicht synchronisiert: Die Datei ist auf diesem Computer leer (eine volle Festplatte oder ein Stromausfall kann das verursachen). Die anderen Geräte behalten ihre Kopie; schreib sie neu, oder Rückgängig holt die Version davor zurück. Löschst du sie hier, wird sie auch auf den anderen Geräten gelöscht.'
+  fr: '%{file} n’est pas synchronisé : il est vide sur cet ordinateur (un disque plein ou une coupure de courant peut le laisser ainsi). Les autres appareils gardent leur copie ; réécris-le, ou annuler rétablit la version d’avant. Le supprimer ici le supprime aussi sur les autres appareils.'
+  pt: '%{file} não está sincronizando: ficou vazio neste computador (um disco cheio ou uma queda de energia pode deixá-lo assim). Os outros dispositivos mantêm sua cópia; escreva-o de novo, ou desfazer traz de volta a versão anterior. Excluí-lo aqui também o exclui nos outros dispositivos.'
+cloud.live_held_count:
+  en: '%{line} %{n} files in all are not syncing.'
+  zh: '%{line}共 %{n} 个文件暂不同步。'
+  zh-Hant: '%{line}共 %{n} 個檔案暫不同步。'
+  ja: '%{line}同期を止めているファイルは全部で %{n} 個です。'
+  ko: '%{line} 동기화를 멈춘 파일은 모두 %{n}개입니다.'
+  es: '%{line} En total, %{n} archivos no se sincronizan.'
+  de: '%{line} Insgesamt werden %{n} Dateien nicht synchronisiert.'
+  fr: '%{line} En tout, %{n} fichiers ne sont pas synchronisés.'
+  pt: '%{line} Ao todo, %{n} arquivos não estão sincronizando.'
 cloud.live_full:
   en: '%{file} did not sync: your cloud space is full. Free some space and it goes on its own.'
   zh: '%{file} 没有同步：云端空间已满。腾出空间后会自动继续。'
@@ -731,6 +761,16 @@ cloud.rail_offline:
   de: 'Offline'
   fr: 'Hors ligne'
   pt: 'Offline'
+cloud.rail_held:
+  en: "Some files\npaused"
+  zh: "有文件\n暂不同步"
+  zh-Hant: "有檔案\n暫不同步"
+  ja: "ファイル\n一部停止"
+  ko: "일부 파일\n일시 중지"
+  es: "Archivos\nen pausa"
+  de: "Dateien\npausiert"
+  fr: "Fichiers\nen pause"
+  pt: "Arquivos\npausados"
 cloud.rail_full:
   en: 'Space full'
   zh: '空间不足'

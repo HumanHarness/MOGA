@@ -43,25 +43,24 @@ import { relocate } from '../core/tsx-refactor.ts';
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
-import { keepRoomBytes } from './space.ts';
-import { RoomAccess, type Socket, type Attachment, type Viewer } from './room-access.ts';
+import { RoomAccess, hereIn, type Socket, type Attachment, type Viewer } from './room-access.ts';
 import { DELETED } from './project-life.ts';
 import { alive, devicesOf } from './plans.ts';
+import { keepRoomBytes } from './space.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
 import { projectDependency, sourceGroups, requiresUpgrade, UPGRADE } from '../ops/sync-kinds.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { applyFor, type Applies, type Applying } from './room-apply.ts';
-import { incompatible, recoverable, forProject, legacyChanges, origin, overs, PATH, validChanges, validUndo } from './room-check.ts';
+import { incompatible, recoverable, reversible, forProject, legacyChanges, origin, overs, PATH, validChanges, validUndo } from './room-check.ts';
 
 export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
-import { undoConflict } from '../ops/live-over.ts';
 import { movedOver, RoomKept, type KeptWrite } from './room-kept.ts';
 import { durableStore, LOG, SEEN_FOR, type Seen } from './room-store.ts';
 export { LOG, SEEN_FOR };
-import { RoomAsks, type AskStore, type Waiting } from './room-asks.ts';
+import { RoomAsks, type AskStore, type Peer, type Waiting } from './room-asks.ts';
 import { keepRoom } from './room-keep.ts';
 import { dataKeys, sealedStorage } from './at-rest.ts';
 
@@ -71,7 +70,9 @@ export type Out = { to: string; msg: FromRoom; legacy?: FromRoom };
 
 export type { Seen };
 /** The last of a copy's numbers the room applied. */
-const doneOf = (s: Seen | undefined) => (s ? (s.done ?? s.seq) : undefined);
+const doneOf = (s: Seen | undefined) => (s && !s.forgot ? (s.done ?? s.seq) : undefined);
+// a number past its fence fenced too: a copy the room forgot heard so, and is known again
+const fence = ({ forgot, ...had }: Seen, seq: number): Seen => ({ ...had, seq, at: Date.now(), ...(forgot && { done: had.seq }) });
 
 class AccessEnded extends Error {}
 
@@ -150,21 +151,29 @@ export class RoomCore {
     return { rev: this.rev, files: this.files };
   }
 
-  /** A copy said something; answers what to send and to whom ('all', or a copy's id). `who` is who the copy signed in
-   * as when it said hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). `copy` is the
-   * copy's name: its socket's on hello, and from then on the `you` the hello's answer said (its id when it gave one;
-   * the Durable Object keeps it with the socket too). */
-  receive(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean = () => false): Promise<Out[]> {
-    // one message at a time, start to end. A Durable Object takes the next message while one waits on anything but its
-    // own storage (D1, another object): a change that waited there for its media's chunks to be counted would get its
-    // revision after one that came later but changed the files first, and every copy would apply the two in the other
-    // order than the room did, ending different from it (docs/decisions/sync.md#atomic)
-    const run = this.turn.then(() => this.answer(copy, who, m, online));
+  /** A copy said something; answers what to send and to whom ('all', or a copy's id). `who` is who the copy signed in as at
+   * hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). `copy` is the copy's name: its socket's
+   * on hello, then the `you` the hello's answer said (its id when it gave one; kept with the socket too). `online`: whether a device
+   * is here (a signed-in hello's too); without it no sweep follows, but a hello or ask message judges leases as if none were. */
+  receive(copy: string, who: Who | null, m: ToRoom, online?: (device: string) => boolean, peer: Peer = {}): Promise<Out[]> {
+    // one message at a time, start to end. A Durable Object takes the next message while one waits on anything but its own storage
+    // (D1, another object): a change that waited there for its media's chunks to be counted would get its revision after one that
+    // came later but changed the files first, and every copy would apply the two in the other order than the room did, ending
+    // different from it (docs/decisions/sync.md#atomic). Then the leases of holders away too long end (room-asks.ts expire; no alarm)
+    const ends = async () => (online ? this.asks.expire(online, who ? m : undefined) : []);
+    const run = this.turn.then(async () => [...(await this.answer(copy, who, m, online ?? (() => false), peer)), ...(await ends())]);
     this.turn = run.catch(() => {});
     return run;
   }
 
-  private async answer(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean): Promise<Out[]> {
+  /** A device's last copy left (its socket closed): the asks waiting for it are told as away (room-asks.ts left). */
+  left(device: string, online: (device: string) => boolean): Promise<Out[]> {
+    const run = this.turn.then(async () => (await this.load(), this.asks.left(device, online)));
+    this.turn = run.catch(() => {});
+    return run;
+  }
+
+  private async answer(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean, peer: Peer): Promise<Out[]> {
     await this.load();
     const back = (msg: FromRoom) => [{ to: copy, msg }];
     if (m.t === 'hello') {
@@ -182,23 +191,30 @@ export class RoomCore {
       // a copy with an id is named by it, unless someone else signed in with it
       const id = typeof m.copy === 'string' && COPY.test(m.copy) && (this.seen.get(m.copy)?.who ?? who.id) === who.id ? m.copy : null;
       const name = id ?? copy;
-      const joined = await this.join(name, m.rev, id ? (doneOf(this.seen.get(id)) ?? 0) : undefined, m);
+      const seq = Number.isSafeInteger(m.seq) && m.seq! > 0 ? m.seq! : 0;
+      const was = id ? this.seen.get(id) : undefined;
+      // forgot before and a number past its fence: the copy heard that answer, and none of its later numbers landed
+      const last = was?.forgot && seq > was.seq ? was.seq : doneOf(was);
+      const joined = await this.join(name, m.rev, last, m, !!id);
       if (id) {
-        // what it answers says the last number applied; then every number the copy gave so far is fenced: a change
-        // still on its way on a socket it gave up is never applied now, and the copy measures it again from the answer
-        const seq = Number.isSafeInteger(m.seq) && m.seq! > 0 ? m.seq! : 0;
-        const was = this.seen.get(id);
-        const seen: Seen = { ...was, seq: Math.max(was?.seq ?? 0, seq), done: doneOf(was) ?? 0, who: who.id, at: Date.now() };
+        // what it answers (the last number applied, or forgot) is kept, so a copy whose answer was lost hears it again; every
+        // number it gave so far is fenced: one still on its way on a socket it gave up never lands, and is measured again
+        const told = joined.t === 'state' || joined.t === 'catchup' ? joined : undefined;
+        const forgot = told?.t === 'state' ? told.forgot : undefined;
+        const seen: Seen = { ...was, seq: Math.max(was?.seq ?? 0, seq), done: told?.last ?? 0, who: who.id, at: Date.now(), forgot };
         this.seen.set(id, seen);
         await this.store.save(this.rev, this.owner, {}, undefined, [id, seen]);
       }
-      const pending = await this.asks.pending(this.owner, copy, m.device?.id, online);
+      const proc = typeof m.proc === 'string' ? m.proc.slice(0, 64) : undefined;
+      this.asks.joined(name, m.device?.id, proc);
+      const pending = await this.asks.pending(this.owner, copy, m.device?.id, online, proc);
       return pending[0]?.msg.t === 'error' ? pending : [{ to: copy, msg: joined }, ...pending];
     }
     if (!who || !may(who, this.owner)) return back({ t: 'error', error: 'say hello first' });
     if ((m.t === 'resync' || m.t === 'change') && requiresUpgrade(this.files, m)) return back(UPGRADE);
     if (m.t === 'resync') return back(this.state(copy, doneOf(this.seen.get(copy))));
-    if (m.t === 'ask' || m.t === 'done' || m.t === 'turn' || m.t === 'stop') return this.asks.receive(copy, who, this.owner, m, online);
+    if (m.t === 'ask' || m.t === 'done' || m.t === 'turn' || m.t === 'stop' || m.t === 'take' || m.t === 'check' || m.t === 'confirm' || m.t === 'giveup')
+      return this.asks.receive(copy, who, this.owner, m, online, peer);
     if (m.t === 'progress') {
       if (typeof m.file !== 'string' || !PATH.test(m.file) || !Number.isFinite(m.done) || !Number.isFinite(m.total)) return [];
       const name = typeof m.name === 'string' ? { name: m.name.slice(0, 80) } : {};
@@ -219,30 +235,29 @@ export class RoomCore {
       // a first upload into a room another copy filled since it was found empty (sync.md#layers): not over that project;
       // the copy gets it instead, and keeps what changed there on top. Its number is fenced, so it never lands later
       if (m.seed === true && (this.rev > 0 || Object.keys(this.files).length)) {
-        const seen: Seen | undefined = had && { ...had, seq: m.seq, at: Date.now() };
+        const seen = had && fence(had, m.seq);
         if (seen) this.seen.set(copy, seen);
         if (seen) await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
         return back({ ...this.state(copy, doneOf(seen)), refused: true });
       }
-      return this.take(copy, who, m, had);
+      // made under an ask's lease that is not current now (taken over, unknown, cancelled): none of it applies, and its
+      // number is fenced so it never lands later (sync.md#chats)
+      const lease = m.lease && typeof m.lease.ask === 'string' && typeof m.lease.epoch === 'number' ? m.lease : undefined;
+      const lost = lease && this.asks.holds(copy, lease);
+      if (lease && lost) {
+        if (had) {
+          const seen = fence(had, m.seq);
+          this.seen.set(copy, seen);
+          await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
+        }
+        return back({ t: 'fenced', seq: m.seq, id: lease.ask, why: lost });
+      }
+      const out = await this.take(copy, who, m, had);
+      const applied = out[0]?.msg;
+      if (lease && applied?.t === 'applied') await this.asks.landed(lease, applied.rev, applied.from);
+      return out;
     }
     return back({ t: 'error', error: 'unknown message' });
-  }
-
-  // Unlike an explicit edit, a reversal only applies where the value has not been touched since
-  // the copy made it. Check the ordered log, including changes away and back to the same value.
-  private async reversible(copy: string, m: Extract<ToRoom, { t: 'change' }>, skipped: number[]) {
-    if (!m.undo) return m.changes;
-    const { rev, indexes } = m.undo;
-    if (rev === this.rev) return m.changes;
-    const guarded = new Set(indexes);
-    const log = this.rev - rev > LOG ? null : await this.store.since(rev);
-    const complete = log && log.length === this.rev - rev && log.every((a, i) => a.rev === rev + i + 1);
-    return m.changes.filter((c, i) => {
-      if (!guarded.has(i) || (complete && !log.some((a) => a.by !== copy && a.changes.some((d) => undoConflict(c, d))))) return true;
-      skipped.push(i);
-      return false;
-    });
   }
 
   /** Applies a copy's change, numbers it and keeps it, or, when the Hub's count of its media (bytes: D1 and the owner's
@@ -259,7 +274,7 @@ export class RoomCore {
     let counted: [string[], string[]] | null = null;
     try {
       const skipped: number[] = [];
-      const changes = recoverable(await this.reversible(copy, m, skipped), m.recover, this.dependencies, this.sources);
+      const changes = recoverable(await reversible(this.rev, copy, m, skipped, (n) => this.store.since(n)), m.recover, this.dependencies, this.sources);
       // A move must use the same checked attribution every copy receives on replay.
       const from = origin(m.from);
       const edits = await relocate(this.files, changes, { ...m, from }, rev, LOG, (n) => this.store.since(n));
@@ -321,10 +336,21 @@ export class RoomCore {
 
   /** What a copy that says hello gets: the changes since the revision it has when the room still keeps them all (a
    * copy back after a while, the desktop app opening), the whole project otherwise (a new copy, or one too far
-   * behind). The room's files are always its newest snapshot, so a new copy never replays history. */
-  private async join(copy: string, rev: number | undefined, last: number | undefined, hello: Extract<ToRoom, { t: 'hello' }>): Promise<FromRoom> {
+   * behind). The room's files are always its newest snapshot, so a new copy never replays history. named: the copy said
+   * its id; last undefined then means the room let go of it (SEEN_FOR): what it applied from it is read from the changes
+   * since its revision (sent or not), or, when the log no longer reaches back, the answer says the room does not know (`forgot`). */
+  private async join(
+    copy: string,
+    rev: number | undefined,
+    last: number | undefined,
+    hello: Extract<ToRoom, { t: 'hello' }>,
+    named = false,
+  ): Promise<FromRoom> {
+    let forgot = named && last === undefined && Number.isSafeInteger(hello.seq) && hello.seq! > 0;
+    if (named) last ??= 0;
     if (typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 && rev <= this.rev) {
       const applied = rev === this.rev ? [] : await this.store.since(rev);
+      if (forgot && applied) [last, forgot] = [Math.max(0, ...applied.filter((a) => a.by === copy).map((a) => a.seq ?? 0)), false];
       // a copy from before cannot apply a prop's keyframes changed alone: it gets the whole project instead
       if (
         applied &&
@@ -334,7 +360,7 @@ export class RoomCore {
       )
         return { t: 'catchup', you: copy, rev: this.rev, applied, ...(last === undefined ? {} : { last }), keys: true, ...this.kept.now() };
     }
-    return this.state(copy, last);
+    return { ...this.state(copy, last), ...(forgot && { forgot: true as const }) };
   }
 
   /** last: the last of the copy's numbers the room applied (or fenced), for a copy that has an id. */
@@ -485,13 +511,14 @@ export class Room {
   }
 
   alarm = () => this.meta.alarm();
+  private here = hereIn(() => this.state.getWebSockets());
 
   /** Applies changes the Hub made for a signed-in person (room-apply.ts) and sends them to every copy. */
   private async apply(a: Applying): Promise<Applies> {
     const m = await this.meta.get();
     if (!m || m.life !== 'live') return { error: DELETED.error };
     if (!(await this.access.allowed(a.who))) return { error: 'this project is not yours' };
-    const { out, said } = await applyFor(this.core, a);
+    const { out, said } = await applyFor(this.core, a, this.here);
     this.access.begin();
     await this.fanOut(out);
     return said;
@@ -572,6 +599,7 @@ export class Room {
       if (a.who && !(await this.access.admitted(ws, a))) return;
       // a hello that names no device is a device of its own: together, such copies would edit as one (formal/access)
       a.device = typeof m.device?.id === 'string' ? m.device.id : `anon:${a.id}`;
+      a.proc = typeof m.proc === 'string' ? m.proc.slice(0, 64) : undefined;
       // the device as the plan counts it (room-seat.ts), and the copies it takes over
       a.fp = typeof m.fp === 'string' ? m.fp.slice(0, 64) : '';
       a.seat = seatFor(a);
@@ -627,8 +655,19 @@ export class Room {
         return ws.send(JSON.stringify({ t: 'error', error: readOnly((await this.limit()) ?? 0, a.moved), code: 'read' } satisfies FromRoom));
       m = said;
     }
-    const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
-    const out = await this.core.receive(m.t === 'hello' ? a.id : (a.copy ?? a.id), a.who, m, (device) => here().some((x) => x.who && x.device === device));
+    // what a lease is checked against (room-asks.ts): this socket's device and process, and whether a copy only views
+    const reads = (copy: string) => {
+      const x = this.state
+        .getWebSockets()
+        .map((s) => s.deserializeAttachment() as Attachment)
+        .filter((x) => x.who && x.copy === copy);
+      return x.length ? x.every((y) => !!y.read) : undefined;
+    };
+    const out = await this.core.receive(m.t === 'hello' ? a.id : (a.copy ?? a.id), a.who, m, this.here, {
+      device: a.device,
+      proc: a.proc,
+      reads,
+    });
     // a copy the room turned away hears nothing more of the project
     if (m.t === 'hello' && out.some((o) => o.msg.t === 'error')) {
       a.who = null;
@@ -680,7 +719,7 @@ export class Room {
       const pinged = this.state.getWebSocketAutoResponseTimestamp?.(ws)?.getTime() ?? 0;
       if (alive(Math.max(x.seen ?? x.joined ?? Date.now(), pinged))) out.push({ ...x, ws });
       else {
-        ws.serializeAttachment({ ...x, who: null });
+        ws.serializeAttachment({ ...x, who: null, departed: true });
         ws.close(4408, 'silent too long');
       }
     }
@@ -742,7 +781,7 @@ export class Room {
     ws.close();
     // its device's place may be free now: a reader takes it, in turn with the room's other messages
     const x = ws.deserializeAttachment() as Attachment;
-    ws.serializeAttachment({ ...x, who: null });
+    ws.serializeAttachment({ ...x, who: null, departed: false });
     // the others drop who was on the project through it
     // (unless the copy is back already on a new socket, the old one closing late)
     if (!x.who && !x.departed) return;
@@ -753,6 +792,9 @@ export class Room {
         for (const s of joined) if (await this.access.admitted(s, s.deserializeAttachment() as Attachment)) s.send(gone);
       }
       if (!x.read) await this.promote();
+      // the asks waiting for its device hear that it is away, if no copy of it is left
+      const here = (d: string) => joined.some((s) => (s.deserializeAttachment() as Attachment).device === d);
+      if (x.device) await this.fanOut(await this.core.left(x.device, here));
     });
   }
 }

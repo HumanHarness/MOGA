@@ -13,7 +13,7 @@ const PLACELESS = new Set(['Audio', 'Note', 'Section', 'Marker', 'Grade']);
 const FLAT = ['x', 'y', 'scale', 'rotate', 'opacity'];
 const DEEP = ['x', 'y', 'z', 'originZ', 'scale', 'scaleZ', 'rotateX', 'rotateY', 'rotate', 'opacity'];
 export { inDepth };
-export const optics = new Set(['lens', 'focusDistance', 'aperture', 'zoom', 'shutter']);
+export const optics = new Set(['lens', 'focusDistance', 'focusOn', 'aperture', 'zoom', 'shutter']);
 const CAMERA = ['x', 'y', 'z', 'rotateX', 'rotateY', 'roll', 'lens', 'focusDistance', 'aperture', 'zoom', 'shutter'];
 const NULL_FLAT = ['x', 'y', 'scale', 'rotate'];
 const NULL_DEEP = ['x', 'y', 'z', 'scale', 'scaleZ', 'rotateX', 'rotateY', 'rotate'];

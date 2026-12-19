@@ -1,6 +1,7 @@
 // Live sync for one copy (docs/decisions/sync.md). Measure changes against the room's shadow under
 // the project lock. Until the room answers, keep unacknowledged edits on top (ops/live-link.ts).
-import { LiveAsks, type Shown } from './live-asks.ts';
+import { LiveAsks } from './live-asks.ts';
+import { Fences } from './live-fence.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -43,6 +44,7 @@ import { branchHash } from '../core/branch-file.ts';
 import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './live-files.ts';
 import { checkedPath, publish } from './branch-migrate.ts';
 import { FileStamps } from './live-stamps.ts';
+import { Dropped } from './live-dropped.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
 
@@ -77,7 +79,7 @@ export class LiveSync {
   /** the wait for the room's answer to the change on its way (live-answer.ts) */ private watch = new AnswerWatch();
   private stopped = false;
   private needState = false;
-  private dropped = 0;
+  private dropped = new Dropped(() => this.dir);
   /** TSX files: held while they do not parse, canonical bytes (live-tsx.ts) */ private readonly tsx = new TsxFiles();
   /** values overwritten one way or the other (sync.md#offline) */ private overs = new Overs();
   /** Bytes files on their way here: the room's pointer for each, which reading the file answers meanwhile (so a file
@@ -97,7 +99,10 @@ export class LiveSync {
   private full?: string;
   /** Why this copy only views (the room said so: 'read'), the plan's limit or taken over (moved); null when it edits. */
   private reading: { limit: number; moved?: true } | null = null;
-  private asks: LiveAsks;
+  /** The chat asks this copy sends, shows and, as their home, runs (live-asks.ts). */
+  readonly asks: LiveAsks;
+  /** What chat asks' runs wrote here after their lease ended, kept aside (live-fence.ts). */
+  private fences: Fences;
   private turns = new TurnStream();
   error?: string;
 
@@ -119,6 +124,20 @@ export class LiveSync {
         this.poke();
         this.queue(done);
       },
+      you: () => this.you,
+      kept: () => this.kept,
+      fence: (ask, why, landed, run) => this.fences.set(ask, why, landed, run),
+    });
+    this.fences = new Fences(dir, {
+      queue: (fn) => this.queue(fn),
+      lock: (fn) => this.lock(fn),
+      changed: () => (this.stamps.changed(this.byDesign).forEach((f) => this.dirty.add(f)), this.dirty),
+      shadow: () => this.shadow ?? undefined,
+      read: (files) => this.read(files, false),
+      write: (files, values) => this.writeLocal(new Set(files), values, false, undefined, []),
+      wrote: (rel, files) => (this.noteWrite(path.join(dir, rel)), this.o.onRemote?.([rel, ...files]), this.emit()),
+      theirs: o.theirs,
+      persons: o.persons,
     });
     this.kept = new CopyKeep(o.copy, o.keep);
     this.undo = new LiveUndo(dir, o.agreed?.undo);
@@ -139,6 +158,8 @@ export class LiveSync {
   }
 
   start() {
+    // started again (paused after LINK_GIVE_UP_MS offline): what was written while stopped is measured, as after a restart
+    if (this.stopped && this.shadow) for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     this.stopped = false;
     this.stamps.start(() => this.schedule());
     void this.tsx.ready().then(() => !this.stopped && this.open()); // TSX read as trees first (the web version loads its parser)
@@ -162,8 +183,8 @@ export class LiveSync {
       state: this.state,
       rev: this.rev,
       ...(this.shadow ? {} : { joining: true }),
-      ...(this.dropped ? { dropped: this.dropped } : {}),
-      ...(this.tsx.held().length ? { held: this.tsx.held() } : {}),
+      ...this.dropped.status(),
+      ...(this.tsx.held().length ? { held: this.tsx.held(), heldWhy: this.tsx.heldWhy() } : {}),
       ...(this.overs.status(this.o.device) ? { over: this.overs.status(this.o.device) } : {}),
       ...(this.overs.list().length ? { kept: this.overs.list() } : {}),
       ...(this.uploading ? { uploading: this.uploading } : {}),
@@ -175,6 +196,8 @@ export class LiveSync {
       ...(this.full ? { full: this.full } : {}),
       ...(this.error || this.branches.error ? { error: this.error ?? this.branches.error } : {}),
       ...(this.reading !== null ? { read: readOnly(this.reading.limit, this.reading.moved) } : {}),
+      ...(this.asks.legacy ? { asks: 'unleased' as const } : {}),
+      ...(this.fences.aside.length ? { fenced: [...this.fences.aside] } : {}),
     };
   }
   /** Resolves once everything this copy has to do with the files so far is done, files on their way included. */
@@ -212,14 +235,6 @@ export class LiveSync {
 
   stopTurn(chat: string) {
     this.send({ t: 'stop', chat });
-  }
-
-  takeBack(chat: string) {
-    return this.asks.takeBack(chat);
-  }
-
-  show<C extends { id: string; messages: Shown[] }>(c: C): C {
-    return this.asks.show(c);
   }
 
   /** The values the room keeps to put back (sync.md#offline): those named, or those status says (Overs.pick). */
@@ -272,20 +287,27 @@ export class LiveSync {
     if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
     const shadow = this.shadow;
     if (this.reading !== null) return; // a reader's changes wait until it edits again
-    const ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
+    let ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
+    // while an ask runs here: the person's own edits go first as theirs, outside its lease; the rest is the run's, under
+    // it, or kept aside once the run ends when its lease is lost (live-fence.ts)
+    const run = this.asks.runs();
+    const theirs = run === undefined || !ready.length ? undefined : (this.o.theirs?.(run, ready) ?? new Set<string>());
+    if (theirs?.size) ready = ready.filter((f) => theirs.has(f));
+    else if (this.asks.fencing()) return;
     if (!ready.length) return;
     const out = await this.lock(() => {
       const local = this.read(ready);
       const all = diffFiles(shadow, local, ready, { keys: this.keys });
       for (const f of ready) if (same(shadow[f], local[f])) this.dirty.delete(f);
       this.undo.observe(this.rev);
-      const { changes, from: current } = this.kept.batch(all, this.o, this.snapshot.pending);
+      const { changes, from: current } = this.kept.batch(all, this.o, this.snapshot.pending, run === undefined ? undefined : ready);
       const from = current?.commits.length ? current : (retryMove(shadow, changes, retry)?.from ?? current);
       return { changes, from, undo: this.undo.guard(changes, ready, all), tsx: tsxIntent(shadow, this.rev, changes, from) };
     });
     if (!out.changes.length || this.link.s !== 'idle') return;
     const refactor = !out.undo && out.tsx?.into !== undefined ? { rev: out.tsx.rev, into: out.tsx.into, from: out.from } : undefined;
-    const flight = await this.kept.next(out.changes, refactor);
+    // the run's lease, as it is while this change is measured (a lease ends only in this copy's turn of messages)
+    const flight = await this.kept.next(out.changes, refactor, theirs?.size ? undefined : this.asks.lease());
     // the socket dropped meanwhile: never sent (the kept record says so: the room never applied that number)
     if (this.link.s !== 'idle' || !this.socket) return;
     const send = () => {
@@ -296,7 +318,7 @@ export class LiveSync {
       this.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => this.lost(s, true));
       const over = this.overs.take(out.changes, this.shadow!);
       const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
-      this.send({ t: 'change', seq: flight.seq, ...out, ...seed, over: over.length ? over : undefined, settle: this.overs.settle() });
+      this.send({ t: 'change', seq: flight.seq, ...out, ...seed, over: over.length ? over : undefined, settle: this.overs.settle(), lease: flight.lease });
     };
     if (!out.changes.some((c) => 'value' in c && isBytes(c.value) && this.o.media)) return send();
     // a file's bytes go up to the Hub first, so no copy ever hears of a file it cannot fetch
@@ -429,7 +451,9 @@ export class LiveSync {
       if (l.s === 'offline' || l.s === 'error') return;
       // A change neither applied nor still in flight is measured again from disk.
       const flight = l.s === 'connecting' ? l.unsure : flightOf(l);
-      const inState = !!flight && !m.refused && typeof m.last === 'number' && m.last >= flight.seq;
+      // the room forgot this copy: its change taken as landed, never sent over later ones, kept aside where it is not there
+      const forgot = !!flight && !m.refused && m.forgot === true;
+      const inState = forgot || (!!flight && !m.refused && typeof m.last === 'number' && m.last >= flight.seq);
       const onWay = !!flight && !inState && !m.refused && typeof m.last === 'number' && (l.s === 'sending' || l.s === 'uploading');
       const retry = !inState && !onWay ? flight : undefined;
       const sent = flight && (inState || onWay) ? (this.overlays.get(flight.changes) ?? flight.changes) : [];
@@ -463,10 +487,11 @@ export class LiveSync {
           const overlay = onWay && flight.refactor ? projectMove(m.files, sent, flight.refactor).changes : sent;
           if (flight && overlay !== sent) this.overlays.set(flight.changes, overlay);
           const next = pickFiles(this.shadow!, files, onWay ? overlay : []);
-          const mine = this.restoreMove(base, m.files, this.tsx.measure(base, local, here, next, sent), retry);
+          const mine = this.dropped.moved(this.undo, base, m.files, this.tsx.measure(base, local, here, next, sent), retry, this.rev);
           this.overs.note(overlap(this.undo.ordinary(mine), theirs, undefined));
-          // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
-          this.dropped += mine.length - applyAll(next, mine).length;
+          // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, counted, its file kept aside
+          this.dropped.apply(next, mine, m.rev);
+          if (forgot) this.dropped.forgotten(flight.changes, m.files, m.rev);
           this.writeLocal(files, next, true, undefined, theirs, lost);
         }
         this.rev = m.rev;
@@ -483,11 +508,23 @@ export class LiveSync {
       await this.flush(retry);
       return;
     }
-    if (m.t === 'ask' || m.t === 'done' || m.t === 'turn') {
+    if (m.t === 'ask' || m.t === 'done' || m.t === 'turn' || m.t === 'taken' || m.t === 'checked' || m.t === 'lease') {
       if (m.t === 'turn' && m.by === this.you) return;
       this.asks.receive(m);
       if (m.t !== 'turn') this.emit();
       return;
+    }
+    if (m.t === 'fenced') {
+      // none of it applied, its lease ended: its files stay changed here, kept aside once the run ends (live-fence.ts)
+      const l = this.link;
+      const flight = flightOf(l);
+      if (l.s === 'sending' && flight?.seq === m.seq) {
+        for (const c of flight.changes) this.dirty.add(c.file);
+        this.link = move(this.link, { s: 'idle' });
+        await this.kept.settle(this.link);
+      }
+      this.asks.fenced(m.id, m.why);
+      return this.emit();
     }
     if (m.t === 'stop') {
       this.o.stop?.(m.chat);
@@ -542,14 +579,6 @@ export class LiveSync {
     }
   }
 
-  private restoreMove(base: Files, next: Files, edits: Change[], retry?: Retry) {
-    const intent = retryMove(base, edits, retry);
-    if (!intent || this.undo.ordinary(edits).length !== edits.length) return edits;
-    const projected = projectMove(next, edits, intent).changes;
-    this.dropped += edits.length - projected.length;
-    return projected;
-  }
-
   /** Writes one change the room applied (from any copy) here, keeping this copy's own on top. False when it cannot
    * follow: a revision went missing, and the whole project is asked for again. */
   private async applyRemote(m: Applied, retry?: Retry): Promise<boolean> {
@@ -585,19 +614,20 @@ export class LiveSync {
       this.overs.applied(m, this.o.device);
       const next = pickFiles(this.shadow!, files);
       if (answered) {
+        if (flight?.lease) this.asks.landed(flight.lease, m);
         for (const c of sent) this.snapshot.pending.delete(c.file);
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
-        this.dropped += m.dropped ?? 0;
+        this.dropped.count(m.dropped ?? 0);
       } else if (flight) {
         let overlay = m.moved ? followMove(sent, m, this.undo.ordinary(sent)) : sent;
         if (flight.refactor) overlay = projectMove(shadow, overlay, flight.refactor).changes;
         if (overlay !== sent) this.overlays.set(flight.changes, overlay);
         applyAll(next, overlay);
       }
-      const localEdits = this.restoreMove(base, shadow, this.tsx.measure(base, local, here, next, sent), retry);
+      const localEdits = this.dropped.moved(this.undo, base, shadow, this.tsx.measure(base, local, here, next, sent), retry, this.rev);
       const mine = m.moved ? followMove(localEdits, m, this.undo.ordinary(localEdits)) : localEdits;
       if (m.by !== this.you) this.overs.note(overlap(this.undo.ordinary(mine), m.changes, m.from?.device));
-      this.dropped += mine.length - applyAll(next, mine).length;
+      this.dropped.apply(next, mine, m.rev);
       // An answer dropping a reversal can restore a peer's value hidden by the pending write. Record it as remote.
       const peer = m.by !== this.you;
       this.writeLocal(files, next, peer || (reversed && !!m.dropped), peer ? m.from : undefined, peer ? m.changes : []);

@@ -16,11 +16,15 @@
 //! (`Comp::tune`, the next frame draws them), else compiled (`url`: the load's source fetched with them); `view`
 //! `{ x, y, width, height }`, where the whole frame is in the view as shares of its width and height (the Studio's
 //! preview canvas draws only the part of a zoomed or moved frame inside its body: studio/features/preview-view.ts), or
-//! null to fit it whole. Events: `loaded`
+//! null to fit it whole; `viewpoint` `{ n, view: { eye, axes, lens } | null }`, the Studio's viewpoint (#1769: a
+//! point of view that is not in the document), drawn, measured and hit from in place of the composition's cameras
+//! (none: they film), set again on each composition loaded or tuned, its number `n` said with every `answer` and
+//! `time` (`viewpoint`) so the Studio takes no box measured from another, and told with `viewpoint` `{ n }` once a frame
+//! is drawn from it. Events: `loaded`
 //! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
 //! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
-//! falling behind the clock for a frame not drawn in time (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, and `ended`.
+//! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, and `ended`.
 //!
 //! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
@@ -39,9 +43,12 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use moga_gpu::changed::{Fingerprint, Frames, files_named};
 use moga_gpu::format::{self, Comp};
+use moga_gpu::frame_cache::disk::Store;
+use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
 use moga_gpu::gpu::Renderer;
-use moga_gpu::playback::{Playback, frame_start};
+use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
 use moga_gpu::scene::Item;
 use moga_gpu::time::Rate;
@@ -58,6 +65,21 @@ struct Placed {
     x: f64,
     y: f64,
     width: f64,
+}
+
+/// Where a frame is drawn, as the frame cache finds it ([`FrameCache::show_place`]): the film frame, the view's size
+/// where the Studio puts the frame in it, and the viewpoint it is drawn from (its number, 0: the cameras'). What the
+/// composition is, the cache's edits count.
+fn place_of(film: i64, view: (u32, u32), placed: Option<Placed>, seen: u64) -> Place {
+    let mut h = DefaultHasher::new();
+    (film, view, seen).hash(&mut h);
+    placed
+        .map(|p| [p.x, p.y, p.width].map(f64::to_bits))
+        .hash(&mut h);
+    Place {
+        at: h.finish(),
+        film,
+    }
 }
 
 /// The matrix that draws a frame of `film` (width, height) into a view of `view` pixels: where `placed` says, or fitted
@@ -83,8 +105,9 @@ fn placing(film: (f64, f64), view: (f64, f64), placed: Option<Placed>) -> [f64; 
     }
 }
 
-/// The film frame last drawn while playing: its number, the view's size, where the frame was in it, what it drew.
-type Last = (i64, (u32, u32), Option<Placed>, moga_gpu::Prims);
+/// The film frame last drawn while playing, at the view's size and place, with what it drew: None when it came from
+/// the frame cache, which shows it again by its place.
+type Last = (i64, (u32, u32), Option<Placed>, Option<moga_gpu::Prims>);
 
 /// What `/api/engine-source` answers (server/http.ts).
 #[derive(serde::Deserialize)]
@@ -180,6 +203,9 @@ enum Fetched {
     },
     /// a tune that did not compile, and the tune it answers: what is drawn stays
     Untuned(String, u64),
+    /// the project's files as a kept frame's key takes them (`/api/baked-stamp`, of media the files the composition
+    /// names), fetched with each load: a clip or a picture it uses changed under the same name changes it
+    Stamp(String),
     /// the same source as the one compiled before it (by its hash): nothing compiled again
     Unchanged(u64),
     Failed(String),
@@ -234,6 +260,10 @@ impl Loader {
                 // 0 once something tuned is drawn instead
                 let mut last = 0;
                 let mut untuned: Option<Untuned> = None;
+                // the files the composition compiled last names ([`files_named`]): None, every file
+                let mut named: Option<Vec<String>> = None;
+                // the stamp of those files told last
+                let mut stamped = String::new();
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
                     // of those waiting, the newest load and the newest tune after it: a tune before a load is of
@@ -250,16 +280,34 @@ impl Loader {
                     }
                     let mut answered = vec![];
                     if let Some((url, tuned)) = load {
-                        answered.push(match fetch(&url) {
+                        let origin = url
+                            .split_once("/api/engine-source")
+                            .map(|(o, _)| o.to_owned());
+                        let mut stamp_now = None;
+                        let drawn = match fetch(&url) {
                             Ok(body) => {
                                 let hash = hash_of(&body);
-                                if hash == last && !tuned {
+                                // the same source naming files that stand as they did: nothing to open again. A file
+                                // it names replaced is opened again (a new `Media`), as the clips already open read
+                                // on from the file they opened, and drew the old clip again under the new stamp
+                                let same = hash == last && !tuned && {
+                                    let now = origin
+                                        .as_deref()
+                                        .map(|o| stamp(o, named.as_deref()))
+                                        .unwrap_or_default();
+                                    let same = now == stamped;
+                                    stamp_now = Some(now);
+                                    same
+                                };
+                                if same {
                                     Fetched::Unchanged(hash)
                                 } else {
+                                    stamp_now = None;
                                     match compile(&body) {
                                         Ok((compiled, base)) => {
                                             last = if tuned { 0 } else { hash };
                                             untuned = (!tuned).then_some(base);
+                                            named = files_named(&compiled.comp);
                                             Fetched::Compiled(last, Box::new(compiled))
                                         }
                                         Err(message) => Fetched::Failed(message),
@@ -267,7 +315,13 @@ impl Loader {
                                 }
                             }
                             Err(message) => Fetched::Failed(message),
-                        });
+                        };
+                        // the stamp of the files it names, before it is drawn: frames are kept under the stamp
+                        if let Some(origin) = &origin {
+                            stamped = stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref()));
+                            answered.push(Fetched::Stamp(stamped.clone()));
+                        }
+                        answered.push(drawn);
                     }
                     if let Some((t, seq)) = tune {
                         last = 0;
@@ -303,6 +357,86 @@ fn fetch(url: &str) -> Result<String, String> {
         .body_mut()
         .read_to_string()
         .map_err(|e| format!("engine source: {e}"))
+}
+
+/// The server's stamp for the project's files (`/api/baked-stamp`), of media only those `named` (every one with None):
+/// a clip the composition does not use, added or replaced, leaves its frames kept. Empty when the server does not
+/// answer, so frames are kept under the source alone.
+fn stamp(origin: &str, named: Option<&[String]>) -> String {
+    let url = format!("{origin}/api/baked-stamp");
+    match named {
+        Some(files) => ureq::post(url).send_json(json!({ "files": files })),
+        None => ureq::get(url).call(),
+    }
+    .ok()
+    .and_then(|mut r| r.body_mut().read_json::<JsonValue>().ok())
+    .and_then(|j| j["stamp"].as_str().map(str::to_owned))
+    .unwrap_or_default()
+}
+
+/// Fills in a row that keep nothing (a clip that never comes, a frame that never draws whole, no room) before a resting
+/// preview stops filling until it rests again.
+const FILL_TRIES: u32 = 30;
+
+/// `drawn` laid out in a view of `view` pixels: the composition where the Studio's canvas puts it (`placed`), or fitted
+/// and centred.
+fn lay_out(drawn: &mut moga_gpu::scene::Frame, view: (u32, u32), placed: Option<Placed>) {
+    let (w, h) = (view.0 as f64, view.1 as f64);
+    let matrix = placing((drawn.width, drawn.height), (w, h), placed);
+    drawn.items.insert(
+        0,
+        Item::Push {
+            streak: None,
+            blur: 0.0,
+            matrix,
+            opacity: 1.0,
+            clip: None,
+            corners: None,
+            grade: None,
+            filter: None,
+            blend: Default::default(),
+            blend_space: None,
+            mask: None,
+            warp: None,
+            displace: None,
+        },
+    );
+    drawn.items.push(Item::Pop);
+    drawn.width = w;
+    drawn.height = h;
+}
+
+/// The frames the frame cache keeps on disk, through the project's server: `out/baked/engine/`, within the preview's
+/// bake budget (`ops/engine-baked.ts`), the store the web version's baked frames are kept in.
+struct Baked {
+    origin: String,
+}
+
+/// Where the frame cache keeps frames on disk: the server at `origin`.
+fn baked_store(origin: &str) -> Arc<dyn Store> {
+    Arc::new(Baked {
+        origin: origin.to_owned(),
+    })
+}
+
+impl Store for Baked {
+    fn get(&self, name: &str) -> Option<Vec<u8>> {
+        let mut answer = ureq::get(format!("{}/baked/engine/{name}", self.origin))
+            .call()
+            .ok()?;
+        answer
+            .body_mut()
+            .with_config()
+            .limit(64 << 20)
+            .read_to_vec()
+            .ok()
+    }
+
+    fn put(&self, name: &str, bytes: &[u8]) {
+        if let Err(e) = ureq::put(format!("{}/baked/engine/{name}", self.origin)).send(bytes) {
+            log::debug!("stage: frame not kept on disk: {e}");
+        }
+    }
 }
 
 /// The source drawn with values tuned: set in place in the untuned source where each is written as itself, else the
@@ -586,8 +720,27 @@ pub struct Stage {
     real_time: Option<bool>,
     /// exact playing fell behind the clock at the last frame drawn (`waiting`)
     behind: bool,
-    /// the `behind` last told
+    /// exact playing runs slower than the composition's rate, paced by what its frames cost (`waiting`: its sound
+    /// cannot follow)
+    slowed: bool,
+    /// the `behind || slowed` last told
     told: bool,
+    /// what showing a frame has cost lately while playing exact, drawn and from the cache: what its pace aims by
+    costs: FrameCosts,
+    /// the last film frame shown while playing exact, not yet counted in `costs`: when its render began, how long it
+    /// took, and whether the cache kept it. Its cost is counted at the next frame, when the time between the two shows
+    /// what the render alone did not (the GPU's share, the wait for the display) if that frame was behind.
+    costing: Option<(Instant, f64, bool, i64)>,
+    /// the seconds of the composition shown that played slow: filled into the frame cache while the preview rests
+    heavy: Heavy,
+    /// the film frame last drawn playing in real time, to tell a frame the clock skipped
+    played: Option<i64>,
+    /// when the preview began to rest (paused, nothing asked of it): heavy seconds are filled once it has for [`REST`]
+    rested: Option<Instant>,
+    /// fills that kept nothing since the preview began to rest: past [`FILL_TRIES`] it stops filling
+    fill_failures: u32,
+    /// the composition whose seconds `heavy` counts
+    heavy_of: String,
     /// the protocol requests the Studio asked (`asks`), and the newest id answered
     asks: Vec<(u64, JsonValue)>,
     answered: u64,
@@ -610,6 +763,25 @@ pub struct Stage {
     compiled_tuned: bool,
     /// a tune set in place since the last frame: the next frame drawn answers it with `tuned`, as the loader's are
     tuned_here: bool,
+    /// whole frames drawn, kept by what they show and drawn again from there (made with the first frame drawn)
+    cache: Option<FrameCache>,
+    /// the composition as the cache last took it ([`Stage::edited`]): an edit compares the next with it
+    print: Option<Fingerprint>,
+    /// the project's files as the keys of the frames kept take them (`Fetched::Stamp`)
+    stamp: String,
+    /// the Studio's viewpoint (`viewpoint`) and its number, set in every composition drawn; none: its cameras film
+    seen: Option<Seen>,
+    /// the number of the last viewpoint taken (0: none yet), said with each answer
+    seen_n: u64,
+    /// the viewpoint last drawn from, told with `viewpoint` once a frame is drawn from a new one
+    seen_told: u64,
+}
+
+/// The Studio's viewpoint (`viewpoint`), with its number.
+#[derive(serde::Deserialize, Clone, Copy, PartialEq, Debug)]
+struct Seen {
+    n: u64,
+    view: Option<format::Viewpoint>,
 }
 
 /// Values tuned set in place in the composition drawn: the tune, and what setting it replaced.
@@ -648,6 +820,23 @@ unsafe impl Send for Stage {}
 impl Stage {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// What is drawn may have changed: the cache finds frames by the places of the composition as it stands now,
+    /// those of the film frames the edit did not change carried over, and the places it had when it last stood so (an
+    /// undo, a solo turned off) included.
+    fn edited(&mut self) {
+        let Some(now) = self.shown.as_ref().and_then(|s| s.session.fingerprint()) else {
+            return;
+        };
+        let changed = self
+            .print
+            .as_ref()
+            .map_or(Frames::All, |before| now.changed(before));
+        if let Some(cache) = &mut self.cache {
+            cache.set_edit(now.identity(), |film| changed.contains(film));
+        }
+        self.print = Some(now);
     }
 
     /// The sounds of what is drawn, played from now on (none: whatever played stops).
@@ -689,6 +878,17 @@ impl Stage {
                 }
             };
             match fetched {
+                Fetched::Stamp(stamp) => {
+                    if stamp != self.stamp {
+                        if let Some(cache) = &mut self.cache {
+                            cache.clear();
+                            if !self.origin.is_empty() {
+                                cache.keep_on_disk(baked_store(&self.origin), &stamp);
+                            }
+                        }
+                        self.stamp = stamp;
+                    }
+                }
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
                     let sounds = std::mem::take(&mut compiled.sounds);
@@ -705,10 +905,18 @@ impl Stage {
                             {
                                 self.here = Some(Here { over: h.over, tuned });
                             }
+                            // another composition: what played slow was another's
+                            let id = loaded.session.comp.as_ref().map(|c| c.id.clone()).unwrap_or_default();
+                            if id != self.heavy_of {
+                                self.heavy.forget();
+                                self.heavy_of = id;
+                            }
                             self.shown = Some(loaded);
+                            self.see();
                             self.pickable = pickable;
                             self.playback.cue_again();
                             self.last = None;
+                            self.edited();
                             self.drawn = hash;
                             self.loaded(events);
                         }
@@ -759,11 +967,13 @@ impl Stage {
                         den: comp.rate.den,
                     };
                     shown.session.comp = Some(*comp);
+                    self.see();
                     self.here = None;
                     self.compiled_tuned = over;
                     // what is drawn is no longer a source the loader compiled whole
                     self.drawn = 0;
                     self.last = None;
+                    self.edited();
                     events.push(("tuned", json!({})));
                 }
                 Fetched::Untuned(message, _) => events.push(("tuned", json!({ "error": message }))),
@@ -809,6 +1019,9 @@ impl Stage {
         events.push((
             "loaded",
             json!({
+                // the media files it names, as compiled (imports, constants and component inputs followed); null when
+                // they cannot all be told: the Studio draws it again when one of them changes
+                "media": files_named(c),
                 "width": c.width,
                 "height": c.height,
                 "fps": c.fps,
@@ -831,21 +1044,31 @@ impl Stage {
         self.shown.as_ref().and_then(|s| s.session.comp.as_ref())
     }
 
+    /// The viewpoint taken set in the composition drawn (one loaded or tuned since too).
+    fn see(&mut self) {
+        let view = self.seen.and_then(|s| s.view);
+        if let Some(c) = self.shown.as_mut().and_then(|s| s.session.comp.as_mut()) {
+            c.viewpoint = view;
+        }
+    }
+
     /// Answers the requests asked since the last answered, as the engine worker answers them; a draw is the view's own.
     fn answer(&mut self, events: &mut Vec<(&'static str, JsonValue)>) {
         let Some(shown) = &mut self.shown else {
             return;
         };
+        let mut shown_asked = false;
         for (id, ask) in &self.asks {
             if *id <= self.answered {
                 continue;
             }
             self.answered = *id;
-            // what solo and hide leave out may have changed: the frame is drawn again
-            self.last = None;
             let answered = serde_json::from_value::<Request>(ask.clone())
                 .map_err(|e| format!("request: {e}"))
-                .and_then(|req| shown.session.answer(req, None))
+                .and_then(|req| {
+                    shown_asked |= matches!(req, Request::Shown { .. });
+                    shown.session.answer(req, None)
+                })
                 .and_then(|step| match step {
                     Step::Done(v) => Ok(v),
                     _ => Err(
@@ -853,13 +1076,21 @@ impl Stage {
                             .into(),
                     ),
                 });
+            // with the viewpoint it was measured from (#1769): the Studio takes boxes from the one shown only
             events.push((
                 "answer",
                 match answered {
-                    Ok(answer) => json!({ "id": id, "answer": answer }),
-                    Err(error) => json!({ "id": id, "error": error }),
+                    Ok(answer) => json!({ "id": id, "answer": answer, "viewpoint": self.seen_n }),
+                    Err(error) => json!({ "id": id, "error": error, "viewpoint": self.seen_n }),
                 },
             ));
+        }
+        // solo and hide may draw another composition: the frame is drawn again, and the same composition again (solo
+        // off) finds its places again. Only then: every draw answers, and boxes, hit and values asked while dragging
+        // change nothing drawn, so hashing the composition for them took frame time from playing a heavy project.
+        if shown_asked {
+            self.last = None;
+            self.edited();
         }
     }
 
@@ -883,6 +1114,7 @@ impl Stage {
             return now.t;
         }
         self.behind = now.behind;
+        self.slowed = now.slowed;
         self.heard = now.t;
         if now.ended {
             events.push(("ended", json!({})));
@@ -902,6 +1134,9 @@ impl GpuRenderer for Stage {
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        // anything asked of the preview ends its rest: filling waits until it rests again
+        self.rested = None;
+        self.fill_failures = 0;
         match name {
             // every load is fetched and answered, the same source again too, as the engine page answers each: a load
             // left unanswered (a theme change of a TSX composition asks for the same URL) had the Studio's watchdog
@@ -946,6 +1181,15 @@ impl GpuRenderer for Stage {
                 self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
                 self.last = None;
             }
+            "viewpoint" => {
+                let seen = value.and_then(|v| serde_json::from_value::<Seen>(v.clone()).ok());
+                if seen != self.seen {
+                    self.seen_n = seen.map_or(0, |s| s.n);
+                    self.seen = seen;
+                    self.see();
+                    self.last = None;
+                }
+            }
             // the listening volume (studio/features/volume.tsx): 0 to 1.5
             "volume" => {
                 self.volume = value.and_then(JsonValue::as_f64).map(|v| v as f32);
@@ -980,6 +1224,7 @@ impl GpuRenderer for Stage {
                     self.tunes += 1;
                     if self.tune_here(t.over.as_ref()) {
                         self.last = None;
+                        self.edited();
                         self.tuned_here = true;
                     } else {
                         self.ask(Ask::Tune(t, self.tunes));
@@ -1005,6 +1250,7 @@ impl GpuRenderer for Stage {
     }
 
     fn render(&mut self, frame: &mut GpuFrame<'_>) {
+        let begun = Instant::now();
         let mut events: Vec<(&'static str, JsonValue)> = vec![];
         self.take_loaded(&mut events);
         if std::mem::take(&mut self.tuned_here) {
@@ -1012,13 +1258,15 @@ impl GpuRenderer for Stage {
         }
         self.answer(&mut events);
         let t = self.now(frame.time(), &mut events);
+        let exact = !self.real_time_now();
         // a machine with no output device reads no samples, and is not asked again each load
         if self.speaker.as_ref().is_some_and(Speaker::silent) {
             self.speaker = None;
             self.mute = true;
         }
         if let Some(speaker) = &self.speaker {
-            // the sound plays on from where the film is now, held while paused or while exact playing is behind
+            // the sound plays on from where the film is now, held while paused, muted while exact playing is behind or
+            // slowed
             speaker.at(
                 if self.playback.playing() {
                     self.heard
@@ -1027,7 +1275,7 @@ impl GpuRenderer for Stage {
                 },
                 Instant::now(),
                 self.playback.playing(),
-                self.behind,
+                self.behind || self.slowed,
             );
         }
         let (width, height, format) = (frame.width(), frame.height(), frame.format());
@@ -1071,14 +1319,12 @@ impl GpuRenderer for Stage {
             rate: *rate,
         };
         if self.playback.playing()
-            && let (Some(ticker), Some(started)) = (&self.ticker, self.playback.started())
+            && let Some(ticker) = &self.ticker
+            // the next film frame's start, on the view's clock at the play's pace, then on the system's
+            && let Some(next) = self
+                .playback
+                .clock_of((film + 1) as f64 * rate.den as f64 / rate.num.max(1) as f64)
         {
-            // the next film frame's start, on the view's clock, then on the system's
-            let next = Duration::from_secs_f64(
-                ((film + 1) as f64 * rate.den as f64 / rate.num.max(1) as f64
-                    - self.playback.from())
-                .max(0.0),
-            ) + started;
             ticker.at(Instant::now() + next.saturating_sub(frame.time()));
         }
         if self.playback.playing() {
@@ -1086,14 +1332,26 @@ impl GpuRenderer for Stage {
                 && *f == film
                 && *size == (width, height)
                 && *placed == self.placed
+                && match prims {
+                    Some(prims) => {
+                        gpu.draw(prims, frame.target());
+                        true
+                    }
+                    None => self.cache.as_mut().is_some_and(|cache| {
+                        cache.show_place(
+                            gpu,
+                            place_of(film, (width, height), self.placed, self.seen_n),
+                            frame.target(),
+                        )
+                    }),
+                }
             {
-                gpu.draw(prims, frame.target());
                 for (name, data) in events {
                     frame.emit(name, data);
                 }
                 return;
             }
-            let mut time = json!({ "t": t });
+            let mut time = json!({ "t": t, "viewpoint": self.seen_n });
             if !self.follow.is_empty()
                 && let Ok(Step::Done(boxes)) = session.answer(
                     Request::Boxes {
@@ -1112,42 +1370,68 @@ impl GpuRenderer for Stage {
             let until = std::time::Instant::now() + Duration::from_millis(500);
             self.playback.cue(&mut session.painter, comp, t, until);
         }
-        let mut drawn = match session.frame_at(at) {
-            Ok(drawn) => drawn,
-            Err(message) => {
-                events.push(("error", json!({ "message": message })));
-                for (name, data) in events {
-                    frame.emit(name, data);
+        // a frame drawn whole before is drawn from the cache: found where it was (the composition as it stands, the
+        // film frame, its place in the view), nothing is sampled, hashed or painted for it; else found by what it
+        // shows, nothing painted
+        // and kept on disk too, through the server the load came from: read back ahead of the frames played next
+        let cache = self.cache.get_or_insert_with(|| {
+            let mut cache = FrameCache::new(moga_gpu::memory::Ledger::shared());
+            if let Some(print) = &self.print {
+                cache.set_edit(print.identity(), |_| true);
+            }
+            if !self.origin.is_empty() {
+                cache.keep_on_disk(baked_store(&self.origin), &self.stamp);
+            }
+            cache
+        });
+        cache.give_way();
+        cache.tend(gpu);
+        let place = place_of(film, (width, height), self.placed, self.seen_n);
+        let prims = if cache.show_place(gpu, place, frame.target()) {
+            None
+        } else {
+            let mut drawn = match session.frame_at(at) {
+                Ok(drawn) => drawn,
+                Err(message) => {
+                    events.push(("error", json!({ "message": message })));
+                    for (name, data) in events {
+                        frame.emit(name, data);
+                    }
+                    return;
                 }
-                return;
+            };
+            lay_out(&mut drawn, (width, height), self.placed);
+            // playing, a frame is kept by its place alone: hashing a heavy frame can take longer than drawing it
+            let key = if self.playback.playing() {
+                Some(cache.place_key(place))
+            } else {
+                content_key(&drawn, &self.stamp, &session.painter.working)
+            };
+            if key.is_some_and(|key| cache.show(gpu, key, Some(place), frame.target())) {
+                None
+            } else {
+                let (prims, _) = session.painter.paint(&drawn);
+                // a frame with no key is drawn and not kept
+                let whole = key.is_some() && painted_whole(&session.painter, &prims);
+                let key = key.unwrap_or_default();
+                cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
+                Some(prims)
             }
         };
-        // drawn at the view's size: the composition where the Studio's canvas puts it, or fitted and centred
-        let (w, h) = (width as f64, height as f64);
-        let matrix = placing((drawn.width, drawn.height), (w, h), self.placed);
-        drawn.items.insert(
-            0,
-            Item::Push {
-                streak: None,
-                blur: 0.0,
-                matrix,
-                opacity: 1.0,
-                clip: None,
-                corners: None,
-                grade: None,
-                filter: None,
-                blend: Default::default(),
-                blend_space: None,
-                mask: None,
-                warp: None,
-                displace: None,
-            },
-        );
-        drawn.items.push(Item::Pop);
-        drawn.width = w;
-        drawn.height = h;
-        let (prims, _) = session.painter.paint(&drawn);
-        if !self.playback.playing()
+        // shown from the cache in real time: the clips still follow the clock (`Painter::follow_clips`)
+        if prims.is_none()
+            && session
+                .painter
+                .media
+                .as_ref()
+                .is_some_and(|m| m.real_time())
+            && session.comp.as_ref().is_some_and(|c| c.has_clips())
+            && let Ok(sampled) = session.frame_at(at)
+        {
+            session.painter.follow_clips(&sampled);
+        }
+        if prims.is_some()
+            && !self.playback.playing()
             && let (Some(media), Some(waker)) = (&session.painter.media, &self.waker)
         {
             let waker = waker.clone();
@@ -1159,8 +1443,120 @@ impl GpuRenderer for Stage {
         {
             self.playback.read_ahead(&mut session.painter, comp, t);
         }
-        // the engine submits its own work, before NSH submits the frame's encoder and shows the frame
-        gpu.draw(&prims, frame.target());
+        // the frames of the next half second not held in memory are read back from disk, if they were kept there
+        if self.playback.playing()
+            && let Some(cache) = &mut self.cache
+        {
+            let fps = rate.num as f64 / rate.den.max(1) as f64;
+            let ends = session
+                .comp
+                .as_ref()
+                .map_or(0, |c| (c.duration * fps).ceil() as i64);
+            let format = frame.target().texture().format();
+            for f in (film + 1..=film + (fps * PREROLL).ceil() as i64).take_while(|&f| f < ends) {
+                cache.want(
+                    place_of(f, (width, height), self.placed, self.seen_n),
+                    (width, height, format),
+                );
+            }
+        }
+        // exact playing paces itself by what its frames cost: those after this one, each drawn or found in the cache
+        if self.playback.playing() && exact {
+            let fps = rate.num as f64 / rate.den.max(1) as f64;
+            if let Some((at, took, kept, was)) = self.costing.take() {
+                let gap = begun.saturating_duration_since(at).as_secs_f64();
+                let cost = if self.behind { took.max(gap) } else { took };
+                self.costs.observe(kept, cost, fps);
+                // a frame that took longer than its time played slow
+                self.heavy.played(was, fps, cost > 1.0 / fps);
+            }
+            self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none(), film));
+            let ends = session
+                .comp
+                .as_ref()
+                .map_or(0, |c| (c.duration * fps).ceil() as i64);
+            let (view, placed, seen) = ((width, height), self.placed, self.seen_n);
+            let ahead = (film + 1..=film + (fps * PREROLL).ceil() as i64)
+                .take_while(|&f| f < ends)
+                .map(|f| {
+                    self.cache
+                        .as_ref()
+                        .is_some_and(|c| c.holds_place(place_of(f, view, placed, seen)))
+                });
+            self.playback.aim_pace(self.costs.aim(ahead, fps));
+        } else {
+            self.costing = None;
+        }
+        // playing in real time, a frame the clock skipped played slow
+        if self.playback.playing() && !exact {
+            let fps = rate.num as f64 / rate.den.max(1) as f64;
+            self.heavy
+                .played(film, fps, self.played.is_some_and(|p| film > p + 1));
+            self.played = Some(film);
+        } else {
+            self.played = None;
+        }
+        // resting, the frames of the heavy seconds nearest the playhead are filled into the cache, one a draw
+        if self.playback.playing() || self.request.is_some() {
+            self.rested = None;
+        } else if self.fill_failures < FILL_TRIES
+            && let Some(cache) = &mut self.cache
+            && let Some(comp) = &session.comp
+        {
+            let fps = rate.num as f64 / rate.den.max(1) as f64;
+            let ends = (comp.duration * fps).ceil() as i64;
+            let size = (width, height, frame.target().texture().format());
+            let placed = self.placed;
+            let seen = self.seen_n;
+            let held =
+                |c: &FrameCache, f: i64| c.holds_place(place_of(f, (width, height), placed, seen));
+            let rested = *self.rested.get_or_insert(begun);
+            // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back
+            let next = held(cache, film)
+                .then(|| self.heavy.to_fill(film, fps, ends, |f| held(cache, f)))
+                .flatten();
+            if let Some(f) = next {
+                let due = rested + Duration::from_secs_f64(REST);
+                if begun < due {
+                    if let Some(ticker) = &self.ticker {
+                        ticker.at(due);
+                    }
+                } else if let Ok(mut drawn) = session.frame_at(At {
+                    frame: f,
+                    rate: *rate,
+                }) {
+                    lay_out(&mut drawn, (width, height), placed);
+                    let (prims, _) = session.painter.paint(&drawn);
+                    let whole = painted_whole(&session.painter, &prims);
+                    let kept = cache.fill(
+                        gpu,
+                        place_of(f, (width, height), placed, seen),
+                        &prims,
+                        whole,
+                        size,
+                    );
+                    if kept {
+                        self.fill_failures = 0;
+                        if let Some(waker) = &self.waker {
+                            waker.wake();
+                        }
+                    } else if whole {
+                        // no room: the cache is full
+                        self.fill_failures = FILL_TRIES;
+                    } else {
+                        // a clip or picture not there yet: tried again once it is
+                        self.fill_failures += 1;
+                        if let (Some(media), Some(waker)) = (&session.painter.media, &self.waker) {
+                            let waker = waker.clone();
+                            media.redraw_when_ready(move || waker.wake());
+                        }
+                    }
+                } else {
+                    self.fill_failures += 1;
+                }
+            }
+        }
+        // kept for a frame shown from the cache too: exact playing holds the film to the frame after it
         self.last = self
             .playback
             .playing()
@@ -1168,7 +1564,11 @@ impl GpuRenderer for Stage {
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }
-        let behind = self.playback.playing() && self.behind;
+        if self.seen_told != self.seen_n {
+            self.seen_told = self.seen_n;
+            events.push(("viewpoint", json!({ "n": self.seen_n })));
+        }
+        let behind = self.playback.playing() && (self.behind || self.slowed);
         if behind != self.told {
             self.told = behind;
             events.push(("waiting", json!({ "waiting": behind })));

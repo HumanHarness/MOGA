@@ -6,7 +6,7 @@ import { TAGS_INPUT } from './library-rpc.ts';
 export type FileSource = { path: string } | { name: string; data: string } | { name: string; upload: string };
 
 export type ImportedFile = { name: string; path: string } & (
-  | { kind: MediaKind; id: string; src: string; colour?: string; autoColour?: true; describe?: string; folder?: string; files?: number }
+  | { kind: MediaKind; id: string; src: string; colour?: string; detected?: string; autoColour?: true; describe?: string; folder?: string; files?: number }
   | { kind: 'document'; pages?: number; chars: number; scanned?: true }
   | { kind: 'asset' | 'composition' | 'codebase' | 'skill' | 'component' }
 );
@@ -24,6 +24,14 @@ export const fileImportInputs = {
         ],
         description: "A built-in colour interpretation, ocio:<space> of the project's colour configuration, or null for its own tags",
       },
+    },
+  },
+
+  media_look: {
+    type: 'object',
+    required: ['media'],
+    properties: {
+      media: { type: 'string', description: "The video or picture: media:<id>, its path under media/, or a linked video's path" },
     },
   },
 

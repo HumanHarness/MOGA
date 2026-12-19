@@ -11,6 +11,8 @@ import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
 import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
+import type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
+export type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
 
 /** A step into a value: an object's key, `#<id>` for the item with that id in an id-keyed array, or `@<prop>` for the
  * items with that prop in a prop-keyed one. */
@@ -63,6 +65,9 @@ export type ToRoom =
       keys?: boolean;
       /** it reads items' birth stamps (BORN) and keeps them in its own changes */
       born?: boolean;
+      /** this process's id, new each start: a lease its device held under another process ended with that process
+       * (sync.md#chats) */
+      proc?: string;
     })
   /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
    * this copy's first upload into a room it found empty, taken only while the room still is (sync.md#layers) */
@@ -80,17 +85,29 @@ export type ToRoom =
       /** kept versions (Kept ids) this change puts back: the room lets them go (sync.md#offline) */
       settle?: string[];
       seed?: true;
+      /** made while this copy ran an ask under this lease: the room applies it only while the lease is current, else
+       * answers `fenced` (sync.md#chats) */
+      lease?: Lease;
     })
   | (ProjectSupport & { t: 'resync' })
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
   | { t: 'turn'; chat: string; messages: unknown[] }
-  | { t: 'done'; id: string }
+  /** epoch: the home ran it under that lease; none: the asker takes it back (untaken) or cancels it */
+  | { t: 'done'; id: string; epoch?: number }
   | { t: 'stop'; chat: string }
+  /** the home device takes an ask before it runs it: answered `taken` (its lease) or `lease` (refused) */
+  | { t: 'take'; id: string }
+  /** the home asks, before a tool runs, that its lease holds and the asker may still edit: `checked` or `lease` */
+  | { t: 'check'; id: string; epoch: number }
+  /** a person looked at an ask whose outcome is unknown and asks for it to run again */
+  | { t: 'confirm'; id: string }
+  /** a person gives up waiting on a silent home that took an ask: its outcome is unknown (or waiting again, nothing
+   * having happened under it) */
+  | { t: 'giveup'; id: string }
   /** who is on the project on this device now (presence, studio.md#presence): passed on, never kept; device: its name;
    * fresh: this copy just joined, so the others tell theirs back */
   | { t: 'presence'; list: RoomPresence[]; device?: string; fresh?: true };
-export type Device = { id: string; name: string };
 /** One participant as a device tells the others (ops/presence.ts Participant, without its clocks). */
 export type RoomPresence = {
   id: string;
@@ -139,9 +156,6 @@ export type Over = { file: string; path: Seg[]; device?: Device; base?: unknown 
  * base: for a curve, the one the replacing change was made on, so putting it back brings only the stretches that clash;
  * by: whose value it was; replacedBy: the device whose change replaced it; at: when (ms). */
 export type Kept = { id: string; file: string; path: Seg[]; value?: unknown; base?: unknown; rev: number; at: number; by?: Device; replacedBy?: Device };
-/** A message sent to a chat from a copy that is not its home device (sync.md#chats): the room keeps it until the home
- * device has run it, and tells every copy it waits. input is chat_send's, without stream. */
-export type Ask = { id: string; chat: string; home: Device; input: Record<string, unknown>; at: string };
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */
@@ -177,6 +191,8 @@ export type FromRoom =
       keys?: true;
       /** the copy's first upload refused: the room had a project by then, and this is it */
       refused?: true;
+      /** the room let go of this copy's id (unheard of for 30 days) and its log no longer says whether its last change landed */
+      forgot?: true;
       /** every value the room keeps to put back (sync.md#offline): a room from before says none */
       kept?: Kept[];
     }
@@ -191,10 +207,28 @@ export type FromRoom =
     }
   | Applied
   | { t: 'progress'; by: string; file: string; done: number; total: number; name?: string }
-  | { t: 'ask'; ask: Ask; online: boolean }
+  /** state: where the ask is (a room from before says none: it has no leases); taken: the copy holding its lease;
+   * acted: something was done under a lease (a change landed, a tool was checked); commits: the changes that landed */
+  | {
+      t: 'ask';
+      ask: Ask;
+      online: boolean;
+      state?: AskState;
+      taken?: { copy: string; epoch: number };
+      acted?: true;
+      commits?: Landed[];
+      confirmed?: number;
+    }
   | { t: 'turn'; by: string; chat: string; messages: unknown[] }
-  | { t: 'done'; id: string }
+  /** why: it was cancelled (access ended, or a person cancelled it while it was taken) */
+  | { t: 'done'; id: string; why?: LeaseWhy }
   | { t: 'stop'; chat: string }
+  | { t: 'taken'; id: string; epoch: number; by: string }
+  | { t: 'checked'; id: string; epoch: number }
+  /** a take or check refused, or a lease this copy held ended */
+  | { t: 'lease'; id: string; why: LeaseWhy }
+  /** this copy's change (seq) carried a lease that is not current: the room applied none of it */
+  | { t: 'fenced'; seq: number; id: string; why: LeaseWhy }
   /** who is on the project on another copy's device (an empty list: that copy left) */
   | { t: 'presence'; by: string; device?: string; list: RoomPresence[]; fresh?: true }
   // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own.
@@ -734,6 +768,12 @@ export const hasTsxParser = () => tsxParser !== null;
 
 /** A file's value from its bytes: JSON for `.json` (its text when it does not parse); a composition's TSX as its tree
  * (its text when it does not parse, which live sync holds back: ops/live-tsx.ts); text otherwise. */
+/** Whether sync reads a file as JSON (parseFile): a `.json` file, not one of a package's or a branch's. Its value is its
+ * text only when it does not parse. */
+export function jsonDocument(path: string): boolean {
+  return path.endsWith('.json') && !inPackage(path) && !branchHash(path.slice(path.lastIndexOf('/.branches/') + 1));
+}
+
 export function parseFile(path: string, text: string): unknown {
   if (isTsxPath(path) && tsxParser) {
     try {
@@ -742,7 +782,7 @@ export function parseFile(path: string, text: string): unknown {
       return text;
     }
   }
-  if (!path.endsWith('.json') || inPackage(path) || branchHash(path.slice(path.lastIndexOf('/.branches/') + 1))) return text;
+  if (!jsonDocument(path)) return text;
   try {
     return JSON.parse(text);
   } catch {

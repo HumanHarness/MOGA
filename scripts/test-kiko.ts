@@ -1,5 +1,6 @@
 // Run from the repository root with the pinned nsh on PATH. Use --dark for dark captures.
 import { kikoCameraTurn } from './kiko-camera-agent.ts';
+import { checkFocusFile, focusSource, poses } from './kiko-focus-check.ts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -11,6 +12,10 @@ import { tsxElementParams } from '../ops/registry/tsx-read.ts';
 import { registry } from '../ops/registry.ts';
 import { compileTsx, tsxProps } from '../ops/tsx-compile.ts';
 import { createHandler, listen } from '../server/http.ts';
+import { pointUnder, type Point3 } from '../core/pick-under.ts';
+import { serveEngine } from '../test/engine-ask.ts';
+import { axisWrites, checkAxisWrites, checkViewWrites, readAxisBack } from './kiko-axis-read.ts';
+import { convertOnOpen } from '../ops/registry/convert-project.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const run = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-kiko-'));
@@ -23,20 +28,38 @@ const along = process.argv.includes('--path');
 const multi = along || process.argv.includes('--multi');
 const orbit = multi || process.argv.includes('--orbit');
 const agent = process.argv.includes('--agent');
-const depth = process.argv.includes('--depth');
-const check = depth
-  ? 'checkDepth'
-  : agent
-    ? 'checkCameraAgent'
-    : orbit
-      ? 'checkOrbit'
-      : rig
-        ? 'checkControls'
-        : trace
-          ? 'checkTrace'
-          : process.argv.includes('--mapping')
-            ? 'checkMapping'
-            : 'checkKiko';
+// --axis: the preview's 3D handles (arrows, then rings in world and local axes) on Kiko's depth (#2000), screenshots in
+// out/2000r
+const axis = process.argv.includes('--axis');
+// --views: the preview's top and free viewpoints with both cameras' frustums and paths, and the card's Z arrow dragged
+// in the top view (#1769), screenshots in out/1769
+const views = process.argv.includes('--views');
+const focus = process.argv.includes('--focus');
+// a camera with a baked path made to follow Kiko natively, saved, reopened and stopped (issue 627)
+const follow = process.argv.includes('--follow');
+const opened = axis || views;
+const depth = opened || process.argv.includes('--depth');
+const check = follow
+  ? 'checkFollow'
+  : focus
+    ? 'checkFocus'
+    : views
+      ? 'checkViews'
+      : axis
+        ? 'checkAxis'
+        : depth
+          ? 'checkDepth'
+          : agent
+            ? 'checkCameraAgent'
+            : orbit
+              ? 'checkOrbit'
+              : rig
+                ? 'checkControls'
+                : trace
+                  ? 'checkTrace'
+                  : process.argv.includes('--mapping')
+                    ? 'checkMapping'
+                    : 'checkKiko';
 const mapping = process.argv.includes('--mapping');
 const theme = process.argv.includes('--dark') ? 'dark' : 'light';
 process.env.MOGA_HOME = path.join(run, 'home');
@@ -102,9 +125,49 @@ if (along) {
     ),
   );
 }
+// the path an agent used to bake: a key every 0.1 s
+const baked = (from: number, to: number) =>
+  '{[' + Array.from({ length: 31 }, (_, i) => `{at:${i / 10},value:${+(from + ((to - from) * i) / 30).toFixed(2)}}`).join(',') + ']}';
+const FOLLOW = `import Kiko from '../components/kiko.tsx';
+
+export default (
+  <Composition id="acceptance" background="#131933" width={1080} height={540} fps={30} duration={3}>
+    <Rect id="moon" x={540} y={248} z={-420} w={576} h={576} radius={288} fill="#323b76" />
+    <Rect id="star" x={190} y={142} z={-100} w={34} h={34} radius={17} fill="#ffd18d" />
+    <Rect id="planet" x={910} y={338} z={-110} w={90} h={90} radius={45} fill="#6ee1d7" />
+    <Kiko id="kiko" x={[{at:0,value:300},{at:0.4,value:300},{at:1.6,value:780,ease:"inOut"},{at:3,value:780}]}
+      y={(t) => 270 + 24 * sin(t * 5)} scale={0.9} glasses={1} glassesColor="#4253ad" blink={false} />
+    <Camera id="cam" lens={900} x=${baked(300, 780)} y={270} z={900} />
+  </Composition>
+);
+`;
+if (follow) fs.writeFileSync(entryFile, FOLLOW);
 if (depth) fs.writeFileSync(entryFile, fs.readFileSync(path.join(dir, 'compositions/depth.tsx'), 'utf8').replace('id="depth"', 'id="acceptance"'));
+if (focus) fs.writeFileSync(entryFile, focusSource(fs.readFileSync(path.join(dir, 'compositions/depth.tsx'), 'utf8')));
 if (agent) fs.copyFileSync(path.join(repo, 'engine/fixture/projects/kiko', file), entryFile);
-const ctx = createContext(dir);
+// --axis opens the project as `moga serve` does (opened, a project in an older format moved to today's before anything
+// else), so the reads by `moga mcp` and the Agent afterwards open it as it is: a format move made by the first of them
+// would be a migration, and undo stops at one (ops/history.ts MIGRATIONS)
+const ctx = createContext(dir, opened ? { opened: true } : undefined);
+if (opened)
+  await convertOnOpen(
+    ctx,
+    (n, i, c) => registry.runOp(n, i, c),
+    (m) => console.log('opened:', m),
+  );
+// what the Studio writes through the server: the camera tool's move_camera calls (#1768, --depth)
+const cameraMoves: Record<string, unknown>[] = [];
+// and the 3D handles' transform_elements { shift } and { rotate: { x, y, z } } (#2000, --axis)
+const handles = axisWrites(ctx, file);
+// the composition as the Studio opened it, before anything it wrote (--views: a viewpoint is never in it)
+const original = fs.readFileSync(entryFile, 'utf8');
+const runOp = registry.run.bind(registry);
+registry.run = (name, input, c) => {
+  if (name === 'move_camera') cameraMoves.push(input as Record<string, unknown>);
+  return handles.watch(name, input, () => runOp(name, input, c)) ?? runOp(name, input, c);
+};
+// where each camera stands and looks before the Studio touches the focus
+const before = focus ? await poses(ctx) : undefined;
 // A Studio turn begins after projectForOpen has upgraded the fixture. A migration is an undo boundary.
 if (agent) await registry.run('separate_compositions', {}, ctx);
 const replyId = agent ? await kikoCameraTurn(ctx) : undefined;
@@ -171,8 +234,9 @@ if (trace) {
   );
   fs.writeFileSync(path.join(dir, 'chats', chat.id + '.json'), JSON.stringify(chat));
 }
-const out = path.join(repo, 'out/studio-nsh');
+const out = path.join(repo, follow ? 'out/627' : 'out/studio-nsh');
 fs.mkdirSync(out, { recursive: true });
+if (focus) fs.mkdirSync(path.join(repo, 'out/2001'), { recursive: true });
 try {
   const server = await listen(createHandler(ctx.project, { registry, ctx }));
   try {
@@ -201,6 +265,76 @@ try {
       }
       const result = await compileTsx(dir, file);
       assert(result.composition, JSON.stringify(result.diagnostics));
+      if (follow) {
+        const text = fs.readFileSync(entryFile, 'utf8');
+        type Follow = { camera: string; on: string | null; spring: unknown; parked: boolean; point: number[] | null; eye: number[] };
+        const read = async (at: number) =>
+          ((await registry.run('camera_rig', { composition: 'acceptance', cuts: true, at }, ctx)) as { follow: Follow[] }).follow[0]!;
+        if (!reopen) {
+          assert.match(text, /follow=\{ref\('kiko'\)\}/);
+          assert.match(text, /followSpring=\{\{bounce: 0\.3, duration: 0\.8\}\}/);
+          assert.match(text, /moga-parked follow place/);
+          // at rest on Kiko before it sets off, trailing it on the way, past it a little after it stops (bounce 0.3)
+          const [rest, moving, after] = [await read(0.3), await read(1.0), await read(1.9)];
+          assert.deepEqual([rest.on, rest.parked], ['kiko', true]);
+          assert.ok(Math.abs(rest.eye[0]! - 300) < 0.5, 'at rest ' + rest.eye);
+          assert.ok(moving.eye[0]! < 540, 'trails ' + moving.eye);
+          assert.ok(after.eye[0]! > 780, 'overshoots a little ' + after.eye);
+        } else {
+          // stopped: the baked path is back exactly, nothing parked or following
+          assert.doesNotMatch(text, /follow=|followSpring|moga-parked/);
+          assert.ok(text.replace(/\s+/g, '').includes('x=' + baked(300, 780)), 'baked path back');
+          assert.equal((await read(1)).on, null);
+        }
+        continue;
+      }
+      if (focus) {
+        console.log(
+          'focus sharpness',
+          JSON.stringify(await checkFocusFile(ctx, entryFile, before, path.join(repo, 'out/2001/focus-' + theme + (reopen ? '-reopen' : '-edit')))),
+        );
+        continue;
+      }
+      if (views) {
+        if (!reopen) await checkViewWrites(ctx, dir, file, entryFile, handles, cameraMoves, original);
+        continue;
+      }
+      if (axis) {
+        if (!reopen) {
+          checkAxisWrites(handles.list);
+          await readAxisBack(ctx, dir, file, entryFile, handles);
+        }
+        continue;
+      }
+      if (depth && !reopen) {
+        // #1768: the orbit drag from the frame's centre, the pass's last change, wrote one move_camera about the point
+        // the stage said is under it: Kiko, at life size, where the engine's hit finds it on the composition as it was
+        // (nothing at the centre was changed before it)
+        const orbit = cameraMoves.find((m) => m.orbit);
+        assert.ok(orbit, 'the orbit drag wrote a move: ' + JSON.stringify(cameraMoves));
+        const about = orbit.about as Point3 | undefined;
+        assert.ok(Array.isArray(about) && about.length === 3, 'it turned about the point under the press: ' + JSON.stringify(orbit));
+        // the composition as it was pressed on: Kiko's depth, untouched before the drag
+        const was = path.join(run, 'was');
+        fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), was, { recursive: true });
+        const engine = serveEngine(was);
+        try {
+          await engine.load('compositions/depth.tsx');
+          // the camera filming where it was pressed, named as camera_rig read it
+          const filming = (await registry.run('camera_rig', { composition: 'depth', at: Number(orbit.at ?? 0) }, createContext(was))) as { camera: string };
+          assert.equal(orbit.camera, filming.camera);
+          const centre = pointUnder(await engine.hit(Number(orbit.at ?? 0), [540, 270]));
+          assert.ok(centre && Math.hypot(...([0, 1, 2] as const).map((i) => about[i]! - centre[i]!)) < 4, JSON.stringify({ about, centre }));
+          assert.ok(Math.abs(about[2]) < 1e-6, 'Kiko is at life size: ' + JSON.stringify(about));
+          console.log('orbit about the point under the press:', JSON.stringify({ about, centre, move: orbit }));
+        } finally {
+          engine.close();
+        }
+        // the orbit was the last change: taken back, so the reopened project is the one the rest of the pass left
+        const moved = fs.readFileSync(entryFile, 'utf8');
+        await registry.run('undo', {}, ctx);
+        assert.notEqual(fs.readFileSync(entryFile, 'utf8'), moved, 'the orbit is undone');
+      }
       if (depth) {
         const card = await tsxElementParams(ctx, file, { element: 'card', t: 1.5 });
         assert.equal(card.depth?.projection, 'default-50mm');
@@ -335,25 +469,33 @@ try {
     }
     const capture = path.join(
       out,
-      depth
-        ? 'depth-kiko'
-        : agent
-          ? 'agent-kiko'
-          : along
-            ? 'path-kiko'
-            : multi
-              ? 'multi-kiko'
-              : orbit
-                ? 'orbit-kiko'
-                : rig
-                  ? 'controls-kiko'
-                  : trace
-                    ? fanout
-                      ? 'fanout-kiko'
-                      : 'chain-kiko'
-                    : mapping
-                      ? 'mapped-kiko'
-                      : 'kiko',
+      follow
+        ? 'follow-kiko'
+        : focus
+          ? 'focus-kiko'
+          : views
+            ? 'views-kiko'
+            : axis
+              ? 'axis-kiko'
+              : depth
+                ? 'depth-kiko'
+                : agent
+                  ? 'agent-kiko'
+                  : along
+                    ? 'path-kiko'
+                    : multi
+                      ? 'multi-kiko'
+                      : orbit
+                        ? 'orbit-kiko'
+                        : rig
+                          ? 'controls-kiko'
+                          : trace
+                            ? fanout
+                              ? 'fanout-kiko'
+                              : 'chain-kiko'
+                            : mapping
+                              ? 'mapped-kiko'
+                              : 'kiko',
     );
     fs.cpSync(path.join(repo, 'engine/fixture/projects/kiko'), capture, { recursive: true });
     fs.cpSync(path.join(dir, 'components'), path.join(capture, 'components'), { recursive: true });

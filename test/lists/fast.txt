@@ -9,6 +9,7 @@ test/agent-tools.test.ts
 test/analytics.test.ts
 test/app-net.test.ts
 test/ax-issue.test.ts
+test/axis-handles.test.ts
 test/backgrounds.test.ts
 test/bake-compression.test.ts
 test/bake-expression.test.ts
@@ -25,6 +26,11 @@ test/bundles.test.ts
 test/cache-store.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
+test/camera-focus-surfaces.test.ts
+test/camera-focus.test.ts
+test/camera-follow-monkey.test.ts
+test/camera-follow-surfaces.test.ts
+test/camera-follow.test.ts
 test/camera-pad.test.ts
 test/camera-tools-monkey.test.ts
 test/camera-view.test.ts
@@ -32,11 +38,13 @@ test/carry-over.test.ts
 test/cef-download.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
+test/chat-ask.test.ts
 test/chat-index.test.ts
 test/chat-store-rpc.test.ts
 test/chat-tsx.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
+test/clip-stills.test.ts
 test/cloud-cover.test.ts
 test/cloud-parallel.test.ts
 test/cloud-projects-rpc.test.ts
@@ -75,6 +83,7 @@ test/convert-space.test.ts
 test/convert-track.test.ts
 test/cost-lint.test.ts
 test/covers.test.ts
+test/crash-recovery.test.ts
 test/crop-fit.test.ts
 test/curve-maths.test.ts
 test/curve-presets.test.ts
@@ -137,6 +146,7 @@ test/footage.test.ts
 test/format-wasm.test.ts
 test/format.test.ts
 test/frame-diff.test.ts
+test/frame-gesture.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
 test/frame-rpc.test.ts
@@ -187,6 +197,7 @@ test/inbox.test.ts
 test/industrial-ui.test.ts
 test/inertia.test.ts
 test/infra-cost.test.ts
+test/input-space-sync.test.ts
 test/isolate.test.ts
 test/key-pick.test.ts
 test/key-shape.test.ts
@@ -198,11 +209,14 @@ test/layer-cst.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
+test/let-go.test.ts
 test/library-sort.test.ts
 test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
 test/listen-volume.test.ts
+test/live-agent-attribution.test.ts
+test/live-agent-handoff.test.ts
 test/live-agent-monkey.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
@@ -215,9 +229,11 @@ test/live-project-sources.test.ts
 test/live-read.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
+test/live-sync-long-offline.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
+test/live-sync-weak.test.ts
 test/live-sync.test.ts
 test/live-undo-delivery.test.ts
 test/live-undo.test.ts
@@ -262,6 +278,7 @@ test/number-precision.test.ts
 test/operation-words.test.ts
 test/ops-motion.test.ts
 test/ops.test.ts
+test/orbit-under-cursor.test.ts
 test/orchestrate.test.ts
 test/org-life.test.ts
 test/org-rpc.test.ts
@@ -323,6 +340,7 @@ test/render-queue-rpc.test.ts
 test/reply-mentions.test.ts
 test/reveal.test.ts
 test/review.test.ts
+test/room-ask-away.test.ts
 test/room-inflight.test.ts
 test/room-keep.test.ts
 test/room-meta.test.ts
@@ -387,11 +405,13 @@ test/tool-bindings.test.ts
 test/tool-console.test.ts
 test/tool-panel.test.ts
 test/toolset.test.ts
+test/track-clip-keys.test.ts
 test/trail.test.ts
 test/transitions.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
 test/tsx-attr.test.ts
+test/tsx-camera-focus-monkey.test.ts
 test/tsx-camera-monkey.test.ts
 test/tsx-camera-moves.test.ts
 test/tsx-camera.test.ts
@@ -415,6 +435,7 @@ test/tsx-new.test.ts
 test/tsx-nodes.test.ts
 test/tsx-notes.test.ts
 test/tsx-open.test.ts
+test/tsx-ops-entries.test.ts
 test/tsx-ops-monkey.test.ts
 test/tsx-paste.test.ts
 test/tsx-project-rules.test.ts
@@ -445,6 +466,7 @@ test/value-tune.test.ts
 test/version-grid-sound.test.ts
 test/version-grid-time.test.ts
 test/video-sound.test.ts
+test/viewpoint-monkey.test.ts
 test/wait-feedback.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts

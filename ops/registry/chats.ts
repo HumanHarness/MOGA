@@ -3,7 +3,7 @@
 // OPERATIONS at their place, so the order every surface shows stays the same.
 import { ORCH } from '../../core/chat-turn-rpc.ts';
 import { S, UIStream, background } from './inputs.ts';
-import { liveAsk, liveShow, liveStop } from '../live-sync.ts';
+import { liveAbandon, liveAsk, liveShow, liveStop, liveUnknown } from '../live-sync.ts';
 import type { Context } from '../context.ts';
 import { ENGINES } from '../../agent/engines.ts';
 import { readOrchestration, writeOrchestration } from '../../agent/orchestrate.ts';
@@ -31,9 +31,14 @@ export const CHAT_OPERATIONS: Operation[] = [
   }),
   rpcOperation('get_chat', {
     fr: 'FR8',
-    description: 'One conversation with its messages: quotes, mentions, the skill used, and the tools the agent called.',
+    description:
+      'One conversation with its messages: quotes, mentions, the skill used, and the tools the agent called. When a message sent to its home device may or may not have run (that device stopped mid-turn), also waiting (that message\'s id), state "unknown" and the commits that landed under it: read them before chat_send with confirm runs it again.',
     positional: ['id'],
-    run: (ctx, i) => liveShow(ctx.project.dir, ctx.chats.get(i.id)),
+    run: (ctx, i) => {
+      const c = liveShow(ctx.project.dir, ctx.chats.get(i.id));
+      const doubt = liveUnknown(ctx.project.dir, i.id);
+      return doubt ? { ...c, ...doubt } : c;
+    },
   }),
   rpcOperation('new_chat', {
     fr: 'FR8',
@@ -65,6 +70,7 @@ export const CHAT_OPERATIONS: Operation[] = [
       const streaming = i.stream && ctx.surface === 'http';
       // live sync: a chat whose session lives on another device runs there; here it waits, shown by get_chat
       const away = liveAsk(ctx.project.dir, ctx.chats.get(i.chat), i);
+      if ('confirmed' in away) return { chat: i.chat, waiting: away.confirmed, home: ctx.chats.get(i.chat).home?.name ?? '' };
       if ('ask' in away) return streaming ? new UIStream(ctx.chats.stream(i.chat)) : { chat: i.chat, waiting: away.ask.id, home: away.ask.home.name };
       // what waited for the home device (offline) is carried into this turn, run here
       if (away.carried.length) i = { ...i, text: [...away.carried, i.text].join('\n\n') };
@@ -110,7 +116,13 @@ export const CHAT_OPERATIONS: Operation[] = [
     description: "Stop the agent's answer in a conversation.",
     positional: ['id'],
     // live sync: a turn running on the chat's home device is stopped there
-    run: (ctx, i) => (liveStop(ctx.project.dir, ctx.chats.get(i.id)) ? { stopped: true, on: 'home' } : ctx.chats.stop(i.id)),
+    // a message whose home went silent mid-turn, or whose outcome is unknown, is given up on first (never run again)
+    run: (ctx, i) =>
+      liveAbandon(ctx.project.dir, i.id)
+        ? { stopped: true, on: 'home', abandoned: true }
+        : liveStop(ctx.project.dir, ctx.chats.get(i.id))
+          ? { stopped: true, on: 'home' }
+          : ctx.chats.stop(i.id),
   }),
   rpcOperation('withdraw_message', {
     writes: true,

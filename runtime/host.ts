@@ -21,6 +21,10 @@
 //                                                            drag began on: path [[x, y], …] as drawn from there), and where each is; with
 //                                                            `to`, every layer in it on any frame from t to to (no boxes),
 //                                                            the stage left on the frame it showed
+//   → { type: "point", x, y, t?, seq }                     ← { type: "point", seq, point: null }: the engine's stages say
+//                                                            where the scene under the point stands in the filming
+//                                                            camera's space (core/pick-under.ts pointUnder); this one has
+//                                                            no camera space
 //   → { type: "pick", x, y, hover?, seq? }                  ← { type: "pick", hover, seq?, scene, layers: [{ layer, box }] }
 //                                                              every layer under the point, topmost first
 //   → { type: "follow", picks: [{ scene, layer }] }        ← { type: "boxes", t, boxes: [{ scene, layer, box, frame? }] } now and
@@ -59,6 +63,7 @@ import { handSoundTo, hear, setVolume } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, touches, type Box, type Outline } from './region.ts';
 import { previewDocument } from '../core/preview-document.ts';
+import type { PageLook } from '../core/colour-interpretations.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
@@ -84,7 +89,8 @@ type Msg = {
   composition?: string;
   asset?: string;
   reference?: string;
-  colour?: string;
+  /** the reference's colour interpretation: a built-in one's id, or a config space's look (media_look) */
+  colour?: string | PageLook;
   held?: boolean;
   /** The reference's bytes, as a data: URL (the web, where the stage's frame has no origin to fetch from). */
   src?: string;
@@ -310,7 +316,7 @@ function withFiles<T>(v: T): T {
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
 let video: HTMLVideoElement | null = null;
 let interpreted: HTMLCanvasElement | undefined;
-type ReferenceLook = (video: HTMLVideoElement, id: string, canvas: HTMLCanvasElement, signal: AbortSignal) => Promise<void>;
+type ReferenceLook = (video: HTMLVideoElement, look: string | PageLook, canvas: HTMLCanvasElement, signal: AbortSignal) => Promise<void>;
 /** Stops the reference's sound following the listening volume. */
 let unhear = () => {};
 function showVideo(on: boolean) {
@@ -324,7 +330,7 @@ function showVideo(on: boolean) {
     video = null;
   }
 }
-async function loadReference(ref: string, signal: AbortSignal, src?: string, seq?: number, colour?: string) {
+async function loadReference(ref: string, signal: AbortSignal, src?: string, seq?: number, colour?: string | PageLook) {
   const clip = await prepareReference(ref, src, signal, filesIn, files, ownUrl, () => {
     showVideo(true);
     if (!video) {
@@ -499,6 +505,7 @@ async function handle(m: Msg) {
     seekVideo();
     return;
   }
+  if (m.type === 'point') return reply({ type: 'point', seq: m.seq, point: null });
   // what is under a point or a region is read off the latest frame
   if (drawing && (m.type === 'pick' || m.type === 'hit' || m.type === 'near' || m.type === 'drawn')) draw();
   if (!video && ['pick', 'hit', 'near', 'drawn', 'follow'].includes(m.type)) window.MOGA?.inspectFrame();

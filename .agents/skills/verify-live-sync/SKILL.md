@@ -12,6 +12,7 @@ Two checks, one per layer:
 ```
 pnpm verify:sync                                  # TLA+: formal/sync/Room.tla, every order in a small model (about two minutes)
 SEEDS=200 COPIES=4 DROPS=1 node --test test/live-sync-order.test.ts   # the real code, random orders (pnpm test runs 12 seeds)
+WEAK_SCALE=20,50 node --import ./test/home.ts --test test/live-sync-weak-scale.test.ts  # 10/20/50 copies, weak network (fast list: 10)
 ```
 
 `verify:sync` needs `java`; it uses `TLA2TOOLS=<tla2tools.jar>` when set, else downloads TLC 1.7.4 once to `~/.cache/moga-tla` (formal/tlc.mjs checks its sha256). Each config prints `ok` or `DIFF`; exit 0 when every config gives the result in `EXPECT` in `formal/sync/check.mjs`.
@@ -26,6 +27,17 @@ SEEDS=200 COPIES=4 DROPS=1 node --test test/live-sync-order.test.ts   # the real
 | `DeafFull.cfg`, `DeafQuit.cfg`, `DeafFail.cfg` | the folder's watcher may drop any of an edit's events (`Deaf = TRUE`: a Mac's FSEvents in a burst, an edit outside MOGA); the copy looks at its files' stamps before it sends, every `LOOK_MS` and before it measures what the room sent against what changed here (`Rescan = "full"`, `ops/live-stamps.ts`); with a quit, and with the room failing | every rule holds, and `Converge` (liveness, `FairSpec`): every edit reaches every copy (about 1.3M, 62K and 204K states) |
 | `Deaf.cfg` | the copy before it looked at stamps (`Rescan = "none"`): it sent only what the watcher reported | `Kept` broken: the room's next change to the file is written over the edit |
 | `DeafSend.cfg`, `DeafLate.cfg` | stamps looked at only before a send (`Rescan = "send"`, #1058 at first) | `Kept` broken as above; with `Kept` left out, `Converge` broken: an edit whose every event was dropped is never sent |
+
+**A copy away for long** (`formal/sync/LongAway.tla`, run by the same command, alone with `node formal/sync/check.mjs LongAway`; `test/live-sync-long-offline.test.ts`): its link paused after ten minutes offline and started again, or its process ended, while the room's log and its record of the copy (30 days) let go. **`NoSilentLoss`**: once quiet, the copy's last edit landed or is kept aside (`.moga/dropped/<rev>/`); **`NoReplay`**: a landed edit is never applied again over a later value.
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `LongAway.cfg` | the code: a paused link measures every file on starting again; a room that forgot the copy says `forgot`, and says it again to a hello whose answer was lost, and the copy keeps its unsure change aside | both hold |
+| `LongAwayPause.cfg` | a paused link took its stamps again on starting | `NoSilentLoss` broken |
+| `LongAwayForgot.cfg` | the room answered 0 applied for a copy it forgot | `NoReplay` broken |
+| `LongAwayLost.cfg` | the answer to a forgotten copy's hello lost (`LostAnswer`), and the room kept 0 applied after it (`KeepAnswer = FALSE`) | `NoReplay` broken: the second hello heard nothing landed |
+| `LongAwayGuess.cfg` | the change sent again when the room's value is still the one the copy agreed | `NoReplay` broken: another write set it back |
+| `LongAwayWitness.cfg` | the code | `NoAside` broken: the kept-aside path is reached |
 
 `Room.cfg` also checks **`Noticed`**: with every write heard, a copy with nothing on its way knows of every file that differs from what the room last agreed. It found two bugs the model could not see while a copy sent whatever differed (below, 5 and 6).
 
@@ -81,6 +93,7 @@ The model abstracts a curve to four cells and the merge rule to "no common cell"
 - `DIFF` on `Room`: the change broke agreement, or the model no longer matches the code. TLC prints the shortest path: read it with the pstack `/statechart` skill and tell each step in the code's words. Reproduce it on the real code the way `test/live-sync-order.test.ts` does before calling it a bug; if it does not reproduce, fix the model, never the property.
 - `DIFF` on `Before` that reads `pass`: the model can no longer find the bug it was built to catch. Undo that change.
 - A failing seed in the random test prints which promise broke; rerun that seed alone with `--test-name-pattern="seed N:"`.
+- A failing weak-network session (`test/live-weak-session.ts`) prints its `WEAK_SEED=…` replay line and its last events (cuts, offline stretches, restarts, edits by copy).
 - When a change to the covered code is intended, update the action it changes in `Room.tla`, one indivisible step in the code per action, with the code reference in its comment.
 
 ## Coverage

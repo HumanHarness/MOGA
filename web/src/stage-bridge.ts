@@ -10,10 +10,13 @@
 // Its other messages (load, its answers) are the stage's own protocol (runtime/host.ts).
 
 import { applyLook, cameraFrame, cameraLook } from './camera-look.ts';
+import type { PageLook } from '../../core/colour-interpretations.ts';
 
-// The video owns the clock and sound. Paint the same decoded frames and camera table as the stills.
-async function referenceLook(video: HTMLVideoElement, id: string, canvas: HTMLCanvasElement, signal: AbortSignal) {
-  const table = await cameraLook(id);
+// The video owns the clock and sound. Paint the same decoded frames and table as the stills: a camera's codes from the
+// decoder's own planes, anything else as the browser decodes it, the look laid on after (web/src/media-read.ts frameAt).
+async function referenceLook(video: HTMLVideoElement, look: string | PageLook, canvas: HTMLCanvasElement, signal: AbortSignal) {
+  const table = await cameraLook(look);
+  const camera = typeof look === 'string' || look.camera;
   if (signal.aborted) return;
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
@@ -22,7 +25,7 @@ async function referenceLook(video: HTMLVideoElement, id: string, canvas: HTMLCa
   async function draw() {
     if (signal.aborted) return;
     if (video.readyState >= 2) {
-      const frame = typeof VideoFrame === 'function' ? new VideoFrame(video) : null;
+      const frame = camera && typeof VideoFrame === 'function' ? new VideoFrame(video) : null;
       try {
         const converted = frame && (await cameraFrame(frame, frame.colorSpace.toJSON(), table));
         if (converted) {
