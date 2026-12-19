@@ -17,9 +17,11 @@ pub mod colr;
 pub mod encode;
 pub mod mix;
 pub use moga_format::eval;
+pub mod changed;
 pub mod clock;
 pub mod files;
 pub mod fonts;
+pub mod frame_cache;
 pub use moga_format::format;
 pub mod gpu;
 pub use moga_format::html_page;
@@ -28,6 +30,7 @@ pub mod linux_gpu;
 #[cfg(all(feature = "libav", target_os = "linux"))]
 pub mod linux_surface;
 pub mod media;
+pub mod memory;
 pub mod parallel;
 pub mod playback;
 pub use moga_format::morph;
@@ -686,6 +689,53 @@ impl Painter {
     /// Glyphs the face has but the engine could not draw in the last frame.
     pub fn unsupported_glyphs(&self) -> &[String] {
         &self.unsupported_glyphs
+    }
+
+    /// A frame shown from elsewhere (a whole frame kept by `frame_cache`), in a real-time preview: its clips are
+    /// told where the film is, as painting it would tell them, so their readers play on with the clock. Nothing is
+    /// painted. Without it a stretch shown from the cache left every reader where the stretch began, and the clips of
+    /// the frame after it all waited on seeks at once (16 tracks of 4K: 300–460 frames drawn without their clips'
+    /// own, BEAR-PC). An exact preview is not told: it would wait for each clip's frame, which the frame shown
+    /// already has.
+    pub fn follow_clips(&mut self, frame: &Frame) {
+        let Some(m) = self.media.as_mut().filter(|m| m.real_time()) else {
+            return;
+        };
+        m.next_frame();
+        for item in &frame.items {
+            let Item::Video {
+                log,
+                cst,
+                id,
+                src,
+                still,
+                fps,
+                ..
+            } = item
+            else {
+                continue;
+            };
+            // read as painting reads it (`paint`), so it is the same reader
+            let scene_cst = cst.as_ref().filter(|c| c.strength > 0.);
+            let decoded = scene::Log {
+                preset: scene_cst.map(|c| c.source.clone()),
+                strength: 1.,
+            };
+            let log = if scene_cst
+                .and_then(LayerCst::of)
+                .is_some_and(|c| c.reads_codes())
+            {
+                &decoded
+            } else {
+                log
+            };
+            let reading = if log.strength == 0. {
+                Some("original")
+            } else {
+                log.preset.as_deref()
+            };
+            let _ = m.layer_frame(src, id, *still, *fps, reading);
+        }
     }
 
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {

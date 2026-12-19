@@ -127,17 +127,24 @@ Costs: a comment meant for two elements on the frame is made by picking them fir
 
 Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, `in-range` and `own`, and no element at the root), `test/note-where.test.ts`; `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
 
-## 8. Baked frames: removed with the DOM stage
+## 8. Baked frames: removed with the DOM stage, back in the engine
 
 <a id="baked-frames"></a>
-_Proposed 2026-12-06; removed 2026-12-17._ The Studio's DOM stage baked seconds of the film ahead on the device
-(`bake` and `bake_status`, the Studio's bake, then play button, the play bar's buffered stretches and the timeline's
-cache bar), so a heavy stretch played at the film's rate after the first time. On every desktop the preview is now
-drawn natively by MOGA's engine with wgpu, on its own thread at the film's rate (`studio/features/native-stage.tsx`,
-1.0 has no web view and no fallback), so nothing on the desktop bakes, and the Studio no longer asks for it. The web
-version's engine preview keeps its own bake of the frames it cannot draw in time (`runtime/engine-bake.ts`,
-`ops/engine-baked.ts`, [web §7](web.md#baked-frames)). The design and its measurements are in this file's history before the
-removal; `bench/live-or-bake/` keeps the numbers MOG2 was chosen on.
+_Proposed 2026-12-06; removed 2026-12-17; back in the engine 2026-12-19._ The Studio's DOM stage baked seconds of the
+film ahead on the device (`bake` and `bake_status`, the Studio's bake, then play button, the play bar's buffered
+stretches and the timeline's cache bar), so a heavy stretch played at the film's rate after the first time. On every
+desktop the preview is now drawn natively by MOGA's engine with wgpu, on its own thread at the film's rate
+(`studio/features/native-stage.tsx`, 1.0 has no web view and no fallback), and the DOM stage's bake went with it. The
+design and its measurements are in this file's history before the removal; `bench/live-or-bake/` keeps the numbers
+MOG2 was chosen on.
+
+Decided 2026-12-19: the desktop keeps whole frames again, inside the engine, in memory and on disk, as After Effects'
+RAM preview and disk cache do, so a layer composition too heavy to draw at the film's rate plays at it the second time.
+The memory tier is in: the native stage draws every frame through the engine's frame cache, keyed as the web's baked
+frames are, charged to the preview's memory ledger and given back first when clips need the room
+([media §3](media.md#frame-cache), #2094). The disk tier (MOG2 files in `out/baked/engine/`, as the web keeps them) is
+#2095. The web version's engine preview keeps its own bake of the frames it cannot draw in time
+(`runtime/engine-bake.ts`, `ops/engine-baked.ts`, [web §7](web.md#baked-frames)).
 
 ## 9. No effects to sync state
 
@@ -334,7 +341,7 @@ The canvas picture matches the SVG one but for antialiased edges: 0.009 % of the
 half) and, in JS, the geometry and the key.
 
 **How After Effects does it.** A layer is rasterized into a buffer and the comp is composited from buffers, never one
-live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (the web preview's
+live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (the engine's frame cache and the web preview's
 baked frames, [8](#baked-frames)).
 
 **The decision.**
@@ -519,3 +526,17 @@ experiment and are dropped with no migration (#1504): the 1.0 desktop keeps no w
 only reason to keep one for code nobody ships. `plugins.tsx`, `list_plugins` and the server's `/plugins/` route are
 gone; a `plugins/` folder left in a project is ignored. Plugins, if they come back, are native panels: TSX run by NSH's
 QuickJS with the Studio's operations, not web pages.
+
+## 24. A tour an agent writes is played by the onboarding's own guide
+
+<a id="tour"></a>
+_Proposed 2026-12-18 (prototype)._
+
+An agent can teach a person a part of the Studio they asked about by writing a [tour](../../GLOSSARY.md) on the spot: `show_in_studio { tour: { title, steps } }`, each step a control by its testID, its title and one or two sentences, and `do` point, press or type (`core/tour-rpc.ts`). It finds the controls with `studio_map` (`ops/registry/tour.ts`).
+
+- **The guide we have, not Driver.js.** The Studio draws with nsh: native views on the desktop (AppKit, Win32, GTK) and HTML only on the web, so a DOM tour library such as Driver.js would only ever work in the web version, and would need a second set of selectors kept apart from the testIDs. The onboarding's guide (`studio/features/guide.tsx`) already does what such a library does, on every platform: it brings a panel to the front, dims the window round a control by its testID, scrolls it into view, shows a card and a stepper, and its pointer works the control through the control's own handlers (`ui/spot.ts`). A tour becomes one of its guides (`studio/features/agent-tour.ts`: one task per step), started with no card before it, never counted as the onboarding seen; what a step typed into a field is put back once the step is over.
+- **The catalogue is read from the source, the map is written by hand, and lint keeps them together.** `scripts/guide-targets.ts` writes `ops/registry/guide-targets.json`: every literal or templated `testID` in the Studio's TSX (a template's run-time part is `*`), the words on the element (its own `label`, `title`, `placeholder` or `hint` key in `studio/locales/`, or the text it starts with), and its panel: the panels are what `registerPanel` names, and a control belongs to the one whose view reaches its file through the Studio's imports (not going on through another panel's view); a file several panels reach gives `panels`, none gives the window part it is in. Beside it, `studio/onboarding/features.yml` is the Studio's map in a person's words: what each panel is for, and each feature (what a person does, in English and Chinese, other words they might ask with) with the controls that do it. `pnpm lint` fails when the catalogue is stale, when a panel does not say what it is for, when a feature names a control the Studio no longer has, and when a control with words on it is in no feature: the controls that were in none when the map began are listed in `ops/registry/guide-undescribed.json`, which may only shrink. So a feature added to the Studio is described where an agent reads it. At run time a spot also knows its own panel (`InPanel`), which the guide prefers.
+- **An agent answers questions about MOGA from the map.** `studio_map { q }` finds the features and controls that match a question in either language; the chat's own agent, an outside agent's MCP instructions and the prompt the Studio copies for one all say to answer from it and offer a tour. The empty conversation offers 了解 MOGA 能做什么, which puts that request in the composer for the person to send.
+- **Checked before it is sent.** `show_in_studio` refuses a tour naming a control the catalogue does not have (with the close ones) and fills in each step's panel, so an agent learns of a wrong id in its call, not from a person watching a tour skip a step. A control that still does not show (a row this project lacks) is passed over as any guide's beat is.
+- **Everywhere an agent reaches the Studio on the same computer.** An outside agent through `moga mcp` (the desktop app's server or `moga serve`, which watch `out/show.json`) and the desktop chat's agent have both operations; the web version's agent now has `show_in_studio` too (the tab's own event stream carries `out/show.json`). A cloud project open on trymoga.app with its agent on another computer, or through the remote MCP (`/mcp/projects`), has no way yet: `out/` is not synced. Carrying a show through the project's room, as presence is, is the next step.
+- **Open.** `press` presses the real control, as the panels' guides do; a tour that presses what deletes or sends would do it. A person's own turn (`yours`: the guide waits for them to do it) is not offered to tours yet, since a tour cannot say what change proves it happened.

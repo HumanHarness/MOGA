@@ -18,7 +18,7 @@ export const TIMELINE_TRANSFORM_OPERATIONS: Operation[] = [
   rpcOperation('transform_elements', {
     fr: 'FR1',
     description:
-      "Move, scale or turn elements on the frame as the transform box does, in one change: at (composition seconds) is the moment shown. Each element's position moves by move (frame pixels); scale (a factor), stretch (a TSX composition's: factors along each element's own x and y, its scaleX and scaleY) and rotate (degrees, clockwise) go around pivot (frame pixels; default each element's own anchor), so its position swings around it too; spaces: each element's map from the space its x and y are in to the frame (a camera's at its depth), which move and pivot are worked out in. Or, for one element, anchor puts its anchor at a new place in its own pixels and moves its position to match, so nothing moves on the frame (size: a text's drawn size, as its anchor follows its centre). A value with keyframes gets one at that moment (the one there takes it); one without changes where it rests. Elements inside a group, or not drawn at that moment, or moved by a motion preset or a path, are refused. base: the version it was worked out on.",
+      "Move, scale or turn elements on the frame as the transform box does, in one change: at (composition seconds) is the moment shown. Each element's position moves by move (frame pixels); scale (a factor), stretch (a TSX composition's: factors along each element's own x and y, its scaleX and scaleY) and rotate (degrees, clockwise) go around pivot (frame pixels; default each element's own anchor), so its position swings around it too; spaces: each element's map from the space its x and y are in to the frame (a camera's at its depth), which move and pivot are worked out in. Or, for one element, anchor puts its anchor at a new place in its own pixels and moves its position to match, so nothing moves on the frame (size: a text's drawn size, as its anchor follows its centre). A value with keyframes gets one at that moment (the one there takes it); one without changes where it rests. Elements inside a group, or not drawn at that moment, or moved by a motion preset or a path, are refused. Or shift (a TSX composition's element in depth, as the preview's axis handles drag it): px added to each element's own x, y and z where they are written, a value with keyframes keyed at that moment, one worked out in the file refused; it goes alone. Or rotate as { x, y, z } (the same, as its rotation rings turn it): degrees added to its own rotateX, rotateY and rotate; it goes alone. base: the version it was worked out on (an element changed since is refused, nothing written).",
     mutates: true,
     run(ctx, i) {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -29,13 +29,16 @@ export const TIMELINE_TRANSFORM_OPERATIONS: Operation[] = [
       const placed = placeAll(raw, fps, bpm, length);
       // JSON has no scaleX or scaleY: it is converted to TSX when opened
       if (i.stretch) throw new Error('stretch is for a TSX composition');
+      if (i.shift) throw new Error('shift is for an element in depth of a TSX composition');
+      if (typeof i.rotate === 'object') throw new Error('rotate by x, y and z is for an element in depth of a TSX composition');
+      const by = i.rotate;
       if (i.anchor && i.elements.length !== 1) throw new Error('anchor moves one element’s anchor: give one element');
       if (i.anchor && (i.move || i.scale !== undefined || i.rotate !== undefined))
         throw new Error('anchor goes alone: move, scale and rotate are a change of their own');
       if (!i.anchor && !i.move && i.scale === undefined && !i.rotate) throw new Error('transform_elements takes move, scale, rotate or anchor');
       const at = Math.round(i.at * fps);
       const s = i.scale ?? 1;
-      const turn = ((i.rotate ?? 0) * Math.PI) / 180;
+      const turn = ((by ?? 0) * Math.PI) / 180;
       const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
       const plans = i.elements.map((ref) => {
         const p = find(placed, ref);
@@ -94,7 +97,7 @@ export const TIMELINE_TRANSFORM_OPERATIONS: Operation[] = [
           if (nx !== x) writes.push(write('x', nx, 2));
           if (ny !== y) writes.push(write('y', ny, 2));
           if (s !== 1) writes.push(write('scale', scale * s, 4));
-          if (i.rotate) writes.push(write('rotate', rotate + i.rotate, 2));
+          if (by) writes.push(write('rotate', rotate + by, 2));
         }
         return { id, lt, writes };
       });

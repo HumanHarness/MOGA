@@ -90,6 +90,17 @@ original camera films again. For a manual parent edit, use the timeline parent m
 to preserve framing on a static rig. Choose Keep local values to retain animated keys.
 Compare projected corners and world poses with test/tsx-camera-moves.test.ts.
 
+### Kiko orbit about the point under the cursor (#1768)
+
+Run `node scripts/test-kiko.ts --depth` and repeat with `--dark`. With the orbit tool on, the drag from the frame's
+centre asks the stage once for the scene under the press (the hit a click picks by, `pointAt`) and writes one
+`move_camera` with `about` there; the script checks it against `moga-gpu --serve`'s hit on the composition as it was,
+then the Studio undoes it. Capture: out/studio-nsh/kiko-depth-light-orbit.png. Run test/orbit-under-cursor.test.ts for
+the operation: the point stays under the press after the orbit, the camera's own point (over the empty corner) carries
+it away, and camera_rig reads back the pose move_camera answered. An agent passes the same `about` (in the camera's
+container, as camera_rig reads the pose); the late and out-of-order answers are `formal/frame-gesture` AboutIsOwn and
+test/frame-gesture.test.ts.
+
 ### Kiko camera cuts
 
 Run `node scripts/test-kiko.ts --multi` and repeat with `--dark`. Select orbit under detail at frame 45,

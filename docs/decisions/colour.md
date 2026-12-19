@@ -335,8 +335,9 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   interpretation against the CPU's conversion within 1.5 of 255. A conversion to RGB before the engine (swscale,
   a browser's RGBA) would expand the range and cut it off, so a Log clip reaches the renderer as its decoder's own
   planes: each backend is told the interpretation when it opens the clip (`Backend::open_clip`). The ffmpeg process
-  and libav hand its planes at 16 bits a sample in the file's range and sampling (`p016le`, `p216le`, `p416le`, range
-  kept), Media Foundation its P010 or NV12 (a Log clip it gives none of goes to ffmpeg), AVFoundation its Y′CbCr
+  and libav hand its planes in the file's range and sampling, at 16 bits a sample when it is deeper than 8 (`p016le`,
+  `p216le`, `p416le`) and at 8 when it is not (`nv12`, `nv16`, `nv24`: swscale widens 8-bit 4:2:0 by repeating its
+  bits, v·257, which read in steps of 256 put chroma half a code off centre and tinted every grey), Media Foundation its P010 or NV12 (a Log clip it gives none of goes to ffmpeg), AVFoundation its Y′CbCr
   (BT.709 when untagged), and the web driver copies the `VideoFrame`'s planes at their own depth, range and sampling
   (`runtime/engine-media.ts`, the protocol's `frame` with `ycbcr`). An H.264 proxy keeps a full-range source's range
   (ffmpeg squeezed it into limited range, code 1000 back as 923), so a proxy reads the same codes as its source;
@@ -837,7 +838,7 @@ none. The preview's pixels come with the Studio drawing through the monitor view
 ## 9. A file's input colour space from the config
 
 <a id="input-space"></a>
-_Accepted (2026-12-18, #2004); engine and operations built. `moga_format::ocio::Config::input`
+_Accepted (2026-12-18, #2004); built, with the Studio's choices (`studio/features/media-colour.tsx`). `moga_format::ocio::Config::input`
 (`engine/format/src/ocio/input.rs`), `engine/src/media/inputs.rs`, `ops/input-look.ts`._
 
 In a project with a colour configuration, a video or picture can be read in one of the config's colour spaces instead
@@ -873,6 +874,13 @@ lives in the same places and the same operations take it:
   the tens of 255ths between two cameras). Matched by what each draws, not by names, which configs write as they like;
   with no match, or more than one, the built-in interpretation stays, because a guess between two is a choice the
   person did not make. A reimport keeps whatever was chosen.
+- **In the Studio.** The preview's curve picker and the library's menu list the config's input spaces
+  (`project_colour` `inputs`) before the built-in curves, the camera the file's metadata named marked among them, so
+  going back to it is one choice; a space the config no longer has still shows as what the file names. A layer's
+  `logPreset` field lists the same spaces. The import's notice names both the camera the metadata said and the
+  config space it is read in. "Hold for original" shows the file's own colours in the preview only. The web version's
+  reference preview draws frames itself, so it is handed the look (`media_look`: its key, whether it reads codes, and
+  a config space's table as .cube text) and reads a non-camera space from the decoded picture, as its stills do.
 - **Packages and sync.** A package carries a built-in interpretation, never an `ocio:` one (it means nothing outside
   this project). media.json syncs as before, so a second device reads the same choice with the config copy it already
   syncs.

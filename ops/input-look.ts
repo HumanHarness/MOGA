@@ -8,16 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { colourSettingOf } from '../core/project-colour.ts';
-import { interpretation } from '../core/colour-interpretations.ts';
+import { configSpaceOf, interpretation } from '../core/colour-interpretations.ts';
 import { parseCube } from '../core/grade.ts';
 import { bundle, inputLook, inspectBundle } from './colour-config.ts';
-
-/** What names a colour configuration's space where an interpretation's id goes (engine/src/colour.rs CONFIG_SPACE). */
-export const CONFIG_SPACE = 'ocio:';
-
-/** A space of the config, or undefined for a built-in interpretation's id. */
-export const configSpaceOf = (colour: string | undefined): string | undefined =>
-  colour?.startsWith(CONFIG_SPACE) ? colour.slice(CONFIG_SPACE.length) : undefined;
 
 /** How a file's stills are drawn: `key` names the look (a still's cache keys hold it), `camera` reads a video's
  * Y′CbCr as code values (a camera's encoding; otherwise its own range), and the look is a `.cube` file (`lut`) or its

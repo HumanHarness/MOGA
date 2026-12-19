@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { bundle, configFile, inputLook, inspectBundle, workingSpaces, type Bundle } from './colour-config.ts';
-import { configSpaceOf } from './input-look.ts';
+import { configSpaceOf } from '../core/colour-interpretations.ts';
 import { mediaTable } from './media-ids.ts';
 import { tsxFiles } from './tsx-files.ts';
 import type { ColourConfigInfo } from './colour-config.ts';
@@ -86,6 +86,7 @@ export async function projectColour(p: Project, bring?: (rel: string) => Promise
       description: info.description,
       fingerprint: info.fingerprint,
       choices: choices.map((c) => ({ name: c.name, ok: !!c.working, ...(c.error ? { why: c.error.message } : {}) })),
+      inputs: info.spaces.filter((sp) => sp.input && !sp.inactive).map((sp) => ({ name: sp.name, family: sp.family, usable: sp.usable })),
       ...chosen,
     };
   } catch (e) {
