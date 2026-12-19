@@ -869,8 +869,13 @@ composition shows visible and sound by default); each kind of composition keeps 
 A track tall enough for a second line (the large size) shows its **volume** there: a number in decibels from silent
 (−∞) to +6 dB, dragged across or typed in, with a button back to 0 dB while it is set elsewhere, written when let go as `set_track { volume }`, a gain from 0 to 2
 that every sound on the track is multiplied by after its own volume, keyed or still (`<Track volume>`, TSX only), so the export hears it too. It is a number and not a fader, and that line
-holds no speaker: the mute is the switch above it, and the place a fader would take is kept for a level meter showing
-what the track plays (a later issue), as Resolve's mixer and Fairlight show beside their faders. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
+holds no speaker: the mute is the switch above it, and beside it is the track's **level meter**, as Resolve's mixer and
+Fairlight show beside their faders: how loud the track is at the playhead in dBFS (green, amber from −12, red from
+−3, the last second's highest marked), playing, paused or scrubbed. It reads the peaks the waveforms draw, each clip's
+over the moment before the playhead at its own volume and the track's, the clips summed as uncorrelated sounds, and
+nothing when the track is muted or another track's solo silences it. It does not listen to the sound played: the
+preview's sound is mixed into one output in the stage, the app or the desktop's player, and none of them can say what
+one track adds. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
 deletes it: at once when empty, after asking (saying how many clips go with it) when not; a locked track and the last
 track cannot be deleted.
 
