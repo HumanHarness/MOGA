@@ -4,6 +4,8 @@
 // cut. It opens like a shutter, top to bottom, and can carry a hatched shadow. Key `scroll` (px of the picture at its
 // own width) to move down a long page. Fills its box (`boxW` × `boxH`); the converter passes the box and the
 // picture's own size (`imageW` × `imageH`), and the palette's colours.
+// prettier-ignore
+export const meta = {"preview":{"duration":2.5}};
 export const params = {
   src: { type: 'string', default: '', group: 'Picture' },
   look: { type: 'string', default: 'window', group: 'Look' },

@@ -6,6 +6,8 @@
 // its dark veil's alpha is raised to read as the stage's sRGB blend does (see the end of main), until the engine
 // decides how it blends. `speed` is `flow` here (a group's own
 // attribute is named speed).
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
   amount: { type: 'number', default: 0.4, min: 0, max: 1, group: 'Look' },
   size: { type: 'number', default: 1.6, min: 0.5, max: 6, group: 'Look' },

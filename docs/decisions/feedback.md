@@ -301,6 +301,25 @@ Enforced by: `ops/tsx-where.ts`, `agent/tsx-pointed.ts`, `agent/composition-inde
 `seen` index in `agent/chat.ts`. `test/note-where.test.ts`, `test/chat.test.ts`; measured with
 `scripts/agent-pointed-ab.ts` and `scripts/agent-context-ab.ts` (issue #1749).
 
+<a id="agent-nodes"></a>
+
+A note or a quote about a node of a layer's graph names the node beside the layer (`nodes="title/title-shadow"`), and
+the layer's cited block says which of its lines write it (`nodes="title-shadow (line 25)"`), so the agent edits that
+node and not the layer around it (_added 2026-12-19_, VeReach). Nodes picked together in the graph go into one note
+or quote. A graph is not on the clock, so a node pick has no time of its own: its note or quote is at the playhead
+wherever it is then, or over the stretch I and O (or the words' ends) give it, and the node stays picked through them. Over a stretch, the keyframes of those nodes inside it follow the layer's block, in the layer's time
+(`<keys node="title-shadow" value="opacity" at="1.5"/>`), since a node's values change over time as a layer's do. A
+picked layer's own nodes are in its lines already and are not listed again among the others on screen.
+
+<a id="agent-words-complete"></a>
+
+Whatever a person can point at reaches the agent: every field `add_note`, a quote or an @-mention takes is either said
+in the words the agent reads, brief and in full, or named with what carries it instead, and the chips show the same
+words on hover (prompt_preview). A field added without either fails the check (_added 2026-12-19_, VeReach).
+
+Enforced by: `nodePaths` and `nodesAttr` in `core/feedback-targets.ts`, `tsxPointed` in `agent/tsx-pointed.ts`,
+`quoteSelection` in `studio/features/feedback.ts`; `test/pointing-words.test.ts`, `test/chat-tsx.test.ts`.
+
 ## 12. Every piece of feedback belongs to one composition, on that composition's own clock
 
 <a id="home-composition"></a>
@@ -405,6 +424,9 @@ which say who works rather than what the person does here.
 - Above it, a field takes a note with nothing picked: about what the tab shows at the playhead, naming what it is about
   by @, a skill by / and a look by a reference picture, as the selection toolbar's words do
   ([below](#note-skill)). It waits in the batch like any note.
+- A note still kept is reworded from the batch: its pencil puts its words back in that field, which says so over them
+  and saves them in place (`edit_held_note`, the person's alone: no agent has seen the note). A note handed or deleted
+  from the batch leaves the field empty again; a handed note keeps its words and is followed up instead.
 - The header's controls look and act as the preview header's: small icon buttons, standard while off and tonal while on
   or open; the agent mode is a menu under its button, each choice with a line on what it means.
 - The rail's figure counts what waits for the person: open feedback, fixes waiting for their look among it.
@@ -415,14 +437,16 @@ which say who works rather than what the person does here.
 working with it mostly talks) or with an agent outside MOGA over MCP or the CLI (批注 alone, its batch handed to the
 agent waiting in `wait_feedback`). The first run asks, and the header's menu changes it at any time. It is the person's
 own way of working, so it is kept per person and per project, never in the project: two people on one cloud project
-each keep theirs, and every piece of feedback still says who handed it and to which agent.
+each keep theirs, and every piece of feedback still says who handed it and to which agent. The first time an agent outside MOGA
+waits in `wait_feedback` while the person works with the built-in agent, the panel asks once on this device whether to
+show 批注 alone (`moga.mcp-switch-asked`); it never switches without asking.
 
 The panel keeps the conversation's id (`chat`), so layouts, the rail's order and what a person took off the rail carry
 over. 批注's own place in a saved layout goes, as any retired panel's does; nothing else of the old panel is read
 (1.0 keeps compatibility only in the project and user-data migration).
 
 Enforced by: `studio/features/feedback-hub.tsx` (the panel, its header), `Detail` in `studio/features/feedback-panel.tsx` (a piece as a thread), `NoteActions` in `studio/features/note-detail.tsx`, `studio/features/hub-view.ts` (the side
-last turned to; quoting into the composer brings the conversation forward), `agentMode` and `hubShown` in
+last turned to; quoting into the composer brings the conversation forward), `agentMode`, `hubShown` and `switchAsked` in
 `studio/features/agent-access.tsx` (the choice per person and project, and the side it leaves showing), `Batch` in `studio/features/hand-feedback.tsx`, `RETIRED` in `studio/panels.tsx`. `studio/test/feedback-hub.test.tsx`, `studio/test/feedback-panel.test.tsx`.
 Each person's choice is kept on the device for now; following it across their devices waits for account settings.
 

@@ -11,6 +11,8 @@
 // surface-container-highest (as dark in linear light as the stage's 26 % sRGB mix). Each expression repeats the timeline: the axis fades in
 // `delay` seconds in, the bars grow from 0.25 s later, a little apart; it holds 1.5 s at least (or `hold` seconds) and
 // leaves so it is gone at the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":4}};
 export const params = {
   items: { type: 'list', default: ['Search', 'Social', 'Email', 'Direct'], group: 'Data' },
   values: { type: 'list', default: ['42', '31', '18', '9'], group: 'Data' },

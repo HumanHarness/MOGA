@@ -12,12 +12,13 @@ import { t as tr } from 'nsh/i18n';
 import { onScope } from '../scope';
 import { Segmented } from '../ui/tabs';
 import { registerPanel } from '../panels';
-import { Hint, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
 import { ChatPane } from './chat';
 import { FollowToggle } from './follow';
 import { FeedbackPane, waitingCount } from './feedback-panel';
-import { agentMode, ChatAgentChoice, hubShown, setAgentMode, type AgentMode } from './agent-access';
+import { agentMode, answerSwitch, ChatAgentChoice, hubShown, setAgentMode, switchAsked, type AgentMode } from './agent-access';
+import { agentWaiter, agentWaiting, watchListeners } from './hand-feedback';
 import { hubView, type HubView } from './hub-view';
 
 /** The two sides as icons, their names in tooltips; one side alone has no switch. */
@@ -92,11 +93,36 @@ function ModeMenu() {
   );
 }
 
+/** The first time an agent outside MOGA waits for feedback (wait_feedback) while the person works with the built-in
+ * agent: show 批注 alone? Asked once on this device; who listens is looked at only while it may still ask. */
+function SwitchOffer() {
+  watchListeners();
+  return (
+    <If when={agentWaiting()}>
+      <View class="mx-(--space-3) mt-(--space-2) gap-(--space-2) rounded-(--radius-lg) bg-secondary-container p-(--space-3)" testID="hub-switch-offer">
+        <View class="flex-row items-center gap-(--space-2)">
+          <Icon name="plug" size={16} tone="on-secondary-container" />
+          <Text class="min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-secondary-container">
+            {tr('hub.offer', { who: agentWaiter() })}
+          </Text>
+        </View>
+        <View class="flex-row justify-end gap-(--space-2)">
+          <Button label={tr('hub.offer_no')} variant="text" size="sm" onPress={() => answerSwitch(false)} testID="hub-switch-no" />
+          <Button label={tr('hub.offer_yes')} icon="feedback-pin" variant="tonal" size="sm" onPress={() => answerSwitch(true)} testID="hub-switch-yes" />
+        </View>
+      </View>
+    </If>
+  );
+}
+
 function Hub() {
   return (
     <View class="flex-1" testID="feedback-hub">
       {/* the first run asks which agent, wherever the person looks first */}
       <ChatAgentChoice />
+      <If when={agentMode() === 'builtin' && !switchAsked()}>
+        <SwitchOffer />
+      </If>
       <If when={hubShown() === 'chat'} else={<FeedbackPane />}>
         <ChatPane />
       </If>

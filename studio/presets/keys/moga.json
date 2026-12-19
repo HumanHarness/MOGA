@@ -124,7 +124,8 @@
       "tool-blade": "x",
       "tool-ripple": "t",
       "tool-slip": null,
-      "tool-pick": null
+      "tool-pick": null,
+      "nest-clips": null
     },
     "layers": {
       "prev-cut": "up",

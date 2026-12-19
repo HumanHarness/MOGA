@@ -3,6 +3,8 @@
 // hollow. A short Chinese line under it, an index at its top right and a row of segments filling one by one under
 // everything (key `progress`, or leave it at -1 to fill over the element's time). Fills its box (`boxW` × `boxH`,
 // which the converter passes, with the word as its `letters`, one item a character).
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
   letters: { type: 'list', default: ['M', 'O', 'T', 'I', 'O', 'N'], group: 'Text' },
   hollow: { type: 'number', default: 1, min: 0, group: 'Look' },

@@ -9,6 +9,8 @@
 // ink; here a copy of the line in that ink, shown inside the band, fades in with it. The stage's start is `delay`. The
 // line rises in `delay` seconds in, the first mark 0.55 s later and the next `gap` seconds apart, each taking longer
 // over a longer word; it holds 1.5 s at least (or `hold` seconds) and leaves so it is gone at the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":3.5}};
 export const params = {
   text: { type: 'string', default: 'Edit once, ship everywhere', group: 'Text' },
   marks: { type: 'list', default: ['once', 'everywhere'], group: 'Text' },

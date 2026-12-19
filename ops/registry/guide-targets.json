@@ -176,13 +176,13 @@
       "panel": "chat",
       "en": {
         "title": "Use your own agent",
-        "what": "Copy the MCP prompt for Claude Code, Codex or another agent to work on this project."
+        "what": "Copy the MCP prompt for Claude Code, Codex or another agent to work on this project; once one waits for comments, keep the chat or show comments only."
       },
       "zh": {
         "title": "用自己的 Agent",
-        "what": "复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程。"
+        "what": "复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程；有外部 Agent 在等批注时，可以保留对话或只显示批注。"
       },
-      "controls": ["chat-copy-mcp"],
+      "controls": ["chat-copy-mcp", "hub-switch-no", "hub-switch-yes"],
       "keywords": ["MCP", "Claude Code", "Codex"]
     },
     {
@@ -408,13 +408,13 @@
       "panel": "preview",
       "en": {
         "title": "Comment on the frame",
-        "what": "Comment on what the preview shows and hand comments to the agent, built in or external."
+        "what": "Comment on what the preview shows, reword a comment not handed yet, and hand comments to the agent, built in or external."
       },
       "zh": {
         "title": "批注",
-        "what": "对预览画面留批注，并把批注交给内置或外部 Agent。"
+        "what": "对预览画面留批注，改写还没交出去的批注，并把批注交给内置或外部 Agent。"
       },
-      "controls": ["comment-frame", "batch-tab", "batch-to-chat", "batch-send-all"],
+      "controls": ["comment-frame", "batch-tab", "batch-edit-*", "batch-to-chat", "batch-send-all"],
       "keywords": ["反馈", "feedback", "评论"]
     },
     {
@@ -611,13 +611,13 @@
       "panel": "timeline",
       "en": {
         "title": "Layers and tracks",
-        "what": "Search the layers, rename them, add one."
+        "what": "Search the layers, rename them, add one; set a tall track's volume in decibels, dragged or typed."
       },
       "zh": {
         "title": "图层和轨道",
-        "what": "搜索图层、重命名、新建。"
+        "what": "搜索图层、重命名、新建；在调高的轨道上拖动或输入分贝数，调整整条轨道的音量。"
       },
-      "controls": ["timeline-search", "timeline-name-*", "timeline-rename-*", "timeline-add"]
+      "controls": ["timeline-search", "timeline-name-*", "timeline-rename-*", "timeline-add", "timeline-volume-*"]
     },
     {
       "id": "timeline-time",
@@ -947,6 +947,20 @@
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/account.tsx"
+    },
+    {
+      "id": "*-edit-cancel",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "file": "studio/features/note-field.tsx"
+    },
+    {
+      "id": "*-editing",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/note-field.tsx"
     },
     {
       "id": "*-families",
@@ -1773,6 +1787,18 @@
         "zh": "删除这条批注"
       },
       "file": "studio/features/hand-feedback.tsx"
+    },
+    {
+      "id": "batch-edit-*",
+      "panel": null,
+      "panels": ["chat", "preview"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Reword this note",
+        "zh": "改写这条批注"
+      },
+      "file": "studio/features/hand-feedback.tsx",
+      "features": ["preview-comment"]
     },
     {
       "id": "batch-leave-hint",
@@ -5990,6 +6016,13 @@
       "file": "studio/features/market-items.tsx"
     },
     {
+      "id": "item-length-*",
+      "panel": null,
+      "panels": ["market", "preview"],
+      "kind": "Badge",
+      "file": "studio/features/market-items.tsx"
+    },
+    {
       "id": "item-open-*-*",
       "panel": null,
       "panels": ["market", "preview"],
@@ -7708,8 +7741,8 @@
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
-        "en": "Elements",
-        "zh": "元素"
+        "en": "Layers and clips",
+        "zh": "图层/片段"
       },
       "file": "studio/features/palette.tsx"
     },
@@ -11043,6 +11076,18 @@
       "file": "studio/features/timeline-tools.tsx"
     },
     {
+      "id": "timeline-add",
+      "panel": null,
+      "panels": ["market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "New",
+        "zh": "新建"
+      },
+      "file": "studio/features/timeline-add.tsx",
+      "features": ["timeline-layers"]
+    },
+    {
       "id": "timeline-group-*-*",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
@@ -12505,6 +12550,34 @@
       "panel": "chat",
       "kind": "Press",
       "file": "studio/features/feedback-hub.tsx"
+    },
+    {
+      "id": "hub-switch-no",
+      "panel": "chat",
+      "kind": "Button",
+      "label": {
+        "en": "Keep the chat",
+        "zh": "保留对话"
+      },
+      "file": "studio/features/feedback-hub.tsx",
+      "features": ["chat-external-agent"]
+    },
+    {
+      "id": "hub-switch-offer",
+      "panel": "chat",
+      "kind": "View",
+      "file": "studio/features/feedback-hub.tsx"
+    },
+    {
+      "id": "hub-switch-yes",
+      "panel": "chat",
+      "kind": "Button",
+      "label": {
+        "en": "Notes only",
+        "zh": "只用批注"
+      },
+      "file": "studio/features/feedback-hub.tsx",
+      "features": ["chat-external-agent"]
     },
     {
       "id": "messages",
@@ -14302,12 +14375,6 @@
       "file": "studio/features/tool-panel.tsx"
     },
     {
-      "id": "*-editing",
-      "panel": "preview",
-      "kind": "View",
-      "file": "studio/features/presence-rows.tsx"
-    },
-    {
       "id": "*-open",
       "panel": "preview",
       "kind": "Button",
@@ -15742,17 +15809,6 @@
       "file": "studio/features/timeline-panel.tsx"
     },
     {
-      "id": "timeline-add",
-      "panel": "timeline",
-      "kind": "IconButton",
-      "label": {
-        "en": "New",
-        "zh": "新建"
-      },
-      "file": "studio/features/timeline-add.tsx",
-      "features": ["timeline-layers"]
-    },
-    {
       "id": "timeline-blur-*",
       "panel": "timeline",
       "kind": "RowSwitch",
@@ -15850,6 +15906,12 @@
         "zh": "改为平面（2D）"
       },
       "file": "studio/features/timeline-depth.tsx"
+    },
+    {
+      "id": "timeline-fader-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-track-volume.tsx"
     },
     {
       "id": "timeline-folder-stripe-*",
@@ -16296,6 +16358,23 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-units.tsx"
+    },
+    {
+      "id": "timeline-volume-*",
+      "panel": "timeline",
+      "kind": "NumberField",
+      "label": {
+        "en": "Track volume",
+        "zh": "轨道音量"
+      },
+      "file": "studio/features/timeline-track-volume.tsx",
+      "features": ["timeline-layers"]
+    },
+    {
+      "id": "timeline-volume-reset-*",
+      "panel": "timeline",
+      "kind": "Press",
+      "file": "studio/features/timeline-track-volume.tsx"
     },
     {
       "id": "timeline-wave-**",

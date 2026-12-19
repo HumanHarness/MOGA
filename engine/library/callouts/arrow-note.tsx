@@ -9,6 +9,8 @@
 // its length, with the stage's small fixed wobble from `hash`), and stops 28 px short. The note pops `delay` seconds
 // in, the arrow draws 0.35 s later at a hand's pace; it holds 1.5 s at least (or `hold` seconds), then the note fades
 // and the arrow retracts so they are gone at the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
   text: { type: 'string', default: 'New in 2.0', group: 'Text' },
   tx: { type: 'number', default: 1200, group: 'Target' },

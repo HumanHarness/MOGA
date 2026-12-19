@@ -27,11 +27,12 @@ export const TIMELINE_TRACK_OPERATIONS: Operation[] = [
   rpcOperation('set_track', {
     fr: 'FR1',
     description:
-      "Set a track composition's track switches, as its track header does: off (nothing on it drawn or heard), solo (while any track is solo, only what is on the solo tracks is drawn and heard), muted (nothing on it heard), locked (the timeline operations refuse to change what is on it), sync (false: ripples and inserts leave it alone), and one track's name. Renders and exports keep them as the preview shows them. A switch set to its default is taken out. base: the version it was worked out on.",
+      "Set a track composition's track switches, as its track header does: off (nothing on it drawn or heard), solo (while any track is solo, only what is on the solo tracks is drawn and heard), muted (nothing on it heard), locked (the timeline operations refuse to change what is on it), sync (false: ripples and inserts leave it alone), a TSX track's volume (its fader, 1 as its clips have it), and one track's name. Renders and exports keep them as the preview shows them. A switch set to its default is taken out. base: the version it was worked out on.",
     mutates: true,
     run(ctx, i) {
       const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
       if (i.label !== undefined) throw new Error("label is for a TSX track composition's tracks: this one is in JSON");
+      if (i.volume !== undefined) throw new Error("volume is for a TSX track composition's tracks: this one is in JSON");
       if (!SWITCHES.some((k) => i[k] !== undefined) && i.sync === undefined && i.name === undefined)
         throw new Error('give a switch (off, solo, muted, locked, sync) or name to set');
       const raw = trackDoc(ctx, i.composition, 'set_track');
