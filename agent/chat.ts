@@ -823,11 +823,11 @@ export class Chats {
     this.turns.set(c.id, run);
     void run.finally(() => {
       if (this.turns.get(c.id) === run) this.turns.delete(c.id);
-      // a message the turn did not read (queued, or an engine that cannot steer) is the next turn
+      // a message the turn did not read is the next turn, still queued: a turn taking the lock before it must not steer it in
       const next = this.running.has(c.id) ? undefined : this.held.next(c);
       if (next) {
         this.save(c);
-        void this.send({ ...next, chat: c.id, background: true, message: next.id }).catch(() => this.held.arrived(c.id, next.id));
+        void this.send({ ...next, chat: c.id, background: true, message: next.id, queue: true }).catch(() => this.held.arrived(c.id, next.id));
       }
       // an assignment's turn that its orchestrator started reports back; an orchestrator's own turn takes the reports
       // that came in while it worked

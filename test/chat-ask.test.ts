@@ -127,3 +127,75 @@ test('a queued message is told as moving for as long as it is out of the convers
     chats.save = save;
   }
 });
+
+test("an ask moving to its own turn stays queued when a person's message takes the project's lock first", async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const { turnGates } = await import('../ops/live-sync.ts');
+  const { turnEnded } = await import('../agent/ask-turn.ts');
+  const real = ENGINES.claude;
+  const realGate = turnGates.of;
+  let release!: () => void;
+  const first = new Promise<void>((r) => (release = r));
+  let releasePerson!: () => void;
+  const person = new Promise<void>((r) => (releasePerson = r));
+  const turns: string[] = [];
+  const gated: string[] = [];
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      const k = turns.push(i.prompt);
+      if (k === 1) await first;
+      // the person's turn steers in what waits to be read, as an engine that steers does
+      if (k === 2) {
+        await person;
+        i.steer?.();
+      }
+      if (i.gate) await i.gate('note');
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
+    },
+  };
+  turnGates.of = (_dir, _chat, message) => (message === 'ask-l' ? async () => (gated.push(message), null) : undefined);
+  const chats = ctxRef.chats;
+  const save = chats.save;
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const running = run('chat_send', { chat: chat.id, text: 'mine' });
+    await new Promise((r) => setTimeout(r, 50));
+    await run('chat_send', { chat: chat.id, text: 'theirs', message: 'ask-l', queue: true });
+    let raced = false;
+    chats.save = function (c: { id: string; messages: { id: string }[] }) {
+      // the ask is out of the conversation, about to be sent again: the person's message takes the lock before it
+      if (!raced && c.id === chat.id && !c.messages.some((m) => m.id === 'ask-l')) {
+        raced = true;
+        void chats.send({ chat: chat.id, text: 'person wins', background: true });
+      }
+      return save.call(this, c);
+    };
+    release();
+    await running;
+    for (let i = 0; i < 100 && turns.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(raced);
+    assert.match(turns[1] ?? '', /person wins/, "the person's message took the lock first");
+    for (let i = 0; i < 100 && !chats.get(chat.id).messages.some((m: { id: string }) => m.id === 'ask-l'); i++) await new Promise((r) => setTimeout(r, 20));
+    releasePerson();
+    await Promise.race([
+      turnEnded(
+        () => chats.held.running(chat.id) ?? chats.get(chat.id),
+        () => undefined,
+        'ask-l',
+        (m: string) => chats.held.moving(chat.id, m),
+      ),
+      new Promise((_, no) => setTimeout(() => no(new Error("the ask's turn never ended")), 3_000)),
+    ]);
+    assert.equal(turns.length, 3, 'the ask ran as a turn of its own');
+    assert.match(turns[2]!, /theirs/);
+    assert.doesNotMatch(turns[1]!, /theirs/);
+    assert.deepEqual(gated, ['ask-l'], "the ask's own turn is gated");
+  } finally {
+    ENGINES.claude = real;
+    turnGates.of = realGate;
+    chats.save = save;
+  }
+});
