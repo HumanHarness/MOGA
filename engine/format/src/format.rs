@@ -535,6 +535,34 @@ pub enum Kind {
     Html,
 }
 
+/// What carries a track clip's time: the clip itself, or, for a group with no time of its own, the one element inside it
+/// that has one, through groups with none. A nested composition put on a track is such a wrapping (its box, its fit, a
+/// crop, then the clock that plays it: engine/convert-core.ts `composition`), and the timeline reads and writes its time
+/// there (core/tsx-tracks.ts `clockPath`).
+fn clock(clip: &Node) -> &Node {
+    fn timed(n: &Node) -> bool {
+        n.props.contains_key("start") || n.props.contains_key("duration")
+    }
+    fn walk<'a>(n: &'a Node, found: &mut Vec<&'a Node>) {
+        for c in &n.children {
+            if timed(c) {
+                found.push(c);
+            } else if c.kind == Kind::Group {
+                walk(c, found);
+            }
+        }
+    }
+    if clip.kind != Kind::Group || timed(clip) {
+        return clip;
+    }
+    let mut found = vec![];
+    walk(clip, &mut found);
+    match found[..] {
+        [one] => one,
+        _ => clip,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Node {
     pub id: String,
@@ -6248,10 +6276,11 @@ impl Compiler<'_, '_> {
             Some(Param::Fixed(Value::Num(v))) => Some(*v),
             _ => None,
         };
-        // each clip's frames, from its start to its end (its container's when it has no duration)
+        // each clip's frames, from its start to its end (its container's when it has no duration), read where its time is
         let times: Vec<(i64, i64)> = clips
             .iter()
             .map(|(_, n)| {
+                let n = clock(n);
                 let start = fixed(n, "start").unwrap_or(0.0);
                 let stop = fixed(n, "duration").map_or(end, |d| shifted(start, d, self.rate.fps()));
                 (frame(start), frame(stop))
@@ -21103,6 +21132,49 @@ export default (
         let out = compile(&swapped);
         assert_eq!(codes(&swapped), [("track/order", "a".to_string())]);
         assert_eq!(out.fixed.as_deref(), Some(TRACKS));
+    }
+
+    #[test]
+    fn a_wrapped_clip_is_on_its_track_for_the_time_inside_it() {
+        // a nested composition put on a track: groups with no time of their own around the clock that has one
+        let wrapped = |a: &str, b: &str| {
+            format!(
+                r##"export default (
+  <Composition id="c" timeline="tracks" width={{100}} height={{100}} duration={{4}}>
+    <Track id="main">
+      <Rect id="ground" w={{100}} h={{100}} fill="#000" />
+    </Track>
+    <Track id="over">
+      <Group id="nest" x={{50}} y={{50}}>
+        <Group id="fit" x={{-50}} y={{-50}}>
+          <Group id="clock" {a}>
+            <Rect id="r" w={{10}} h={{10}} fill="#f00" />
+          </Group>
+        </Group>
+      </Group>
+      <Group id="nest-2" x={{50}} y={{50}}>
+        <Group id="fit" x={{-50}} y={{-50}}>
+          <Group id="clock" {b}>
+            <Rect id="r" w={{10}} h={{10}} fill="#0f0" />
+          </Group>
+        </Group>
+      </Group>
+    </Track>
+  </Composition>
+);"##
+            )
+        };
+        let codes = |src: &str| {
+            compile(src)
+                .diagnostics
+                .iter()
+                .map(|d| (d.code, d.element.clone().unwrap_or_default()))
+                .collect::<Vec<_>>()
+        };
+        let apart = wrapped("start={0.5} duration={1}", "start={2} duration={1}");
+        assert!(codes(&apart).is_empty(), "{:?}", codes(&apart));
+        let over = wrapped("start={0.5} duration={2}", "start={2} duration={1}");
+        assert_eq!(codes(&over), [("track/overlap", "nest-2".to_string())]);
     }
 
     #[test]
