@@ -368,6 +368,17 @@ three handle modes, named curves and springs as presets, and the source writes t
   frame, or on the next move over it without the button, rather than waiting for an up it may never hear. Checked by
   `formal/camera-gesture/CameraGesture.tla` (`pnpm verify:camera-gesture`): with no button down and the wheel at rest
   nothing is held, each drag writes once, and a write carries its own drag's camera and time.
+- **One gesture has the frame, and each ends cleanly** (2026-12-18, #1801). Every gesture on the frame (a camera
+  tool's left drag, the Alt pan, the Alt wheel's dolly, the transform box, a stroke, a marquee or a click) takes the
+  frame from one arbiter per window (`studio/features/frame-gesture.ts`): taking it finishes the text being edited
+  there, so its words are written before anything else is, and ends the gesture on, written as drawn, whichever tool
+  is on now. Before another tab comes to the front the gesture on is written as drawn into the composition it began
+  on and the text finished there; a tune is carried only into a load of the composition it was tuned on (a copy has
+  the same ids). Escape lets the gesture on go, writing nothing, before it lets the pick go. A drag let go before its
+  rig came writes the camera that rig read, by name, so a cut moved meanwhile (an undo, an agent, an MCP client) does
+  not move another camera. Checked by `formal/frame-gesture/FrameGesture.tla` (`pnpm verify:frame-gesture`, a config
+  per protection that must fail) and replayed at random against the real held-value table in
+  `test/frame-gesture.test.ts`.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
   a keyframe at the playhead, as any value does.

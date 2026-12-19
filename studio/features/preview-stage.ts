@@ -120,6 +120,7 @@ type Tuned = Record<string, Record<string, unknown>>;
 const frame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
 const tuneOf = perScope(() => ({
   over: null as Tuned | null,
+  on: '', // what the stage showed when it was tuned (loadWhat)
   /** What was tuned is written: the next load carries none (until then the stage keeps drawing it). */
   ends: false,
   gate: frameGate<Tuned | null>((over) => post({ type: 'tune', tune: over }), frame),
@@ -146,6 +147,7 @@ export function tune(element: string, prop: string, value: unknown) {
 /** Several elements' values drawn as tuned (the transform box's drag), in place of any tuned before. */
 export function tuneAll(over: Tuned) {
   const s = tuneOf();
+  s.on = JSON.stringify(untracked(loadWhat));
   s.ends = false;
   s.gate.push((s.over = over));
 }
@@ -177,7 +179,8 @@ export function untune(written?: Promise<boolean>): Promise<void> {
     );
   });
 }
-/** What a load carries: the values tuned, or none once what was tuned is written. */
+/** What a load carries: the values tuned, or none once what was tuned is written; none into another composition (a copy
+ * has the same ids), where a tune waiting for its frame is not posted either (formal/frame-gesture DrawnOnFront). */
 function tuneForLoad(): Tuned | null {
   const s = tuneOf();
   if (s.ends) {
@@ -186,7 +189,8 @@ function tuneForLoad(): Tuned | null {
     s.gate.drop();
     backNow(s);
   }
-  return s.over;
+  // tuned on another composition: not carried, nor posted when its frame comes
+  return s.over && s.on !== JSON.stringify(untracked(loadWhat)) ? (s.gate.drop(), null) : s.over;
 }
 
 export const ready = scoped(false);
