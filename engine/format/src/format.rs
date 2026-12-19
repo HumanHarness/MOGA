@@ -122,6 +122,8 @@ pub struct Comp {
     /// standard library paths, keyed by their element and parameter values (not by any text), so a thousand stars of
     /// three sizes are built three times
     pub paths: PathCache,
+    /// the Studio's viewpoint (#1769): drawn from it in place of the composition's own cameras; none for a render
+    pub viewpoint: Option<Viewpoint>,
 }
 
 /// An element's parameters by name. Read many times a frame (every element, every parameter), so hashed with FxHash's
@@ -557,6 +559,8 @@ mod particle_forces;
 mod particle_limit;
 mod repeat;
 mod text_marks;
+mod viewpoint;
+pub use viewpoint::{CameraPoses, Pose, Poses, Viewpoint};
 
 impl Compiler<'_, '_> {
     /// A `<Draw>` or `<Output>`: its id and the nodes its `in` names, `ref("id")` each.
@@ -2570,6 +2574,9 @@ thread_local! {
     static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
     /// while the preview asks where elements are drawn: each element's run of items, as it draws it
     static MARKS: std::cell::RefCell<Option<Vec<crate::boxes::Mark>>> = const { std::cell::RefCell::new(None) };
+    /// while the preview asks what is under a point: the camera filming the composition (set by the outermost
+    /// container drawn, none when it has no perspective camera) and where each element it sees stands in its space
+    static SURFACES: std::cell::RefCell<Option<Surfaces>> = const { std::cell::RefCell::new(None) };
     /// the containers being drawn, innermost last, with the time each is at: where `positionOf` and `depthOf` find
     /// the element they name (see `Scope`)
     static SCOPE: std::cell::RefCell<Vec<(*const Node, usize, At)>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -5864,6 +5871,7 @@ impl Compiler<'_, '_> {
             instance_inputs: std::mem::take(&mut self.instance_inputs),
             nested: std::mem::take(&mut self.nested),
             paths: PathCache::default(),
+            viewpoint: None,
         })
     }
 
@@ -10914,7 +10922,7 @@ impl Comp {
         ids: &[&str],
         measure: Option<&Measure>,
     ) -> Vec<crate::boxes::PreviewBox> {
-        let (frame, marks) = self.marked(t, measure);
+        let (frame, marks, s) = self.stood(t, measure);
         let cx = Cx {
             paths: &self.paths,
             measure,
@@ -10930,7 +10938,14 @@ impl Comp {
                 .collect(),
             _ => vec![],
         };
-        crate::boxes::boxes(&frame, &marks, ids, &|i: &Item| cx.text_size(i), &units)
+        crate::boxes::boxes(
+            &frame,
+            &marks,
+            &s.stands,
+            ids,
+            &|i: &Item| cx.text_size(i),
+            &units,
+        )
     }
 
     /// What is drawn under a frame point at `t`, front to back, as solo and hide show it ([`crate::boxes::hit`]).
@@ -10943,7 +10958,7 @@ impl Comp {
         hidden: &[&str],
         measure: Option<&Measure>,
     ) -> Vec<crate::boxes::Under> {
-        let (frame, marks) = self.marked(t, measure);
+        let (frame, marks, surfaces) = self.surfaced(t, measure);
         let cx = Cx {
             paths: &self.paths,
             measure,
@@ -10951,6 +10966,7 @@ impl Comp {
         crate::boxes::hit(
             &frame,
             &marks,
+            &surfaces,
             x,
             y,
             solo,
@@ -10970,6 +10986,29 @@ impl Comp {
         )
     }
 
+    /// The frame at `t`, the run of items each element drew in it, and where each element the camera filming it sees
+    /// stands in that camera's space.
+    pub fn surfaced(
+        &self,
+        t: f64,
+        measure: Option<&Measure>,
+    ) -> (Frame, Vec<crate::boxes::Mark>, Vec<crate::boxes::Surface>) {
+        let (frame, marks, s) = self.stood(t, measure);
+        (frame, marks, s.list)
+    }
+
+    /// The frame at `t`, the run of items each element drew in it, and what it noted of the cameras' spaces.
+    fn stood(
+        &self,
+        t: f64,
+        measure: Option<&Measure>,
+    ) -> (Frame, Vec<crate::boxes::Mark>, Surfaces) {
+        SURFACES.with(|s| *s.borrow_mut() = Some(Surfaces::default()));
+        let (frame, marks) = self.marked(t, measure);
+        let s = SURFACES.with(|s| s.borrow_mut().take()).unwrap_or_default();
+        (frame, marks, s)
+    }
+
     fn sampled(&self, t: f64, measure: Option<&Measure>) -> Frame {
         // nothing is laid out yet this frame: size("id") lays out what it reads
         LAID.with(|m| m.borrow_mut().clear());
@@ -10986,7 +11025,8 @@ impl Comp {
             measure,
         };
         let _drawing = Drawing::enter(&cx);
-        contents(&self.nodes, at, false, &cx, &mut items);
+        let view = self.viewpoint.map(|v| v.cam(at.size));
+        contents(&self.nodes, at, false, &cx, &mut items, view);
         Frame {
             width: self.width,
             height: self.height,
@@ -11164,6 +11204,16 @@ impl At {
     }
 }
 
+/// What a frame sampled for a hit notes of the space of the camera filming it ([`crate::boxes::Surface`]).
+#[derive(Default)]
+struct Surfaces {
+    /// the camera the outermost container is filmed by, once it is drawn
+    root: Option<Option<Cam>>,
+    list: Vec<crate::boxes::Surface>,
+    /// every element seen in depth, by the filming camera or a lens of its own (`Stand`)
+    stands: Vec<crate::boxes::Stand>,
+}
+
 /// A container's camera, as core/depth.ts has it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cam {
@@ -11269,6 +11319,16 @@ impl Cam {
     /// The plane at depth z, as a projective map (row by row) from its (x, y) to the frame.
     fn plane(&self, z: f64) -> [f64; 9] {
         self.plane_through([0.0, 0.0, z], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+    }
+
+    /// Its whole projection, the container's 3D space to its frame: a projective map row by row (3 × 4) from
+    /// (x, y, z, 1), the third row how far ahead of the eye a point is (the preview's axis handles, #2000).
+    pub fn view_map(&self) -> [f64; 12] {
+        let a = self.plane_through([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let b = self.plane_through([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        [
+            a[0], a[1], b[0], a[2], a[3], a[4], b[3], a[5], a[6], a[7], b[6], a[8],
+        ]
     }
 
     /// The plane through `origin` whose x and y run along `u` and `v` (unit vectors in its container), as a projective
@@ -14058,7 +14118,7 @@ impl Node {
                         exposure: None,
                         ..t
                     };
-                    contents(std::slice::from_ref(ch), at, false, cx, items);
+                    contents(std::slice::from_ref(ch), at, false, cx, items, None);
                 }
                 if child_clip {
                     items.push(Item::Pop);
@@ -14142,7 +14202,7 @@ impl Node {
                     depth: through.and(local.depth),
                     ..t
                 };
-                contents(&self.children, inner, mask.is_some(), cx, items);
+                contents(&self.children, inner, mask.is_some(), cx, items, None);
                 items.push(Item::Pop);
             }
             Kind::Instances => {
@@ -14721,32 +14781,52 @@ mod wind {
     }
 }
 
-/// A container's elements at its own time: seen through its last camera, ordered by depth, the first one the mask
-/// when it is masked.
-fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut Vec<Item>) {
+/// A container's elements at its own time: seen through its last camera (or the Studio's viewpoint, `view`, for the
+/// composition itself), ordered by depth, the first one the mask when it is masked.
+fn contents(
+    children: &[Node],
+    mut inner: At,
+    masked: bool,
+    cx: &Cx,
+    items: &mut Vec<Item>,
+    view: Option<Cam>,
+) {
     let _scope = Scope::enter(children, inner);
+    // a viewpoint sees the whole space in perspective, at every time, with no blur of its own
+    if view.is_some() {
+        inner.cam = view;
+        inner.exposure = None;
+    }
     // the last camera in it sees its children: with perspective each is placed where its depth projects;
     // flat, the whole group is moved, turned and zoomed about the frame's centre
-    let flat = filming(children, inner).and_then(|c| {
-        let cam = camera(c, children, inner);
-        // Sample the same camera even at a cut.
-        inner.exposure = (cam.shutter > 0. && inner.fps > 0.).then(|| {
-            let seconds = cam.shutter / 360. / inner.fps;
-            let before = camera(
-                c,
-                children,
-                At {
-                    t: inner.t - seconds,
-                    ..inner
-                },
-            );
-            cam.exposure(before, seconds)
+    let flat = filming(children, inner)
+        .filter(|_| view.is_none())
+        .and_then(|c| {
+            let cam = camera(c, children, inner);
+            // Sample the same camera even at a cut.
+            inner.exposure = (cam.shutter > 0. && inner.fps > 0.).then(|| {
+                let seconds = cam.shutter / 360. / inner.fps;
+                let before = camera(
+                    c,
+                    children,
+                    At {
+                        t: inner.t - seconds,
+                        ..inner
+                    },
+                );
+                cam.exposure(before, seconds)
+            });
+            if cam.lens > 0.0 {
+                inner.cam = Some(cam);
+                None
+            } else {
+                Some(cam)
+            }
         });
-        if cam.lens > 0.0 {
-            inner.cam = Some(cam);
-            None
-        } else {
-            Some(cam)
+    // the outermost container drawn is the composition: its camera is the one a hit says points in
+    SURFACES.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.root.get_or_insert(inner.cam);
         }
     });
     if let Some(cam) = flat {
@@ -14774,7 +14854,8 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
     for (n, c) in children.iter().enumerate() {
-        if !c.drawn(inner) {
+        // what is kept on the frame is the camera's: a viewpoint leaves it out
+        if !c.drawn(inner) || (view.is_some() && c.fixed()) {
             continue;
         }
         let inner = c.view(inner, flat);
@@ -14846,6 +14927,8 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         });
     }
     for (n, ch, piece) in order {
+        // a lens of its own: the container has no camera with perspective, and it is switched into depth (`view`)
+        let unlensed = inner.cam.is_none();
         let inner = ch.view(inner, flat);
         if ch.kind == Kind::Grade && !ch.children.is_empty() {
             // what is behind its shapes (all drawn so far where this container is laid), copied in, graded and
@@ -14885,6 +14968,8 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         let streak = (!mask).then(|| ch.motion(&mut inner)).flatten();
         let blur = ch.blur(inner, flat);
         let layer = streak.is_some() || blur > 0.0;
+        // the first item it draws: the pushes before it map its container's frame to the composition's
+        let first = items.len();
         if layer {
             items.push(Item::Push {
                 matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
@@ -14956,6 +15041,142 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 && !matches!(ch.kind, Kind::Camera | Kind::Null | Kind::Audio)
                 && (ch.kind != Kind::Group || ch.placed())
         });
+        // the plane it lies on in its camera's space: turned with it, or at its depth (facing the camera when a
+        // turned camera draws what it sees as facing it)
+        let surface = inner
+            .cam
+            .filter(|_| {
+                piece.is_none()
+                    && !ch.fixed()
+                    && ch.points().is_none()
+                    && !matches!(ch.kind, Kind::Camera | Kind::Null | Kind::Audio)
+                    && (ch.kind != Kind::Group || ch.placed())
+            })
+            .map(|cam| {
+                let [x, y, z] = ch.world(inner);
+                let (origin, u, v) = if angled {
+                    // place() already applies the parents' in-plane turns. Remove those
+                    // before applying the actual (noncommuting) chain to the two axes.
+                    let axis = |v| ch.parent_vector(inner, tilt_plane(spin(v, -roll), rx, ry));
+                    let (u, v) = (axis([1., 0., 0.]), axis([0., 1., 0.]));
+                    // Translate to the pivot, turn and translate back. The pivot
+                    // offset is in the layer's parent space, before the parent chain.
+                    let oz = ch.num("originZ", inner, 0.);
+                    let normal = tilt_plane([0., 0., oz], rx, ry);
+                    let mut shift = [-normal[0], -normal[1], oz - normal[2]];
+                    let mut parent = ch.parent.as_deref();
+                    while let Some(up) = parent {
+                        let s = up.num("scale", inner, 1.);
+                        shift = up.turn_vector(
+                            inner,
+                            [
+                                shift[0] * s,
+                                shift[1] * s,
+                                shift[2] * s * up.num("scaleZ", inner, 1.),
+                            ],
+                        );
+                        parent = up.parent.as_deref();
+                    }
+                    let origin = [0, 1, 2].map(|i| [x, y, z][i] + shift[i] - x * u[i] - y * v[i]);
+                    (origin, u, v)
+                } else if cam.turned() && FACING.with(|f| f.get()) {
+                    let [u, v, _] = cam.axes;
+                    let origin = [0, 1, 2].map(|i| [x, y, z][i] - x * u[i] - y * v[i]);
+                    (origin, u, v)
+                } else {
+                    ([0., 0., z], [1., 0., 0.], [0., 1., 0.])
+                };
+                (cam, origin, u, v)
+            });
+        if let Some((cam, origin, u, v)) = surface.filter(|_| !ch.id.is_empty()) {
+            SURFACES.with(|s| {
+                if let Some(s) = s.borrow_mut().as_mut()
+                    && s.root == Some(Some(cam))
+                {
+                    s.list.push(crate::boxes::Surface {
+                        id: ch.id.clone(),
+                        at: first,
+                        plane: cam.plane_through(origin, u, v),
+                        origin,
+                        u,
+                        v,
+                    });
+                }
+            });
+        }
+        // where it stands for the preview's axis handles (#2000): under whichever camera sees it, the filming one or
+        // a lens of its own, its anchor as drawn and how a step of its own x, y and z moves it there
+        if let Some((cam, origin, u, v)) =
+            surface.filter(|_| !ch.id.is_empty() && ch.motion_path.is_none())
+        {
+            SURFACES.with(|s| {
+                if let Some(s) = s.borrow_mut().as_mut() {
+                    let [x, y, _] = ch.world(inner);
+                    let pivot = [0, 1, 2].map(|i| origin[i] + x * u[i] + y * v[i]);
+                    // a step of its own x, y or z, through the groups stretching depth and the layers it follows:
+                    // what Node::carry does to an offset, without the translations
+                    let moves =
+                        [[1., 0., 0.], [0., 1., 0.], [0., 0., inner.deep(1.)]].map(|mut m| {
+                            let mut parent = ch.parent.as_deref();
+                            while let Some(up) = parent {
+                                let k = up.num("scale", inner, 1.);
+                                m = up.turn_vector(
+                                    inner,
+                                    [m[0] * k, m[1] * k, m[2] * k * up.num("scaleZ", inner, 1.)],
+                                );
+                                parent = up.parent.as_deref();
+                            }
+                            m
+                        });
+                    let [ox, oy] = ch.xy(inner);
+                    // how it is turned, for the rotation rings: drawn as its plane is (the layers it follows turn it,
+                    // their scales do not), about the point originZ puts in front of its anchor, carried as the
+                    // turn's offset is above
+                    let turn = (own_plane && (angled || !FACING.with(|f| f.get()))).then(|| {
+                        let [wx, wy, wz] = ch.world(inner);
+                        let mut arm = [0., 0., ch.num("originZ", inner, 0.)];
+                        let mut k = 1.;
+                        let mut parent = ch.parent.as_deref();
+                        while let Some(up) = parent {
+                            let s = up.num("scale", inner, 1.);
+                            k *= s;
+                            arm = up.turn_vector(
+                                inner,
+                                [
+                                    arm[0] * s,
+                                    arm[1] * s,
+                                    arm[2] * s * up.num("scaleZ", inner, 1.),
+                                ],
+                            );
+                            parent = up.parent.as_deref();
+                        }
+                        let k = k * ch.num("scale", inner, 1.);
+                        let sign = |v: f64| if v < 0. { -1. } else { 1. };
+                        crate::boxes::Turn {
+                            angles: [rx, ry, ch.num("rotate", inner, 0.)],
+                            parent: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+                                .map(|e| ch.parent_vector(inner, e)),
+                            about: [wx + arm[0], wy + arm[1], wz + arm[2]],
+                            mirror: [
+                                sign(k * ch.num("scaleX", inner, 1.)),
+                                sign(k * ch.num("scaleY", inner, 1.)),
+                            ],
+                        }
+                    });
+                    s.stands.push(crate::boxes::Stand {
+                        id: ch.id.clone(),
+                        at: first,
+                        view: cam.view_map(),
+                        pivot,
+                        moves,
+                        own: [ox, oy, ch.num("z", inner, 0.)],
+                        plane: [u, v],
+                        lens: if unlensed { "own" } else { "camera" },
+                        turn,
+                    });
+                }
+            });
+        }
         match plane {
             Some(cam) => {
                 let [x, y, z] = ch.world(inner);
@@ -14965,34 +15186,9 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                     let m = kurbo::Affine::translate((sx, sy))
                         * kurbo::Affine::scale(s)
                         * kurbo::Affine::translate((-x, -y));
-                    let h = if angled {
-                        // place() already applies the parents' in-plane turns. Remove those
-                        // before applying the actual (noncommuting) chain to the two axes.
-                        let axis = |v| ch.parent_vector(inner, tilt_plane(spin(v, -roll), rx, ry));
-                        let (u, v) = (axis([1., 0., 0.]), axis([0., 1., 0.]));
-                        // Translate to the pivot, turn and translate back. The pivot
-                        // offset is in the layer's parent space, before the parent chain.
-                        let oz = ch.num("originZ", inner, 0.);
-                        let normal = tilt_plane([0., 0., oz], rx, ry);
-                        let mut shift = [-normal[0], -normal[1], oz - normal[2]];
-                        let mut parent = ch.parent.as_deref();
-                        while let Some(up) = parent {
-                            let s = up.num("scale", inner, 1.);
-                            shift = up.turn_vector(
-                                inner,
-                                [
-                                    shift[0] * s,
-                                    shift[1] * s,
-                                    shift[2] * s * up.num("scaleZ", inner, 1.),
-                                ],
-                            );
-                            parent = up.parent.as_deref();
-                        }
-                        let origin =
-                            [0, 1, 2].map(|i| [x, y, z][i] + shift[i] - x * u[i] - y * v[i]);
-                        cam.plane_through(origin, u, v)
-                    } else {
-                        cam.plane(z)
+                    let h = match surface {
+                        Some((_, origin, u, v)) if angled => cam.plane_through(origin, u, v),
+                        _ => cam.plane(z),
                     };
                     let mi = m.inverse().as_coeffs();
                     let mi = [mi[0], mi[2], mi[4], mi[1], mi[3], mi[5], 0.0, 0.0, 1.0];

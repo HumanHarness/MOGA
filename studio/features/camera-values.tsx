@@ -10,6 +10,7 @@ import { Button } from '../ui/button';
 import { NumberField } from '../ui/scrub';
 import { editTsx, tsxFormat, tsxState } from './tsx-open';
 import { lensPx, optics, orientationEdit, type Facing } from './tsx-transform-3d';
+import { CameraFocus } from './camera-focus';
 
 export function showSection(next: Set<string>, id: string, attr: string) {
   if (!tsxState().tree?.root[0]?.children.some((c) => c.id === id && c.tag === 'Camera')) return;
@@ -39,7 +40,13 @@ function CameraGroup(props: Values & { lens: boolean }) {
   const key = (props.lens ? '@lens/' : '@transform/') + props.node.id;
   const expanded = () => props.opened().has(key) !== props.lens;
   const names = () =>
-    props.names.filter((n) => optics.has(n) === props.lens && !['parent', 'off', 'solo', 'locked', 'motionBlurOff', 'label', 'orient'].includes(n));
+    props.names.filter(
+      (n) =>
+        optics.has(n) === props.lens &&
+        !['parent', 'off', 'solo', 'locked', 'motionBlurOff', 'label', 'orient', 'focusOn'].includes(n) &&
+        // while it follows a layer the distance is the engine's (shown under 对焦目标); a row would read the lens and write a conflict
+        !(n === 'focusDistance' && props.node.attrs.focusOn !== undefined),
+    );
   return (
     <View>
       <View class="flex-row ml-(--space-4)">
@@ -52,7 +59,7 @@ function CameraGroup(props: Values & { lens: boolean }) {
         />
       </View>
       <If when={expanded()}>
-        <If when={!props.lens}>
+        <If when={!props.lens} else={<CameraFocus node={props.node} />}>
           <CameraOrientation node={props.node} />
         </If>
         <Each of={names().map((name) => ({ name, src: props.sources[name]! }))} key={(x) => x.name + '=' + x.src}>

@@ -13942,6 +13942,18 @@
       "file": "studio/features/history-popover.tsx"
     },
     {
+      "id": "axis-readout",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/axis-gizmo.tsx"
+    },
+    {
+      "id": "axis-space",
+      "panel": "preview",
+      "kind": "Segmented",
+      "file": "studio/features/axis-space.tsx"
+    },
+    {
       "id": "branch-pick",
       "panel": "preview",
       "kind": "Button",
@@ -15324,6 +15336,30 @@
         "zh": "写回原件"
       },
       "file": "studio/features/preview.tsx"
+    },
+    {
+      "id": "viewpoint",
+      "panel": "preview",
+      "kind": "Seeing",
+      "file": "studio/features/viewpoint-view.tsx"
+    },
+    {
+      "id": "viewpoint-chip",
+      "panel": "preview",
+      "kind": "Button",
+      "file": "studio/features/viewpoint-view.tsx"
+    },
+    {
+      "id": "viewpoint-eye-**",
+      "panel": "preview",
+      "kind": "View",
+      "file": "studio/features/viewpoint-view.tsx"
+    },
+    {
+      "id": "viewpoint-overlay",
+      "panel": "preview",
+      "kind": "Canvas",
+      "file": "studio/features/viewpoint-view.tsx"
     },
     {
       "id": "timeline-*-*",

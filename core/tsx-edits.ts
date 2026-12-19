@@ -100,6 +100,25 @@ function move(tree: TsxTree, e: Extract<TsxEdit, { edit: 'move' }>): AttrWritten
   return { ok: true, tree: withChildren(out, to.path, (c) => [...c.slice(0, i), f.el, ...c.slice(i)]) };
 }
 
+/** A camera that follows the renamed element by focusOn follows it under its new name: the cameras of its container,
+ * and of each container a group of it is in (the engine finds a subject there, core/camera-focus.ts focusable). */
+function followFocus(root: TsxEl[], path: string[], to: string): TsxEl[] {
+  const from = path.at(-1)!;
+  let out = root;
+  for (let up = path.length - 1; up >= 0; up--) {
+    const container = path.slice(0, up);
+    const els = container.length ? at({ $tsx: 1, tops: [], form: 'value', root: out }, container).children : out;
+    for (const c of els) {
+      if (c.tag !== 'Camera' || c.attrs.focusOn === undefined) continue;
+      const v = valueOf(c.attrs.focusOn);
+      if (v.kind !== 'ref' || v.list || v.ids[0] !== from) continue;
+      out = swapAt(out, [...container, c.id], (x) => ({ ...x, attrs: { ...x.attrs, focusOn: sourceOf({ ...v, ids: [to] }) } }));
+    }
+    if (up && at({ $tsx: 1, tops: [], form: 'value', root: out }, container).tag !== 'Group') break;
+  }
+  return out;
+}
+
 function rename(tree: TsxTree, e: Extract<TsxEdit, { edit: 'rename' }>): AttrWritten {
   const f = findElement(tree, e.element);
   if ('why' in f) return refuse(f);
@@ -109,7 +128,11 @@ function rename(tree: TsxTree, e: Extract<TsxEdit, { edit: 'rename' }>): AttrWri
   if (e.to === f.el.id) return refuse(`\`${e.element}\` is already \`${e.to}\``);
   const siblings = f.path.length === 1 ? tree.root : at(tree, f.path.slice(0, -1)).children;
   if (siblings.some((c) => c.id === e.to)) return refuse(`\`${e.to}\` is taken beside \`${f.el.id}\``);
-  const root = swapAt(tree.root, f.path, (x) => ({ ...x, id: e.to }));
+  const root = followFocus(
+    swapAt(tree.root, f.path, (x) => ({ ...x, id: e.to })),
+    f.path,
+    e.to,
+  );
   // Only imported component arguments bind layout targets. Layer nodes have their own ref namespace.
   const imports = importedTags(tree);
   if (!imports.size) return { ok: true, tree: { ...tree, root } };

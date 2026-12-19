@@ -382,6 +382,8 @@ export async function around<T>(
   let unkept = false;
   const wrote = new Map<string, Wrote>();
   const stored = new Set<string>();
+  // bodies this operation put in the store that were not there: an operation that answers an error takes them out again
+  const added: string[] = [];
   const keep = (file: string, data: string | Buffer, landed: Landed) => {
     const rel = path.relative(p.dir, file).split(path.sep).join('/');
     if (rel.startsWith('../') || path.isAbsolute(rel) || !keeps(p, rel)) return;
@@ -391,7 +393,7 @@ export async function around<T>(
     if (!stored.has(h))
       try {
         fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
-        putObject(p, h, b);
+        if (putObject(p, h, b)) added.push(h);
         stored.add(h);
       } catch (e) {
         unkept = true;
@@ -411,7 +413,11 @@ export async function around<T>(
   // since base is this operation's. An operation that runs without the lock (a conversation's whole turn) shares the
   // project with every other one meanwhile.
   const locked = holding.getStore() === p.dir;
-  const undo = (e: unknown) => putBack(p, locked ? base : null, wrote, e);
+  // under the lock no other operation can have named one of them meanwhile; without it one may, so they stay
+  const undo = (e: unknown) => {
+    putBack(p, locked ? base : null, wrote, e);
+    if (locked) for (const h of added) fs.rmSync(objFile(p, h), { force: true });
+  };
   let out: T;
   try {
     try {

@@ -4,7 +4,8 @@
 // and moga-native then share one core, at this revision. Change the rev there and run this again.
 //
 //   node scripts/setup-nsh.ts            # checkout and build once per revision, then print the folder to put on PATH
-//   node scripts/setup-nsh.ts --link     # the same, then link it as ~/.local/bin/nsh (macOS, Linux: scripts/dev-tools.sh)
+//   node scripts/setup-nsh.ts --link     # the same, then link it as ~/.local/bin/nsh (scripts/dev-tools.sh); on Windows
+//                                        # ~/.cache/moga-nsh/current becomes its folder, to put on PATH once
 //
 // The checkout stays next to its build (~/.cache/moga-nsh/<rev>, or MOGA_NSH_DIR), as NSH's own `install.sh --source`
 // keeps it: the CLI builds development hosts and runtimes from it. On Linux x86_64 (the cloud, CI) the CLI itself is
@@ -24,6 +25,23 @@ export function pinnedRev(manifest = fs.readFileSync(path.join(ROOT, 'studio/ext
   const revs = new Set([...manifest.matchAll(/git = "https:\/\/github\.com\/HumanHarness\/nsh", rev = "([0-9a-f]{40})"/g)].map((m) => m[1]!));
   if (revs.size !== 1) throw new Error(`moga-native must pin NSH's crates at one full revision of ${REPOSITORY}; found ${revs.size}`);
   return [...revs][0]!;
+}
+
+/** Where the checkout of NSH at `rev` is kept, and the CLI built in it. */
+function kept(rev: string): { dir: string; bin: string; nsh: string } {
+  const dir = process.env.MOGA_NSH_DIR ?? path.join(os.homedir(), '.cache', 'moga-nsh', rev);
+  const bin = path.join(dir, 'target', 'release');
+  return { dir, bin, nsh: path.join(bin, process.platform === 'win32' ? 'nsh.exe' : 'nsh') };
+}
+
+/** Puts the pinned CLI first on this process's PATH when it is built here, so what it starts as `nsh` is the revision
+ * this checkout pins, whichever one the computer has on PATH (another release, or another checkout's pin). Says what to
+ * run when it is not built, and leaves PATH alone. */
+export function usePinnedNsh(): void {
+  const rev = pinnedRev();
+  const { bin, nsh } = kept(rev);
+  if (fs.existsSync(nsh)) process.env.PATH = [bin, process.env.PATH].join(path.delimiter);
+  else console.warn(`nsh: the pinned ${rev.slice(0, 9)} is not built here, using the one on PATH. Build it with: node scripts/setup-nsh.ts`);
 }
 
 function onPath(tool: string): boolean {
@@ -58,9 +76,7 @@ function prebuilt(rev: string, bin: string): boolean {
 
 function setup(): string {
   const rev = pinnedRev();
-  const dir = process.env.MOGA_NSH_DIR ?? path.join(os.homedir(), '.cache', 'moga-nsh', rev);
-  const bin = path.join(dir, 'target', 'release');
-  const nsh = path.join(bin, process.platform === 'win32' ? 'nsh.exe' : 'nsh');
+  const { dir, bin, nsh } = kept(rev);
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'inherit' });
   if (!fs.existsSync(path.join(dir, '.git'))) {
     fs.mkdirSync(dir, { recursive: true });
@@ -99,7 +115,13 @@ function setup(): string {
 if (import.meta.filename === process.argv[1]) {
   const bin = setup();
   console.log(`${execFileSync(path.join(bin, 'nsh'), ['-V'], { encoding: 'utf8' }).trim()} from ${bin}`);
-  if (process.argv.includes('--link') && process.platform !== 'win32') {
+  if (process.argv.includes('--link') && process.platform === 'win32') {
+    // a junction needs no administrator; nsh finds its checkout through one
+    const current = path.join(os.homedir(), '.cache', 'moga-nsh', 'current');
+    fs.rmSync(current, { force: true, recursive: false });
+    fs.symlinkSync(bin, current, 'junction');
+    console.log(`linked ${current}: keep it on PATH, before any other nsh`);
+  } else if (process.argv.includes('--link')) {
     const link = path.join(os.homedir(), '.local', 'bin', 'nsh');
     fs.mkdirSync(path.dirname(link), { recursive: true });
     fs.rmSync(link, { force: true });

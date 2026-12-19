@@ -174,6 +174,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-attr.ts`
   - `core/tsx-edits.ts`
   - `core/tsx-values.ts`
+  - `core/camera-focus.ts`
   - `core/tsx-inputs.ts`
   - `core/number-precision.ts`
   - `core/tsx-dependencies.ts`
@@ -283,6 +284,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/preview-boxes.ts`
   - `core/preview-document.ts`
   - `core/transform-gesture.ts`
+  - `core/axis-handles.ts`
+  - `core/axis-rings.ts`
+  - `core/viewpoint.ts`
   - `core/pen.ts`
   - `core/pen-edit.ts`
   - `core/camera-moves.ts`
@@ -298,6 +302,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/place-link.ts`
   - `core/element-colors.ts`
   - `ops/stage-server.ts`
+  - `ops/ports.ts`
   - `ops/preview-rgba.ts`
   - `ops/frame-decode.ts`
   - `ops/stage-query.ts`

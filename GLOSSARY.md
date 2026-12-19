@@ -338,6 +338,10 @@ _Avoid_: viewport
 The point in the world or element that a two-node camera looks at as it moves (After Effects' point of interest). A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
 _Avoid_: point of interest, aim, look-at
 
+**Focus target** (对焦目标):
+The layer a camera keeps in focus (`focusOn`): its distance along that camera's own view axis, every frame, as it moves; it never turns or moves the camera. A camera has a focus target or a focus distance (`focusDistance`, px), never both. While it follows a target, a distance it had (keyed or worked out too) is parked whole in the file and comes back when the target is cleared ([decision](docs/decisions/camera.md#4b-picking-a-focus-target-issue-2001)).
+_Avoid_: camera target (where it looks), focus point, link focus
+
 **Null**:
 A layer that is never drawn: a transform for others to be parented to, and controls for others to read. The usual camera rig is a camera parented to a null that turns.
 _Avoid_: dummy, empty, controller
@@ -360,6 +364,22 @@ _Avoid_: link, attach
 **Depth space**:
 A composition whose camera has a lens: every element stays flat but is drawn in perspective at its z (higher is nearer), the nearer over the farther whatever the element order, and blurred by how far it is from the focus. Z is a prop like any other, so an element moves from the back to the front with keyframes.
 _Avoid_: 3D layer, layer stack, z-order, track order
+
+**Axis handle** (轴向手柄):
+One of the three arrows the preview draws from the anchor of an element in depth picked alone, along X, Y or Z of the space it is in; dragging one moves the element along that axis only, written as a change of its own x, y and z ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: gizmo, manipulator, axis tool
+
+**Rotation ring** (旋转环):
+One of the three rings the preview draws around an element in depth picked alone, about X, Y or Z, centred on the point it turns about; dragging one turns the element about that axis only, written as a change of its own rotateX, rotateY and rotate ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: rotate gizmo, trackball, arcball
+
+**Viewpoint** (视角):
+Where the preview shows a depth space from while editing: the camera filming (what renders), or the front, left, top or a free one of the Studio's own, from which every camera is drawn as its frustum and path. A viewpoint is never saved in the project nor rendered; the camera tools move it without writing anything ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: custom view, 3D view, edit camera
+
+**World axes / local axes** (世界轴 / 本地轴):
+Which X, Y and Z the axis handles and rotation rings follow, chosen in the preview's tools menu: world axes are those of the space the element is in, local ones its own, turned and mirrored with it and with what it follows.
+_Avoid_: global, object space, coordinate mode
 
 **Card**:
 An element and the elements put on it (their `card` names it): they travel, turn, scale and fade with it as one plane, each keeping its place on it, and are drawn in its depth in element order, so a card of several parts (a background, a title, an icon) turns whole without a part slipping behind its own background.

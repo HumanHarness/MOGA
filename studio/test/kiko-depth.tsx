@@ -93,6 +93,16 @@ export function checkDepth(server: string, colorScheme: 'dark' | 'light', reopen
       await shot(reopen ? 'cut-restored' : 'cut');
       expect(app.shows(pivot)).toBe(true);
       expect(app.shows('id:tsx-refused')).toBe(false);
+      if (!reopen) {
+        // #1768: the orbit tool turns about the point of the scene under the press (Kiko, at the frame's centre), asked
+        // of the native stage once; scripts/test-kiko.ts checks the move_camera it wrote and takes it back before the
+        // project is reopened
+        if (!app.shows('id:camera-tool-orbit')) await press('preview-tools');
+        await press('camera-tool-orbit');
+        await app.drag('id:stage-frame', { x: 60, y: 0 });
+        await app.wait(2500);
+        await shot('orbit');
+      }
     },
     150000,
   );
