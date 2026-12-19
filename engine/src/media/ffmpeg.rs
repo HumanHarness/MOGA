@@ -507,7 +507,8 @@ mod tests {
         let path = dir.join("log.mp4");
         let made = Command::new("ffmpeg")
             .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
-            .arg("nullsrc=s=64x16:r=25:d=0.2,geq=lum=16+3*X:cb=128:cr=128,format=yuv420p")
+            // tagged by setparams, not -colorspace: from an untagged source that has ffmpeg 9 convert the planes
+            .arg("nullsrc=s=64x16:r=25:d=0.2,geq=lum=16+3*X:cb=128:cr=128,format=yuv420p,setparams=colorspace=bt709:range=tv")
             .args(["-c:v", "libx264", "-qp", "0", "-colorspace", "bt709"])
             .arg(&path)
             .status()
