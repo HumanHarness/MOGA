@@ -492,6 +492,19 @@ file per fingerprint and language asked (`ops/speech/runs.ts`), written whole at
 that much) and removed when the run ends well; one nobody picks up within two weeks is swept then. It is the device's
 state, never synced. The tab keeps none: its files are in memory.
 
+**A transcription takes a second reader while nothing else wants the room (#2011).** The WASM runtime reads one segment
+at a time per loaded model, so reading several at once loads the model again for each. On BEAR-PC (6 performance cores)
+the 32 segments of a 160 s recording took 6.8 s with one reader, 4.6 s with two and 3.8 s with three, about 1 GiB more
+for each; one reader with 6 threads instead of 4 took 6.1 s. So the most is two, the queue's two places. The second is
+an extra place (`holdPlace` with `class: 'extra'`): it ranks after every job that waits, borrows as `later`, is asked for
+only with at least 6 segments left, and gives its place back, after the segment it has, when the Studio plays, draws
+under a gesture or renders, or another job or a more pressing borrowing wants the room. The readers are worker threads of
+the speech process (`ops/speech/crew.ts`). Their segments are taken in order, and one whose start moved with the end of
+the one before it is read again, so words, times and the runs kept are those of reading in turn. The process stays 30 s
+after it answers with its model loaded, for the next of several files; that memory is borrowed as `later` too, so
+whatever needs it ends the process. Whole, that recording went from 9.9 to 11.0 s to 6.5 to 7.8 s, and a 7 s clip after
+another from 2.3 to 3.1 s to 0.6 to 1.3 s; the process peaked at 1.9 GiB with two readers.
+
 <a id="loudness"></a>
 
 ## 8. Loudness is measured once and written on the composition
