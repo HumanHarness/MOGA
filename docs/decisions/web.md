@@ -227,7 +227,8 @@ tab's fresh start on the emptied storage (a `start:` generation) writes a `repai
 taking the start one, a second tab with the same old generation would also find a fresh start, with nothing agreed to
 merge from, and write its files over the first's (`StorageTabsAdopt`). A tab whose generation was never written
 (storage full at its start) takes the start project's `moga.json` gone, which it read or wrote there, for storage
-emptied. A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
+emptied, and, told of a new generation, reads it as a tab with one does (another tab may already have written that
+file back), so it writes back the projects only it holds. A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
 this site, which writes it back (this tab cannot know which; the notice says so, and the project leaves the list of
 lost ones if one does). A media file whose bytes the tab read from storage is read again where another tab wrote it
 back, left in the cloud where its live-synced project's room has its very bytes (as the storage budget leaves one), and

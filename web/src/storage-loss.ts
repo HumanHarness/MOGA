@@ -44,12 +44,23 @@ export class Sentinel {
     this.fresh = fresh;
   }
 
+  /** Another tab told it wrote a new generation (store.ts hear): the next look reads it even with none of its own. */
+  told() {
+    this.heard = true;
+  }
+  private heard = false;
+
   /** Whether storage was emptied under this tab since it last looked. `known`: files this tab knows storage holds, by
-   * their path in the tab's folder, for a tab with no generation yet. */
+   * their path in the tab's folder, for a tab with no generation yet. A tab with none that was told of a new one reads
+   * it as any tab would: another tab wrote its memory back (repaired) or started afresh (restarted) on storage emptied,
+   * and the files this tab knows of may be back already, so without it this tab would never write back the projects
+   * only it holds. Not taken for emptied: that would let go of the projects it has not read, which storage still has. */
   async look(root: Dir, known: string[] = []): Promise<Seen> {
+    const told = this.heard;
+    this.heard = false;
     if (this.gen === null) {
       for (const rel of known) if ((await text(root, rel)) === null) return 'emptied';
-      return 'kept';
+      if (!told) return 'kept';
     }
     const now = await text(root, SENTINEL);
     if (now === undefined || now === this.gen) return 'kept';

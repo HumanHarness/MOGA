@@ -707,6 +707,8 @@ hear((paths) => {
   // the page asks before the tab closes until it has
   if (paths.includes(`${ROOT}/${SENTINEL}`)) {
     look = true;
+    // read even by a tab whose own generation was never written (storage full at its start)
+    sentinel.told();
     local.writing(true);
     void flush();
   }
