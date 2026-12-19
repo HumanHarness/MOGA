@@ -23,6 +23,11 @@ const PROJECT_SOURCES: SyncKind[] = [
   { pattern: /^fonts\/[^./][^/]*\.(ttf|otf|woff2?)$/i, projectFiles: true, read: 'bytes', when: 'live', what: 'project fonts' },
 ];
 
+/** A body written beside its file before it is renamed over it, which a killed write leaves behind: ops/write-atomic.ts
+ * `<file>.<pid>.<random>.tmp`, and history's store `<hash>.<pid>-<hex>.tmp` (ops/history.ts putObject). Never a
+ * project's file: not synced, not recorded, and swept once it is a minute old (ops/history.ts sweepTemps). */
+export const ATOMIC_TEMP = /\.\d+\.[a-z0-9]+\.tmp$|\.\d+-[0-9a-f]{6}\.tmp$/;
+
 export const SYNC_KINDS: SyncKind[] = [
   // never: what this computer makes for itself
   {
@@ -31,6 +36,7 @@ export const SYNC_KINDS: SyncKind[] = [
     when: 'local',
     what: 'caches and tools',
   },
+  { pattern: ATOMIC_TEMP, read: 'bytes', when: 'local', what: 'a body a killed write left beside its file' },
   { pattern: /^out\//, read: 'bytes', when: 'local', what: 'renders and exports' },
   { pattern: /^history\/lock(\/|$)/, read: 'bytes', when: 'local', what: "the project's lock" },
   { pattern: BRANCH_FILE, projectFiles: true, read: 'text', when: 'live', what: 'immutable branch records and source files' },

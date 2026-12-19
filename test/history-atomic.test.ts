@@ -11,6 +11,7 @@ import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { atomicWrites, writeFileAtomic } from '../ops/write-atomic.ts';
 import crypto from 'node:crypto';
+import { syncKind } from '../ops/sync-kinds.ts';
 
 test('a commit log line another process is still appending is not read, and nothing fails on it', () => {
   const dir = tmpProject();
@@ -223,4 +224,26 @@ test("a write after an operation ended, from a timer its writes set (live sync's
   const stored = (b: string) => fs.existsSync(path.join(dir, 'history', 'objects', crypto.createHash('sha256').update(b).digest('hex')));
   assert.equal(stored('{"from":"timer"}\n'), false, "the ended operation's keep heard the timer's write");
   assert.equal(stored('{"from":"locked"}\n'), false, "the ended operation's keep heard the write under exclusiveAfter");
+});
+
+test("a temporary file a killed write left beside a project file is not history's or sync's, and is swept once a minute old", async () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  const at = (f: string) => path.join(dir, f);
+  // writeFileAtomic's `<file>.<pid>.<random>.tmp` and history's own `<hash>.<pid>-<hex>.tmp`
+  const old = ['components/card/index.ts.4194311.k3j9x.tmp', 'assets/cardLabel.json.4194311.a1b2.tmp', `history/objects/${'a'.repeat(64)}.4194311-0a0b0c.tmp`];
+  const fresh = 'components/card/index.ts.4194312.zz9.tmp';
+  const minuteAgo = new Date(Date.now() - 2 * 60_000);
+  for (const f of [...old, fresh]) {
+    fs.mkdirSync(path.dirname(at(f)), { recursive: true });
+    fs.writeFileSync(at(f), '{"half":');
+  }
+  for (const f of old) fs.utimesSync(at(f), minuteAgo, minuteAgo);
+  assert.equal(syncKind(fresh)?.when, 'local', 'sync never sends a temporary file');
+  assert.equal(syncKind('assets/cardLabel.json.4194311.a1b2.tmp')?.when, 'local');
+  assert.ok(!history.tracked(p).includes(fresh), 'history never records a temporary file');
+  // the first change in a process on the project sweeps them
+  await history.exclusive(p, () => undefined);
+  for (const f of old) assert.equal(fs.existsSync(at(f)), false, `${f} is swept`);
+  assert.ok(fs.existsSync(at(fresh)), 'one being written now is left to its writer');
 });

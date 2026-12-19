@@ -33,6 +33,7 @@ import { isTree, isTsxPath } from '../core/tsx-tree.ts';
 import { signalWrite } from './write-signal.ts';
 import { beforeReplace, writeFileAtomic } from './write-atomic.ts';
 import { flushFiles, syncFolder, writeDurable } from './history-flush.ts';
+import { ATOMIC_TEMP } from './sync-kinds.ts';
 
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
 export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
@@ -109,7 +110,7 @@ export function tracked(p: Project): string[] {
     ...(fs.existsSync(path.join(p.dir, 'components'))
       ? (fs.readdirSync(path.join(p.dir, 'components'), { recursive: true }) as string[])
           .map((f) => `components/${f.split(path.sep).join('/')}`)
-          .filter((f) => !/\/(node_modules|\.[^/]*)(\/|$)/.test(f) && fs.statSync(path.join(p.dir, f)).isFile())
+          .filter((f) => !/\/(node_modules|\.[^/]*)(\/|$)/.test(f) && !ATOMIC_TEMP.test(f) && fs.statSync(path.join(p.dir, f)).isFile())
       : []),
   ].sort();
 }
@@ -356,6 +357,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   beat.unref?.();
   try {
     recoverPlan(projectDir, () => head({ dir: projectDir }));
+    sweepTemps(projectDir);
     return await holding.run(projectDir, () => guarded(projectDir, fn));
   } finally {
     clearInterval(beat);
@@ -365,6 +367,36 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
     // every change ends here, whichever process made it: live sync looks at the files now (ops/write-signal.ts)
     signalWrite(projectDir);
   }
+}
+/** The projects this process has swept already. */
+const swept = new Set<string>();
+/** Removes, once per process and project, the bodies killed writes left beside the project's files and in history's
+ * store (ATOMIC_TEMP), a minute old or more: a write in progress renames its own within milliseconds. Under the lock,
+ * and not where only this computer's tools live. */
+function sweepTemps(projectDir: string) {
+  if (swept.has(projectDir)) return;
+  swept.add(projectDir);
+  const old = Date.now() - 60_000;
+  const walk = (d: string) => {
+    let list: fs.Dirent[];
+    try {
+      list = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of list) {
+      const abs = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== 'node_modules' && e.name !== '.git' && !(d === projectDir && e.name === 'out')) walk(abs);
+      } else if (e.isFile() && ATOMIC_TEMP.test(e.name))
+        try {
+          if (fs.statSync(abs).mtimeMs < old) fs.rmSync(abs, { force: true });
+        } catch {
+          // gone meanwhile
+        }
+    }
+  };
+  walk(projectDir);
 }
 /** Who holds a lock: its process, the computer it runs on (a project in a shared folder is locked from several), and a
  * token of that one hold. The computer is its MOGA home's lasting random id (ops/device.ts): a host name is shared by
@@ -565,7 +597,7 @@ function keeps(p: Project, f: string): boolean {
   if (top === 'library') return f === 'library/composition-note-addresses.json' || (parts.length === 3 && parts[1] === 'templates' && f.endsWith('.json'));
   if (top === 'lint') return one && (f.endsWith('.ts') || f === 'lint/rules.json');
   if (top === 'skills') return parts.length === 3 && parts[2] === 'SKILL.md';
-  if (top === 'components') return !/\/(node_modules|\.[^/]*)(\/|$)/.test(f);
+  if (top === 'components') return !/\/(node_modules|\.[^/]*)(\/|$)/.test(f) && !ATOMIC_TEMP.test(f);
   return false;
 }
 
