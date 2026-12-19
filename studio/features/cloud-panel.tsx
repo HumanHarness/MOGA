@@ -20,6 +20,7 @@ import { bring } from './media-state';
 import { size } from './imports';
 import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
+import { localLine, localWord } from './local-copy';
 import { busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncAction, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
 import { movedNow, readReason, toPlan } from './read-only';
 import { errorWords } from './error-words';
@@ -52,6 +53,9 @@ function moving(s: SyncStatus | null): number | null {
 
 /** The word under the rail's cloud: short, as the other switches' names are. */
 function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: boolean; warn?: boolean } {
+  // a change only in this browser tab (full storage) comes first, signed in or not: closing the tab loses it
+  const tab = localWord(s);
+  if (tab) return tab;
   if (!s || !s.signedIn) return { label: tr('cloud.rail_cloud'), icon: 'cloud' };
   const l = s.liveSync;
   if (s.last?.state === 'conflict' && !on(l)) return { label: tr('cloud.rail_conflict'), icon: 'cloud-alert', bad: true };
@@ -136,7 +140,7 @@ export function RailCloud() {
             accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${now().label}` : tr('cloud.panel_title')}
             tooltip={
               open() ? undefined : (
-                <Tooltip placement="right" delay={600} class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
+                <Tooltip placement="right" delay={600} class="max-w-md rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
                   <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
                     {s() ? lastLine(s()!) : tr('cloud.panel_title')}
                   </Text>
@@ -164,7 +168,7 @@ export function RailCloud() {
               </If>
             </View>
             <Text
-              class={`text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${now().bad ? 'text-destructive' : 'text-muted-foreground group-selected:text-foreground'}`}
+              class={`max-w-16 text-center text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${now().bad ? 'text-destructive' : 'text-muted-foreground group-selected:text-foreground'}`}
               testID="rail-cloud-word"
             >
               {now().label}
@@ -391,6 +395,9 @@ function CloudPanel() {
         <Text class="flex-1 text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{tr('cloud.panel_title')}</Text>
         <Button label={tr('cloud.all_projects')} variant="text" size="sm" onPress={() => (open.set(false), showLauncher())} testID="cloud-all-projects" />
       </View>
+      <If when={localLine(s())}>
+        <Head icon="cloud-alert" tone="bad" title={tr('cloud.local_title')} body={localLine(s()) ?? ''} />
+      </If>
       {mode() === 'signed-out' ? (
         // signed out: what the cloud is for, and the way in
         <View class="gap-(--space-4)">

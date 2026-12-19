@@ -21,6 +21,7 @@ type Live = LiveState;
 
 import { status } from './project-access';
 import { errorWords } from './error-words';
+import { localLine, lostLines } from './local-copy';
 export { syncStatus } from './project-access';
 export type { Status as SyncStatus, Live as LiveStatus };
 /** The cloud project this window's project is saved to (pj…), once the sync status says (null before, or none). */
@@ -101,6 +102,7 @@ onScope((s) => {
   let gone = '';
   let over = 0;
   let reader = false;
+  let lost = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** the project last asked about, when, and how long until the next ask */
   let asked: { id: string | undefined; at: number; wait: number } | null = null;
@@ -135,6 +137,11 @@ onScope((s) => {
         timer = setTimeout(look, SOON);
         // this copy became a reader (past the plan's limit, the organization unpaid): a value held now is let go, not
         // written into a project that may not change (docs/decisions/studio.md#held-values)
+        // projects the browser cleared since the last visit (web version): said once in this window
+        if (!lost && status()?.local?.lost?.length) {
+          lost = true;
+          for (const line of lostLines(status())) tell(line, undefined, true);
+        }
         const read = !!(l && l.state !== 'off' && l.read);
         if (read && !reader) cancelHeld();
         reader = read;
@@ -208,9 +215,14 @@ export const keepMine = () => act('cloud_save', { force: true }, () => tr('cloud
 
 export function lastLine(s: Status): string {
   const l = s.last;
+  // only in this browser tab, not saved to the browser: said before anything about the cloud
+  const tab = localLine(s);
+  if (tab) return tab;
   if (!s.signedIn) return tr('cloud.sync_signed_out');
   if (s.liveSync.state === 'error') return tr('cloud.sync_error', { error: s.liveSync.error ?? '' });
   if (s.liveSync.state !== 'off' && s.liveSync.full) return tr('cloud.live_full', { file: s.liveSync.full });
+  // saved here, not in the cloud yet: what offline edits wait for
+  if (s.liveSync.state === 'offline') return tr('cloud.local_waiting');
   if (s.liveSync.state !== 'off') return tr('cloud.live_on');
   if (!l) return s.project ? tr('cloud.sync_never') : tr('cloud.sync_not_yet');
   if (l.state === 'conflict') return tr('cloud.sync_conflict');
