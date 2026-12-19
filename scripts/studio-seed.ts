@@ -5,7 +5,7 @@
 // `--nested` adds compositions nested in others (badge used once, stamp three times; studio/test/used-in.test.tsx), and
 // a reel of two shots stacked in one place that play one after the other (studio/test/nested-pick.test.tsx).
 // `--comparison` includes the two versions of the press in the saved reply (studio/test/reply-comparison.test.tsx).
-// `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx).
+// `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx), `street` and `mix`.
 // `--units` adds `type`, a text with a text animator and one without (studio/test/timeline-units.test.tsx).
 //   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--units]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
@@ -16,7 +16,7 @@ import { clipsSettled, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { showcase } from './showcase.ts';
-import { cut, street } from './studio-seed-cut.ts';
+import { cut, mix, street } from './studio-seed-cut.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const flag = process.argv.indexOf('--reference');
@@ -329,6 +329,7 @@ if (process.argv.includes('--nested')) {
 if (process.argv.includes('--tracks')) {
   await run('put_composition', { name: 'cut', composition: cut(L) });
   await run('put_composition', { name: 'street', composition: street(L) });
+  await run('put_composition', { name: 'mix', composition: mix(L) });
 }
 if (process.argv.includes('--units')) {
   const tsx = `export default (
