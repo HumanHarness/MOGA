@@ -95,8 +95,9 @@ fn placing(film: (f64, f64), view: (f64, f64), placed: Option<Placed>) -> [f64; 
     }
 }
 
-/// The film frame last drawn while playing: its number, the view's size, where the frame was in it, what it drew.
-type Last = (i64, (u32, u32), Option<Placed>, moga_gpu::Prims);
+/// The film frame last drawn while playing, at the view's size and place, with what it drew: None when it came from
+/// the frame cache, which shows it again by its place.
+type Last = (i64, (u32, u32), Option<Placed>, Option<moga_gpu::Prims>);
 
 /// What `/api/engine-source` answers (server/http.ts).
 #[derive(serde::Deserialize)]
@@ -1140,8 +1141,20 @@ impl GpuRenderer for Stage {
                 && *f == film
                 && *size == (width, height)
                 && *placed == self.placed
+                && match prims {
+                    Some(prims) => {
+                        gpu.draw(prims, frame.target());
+                        true
+                    }
+                    None => self.cache.as_mut().is_some_and(|cache| {
+                        cache.show_place(
+                            gpu,
+                            place_of(film, (width, height), self.placed),
+                            frame.target(),
+                        )
+                    }),
+                }
             {
-                gpu.draw(prims, frame.target());
                 for (name, data) in events {
                     frame.emit(name, data);
                 }
@@ -1253,12 +1266,11 @@ impl GpuRenderer for Stage {
         {
             self.playback.read_ahead(&mut session.painter, comp, t);
         }
-        self.last = match prims {
-            Some(prims) if self.playback.playing() => {
-                Some((film, (width, height), self.placed, prims))
-            }
-            _ => None,
-        };
+        // kept for a frame shown from the cache too: exact playing holds the film to the frame after it
+        self.last = self
+            .playback
+            .playing()
+            .then_some((film, (width, height), self.placed, prims));
         if let Some(request) = self.request.take() {
             events.push(("shown", json!({ "request": request, "t": t })));
         }
