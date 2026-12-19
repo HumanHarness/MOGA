@@ -71,7 +71,7 @@ export type Lint = {
 };
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string; keys?: Keys[] }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; nodes?: string[]; track?: string; keys?: Keys[] }
   | { kind: 'example'; id: string }
   /** composition '' with on: a comment on another library item (kind:name). */
   | { kind: 'note'; composition: string; on?: string; id: string };
