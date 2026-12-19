@@ -145,6 +145,19 @@
       "controls": ["question-answer", "ask-send", "ask-skip", "ask-allow", "ask-deny"]
     },
     {
+      "id": "chat-unconfirmed",
+      "panel": "chat",
+      "en": {
+        "title": "A message nobody could confirm",
+        "what": "When the computer running a message stopped partway, read what it changed, then run it again or give it up."
+      },
+      "zh": {
+        "title": "没能确认的消息",
+        "what": "执行消息的电脑中途停了时，先看它改了什么，再选择重新执行或放弃。"
+      },
+      "controls": ["ask-confirm", "ask-abandon"]
+    },
+    {
       "id": "chat-changes",
       "panel": "chat",
       "en": {
@@ -457,6 +470,20 @@
       "controls": ["follow-toggle"]
     },
     {
+      "id": "preview-monitor-view",
+      "panel": "preview",
+      "en": {
+        "title": "Monitor view",
+        "what": "Choose which display and view of the project's colour configuration this computer's preview shows."
+      },
+      "zh": {
+        "title": "监看视图",
+        "what": "选择这台电脑的预览用工程色彩配置里的哪个显示设备和视图。"
+      },
+      "controls": ["preview-view-pick", "preview-view-lost"],
+      "keywords": ["OCIO", "色彩", "显示器"]
+    },
+    {
       "id": "graph-edit",
       "panel": "graph",
       "en": {
@@ -694,6 +721,28 @@
         "what": "工程的名字和简介。"
       },
       "controls": ["project-settings", "project-settings-name"]
+    },
+    {
+      "id": "project-colour",
+      "panel": null,
+      "en": {
+        "title": "Colour management",
+        "what": "In project settings, use MOGA's own colour management or an OpenColorIO config, its working space, and the view deliveries go through."
+      },
+      "zh": {
+        "title": "色彩管理",
+        "what": "在工程设置里选择 MOGA 自带的色彩管理或 OpenColorIO 配置、工作色彩空间，以及交付用的视图。"
+      },
+      "controls": [
+        "project-colour-mode",
+        "project-colour-choose",
+        "project-colour-path",
+        "project-colour-use",
+        "project-colour-reset",
+        "project-colour-working",
+        "project-colour-delivery"
+      ],
+      "keywords": ["OCIO", "ACES", "色彩空间", "交付视图"]
     }
   ],
   "targets": [
@@ -1410,6 +1459,18 @@
       "file": "studio/features/chat-message.tsx"
     },
     {
+      "id": "ask-abandon",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Give up",
+        "zh": "放弃"
+      },
+      "file": "studio/features/ask-unknown.tsx",
+      "features": ["chat-unconfirmed"]
+    },
+    {
       "id": "ask-allow",
       "panel": null,
       "panels": ["chat", "market", "preview", "timeline"],
@@ -1420,6 +1481,18 @@
       },
       "file": "studio/features/chat-message.tsx",
       "features": ["chat-answer"]
+    },
+    {
+      "id": "ask-confirm",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Run again",
+        "zh": "重新执行"
+      },
+      "file": "studio/features/ask-unknown.tsx",
+      "features": ["chat-unconfirmed"]
     },
     {
       "id": "ask-deny",
@@ -1517,6 +1590,13 @@
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/chat-message.tsx"
+    },
+    {
+      "id": "ask-unknown",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/ask-unknown.tsx"
     },
     {
       "id": "assignment-*",
@@ -8273,6 +8353,58 @@
       "file": "studio/features/preview-zoom.tsx"
     },
     {
+      "id": "preview-view",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/monitor-view.tsx"
+    },
+    {
+      "id": "preview-view-bypass",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/monitor-view.tsx"
+    },
+    {
+      "id": "preview-view-error",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/monitor-view.tsx"
+    },
+    {
+      "id": "preview-view-lost",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "label": {
+        "en": "The config no longer has %{view}, so the preview shows its first view.",
+        "zh": "配置里已经没有 %{view}，预览改用它的第一个视图。"
+      },
+      "file": "studio/features/monitor-view.tsx",
+      "features": ["preview-monitor-view"]
+    },
+    {
+      "id": "preview-view-now",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/monitor-view.tsx"
+    },
+    {
+      "id": "preview-view-pick",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Picker",
+      "label": {
+        "en": "Monitor view",
+        "zh": "监看视图"
+      },
+      "file": "studio/features/monitor-view.tsx",
+      "features": ["preview-monitor-view"]
+    },
+    {
       "id": "price-*",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
@@ -8339,6 +8471,26 @@
         "en": "Choose a config folder…",
         "zh": "选择配置文件夹…"
       },
+      "file": "studio/features/project-colour.tsx",
+      "features": ["project-colour"]
+    },
+    {
+      "id": "project-colour-delivery",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Picker",
+      "label": {
+        "en": "Delivery view",
+        "zh": "交付视图"
+      },
+      "file": "studio/features/project-colour.tsx",
+      "features": ["project-colour"]
+    },
+    {
+      "id": "project-colour-delivery-note",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Text",
       "file": "studio/features/project-colour.tsx"
     },
     {
@@ -8357,7 +8509,8 @@
         "en": "MOGA built-in",
         "zh": "MOGA 内置"
       },
-      "file": "studio/features/project-colour.tsx"
+      "file": "studio/features/project-colour.tsx",
+      "features": ["project-colour"]
     },
     {
       "id": "project-colour-path",
@@ -8368,7 +8521,8 @@
         "en": "Path to the config folder or its .ocio file",
         "zh": "配置文件夹或 .ocio 文件的路径"
       },
-      "file": "studio/features/project-colour.tsx"
+      "file": "studio/features/project-colour.tsx",
+      "features": ["project-colour"]
     },
     {
       "id": "project-colour-problem",
@@ -8386,7 +8540,8 @@
         "en": "Back to built-in",
         "zh": "改回内置"
       },
-      "file": "studio/features/project-colour.tsx"
+      "file": "studio/features/project-colour.tsx",
+      "features": ["project-colour"]
     },
     {
       "id": "project-colour-use",
@@ -8397,7 +8552,8 @@
         "en": "Use",
         "zh": "使用"
       },
-      "file": "studio/features/project-colour.tsx"
+      "file": "studio/features/project-colour.tsx",
+      "features": ["project-colour"]
     },
     {
       "id": "project-colour-working",
@@ -8408,7 +8564,8 @@
         "en": "Working colour space",
         "zh": "工作色彩空间"
       },
-      "file": "studio/features/project-colour.tsx"
+      "file": "studio/features/project-colour.tsx",
+      "features": ["project-colour"]
     },
     {
       "id": "project-menu",
@@ -12553,6 +12710,12 @@
       "panel": "graph",
       "kind": "View",
       "file": "studio/features/graph-view.tsx"
+    },
+    {
+      "id": "graph-cst",
+      "panel": "graph",
+      "kind": "View",
+      "file": "studio/features/log-node.tsx"
     },
     {
       "id": "graph-cut-tool*",
