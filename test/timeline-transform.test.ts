@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { apply, inQuad, invert, multiply, placementMatrix, quadOf, type PreviewBox } from '../core/preview-boxes.ts';
-import { centreMove, changed, dragTo, grab, handleBox, handles, placementOf, turnHandle } from '../core/transform-gesture.ts';
+import { centreMove, changed, dragTo, fitChange, grab, handleBox, handles, placementOf, turnHandle } from '../core/transform-gesture.ts';
 import type { Doc } from '../core/types.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -254,4 +254,40 @@ test('transform_elements under a camera: a move on the frame is worked out in th
   await run('transform_elements', { composition: 'tf', elements: ['c'], at: 0, scale: 2, pivot: { x: 100, y: 50 }, spaces: { c: space } });
   // the pivot (100, 50) on the frame is (100, 50) in the space too: x goes from 10 right of it to 20
   assert.deepEqual([el('c').props!.x, el('c').props!.scale], [120, 2]);
+});
+
+test('fit to the frame: each picked element stretched to fill it, or as wide or as tall as it with its shape kept, centred', () => {
+  const frame = { w: 200, h: 100 };
+  // a 40 × 20 box drawn at scale 0.5 with its anchor at its top left, off centre
+  const at = (id: string, x: number, y: number, rotate = 0, w = 40, h = 20): PreviewBox => {
+    const matrix = placementMatrix({ x, y, scale: 0.5, rotate, anchorX: 0, anchorY: 0 });
+    return { id, w, h, anchorX: 0, anchorY: 0, matrix, quad: quadOf(matrix, w, h), parent: [1, 0, 0, 1, 0, 0], flat: true, visible: true };
+  };
+  const bounds = (b: PreviewBox) => {
+    const xs = b.quad.map((q) => q[0]),
+      ys = b.quad.map((q) => q[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  };
+  const a = at('a', 10, 70);
+  const tall = at('tall', 150, 5, 0, 10, 40);
+  const same = (got: number[], want: number[]) => got.forEach((v, i) => near(v, want[i]!));
+  // fill: its x and y scaled apart, so it covers the frame exactly
+  const fill = fitChange([a, tall], frame, 'fill')!;
+  assert.deepEqual(fill.each!.a!.stretch, { x: 10, y: 10 });
+  const [fa, ft] = changed([a, tall], fill);
+  same(bounds(fa!), [0, 0, 200, 100]);
+  same(bounds(ft!), [0, 0, 200, 100]);
+  // width: 2:1 keeps its shape, as wide as the frame, centred; the tall one overflows top and bottom
+  const [wa, wt] = changed([a, tall], fitChange([a, tall], frame, 'width')!);
+  same(bounds(wa!), [0, 0, 200, 100]);
+  same(bounds(wt!), [0, -350, 200, 450]);
+  // height: as tall as the frame, centred across
+  const [ha, ht] = changed([a, tall], fitChange([a, tall], frame, 'height')!);
+  same(bounds(ha!), [0, 0, 200, 100]);
+  same(bounds(ht!), [87.5, 0, 112.5, 100]);
+  // a turned element's own width is fitted, about its middle, which lands on the frame's
+  const [tw] = changed([at('t', 40, 40, 90)], fitChange([at('t', 40, 40, 90)], frame, 'width')!);
+  same(bounds(tw!), [50, -50, 150, 150]);
+  // nothing to fit with no size
+  assert.equal(fitChange([at('z', 0, 0, 0, 0, 20)], frame, 'fill'), null);
 });

@@ -53,7 +53,7 @@ import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
 import { nextCameraTool, selectTool } from './features/camera-tool';
 import { setParamsView, snapping } from './features/params';
-import { centrePicked } from './features/transform-box';
+import { centrePicked, fitPicked } from './features/transform-box';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
 import { canvasZoom, spaceOverPreview } from './features/preview-zoom';
 import { spaceOverGraph } from './features/graph-select';
@@ -348,6 +348,29 @@ export const ACTIONS: Action[] = [
       return tr('shortcut.centre_y');
     },
     run: () => centrePicked('y'),
+  },
+  // each picked element sized to the frame and centred, as After Effects' Fit to Comp: stretched to fill it, or its
+  // shape kept as wide or as tall as the frame
+  {
+    id: 'fit-fill',
+    get label() {
+      return tr('shortcut.fit_fill');
+    },
+    run: () => fitPicked('fill'),
+  },
+  {
+    id: 'fit-width',
+    get label() {
+      return tr('shortcut.fit_width');
+    },
+    run: () => fitPicked('width'),
+  },
+  {
+    id: 'fit-height',
+    get label() {
+      return tr('shortcut.fit_height');
+    },
+    run: () => fitPicked('height'),
   },
   {
     id: 'canvas-fit',

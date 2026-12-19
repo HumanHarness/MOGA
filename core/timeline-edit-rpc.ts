@@ -374,6 +374,26 @@ export const timelineEditInputs = {
         properties: { w: { type: 'number' }, h: { type: 'number' } },
         description: 'With anchor, for an element that sizes itself (a text): its size as drawn, whose centre its anchor is now',
       },
+      each: {
+        type: 'object',
+        additionalProperties: {
+          type: 'object',
+          properties: {
+            move: point('Frame pixels to move by'),
+            scale: { type: 'number', exclusiveMinimum: 0 },
+            stretch: {
+              type: 'object',
+              properties: { x: { type: 'number', exclusiveMinimum: 0 }, y: { type: 'number', exclusiveMinimum: 0 } },
+              additionalProperties: false,
+            },
+            rotate: { type: 'number' },
+            pivot: point('Frame pixels its scale, stretch and rotate go around'),
+          },
+          additionalProperties: false,
+        },
+        description:
+          "By element: its own move, scale, stretch (a TSX composition's), rotate and pivot, in place of the shared ones, as the Studio's fit to frame sizes each picked element by its own size; not with anchor, shift or rotate by x, y and z",
+      },
       shift: {
         type: 'object',
         properties: { x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' } },

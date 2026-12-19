@@ -1029,6 +1029,16 @@ toolbar's crosshair, across alone with Alt + H and down alone with Alt + V (Figm
 aligns to the frame). Their box as drawn is centred, so a turned or scaled element looks centred, and it is written as a
 drag would be: one `transform_elements` move at the playhead (`centreMove`), one undo.
 
+<a id="fit-to-frame"></a>
+
+Each picked element is sized to the frame and centred with After Effects' three Fit to Comp keys, which MOGA's keys
+keep (everywhere, so a track composition's clip fits too): ⌘ / Ctrl + Alt + F stretches it to fill the frame, its x and
+y scaled apart (`scaleX`, `scaleY`); ⌘ / Ctrl + Alt + Shift + H and + G scale it evenly until it is as wide or as tall
+as the frame, its shape kept (`scale`). Each element is fitted by its own size as drawn, along its own axes (a turned
+element's own width, as After Effects does), about its box's middle, which goes to the frame's (`fitChange`). Picked
+together, each gets its own change, so `transform_elements` takes `each` (by element, its own move, scale, stretch and
+pivot): still one change, one undo. A JSON composition has no `scaleX`, so stretching to fill is a TSX composition's.
+
 What the box is drawn from is the preview renderer's, behind one interface (`core/preview-boxes.ts`): `boxes(t, ids)`
 answers each element's local box, anchor, `matrix` (local pixels to frame pixels; only the best fit under perspective,
 `flat` says which), `quad` (the corners, exact) and `parent` (the space its x and y are in, a camera's at its depth, to
