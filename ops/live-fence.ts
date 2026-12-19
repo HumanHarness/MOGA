@@ -53,9 +53,16 @@ export class Fences {
       this.tries.set(again, undefined);
     }
   }
+  /** Started again, the tries waiting are queued at once: a fence put off by a stop (no ask runs any more, so nothing
+   * else holds its files) takes its turn before the copy can join and send, never after its files went as the
+   * person's. Started already: nothing to do, its timers run. */
   start() {
+    if (!this.stopped) return;
     this.stopped = false;
-    for (const again of this.tries.keys()) this.retry(again);
+    for (const again of this.tries.keys()) {
+      this.tries.delete(again);
+      again();
+    }
   }
   /** Runs `again` in the copy's turn in a while (Unread.RETRY), once the copy runs. */
   private retry(again: () => void) {
