@@ -16,14 +16,19 @@ import { errorWords } from './error-words';
 /** The elements ⌘C copied, and the composition they are in, for ⌘V. */
 export const elementClip = scoped<{ from: string; elements: string[] } | null>(null);
 
-function paste(input: { from: string; elements: string[]; at?: number }, w = here()) {
+function paste(input: { from: string; elements: string[]; at?: number }, w = here(), insert = false) {
   const name = untracked(timelineComposition);
   if (!name) return;
   const r = untracked(rows);
   const tracks = r?.layout === 'tracks';
   void rpc(
     'paste_elements',
-    { composition: name, ...input, ...(tracks ? { free: true } : {}), ...(r?.version && input.from === name ? { base: r.version } : {}) },
+    {
+      composition: name,
+      ...input,
+      ...(tracks ? (insert ? { insert: true } : { free: true }) : {}),
+      ...(r?.version && input.from === name ? { base: r.version } : {}),
+    },
     w,
   ).then(
     (out: { elements: { element: string }[] }) =>
@@ -65,5 +70,15 @@ export function pasteElements(w = here()): boolean {
   if (!c) return false;
   const fps = untracked(rows)?.fps ?? 30;
   paste({ ...c, at: Math.round(untracked(playhead) * fps) / fps }, w);
+  return true;
+}
+
+/** ⌘⇧V on a track composition: the copied elements at the playhead, inserted (paste_elements insert): what is there and
+ * after it, on the tracks that sync, moves later to make room, a clip it lands inside cut there (#1890). */
+export function pasteInsert(w = here()): boolean {
+  const c = untracked(elementClip);
+  if (!c || untracked(rows)?.layout !== 'tracks') return false;
+  const fps = untracked(rows)?.fps ?? 30;
+  paste({ ...c, at: Math.round(untracked(playhead) * fps) / fps }, w, true);
   return true;
 }

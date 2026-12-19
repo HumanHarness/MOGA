@@ -614,6 +614,10 @@ _Accepted (#2164)._
 | Alt+[ / ]             | Trim the picked elements' head / tail to the playhead |
 | [ / ]                 | Move the picked elements' start / end to the playhead |
 | Esc                   | Cancel the gesture, then let the pick go              |
+| A / Shift+A           | Pick everything from the playhead on / on this track  |
+| Alt+← → / Shift       | Nudge what is picked a frame / ten                    |
+| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)    |
+| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)             |
 
 Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset.
 
@@ -634,6 +638,15 @@ everywhere. J goes backward a frame each frame's time while paused (the stage pl
 - A person's own keys (`moga.keys`, `scope:action`) sit on top of the chosen preset (`moga.keys.presets`), both on this
   device, and survive switching preset; 恢复为预设 clears them for that scope. Keys set before scopes apply in every
   scope of their action.
+- Quick track edits from the playhead (_#1890_, `studio/features/timeline-quick.ts`): pick forward (on every track, or
+  the picked clip's), pick what is under the playhead, nudge, ripple trim to the playhead, paste with insert, and
+  Insert gap, which opens one second at the playhead on the picked clip's track (else the bottom one) and every track
+  that syncs, a clip it falls inside cut there (`insert_gap`, one change). Each is a key action; Insert gap has no key
+  in MOGA's preset and is the timeline's button. Trimming to the playhead comes in the two kinds editors have, on
+  their keys: a plain trim leaves a gap (Alt+[ / ] as in After Effects, Shift+[ / ] in DaVinci Resolve, Ctrl+Alt+Q / W
+  or Option+Q / W in Premiere Pro), a ripple trim closes it, what follows moving with the edge (⌘/Ctrl+Shift+[ / ] as in
+  Resolve, Q / W in Premiere). MOGA's preset keeps both on Resolve's and After Effects' keys, so no key a person knows
+  from one of them closes a gap they expected to stay.
 - `test/key-presets.test.ts` checks every preset: only MOGA's actions, all of a scope's listed, keys the keymap reads,
   and no clash where scopes meet on any platform.
 

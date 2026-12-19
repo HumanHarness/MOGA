@@ -235,7 +235,7 @@ export const reviewed = {
   structure: {
     both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut',
     person: [
-      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps separate_compositions',
+      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
       'link_value set_parent set_speed freeze_frame trim_elements move_elements delete_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',

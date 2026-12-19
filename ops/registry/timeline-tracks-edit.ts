@@ -129,4 +129,14 @@ export const TIMELINE_TRACK_OPERATIONS: Operation[] = [
       throw new Error('close_gaps is for a track composition in TSX: convert this one to TSX first');
     },
   }),
+  rpcOperation('insert_gap', {
+    fr: 'FR1',
+    description:
+      'Open a gap in a track composition at a time, as Insert gap on the timeline does: on the track (the bottom one when none is named) and every track that syncs, what is at or after `at` moves later by `length`, a clip it falls inside cut there and its second part moved (a ripple), in one change. Tracks that do not sync stay. Refused when it would move something locked. For a composition in TSX. base: the version it was worked out on. Answers the clips it moved.',
+    mutates: true,
+    run(ctx, i) {
+      trackDoc(ctx, i.composition, 'insert_gap');
+      throw new Error('insert_gap is for a track composition in TSX: convert this one to TSX first');
+    },
+  }),
 ];

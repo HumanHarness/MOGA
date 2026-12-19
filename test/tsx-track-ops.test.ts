@@ -159,6 +159,27 @@ test('closing every gap of a track is one ripple, refused when it would run a cl
   p.kept();
 });
 
+test('a gap inserted at a time cuts what it falls inside and pushes the rest later on the tracks that sync (#1890)', async () => {
+  const p = project();
+  await p.refused('insert_gap', { at: 2, length: 0 }, /at least one frame/);
+  const r = (await p.run('insert_gap', { at: 2, length: 1 })) as { moved: { element: string }[] };
+  assert.deepEqual(r.moved.map((m) => m.element).sort(), ['a', 'a-2', 'b', 'c', 'vo']);
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w['a-2'], w.b, w.c, w.vo, w.t1, w.m],
+    [
+      ['main', 0, 2],
+      ['main', 3, 5],
+      ['main', 5, 9],
+      ['main', 9, 11],
+      ['voice', 7, 9],
+      ['titles', 5, 7],
+      ['music', 0, 12],
+    ],
+  );
+  p.kept();
+});
+
 test('insert cuts what it lands inside and pushes the rest later on the tracks that sync', async () => {
   const p = project();
   const r = (await p.run('move_elements', { elements: ['c'], by: -180, insert: true })) as { elements: { element: string; start: number; end: number }[] };
