@@ -529,6 +529,10 @@ export type RowClip = {
   /** A video's file under it: the second of its file shown at the clip's start and how many of them play a second
    * (its speed), for the stills drawn along it (docs/decisions/timeline.md#stills). Not when a time expression drives it. */
   plays?: { from: number; speed: number };
+  /** A sound's or a video's own sound, to draw its waveform (docs/decisions/timeline.md#clips): its file (`waveform`
+   * reads its peaks), the second of the file the clip's start plays, the speed it plays at, and its volume (a gain, 1
+   * as recorded), keyed or not, keys at seconds from the clip's start. Not when its speed or time is keyed. */
+  wave?: { src: string; offset: number; speed: number; volume?: number | { at: number; value: number }[] };
 };
 /** A nested composition's `source` (RowClip) when it starts at `at` s: where its own time 0 and its end fall. */
 export const sourceOf = (el: Layer, at: number, nested: Compiled['nested']): Pick<RowClip, 'source'> => {

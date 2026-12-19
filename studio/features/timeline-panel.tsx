@@ -78,6 +78,7 @@ import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { HoldSpans } from './timeline-hold';
 import { ClipName, ClipStills } from './timeline-stills';
+import { ClipWave } from './timeline-wave';
 import { ClipBody, faceOf } from './timeline-clip-face';
 import { lit } from './feedback-lit';
 import { TimelineFoot } from './timeline-foot';
@@ -745,6 +746,10 @@ function Clip(props: {
           <>
             {/* a video's stills along it, behind its icon and name; flat colour until they come (timeline-stills.tsx) */}
             <ClipStills clip={c} x={props.x} start={start} end={end} />
+            {/* its waveform: a sound's across it, a video's own sound along its foot (timeline-wave.tsx) */}
+            <If when={c.wave}>
+              <ClipWave clip={c} x={props.x} per={props.per} look={look()} picked={picked()} row={props.row} />
+            </If>
             {name()}
           </>
         }
@@ -757,6 +762,10 @@ function Clip(props: {
             <If when={f().body > 0}>
               <View class="relative flex-1 overflow-hidden" testID={`timeline-clip-body-${c.element}`}>
                 <ClipBody clip={c} x={props.x} start={start} end={end} height={f().body} look={look()} picked={picked()} />
+                {/* its waveform: a sound's across it, a video's own sound along its foot (timeline-wave.tsx) */}
+                <If when={c.wave}>
+                  <ClipWave clip={c} x={props.x} per={props.per} look={look()} picked={picked()} row={props.row} />
+                </If>
               </View>
             </If>
           </>

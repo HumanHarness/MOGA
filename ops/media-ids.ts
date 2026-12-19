@@ -185,10 +185,16 @@ export async function readDetectedInConfig(dir: string, id: string): Promise<str
   return colour;
 }
 
+/** What else starts when a file is taken in, set by the module that does it (ops/waveform.ts: its waveform, as work
+ * for later), which this one cannot import without a cycle. */
+export const onTakenIn: { peaks?: (dir: string, file: string) => void } = {};
+
 /** A file taken into the project (import_file, link_reference): identifyMedia, then a camera its metadata names is then
- * read the config's way when the project's config has the one space that draws it (readDetectedInConfig). */
+ * read the config's way when the project's config has the one space that draws it (readDetectedInConfig); then what
+ * else starts with it (onTakenIn). */
 export async function takeIn(dir: string, p: string, importingVideo?: { original?: string }): Promise<{ id: string; autoColour?: true } | undefined> {
   const r = identifyMedia(dir, p, importingVideo);
+  onTakenIn.peaks?.(dir, abs(dir, p));
   if (r?.autoColour) await readDetectedInConfig(dir, r.id);
   return r;
 }
