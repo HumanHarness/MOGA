@@ -40,6 +40,8 @@ export const ERROR_CODES = {
   'ask/offline': [],
   'camera/focus_target': ['camera'],
   'camera/focus_written': ['camera'],
+  'camera/follow_target': ['camera'],
+  'camera/follow_written': ['camera'],
   'colour/breaks_delivery': ['display', 'view'],
   'colour/view_not_display': ['display', 'view'],
 } as const satisfies Record<string, readonly string[]>;

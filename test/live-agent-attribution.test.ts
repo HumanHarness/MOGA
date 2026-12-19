@@ -118,7 +118,12 @@ for (const first of ['the run', 'the person'] as const)
     assert.equal(browser.asks.abandon(ask.id), true);
     await until(() => !waits(room, ask.id), 'cancelled');
     for (let i = 0; i < 10; i++) await tick();
-    const shared = () => JSON.parse(fs.readFileSync(path.join(home.dir, 'compositions/shared.json'), 'utf8')) as Record<string, unknown>;
+    // polled while the home, another process, writes the file: a read between its truncation and its bytes finds it
+    // empty, and the next poll reads it whole
+    const shared = (): Record<string, unknown> => {
+      const text = fs.readFileSync(path.join(home.dir, 'compositions/shared.json'), 'utf8');
+      return text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    };
     if (first === 'the run') {
       home.go();
       await until(() => home.ran('casks2', 'late') === 1 && shared().run === 'casks2', 'the run writes the file');

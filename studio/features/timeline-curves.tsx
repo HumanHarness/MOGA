@@ -45,9 +45,15 @@ function laneSource(element: string, name: string, lane: { left: () => number; r
     height: () => Math.round(Math.max(PLOT_MIN, Math.min(PLOT_H, lane.room() - HEAD_H))),
     grip: false,
     title: () => {
+      // a layer's row, or the clip on a track
       const r = rows()?.rows.find((x) => x.id === element);
+      const c = r
+        ? undefined
+        : rows()
+            ?.rows.flatMap((x) => x.clips)
+            .find((x) => x.element === element);
       const x = keyParams()[element]?.params.find((q) => q.name === name);
-      return tr('timeline.curve_of', { layer: r?.name ?? r?.label ?? element, value: x?.label ?? name });
+      return tr('timeline.curve_of', { layer: r?.name ?? r?.label ?? c?.name ?? element.split('/').pop() ?? element, value: x?.label ?? name });
     },
     close: {
       label: tr('timeline.curves_close'),

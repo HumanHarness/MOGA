@@ -741,6 +741,11 @@ track cannot be deleted.
 - **What they are.** Under an open layer, one row per value it can animate (position, scale, rotation, opacity, its
   params…), in the order of its tab; values with keyframes first when opened by the keyframe chip. The lane draws the
   value's keyframes, and a faint line between two keyframes.
+- **On a track.** A track opens the clip picked on it (its chevron and keyframe chip appear with the clip's name once
+  one is), keyed by the clip's element, so another clip picked there shows its own rows and none picked shows none.
+  The rows' lanes move with the clip while it is dragged. Closed, a keyed clip draws its keyframes as small diamonds
+  along its foot (`RowClip.marks`, the first value with a keyframe at a moment shaping it), faded where they fall
+  outside a trimmed clip. Everything else here works on them as on a layer's.
 - **Their shape.** As in After Effects, a keyframe is drawn in two halves: the left one for how the value moves into
   it, the right one for how it moves out of it (`core/key-shape.ts`). Each half is a point where the curve meets it at
   speed (linear), a notch where the curve comes to rest there (eased: an ease-in, an ease-out at that end, a spring, the

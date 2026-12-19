@@ -36,6 +36,13 @@ Ask the agent for a shot that flies through depth, or edit the camera from the C
    and `camera_rig { composition, cuts: true, camera, at }` (`focus.px`, `notes`). The camera's `world` never changes.
    Repeatable: `node scripts/test-kiko.ts --focus` (also `--dark`), `node scripts/tests.ts fast test/camera-focus-surfaces.test.ts`,
    `pnpm verify:camera-focus`.
+9. Camera follow (issue 627): give a 640 × 360 composition a moving `<Rect id="carrier">` and `<Camera id="cam" lens={600} />`.
+   `move_camera { composition, camera: "cam", follow: { on: "carrier", bounce: 0.2, duration: 0.6 } }`, then
+   `camera_rig { composition, cuts: true, at }` at several times: `follow.eye` = `follow.point` + `offsetNow`, at rest on
+   the carrier at the start, trailing it while it moves, settling after it stops; the same in any order of `at`.
+   `follow: null` brings the camera's earlier place back. Run `pnpm verify:camera-follow`,
+   `node scripts/tests.ts fast test/camera-follow.test.ts test/camera-follow-monkey.test.ts test/camera-follow-surfaces.test.ts`,
+   `cargo test --manifest-path engine/Cargo.toml -p moga-format --lib follow`, and `node scripts/test-kiko.ts --follow` (and `--dark`).
 
 ## Gotchas
 

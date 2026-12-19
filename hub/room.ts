@@ -53,11 +53,10 @@ import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
 import { applyFor, type Applies, type Applying } from './room-apply.ts';
-import { incompatible, recoverable, forProject, legacyChanges, origin, overs, PATH, validChanges, validUndo } from './room-check.ts';
+import { incompatible, recoverable, reversible, forProject, legacyChanges, origin, overs, PATH, validChanges, validUndo } from './room-check.ts';
 
 export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
-import { undoConflict } from '../ops/live-over.ts';
 import { movedOver, RoomKept, type KeptWrite } from './room-kept.ts';
 import { durableStore, LOG, SEEN_FOR, type Seen } from './room-store.ts';
 export { LOG, SEEN_FOR };
@@ -71,7 +70,9 @@ export type Out = { to: string; msg: FromRoom; legacy?: FromRoom };
 
 export type { Seen };
 /** The last of a copy's numbers the room applied. */
-const doneOf = (s: Seen | undefined) => (s ? (s.done ?? s.seq) : undefined);
+const doneOf = (s: Seen | undefined) => (s && !s.forgot ? (s.done ?? s.seq) : undefined);
+// a number past its fence fenced too: a copy the room forgot heard so, and is known again
+const fence = ({ forgot, ...had }: Seen, seq: number): Seen => ({ ...had, seq, at: Date.now(), ...(forgot && { done: had.seq }) });
 
 class AccessEnded extends Error {}
 
@@ -190,13 +191,17 @@ export class RoomCore {
       // a copy with an id is named by it, unless someone else signed in with it
       const id = typeof m.copy === 'string' && COPY.test(m.copy) && (this.seen.get(m.copy)?.who ?? who.id) === who.id ? m.copy : null;
       const name = id ?? copy;
-      const joined = await this.join(name, m.rev, id ? (doneOf(this.seen.get(id)) ?? 0) : undefined, m);
+      const seq = Number.isSafeInteger(m.seq) && m.seq! > 0 ? m.seq! : 0;
+      const was = id ? this.seen.get(id) : undefined;
+      // forgot before and a number past its fence: the copy heard that answer, and none of its later numbers landed
+      const last = was?.forgot && seq > was.seq ? was.seq : doneOf(was);
+      const joined = await this.join(name, m.rev, last, m, !!id);
       if (id) {
-        // what it answers says the last number applied; then every number the copy gave so far is fenced: a change
-        // still on its way on a socket it gave up is never applied now, and the copy measures it again from the answer
-        const seq = Number.isSafeInteger(m.seq) && m.seq! > 0 ? m.seq! : 0;
-        const was = this.seen.get(id);
-        const seen: Seen = { ...was, seq: Math.max(was?.seq ?? 0, seq), done: doneOf(was) ?? 0, who: who.id, at: Date.now() };
+        // what it answers (the last number applied, or forgot) is kept, so a copy whose answer was lost hears it again; every
+        // number it gave so far is fenced: one still on its way on a socket it gave up never lands, and is measured again
+        const told = joined.t === 'state' || joined.t === 'catchup' ? joined : undefined;
+        const forgot = told?.t === 'state' ? told.forgot : undefined;
+        const seen: Seen = { ...was, seq: Math.max(was?.seq ?? 0, seq), done: told?.last ?? 0, who: who.id, at: Date.now(), forgot };
         this.seen.set(id, seen);
         await this.store.save(this.rev, this.owner, {}, undefined, [id, seen]);
       }
@@ -230,7 +235,7 @@ export class RoomCore {
       // a first upload into a room another copy filled since it was found empty (sync.md#layers): not over that project;
       // the copy gets it instead, and keeps what changed there on top. Its number is fenced, so it never lands later
       if (m.seed === true && (this.rev > 0 || Object.keys(this.files).length)) {
-        const seen: Seen | undefined = had && { ...had, seq: m.seq, at: Date.now() };
+        const seen = had && fence(had, m.seq);
         if (seen) this.seen.set(copy, seen);
         if (seen) await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
         return back({ ...this.state(copy, doneOf(seen)), refused: true });
@@ -241,7 +246,7 @@ export class RoomCore {
       const lost = lease && this.asks.holds(copy, lease);
       if (lease && lost) {
         if (had) {
-          const seen: Seen = { ...had, seq: m.seq, at: Date.now() };
+          const seen = fence(had, m.seq);
           this.seen.set(copy, seen);
           await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
         }
@@ -253,22 +258,6 @@ export class RoomCore {
       return out;
     }
     return back({ t: 'error', error: 'unknown message' });
-  }
-
-  // Unlike an explicit edit, a reversal only applies where the value has not been touched since
-  // the copy made it. Check the ordered log, including changes away and back to the same value.
-  private async reversible(copy: string, m: Extract<ToRoom, { t: 'change' }>, skipped: number[]) {
-    if (!m.undo) return m.changes;
-    const { rev, indexes } = m.undo;
-    if (rev === this.rev) return m.changes;
-    const guarded = new Set(indexes);
-    const log = this.rev - rev > LOG ? null : await this.store.since(rev);
-    const complete = log && log.length === this.rev - rev && log.every((a, i) => a.rev === rev + i + 1);
-    return m.changes.filter((c, i) => {
-      if (!guarded.has(i) || (complete && !log.some((a) => a.by !== copy && a.changes.some((d) => undoConflict(c, d))))) return true;
-      skipped.push(i);
-      return false;
-    });
   }
 
   /** Applies a copy's change, numbers it and keeps it, or, when the Hub's count of its media (bytes: D1 and the owner's
@@ -285,7 +274,7 @@ export class RoomCore {
     let counted: [string[], string[]] | null = null;
     try {
       const skipped: number[] = [];
-      const changes = recoverable(await this.reversible(copy, m, skipped), m.recover, this.dependencies, this.sources);
+      const changes = recoverable(await reversible(this.rev, copy, m, skipped, (n) => this.store.since(n)), m.recover, this.dependencies, this.sources);
       // A move must use the same checked attribution every copy receives on replay.
       const from = origin(m.from);
       const edits = await relocate(this.files, changes, { ...m, from }, rev, LOG, (n) => this.store.since(n));
@@ -347,10 +336,21 @@ export class RoomCore {
 
   /** What a copy that says hello gets: the changes since the revision it has when the room still keeps them all (a
    * copy back after a while, the desktop app opening), the whole project otherwise (a new copy, or one too far
-   * behind). The room's files are always its newest snapshot, so a new copy never replays history. */
-  private async join(copy: string, rev: number | undefined, last: number | undefined, hello: Extract<ToRoom, { t: 'hello' }>): Promise<FromRoom> {
+   * behind). The room's files are always its newest snapshot, so a new copy never replays history. named: the copy said
+   * its id; last undefined then means the room let go of it (SEEN_FOR): what it applied from it is read from the changes
+   * since its revision (sent or not), or, when the log no longer reaches back, the answer says the room does not know (`forgot`). */
+  private async join(
+    copy: string,
+    rev: number | undefined,
+    last: number | undefined,
+    hello: Extract<ToRoom, { t: 'hello' }>,
+    named = false,
+  ): Promise<FromRoom> {
+    let forgot = named && last === undefined && Number.isSafeInteger(hello.seq) && hello.seq! > 0;
+    if (named) last ??= 0;
     if (typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 && rev <= this.rev) {
       const applied = rev === this.rev ? [] : await this.store.since(rev);
+      if (forgot && applied) [last, forgot] = [Math.max(0, ...applied.filter((a) => a.by === copy).map((a) => a.seq ?? 0)), false];
       // a copy from before cannot apply a prop's keyframes changed alone: it gets the whole project instead
       if (
         applied &&
@@ -360,7 +360,7 @@ export class RoomCore {
       )
         return { t: 'catchup', you: copy, rev: this.rev, applied, ...(last === undefined ? {} : { last }), keys: true, ...this.kept.now() };
     }
-    return this.state(copy, last);
+    return { ...this.state(copy, last), ...(forgot && { forgot: true as const }) };
   }
 
   /** last: the last of the copy's numbers the room applied (or fenced), for a copy that has an id. */
