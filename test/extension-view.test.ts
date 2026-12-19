@@ -22,6 +22,7 @@ import { registry } from '../ops/registry.ts';
 import { FROM_EXTENSION, listen } from '../ops/stage-server.ts';
 import { createHandler } from '../server/http.ts';
 import { closer, keys, read as readKeys, source as asSource, sway } from '../examples/extensions/handheld/shake.ts';
+import * as comfy from '../examples/extensions/comfyui/server.ts';
 import { extension, FILE, manifest, move, project, source } from './extensions-fixture.ts';
 
 const ID = '@local/wind';
@@ -310,4 +311,77 @@ test('the ease example changes only the ease of the keyframes it may, and what i
   assert.deepEqual(segments(stops('{[{ at: 0, value: 0, out: [0.3, 0] }, { at: 1, value: 1, ease: "bezier", in: [-0.3, 0] }]}')!), []);
   for (const other of ['{320}', '{Math.sin(3)}', '{[{ at: 0, value: "a, {b" }, { at: 1, value: "b" }]}', '{[{ at: 0, value: true }, { at: 1, value: false }]}'])
     assert.equal(eased(other, soft), null, other);
+});
+
+test('bring_media brings a picture in from an accepted host, one undo, and nothing else', async (t) => {
+  const picture = fs.readFileSync(path.join(import.meta.dirname, '..', 'studio', 'art', 'app-icon.png'));
+  const service = http.createServer((req, res) => {
+    const u = new URL(req.url!, 'http://x');
+    if (u.pathname === '/view') return void res.writeHead(200, { 'content-type': 'image/png' }).end(picture);
+    if (u.pathname === '/away') return void res.writeHead(302, { location: '/view' }).end();
+    if (u.pathname === '/empty') return void res.writeHead(200).end();
+    res.writeHead(404).end();
+  });
+  const at = `http://127.0.0.1:${await listenFree(service)}`;
+  t.after(() => (service.closeAllConnections(), service.close()));
+  const { ctx, session } = await opened(['bring_media'], ['127.0.0.1']);
+  await event(ctx, session, 1, 'ready');
+  const bring = async (input: object) => (await call(ctx, session, 1, 'bring_media', input)).value as { kind: string; src: string };
+  const media = () => fs.readdirSync(path.join(ctx.project.dir, 'media')).filter((f) => f.startsWith('made'));
+
+  const first = await bring({ url: `${at}/view`, name: 'made.png' });
+  assert.deepEqual(first, { kind: 'image', src: 'media/made.png' });
+  assert.deepEqual(fs.readFileSync(path.join(ctx.project.dir, first.src)), picture);
+  assert.equal((await bring({ url: `${at}/view`, name: 'made.png' })).src, 'media/made-2.png', 'a file that is there stays');
+
+  for (const [input, says] of [
+    [{ url: 'http://example.com/a.png', name: 'made.png' }, /may not do this/],
+    [{ url: `${at}/view`, name: 'made.png', folder: 'x' }, /may not do this/],
+    [{ url: `${at}/view`, name: '../made.png' }, /name/],
+    [{ url: `${at}/view`, name: 'made.sh' }, /not a picture, a video or a sound/],
+    [{ url: `${at}/away`, name: 'made.png' }, /answered 302/],
+    [{ url: `${at}/none`, name: 'made.png' }, /answered 404/],
+    [{ url: `${at}/empty`, name: 'made.png' }, /empty file/],
+  ] as const)
+    await assert.rejects(bring(input), says, JSON.stringify(input));
+  assert.deepEqual(media().sort(), ['made-2.png', 'made.png']);
+  assert.deepEqual(
+    fs.readdirSync(path.join(home(), 'downloads')).filter((f) => f.startsWith('x-')),
+    [],
+    'no part is left',
+  );
+  await assert.rejects(runOperation('bring_media', { url: `${at}/view`, name: 'made.png' }, ctx), /for the view of an extension/);
+
+  const none = extension(asks(['bring_media']));
+  await assert.rejects(runRpcOperation('install_extension', { path: none }, ctx), /needs the hosts/);
+});
+
+test('the ComfyUI example reads a server’s history, its texts and why it refused', () => {
+  const graph = {
+    3: { class_type: 'KSampler', inputs: { seed: 5, steps: 20, model: ['4', 0] } },
+    6: { class_type: 'CLIPTextEncode', inputs: { text: 'a red fox', clip: ['4', 1] }, _meta: { title: 'Positive' } },
+  };
+  const other = { ...graph, 3: { ...graph[3], inputs: { ...graph[3].inputs, seed: 9 } } };
+  const made = { filename: 'a b&c.png', subfolder: '', type: 'output' };
+  const history = {
+    a: { prompt: [1, 'a', graph], outputs: { 9: { images: [made, { ...made, type: 'temp' }], animated: [false] } }, status: { status_str: 'success' } },
+    b: { prompt: [2, 'b', other], outputs: {}, status: { status_str: 'error', messages: [['execution_error', { exception_message: 'out of memory\n' }]] } },
+  } as unknown as Parameters<typeof comfy.runs>[0];
+  assert.deepEqual(
+    comfy.runs(history).map((r) => [r.id, r.name]),
+    [['b', 'a red fox']],
+    'the same workflow with another seed is one',
+  );
+  assert.deepEqual(comfy.stateOf(history, 'a'), { done: true, made: [made] });
+  assert.deepEqual(comfy.stateOf(history, 'b'), { done: true, made: [], error: 'out of memory' });
+  assert.deepEqual(comfy.stateOf(history, 'c'), { done: false });
+  assert.deepEqual(comfy.changed(graph, { '6.text': 'a blue fox' }, 77), {
+    3: { class_type: 'KSampler', inputs: { seed: 77, steps: 20, model: ['4', 0] } },
+    6: { ...graph[6], inputs: { text: 'a blue fox', clip: ['4', 1] } },
+  });
+  assert.equal(
+    comfy.refused({ error: { message: 'Bad' }, node_errors: { 4: { errors: [{ message: 'Value not in list', details: 'ckpt: x' }] } } }),
+    'Value not in list: ckpt: x',
+  );
+  assert.equal(comfy.fileUrl('http://h', made), 'http://h/view?filename=a%20b%26c.png&subfolder=&type=output');
 });

@@ -6,7 +6,9 @@ An extension is a folder with an `extension.json` and the TSX of its panels and 
 MOGA draws them. A **view** draws itself, with anything NSH has (macOS so far). `wind` steers particles with one hand and writes
 two keyframe tracks. `place` moves a layer to one of nine places and writes two numbers. `handheld` is a view that makes a
 camera or a layer sway as if a person held it, as ordinary keyframes. `aurora` is a view that adds a render node. `ease` is a view
-that draws a speed curve and puts it on keyframes that are there.
+that draws a speed curve and puts it on keyframes that are there. `comfyui` is a view that runs a workflow of a
+[ComfyUI](https://github.com/comfyanonymous/ComfyUI) on this computer again with other words and puts the picture or video in
+the composition.
 
 ## What a panel is
 
@@ -56,6 +58,8 @@ export default function Tilt() {
 - `call(operation, input)` runs an operation that `grants.operations` names. Unlike a panel, a view may write any attribute
   of any element in the project's compositions. Each call is one edit with its own undo.
 - With `edit_tsx` and `write_tsx_nodes` a view also adds, moves and deletes elements and nodes. A panel may not ask for them.
+- With `bring_media` it brings a picture, video or sound from one of its hosts into the project: `call('bring_media', { url, name })`
+  answers the `src` an element takes. MOGA downloads it, so a long video does not pass through the view's memory.
 - `grants.network` lists the hosts it may reach: `["api.example.com", "*.example.com", "localhost"]`. The person sees them as
   they accept the extension. Without the list it reaches none. `fetch(url, { method, headers, body })` of `@moga/extension`
   asks one, and answers `status`, `text()`, `json()` and, for a picture, `dataUrl()`. MOGA sends the request, so NSH's own

@@ -3,9 +3,12 @@
 // Each request goes out from here instead: to a host the person accepted, never on to where an answer redirects, with a
 // header that MOGA's own servers refuse (ops/stage-server.ts listen), and never to this computer under another name.
 import dns from 'node:dns';
+import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net, { BlockList } from 'node:net';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { reachesHost } from '../../core/extension-manifest.ts';
 import { FROM_EXTENSION } from '../stage-server.ts';
 
@@ -79,4 +82,27 @@ export async function answer(hosts: readonly string[], asked: Asked, signal: Abo
   // text as text: decoding it in the view would cost its 100 ms
   const text = !/^(?:image|audio|video|font)\/|^application\/octet-stream/.test(headers['content-type'] ?? '');
   return { status: res.statusCode!, headers, ...(text ? { text: body.toString('utf8') } : { base64: body.toString('base64') }) };
+}
+
+/** Saves what `url` answers as `file`, a new one, and leaves none when it fails. */
+export async function save(hosts: readonly string[], url: string, file: string, max: number, signal: AbortSignal): Promise<void> {
+  const res = await send(hosts, { url }, signal);
+  if (res.statusCode !== 200) {
+    res.destroy();
+    throw new Error(`The service answered ${res.statusCode}, not the file`);
+  }
+  let bytes = 0;
+  const count = new Transform({
+    transform(chunk: Buffer, _, done) {
+      bytes += chunk.length;
+      done(bytes > max ? new Error(`The file is larger than ${max / 1024 ** 3} GB`) : null, chunk);
+    },
+  });
+  try {
+    await pipeline(res, count, fs.createWriteStream(file, { flags: 'wx' }), { signal });
+    if (!bytes) throw new Error('The service sent an empty file');
+  } catch (e) {
+    fs.rmSync(file, { force: true });
+    throw e;
+  }
 }

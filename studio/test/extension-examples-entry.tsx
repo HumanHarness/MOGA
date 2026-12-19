@@ -22,6 +22,8 @@ keymap.bind(
     f8: () => open('extension:@local/aurora/aurora'),
     f10: step('eased'),
     f11: step('one'),
+    f12: step('made'),
+    'shift+f5': () => open('extension:@local/comfyui/comfyui'),
     f5: () => {
       pickTsx({ kind: 'layer', layer: 'words' });
       open('extension:@local/ease/ease');

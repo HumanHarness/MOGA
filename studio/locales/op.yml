@@ -831,6 +831,16 @@ op.set_tsx_attrs:
   de: 'Werte gesetzt'
   fr: 'Valeurs définies'
   pt: 'Valores definidos'
+op.bring_media:
+  en: 'Brought in by an extension'
+  zh: '扩展导入素材'
+  zh-Hant: '擴充功能匯入素材'
+  ja: '拡張機能が素材を取り込み'
+  ko: '확장 기능이 소재 가져옴'
+  es: 'Importado por una extensión'
+  de: 'Von einer Erweiterung importiert'
+  fr: 'Importé par une extension'
+  pt: 'Importado por uma extensão'
 op.edit_tsx:
   en: 'Edited TSX'
   zh: '编辑 TSX 元素'

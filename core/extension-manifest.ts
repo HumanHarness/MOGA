@@ -5,10 +5,10 @@
 /** The operations an extension may ask for. An operation's flags (mutates, writes, openWorld) describe its effects, not
  * its reach: one that reads a path from its input could read any file. So this is a list of names, and each has a rule
  * for its input in ops/extension-access.ts. */
-export const GRANTABLE = ['read_tsx', 'performance_keys', 'set_tsx_attrs', 'edit_tsx', 'write_tsx_nodes'] as const;
+export const GRANTABLE = ['read_tsx', 'performance_keys', 'set_tsx_attrs', 'edit_tsx', 'write_tsx_nodes', 'bring_media'] as const;
 export type Grantable = (typeof GRANTABLE)[number];
-/** Those that add, move and delete: for views. A panel writes only the numbers the person bound. */
-const VIEWS_ONLY: readonly Grantable[] = ['edit_tsx', 'write_tsx_nodes'];
+/** Those that add, move and delete, or bring files in: for views. A panel writes only the numbers the person bound. */
+const VIEWS_ONLY: readonly Grantable[] = ['edit_tsx', 'write_tsx_nodes', 'bring_media'];
 export const isGrantable = (name: unknown): name is Grantable => (GRANTABLE as readonly unknown[]).includes(name);
 
 /** The release an extension's range is held against: the Studio's (studio/nsh.json, which test/changelog.test.ts compares). */
@@ -129,6 +129,7 @@ export function readManifest(source: string): ExtensionManifest {
     text(v, `grants.network[${k}]`, HOST, 'a host such as "api.example.com" or "*.example.com"'),
   );
   if (new Set(network).size !== network.length) throw bad('grants.network names one twice');
+  if (operations.includes('bring_media') && !network.length) throw bad('bring_media needs the hosts it brings files from, in grants.network');
   if (network.length && !views.length) throw bad('grants.network is for views: a panel reaches no network');
 
   return {
