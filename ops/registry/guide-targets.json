@@ -15821,6 +15821,12 @@
       "file": "studio/features/timeline-panel.tsx"
     },
     {
+      "id": "timeline-new-track-line",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-new-track-line.tsx"
+    },
+    {
       "id": "timeline-next-cut",
       "panel": "timeline",
       "kind": "IconButton",
