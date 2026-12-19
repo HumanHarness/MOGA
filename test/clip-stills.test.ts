@@ -1,6 +1,6 @@
 // The stills along video clips on the timeline (#2164, core/clip-stills.ts, ops/clip-stills.ts): which times a clip's
 // slots ask for, how zooming and scrolling ask for times already made, the stills made from key frames alone and kept,
-// and that the work waits behind anything more pressing in the heavy-job queue (ops/proxy-jobs.ts, class later).
+// that a ready proxy is read in their place, and that the work waits behind anything more pressing in the heavy-job queue (ops/proxy-jobs.ts, class later).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,7 +9,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { askedFor, LADDER_BASE, ladderOf, msOf, slotsOf, stepOf, type FileLadder } from '../core/clip-stills.ts';
-import { clipStills, clipStrip, stillArgs, stripsDir } from '../ops/clip-stills.ts';
+import { clipStills, clipStrip, stillArgs, stillSource, stripsDir } from '../ops/clip-stills.ts';
+import { createContext } from '../ops/context.ts';
+import { makeProxy } from '../ops/proxy.ts';
+import { tmpProject } from './helpers.ts';
 import { setMemoryCap } from '../ops/memory.ts';
 import { holdPlace, proxyDemand } from '../ops/proxy-jobs.ts';
 
@@ -57,9 +60,8 @@ test('the ladder reads key frames, or an intra-only file', () => {
 });
 
 /** A 20-second clip with a key frame every 2 s, under a project's media/. */
-function project(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-strips-'));
-  fs.mkdirSync(path.join(dir, 'media'));
+function project(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-strips-'))): string {
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
   execFileSync('ffmpeg', [
     '-v',
     'error',
@@ -81,6 +83,7 @@ function project(): string {
 }
 
 const raw = (args: string[]) => execFileSync('ffmpeg', args);
+const diff = (a: Buffer, b: Buffer) => a.reduce((n, v, i) => n + Math.abs(v - b[i]!), 0) / a.length;
 
 test('stills come from key frames alone, the same frame an exact decode gives, and are kept', async () => {
   const dir = project();
@@ -107,7 +110,6 @@ test('stills come from key frames alone, the same frame an exact decode gives, a
     'rawvideo',
     'pipe:1',
   ]);
-  const diff = (a: Buffer, b: Buffer) => a.reduce((n, v, i) => n + Math.abs(v - b[i]!), 0) / a.length;
   assert.equal(fast.length, 128 * 72 * 3);
   assert.ok(diff(fast, exact) < 1, `key still differs from its frame by ${diff(fast, exact)}`);
   assert.ok(diff(fast, after) > 2, 'the next frame is told apart');
@@ -133,6 +135,25 @@ test('stills come from key frames alone, the same frame an exact decode gives, a
     again.map((s) => fs.statSync(s.file).ino),
     stamps,
   );
+});
+
+test('a ready proxy is decoded in place of the file, exactly at the asked time', async (t) => {
+  const dir = project(tmpProject());
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  const f = path.join(dir, 'media', 'clip.mp4');
+  // H.264 stays in software everywhere; only HEVC on macOS goes to VideoToolbox
+  assert.deepEqual(stillSource(dir, 'media/clip.mp4', f), { file: f, hw: false });
+  const proxy = await makeProxy(dir, 'media/clip.mp4');
+  assert.ok(proxy);
+  const from = stillSource(dir, 'media/clip.mp4', f);
+  assert.deepEqual(from, { file: proxy, exact: true });
+  // the proxy's key frames are not the source's: a source key time between two of them is decoded to its own frame
+  const at = (s: string, t: number) =>
+    raw(['-v', 'error', '-ss', String(t), '-i', s, '-frames:v', '1', '-vf', 'scale=128:72:flags=fast_bilinear,format=rgb24', '-f', 'rawvideo', 'pipe:1']);
+  const still = raw(stillArgs(from, { t: 4.25, key: true }, 128, 72, undefined));
+  assert.ok(diff(still, at(proxy, 4.25)) < 1, 'the proxy frame at the time');
+  assert.ok(diff(still, at(proxy, 4)) > 2, 'not the proxy key frame before it');
 });
 
 test('later work waits behind a job a person asked for and while playback is late, and never holds one up', async (t) => {

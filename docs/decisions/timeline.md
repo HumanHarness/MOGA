@@ -573,9 +573,15 @@ _Accepted (#2164)._
   queue (`holdPlace { class: 'later' }`) that starts only with no other heavy work running, not while a window plays
   late, and borrows its memory as `later`, giving it back (the batch stops) when something more pressing needs it. A
   slot scrolled away before its turn is never asked for. Its decoder runs one thread, below the drawing thread.
-- **Not yet.** Hardware scaling in the decoder (VideoToolbox, D3D11, VA-API), stills from a proxy when one exists, and
-  shrinking frames the preview already decoded (#2094) into the strip come next; a software decoder of one thread
-  already makes a 4K key frame in well under a second.
+- **The cheapest decoder.** Where the file has an H.264 proxy (any size, whatever the playback setting), the still is
+  decoded from it, exactly at the asked time: its key frames lie half a second apart, so a still costs 40–55 ms against
+  170–360 ms for a key frame of a 4K source (Mac mini M2 Pro, ffmpeg 9.1, #2164). Without one, an HEVC file on macOS
+  is decoded by VideoToolbox, its frame handed back to memory and scaled on the CPU: half the time and about 60 % less
+  CPU, the system's decoder service counted. Other codecs stay in software, where hardware costs as much or more
+  (H.264 the same time, ProRes 34 % slower, a proxy two to three times slower: opening the hardware decoder costs more
+  than one small frame), and VideoToolbox's own scaler is about 30 ms slower than scaling the decoded frame.
+- **Not yet.** Hardware decoding on Windows and Linux (measured first, as above) and shrinking frames the preview
+  already decoded (#2094) into the strip.
 
 ### 7.5 Moving around
 

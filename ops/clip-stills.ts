@@ -3,6 +3,13 @@
 // - Fast frames first. A key frame is decoded alone: the decoder skips every frame that is not one (skip_frame nokey)
 //   and its loop filter, and the demuxer seeks straight to it. Where key frames lie too far apart for a slot (a
 //   long-GOP camera file), the slot's grid point is decoded exactly later, as the Studio asks for it after the key frames.
+// - From the H.264 proxy where one is made (ops/proxy.ts anyProxy): a 720p H.264 file with a key frame every half
+//   second, decoded exactly at the asked time in 40-55 ms, against 170-360 ms for a key frame of a 4K source (Mac mini,
+//   M2 Pro, #2164). Its colour is read through the same look as the source's.
+// - Otherwise, on macOS, an HEVC source's key frame is decoded by VideoToolbox (`-hwaccel videotoolbox`, frames back
+//   in memory, scaled on the CPU): half the time and about 60 % less CPU with the system's decoder service counted. Other
+//   codecs stay in software, where the hardware path costs as much or more (H.264 the same time, ProRes 34 % slower),
+//   and VideoToolbox's own scaler is slower than scaling the decoded frame on the CPU.
 // - Decoded small: scaled to the lane's height in the decoder's process and handed back as raw pixels, so no full-size
 //   picture is written or read.
 // - Kept on disk as small WebPs in out/strips/ within its share of the cache disk (ops/disk-budget.ts stripBudget),
@@ -24,6 +31,7 @@ import { lookOf, type Look } from './input-look.ts';
 import { colourAt, fingerprint } from './media-ids.ts';
 import { logLook, probeMedia } from './media-read.ts';
 import { holdPlace } from './proxy-jobs.ts';
+import { anyProxy } from './proxy.ts';
 import { keyFramesAsync, referenceFile } from './references.ts';
 import { readPng } from './png-work.ts';
 import { encodeWebp } from './webp.ts';
@@ -101,8 +109,20 @@ function rgba(rgb: Uint8Array, n: number): Uint8ClampedArray {
   return out;
 }
 
-/** The ffmpeg arguments that decode one still of `f` at `a`, `w`×`h`, as raw RGB. */
-export function stillArgs(f: string, a: Asked, w: number, h: number, look: Look | undefined): string[] {
+/** Where a still is decoded from: the file, whether its time is decoded exactly (a proxy, whose key frames are not
+ * the source's), and whether the platform's hardware decoder reads it. */
+export type StillSource = { file: string; exact?: boolean; hw?: boolean };
+
+/** Where `src`'s stills come from: its ready proxy, else the file itself, through VideoToolbox when it is HEVC on macOS. */
+export function stillSource(dir: string, src: string, f: string): StillSource {
+  const proxy = anyProxy(dir, src);
+  if (proxy && fs.existsSync(proxy)) return { file: proxy, exact: true };
+  return { file: f, hw: process.platform === 'darwin' && probeMedia(f).video?.codec === 'hevc' };
+}
+
+/** The ffmpeg arguments that decode one still of `s` at `a`, `w`×`h`, as raw RGB. */
+export function stillArgs(s: StillSource | string, a: Asked, w: number, h: number, look: Look | undefined): string[] {
+  const { file: f, exact, hw } = typeof s === 'string' ? { file: s } : s;
   const scale = `scale=${w}:${h}:flags=fast_bilinear`;
   return [
     '-v',
@@ -112,7 +132,9 @@ export function stillArgs(f: string, a: Asked, w: number, h: number, look: Look 
     '1',
     '-skip_loop_filter',
     'all',
-    ...(a.key
+    // decoded in hardware, handed back in memory; a decoder that cannot open falls back to software
+    ...(hw ? ['-hwaccel', 'videotoolbox'] : []),
+    ...(a.key && !exact
       ? // the key frame at or before t (named by its own time), nothing else decoded
         ['-skip_frame', 'nokey', '-noaccurate_seek', '-ss', String(a.t + 5e-4)]
       : ['-ss', String(a.t)]),
@@ -166,6 +188,7 @@ export async function clipStills(
     try {
       // sched: later via jobs
       leave = await holdPlace({ gib: STILL_GIB, signal: stop.signal, class: 'later', giveBack: () => stop.abort(new Error('memory asked back')) });
+      const from = o.tab ? { file: f } : stillSource(dir, src, f);
       let made = 0;
       for (const a of missing) {
         if (stop.signal.aborted) break;
@@ -173,7 +196,7 @@ export async function clipStills(
         if (store.has(k)) continue;
         let p = making.get(k);
         if (!p) {
-          p = makeOne(f, a, w, height, look, (bytes) => store.put(k, bytes), stop.signal, o.tab, outDir).finally(() => making.delete(k));
+          p = makeOne(from, a, w, height, look, (bytes) => store.put(k, bytes), stop.signal, o.tab, outDir).finally(() => making.delete(k));
           making.set(k, p);
         }
         await p.then(
@@ -195,7 +218,7 @@ export async function clipStills(
 
 /** Decodes one still and hands its WebP to `put`. */
 async function makeOne(
-  f: string,
+  from: StillSource,
   a: Asked,
   w: number,
   h: number,
@@ -209,13 +232,13 @@ async function makeOne(
     // the tab decodes the frame with the browser's own decoder; shrunk here
     const tmp = path.join(outDir, 'tmp', 'strips');
     fs.mkdirSync(tmp, { recursive: true });
-    const out = await tab(f, path.join(tmp, `${process.pid}-${msOf(a.t)}.png`), { t: a.t, ...(look ? { look } : {}) });
+    const out = await tab(from.file, path.join(tmp, `${process.pid}-${msOf(a.t)}.png`), { t: a.t, ...(look ? { look } : {}) });
     const png = await readPng(fs.readFileSync(out), w);
     fs.rmSync(out, { force: true });
     return put(Buffer.from(await encodeWebp(new Uint8ClampedArray(png.data), png.width, png.height, QUALITY)));
   }
   // sched: later via jobs
-  const rgb = await runFfmpegBytes(ffmpeg(), stillArgs(f, a, w, h, look), { signal, background: true });
+  const rgb = await runFfmpegBytes(ffmpeg(), stillArgs(from, a, w, h, look), { signal, background: true });
   if (rgb.length < w * h * 3) throw new Error(`ffmpeg gave ${rgb.length} bytes for a ${w}x${h} still`);
   await put(Buffer.from(await encodeWebp(rgba(rgb, w * h), w, h, QUALITY)));
 }
