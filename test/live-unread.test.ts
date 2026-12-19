@@ -411,3 +411,30 @@ test('a run waiting to be set aside writes nothing once its copy stopped, and is
   await until(() => !fences.waits(F) && fences.aside.length === 1, 'set aside once started again');
   assert.deepEqual(JSON.parse(fs.readFileSync(abs, 'utf8')), { a: '1' });
 });
+
+test('starting fences that already run leaves one try waiting, not another beside it', async () => {
+  const dir = project({});
+  const F = 'locales/x.json';
+  fs.mkdirSync(path.join(dir, 'locales'), { recursive: true });
+  fs.writeFileSync(path.join(dir, F), '{"a":"run"}\n');
+  const shadow: Files = { [F]: { a: '1' } };
+  let looks = 0;
+  let chain = Promise.resolve();
+  const fences = new Fences(dir, {
+    queue: (fn) => void (chain = chain.then(fn).catch(() => {})),
+    lock: async (fn) => fn(),
+    changed: () => (looks++, new Set([F])),
+    shadow: () => shadow,
+    read: (files) => Object.fromEntries(files.map((f) => [f, shadow[f]])),
+    unread: () => true,
+    write: () => {},
+    wrote: () => {},
+  });
+  const ask = { id: 'k2', chat: 'c2', home: { id: 'mac', name: 'Mac' }, input: { text: 'x' }, at: new Date().toISOString() } as Ask;
+  await fences.set(ask, 'cancelled', [], { chat: 'c2', message: 'k2', since: new Date().toISOString() });
+  fences.start();
+  fences.start();
+  await wait(Unread.RETRY * 2.5);
+  fences.stop();
+  assert.ok(looks <= 4, `one try at a time (${looks} looks)`);
+});
