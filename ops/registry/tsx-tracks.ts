@@ -203,10 +203,22 @@ const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
 export function tsxSetTrack(
   ctx: Context,
   rel: string,
-  i: { tracks: string[]; name?: string; off?: boolean; solo?: boolean; muted?: boolean; locked?: boolean; sync?: boolean; label?: string | null },
+  i: {
+    tracks: string[];
+    name?: string;
+    off?: boolean;
+    solo?: boolean;
+    muted?: boolean;
+    locked?: boolean;
+    sync?: boolean;
+    label?: string | null;
+    volume?: number;
+  },
 ) {
-  if (!SWITCHES.some((k) => i[k] !== undefined) && i.sync === undefined && i.name === undefined && i.label === undefined)
-    throw new Error('give a switch (off, solo, muted, locked, sync), label or name to set');
+  if (!SWITCHES.some((k) => i[k] !== undefined) && i.sync === undefined && i.name === undefined && i.label === undefined && i.volume === undefined)
+    throw new Error('give a switch (off, solo, muted, locked, sync), label, volume or name to set');
+  if (i.volume !== undefined && !(Number.isFinite(i.volume) && i.volume >= 0 && i.volume <= 2))
+    throw new Error(`volume is 0 to 2 (1: as its clips have it), not ${i.volume}`);
   if (typeof i.label === 'string' && !(LABELS as readonly string[]).includes(i.label)) throw new Error(`label is one of ${LABELS.join(', ')}, or null`);
   let tree = trackTree(ctx, rel, 'set_track');
   const ids = [...new Set(i.tracks)];
@@ -224,6 +236,8 @@ export function tsxSetTrack(
     // sync is on unless written off
     if (i.sync !== undefined) set(id, 'sync', i.sync ? null : '{false}');
     if (i.label !== undefined) set(id, 'label', i.label === null ? null : JSON.stringify(i.label));
+    // its fader: 1 is as its clips have it, so it is taken out
+    if (i.volume !== undefined) set(id, 'volume', i.volume === 1 ? null : `{${+i.volume.toFixed(3)}}`);
   }
   let out = ids;
   if (i.name !== undefined) {

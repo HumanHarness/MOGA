@@ -15,7 +15,9 @@ import { registry } from '../ops/registry.ts';
 import { actAsMoga, publish as publishToHub } from '../ops/hub.ts';
 import { Project } from '../ops/project.ts';
 import { importSource, packSource } from '../ops/source-packages.ts';
-import { sourceCovers } from './source-covers.ts';
+import { layerCovers } from './source-covers.ts';
+import { setItemCover } from '../ops/hub-covers.ts';
+import { fit } from '../ops/item-covers.ts';
 
 /** cover: a picture in dir for the Hub card (hub_cover), in place of the first component's packed covers. renders:
  * media the pack carries that are made, not kept in Git: composition → the file under dir it renders to (rendered
@@ -219,7 +221,8 @@ export async function sourcePackage(pack: Pack, dir: string, version: string, pu
   const meta = { name: pack.name, version, title: pack.title, description: pack.description, tags: pack.tags };
   // its covers, drawn by the engine from what is packed (--no-covers: none)
   const components = packSource(dir, meta, { skip: ['generate'] }).manifest.components;
-  const previews = o.covers ? sourceCovers(dir, components) : {};
+  const covers = o.covers ? layerCovers(dir, components) : undefined;
+  const previews = covers?.pack ?? {};
   const { bytes, manifest } = packSource(dir, meta, { skip: ['generate'], previews });
   const OUT = path.join(REPO, 'out/packages');
   fs.mkdirSync(OUT, { recursive: true });
@@ -230,6 +233,9 @@ export async function sourcePackage(pack: Pack, dir: string, version: string, pu
     actAsMoga();
     const r = await publishToHub(bytes);
     console.log(`published ${r.name}@${r.version}`);
+    // each layer's own cover on its card, so a pack's layers are told apart (docs/decisions/hub.md#shared-layers)
+    for (const [layer, files] of Object.entries(covers?.layers ?? {}))
+      for (const [file, png] of Object.entries(files)) await setItemCover(manifest.hash, 'layer', layer, file === 'dark.png' ? 'dark' : 'light', fit(png));
   }
   for (const project of projects) {
     const r = importSource(new Project(path.resolve(project)), bytes, { replace: true });

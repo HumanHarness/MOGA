@@ -4,6 +4,8 @@
 //
 // The number is written with thousands separators as the stage's toLocaleString('en-US') does: a digit a text, each
 // shown once the count reaches it, up to 9,999,999.
+// prettier-ignore
+export const meta = {"preview":{"duration":3.5}};
 export const params = {
   label: { type: 'string', default: 'Videos rendered this week', group: 'Text' },
   target: { type: 'number', default: 12480, group: 'Text' },

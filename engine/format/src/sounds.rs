@@ -293,9 +293,14 @@ fn sound(n: &Node, clock: &Clock) -> Option<Sound> {
     }
     // a fade in that a cut at the front leaves part of is part of the curve, as is a volume that changes
     let partial_fade = fade_in.filter(|f| cut > 0.0 && cut < *f);
+    // the track it is on scales it, keys and all (format.rs track_volume)
+    let track = match n.props.get(crate::format::TRACK_GAIN) {
+        Some(Param::Fixed(Value::Num(g))) => g.max(0.0),
+        _ => 1.0,
+    };
     let still = match n.props.get("volume") {
-        None => Some(1.0),
-        Some(Param::Fixed(Value::Num(v))) => Some(*v),
+        None => Some(track),
+        Some(Param::Fixed(Value::Num(v))) => Some(*v * track),
         Some(_) => None,
     };
     match (still, partial_fade) {
@@ -310,7 +315,7 @@ fn sound(n: &Node, clock: &Clock) -> Option<Sound> {
                 let v = n
                     .num("volume", At::from(clock.parent(at + t)), 1.0)
                     .max(0.0);
-                v * partial_fade.map_or(1.0, |f| ((cut + t) / f).min(1.0))
+                v * track * partial_fade.map_or(1.0, |f| ((cut + t) / f).min(1.0))
             };
             s.gain = curve(level, dur);
             if s.gain.iter().all(|&(_, v)| v == 0.0) {
@@ -716,6 +721,49 @@ mod tests {
         };
         assert_eq!(heard(&film(" off")), ["a"]);
         assert_eq!(heard(&film(" solo")), ["bgm"]);
+    }
+
+    #[test]
+    fn a_track_s_volume_scales_each_sound_on_it_still_or_keyed() {
+        let out = crate::format::compile(
+            r#"export default (
+  <Composition id="c" timeline="tracks" width={100} height={100} duration={4}>
+    <Track id="main" volume={0.5}>
+      <Audio id="still" src="a.wav" start={0} duration={2} volume={0.8} />
+      <Group id="g" start={2} duration={2}>
+        <Video id="keyed" src="v.mp4" w={100} h={100} volume={[{ at: 0, value: 0 }, { at: 2, value: 1, ease: "linear" }]} />
+      </Group>
+    </Track>
+    <Track id="music" volume={1}>
+      <Audio id="song" src="song.mp3" start={0} duration={4} />
+    </Track>
+    <Track id="gone" volume={0}>
+      <Audio id="hush" src="hush.mp3" start={0} duration={4} />
+    </Track>
+  </Composition>
+);"#,
+        );
+        let errors: Vec<_> = out
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == crate::format::Severity::Error)
+            .map(|d| d.message.clone())
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        let t = track(out.comp.as_ref().expect("compiles"));
+        let of = |id: &str| t.sounds.iter().find(|s| s.id == id);
+        assert_eq!(of("still").unwrap().volume, Some(0.4));
+        // a keyed volume keeps its shape, at half its level
+        let keyed = of("keyed").unwrap();
+        assert_eq!(keyed.gain.first().map(|p| p.1), Some(0.0));
+        assert!(
+            (keyed.gain.last().unwrap().1 - 0.5).abs() < 1e-9,
+            "{:?}",
+            keyed.gain
+        );
+        // 1 is as its clips have it; 0 is not heard at all
+        assert_eq!(of("song").unwrap().volume, None);
+        assert!(of("hush").is_none());
     }
 
     #[test]

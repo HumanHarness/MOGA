@@ -9,6 +9,8 @@
 // none until a path can come from a parameter. The colours are the pack's palette, which engine/convert.ts works out
 // per instance (kit.ts palette(theme, accent, paper)): `groundLine`, `frameLine` and `tickLine` are the ink at the
 // stage's opacities. `rate` is the film's frame rate (the converter passes it). Generated: the counters are one Text a digit, so they keep their leading zeros.
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
   title: { type: 'string', default: '// INDUSTRIAL-UI', group: 'Text' },
   code: { type: 'string', default: 'PV-001', group: 'Text' },

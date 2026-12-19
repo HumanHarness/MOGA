@@ -12,6 +12,8 @@
 // as light in linear light as the stage's 0.28. The stage's start is `delay`: the grid fades up from it, the line
 // draws 0.35 s later over `draw` seconds; it holds 1.5 s at least (or `hold` seconds) and leaves so it is gone at
 // the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":4.5}};
 export const params = {
   items: { type: 'list', default: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], group: 'Data' },
   values: { type: 'list', default: ['12', '15', '14', '21', '26', '34'], group: 'Data' },
