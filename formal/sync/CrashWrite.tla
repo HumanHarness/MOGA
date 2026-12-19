@@ -1,19 +1,26 @@
 ---------------------------- MODULE CrashWrite ----------------------------
-\* #2046 draft: one desktop operation changing one project file, stopped by a
+\* #2046: one desktop operation changing one project file, stopped by a
 \* process exit, a full disk or a power cut, then a start that records what
 \* is on disk and lets live sync send it. Complements MultiFile.tla (#1619),
 \* which covers a two-file undo or redo and assumes the disk keeps every
 \* completed write. Values: "old", "new", "half" (a cut write), "empty" (a
 \* file whose data never reached the disk). test/crash-recovery.test.ts runs
 \* the same points on the real code with an injected fault.
-\* Write  = "rename": beside the file and renamed in (ops/write-atomic.ts);
-\*          "inplace": truncated and written (ops/project.ts writeJSON).
-\* Order  = "first": the file is written before history stores it (today);
-\*          "last": history's body is stored first, the file is put in last,
-\*          and a failure before it leaves the file as it was.
-\* Flush  = whether the file (and its folder) is fsync'd before the commit.
+\* Write  = "rename": beside the file and renamed in (ops/write-atomic.ts,
+\*          ops/project.ts writeJSON: the code);
+\*          "inplace": truncated and written (writeJSON before #2046).
+\* Order  = "last": history's body is stored first (write-atomic's
+\*          beforeReplace, history.ts around), the file is put in after it,
+\*          and a failure before the commit is whole puts the file back
+\*          (putBack) and cuts the commit off the log (the code);
+\*          "first": the file is written before history stores it (before).
+\* Flush  = whether the file and its folder are fsync'd before the commit
+\*          (history.ts flush: the code "yes").
 \* Cuts   = "exit": only the process ends; "power": the power may go too.
-\* Guard  = whether sync sends a file that does not parse, or an empty one.
+\* Guard  = whether sync holds a file that does not parse, or an empty one
+\*          (ops/live-tsx.ts read: the code "yes").
+\* CrashWrite.cfg is the code; the other configs keep the old behaviour as
+\* counterexamples (formal/sync/check.mjs).
 EXTENDS Naturals
 CONSTANTS Write, Order, Flush, Guard, Cuts
 VARIABLES pc, file, durable, commit, answer, room

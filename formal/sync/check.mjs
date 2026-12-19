@@ -120,15 +120,15 @@ const MULTI_FILE = {
   MultiWitness: 'NoLostAnswer violated', // A peer write, lost reply, replay and fresh join all ran.
 };
 
-// #2046 draft. One file changed by one operation, stopped by a process exit, a full disk or a power cut, then synced.
+// #2046. One file changed by one operation, stopped by a process exit, a full disk or a power cut, then synced.
 const CRASH_WRITE = {
-  CrashWrite: 'pass', // The plan: body stored first, file flushed, put back on failure, sync sends only whole files.
-  CrashExit: 'pass', // Today, beside-and-rename writes, the process ending only: nothing is cut.
-  CrashInPlace: 'WholeFile violated', // writeJSON in place, cut by a full disk: half an asset is left.
-  CrashSendHalf: 'WholeRoom violated', // That half file is sent to the room as its text.
-  CrashNoFlush: 'CommitOnDisk violated', // No fsync of the file: a power cut leaves a commit naming a body not on disk.
-  CrashSendEmpty: 'WholeRoom violated', // The empty file a power cut leaves is sent (an empty TSX parses: every element removed).
-  CrashFailedKept: 'FailedIsNothing violated', // A full disk after the rename: the operation answers an error, the change stays.
+  CrashWrite: 'pass', // The code: body stored first, file and folder flushed, put back on failure, sync holds what is not whole.
+  CrashExit: 'pass', // Beside-and-rename writes with the process ending only: nothing is cut, even without the rest.
+  CrashInPlace: 'WholeFile violated', // Before: writeJSON in place, cut by a full disk, left half an asset.
+  CrashSendHalf: 'WholeRoom violated', // Before: that half file was sent to the room as its text.
+  CrashNoFlush: 'CommitOnDisk violated', // Before: no fsync of the file, so a power cut left a commit naming a body not on disk.
+  CrashSendEmpty: 'WholeRoom violated', // Before: the empty file a power cut leaves was sent (an empty TSX: every element removed).
+  CrashFailedKept: 'FailedIsNothing violated', // Before: a full disk after the rename answered an error, and the change stayed.
 };
 
 const models = [

@@ -211,6 +211,10 @@ export function lastLine(s: Status): string {
   if (!s.signedIn) return tr('cloud.sync_signed_out');
   if (s.liveSync.state === 'error') return tr('cloud.sync_error', { error: s.liveSync.error ?? '' });
   if (s.liveSync.state !== 'off' && s.liveSync.full) return tr('cloud.live_full', { file: s.liveSync.full });
+  if (s.liveSync.state !== 'off' && s.liveSync.held?.length) {
+    const file = s.liveSync.held[0];
+    return tr(s.liveSync.heldWhy?.[file] === 'empty' ? 'cloud.live_held_empty' : 'cloud.live_held_parse', { file });
+  }
   if (s.liveSync.state !== 'off') return tr('cloud.live_on');
   if (!l) return s.project ? tr('cloud.sync_never') : tr('cloud.sync_not_yet');
   if (l.state === 'conflict') return tr('cloud.sync_conflict');

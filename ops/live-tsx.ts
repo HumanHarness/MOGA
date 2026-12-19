@@ -1,20 +1,45 @@
-// Live sync's TSX files on this copy (docs/decisions/tsx-format.md#recommend): what a file that does not parse means to
+// Live sync's documents on this copy (docs/decisions/tsx-format.md#recommend): what a file that does not parse means to
 // sync, and the canonical bytes. A composition in TSX syncs as its tree (core/tsx-tree.ts); while the file on disk does
 // not parse (an agent half way through, a person typing) this copy sends nothing of it and writes nothing over it: to
 // sync the file is still the tree it last had, and the room's changes meanwhile go to that tree. Once it parses again,
 // what was changed in it is measured from the tree its edit started from and put on top of the tree as it is now, so
 // another copy's change made meanwhile is neither undone nor written over the person's typing. Checked in
 // formal/tsx/Tsx.tla (Held, Rebase) and test/tsx-sync-monkey.test.ts.
+// A JSON file that does not parse, an empty TSX file (it parses, as a tree with no root) and any file left with no
+// bytes where sync last knew some are held the same way (#2046): what a full disk or a power cut leaves is never sent
+// as the file, nor as every element removed (formal/sync/CrashWrite.tla Guard). The status says which and why.
 import fs from 'node:fs';
-import { applyAll, diff, diffFiles, hasTsxParser, tsxReady, movedAdds, parseFile, relabel, type Change, type Files, type Moved } from '../core/sync-patch.ts';
+import { log } from '../core/log.ts';
+import {
+  applyAll,
+  diff,
+  diffFiles,
+  formatFile,
+  hasTsxParser,
+  jsonDocument,
+  same,
+  tsxReady,
+  movedAdds,
+  parseFile,
+  relabel,
+  type Change,
+  type Files,
+  type Moved,
+} from '../core/sync-patch.ts';
 import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
 import './tsx-parse.ts'; // reads compositions' TSX into trees here (core/sync-patch.ts parseFile)
 
+/** Why a file is held: it does not parse, or it is empty where it was not. */
+export type HeldWhy = 'parse' | 'empty';
+
 export class TsxFiles {
-  /** per file: the tree on disk as sync last had it (read, or written by sync) */
-  private last = new Map<string, TsxTree>();
-  /** per file that does not parse now: the tree its edit started from */
-  private from = new Map<string, TsxTree>();
+  /** per file: the tree on disk as sync last had it (read, or written by sync); for another document only while it is
+   * held, the value sync takes it to be */
+  private last = new Map<string, unknown>();
+  /** per file held now: the value its edit started from */
+  private from = new Map<string, unknown>();
+  /** per file held now: why */
+  private why = new Map<string, HeldWhy>();
   /** per file that does not parse now: elements this copy added that went in under another id meanwhile, in the order
    * they did (formal/tsx/Tsx.tla, hmoves) */
   private moves = new Map<string, Moved[][]>();
@@ -29,9 +54,22 @@ export class TsxFiles {
     return !isTsxPath(f) || hasTsxParser();
   }
 
-  /** The files that do not parse now, held back. */
+  /** The files held back now (they do not parse, or are empty where they were not). */
   held(): string[] {
     return [...this.from.keys()];
+  }
+  /** Why each held file is held. */
+  heldWhy(): Record<string, HeldWhy> {
+    return Object.fromEntries(this.why);
+  }
+
+  /** Whether the file read is not one to sync as it is: a document that does not parse, an empty TSX file, or any file
+   * left with no bytes where sync knew some. */
+  private broken(f: string, v: unknown, text: string, known: unknown): HeldWhy | null {
+    if (isTsxPath(f)) return !isTree(v) ? 'parse' : text.trim() ? null : 'empty';
+    // a JSON document's value is its own text only when it does not parse (a JSON string parses to its contents)
+    if (jsonDocument(f) && v === text) return text ? 'parse' : 'empty';
+    return text === '' && typeof known === 'string' && known !== '' ? 'empty' : null;
   }
 
   /** A synced file read from disk (abs) into out, unless there is nothing of it to sync; a TSX file written another way
@@ -62,48 +100,65 @@ export class TsxFiles {
    * room's value as this copy has it. Answers the value, and the canonical bytes to write when the file is a tree
    * written another way. undefined value: nothing (a new file that never parsed). */
   read(f: string, v: unknown, text: string, room: unknown): { value: unknown; canonical?: string } {
-    if (!isTsxPath(f)) return { value: v };
-    if (isTree(v)) {
-      const from = this.from.get(f);
-      const last = this.last.get(f);
-      let value: TsxTree = v;
-      if (from && last) {
-        // the moves made meanwhile, made in the tree the edit started from and in the file alike, so what was changed
-        // in an element this copy added lands on it under its new id
-        const was = { [f]: structuredClone(from) as unknown };
-        const now = { [f]: structuredClone(v) as unknown };
-        for (const step of this.moves.get(f) ?? []) {
-          relabel(now, step, was);
-          relabel(was, step);
-        }
-        // an element added meanwhile under an id the tree took meanwhile goes in beside it (`add`), not over it
-        const files = { [f]: structuredClone(last) as unknown };
-        applyAll(files, diff(f, was[f], now[f]));
-        value = files[f] as TsxTree;
+    const tsx = isTsxPath(f);
+    const known = this.last.get(f) ?? (tsx ? (isTree(room) ? room : undefined) : room);
+    const why = this.broken(f, v, text, known);
+    if (why) {
+      if (known === undefined) return { value: undefined };
+      if (!this.from.has(f)) {
+        // a copy: the room's value may be changed in place as its changes come in, and this is where the edit started
+        this.from.set(f, structuredClone(known));
+        if (!tsx) this.last.set(f, known);
+        log('warn', 'sync.held', { data: { file: f, why } });
       }
-      this.from.delete(f);
-      this.moves.delete(f);
-      this.last.set(f, value);
-      const bytes = printTree(value);
-      return { value, ...(bytes !== text ? { canonical: bytes } : {}) };
+      this.why.set(f, why);
+      return { value: known };
     }
-    const known = this.last.get(f) ?? (isTree(room) ? room : undefined);
-    if (!known) return { value: undefined };
-    if (!this.from.has(f)) this.from.set(f, known);
-    return { value: known };
+    const from = this.from.get(f);
+    const last = this.last.get(f);
+    let value = v;
+    if (from !== undefined && last !== undefined) {
+      // the moves made meanwhile, made in the tree the edit started from and in the file alike, so what was changed
+      // in an element this copy added lands on it under its new id
+      const was = { [f]: structuredClone(from) };
+      const now = { [f]: structuredClone(v) };
+      for (const step of this.moves.get(f) ?? []) {
+        relabel(now, step, was);
+        relabel(was, step);
+      }
+      // an element added meanwhile under an id the tree took meanwhile goes in beside it (`add`), not over it
+      const files = { [f]: structuredClone(last) };
+      applyAll(files, diff(f, was[f], now[f]));
+      value = files[f];
+    }
+    this.from.delete(f);
+    this.moves.delete(f);
+    this.why.delete(f);
+    if (!tsx) {
+      this.last.delete(f);
+      // what another copy changed meanwhile is in the file too, so the next read of it is this value
+      return { value, ...(value !== v && !same(value, v) ? { canonical: formatFile(f, value) } : {}) };
+    }
+    this.last.set(f, value);
+    const bytes = printTree(value as TsxTree);
+    return { value, ...(bytes !== text ? { canonical: bytes } : {}) };
   }
 
-  /** Before sync writes a file: false when it is held (it does not parse); then the tree written is what sync takes the
-   * file to be until it parses again, and the bytes on disk stay the person's. */
+  /** Before sync writes a file: false when it is held; then the value written is what sync takes the file to be until
+   * it is whole again, and the bytes on disk stay as they are. */
   write(f: string, want: unknown): boolean {
-    if (!isTsxPath(f)) return true;
-    if (isTree(want)) this.last.set(f, want);
-    else this.last.delete(f);
-    if (!this.from.has(f)) return true;
+    const held = this.from.has(f);
+    if (isTsxPath(f)) {
+      if (isTree(want)) this.last.set(f, want);
+      else this.last.delete(f);
+    } else if (held) this.last.set(f, want);
+    if (!held) return true;
     if (want === undefined) {
       // removed by another copy: the typing goes with it, as an edit of a removed element does (it stays in history)
       this.from.delete(f);
       this.moves.delete(f);
+      this.why.delete(f);
+      this.last.delete(f);
       return true;
     }
     return false;
