@@ -260,7 +260,10 @@ export const reviewed = {
   feedback: {
     external: 'inbox wait_feedback',
     both: 'note',
-    person: ['hand_feedback set_note_status tag_note seen_rebuilt judge_feedback review_note mark_read add_note', 'resolve_note reply_note'].join(' '),
+    person: [
+      'hand_feedback edit_held_note set_note_status tag_note seen_rebuilt judge_feedback review_note mark_read add_note',
+      'resolve_note reply_note',
+    ].join(' '),
   },
   chat: {
     person: [

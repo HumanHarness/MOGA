@@ -235,6 +235,7 @@ test/live-project-sources.test.ts
 test/live-read.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
+test/live-sync-key-order.test.ts
 test/live-sync-long-offline.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
