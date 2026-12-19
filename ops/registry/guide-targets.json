@@ -427,7 +427,7 @@
         "title": "元素列表",
         "what": "合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。"
       },
-      "controls": ["element-list", "element-list-toggle", "element-open-*", "element-seek-start-*", "element-diff-only"]
+      "controls": ["element-list", "element-list-toggle", "element-open-*", "element-seek-start-*", "element-diff-only", "effect-add-*", "layer-effect-add-*"]
     },
     {
       "id": "preview-quality",
@@ -4052,6 +4052,18 @@
       "file": "studio/App.tsx"
     },
     {
+      "id": "effect-add-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "RowSwitch",
+      "label": {
+        "en": "Add an effect or a voice",
+        "zh": "添加音效或变声"
+      },
+      "file": "studio/features/effect-add.tsx",
+      "features": ["preview-elements"]
+    },
+    {
       "id": "element-look-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
@@ -4845,6 +4857,97 @@
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/graph-surface.tsx"
+    },
+    {
+      "id": "graph-find",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/graph-search.tsx"
+    },
+    {
+      "id": "graph-find-**",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Press",
+      "file": "studio/features/graph-search.tsx"
+    },
+    {
+      "id": "graph-find-chip-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Chip",
+      "file": "studio/features/graph-search.tsx"
+    },
+    {
+      "id": "graph-find-chip-here",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Chip",
+      "label": {
+        "en": "In the graph",
+        "zh": "图中已有"
+      },
+      "file": "studio/features/graph-search.tsx"
+    },
+    {
+      "id": "graph-find-chip-new",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Chip",
+      "label": {
+        "en": "New",
+        "zh": "新建"
+      },
+      "file": "studio/features/graph-search.tsx"
+    },
+    {
+      "id": "graph-find-field",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "TextField",
+      "label": {
+        "en": "Find a node",
+        "zh": "搜索节点"
+      },
+      "file": "studio/features/graph-search.tsx",
+      "features": ["graph-edit"]
+    },
+    {
+      "id": "graph-find-from",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Text",
+      "label": {
+        "en": "From %{node}: only what takes it",
+        "zh": "从 %{node} 拉出：只列能接它的"
+      },
+      "file": "studio/features/graph-search.tsx"
+    },
+    {
+      "id": "graph-find-none",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Text",
+      "label": {
+        "en": "Nothing here takes it",
+        "zh": "没有能接它的节点"
+      },
+      "file": "studio/features/graph-search.tsx"
+    },
+    {
+      "id": "graph-find-outside",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Press",
+      "file": "studio/features/graph-search.tsx"
+    },
+    {
+      "id": "graph-find-rows",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Scroll",
+      "file": "studio/features/graph-search.tsx"
     },
     {
       "id": "graph-map",
@@ -6444,6 +6547,18 @@
       "panel": null,
       "kind": "Scroll",
       "file": "studio/features/home-views.tsx"
+    },
+    {
+      "id": "layer-effect-add-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "RowSwitch",
+      "label": {
+        "en": "Add an effect to the picture",
+        "zh": "给画面加效果"
+      },
+      "file": "studio/features/layer-effect-add.tsx",
+      "features": ["preview-elements"]
     },
     {
       "id": "layout",
@@ -12943,87 +13058,6 @@
         "zh": "打开一个 TSX 合成，这里显示它是怎么搭起来的。"
       },
       "file": "studio/features/graph-view.tsx"
-    },
-    {
-      "id": "graph-find",
-      "panel": "graph",
-      "kind": "View",
-      "file": "studio/features/graph-search.tsx"
-    },
-    {
-      "id": "graph-find-**",
-      "panel": "graph",
-      "kind": "Press",
-      "file": "studio/features/graph-search.tsx"
-    },
-    {
-      "id": "graph-find-chip-*",
-      "panel": "graph",
-      "kind": "Chip",
-      "file": "studio/features/graph-search.tsx"
-    },
-    {
-      "id": "graph-find-chip-here",
-      "panel": "graph",
-      "kind": "Chip",
-      "label": {
-        "en": "In the graph",
-        "zh": "图中已有"
-      },
-      "file": "studio/features/graph-search.tsx"
-    },
-    {
-      "id": "graph-find-chip-new",
-      "panel": "graph",
-      "kind": "Chip",
-      "label": {
-        "en": "New",
-        "zh": "新建"
-      },
-      "file": "studio/features/graph-search.tsx"
-    },
-    {
-      "id": "graph-find-field",
-      "panel": "graph",
-      "kind": "TextField",
-      "label": {
-        "en": "Find a node",
-        "zh": "搜索节点"
-      },
-      "file": "studio/features/graph-search.tsx",
-      "features": ["graph-edit"]
-    },
-    {
-      "id": "graph-find-from",
-      "panel": "graph",
-      "kind": "Text",
-      "label": {
-        "en": "From %{node}: only what takes it",
-        "zh": "从 %{node} 拉出：只列能接它的"
-      },
-      "file": "studio/features/graph-search.tsx"
-    },
-    {
-      "id": "graph-find-none",
-      "panel": "graph",
-      "kind": "Text",
-      "label": {
-        "en": "Nothing here takes it",
-        "zh": "没有能接它的节点"
-      },
-      "file": "studio/features/graph-search.tsx"
-    },
-    {
-      "id": "graph-find-outside",
-      "panel": "graph",
-      "kind": "Press",
-      "file": "studio/features/graph-search.tsx"
-    },
-    {
-      "id": "graph-find-rows",
-      "panel": "graph",
-      "kind": "Scroll",
-      "file": "studio/features/graph-search.tsx"
     },
     {
       "id": "graph-fit",

@@ -75,7 +75,7 @@ async function choose(layer: TsxEl, ctl: ViewCtl, o: FindOpen, f: Found) {
 
 /** What each kind is and does in the Studio's language (发光：让画面向外晕开光), shown under its row and searched, so a
  * person who does not know the node's English name still finds it. */
-const KIND_WORDS: Record<string, () => string> = {
+export const KIND_WORDS: Record<string, () => string> = {
   Rect: () => tr('graph.kind_Rect'),
   Ellipse: () => tr('graph.kind_Ellipse'),
   Star: () => tr('graph.kind_Star'),
