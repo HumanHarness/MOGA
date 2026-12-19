@@ -120,6 +120,7 @@ type Tuned = Record<string, Record<string, unknown>>;
 const frame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
 const tuneOf = perScope(() => ({
   over: null as Tuned | null,
+  on: '', // what the stage showed when it was tuned (loadWhat)
   /** What was tuned is written: the next load carries none (until then the stage keeps drawing it). */
   ends: false,
   gate: frameGate<Tuned | null>((over) => post({ type: 'tune', tune: over }), frame),
@@ -146,6 +147,7 @@ export function tune(element: string, prop: string, value: unknown) {
 /** Several elements' values drawn as tuned (the transform box's drag), in place of any tuned before. */
 export function tuneAll(over: Tuned) {
   const s = tuneOf();
+  s.on = JSON.stringify(untracked(loadWhat));
   s.ends = false;
   s.gate.push((s.over = over));
 }
@@ -177,7 +179,8 @@ export function untune(written?: Promise<boolean>): Promise<void> {
     );
   });
 }
-/** What a load carries: the values tuned, or none once what was tuned is written. */
+/** What a load carries: the values tuned, or none once what was tuned is written; none into another composition (a copy
+ * has the same ids), where a tune waiting for its frame is not posted either (formal/frame-gesture DrawnOnFront). */
 function tuneForLoad(): Tuned | null {
   const s = tuneOf();
   if (s.ends) {
@@ -186,7 +189,8 @@ function tuneForLoad(): Tuned | null {
     s.gate.drop();
     backNow(s);
   }
-  return s.over;
+  // tuned on another composition: not carried, nor posted when its frame comes
+  return s.over && s.on !== JSON.stringify(untracked(loadWhat)) ? (s.gate.drop(), null) : s.over;
 }
 
 export const ready = scoped(false);
@@ -538,7 +542,7 @@ export function onMessage(data: string) {
       return;
     }
     const b = (m as { boxes?: FollowedBox[] }).boxes;
-    if (b) onBoxes(b);
+    if (b) onBoxes(b, untracked(drawnRevision), (m as { viewpoint?: number }).viewpoint);
     // Sample the take before throttling Studio redraws.
     own.lastT = t;
     if (at - own.headAt < HEAD_MS) return;
@@ -560,7 +564,7 @@ export function onMessage(data: string) {
     }
   } else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
-  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
+  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? [], untracked(drawnRevision), (m as { viewpoint?: number }).viewpoint);
   else if (m.type === 'ended') {
     if (st().record?.(duration(), true)) return;
     const from = layerSpan()?.from ?? (looping() ? (workArea()?.from ?? 0) : null);
@@ -571,7 +575,7 @@ export function onMessage(data: string) {
     }
     playhead.set(from);
     post({ type: 'play', t: from });
-  } else if (m.type === 'hit' || m.type === 'near' || m.type === 'drawn' || m.type === 'values') st().geometry.receive(m as GeometryReply);
+  } else if (['hit', 'near', 'drawn', 'values', 'point', 'poses'].includes(m.type)) st().geometry.receive(m as GeometryReply);
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
@@ -757,7 +761,7 @@ export function stageOwner() {
   const view = own.queryView;
   return () => !w.closed && own.web === page && own.loadSeq === load && own.queryView === view && base.of(w)() === source;
 }
-export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values', args: object) {
+export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values' | 'point' | 'poses', args: object) {
   const w = here();
   const own = st();
   const current = stageOwner();

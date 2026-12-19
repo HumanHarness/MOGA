@@ -22,7 +22,7 @@ A video with its own size, frame rate, length and elements, written as one TSX f
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Nesting elements** (预合成):
-Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
+Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose. In a track composition the same operation nests clips (嵌套为轨道合成): the picked clips, from one track or several, move into a new track composition on tracks of their own track's id, and one clip of it takes their place, as Resolve's compound clip and Premiere's nest.
 _Avoid_: precomp (the result is a composition), grouping
 
 **Composition instance**:
@@ -58,6 +58,22 @@ _Avoid_: footage layer, clip
 **Own sound**:
 The sound a video element's file carries, played with it in the Studio and in renders (原声): from where its footage plays, for as long as it shows, at its `volume` (keyframed as a volume curve), silent with `muted`. Never added again as an audio element.
 _Avoid_: original audio, linked audio, embedded track; 视频音频
+
+**Loudness**:
+How loud a mix sounds over its length, in LUFS (ITU-R BS.1770, EBU R128): what platforms normalize to, unlike peak level. A composition is brought to a target with normalize_loudness, which writes a gain and a true-peak ceiling on it ([decision](docs/decisions/media.md#loudness)).
+_Avoid_: volume (that is one sound's level); 音量 for this sense, use 响度
+
+**Master**:
+What is done to a composition's whole mix after its sounds are mixed: the loudness gain, then the true-peak limiter. Heard the same in the preview and the export.
+_Avoid_: master bus, mastering chain
+
+**Sound effect**:
+A node inside an audio element or a video element that changes its sound: noise reduction, a high-pass, an EQ band, a compressor, a gate, a de-esser, de-hum, a limiter or a reverb, run in order before its volume ([decision](docs/decisions/media.md#sound-effects)). Not a sound file of a sound effect (a whoosh), which is an audio element.
+_Avoid_: plugin, insert, filter (for the whole set); 音效 for this sense, use 音频效果
+
+**Ducking**:
+Music lowered while someone speaks, written as keys into the music's own volume by duck_music, its volume from before kept in duckedFrom ([decision](docs/decisions/media.md#ducking)).
+_Avoid_: sidechain (nothing listens while it plays), auto-volume; 闪避
 
 **Audio element**:
 An element that plays music, a voice-over or a sound effect.
@@ -149,6 +165,10 @@ _Avoid_: media bundle, asset pack, stock pack, sound pack (in code; 音效包 in
 **Source package**:
 A package of components written in the engine's format (`.tsx`, with what they read), kept whole in a project's `packages/<name>/`, recorded in `moga.json` `packages` under its name and imported by name from a composition (`import Card from '@moga/callouts/arrow-note.tsx'`). MOGA 1.0's official packs are source packages; their 0.x bundles stay for projects the stage still draws.
 _Avoid_: TSX pack, engine pack, library (a source package is a pinned copy, never fetched again)
+
+**Layer package** (图层包; 图层 or 片段 in the Marketplace):
+A source package holding one layer as it was made: its nodes, its length and keyframes, the layers it reads (a parent, a mask, a control) and the pictures, colour looks, video and sound it uses. Placing it puts that layer into a composition at a time, playing as it did where it was made. What the Marketplace shares in place of 0.x components ([decision](docs/decisions/hub.md#shared-layers)).
+_Avoid_: component (for a shared layer), clip package, layer preset (a preset is a layer's nodes without its placement or time)
 
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
@@ -338,6 +358,14 @@ _Avoid_: viewport
 The point in the world or element that a two-node camera looks at as it moves (After Effects' point of interest). A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
 _Avoid_: point of interest, aim, look-at
 
+**Focus target** (对焦目标):
+The layer a camera keeps in focus (`focusOn`): its distance along that camera's own view axis, every frame, as it moves; it never turns or moves the camera. A camera has a focus target or a focus distance (`focusDistance`, px), never both. While it follows a target, a distance it had (keyed or worked out too) is parked whole in the file and comes back when the target is cleared ([decision](docs/decisions/camera.md#4b-picking-a-focus-target-issue-2001)).
+_Avoid_: camera target (where it looks), focus point, link focus
+
+**Camera follow** (跟随):
+A camera's eye carried after a layer by a spring the engine works out at every frame (`follow`, `followSpring` by bounce and duration), its own place then an offset from that layer. Not where it looks (its target) and not where it is sharp (its focus); never a path baked into keys ([decision](docs/decisions/camera.md#4c-following-a-layer-with-a-spring-issue-627)).
+_Avoid_: tracking, chase cam, baked follow, parent (a parent carries without lag)
+
 **Null**:
 A layer that is never drawn: a transform for others to be parented to, and controls for others to read. The usual camera rig is a camera parented to a null that turns.
 _Avoid_: dummy, empty, controller
@@ -360,6 +388,22 @@ _Avoid_: link, attach
 **Depth space**:
 A composition whose camera has a lens: every element stays flat but is drawn in perspective at its z (higher is nearer), the nearer over the farther whatever the element order, and blurred by how far it is from the focus. Z is a prop like any other, so an element moves from the back to the front with keyframes.
 _Avoid_: 3D layer, layer stack, z-order, track order
+
+**Axis handle** (轴向手柄):
+One of the three arrows the preview draws from the anchor of an element in depth picked alone, along X, Y or Z of the space it is in; dragging one moves the element along that axis only, written as a change of its own x, y and z ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: gizmo, manipulator, axis tool
+
+**Rotation ring** (旋转环):
+One of the three rings the preview draws around an element in depth picked alone, about X, Y or Z, centred on the point it turns about; dragging one turns the element about that axis only, written as a change of its own rotateX, rotateY and rotate ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: rotate gizmo, trackball, arcball
+
+**Viewpoint** (视角):
+Where the preview shows a depth space from while editing: the camera filming (what renders), or the front, left, top or a free one of the Studio's own, from which every camera is drawn as its frustum and path. A viewpoint is never saved in the project nor rendered; the camera tools move it without writing anything ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: custom view, 3D view, edit camera
+
+**World axes / local axes** (世界轴 / 本地轴):
+Which X, Y and Z the axis handles and rotation rings follow, chosen in the preview's tools menu: world axes are those of the space the element is in, local ones its own, turned and mirrored with it and with what it follows.
+_Avoid_: global, object space, coordinate mode
 
 **Card**:
 An element and the elements put on it (their `card` names it): they travel, turn, scale and fade with it as one plane, each keeping its place on it, and are drawn in its depth in element order, so a card of several parts (a background, a title, an icon) turns whole without a part slipping behind its own background.
@@ -396,6 +440,10 @@ _Avoid_: magnetic timeline, primary storyline
 **Layer composition** (图层合成) and **track composition** (轨道合成):
 The two kinds of composition the timeline shows ([decision](docs/decisions/timeline.md#kinds)): a layer composition (the default) has one row per element in element order, as After Effects; a track composition (`timeline: "tracks"`) puts elements on numbered tracks, as Premiere and CapCut.
 _Avoid_: AE mode, NLE mode
+
+**Clip** (片段):
+One item on a track of a track composition: a video, picture, sound, text or nested composition placed on a numbered track for a stretch of time. It is what a layer is in a layer composition, called by the word the timeline shows it as; search, @ and the Studio say 片段 for it there and 图层 elsewhere, and 图层/片段 where both can come up.
+_Avoid_: element (the TSX word, nodes included), 素材 (imported media), segment
 
 **Layer row** (图层行):
 The row a layer has to itself in a layer composition's timeline. Folding its layer group hides the row while the layer keeps its place in the composition.
@@ -440,6 +488,10 @@ _Avoid_: property row, sub-row, channel
 **Keyframe chip** (关键帧计数):
 The chip in a layer's timeline row header that counts how many of its values have keyframes; pressed, it opens only those values' keyframe rows (After Effects' U).
 _Avoid_: badge, keyframe count
+
+**Clip stills** (片段缩略帧):
+The stills drawn along a video clip's bar on the timeline, one per slot about as wide as a still at the lane's height, flat colour until they come. Each slot shows a time of its file's ladder: a key frame of the file (a frame its decoder makes alone, not an animation's keyframe) near a point of a grid that doubles per zoom level, else that point, so a zoom or a scroll shows stills already made ([decision](docs/decisions/timeline.md#stills)). Made in the background as `later` work and kept in `out/strips/`.
+_Avoid_: thumbnails, filmstrip, poster frames
 
 ### Motion and look
 

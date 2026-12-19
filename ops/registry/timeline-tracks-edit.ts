@@ -3,7 +3,7 @@
 import { mutateComposition } from './editing.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
-import { isTrackComposition, trackLocked } from '../../core/tracks.ts';
+import { freeTrackId, isTrackComposition, trackLocked } from '../../core/tracks.ts';
 import { checkBase } from './timeline-edit.ts';
 import type { Doc } from '../../core/types.ts';
 
@@ -27,11 +27,12 @@ export const TIMELINE_TRACK_OPERATIONS: Operation[] = [
   rpcOperation('set_track', {
     fr: 'FR1',
     description:
-      "Set a track composition's track switches, as its track header does: off (nothing on it drawn or heard), solo (while any track is solo, only what is on the solo tracks is drawn and heard), muted (nothing on it heard), locked (the timeline operations refuse to change what is on it), sync (false: ripples and inserts leave it alone), and one track's name. Renders and exports keep them as the preview shows them. A switch set to its default is taken out. base: the version it was worked out on.",
+      "Set a track composition's track switches, as its track header does: off (nothing on it drawn or heard), solo (while any track is solo, only what is on the solo tracks is drawn and heard), muted (nothing on it heard), locked (the timeline operations refuse to change what is on it), sync (false: ripples and inserts leave it alone), a TSX track's volume (its fader, 1 as its clips have it), and one track's name. Renders and exports keep them as the preview shows them. A switch set to its default is taken out. base: the version it was worked out on.",
     mutates: true,
     run(ctx, i) {
       const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
       if (i.label !== undefined) throw new Error("label is for a TSX track composition's tracks: this one is in JSON");
+      if (i.volume !== undefined) throw new Error("volume is for a TSX track composition's tracks: this one is in JSON");
       if (!SWITCHES.some((k) => i[k] !== undefined) && i.sync === undefined && i.name === undefined)
         throw new Error('give a switch (off, solo, muted, locked, sync) or name to set');
       const raw = trackDoc(ctx, i.composition, 'set_track');
@@ -66,10 +67,7 @@ export const TIMELINE_TRACK_OPERATIONS: Operation[] = [
       const n = (raw.tracks ?? []).length;
       const at = i.at ?? n;
       if (at > n) throw new Error(`at ${at} is past the top: the composition has ${n} tracks (0 to ${n})`);
-      const taken = new Set(ids(raw));
-      let k = n + 1;
-      while (taken.has(`v${k}`)) k++;
-      const id = `v${k}`;
+      const id = freeTrackId(raw);
       const name = i.name?.replace(/\s+/g, ' ').trim();
       mutateComposition(ctx, i.composition, (d) => {
         checkBase(ctx.project, i.composition, i.base, ids);
@@ -127,6 +125,16 @@ export const TIMELINE_TRACK_OPERATIONS: Operation[] = [
     run(ctx, i) {
       trackDoc(ctx, i.composition, 'close_gaps');
       throw new Error('close_gaps is for a track composition in TSX: convert this one to TSX first');
+    },
+  }),
+  rpcOperation('insert_gap', {
+    fr: 'FR1',
+    description:
+      'Open a gap in a track composition at a time, as Insert gap on the timeline does: on the track (the bottom one when none is named) and every track that syncs, what is at or after `at` moves later by `length`, a clip it falls inside cut there and its second part moved (a ripple), in one change. Tracks that do not sync stay. Refused when it would move something locked. For a composition in TSX. base: the version it was worked out on. Answers the clips it moved.',
+    mutates: true,
+    run(ctx, i) {
+      trackDoc(ctx, i.composition, 'insert_gap');
+      throw new Error('insert_gap is for a track composition in TSX: convert this one to TSX first');
     },
   }),
 ];

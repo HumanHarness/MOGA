@@ -24,10 +24,12 @@ import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
 import { fileMemo, stamp } from './memo.ts';
 import { checkWrite, inChange, noteRead, noteWrite } from './disk-guard.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 import { putCompositionFiles } from './separate-compositions.ts';
 import { projectSchemas, stageComponents } from './components.ts';
 import { lookedIn, mediaIds, mediaTable, mediaTableFile, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Layer, Note, TokenTree } from '../core/types.ts';
+import { sortedKeys } from '../core/json-tables.ts';
 
 export { MG };
 export const REPO = path.resolve(import.meta.dirname, '..');
@@ -73,12 +75,13 @@ export function downloadRefused(view: ShareView | undefined): string | null {
 }
 
 const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
-// written in place, not beside and renamed over: Node's recursive fs.watch on Linux follows each file it found, and a
-// file replaced by a rename stops reporting, so the Studio would stop seeing an agent's next edit (/api/events)
+// written beside and renamed over, so a full disk or a crash part way leaves the file as it was, never half of it
+// (#2046). The Studio's /api/events and live sync hear it through write-atomic's listeners in this process, and Node 26's
+// recursive fs.watch keeps reporting a file replaced by a rename in another.
 const writeJSON = (p: string, v: unknown) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   checkWrite(p);
-  fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
+  writeFileAtomic(p, JSON.stringify(v, null, 2) + '\n');
   noteWrite(p);
 };
 // Every file and folder under a folder (the folder itself first; nothing more when it is missing).
@@ -403,7 +406,7 @@ export class Project {
     return fs.existsSync(f) ? readJSON(f) : {};
   }
   putMessages(lang: string, m: Messages): void {
-    writeJSON(this.localeFile(lang), Object.fromEntries(Object.entries(m).sort(([a], [b]) => a.localeCompare(b))));
+    writeJSON(this.localeFile(lang), sortedKeys(m));
   }
   // The doc in a language; the source language (or none) returns it unchanged.
   localize(doc: Doc, lang?: string): Doc {

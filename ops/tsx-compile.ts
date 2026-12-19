@@ -8,6 +8,7 @@ import { isTsxPath } from '../core/tsx-tree.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { coded, isErrorCode } from '../core/error-code.ts';
 import { load, type Full } from './format-full.ts';
+import type { SoundEffectKind } from '../core/sound-effect.ts';
 
 /** One element of a compiled composition. start and duration are seconds, as written (absent when an expression). */
 /** composition: the file of the composition it places (`<Intro id="intro" />`). */
@@ -51,8 +52,10 @@ export type TsxBox = {
   visible: boolean;
 };
 
-function files(dir: string, rel: string) {
-  const file = path.resolve(dir, rel);
+function files(dir: string, at: string) {
+  const file = path.resolve(dir, at);
+  // a path this computer wrote (path.join, path.relative) has its own separators: backslashes on Windows
+  const rel = at.split(path.sep).join('/');
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
   return sourceFiles(file);
@@ -146,6 +149,13 @@ export async function tsxCameras(dir: string, rel: string, frame = 0): Promise<i
   const m = await load();
   const got = files(dir, rel);
   return JSON.parse(m.cameras(got.entry, JSON.stringify(got.files), frame));
+}
+
+/** The effects a sound may hold (engine/format/src/sound_effects.rs `KINDS`): each tag with its values' names,
+ * ranges, units and defaults, as a Web Audio Modules parameter descriptor writes them. */
+export type { SoundEffectKind };
+export async function soundEffectKinds(): Promise<SoundEffectKind[]> {
+  return JSON.parse((await load()).sound_effects()) as SoundEffectKind[];
 }
 
 export async function nodeAttributes(tag: string) {

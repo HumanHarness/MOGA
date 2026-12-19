@@ -84,7 +84,7 @@ export const ago = (iso: string) => {
  * it once the person says so. */
 function sessionMenu(c: { id: string; title: string }, rename: () => void): MenuEntries {
   return [
-    { label: tr('menu.chat.open'), icon: 'message-square', onSelect: () => void openChat(c.id), testID: `session-open-${c.id}` },
+    { label: tr('menu.chat.open'), icon: 'chat-spark', onSelect: () => void openChat(c.id), testID: `session-open-${c.id}` },
     { label: tr('menu.chat.rename'), icon: 'pencil-line', onSelect: rename, testID: `session-rename-${c.id}` },
     { label: tr('chat.new'), icon: 'square-pen', onSelect: () => void newChat(fallbackEngine()), testID: `session-new-${c.id}` },
     { type: 'separator' },
@@ -117,7 +117,7 @@ export function Sessions() {
     <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
       <TextField value={query()} onChange={query.set} label={tr('chat.search')} placeholder={tr('chat.search')} icon="search" testID="session-search" />
       <Scroll class="flex-1" contentClass="gap-(--space-2)" testID="session-list">
-        <If when={shown().length} else={<Empty icon="message-square" title={tr('chat.none')} body={tr('chat.none_body')} />}>
+        <If when={shown().length} else={<Empty icon="chat-spark" title={tr('chat.none')} body={tr('chat.none_body')} />}>
           {shown().map((c) => (
             <RightMenu items={() => sessionMenu(c, () => startRename(c))} testID={`session-menu-${c.id}`}>
               <View

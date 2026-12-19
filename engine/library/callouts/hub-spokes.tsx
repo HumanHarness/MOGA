@@ -8,6 +8,8 @@
 // hub's ring is the primary colour at 0.27, as light in linear light as the stage's 18 % sRGB mix. Each expression
 // repeats the timeline: the hub pops `delay` seconds in, the spokes start 0.4 s later `every` seconds apart; it holds
 // 1.5 s at least (or `hold` seconds) and leaves so it is gone at the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":4}};
 export const params = {
   center: { type: 'string', default: 'MOGA', group: 'Text' },
   items: { type: 'list', default: ['Figma', 'Slack', 'Notion', 'GitHub', 'Linear', 'Drive'], group: 'Text' },

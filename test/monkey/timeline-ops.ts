@@ -147,7 +147,7 @@ export const TIMELINE: readonly Operation[] = [
     on: KINDS,
     enabled: (s, e) => !!e && !e.locked && !inLeftOut(s.doc, e) && placedKeys(e, Number(s.doc.meta!.fps)).length > 0,
     // Keyframes dragged on the timeline's keyframe rows (move_keyframes, now and then copy, or paste): one by a few frames either
-    // way, never onto another of its value or earlier to before the element's start (which the operation refuses).
+    // way, before the element's start too, never onto another of its value (which the operation refuses).
     make: (s, e, r) => {
       const k = pick(r, placedKeys(e!, Number(s.doc.meta!.fps)));
       const fps = s.doc.meta?.fps ?? 30;
@@ -157,9 +157,7 @@ export const TIMELINE: readonly Operation[] = [
       // a segment to a value with no length of its own (a spring) ends where its curve settles, a stop placedKeys
       // cannot see: its start moves only earlier
       const open = (e!.anim ?? []).some((g) => g.prop === k.value && g.from === undefined && typeof g.dur !== 'number' && onFrame(Number(g.at), fps) === k.t);
-      const ok = [-3, -1, 1, 2, 5].filter(
-        (by) => (by > 0 || Math.round(k.t * fps) + by >= 0) && !(open && by > 0) && !others.includes(Math.round(k.t * fps) + by),
-      );
+      const ok = [-3, -1, 1, 2, 5].filter((by) => !(open && by > 0) && !others.includes(Math.round(k.t * fps) + by));
       // now and then copied instead (Alt+drag): the one dragged from stays, so by 0 would land on it; or copied and
       // pasted that many frames over (paste_keyframes), its value and ease with it, over any keyframe there
       const how = pick(r, ['move', 'paste', 'copy'] as const);

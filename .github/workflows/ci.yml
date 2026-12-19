@@ -431,6 +431,14 @@ jobs:
           path: ~/.cache/moga-nsh
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
       - run: node scripts/setup-nsh.ts
+      # the Studio's types as NSH checks them (TypeScript 7, with its generated declarations): the root tsc does not
+      # see the Studio's code
+      - name: nsh check (Studio)
+        working-directory: studio
+        # it checks moga-native too, whose font and sound crates need fontconfig and ALSA (Wayland is opened at run time)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config
+          nsh check
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6

@@ -9,7 +9,8 @@
 import net from 'node:net';
 import type { Browser } from 'playwright';
 import * as diag from '../runtime/diag.ts';
-import { launchChromium } from './chromium.ts';
+import { launchChromium, letGo } from './chromium.ts';
+import { listenFree } from './ports.ts';
 export { MATTE } from '../core/ground.ts';
 
 export type Grabber = {
@@ -19,15 +20,12 @@ export type Grabber = {
   close(): Promise<void>;
 };
 
-const freePort = () =>
-  new Promise<number>((ok, fail) => {
-    const s = net.createServer();
-    s.on('error', fail);
-    s.listen(0, '127.0.0.1', () => {
-      const port = (s.address() as net.AddressInfo).port;
-      s.close(() => ok(port));
-    });
-  });
+const freePort = async () => {
+  const s = net.createServer();
+  const port = await listenFree(s);
+  await new Promise((ok) => s.close(ok));
+  return port;
+};
 
 /** How long one DevTools call may take; a frame of a heavy page takes well under a second. */
 const ANSWER_MS = Number(process.env.MOGA_GRAB_ANSWER_MS) || 30000;
@@ -135,12 +133,12 @@ export async function openGrabber(url: string, width: number, height: number, al
       },
       async close() {
         sock.close();
-        await browser.close().catch(() => {});
+        await letGo(browser);
       },
     };
   } catch (e) {
     ws?.close();
-    await browser.close().catch(() => {});
+    await letGo(browser);
     throw e;
   }
 }

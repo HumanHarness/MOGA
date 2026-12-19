@@ -8,7 +8,9 @@
 // - out/cache/frames/: the frames renders and previews painted (ops/cache-store.ts), 5 % of the disk, 2–16 GiB
 //   (MOGA_FRAME_CACHE_MB sets it);
 // - out/covers/: the covers cards show (ops/covers.ts), whole and shrunk, 1 % of the disk, 256 MiB–2 GiB
-//   (MOGA_COVER_CACHE_MB sets it).
+//   (MOGA_COVER_CACHE_MB sets it);
+// - out/strips/: the stills drawn along video clips on the timeline (ops/clip-stills.ts), 1 % of the disk, 256 MiB–2 GiB
+//   (MOGA_STRIP_CACHE_MB sets it).
 // Together they keep within one total, 15 % of the disk, 8–80 GiB (MOGA_CACHE_TOTAL_MB sets it; #2105,
 // docs/decisions/resources.md#disk): each cache's budget is its own share, or less when the caches kept before it
 // (KEEP_ORDER: what is dearest to make again, and what playback reads, first) already take the rest of the total, so
@@ -58,16 +60,19 @@ export const renderFrameBudget = (dir: string) => diskShare(dir, 0.05, 2 * GIB, 
 /** The bytes out/covers/ may take on the disk holding `dir`: 1 % of it, 256 MiB–2 GiB. */
 export const coverBudget = (dir: string) => diskShare(dir, 0.01, 256 * MIB, 2 * GIB, 'MOGA_COVER_CACHE_MB');
 
+/** The bytes out/strips/ may take on the disk holding `dir`: 1 % of it, 256 MiB–2 GiB. */
+export const stripBudget = (dir: string) => diskShare(dir, 0.01, 256 * MIB, 2 * GIB, 'MOGA_STRIP_CACHE_MB');
+
 /** The bytes all of a project's caches may take together on the disk holding `dir`: 15 % of it, 8–80 GiB. */
 export const cacheTotal = (dir: string) => diskShare(dir, 0.15, 8 * GIB, 80 * GIB, 'MOGA_CACHE_TOTAL_MB');
 
 /** A project's caches, by the folder under out/ each keeps. */
-export type CacheKind = 'footage' | 'baked' | 'pages' | 'frames' | 'covers';
+export type CacheKind = 'footage' | 'baked' | 'pages' | 'frames' | 'covers' | 'strips';
 /** Which cache keeps its room first when the total runs short, and so which lets go first (the last): the footage's
  * stills and proxies take a decoder and minutes to make again and playback reads them (class `ahead`), then the
- * preview's baked frames and pages' frames (`ahead`), then the frames renders painted and the covers (`later`), the
- * cheapest to make again. */
-export const KEEP_ORDER: readonly CacheKind[] = ['footage', 'baked', 'pages', 'frames', 'covers'];
+ * preview's baked frames and pages' frames (`ahead`), then the frames renders painted, the covers and the timeline's
+ * stills (`later`), the cheapest to make again: a still is mostly one key frame decoded alone. */
+export const KEEP_ORDER: readonly CacheKind[] = ['footage', 'baked', 'pages', 'frames', 'covers', 'strips'];
 /** What a cache keeps however full the others are: one stretch of work, so it never makes again what it just made. */
 const FLOOR = 256 * MIB;
 

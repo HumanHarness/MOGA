@@ -9,6 +9,7 @@
 
 import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
+import { jsonText } from './json-tables.ts';
 import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
 import type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
@@ -191,6 +192,8 @@ export type FromRoom =
       keys?: true;
       /** the copy's first upload refused: the room had a project by then, and this is it */
       refused?: true;
+      /** the room let go of this copy's id (unheard of for 30 days) and its log no longer says whether its last change landed */
+      forgot?: true;
       /** every value the room keeps to put back (sync.md#offline): a room from before says none */
       kept?: Kept[];
     }
@@ -766,6 +769,12 @@ export const hasTsxParser = () => tsxParser !== null;
 
 /** A file's value from its bytes: JSON for `.json` (its text when it does not parse); a composition's TSX as its tree
  * (its text when it does not parse, which live sync holds back: ops/live-tsx.ts); text otherwise. */
+/** Whether sync reads a file as JSON (parseFile): a `.json` file, not one of a package's or a branch's. Its value is its
+ * text only when it does not parse. */
+export function jsonDocument(path: string): boolean {
+  return path.endsWith('.json') && !inPackage(path) && !branchHash(path.slice(path.lastIndexOf('/.branches/') + 1));
+}
+
 export function parseFile(path: string, text: string): unknown {
   if (isTsxPath(path) && tsxParser) {
     try {
@@ -774,7 +783,7 @@ export function parseFile(path: string, text: string): unknown {
       return text;
     }
   }
-  if (!path.endsWith('.json') || inPackage(path) || branchHash(path.slice(path.lastIndexOf('/.branches/') + 1))) return text;
+  if (!jsonDocument(path)) return text;
   try {
     return JSON.parse(text);
   } catch {
@@ -782,9 +791,9 @@ export function parseFile(path: string, text: string): unknown {
   }
 }
 
-/** A file's bytes from its value, written as MOGA writes JSON (ops/project.ts), a tree printed canonically. A file
- * whose value is text did not parse, and is written as it was. */
-export function formatFile(_path: string, v: unknown): string {
+/** A file's bytes from its value: JSON as MOGA writes it, id-keyed tables in key order (core/json-tables.ts), a tree
+ * printed canonically. A file whose value is text did not parse, and is written as it was. */
+export function formatFile(path: string, v: unknown): string {
   if (isTree(v)) return printTree(v);
-  return typeof v === 'string' ? v : JSON.stringify(v, (k, x: unknown) => (k === BORN ? undefined : x), 2) + '\n';
+  return typeof v === 'string' ? v : jsonText(path, v, (k, x: unknown) => (k === BORN ? undefined : x));
 }

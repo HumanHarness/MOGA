@@ -19,10 +19,14 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form.
   - `core/core.ts`
   - `core/rate.ts`
+  - `core/clip-stills.ts`
   - `core/compiled-layers.ts`
   - `core/layer-switches.ts`
   - `core/placement.ts`
   - `core/sound-track.ts`
+  - `core/sound-effect.ts`
+  - `core/voice-presets.ts`
+  - `core/sound-clip.ts`
   - `core/pointer-path.ts`
   - `core/performance-keys.ts`
   - `core/bake-key.ts`
@@ -78,15 +82,19 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/camera-metadata.ts`
   - `ops/speech/`
   - `core/transcript.ts`
+  - `ops/transcripts.ts`
   - `ops/browse-media.ts`
   - `ops/kept-files.ts`
   - `ops/footage-cache.ts`
+  - `ops/peaks.ts`
   - `ops/disk-budget.ts`
   - `ops/proxy.ts`
   - `ops/proxy-work.ts`
   - `ops/proxy-variants.ts`
   - `ops/proxy-settings.ts`
   - `ops/sound-conform.ts`
+  - `ops/sound-decode.ts`
+  - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
   - `ops/codebases.ts`
   - `ops/sites.ts`
@@ -111,6 +119,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/history.ts`
   - `ops/history.ts`
   - `ops/history-recovery.ts`
+  - `ops/history-flush.ts`
+  - `ops/history-files.ts`
+  - `ops/history-lock.ts`
+  - `ops/history-aside.ts`
+  - `core/atomic-temp.ts`
   - `ops/branch-migrate.ts`
   - `ops/branch-packages.ts`
   - `ops/write-signal.ts`
@@ -160,6 +173,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/branch-file.ts`
   - `core/source-package-file.ts`
   - `core/sync-patch.ts`
+  - `core/json-tables.ts`
   - `core/sync-ask.ts`
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
@@ -169,6 +183,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-attr.ts`
   - `core/tsx-edits.ts`
   - `core/tsx-values.ts`
+  - `core/camera-focus.ts`
+  - `core/camera-follow.ts`
   - `core/tsx-inputs.ts`
   - `core/number-precision.ts`
   - `core/tsx-dependencies.ts`
@@ -177,6 +193,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-tracks.ts`
   - `core/tsx-cut.ts`
   - `core/quiet.ts`
+  - `core/duck.ts`
   - `core/tsx-retime.ts`
   - `core/tsx-migrate.ts`
   - `core/tsx-speed.ts`
@@ -278,6 +295,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/preview-boxes.ts`
   - `core/preview-document.ts`
   - `core/transform-gesture.ts`
+  - `core/axis-handles.ts`
+  - `core/axis-rings.ts`
+  - `core/viewpoint.ts`
   - `core/pen.ts`
   - `core/pen-edit.ts`
   - `core/camera-moves.ts`
@@ -293,6 +313,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/place-link.ts`
   - `core/element-colors.ts`
   - `ops/stage-server.ts`
+  - `ops/local-guard.ts`
+  - `ops/ports.ts`
   - `ops/preview-rgba.ts`
   - `ops/frame-decode.ts`
   - `ops/stage-query.ts`
@@ -324,16 +346,21 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`
   - `ops/speech-job.ts`
+  - `ops/waveform.ts`
+  - `ops/denoise-job.ts`
   - `ops/proxy-service.ts`
   - `ops/render-outputs.ts`
   - `ops/encode.ts`
   - `ops/sound-mix.ts`
+  - `ops/loudness.ts`
+  - `core/loudness-rpc.ts`
   - `ops/sound-tracks.ts`
   - `ops/frame-grab.ts`
   - `ops/engine-baked.ts`
   - `ops/page-frames.ts`
   - `ops/cache-store.ts`
   - `ops/covers.ts`
+  - `ops/clip-stills.ts`
   - `ops/engine-session.ts`
   - `ops/parts.ts`
   - `ops/engine-page.ts`
@@ -401,6 +428,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/project-colour-rpc.ts`
   - `core/render-rpc.ts`
   - `core/proxy-rpc.ts`
+  - `core/transcript-rpc.ts`
+  - `core/waveform-rpc.ts`
   - `core/account-rpc.ts`
   - `core/beta-rpc.ts`
   - `core/cloud-rpc.ts`
@@ -476,6 +505,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/space-personal.ts`
   - `hub/people.ts`
   - `hub/space-audit.ts`
+  - `hub/space-orgs.ts`
   - `hub/legacy.ts`
   - `hub/ledger.ts`
   - `hub/billing.ts`
@@ -531,6 +561,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-copy.ts`
   - `ops/live-asks.ts`
   - `ops/live-fence.ts`
+  - `ops/live-dropped.ts`
   - `ops/ask-words.ts`
   - `ops/live-tsx.ts`
   - `ops/tsx-parse.ts`
@@ -546,6 +577,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-link.ts`
   - `ops/live-answer.ts`
   - `ops/live-files.ts`
+  - `ops/live-sealed.ts`
+  - `ops/live-unread.ts`
   - `ops/live-stamps.ts`
   - `ops/live-options.ts`
   - `ops/live-over.ts`

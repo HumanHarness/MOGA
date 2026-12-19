@@ -95,6 +95,9 @@ export type LiveSyncStatus = {
   rev: number;
   joining?: true;
   dropped?: number;
+  /** files held on this copy, not sent until they are whole again: one that does not parse, or empty where it was not */
+  held?: string[];
+  heldWhy?: Record<string, 'parse' | 'empty'>;
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;
@@ -110,7 +113,23 @@ export type LiveSyncStatus = {
 /** How a project's live sync stands (ops/live-sync.ts liveSyncStatus): off (deleted: when its cloud project was), its
  * room, or, in a process that does not sync, its room with a note saying who does. */
 export type LiveState = LiveSyncStatus | { state: 'off'; deleted?: string } | (LiveSyncStatus & { here: false; note: string });
-/** What cloud_sync_status answers (ops/cloud-sync.ts syncStatus). */
+/** A project browser storage held at the last visit and no longer holds: its name, and its cloud project where it was
+ * live-synced (signed in, it opens again from there). maybeOpen: cleared while this tab was open, and never read into
+ * this tab, so another tab of this site may still have it open, which writes it back (this tab cannot know). */
+export type LostProject = { name: string; room?: string; maybeOpen?: boolean };
+/** What of a project in a browser tab is in the browser's storage (web/src/local-copy.ts, #2046). stored: all of it;
+ * unsaved: storage refused some writes (full), so they are only in this tab: files (this project's, relative to it) and
+ * elsewhere (how many in other projects or the MOGA home); memory: the tab could not open browser storage at its start
+ * (why: the error's name), and nothing it does is stored this visit. lost: projects the browser cleared since the last
+ * visit or under the open tab. The desktop writes its files to disk as an operation runs, and says none of this. */
+export type LocalCopy = {
+  state: 'stored' | 'unsaved' | 'memory';
+  why?: string;
+  files?: string[];
+  elsewhere?: number;
+  lost?: LostProject[];
+};
+/** What cloud_sync_status answers (ops/cloud-sync.ts syncStatus). local: in the web version only. */
 export type CloudSyncStatus = {
   auto: boolean;
   liveSync: LiveState;
@@ -119,6 +138,7 @@ export type CloudSyncStatus = {
   snapshot: string | null;
   last: SyncReport | null;
   syncing: boolean;
+  local?: LocalCopy;
 };
 /** What cloud_pull answers: what it wrote, the cloud's opened beside this one, or nothing new. */
 export type Pulled =

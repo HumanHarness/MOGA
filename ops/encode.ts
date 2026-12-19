@@ -47,6 +47,18 @@ export const ALPHA_CODECS: readonly Codec[] = ['vp9', 'prores'];
 export const videoExt = (codec: Codec | undefined): 'mp4' | 'webm' | 'mov' => (codec === 'vp9' ? 'webm' : codec === 'prores' ? 'mov' : 'mp4');
 export const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'] as const;
 /** What final and draft are, so the Studio can show them and a person start from one. */
+/** Loudness targets a film is brought to (normalize_loudness, docs/decisions/media.md#loudness): integrated loudness
+ * (LUFS, ITU-R BS.1770) and the true peak's ceiling (dBTP). streaming: Spotify's and YouTube's −14 (Spotify asks for
+ * −1 dBTP); apple: Apple's −16 ±1 with −1 dBTP (Apple Podcasts' audio requirements); podcast: the same −16; broadcast:
+ * EBU R 128's −23 with −1; atsc: ATSC A/85's −24 with −2. */
+export const LOUDNESS_PRESETS = {
+  streaming: { loudness: -14, truePeak: -1 },
+  apple: { loudness: -16, truePeak: -1 },
+  podcast: { loudness: -16, truePeak: -1 },
+  broadcast: { loudness: -23, truePeak: -1 },
+  atsc: { loudness: -24, truePeak: -2 },
+} as const;
+export type LoudnessPreset = keyof typeof LOUDNESS_PRESETS;
 export const ENCODE_DEFAULTS = {
   final: { codec: 'h264', crf: 18, preset: 'veryfast', keyframe: 2, audio: 192 },
   draft: { codec: 'h264', crf: 26, preset: 'ultrafast', keyframe: 2, audio: 128 },

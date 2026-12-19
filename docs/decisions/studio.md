@@ -127,17 +127,25 @@ Costs: a comment meant for two elements on the frame is made by picking them fir
 
 Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, `in-range` and `own`, and no element at the root), `test/note-where.test.ts`; `studio/test/item-notes.test.tsx` (a video at the playhead and over a stretch in a circled region, a picture whole and in a circled part, a sound at a moment and over a stretch) and `test/note-on.test.ts` (a note on any item: listed, in the inbox, answered, refused when the item is not there).
 
-## 8. Baked frames: removed with the DOM stage
+## 8. Baked frames: removed with the DOM stage, back in the engine
 
 <a id="baked-frames"></a>
-_Proposed 2026-12-06; removed 2026-12-17._ The Studio's DOM stage baked seconds of the film ahead on the device
-(`bake` and `bake_status`, the Studio's bake, then play button, the play bar's buffered stretches and the timeline's
-cache bar), so a heavy stretch played at the film's rate after the first time. On every desktop the preview is now
-drawn natively by MOGA's engine with wgpu, on its own thread at the film's rate (`studio/features/native-stage.tsx`,
-1.0 has no web view and no fallback), so nothing on the desktop bakes, and the Studio no longer asks for it. The web
-version's engine preview keeps its own bake of the frames it cannot draw in time (`runtime/engine-bake.ts`,
-`ops/engine-baked.ts`, [web §7](web.md#baked-frames)). The design and its measurements are in this file's history before the
-removal; `bench/live-or-bake/` keeps the numbers MOG2 was chosen on.
+_Proposed 2026-12-06; removed 2026-12-17; back in the engine 2026-12-19._ The Studio's DOM stage baked seconds of the
+film ahead on the device (`bake` and `bake_status`, the Studio's bake, then play button, the play bar's buffered
+stretches and the timeline's cache bar), so a heavy stretch played at the film's rate after the first time. On every
+desktop the preview is now drawn natively by MOGA's engine with wgpu, on its own thread at the film's rate
+(`studio/features/native-stage.tsx`, 1.0 has no web view and no fallback), and the DOM stage's bake went with it. The
+design and its measurements are in this file's history before the removal; `bench/live-or-bake/` keeps the numbers
+MOG2 was chosen on.
+
+Decided 2026-12-19: the desktop keeps whole frames again, inside the engine, in memory and on disk, as After Effects'
+RAM preview and disk cache do, so a layer composition too heavy to draw at the film's rate plays at it the second time.
+The memory tier is in: the native stage draws every frame through the engine's frame cache, keyed as the web's baked
+frames are, charged to the preview's memory ledger and given back first when clips need the room
+([media §3](media.md#frame-cache), #2094). So is the disk tier: the frames it keeps are written as MOG2 to
+`out/baked/engine/`, where the web keeps its own, within the same budget, and read back ahead of the frames played
+next (#2095). The web version's engine preview keeps its own bake of the frames it cannot draw in time
+(`runtime/engine-bake.ts`, `ops/engine-baked.ts`, [web §7](web.md#baked-frames)).
 
 ## 9. No effects to sync state
 
@@ -296,7 +304,7 @@ _Accepted 2026-12-09 (#807)._
 
 A person reviewing a film leaves many notes and wants them read together, as a code review's comments go together when it is sent. So every note the selection toolbar keeps is held (`held`): no agent sees it, in `inbox`, `wait_feedback`, `timeline` or `trail`. The toolbar has one way to keep a note, 批注, with the chat on the rail or not; there is no quote or send beside it, since handing the batch covers both.
 
-交给 Agent · n, by 批注 under the play bar and at the foot of 反馈's 批注 side ([feedback §15](feedback.md#feedback-panel)), counts what is held and opens the batch (it sends nothing by itself): each note can be sent alone or deleted, and the notes handed before are listed with whether an agent has read them. The built-in agent and agents outside MOGA are kept apart, each with its own button, never chosen for the person:
+交给 Agent · n, by 批注 under the play bar and at the foot of 反馈's 批注 side ([feedback §15](feedback.md#feedback-panel)), counts what is held and opens the batch (it sends nothing by itself): each note can be sent alone or deleted (at 反馈's foot also reworded, `edit_held_note`), and the notes handed before are listed with whether an agent has read them. The built-in agent and agents outside MOGA are kept apart, each with its own button, never chosen for the person:
 
 - 内置 Agent (the chat's icon), to the built-in agent, only for a person who works with it ([agent mode](feedback.md#agent-mode)) and keeps 反馈 on the rail: the notes go into its composer as quotes, to add a line to. They are marked `toChat`, and no agent outside MOGA sees them.
 - 外部 Agent, to agents outside MOGA (over MCP or the CLI): one waiting in `wait_feedback` gets the batch at once (a green dot on the button says one waits; `wait_feedback` writes `library/waiting.json`, local to the computer, as `moga mcp` runs in a process of its own), else it waits for the next agent that reads its inbox. Neither button carries a count (交给 Agent · n does) or a line of words: each names its recipient directly and describes delivery on hover. 内置 Agent uses the chat icon with a paper plane, 外部 Agent a bot with a note (`Button` `iconBadge`).
@@ -334,7 +342,7 @@ The canvas picture matches the SVG one but for antialiased edges: 0.009 % of the
 half) and, in JS, the geometry and the key.
 
 **How After Effects does it.** A layer is rasterized into a buffer and the comp is composited from buffers, never one
-live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (the web preview's
+live node per layer; a layer whose inputs did not change keeps its buffer; RAM preview keeps whole frames (the engine's frame cache and the web preview's
 baked frames, [8](#baked-frames)).
 
 **The decision.**

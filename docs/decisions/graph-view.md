@@ -90,6 +90,11 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
 - An input that takes several wires is one port with a count beside it, not one port per wire.
 - A port's colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square), so the type
   reads without colour too.
+- A port says in plain words what it is for when a hand rests on it (_added 2026-12-19_, VeReach: a person should not
+  need to understand nodes first). An input says what the step takes there (`in` what it works on, `of` what it
+  follows, `map` what drives its values) and of what kind (a shape, a position and direction, a picture, particles).
+  An output says what it gives and to drag a wire from it to the next step's `in`. Enforced by: `inWords` and
+  `outWords` in `studio/features/graph-ports.tsx`; `studio/test/graph-port-words.test.tsx`.
 - A node section's title is a chip above its area, on its own background colour so it reads well; the area itself has no
   coloured header. A long title is cut in the middle (`ring …spark`), and the chip keeps its size on screen as the
   graph zooms out, so node sections can be found from far away.
@@ -103,6 +108,10 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   picked boxes; N adds a note. Built (issue 1246): a box drawn on empty space picks what it touches, Shift adds and
   ⌘/Ctrl toggles a box pressed, Space held or the hand button pans, the picked boxes move together in one place_nodes,
   and an output's right-click menu lists each box and input that takes it.
+  An effect's box let go over a wire of the chain from Draw to Output goes into the chain there, after the picture the
+  wire comes from, as Blender and Nuke splice a node dropped on a wire: the wire lights up while it would take it, and
+  the move is one `write_tsx_nodes` `order` edit with `after` (`core/node-edits.ts` chainAfter), so a person reorders
+  effects without cutting and drawing wires.
 - Several layers (issue 1243, nodes.md TB13). In the composition's graph a box drawn on empty space picks the layers it
   touches, and Shift or ⌘/Ctrl on a layer adds it or takes it out (the same keys on a layer's row in the layer list);
   a press alone still opens a layer's graph. The composition's graph stays open on them, the picked boxes marked. The
@@ -121,8 +130,14 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   puts it where the wire was let go; choosing an input writes the wire. Opened elsewhere, it lists every kind (one that
   takes others takes the node picked, or says what it needs) and the nodes in the graph, to go to. Words narrow it by
   kind, id, input and type; chips narrow it by the type a row gives out (Path, Vector, Pixel, Points) and by new or
-  already there. It replaces the add row. Effects are not listed yet: adding one means writing it into the chain between
-  Draw and Output, which `add` does not do.
+  already there. It replaces the add row. The effects a person adds most (`Blur`, `Glow`, `Shadow`, `Grade`) are listed
+  too, each with a line saying what it does (发光：让画面向外晕开光), found by those words as well as by its kind: the core writes
+  one into the chain between Draw and Output, after the picture picked (Draw or an effect) or at the chain's end, and what
+  took that picture takes it instead. `Displace` is left out until the search can ask for its map. Every kind listed
+  carries such a line (路径、变形、修剪、发射器…), and a kind that takes several (a Subtract, a Morph) takes the boxes
+  picked, so two shapes box-selected become one Subtract in one step. `Units` and `Instances` are left out: each names a
+  second node in `of`, which only a wire gives. A particle node added is never put in Draw's list: only an `Instances`
+  draws particles.
 - A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
   and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
   away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now

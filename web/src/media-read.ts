@@ -339,6 +339,11 @@ function mix(s: AudioSample, channels: number): Float32Array {
 /** The whole of a file's sound as samplesOf reads it, a stretch at a time as it is decoded (ops/media-read.ts says why).
  * The reader sets the pace; `signal` stops it. */
 export async function* sampleChunks(file: string, o: { rate: number; channels: number; signal?: AbortSignal }): AsyncGenerator<Int16Array> {
+  for await (const y of floatChunks(file, o)) yield toInt16(y);
+}
+
+/** sampleChunks as 32-bit floats: what a sound is conformed to for the stage and the mixer (web/src/sound-conform.ts). */
+export async function* floatChunks(file: string, o: { rate: number; channels: number; signal?: AbortSignal }): AsyncGenerator<Float32Array> {
   const a = await inputOf(file).getPrimaryAudioTrack();
   if (!a) throw new Error(`${path.basename(file)} has no sound`);
   let r: Resampler | undefined;
@@ -347,13 +352,13 @@ export async function* sampleChunks(file: string, o: { rate: number; channels: n
       o.signal?.throwIfAborted();
       r ??= new Resampler(o.channels, s.sampleRate, o.rate);
       const y = r.push(mix(s, o.channels));
-      if (y.length) yield toInt16(y);
+      if (y.length) yield y;
     } finally {
       s.close();
     }
   }
   const y = r?.end();
-  if (y?.length) yield toInt16(y);
+  if (y?.length) yield y;
 }
 
 /** A file's sound as 32-bit floats at `rate`, `channels` interleaved, as samplesOf reads it before it is made 16-bit:

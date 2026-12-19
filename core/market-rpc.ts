@@ -60,7 +60,11 @@ export const marketInputs = {
     type: 'object',
     properties: {
       query: { type: 'string' },
-      kind: { type: 'string', enum: ['component', 'skill', 'rule', 'lut', 'token', 'media', 'composition'] },
+      kind: {
+        type: 'string',
+        enum: ['layer', 'component', 'skill', 'rule', 'lut', 'token', 'media', 'composition'],
+        description: 'layer: shared layers (layer packages, each placed whole with its length and keyframes); component: 0.x components',
+      },
       type: { type: 'string', enum: MEDIA_FILE_TYPES, description: 'kind media: only pictures (image), video or sound (audio)' },
       use: {
         type: 'string',

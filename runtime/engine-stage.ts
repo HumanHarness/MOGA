@@ -7,12 +7,13 @@
 // `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
 // the elements named, or leaves those hidden out.
 import type { Sound } from '../core/types.ts';
+import type { SoundMaster } from '../core/sound-track.ts';
 import { setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
 import { engineMixer } from './engine-sound.ts';
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { nearestOver } from '../core/near.ts';
-import { pickAnswer, type Under } from '../core/pick-under.ts';
+import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
@@ -293,6 +294,7 @@ const comparison = comparisonSound(
   engineMixer(
     () => ready,
     (src) => src.replace(/^\/?media\//, '../media/'),
+    (src, d) => (/^\/?media\//.test(src) ? `../sound?src=${encodeURIComponent(src)}&denoise=${encodeURIComponent(d)}` : null),
   ),
 );
 async function load(m: Msg) {
@@ -309,11 +311,12 @@ async function load(m: Msg) {
     theme: m.theme,
     tune: m.tune ?? null,
   };
+  held = m.tune?.$look ? { $look: m.tune.$look } : null;
   const got = await source(e, () => gen === loadGen);
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
   // its sound track as the engine places it, what an export mixes (engine/format/src/sounds.rs)
-  const track = (await e.ask<{ sounds: Sound[] } | null>({ op: 'sounds' })).answer;
+  const track = (await e.ask<{ sounds: Sound[]; master?: SoundMaster } | null>({ op: 'sounds' })).answer;
   if (gen !== loadGen) return;
   width = meta.width;
   height = meta.height;
@@ -326,7 +329,7 @@ async function load(m: Msg) {
   reply({
     type: 'loaded',
     engine: true,
-    hasSound: comparison.load(track?.sounds),
+    hasSound: comparison.load(track?.sounds, false, track?.master),
     version: m.version,
     branch: m.branch,
     duration,
@@ -342,8 +345,12 @@ async function load(m: Msg) {
  * other tune is converted with the composition and loaded again (about a second: the converter runs each time), the
  * frame shown staying until it lands, and tunes that come meanwhile are taken together once it does. */
 let tuning = false;
-async function tune(over: Tune | null) {
+/** What a load holds while values are tuned by hand: the one step of a layer shown alone (`$look`, ops/engine-preview.ts
+ * `lookOnly`), which a tune keeps and only the next load lets go. */
+let held: Tune | null = null;
+async function tune(tuned: Tune | null) {
   if (!shown || !ready || shown.version !== undefined) return;
+  const over = held ? { ...tuned, ...held } : tuned;
   const e = ready;
   shown = { ...shown, tune: over };
   if (tuning) return;
@@ -405,6 +412,11 @@ async function handle(m: Msg) {
       m.picked ?? [],
     );
     return reply({ type: 'pick', hover: !!m.hover, seq: m.seq, ...picked });
+  }
+  if (m.type === 'point' && typeof m.x === 'number' && typeof m.y === 'number') {
+    // where the scene under the point stands in the filming camera's space, by the hit a click picks by
+    const hit = (await e.ask<Under[]>({ op: 'hit', at: at(typeof m.t === 'number' ? m.t : t), x: m.x, y: m.y })).answer;
+    return reply({ type: 'point', seq: m.seq, point: pointUnder(hit) });
   }
   if (m.type === 'hit' && m.region) {
     const r = m.region;

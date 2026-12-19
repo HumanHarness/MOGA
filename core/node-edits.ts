@@ -257,7 +257,8 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
     }
   } else if (inputs.length) return refuse(`<${node.tag}> takes no inputs`);
   const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, ...(takes ? { in: refList(inputs) } : {}) }, children: [] };
-  const drawn = [...g.drawn.filter((d) => !inputs.includes(d)), node.id];
+  // particles are drawn only by an <Instances> naming them: Draw stacks what is drawn, so they stay out of its list
+  const drawn = [...g.drawn.filter((d) => !inputs.includes(d)), ...(isPoints(node.tag) ? [] : [node.id])];
   return { ok: true, layer: rebuild(layer, [...g.nodes, el], drawn) };
 }
 
@@ -281,6 +282,18 @@ function addEffect(layer: TsxEl, node: { id: string; tag: string; attrs?: Record
   );
   children.splice(children.findIndex((c) => c.id === after) + 1, 0, el);
   return { ok: true, layer: { ...layer, children } };
+}
+
+/** order_nodes for an effect: taken out of the chain from Draw to Output (what took it takes what it took) and put
+ * back right after `after`, Draw or another effect, which then feeds it. Its values, and a Displace's map, stay. */
+export function chainAfter(layer: TsxEl, id: string, after: string): Written {
+  const g = graphOf(layer);
+  const e = g.effects.find((x) => x.id === id);
+  if (!e) return refuse(`\`${id}\` is not an effect of layer \`${layer.id}\``);
+  if (after === id) return refuse('an effect does not come after itself');
+  if (refsOf(e.attrs.in)?.[0] === after) return refuse(`\`${id}\` already comes after \`${after}\``);
+  const { in: _in, ...attrs } = e.attrs;
+  return addEffect(dropEffects(layer, new Set([id])), { id, tag: e.tag, attrs }, [after]);
 }
 
 /** delete_nodes: the nodes and every reference to them. Refused when a port that takes one would be left short; a node
@@ -395,6 +408,7 @@ export type NodeEdit =
   | { edit: 'rename'; node: string; to: string }
   | { edit: 'link' | 'unlink'; from: string; to: string }
   | { edit: 'order'; node: string; at: number }
+  | { edit: 'order'; node: string; after: string }
   | { edit: 'drawn'; node: string; drawn: boolean };
 
 /** rename_node: the id, and every reference to it in the layer, in the same write. */
@@ -479,6 +493,40 @@ export function setDrawn(layer: TsxEl, id: string, drawn: boolean): Written {
   if (!g.nodes.some((n) => n.id === id)) return refuse(`\`${id}\` is not a node of layer \`${layer.id}\``);
   if (drawn === g.drawn.includes(id)) return refuse(drawn ? `\`${id}\` is already in Draw's list` : `\`${id}\` is not in Draw's list`);
   return { ok: true, layer: rebuild(layer, g.nodes, drawn ? [...g.drawn, id] : g.drawn.filter((x) => x !== id)) };
+}
+
+/** The layer as it looks at one of its steps (the Studio's 只看这一步, never written): a node before Draw drawn alone,
+ * with none of the effects; Draw or an effect is what Output shows, with the effects after it left out. Particles are
+ * drawn only by an `<Instances>`, so they have no picture of their own to show. */
+export function lookAt(layer: TsxEl, id: string): Written {
+  const g = graphOf(layer);
+  const node = g.nodes.find((n) => n.id === id);
+  if (node) {
+    if (isPoints(node.tag)) return refuse(`\`${id}\` gives particles, which only an <Instances> draws`);
+    const draw = { id: g.draw?.id ?? `${layer.id}-draw`, tag: 'Draw', attrs: { in: refList([id]) }, children: [] };
+    const out = { ...(g.output ?? { id: `${layer.id}-out`, tag: 'Output', children: [] }), attrs: { in: refOne(draw.id) } };
+    return { ok: true, layer: { ...layer, children: [...g.nodes, draw, out] } };
+  }
+  const at = g.effects.findIndex((e) => e.id === id);
+  if (at < 0 && g.draw?.id !== id) return refuse(`\`${id}\` is not a step of layer \`${layer.id}\``);
+  const kept = g.effects.slice(0, at + 1);
+  const out = { ...(g.output ?? { id: `${layer.id}-out`, tag: 'Output', children: [] }), attrs: { in: refOne(id) } };
+  return { ok: true, layer: { ...layer, children: [...g.nodes, ...(g.draw ? [g.draw] : []), ...kept, out] } };
+}
+
+/** What a step looked at shows (`lookAt`): the ids of the layer's children that make its picture then, each node
+ * drawn with every node it takes, the effects up to the step, Draw and Output; null when the step is none. The graph
+ * dims the rest. */
+export function lookShown(layer: TsxEl, id: string): Set<string> | null {
+  const w = lookAt(layer, id);
+  if (!w.ok) return null;
+  const g = graphOf(w.layer);
+  const shown = new Set<string>([...g.drawn, ...g.effects.map((e) => e.id)]);
+  for (const d of g.drawn) for (const u of upstream(g, d)) shown.add(u);
+  for (const n of g.nodes) if (shown.has(n.id)) for (const s of sideOf(n)) shown.add(s);
+  if (g.draw) shown.add(g.draw.id);
+  if (g.output) shown.add(g.output.id);
+  return shown;
 }
 
 /** What breaks nodes.md's invariants in a layer, each said as lint says it; `chosen` are the nodes the person took out

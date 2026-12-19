@@ -28,8 +28,9 @@ export type Socket = {
 
 /** joining: this copy has nothing of the project yet (a new device), so it shows 同步中 and takes no edits until the
  * room's project arrives. */
-/** dropped: how many of this copy's changes the room could not apply since it started (an element another copy
- * deleted meanwhile); they stay in this copy's history. */
+/** dropped: how many of this copy's changes the room could not apply since it started (an element or file another copy
+ * deleted or renamed meanwhile); aside: the files they were made in, copied as they were here into dir (under .moga/,
+ * not synced) before the room's project was written over them (ops/live-dropped.ts). */
 /** uploading: this copy's file on its way to the Hub; incoming: other copies' (by file, with the device's name);
  * fetching: files this copy is getting, with how far (total 0 until the first chunk is in); full: set when the Hub refused an upload for want of space (sync.md#media-states). */
 export type SyncStatus = {
@@ -40,14 +41,20 @@ export type SyncStatus = {
   rev: number;
   joining?: true;
   dropped?: number;
-  /** TSX files that do not parse now: held on this copy, not sent (tsx-format.md#recommend) */
+  aside?: { rev: number; dir: string; files: string[] }[];
+  /** files held on this copy, not sent and not written over until they are whole again (tsx-format.md#recommend,
+   * #2046): a TSX or JSON file that does not parse, or one left empty where it was not (a full disk, a power cut) */
   held?: string[];
+  /** why each held file is held: parse (it does not parse) or empty */
+  heldWhy?: Record<string, 'parse' | 'empty'>;
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;
   /** files a lazy copy left in the cloud, by size: brought when played or exported */
   away?: Record<string, number>;
   full?: string;
+  /** media changed here in an end-to-end encrypted project that wait, unsent, for this device to hold its key (e2ee_unlock) */
+  locked?: string[];
   error?: string;
   /** past the plan's limit: this copy only views the project and changes nothing, notes included (readOnly) */
   read?: string;
@@ -71,10 +78,25 @@ export type MediaMover = {
   /** Fetches a file only when asked (bring): the browser, whose storage is small, gets a file when it plays or
    * exports it, and meanwhile leaves it in the cloud. */
   lazy?: boolean;
+  /** A file added here waits for the project's key (live-sealed.ts KeyWait): said on its media entry, so every other
+   * copy shows why it is not there yet. */
+  held?(rel: string): Promise<void>;
+  /** A file went with bytes the room names already, so no upload: what its media entry said of why it was not in the
+   * cloud (held for the key, the space full), which an upload clears, goes too. */
+  named?(rel: string): Promise<void>;
 };
-/** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here; base: the
- * documents as this copy started, while its first upload is not in the room yet. */
-export type Agreed = ProjectSupport & { undo?: UndoState; recover?: string[]; rev: number; files: Files; fetching?: Record<string, Bytes>; base?: Files };
+/** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here, and
+ * fetchingOver what each was on disk when its fetch began (live-sealed.ts FetchStamps); base: the documents as this
+ * copy started, while its first upload is not in the room yet. */
+export type Agreed = ProjectSupport & {
+  undo?: UndoState;
+  recover?: string[];
+  rev: number;
+  files: Files;
+  fetching?: Record<string, Bytes>;
+  fetchingOver?: Record<string, string>;
+  base?: Files;
+};
 /** Who this copy is to its room, kept where it outlives the process (sync.md#reconnect): its id, the last number it gave
  * a change, and the change on its way (`unsure`) when it was sent. A copy that starts again with it says hello as the
  * same copy, so the room's answer says whether that change landed, as after a dropped socket. ran: the chat asks this

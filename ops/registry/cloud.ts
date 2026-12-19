@@ -104,7 +104,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
   rpcOperation('cloud_sync_status', {
     fr: 'FR1',
     description:
-      "Whether auto sync is on for this computer (auto) and you are signed in (signedIn), this project's cloud project and the snapshot it last matched, and its last sync (last: state current, saved, pulled, conflict or error, at, theirs: the other computer's newer save when both changed, error), and whether a sync of it is running now (syncing). With auto on, MOGA saves each project it works on to the cloud when it changes and takes in another computer's saves when nothing changed here; when both changed it stops and records a conflict, settled by cloud_pull (opens the cloud's beside this one) or cloud_save force (keeps this one).",
+      "Whether auto sync is on for this computer (auto) and you are signed in (signedIn), this project's cloud project and the snapshot it last matched, and its last sync (last: state current, saved, pulled, conflict or error, at, theirs: the other computer's newer save when both changed, error), and whether a sync of it is running now (syncing). With auto on, MOGA saves each project it works on to the cloud when it changes and takes in another computer's saves when nothing changed here; when both changed it stops and records a conflict, settled by cloud_pull (opens the cloud's beside this one) or cloud_save force (keeps this one). In the web version only, local says what of the project is kept in the browser's storage: state stored (all of it), unsaved (storage, full, refused some writes, so they are only in this tab: files, this project's, relative to it; elsewhere, how many in other projects or the MOGA home) or memory (the tab could not open browser storage at its start and stores nothing this visit; why: the error's name); lost lists the projects the browser cleared, since the last visit or under the open tab, each {name, room?: its cloud project, which still has it; maybeOpen?: cleared while this tab was open, so another tab of this site may still have it open and save it again}.",
     run: (ctx) => sync.syncStatus(ctx.project.dir),
   }),
   rpcOperation('set_cloud_sync', {
@@ -151,7 +151,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     name: 'live_sync_status',
     fr: 'FR1',
     description:
-      "How this project's live sync is doing: off, or its room, state (connecting, live, offline, error) and revision; joining while this copy is still getting the project.",
+      "How this project's live sync is doing: off, or its room, state (connecting, live, offline, error) and revision; joining while this copy is still getting the project. After coming back from offline: dropped counts edits made here that had no place left (another device deleted or renamed what they changed), and aside names the files they were in, copied as they were here under .moga/dropped/<rev>/ (not synced); over and kept say which values one device's edits replaced on another (live_sync_restore puts them back).",
     input: { type: 'object', properties: {} },
     run: (ctx) => live.liveSyncStatus(ctx.project.dir),
   },

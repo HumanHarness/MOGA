@@ -25,7 +25,7 @@ import { moveJob, over, type JobState } from './import-job';
 import { errorWords } from './error-words';
 
 /** What a file became in the project (import_file's answer): media of a kind (with its id), an asset, a skill. */
-export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'> & { id?: string; colour?: string; autoColour?: true };
+export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'> & { id?: string; colour?: string; detected?: string; autoColour?: true };
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). A media file is
  * named by its id, so the message or note still finds it after it is renamed or filed elsewhere. */
 export function refOfImport(x: Imported): Ref | null {

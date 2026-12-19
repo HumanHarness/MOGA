@@ -36,3 +36,7 @@ export async function tsxCameras(_dir: string, _rel: string, _frame = 0): Promis
 export async function nodeAttributes(_tag: string) {
   throw away();
 }
+
+export async function soundEffectKinds(): Promise<import('../../ops/tsx-compile.ts').SoundEffectKind[]> {
+  throw away();
+}

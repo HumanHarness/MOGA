@@ -25,8 +25,9 @@ import { ffmpeg } from './ffmpeg.ts';
 import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
+import { soundReport, type SoundReport } from '../core/sound-track.ts';
 import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
-import { checkGrading, launchChromium } from './chromium.ts';
+import { checkGrading, launchChromium, letGo } from './chromium.ts';
 import { drained, JobRunner, leasePages, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
@@ -58,6 +59,9 @@ export type VideoResult = {
   rendered: number;
   cached: number;
   seconds: number;
+  /** The sound's loudness as written, after the composition's master (docs/decisions/media.md#loudness); a warning when
+   * its true peak passes 0 dBTP (it clips once decoded). Left out of a video with no sound. */
+  sound?: SoundReport;
 };
 export type PreviewResult = {
   fromFrame: number;
@@ -496,17 +500,19 @@ export class Renderer extends JobRunner {
       );
       const { r, encoded } = yield* chromium;
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
-      if (c.meta.sounds?.length)
-        yield* attempt('sound', async () =>
-          mixSounds(
-            this.project.dir,
-            partial,
-            c.meta.sounds!,
-            range.fromFrame / c.meta.fps,
-            (range.toFrame - range.fromFrame) / c.meta.fps,
-            o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
-          ),
-        );
+      const mixed = !c.meta.sounds?.length
+        ? undefined
+        : yield* attempt('sound', async () =>
+            mixSounds(
+              this.project.dir,
+              partial,
+              c.meta.sounds!,
+              range.fromFrame / c.meta.fps,
+              (range.toFrame - range.fromFrame) / c.meta.fps,
+              o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
+            ),
+          );
+      const sound = soundReport(mixed);
       fs.renameSync(partial, o.out);
       const k = o.scale ?? 1;
       const size = frameCrop(c.meta.width, c.meta.height, k, o.crop) ?? { w: Math.round(c.meta.width * k), h: Math.round(c.meta.height * k) };
@@ -520,6 +526,7 @@ export class Renderer extends JobRunner {
         rendered: r.rendered,
         cached: r.cached,
         seconds: +((Date.now() - t0) / 1000).toFixed(1),
+        ...(sound && { sound }),
       };
     }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(partial, { force: true }))));
   }
@@ -674,7 +681,7 @@ export class Renderer extends JobRunner {
     this.warm.clear();
     this.detachProxies();
     await this.stopJobs();
-    if (this.launched) await this.launched.close();
+    if (this.launched) await letGo(this.launched);
     if (this.server) {
       this.server.closeAllConnections(); // keep-alive sockets would hold the process open
       this.server.close();

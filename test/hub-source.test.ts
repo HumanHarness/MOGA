@@ -57,7 +57,7 @@ test("an official bundle's next version may be a source package under the same n
     packages: { name: string; kind: string; contents?: Record<string, number> }[];
   };
   // its card counts the components it brings
-  assert.deepEqual(found.packages[0]?.contents, { component: 5 });
+  assert.deepEqual(found.packages[0]?.contents, { layer: 5 });
   assert.deepEqual(
     found.packages.map((p) => [p.name, p.kind]),
     [['@moga/kit-port', 'source']],

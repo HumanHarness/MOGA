@@ -107,6 +107,14 @@ export function checkShape(s: FeedbackShape, home: string): void {
   }
 }
 
+/** The nodes a piece of feedback is about, each `layer/node` in its composition (a node target names it by its path). */
+export function nodePaths(targets: readonly Target[] | undefined, composition: string): string[] {
+  return (targets ?? []).flatMap((g) => ('node' in g && g.node.startsWith(`${composition}/`) ? [g.node.slice(composition.length + 1)] : []));
+}
+
+/** Those nodes as the agent reads them on a note's or a quote's tag: ` nodes="layer/node, …"`, '' for none. */
+export const nodesAttr = (nodes: readonly string[] | undefined) => (nodes?.length ? ` nodes="${nodes.join(', ')}"` : '');
+
 /** A keyframes target: an element's keyframes of one value. */
 export type Keys = Extract<Target, { keys: string }>;
 

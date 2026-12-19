@@ -13,7 +13,8 @@ import { BRANCH_OPERATIONS } from './branches.ts';
 import { CONVERT_PROJECT } from './convert-project.ts';
 import { TRACK_CUT_OPERATIONS } from './tsx-cut.ts';
 import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
-import { editTsx, placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxAttrs, writeTsxNodes, writeTsxTree } from '../tsx-nodes.ts';
+import { editTsx, placeTsxNodes, prepareTsxAttr, prepareTsxAttrs, readTsx, tsxCompositions, writeTsxNodes, writeTsxTree } from '../tsx-nodes.ts';
+import { compileTsx, type TsxSummary } from '../tsx-compile.ts';
 import { textToOutline, textToUnits, type TextConversion } from '../../core/text-convert.ts';
 import { convertPath } from '../../core/path-convert.ts';
 
@@ -33,6 +34,34 @@ function convertText(dir: string, rel: string, element: string, to: TextConversi
 }
 
 import { graphChange } from '../tsx-graph.ts';
+
+/** What an attribute edit writes that its element's tag does not take (the compiler's unknown-prop on the proposed
+ * source, which the file as it is did not have). An attribute taken away, or one the file already had wrong, is not
+ * this edit's to refuse. */
+async function unknownAttrs(dir: string, rel: string, proposed: string, sets: { element: string; attr: string; value: string | null }[]) {
+  const key = (element: string | undefined, param: string | undefined) => `${element}\u0000${param}`;
+  const wanted = new Set(sets.filter((s) => s.value !== null).map((s) => key(s.element.split('/').at(-1), s.attr)));
+  if (!wanted.size) return [];
+  const unknown = (s: TsxSummary) => s.diagnostics.filter((d) => d.code === 'unknown-prop' && wanted.has(key(d.element, d.param)));
+  const now = unknown(await compileTsx(dir, rel, proposed));
+  if (!now.length) return [];
+  const was = new Set(unknown(await compileTsx(dir, rel)).map((d) => key(d.element, d.param)));
+  return now.filter((d) => !was.has(key(d.element, d.param)));
+}
+
+/** Writes an attribute edit worked out, unless it writes an attribute its element's tag does not take: then it is
+ * refused with the compiler's words and the file is left as it was (#1805: `text` on a group used to be written, and
+ * the file then failed to compile). */
+async function checkedAttrs<T>(
+  dir: string,
+  rel: string,
+  sets: { element: string; attr: string; value: string | null }[],
+  plan: { text: string; write: () => T },
+): Promise<T> {
+  const bad = await unknownAttrs(dir, rel, plan.text, sets);
+  if (bad.length) throw new Error(bad.map((d) => `${d.element}.${d.param}: ${d.message}${d.suggestion ? ` (${d.suggestion})` : ''}`).join('; '));
+  return plan.write();
+}
 import { dependencies } from '../../core/tsx-dependencies.ts';
 function inspect(dir: string, file: string) {
   const result = readTsx(dir, file);
@@ -55,7 +84,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'write_tsx_nodes',
     fr: 'FR4',
     description:
-      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list), drawn (put in or take out of Draw). A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Section id title of={[ref(..)]}> (the graph view's titled area around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
+      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list; for an effect, after: the picture it comes after, Draw or another effect, moving it in the chain to Output), drawn (put in or take out of Draw). A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Section id title of={[ref(..)]}> (the graph view's titled area around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
     mutates: true,
     input: {
       type: 'object',
@@ -80,6 +109,7 @@ export const TSX_OPERATIONS: Operation[] = [
             to: { type: 'string', description: 'rename: the new id; link, unlink: the node taking' },
             from: { type: 'string', description: 'link, unlink: the node taken' },
             at: { type: 'integer', minimum: 0, description: "order: its place in Draw's list" },
+            after: { type: 'string', description: 'order, for an effect: the picture it comes after (the <Draw> or another effect)' },
             drawn: { type: 'boolean', description: 'drawn: in Draw or not' },
           },
         },
@@ -111,7 +141,12 @@ export const TSX_OPERATIONS: Operation[] = [
     run: (ctx, i) =>
       i.guard
         ? graphChange(ctx.project.dir, i as Parameters<typeof graphChange>[1])
-        : writeTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
+        : checkedAttrs(
+            ctx.project.dir,
+            i.path,
+            [{ element: i.element, attr: i.attr, value: i.value as string | null }],
+            prepareTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
+          ),
   },
   {
     name: 'set_tsx_attrs',
@@ -141,7 +176,15 @@ export const TSX_OPERATIONS: Operation[] = [
       },
     },
     positional: ['path'],
-    run: (ctx, i) => writeTsxAttrs(ctx.project.dir, i.path, i.sets as { element: string; attr: string; value: string | null }[]),
+    run: (ctx, i) => {
+      const sets = i.sets as { element: string; attr: string; value: string | null }[];
+      return checkedAttrs(
+        ctx.project.dir,
+        i.path,
+        sets,
+        prepareTsxAttrs(ctx.project.dir, i.path, () => sets),
+      );
+    },
   },
   {
     name: 'edit_tsx',

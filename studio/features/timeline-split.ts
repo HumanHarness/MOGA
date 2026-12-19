@@ -46,6 +46,22 @@ export function trimToPlayhead(edge: 'head' | 'tail', w = here()): boolean {
   return true;
 }
 
+/** [ / ]: the picked element moved, its length kept, so its start (head) or end (tail) is at the playhead's frame
+ * (move_elements by), as After Effects' [ and ] do; false when none is picked or it is there already. */
+export function moveToPlayhead(edge: 'head' | 'tail', w = here()): boolean {
+  const p = atPlayhead();
+  const r = rows();
+  const clip = r?.rows.flatMap((row) => row.clips).find((c) => c.element === p?.element);
+  if (!p || !r || !clip) return false;
+  const by = Math.round(playhead() * r.fps) - Math.round((edge === 'head' ? clip.start : clip.end) * r.fps);
+  if (!by) return false;
+  void rpc('move_elements', { composition: p.composition, elements: [p.element], by, ...p.base }, w).then(
+    () => w.run(refresh),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
+  );
+  return true;
+}
+
 export function moveLayer(order: 'forward' | 'backward', element = atPlayhead()?.element, w = here()) {
   const row = rows()?.rows.find((r) => r.id === element);
   if (!row?.tsx || row.layer?.locked || !timelineComposition()) return;

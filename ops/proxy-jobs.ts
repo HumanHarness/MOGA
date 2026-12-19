@@ -22,11 +22,21 @@ type Request = {
   report?: JobProgress;
   stage?: JobStage;
   reason?: QueueReason;
+  /** `later`: work nobody waits on (the timeline's stills, ops/clip-stills.ts), which starts only with nothing else
+   * running or waiting ahead of it and not while a window plays late, and gives its memory back when asked. `extra`: a
+   * further place for work that already has one, which gives it back when anything else wants it. (Default `asked`,
+   * docs/decisions/resources.md#classes.) */
+  cls?: 'asked' | 'later' | 'extra';
+  giveBack?: () => void;
+  /** An extra place has been asked for. */
+  askedBack?: boolean;
 };
 type ProxyRequest = Request & { id: string; owner: JobRunner; work: ProxyWork };
 /** 4K decode surfaces and filters: about 40 YUV420 frames at 4K. */
 const PROXY_GIB = 0.5;
 const requests = new Map<string, ProxyRequest>();
+/** A later request's rank: behind every proxy and asked job. */
+const LATER_RANK = Number.MAX_SAFE_INTEGER;
 /** Work that is no proxy (holdPlace), waiting or running. */
 const others = new Set<Request>();
 const stopped = new Set<string>();
@@ -65,13 +75,22 @@ function priorities(now: number) {
       clips.set(src, Math.min(clips.get(src) ?? Infinity, rank));
     }
   }
-  const rank = ({ work, since }: Request) => {
+  const rank = ({ work, since, cls }: Request) => {
+    if (cls === 'extra') return Infinity;
+    // after every proxy and every job a person asked for, whatever their age
+    if (cls === 'later') return LATER_RANK;
     if (work.manual) return 0;
     const order = wanted.get(work.dir)?.get(work.src) ?? Infinity;
     // After a minute even an import gets a turn alongside the current frame, oldest first.
     return now - since >= 60_000 ? Math.min(2, order) : order;
   };
   return { busy, playing, late, rank };
+}
+
+function askBack(r: Request) {
+  if (r.askedBack || !r.release) return;
+  r.askedBack = true;
+  r.giveBack?.();
 }
 
 let scheduled = false;
@@ -87,19 +106,34 @@ function admit() {
   clearTimeout(retry);
   const all = [...requests.values(), ...others];
   const waiting = all.filter((r) => r.ready);
-  if (!waiting.length) return;
   const running = all.filter((r) => r.release);
+  const extras = running.filter((r) => r.cls === 'extra');
+  if (!waiting.length && !extras.length) return;
   const { busy, playing, late, rank } = priorities(Date.now());
+  // An extra place only uses what nobody else wants: the Studio's drawing and any job waiting for a place come first.
+  if (busy || playing || late || waiting.some((r) => (r.cls ?? 'asked') === 'asked')) extras.forEach(askBack);
   const cpus = os.availableParallelism();
   const disk = new Map<string, number>();
   let memoryFull = false;
   const reason = (request: Request): QueueReason | undefined => {
-    if (running.length >= 2) return 'capacity';
-    if (request.software && running.some((r) => r.software)) return 'software';
-    if (busy || (late && (rank(request) > 1 || running.length))) return 'foreground';
-    if (playing && running.length) return 'foreground';
+    if (request.cls === 'later') {
+      // never beside other heavy work, and while a window plays only when playback has room: on time, on a computer
+      // with cores to spare; a stretch of later work is short (a few stills), so what comes after waits little
+      if (running.length || busy) return 'capacity';
+      if (playing && (late || cpus < 4)) return 'foreground';
+      if (!memoryFull) request.release = holdMemory(request.gib, { class: 'later', ...(request.giveBack ? { giveBack: request.giveBack } : {}) });
+      if (!request.release) memoryFull = true;
+      return request.release ? undefined : 'memory';
+    }
+    // later work running (one short stretch) does not hold back what is asked or played
+    const ahead = running.filter((r) => r.cls !== 'later');
+    const extra = request.cls === 'extra';
+    if (ahead.length >= 2 || (extra && running.length >= 2)) return 'capacity';
+    if (request.software && ahead.some((r) => r.software)) return 'software';
+    if (busy || (late && (rank(request) > 1 || ahead.length))) return 'foreground';
+    if (playing && ahead.length) return 'foreground';
     // Leave CPU time for the Studio and the OS alongside two decode/filter threads per job.
-    if (cpus < 4 && running.length) return 'cpu';
+    if (cpus < 4 && ahead.length) return 'cpu';
     const { dir } = request.work;
     const proxy = !others.has(request);
     if (proxy && !disk.has(dir)) {
@@ -111,10 +145,10 @@ function admit() {
       }
     }
     // Keep 256 MiB free per writer even for a short proxy. The footage cache sets the long-term cap.
-    if (proxy && (disk.get(dir) ?? Infinity) < (running.length + 1) * 256 * MIB) return 'disk';
-    if (!memoryFull) request.release = holdMemory(request.gib);
+    if (proxy && (disk.get(dir) ?? Infinity) < (ahead.length + 1) * 256 * MIB) return 'disk';
+    if (!memoryFull) request.release = holdMemory(request.gib, extra ? { class: 'later', giveBack: () => askBack(request) } : {});
     // Asked for by a person and with nothing else to wait on, it goes on as a render's first page does.
-    if (!request.release && !proxy && !running.length) request.release = () => {};
+    if (!request.release && !proxy && !extra && !ahead.length) request.release = () => {};
     if (!request.release) {
       memoryFull = true;
       return 'memory';
@@ -140,7 +174,8 @@ function admit() {
     ready();
   }
   // Full slots wake the queue when released. Device pressure and a vanished window need a recheck.
-  if (blocked && running.length < 2) retry = setTimeout(wake, 1000);
+  // A render says nothing here as it starts, so extra places are looked at again as well.
+  if ((blocked && running.length < 2) || running.some((r) => r.cls === 'extra' && !r.askedBack)) retry = setTimeout(wake, 1000);
 }
 
 function waitForSlot(request: Request, signal: AbortSignal) {
@@ -240,14 +275,26 @@ function program(request: ProxyRequest, report: JobProgress) {
 
 /** A place in the queue for other heavy work a person asked for, beside the proxies: it waits for what a proxy made by
  * hand waits for (a render, a gesture, a free slot), told why through `queued`. Resolves with the function that gives
- * the place back. */
-export async function holdPlace(o: { gib: number; signal: AbortSignal; queued?: (why: QueueReason) => void }): Promise<() => void> {
+ * the place back. With `class: 'later'` it is work nobody waits on: it goes after everything else and never beside it,
+ * and `giveBack` is how it lets go of its memory early when a more pressing borrowing needs it. With `class: 'extra'` it
+ * is a further place for work that has one, to go faster while nothing else wants it: granted after everything that waits,
+ * never while the Studio plays, draws under a gesture or renders, and asked for once through `giveBack` when something
+ * wants the place or its memory. The work then stops using it as soon as it can. */
+export async function holdPlace(o: {
+  gib: number;
+  signal: AbortSignal;
+  queued?: (why: QueueReason) => void;
+  class?: 'asked' | 'later' | 'extra';
+  giveBack?: () => void;
+}): Promise<() => void> {
   const request: Request = {
-    work: { dir: '', src: '', manual: true },
+    work: { dir: '', src: '', manual: (o.class ?? 'asked') === 'asked' },
     gib: o.gib,
     since: Date.now(),
     software: false,
     report: (_done, _total, _stage, why) => why && o.queued?.(why),
+    ...(o.class ? { cls: o.class } : {}),
+    ...(o.giveBack ? { giveBack: o.giveBack } : {}),
   };
   others.add(request);
   const leave = () => {

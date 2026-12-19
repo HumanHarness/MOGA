@@ -38,6 +38,7 @@ import { withRef } from './log';
 import { tabComposition } from './features/history-list';
 import { frontAfter } from './features/tabs-gone';
 import { tsxEvent, tsxFormat } from './features/tsx-open';
+import { leaveFront } from './features/frame-owner';
 export { tsxOpen } from './features/tsx-open';
 import { loadRows } from './features/timeline-rows';
 import { keepMessages } from './features/chat-keep';
@@ -147,9 +148,8 @@ export async function restoreTo(commit: string, before = false, message?: string
   });
 }
 export const error = scoped('');
-/** A short word on what just happened (撤回了…, 引用了…), shown for a moment at the bottom of the window as a snack
- * bar: above all when it happened in another panel than the one pressed. `action` offers one step on from it
- * (撤回, 去看看). */
+/** A short word on what just happened (撤回了…, 引用了…), shown for a moment at the bottom of the window as a snack bar:
+ * above all when it happened in another panel than the one pressed. `action` offers one step on (撤回, 去看看). */
 export type Notice = { text: string; action?: { label: string; run: () => void } };
 export const notice = scoped<Notice | null>(null);
 /** The palette (Ctrl/⌘+K) is open: one field to find and open an asset, a composition, a panel or a Settings page. */
@@ -197,9 +197,8 @@ export const appearance = signal<Appearance>('system');
 /** Which key sends a chat message: Enter (Shift+Enter starts a new line), or Ctrl/⌘+Enter (Enter starts one). */
 export type SendKey = 'enter' | 'mod-enter';
 export const sendKey = signal<SendKey>('enter');
-/** How a reply shows the work it did (its thoughts and tool calls): every call on its own row ('list', the default),
- * or calls that look and calls that change folded into a group each ('groups'). An older setting ('card', 'line')
- * reads as the default. */
+/** How a reply shows the work it did (its thoughts and tool calls): every call on its own row ('list', the default), or
+ * calls that look and calls that change folded into a group each ('groups'). An older setting ('card', 'line') too. */
 export type ReplySteps = 'list' | 'groups';
 export const replySteps = signal<ReplySteps>('list');
 void Storage.getItem('moga.settings').then((v) => {
@@ -331,7 +330,7 @@ export async function refresh() {
     rpc('list_media', {}, s).catch(() => []),
     subject ? rpc('list_notes', subject, s).catch(() => []) : [],
     // the timeline panel's tracks and clips, with the version a trim dragged on them is written against
-    loadRows(timelineComposition(), read.current, s),
+    loadRows(timelineComposition(), read.current, s, s.run(selection)),
   ]);
   s.run(() => {
     if (!read.current()) return;
@@ -376,6 +375,7 @@ function keep() {
 function show(i: number) {
   const t = tabs()[i];
   if (!t) return;
+  leaveFront(); // what the frame holds is written where it began, before another comes to the front (frame-gesture.ts)
   const v = views().get(keyOf(t));
   batch(() => {
     active.set(i);
@@ -445,7 +445,6 @@ export function closeTabsWhere(gone: (t: Tab) => boolean) {
 export const closeOtherTabs = (i: number) => closeTabs((j) => j === i, i);
 /** Closes the tabs to the right of tab `i`. */
 export const closeTabsRight = (i: number) => closeTabs((j) => j <= i, i);
-export const openComposition = (name: string) => openTab({ kind: 'composition', name });
 
 // ---- time
 export const playhead = scoped(0);

@@ -6,6 +6,8 @@
 // attribute is named speed).
 // `sweep` is a list of beats in seconds (the converter splits the stage's comma list), sorted. The ground (`top` to
 // `bottom`) and the light's strength follow the theme; the converter sets `theme`, `top` and `bottom`.
+// prettier-ignore
+export const meta = {"preview":{"duration":5}};
 export const params = {
   angle: { type: 'number', default: 20, min: -80, max: 80, group: 'Look' },
   beams: { type: 'number', default: 3, min: 0, max: 6, group: 'Look' },

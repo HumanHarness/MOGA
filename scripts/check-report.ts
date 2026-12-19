@@ -3,8 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TestEvent } from 'node:test/reporters';
 
+const TICK = '1';
+
 export default async function* report(events: AsyncIterable<TestEvent>) {
   for await (const event of events) {
+    // A test that finished, in whichever file: it only moves the report's time on (remaining, below). Said as it
+    // happens, where a file's summary waits for the whole file: the key walk is one file of many minutes.
+    if (event.type === 'test:complete') yield TICK + '\n';
     if (event.type !== 'test:summary') continue;
     const { file, success } = event.data;
     // Stream one record for each completed file. The final summary closes the report.
@@ -12,16 +17,20 @@ export default async function* report(events: AsyncIterable<TestEvent>) {
   }
 }
 
-/** A slow suite gets more time only while files finish, and at most three windows in all. */
-export function remaining(start: number, now: number, lastFile: number, limit: number) {
-  return Math.min(start + 3 * limit, lastFile + limit) - now;
+/** A slow suite gets more time only while its tests finish, and at most three windows in all. */
+export function remaining(start: number, now: number, lastTest: number, limit: number) {
+  return Math.min(start + 3 * limit, lastTest + limit) - now;
 }
 
 // --test-force-exit can truncate a child's events even on exit 0. Require a successful
 // summary for each entry. On a failed process with incomplete evidence retry the entire list.
 export function retryFiles(report: string, entries: string[], code: number): string[] {
   try {
-    const lines = fs.readFileSync(report, 'utf8').trimEnd().split('\n');
+    const lines = fs
+      .readFileSync(report, 'utf8')
+      .trimEnd()
+      .split('\n')
+      .filter((line) => line !== TICK);
     if (lines.pop() !== 'null') return entries;
     const files = new Map<string, boolean>();
     for (const line of lines) {
