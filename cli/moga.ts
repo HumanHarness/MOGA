@@ -209,6 +209,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
         () => askerOf(dir).chats.get(chat),
         input,
         id,
+        (message) => askerOf(dir).chats.moving(chat, message),
       );
     asks.stop = (dir, chat) => void askerOf(dir).chats.stop(chat);
     // this computer's one copy of each project keeps who it is to its room across a restart (sync.md#reconnect)

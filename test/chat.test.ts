@@ -784,3 +784,70 @@ test("a turn is gated by another device's ask only when it answers the ask's mes
     turnGates.of = realGate;
   }
 });
+
+test("an ask queued behind a turn is waited for while it moves to its own turn, however long that takes", async () => {
+  const { turnEnded } = await import('../agent/ask-turn.ts');
+  // the message is out of the conversation while it moves to its own turn (Chats held.next, then send waiting for the
+  // project's lock to take its checkpoint), longer than any fixed wait
+  let messages: { id: string; role: string; status?: string }[] = [];
+  let moving = true;
+  let ended = false;
+  const wait = turnEnded(() => ({ messages }), () => undefined, 'ask-q', () => moving).then(() => (ended = true));
+  await new Promise((r) => setTimeout(r, 2_500));
+  assert.equal(ended, false, 'still moving: its turn has not started');
+  moving = false;
+  messages = [
+    { id: 'ask-q', role: 'user' },
+    { id: 'r', role: 'agent', status: 'running' },
+  ];
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(ended, false, 'its turn runs');
+  messages[1]!.status = 'done';
+  await wait;
+  // withdrawn: out of the conversation and not moving, the wait ends at once
+  await turnEnded(() => ({ messages: [] }), () => undefined, 'gone', () => false);
+});
+
+test('a queued message is told as moving for as long as it is out of the conversation on its way to its own turn', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const real = ENGINES.claude;
+  let release!: () => void;
+  const first = new Promise<void>((r) => (release = r));
+  let turns = 0;
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(_i, on) {
+      if (++turns === 1) await first;
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
+    },
+  };
+  const chats = ctxRef.chats;
+  const save = chats.save;
+  const missing: boolean[] = [];
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const running = run('chat_send', { chat: chat.id, text: 'mine' });
+    await new Promise((r) => setTimeout(r, 50));
+    await run('chat_send', { chat: chat.id, text: 'theirs', message: 'ask-q', queue: true });
+    chats.save = function (c: { id: string; messages: { id: string }[] }) {
+      if (c.id === chat.id && !c.messages.some((m) => m.id === 'ask-q')) missing.push(chats.moving(chat.id, 'ask-q'));
+      return save.call(this, c);
+    };
+    release();
+    await running;
+    for (let i = 0; i < 100 && turns < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(turns, 2);
+    assert.ok(missing.length, 'the message left the conversation on its way');
+    assert.ok(
+      missing.every((m) => m),
+      'told as moving whenever it was out',
+    );
+    for (let i = 0; i < 100 && chats.moving(chat.id, 'ask-q'); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(chats.moving(chat.id, 'ask-q'), false, 'no longer moving once in its own turn');
+  } finally {
+    ENGINES.claude = real;
+    chats.save = save;
+  }
+});

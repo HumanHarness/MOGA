@@ -76,21 +76,22 @@ export function retire<M extends Kept & { status?: string; later?: string; error
 }
 
 /** Resolves once this message's turn has ended: a message queued behind a running turn waits for its own (another
- * device's ask, sync.md#chats: its done goes after that turn, never when it was only queued). A message no longer in
- * the conversation for a while (withdrawn) ends the wait. chat: the conversation as it is now; turn: its running turn. */
+ * device's ask, sync.md#chats: its done goes after that turn, never when it was only queued). A message neither in the
+ * conversation nor moving to its own turn (withdrawn, or its turn failed to start) ends the wait. chat: the
+ * conversation as it is now; turn: its running turn; moving: the message is out of the conversation on its way to a
+ * turn of its own (Chats.moving), for as long as that takes (the project's lock may hold it). */
 export async function turnEnded(
   chat: () => { messages: { id: string; role: string; status?: string }[] },
   turn: () => Promise<unknown> | undefined,
   message: string,
+  moving: (message: string) => boolean,
 ) {
-  let missing = 0;
   for (;;) {
     const ms = chat().messages;
     const at = ms.findIndex((m) => m.id === message && m.role === 'user');
     const reply = at < 0 ? undefined : ms.slice(at + 1).find((m) => m.role === 'user' || m.role === 'agent');
     if (reply?.role === 'agent' && reply.status !== 'running') return;
-    // between a turn's end and the queued message's own turn, the message is out of the conversation for a moment
-    if (at < 0 && ++missing > 100) return;
+    if (at < 0 && !moving(message)) return;
     const t = turn();
     if (t && at >= 0) await t.catch(() => {});
     else await new Promise((r) => setTimeout(r, 20));
@@ -105,9 +106,10 @@ export async function runAsk(
   chat: () => { messages: { id: string; role: string; status?: string }[] },
   input: Record<string, unknown>,
   id: string | undefined,
+  moving: (message: string) => boolean,
 ) {
   await send({ ...input, queue: true, ...(id ? { message: id } : {}) });
-  if (id) await turnEnded(chat, () => undefined, id);
+  if (id) await turnEnded(chat, () => undefined, id, moving);
 }
 
 /** The gate of a turn in this chat when it runs another device's ask (message: the person's message the turn answers,

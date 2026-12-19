@@ -163,6 +163,9 @@ export class Chats {
   private running = new Map<string, AbortController>();
   /** Each turn in flight, to wait on (an orchestrator waits on its assignments). */
   private turns = new Map<string, Promise<unknown>>();
+  /** Queued messages taken out of their conversation to start a turn of their own (held.next), until they are in it
+   * again (or failed to start), by chat and message: `${chat}\n${id}`. */
+  private movingIds = new Set<string>();
   /** Messages sent while a turn runs (held.ts). */
   private held = new Held<Message, Chat>();
   /** What the agent asked and waits on: question id → its chat and the answer to give. */
@@ -826,8 +829,12 @@ export class Chats {
       // a message the turn did not read (queued, or an engine that cannot steer) is the next turn
       const next = this.running.has(c.id) ? undefined : this.held.next(c);
       if (next) {
+        const k = `${c.id}\n${next.id}`;
+        this.movingIds.add(k);
         this.save(c);
-        void this.send({ ...next, chat: c.id, background: true, message: next.id }).catch(() => {});
+        void this.send({ ...next, chat: c.id, background: true, message: next.id })
+          .catch(() => {})
+          .finally(() => this.movingIds.delete(k));
       }
       // an assignment's turn that its orchestrator started reports back; an orchestrator's own turn takes the reports
       // that came in while it worked
@@ -930,6 +937,11 @@ export class Chats {
       live.listeners.forEach((f) => f());
     }
     return { answered: id, allow, ...(said ? { answers: said } : {}) };
+  }
+  /** Whether this queued message is out of its conversation on its way to a turn of its own (agent/ask-turn.ts turnEnded):
+   * between its turn's start and the turn before it ending, which may wait on the project's lock for a while. */
+  moving(chat: string, message: string): boolean {
+    return this.movingIds.has(`${chat}\n${message}`);
   }
   /** Takes back a message sent while a turn ran, before the turn reads it. */
   withdraw(chat: string, message: string) {
