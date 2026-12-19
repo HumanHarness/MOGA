@@ -395,6 +395,38 @@ test("a clip taken out and spliced back in on its own track: ripple with insert 
   p.kept();
 });
 
+test("a clip's lower half dropped on a track that syncs lands where it was aimed, after that track closed the gap too", async () => {
+  const p = project();
+  // a (0 to 4) dropped on voice at vo's start (6, as it was): closing a's gap brings vo 4 s earlier, so a lands at vo's
+  // new start (2) and pushes it back, rather than 2 s into it
+  await p.run('move_elements', { elements: ['a'], by: 180, track: 'voice', insert: true, ripple: true });
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w.vo, w.t1],
+    [
+      ['voice', 2, 6],
+      ['voice', 6, 8],
+      ['titles', 5, 7],
+    ],
+  );
+  p.kept();
+});
+
+test("a clip's lower half dropped on a track that does not sync lands where it was aimed", async () => {
+  const p = project();
+  // titles kept its place while main closed a's gap, so a lands at 3 as aimed, and the insert pushes t1 back
+  await p.run('move_elements', { elements: ['a'], by: 90, track: 'titles', insert: true, ripple: true });
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w.t1],
+    [
+      ['titles', 3, 7],
+      ['titles', 9, 11],
+    ],
+  );
+  p.kept();
+});
+
 test("a clip dropped over what it lands on: overwrite takes out what it covers and leaves its own gap (a clip's upper half)", async () => {
   const p = project();
   await p.run('move_elements', { elements: ['a'], by: 150, overwrite: true });

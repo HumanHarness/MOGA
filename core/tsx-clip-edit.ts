@@ -14,6 +14,7 @@ import {
   laneOf,
   lanes,
   moveClip,
+  moves,
   onTrack,
   overlapIn,
   shiftAfter,
@@ -44,6 +45,18 @@ export function checkedOrder(tree: TsxTree, why: string) {
   return sorted;
 }
 
+/** Where frame `at` of track `l`, as it was, is once `gone` has left its stretch and the tracks that sync closed it (as
+ * shiftAfter does): what starts at or after its end comes its length earlier, and what started before it stays, so a
+ * place inside or at the end of a clip that stays keeps its frame, a place in the closed stretch is where it began, and
+ * past its end on a track where nothing moves keeps its frame. */
+function closedAt(l: Lane, gone: Clip, at: number): number {
+  if (at <= gone.from) return at;
+  // past its end on a track where nothing comes after it, nothing moves
+  if (at >= gone.to && !l.clips.some((c) => c.id !== gone.id && c.from >= gone.to)) return at;
+  const kept = l.clips.filter((c) => c.id !== gone.id && c.from < gone.to && c.from < at).reduce((m, c) => Math.max(m, Math.min(c.to, at)), -Infinity);
+  return Math.max(at >= gone.to ? at - (gone.to - gone.from) : gone.from, kept);
+}
+
 export function planTrackMove(tree: TsxTree, i: TrackInput & { elements: string[]; by: number }) {
   if (i.row !== undefined) throw new Error('row is for layer compositions: in a track composition give track');
   if (i.overwrite && i.insert) throw new Error('overwrite or insert, one of them');
@@ -66,10 +79,10 @@ export function planTrackMove(tree: TsxTree, i: TrackInput & { elements: string[
   let removed: string[] = [];
   let changed: string[] = [];
   // ripple: the clip closes the gap it leaves on its track (and on the tracks that sync), as a ripple delete would,
-  // worked out where everything is before it moves. Onto another track it lands `by` along as before; on its own track
-  // with insert it is taken out and spliced back in (Avid's extract/splice-in): `by` says where it lands on the track
-  // as it was, so past its own end it lands its length earlier, and inside its own stretch it stays. On its own track
-  // without insert there is no gap to close
+  // worked out where everything is before it moves. On its own track with insert it is taken out and spliced back in
+  // (Avid's extract/splice-in). Either way `by` says where it lands among what was there before the gap closed, so on a
+  // track that closes the gap too (its own, or one that syncs) the place moves with what is there (closedAt); a track
+  // that does not sync stays where it was. On its own track without insert there is no gap to close
   let by = i.by;
   if (i.ripple) {
     if (els.length !== 1) throw new Error('a ripple move moves one element at a time');
@@ -80,8 +93,8 @@ export function planTrackMove(tree: TsxTree, i: TrackInput & { elements: string[
       const shifted = shiftAfter(tree, lane.id, clip.to, -len, new Set([clip.id]));
       tree = shifted.tree;
       changed = shifted.changed;
-      const at = clip.from + i.by;
-      if (!leaves) by = at >= clip.to ? i.by - len : at > clip.from ? 0 : i.by;
+      const target = leaves ? to! : lane;
+      if (moves(target, lane.id)) by = closedAt(target, clip, clip.from + i.by) - clip.from;
     }
   }
   for (const { clip } of els) {

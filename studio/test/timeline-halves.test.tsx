@@ -67,16 +67,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // shot-b (3 to 6 s) by its upper half 1 s earlier: it lands over shot-a's last second, which is trimmed off
     await app.drag('id:timeline-clip-over-v1/shot-b', { x: -perSecond, y: 0 });
     await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-b')!.x, b0.x - perSecond), { timeout: 5000 });
-    expect(near(app.layout('id:timeline-clip-v1/shot-a')!.width, a0.width - perSecond)).toBe(true);
+    // the rows show what was covered trimmed once they have read the move back
+    await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-a')!.width, a0.width - perSecond), { timeout: 5000 });
     await app.screenshot(out(`timeline-halves-overwrite-${colorScheme}`));
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-b')!.x, b0.x), { timeout: 5000 });
-    expect(near(app.layout('id:timeline-clip-v1/shot-a')!.width, a0.width)).toBe(true);
+    await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-a')!.width, a0.width), { timeout: 5000 });
 
     // shot-a (0 to 3 s) by its lower half to shot-b's end: taken out and spliced in there, the two trade places
     await app.drag('id:timeline-clip-in-v1/shot-a', { x: 2 * b0.width, y: 0 });
     await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-b')!.x, a0.x), { timeout: 5000 });
-    expect(near(app.layout('id:timeline-clip-v1/shot-a')!.x, b0.x)).toBe(true);
+    await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-a')!.x, b0.x), { timeout: 5000 });
     await app.screenshot(out(`timeline-halves-insert-${colorScheme}`));
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-a')!.x, a0.x), { timeout: 5000 });
@@ -84,7 +85,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // shot-a's tail by its lower half 1 s earlier: shot-b comes back with it, no gap opens
     await app.drag('id:timeline-tail-in-v1/shot-a', { x: -perSecond, y: 0 });
     await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-b')!.x, b0.x - perSecond), { timeout: 5000 });
-    expect(near(app.layout('id:timeline-clip-v1/shot-a')!.width, a0.width - perSecond)).toBe(true);
+    await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-a')!.width, a0.width - perSecond), { timeout: 5000 });
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => near(app.layout('id:timeline-clip-v1/shot-b')!.x, b0.x), { timeout: 5000 });
 

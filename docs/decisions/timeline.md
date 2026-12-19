@@ -801,7 +801,9 @@ composition with the Select tool, a clip on a lane at least 28 points high says 
 Ctrl/⌘ held turns a drag into the other half's for that drag. The magnetic main track still inserts and ripples, Alt
 still slips, and the Ripple trim tool ripples at both halves. Where it lands is read on the track as it was: dropped
 past its own end, a clip taken out lands its length earlier, so the drop point the person sees is the edit point it
-goes to; dropped inside its own stretch it stays. Halves are on under MOGA's track keys and off under Premiere's and
+goes to; dropped inside its own stretch it stays. Onto another track that syncs, the place moves the same way with what
+is there (the gap closes on it too), so a clip dropped at a cut lands at that cut; a track that does not sync keeps its
+places. Halves are on under MOGA's track keys and off under Premiere's and
 Resolve's, which have none; Settings › 快捷键 turns them on or off (kept on this device). With them off, a drag stops
 against its neighbours and Ctrl/⌘ inserts or ripples, as before. The pointer keeps its shapes: NSH has no coloured
 cursors yet, so the half says what it does by its tint before the press. Roll (Avid's dual roller at the cut between two
