@@ -45,6 +45,7 @@ pub use moga_format::sounds;
 pub mod shapes;
 pub mod svg;
 pub mod tone;
+pub mod voice;
 pub use moga_format::time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

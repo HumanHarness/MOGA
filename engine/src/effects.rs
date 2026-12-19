@@ -21,6 +21,7 @@ use moga_format::sound_effects::{REVERB_COMBS as COMBS, REVERB_SPREAD as SPREAD}
 
 use crate::loudness::Limiter;
 use crate::mix::RATE;
+use crate::voice::{Echo, PitchShift, RingModulator, distort};
 
 /// How fast a gate's and a de-esser's level falls, ms: slower than a wave's swing, quicker than a word.
 const DETECT: f64 = 20.0;
@@ -225,6 +226,10 @@ enum Running {
     },
     Limiter(Box<Limiter>),
     Reverb(Box<Reverb>),
+    PitchShift(Box<PitchShift>),
+    RingModulator(RingModulator),
+    Echo(Echo),
+    Distortion,
 }
 
 struct Stage {
@@ -304,6 +309,10 @@ impl Chain {
                         v("release"),
                     ))),
                     "Reverb" => Running::Reverb(Box::new(Reverb::new(v("predelay")))),
+                    "PitchShift" => Running::PitchShift(Box::new(PitchShift::new())),
+                    "RingModulator" => Running::RingModulator(RingModulator::new()),
+                    "Echo" => Running::Echo(Echo::new(v("time"))),
+                    "Distortion" => Running::Distortion,
                     // the noise is taken out of the whole file before it is mixed (ops/denoise.ts): what reaches the
                     // chain is already the denoised sound
                     _ => return None,
@@ -453,6 +462,10 @@ impl Chain {
                     v("width") / 100.0,
                     v("mix") / 100.0,
                 ),
+                Running::PitchShift(p) => p.frame(y, v("semitones"), v("mix") / 100.0),
+                Running::RingModulator(r) => r.frame(y, v("frequency"), v("mix") / 100.0),
+                Running::Echo(d) => d.frame(y, v("feedback") / 100.0, v("mix") / 100.0),
+                Running::Distortion => distort(y, v("drive"), v("output"), v("mix") / 100.0),
             };
         }
         [y[0] as f32, y[1] as f32]

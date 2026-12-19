@@ -131,3 +131,23 @@ test(
     await assert.rejects(run('add_sound_effect', { composition: 'film', element: 'voice', effect: 'HighPass', values: { frequency: 9000 } }), /frequency/);
   },
 );
+
+test('a voice changer is put on a sound as any effect and heard in the mix', { skip: !built && 'the engine is not built' }, async () => {
+  await run('put_composition', { name: 'film', tsx: film() });
+  const plain = await level();
+  // higher, its speed and loudness kept
+  await run('put_composition', { name: 'film', tsx: film('<PitchShift id="up" semitones={7} />') });
+  const up = await level();
+  assert.ok(Math.abs(up.integrated - plain.integrated) < 3, JSON.stringify({ plain, up }));
+  // a megaphone: the band a horn passes, driven into a clip, so its peaks flatten
+  await run('put_composition', { name: 'film', tsx: film() });
+  for (const [effect, values] of [
+    ['HighPass', { frequency: 600, slope: 24 }],
+    ['LowPass', { frequency: 4000, slope: 24 }],
+    ['Distortion', { drive: 30 }],
+  ] as const)
+    await run('add_sound_effect', { composition: 'film', element: 'voice', effect, values });
+  const horn = await level();
+  assert.ok(horn.truePeak < plain.truePeak - 3, JSON.stringify({ plain, horn }));
+  await assert.rejects(run('add_sound_effect', { composition: 'film', element: 'voice', effect: 'PitchShift', values: { semitones: 30 } }), /semitones/);
+});

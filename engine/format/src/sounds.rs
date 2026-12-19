@@ -481,6 +481,22 @@ mod tests {
     }
 
     #[test]
+    fn an_echo_rings_past_its_sound_until_its_repeats_are_80_db_down() {
+        let t = track_of(
+            r#"<Audio id="e" src="v.wav"><Echo id="x" time={500} feedback={50} /></Audio>
+<Audio id="once" src="v.wav"><Echo id="y" time={500} feedback={0} /></Audio>"#,
+        );
+        let tail = |id: &str| t.sounds.iter().find(|s| s.id == id).unwrap().tail;
+        // each repeat 6 dB down: 80 dB is some 13 repeats after the first
+        assert!(
+            (tail("e") - 0.5 * (1.0 + 1e-4f64.ln() / 0.5f64.ln())).abs() < 1e-9,
+            "{}",
+            tail("e")
+        );
+        assert_eq!(tail("once"), 0.5);
+    }
+
+    #[test]
     fn a_sound_effect_takes_only_its_own_values_in_their_range_and_only_inside_a_sound() {
         let codes = |body: &str| errors_of(body).into_iter().map(|e| e.0).collect::<Vec<_>>();
         assert_eq!(

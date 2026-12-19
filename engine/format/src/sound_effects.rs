@@ -64,11 +64,11 @@ pub const REVERB_COMBS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 
 pub const REVERB_SPREAD: usize = 23;
 
 /// Seconds a sound's `effects` go on sounding once it stops: as long as its largest room (`<Reverb>`) takes to fall
-/// 80 dB, after its pre-delay; 0 with no room. A keyed size counts at its largest.
+/// 80 dB, after its pre-delay, or its longest echo (`<Echo>`) to fall as far; 0 with neither. A keyed value counts at
+/// its largest.
 pub fn ring(effects: &[Effect]) -> f64 {
     effects
         .iter()
-        .filter(|e| e.kind == "reverb")
         .map(|e| {
             let most = |name: &str, default: f64| {
                 e.values.get(name).map_or(default, |l| match l {
@@ -76,11 +76,28 @@ pub fn ring(effects: &[Effect]) -> f64 {
                     Level::Curve(p) => p.iter().map(|q| q.1).fold(f64::MIN, f64::max),
                 })
             };
-            let size = most("size", 50.0) / 100.0;
-            let feedback = (0.7 + 0.28 * size.clamp(0.0, 1.0)).min(0.999);
-            let loops = (1e-4f64).ln() / feedback.ln();
-            let longest = (REVERB_COMBS[REVERB_COMBS.len() - 1] + REVERB_SPREAD) as f64 / 44_100.0;
-            loops * longest + most("predelay", 10.0).max(0.0) * 1e-3
+            match e.kind.as_str() {
+                "reverb" => {
+                    let size = most("size", 50.0) / 100.0;
+                    let feedback = (0.7 + 0.28 * size.clamp(0.0, 1.0)).min(0.999);
+                    let loops = (1e-4f64).ln() / feedback.ln();
+                    let longest =
+                        (REVERB_COMBS[REVERB_COMBS.len() - 1] + REVERB_SPREAD) as f64 / 44_100.0;
+                    loops * longest + most("predelay", 10.0).max(0.0) * 1e-3
+                }
+                "echo" => {
+                    let feedback = (most("feedback", 40.0) / 100.0).clamp(0.0, 0.95);
+                    let time = most("time", 300.0).clamp(1.0, 2000.0) * 1e-3;
+                    // the first repeat, then each until it is 80 dB down
+                    let loops = if feedback > 0.0 {
+                        (1e-4f64).ln() / feedback.ln()
+                    } else {
+                        0.0
+                    };
+                    time * (1.0 + loops)
+                }
+                _ => 0.0,
+            }
         })
         .fold(0.0, f64::max)
 }
@@ -254,6 +271,46 @@ pub const KINDS: &[Kind] = &[
             float("damping", "Damping", 0.0, 100.0, 50.0, "%"),
             float("width", "Width", 0.0, 100.0, 100.0, "%"),
             held(float("predelay", "Pre-delay", 0.0, 200.0, 10.0, "ms")),
+        ],
+        choice: None,
+    },
+    // what changes how a voice sounds (engine/src/voice.rs): a chipmunk or a giant, a robot, an echo, a telephone or
+    // a megaphone with the filters
+    Kind {
+        tag: "PitchShift",
+        label: "Pitch shift",
+        params: &[
+            float("semitones", "Semitones", -24.0, 24.0, 5.0, "st"),
+            float("mix", "Mix", 0.0, 100.0, 100.0, "%"),
+        ],
+        choice: None,
+    },
+    Kind {
+        tag: "RingModulator",
+        label: "Ring modulator (robot)",
+        params: &[
+            float("frequency", "Frequency", 10.0, 2000.0, 50.0, "Hz"),
+            float("mix", "Mix", 0.0, 100.0, 100.0, "%"),
+        ],
+        choice: None,
+    },
+    Kind {
+        tag: "Echo",
+        label: "Echo",
+        params: &[
+            held(float("time", "Time", 1.0, 2000.0, 300.0, "ms")),
+            float("feedback", "Feedback", 0.0, 95.0, 40.0, "%"),
+            float("mix", "Mix", 0.0, 100.0, 50.0, "%"),
+        ],
+        choice: None,
+    },
+    Kind {
+        tag: "Distortion",
+        label: "Distortion",
+        params: &[
+            float("drive", "Drive", 0.0, 40.0, 12.0, "dB"),
+            float("output", "Output", -24.0, 12.0, 0.0, "dB"),
+            float("mix", "Mix", 0.0, 100.0, 100.0, "%"),
         ],
         choice: None,
     },

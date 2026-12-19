@@ -520,6 +520,22 @@ the largest), so a filter's ring and a compressor's release are as the whole mix
 hold a window and a seek to the whole mix within 1e-4. A mix without the engine (the ffmpeg fallback) refuses a sound
 with effects rather than leave them out.
 
+<a id="voice-effects"></a>
+
+**Effects that change how a voice sounds, for a line that should stand out.** A talking-head edit often makes one line
+funny or loud: higher, lower, a robot, over a telephone or a megaphone, echoing. These are four more effects of the same
+chain (`engine/src/voice.rs`), so they are keyed, previewed and rendered as the others: `<PitchShift>` moves the pitch
+by `semitones` (±24) and keeps the speed, by the studio harmonizer's delay-line design (two heads sweeping a 40 ms
+window, faded in and out with sin², each lined up with the other by correlation over 10 ms when it starts again, as
+WSOLA lines grains up, so they do not cancel); it moves formants with the pitch, which is the chipmunk or giant voice
+wanted here, and costs two reads a frame. `<RingModulator>` multiplies the sound by a sine at `frequency` (the Daleks'
+30 Hz robot). `<Echo>` repeats it `time` later, each `feedback` as loud, and rings on past the sound's end as a reverb
+does (`ring`). `<Distortion>` drives it `drive` dB into a tanh soft clip, brought back down by half the drive. A
+telephone or a megaphone is the band a cheap speaker passes (`<HighPass>` and `<LowPass>`, 24 dB/oct) with a
+distortion; `add_sound_effect` lists these recipes. To change one line, the sound is split there first, so only that
+piece carries them. A formant-keeping shift (a voice an octave up that is still a person) and a vocoder's robot need a
+spectral model and are left for later.
+
 <a id="denoise"></a>
 
 ## 10. Noise is taken out once for a whole file, by a speech model

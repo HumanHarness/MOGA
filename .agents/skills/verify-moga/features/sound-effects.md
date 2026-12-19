@@ -3,7 +3,7 @@
 ## Sub-features
 
 - `list_sound_effects`: every effect a sound may hold and each value it takes (id, label, type, minValue, maxValue, defaultValue, units, keys).
-- `add_sound_effect <composition> <element> <effect>`: a `<Denoise>`, `<HighPass>`, `<LowPass>`, `<Eq>`, `<Compressor>`, `<Gate>`, `<DeEsser>`, `<DeHum>`, `<Limiter>` or `<Reverb>` inside an `<Audio>` or a `<Video>`, with `values`, `choice` (an Eq's shape, a Denoise's model) and `at` (its place among the others; a Denoise always goes first).
+- `add_sound_effect <composition> <element> <effect>`: a `<Denoise>`, `<HighPass>`, `<LowPass>`, `<Eq>`, `<Compressor>`, `<Gate>`, `<DeEsser>`, `<DeHum>`, `<Limiter>`, `<Reverb>`, `<PitchShift>`, `<RingModulator>`, `<Echo>` or `<Distortion>` inside an `<Audio>` or a `<Video>`, with `values`, `choice` (an Eq's shape, a Denoise's model) and `at` (its place among the others; a Denoise always goes first).
 - `<Denoise model="deepFilterNet3"|"rnnoise" reduce={dB}>`: the noise taken out of the whole file once and kept beside its conformed sound (`out/footage/<file>.pcm/denoise-<model>-<reduce>.f32`); DeepFilterNet3's files (8 MB) are fetched into `<home>/denoise/` the first time.
 - Values changed and keyed with `set_param` on the effect's id; taken away with `delete_elements`.
 - Heard the same in a render, the native preview and the browser preview.
