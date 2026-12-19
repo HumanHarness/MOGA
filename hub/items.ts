@@ -1,7 +1,8 @@
 // The Hub's items (DP14): what each listed package holds, one by one, so the market lists a bundle's components,
 // skills, rules, colour looks and tokens on their own and a person imports just one (hub_import items). Each version's
 // items are worked out when it is published (ops/package-format.ts itemsOf, versions.items); a component package
-// holds its one component, the whole package. A source package is imported whole, so its components are no items here.
+// holds its one component, the whole package. A source package's components are layers (kind layer, listed only when
+// asked for by that kind, so a MOGA from before layers never sees one), each imported with its whole package.
 //
 //   GET /v1/items?q=&kind=&type=&use=&media=&sort=&limit=&offset=
 //                                                 in the order their packages rank (then by kind and name), each with
@@ -20,7 +21,7 @@
 //                                                 (ops/thumb.ts): a WebP up to 256 KB, sent after the cover; a new
 //                                                 cover drops it. Cached for good: thumbs' URLs name their content (?v=)
 import { checkMediaInfo, MEDIA_EXTENSIONS, MEDIA_FILE_TYPES, MEDIA_USES, mediaTypeOf, type MediaInfo } from '../ops/media-meta.ts';
-import { BUNDLE_KINDS, CHUNK, isMediaName, type PackageItem } from '../ops/package-format.ts';
+import { BUNDLE_KINDS, CHUNK, isMediaName, ITEM_KINDS, type PackageItem } from '../ops/package-format.ts';
 import { itemUrl } from './registry.ts';
 import { cors, fail, hexBytes, imageType, json, MAX_COVER, OWNER, type Env, type Who } from './base.ts';
 import { MAX_THUMB, thumbFile } from '../ops/thumb-file.ts';
@@ -36,7 +37,7 @@ const TYPE_OF = `coalesce(json_extract(j.value, '$.media.type'), CASE ${Object.e
 export async function items(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
   const kind = u.searchParams.get('kind') ?? '';
-  if (kind && !(BUNDLE_KINDS as readonly string[]).includes(kind)) return fail(400, `kind is one of ${BUNDLE_KINDS.join(', ')}`);
+  if (kind && !(ITEM_KINDS as readonly string[]).includes(kind)) return fail(400, `kind is one of ${ITEM_KINDS.join(', ')}`);
   const sort = (u.searchParams.get('sort') ?? 'updated') as Ranking;
   if (!RANKINGS.includes(sort)) return fail(400, `sort is one of ${RANKINGS.join(', ')}`);
   const type = u.searchParams.get('type') ?? '';
@@ -58,7 +59,7 @@ export async function items(env: Env, u: URL): Promise<Response> {
      ${r.join}
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND p.visibility = 'public' AND (? = '' OR json_extract(j.value, '$.kind') = ?)
        AND (? != '' OR ? = '1' OR p.kind != 'media')
-       AND p.kind != 'source'
+       AND (p.kind != 'source' OR ? = 'layer')
        AND (? = '' OR ${TYPE_OF} = ?) AND (? = '' OR json_extract(j.value, '$.media.use') = ?)
        AND (? = '' OR ${f('name')} OR ${f('title')} OR ${f('description')} OR ${f('tags')} OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
@@ -70,6 +71,7 @@ export async function items(env: Env, u: URL): Promise<Response> {
       kind,
       kind,
       media,
+      kind,
       type,
       type,
       use,
@@ -92,7 +94,8 @@ export async function items(env: Env, u: URL): Promise<Response> {
       const it = withType(JSON.parse(String(row.item)) as Item);
       // the whole package when it is this one component (its covers are the package's); otherwise one of a bundle's items
       const pkg = card(row, u.origin);
-      const whole = row.kind === 'component';
+      // a layer package is imported whole too: its layer and what it reads
+      const whole = row.kind === 'component' || row.kind === 'source';
       const own = itemOut(it as Item, String(row.hash), u.origin);
       // a component installs and imports outside MOGA too (registry.ts): its shadcn item and its ES module
       const outside =

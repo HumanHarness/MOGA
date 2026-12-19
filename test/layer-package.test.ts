@@ -216,3 +216,21 @@ test('a layer with its video travels to the Hub in pieces and comes back whole',
   assert.deepEqual(fs.readFileSync(path.join(user.project.dir, rel)), fs.readFileSync(clip));
   assert.ok(fs.readFileSync(path.join(user.project.dir, 'packages/@demo/clip/badge.tsx'), 'utf8').includes(rel));
 });
+test('the Marketplace lists a published layer under 图层 with its length, and only there', async () => {
+  const ctx = project(graph);
+  const args = { ...spec, name: '@demo/listed', title: 'Orange badge', description: 'A badge that grows' };
+  await run(ctx, 'hub_publish', args);
+  const user = createContext(tmpProject());
+  const { items } = await run(user, 'hub_items', { kind: 'layer', query: 'listed' });
+  assert.equal(items.length, 1);
+  const [it] = items;
+  assert.deepEqual(
+    [it.kind, it.name, it.title, it.whole, it.place, it.layer],
+    ['layer', 'badge', 'Orange badge', true, '@demo/listed/badge', { duration: 4, fps: 24 }],
+  );
+  assert.ok(!it.imported);
+  const any = await run(user, 'hub_items', { query: 'listed' });
+  assert.ok(!any.items.some((i: { package: { name: string } }) => i.package.name === '@demo/listed'), 'a MOGA from before layers never sees one');
+  await run(user, 'hub_import', { name: it.import });
+  assert.ok((await run(user, 'hub_items', { kind: 'layer', query: 'listed' })).items[0].imported);
+});

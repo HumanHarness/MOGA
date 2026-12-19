@@ -20,6 +20,7 @@ import { ask as cachedAsk, kept } from '../query';
 import { launching, mode, refresh, tell } from '../store';
 import { bind, here } from '../scope';
 import { importFromHub, importItemFromHub } from './imports';
+import { placeLayer } from './timeline-add';
 import { heard, sounding, toggleSound } from './listen';
 import { openMarketPreview } from './market-preview-open';
 import { filterLabel, isMediaFilter, itemLook, kindIcon, kindLabel, MEDIA_FILTERS, type ItemFilter, type MediaFilter } from './package-kinds';
@@ -54,6 +55,10 @@ export type HubItem = {
   /** each cover 640 wide (WebP) by theme, for cards */
   thumbs?: { light?: string; dark?: string };
   placeholders?: Record<string, string>;
+  /** a shared layer: how long it plays (its keyframes at the times they had) */
+  layer?: { duration: number; fps: number };
+  /** a layer's add_elements package, once imported: @scope/name/<layer> */
+  place?: string;
   /** a sound to hear (an .m4a), a video's ten frames side by side (a JPEG), the file itself */
   audio?: string;
   sprite?: string;
@@ -163,11 +168,16 @@ export function useItems(props: {
 }
 
 /** Brings one item into this project: a component package's component as its package, anything else alone (hub_import
- * items); true once it is in. */
+ * items); a shared layer with its package, then into the composition on the timeline at the playhead (placeLayer).
+ * True once it is in. */
 export async function importItem(i: HubItem): Promise<boolean> {
   const w = here();
   const ok = i.whole ? await importFromHub({ name: i.package.name, title: i.title }) : await importItemFromHub(i.package.name, `${i.kind}:${i.name}`, i.title);
   if (!ok) return false;
+  if (i.kind === 'layer' && (await placeLayer(`${i.package.name}/${i.name}`, w))) {
+    w.run(() => tell(tr('market.layer_placed', { title: i.title })));
+    return true;
+  }
   await w.run(refresh);
   w.run(() => tell(tr('library.online.imported_now', { title: i.title })));
   return true;
@@ -259,6 +269,7 @@ function CoverTop(props: { i: HubItem }) {
         <Icon name={kindIcon(itemLook(i))} size={24} tone={tint?.ink ?? 'muted-foreground'} />
       )}
       {i.media?.width && i.media.height ? <Badge text={`${i.media.width}×${i.media.height}`} /> : null}
+      {i.layer ? <Badge text={lengthOf(i.layer.duration)} testID={`item-length-${i.name}`} /> : null}
     </View>
   );
 }
@@ -381,7 +392,8 @@ export function ItemAction(props: { m: Pick<Items, 'importing' | 'found'>; i: Hu
 }
 
 /** What the market preview tab shows large: a component or a composition playing, a media file. */
-export const previewable = (i: HubItem) => i.kind === 'component' || i.kind === 'composition' || (i.kind === 'media' && !!(i.file || i.audio || i.previews));
+export const previewable = (i: HubItem) =>
+  i.kind === 'layer' || i.kind === 'component' || i.kind === 'composition' || (i.kind === 'media' && !!(i.file || i.audio || i.previews));
 
 /** One item's card: what it shows or sounds like, its kind and its package, its title and words, and 导入. */
 export function ItemCard(props: { m: Pick<Items, 'importing' | 'found' | 'onOpen'>; i: HubItem; width: number; from?: boolean }) {

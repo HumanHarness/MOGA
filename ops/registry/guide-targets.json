@@ -5922,6 +5922,13 @@
       "file": "studio/features/market-items.tsx"
     },
     {
+      "id": "item-length-*",
+      "panel": null,
+      "panels": ["market", "preview"],
+      "kind": "Badge",
+      "file": "studio/features/market-items.tsx"
+    },
+    {
       "id": "item-open-*-*",
       "panel": null,
       "panels": ["market", "preview"],
@@ -10946,6 +10953,18 @@
       "file": "studio/features/playbar-ticks.tsx"
     },
     {
+      "id": "timeline-add",
+      "panel": null,
+      "panels": ["market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "New",
+        "zh": "新建"
+      },
+      "file": "studio/features/timeline-add.tsx",
+      "features": ["timeline-layers"]
+    },
+    {
       "id": "timeline-group-*-*",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
@@ -15577,17 +15596,6 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-panel.tsx"
-    },
-    {
-      "id": "timeline-add",
-      "panel": "timeline",
-      "kind": "IconButton",
-      "label": {
-        "en": "New",
-        "zh": "新建"
-      },
-      "file": "studio/features/timeline-add.tsx",
-      "features": ["timeline-layers"]
     },
     {
       "id": "timeline-blur-*",

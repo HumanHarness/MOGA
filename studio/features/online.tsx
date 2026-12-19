@@ -109,6 +109,8 @@ export type Online = {
 /** Whether a package is of the kind a filter shows (我的 lists every kind one published). */
 const shows = (f: PackageFilter | undefined, c: HubCard) =>
   f === 'all' ? true : f === undefined ? c.kind !== 'project' && c.kind !== 'media' : (c.kind ?? 'component') === f;
+/** A package 1.0 offers: anything but a 0.x component package (no kind is one, from before kinds). */
+const current = (c: HubCard) => !!c.kind && c.kind !== 'component';
 /** What hub_search is asked for under a filter: 全部 is every kind of package (components, bundles, projects, media);
  * none (the library's 在线) is components and bundles only. */
 const searchKind = (f: PackageFilter | undefined) => (f === 'all' || f === 'bundle' || f === 'project' ? f : undefined);
@@ -152,7 +154,9 @@ async function searchOnline(o: Online, q: string, next = false) {
       : r;
   const show = (r: { packages: HubCard[] }) => {
     o.failed.set('');
-    const got = o.mine() ? r.packages.filter((c) => shows(o.kind(), c)) : r.packages;
+    // browsing lists what 1.0 shares: a 0.x component package stays on the Hub for the MOGAs that read it, and in one's
+    // own list and favorites, but is no longer offered (shared layers took its place, docs/decisions/hub.md#shared-layers)
+    const got = o.mine() ? r.packages.filter((c) => shows(o.kind(), c)) : o.favs() ? r.packages : r.packages.filter(current);
     const had = next ? (o.found() ?? []) : [];
     // a package that moved up the ranking between two pages is shown once
     const seen = new Set(had.map((c) => c.name));
@@ -325,7 +329,7 @@ export function Cover(props: { c: HubCard; radius: number; thumb?: boolean }) {
  * chip's hint, read out and shown on hover, so a card's chips stay one short row in any language. */
 export function KindChips(props: { c: Pick<HubCard, 'kind' | 'contents'>; testID?: string }) {
   const c = props.c;
-  const own = c.kind === 'media' ? null : ((c.kind ?? 'component') as PackageFilter);
+  const own = c.kind === 'media' ? null : c.kind === 'source' ? 'layer' : ((c.kind ?? 'component') as PackageFilter | 'component');
   const held = Object.entries(c.contents ?? {}).filter((e): e is [Counted, number] => e[1] > 0 && (COUNTED as readonly string[]).includes(e[0]));
   return (
     <View class="flex-row flex-wrap items-center gap-(--space-1)" testID={props.testID}>
