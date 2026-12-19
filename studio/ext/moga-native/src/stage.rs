@@ -891,16 +891,18 @@ impl Stage {
         let Some(shown) = &mut self.shown else {
             return;
         };
+        let mut shown_asked = false;
         for (id, ask) in &self.asks {
             if *id <= self.answered {
                 continue;
             }
             self.answered = *id;
-            // what solo and hide leave out may have changed: the frame is drawn again
-            self.last = None;
             let answered = serde_json::from_value::<Request>(ask.clone())
                 .map_err(|e| format!("request: {e}"))
-                .and_then(|req| shown.session.answer(req, None))
+                .and_then(|req| {
+                    shown_asked |= matches!(req, Request::Shown { .. });
+                    shown.session.answer(req, None)
+                })
                 .and_then(|step| match step {
                     Step::Done(v) => Ok(v),
                     _ => Err(
@@ -916,8 +918,13 @@ impl Stage {
                 },
             ));
         }
-        // solo and hide may draw another composition: the same one again (solo off) finds its places again
-        self.edited();
+        // solo and hide may draw another composition: the frame is drawn again, and the same composition again (solo
+        // off) finds its places again. Only then: every draw answers, and boxes, hit and values asked while dragging
+        // change nothing drawn, so hashing the composition for them took frame time from playing a heavy project.
+        if shown_asked {
+            self.last = None;
+            self.edited();
+        }
     }
 
     /// The time to draw: the paused time, or where playing has got to on the view's clock.
