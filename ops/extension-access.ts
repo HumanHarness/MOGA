@@ -10,6 +10,7 @@ import { coded, type ErrorCode } from '../core/error-code.ts';
 import { GRANTABLE, isGrantable, type Grantable } from '../core/extension-manifest.ts';
 import { log, newRef, type LoggedError } from '../core/log.ts';
 import type { Context } from './context.ts';
+import { valueOf } from '../core/tsx-values.ts';
 import { Lease } from './extension-lease.ts';
 import { onAccessChanged, projectKey, standing } from './extensions.ts';
 
@@ -61,9 +62,20 @@ const INPUT: Record<Grantable, readonly string[]> = {
   performance_keys: ['takes', 'channel', 'low', 'high', 'glideMs'],
   set_tsx_attrs: ['path', 'sets', 'expected'],
 };
-function within(name: Grantable, input: unknown, dir: string): boolean {
+type Sets = { path?: unknown; sets?: unknown };
+/** Whether an edit stays on the attributes the person bound, and writes only numbers there. */
+function bound({ path: rel, sets }: Sets, { reach }: Lease): boolean {
+  if (!reach || rel !== reach.path || !Array.isArray(sets)) return false;
+  return sets.every((x: { element?: unknown; attr?: unknown; value?: unknown } | null) => {
+    if (x?.element !== reach.element || typeof x.attr !== 'string' || !reach.attrs.includes(x.attr) || typeof x.value !== 'string') return false;
+    const v = valueOf(x.value);
+    return v.kind === 'number' || (v.kind === 'keys' && v.numeric);
+  });
+}
+function within(name: Grantable, input: unknown, lease: Lease, dir: string): boolean {
   if (input === undefined || input === null) return true;
   if (typeof input !== 'object' || !Object.keys(input).every((k) => INPUT[name].includes(k))) return false;
+  if (name === 'set_tsx_attrs' && !bound(input as Sets, lease)) return false;
   const { path: rel } = input as { path?: unknown };
   if (rel === undefined || !INPUT[name].includes('path')) return true;
   if (typeof rel !== 'string' || !/^compositions\/[^\\]+\.tsx$/.test(rel) || rel.split('/').some((s) => s === '' || s === '.' || s === '..')) return false;
@@ -89,11 +101,12 @@ function why(lease: Lease, ctx: Context, op: string | undefined, input: unknown)
   if (!(lease instanceof Lease)) return 'extension/denied';
   const dir = ctx.project?.dir;
   if (!dir || projectKey(dir) !== lease.project) return 'extension/stale';
-  return ended(lease) ?? (isGrantable(op) && lease.operations.includes(op) && within(op, input, dir) ? null : 'extension/denied');
+  return ended(lease) ?? (isGrantable(op) && lease.operations.includes(op) && within(op, input, lease, dir) ? null : 'extension/denied');
 }
 
 const SAYS = {
-  'extension/denied': (op: string) => `The extension may not do this (${op}). It may ask for ${GRANTABLE.join(', ')}, each within its project.`,
+  'extension/denied': (op: string) =>
+    `The extension may not do this (${op}). It may ask for ${GRANTABLE.join(', ')}, each within its project, and edits only to the numbers the person bound.`,
   'extension/stale': () => 'The extension was turned off, updated or its project closed. Open it again.',
   'extension/incompatible': () => 'The extension does not work with this version of MOGA.',
 } satisfies Partial<Record<ErrorCode, (op: string) => string>>;

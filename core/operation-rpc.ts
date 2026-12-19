@@ -41,6 +41,7 @@ import { missingMediaInputs, type MissingMediaResults } from './missing-media-rp
 import { applyTakeInput, type AppliedTake } from './performance-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import { extensionInputs, type ExtensionResults } from './extension-rpc.ts';
+import { panelInputs, type PanelResults } from './panel-rpc.ts';
 import { proxyInputs, type ProxyResults } from './proxy-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
@@ -136,6 +137,7 @@ export const rpcInputs = {
   apply_take: applyTakeInput,
   ...curvePresetInputs,
   ...extensionInputs,
+  ...panelInputs,
   ...renderInputs,
   ...proxyInputs,
   ...accountInputs,
@@ -380,6 +382,7 @@ export const rpcInputs = {
 
 export type RpcResults = CurvePresetResults &
   ExtensionResults &
+  PanelResults &
   ProjectColourResults &
   TimelineEditResults &
   RenderResults &

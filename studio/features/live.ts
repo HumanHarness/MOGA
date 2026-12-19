@@ -3,7 +3,9 @@
 // something with the show_in_studio operation; the Studio redraws, or goes there. It also tells how a download for the
 // project is going (a package imported from the online library), which the card being imported shows.
 import { PANEL_FILE } from '../../core/tool-panel.ts';
+import { heardPanel, loadExtensionPanels } from './extension-panel';
 import { loadToolPanel } from './tool-panel';
+import type { PanelShown } from '../../core/panel-rpc.ts';
 import { effect } from 'nsh';
 import { base, rpc, stillInProject, working } from '../api';
 import { here, perScope } from '../scope';
@@ -212,6 +214,7 @@ export function followProject() {
           if (!r.ok || !r.body) throw new Error(`events: ${r.status}`);
           opened = true;
           w.run(restoreProxies);
+          w.run(() => void loadExtensionPanels());
           // what was deleted while the stream was not listening (live sync catching up as a cloud project opens on
           // the web, another device's or a cloud agent's change while it reconnected) closes its tabs and pins now
           w.run(() => void (kept().pruned = dropMissing()));
@@ -232,9 +235,25 @@ export function followProject() {
                 .map((l) => l.slice(6))
                 .join('\n');
               if (!data) continue;
-              const e = JSON.parse(data) as { file?: string; show?: Show; download?: Download; presence?: Participant[]; job?: Job };
+              const e = JSON.parse(data) as {
+                file?: string;
+                show?: Show;
+                download?: Download;
+                presence?: Participant[];
+                job?: Job;
+                panel?: PanelShown;
+                extensions?: true;
+              };
               if (e.job) {
                 w.run(() => heardProxy(e.job!));
+                continue;
+              }
+              if (e.panel) {
+                w.run(() => heardPanel(e.panel!));
+                continue;
+              }
+              if (e.extensions) {
+                w.run(() => void loadExtensionPanels());
                 continue;
               }
               if (e.presence) {

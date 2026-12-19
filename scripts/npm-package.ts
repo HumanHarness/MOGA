@@ -127,7 +127,21 @@ async function buildPackage() {
     metafile: true,
     logLevel: 'warning',
   });
-  const imports = new Set([r, c, s].flatMap((b) => Object.values(b.metafile.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path))));
+  // the process an extension's panel runs in (ops/panel/guest.ts guestProgram())
+  const g = await build({
+    entryPoints: [path.join(ROOT, 'ops/panel/process.ts')],
+    outfile: path.join(OUT, 'dist/panel-guest.js'),
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node26',
+    packages: 'external',
+    metafile: true,
+    logLevel: 'warning',
+  });
+  const imports = new Set(
+    [r, c, s, g].flatMap((b) => Object.values(b.metafile.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path))),
+  );
   for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(OUT, f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'docs/npm/README.md'), path.join(OUT, 'README.md'));
   const pkg = packageJson(imports);

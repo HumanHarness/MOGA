@@ -204,6 +204,17 @@ features:
     controls: [preview-view-pick, preview-view-lost]
     keywords: [OCIO, 色彩, 显示器]
 
+  - id: extension-panel
+    en:
+      {
+        title: 'Extension panels',
+        what: "Experimental, and shown only where extensions are turned on: an installed extension's own panel. Put the last recorded gesture on other values, clear the recording, or open a panel again after it stopped.",
+      }
+    zh:
+      { title: '扩展面板', what: '实验功能，开启扩展后才会出现：已安装扩展自带的面板。可以把上次录制的手势换到别的数值上、清除录制，或在面板停止后重新打开。' }
+    controls: [extension-remap, extension-forget, extension-reopen]
+    keywords: [插件, plugin, extension]
+
   - id: graph-edit
     panel: graph
     en: { title: 'Edit nodes', what: 'Add and find nodes, wire and unwire them, group them and leave notes on them.' }

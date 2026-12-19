@@ -125,6 +125,8 @@ test/exchange.test.ts
 test/explicit-layers.test.ts
 test/export-rpc.test.ts
 test/extension-access.test.ts
+test/extension-panel-schedule.test.ts
+test/extension-panel.test.ts
 test/extensions.test.ts
 test/feature-review.test.ts
 test/feedback-carry.test.ts
@@ -293,6 +295,7 @@ test/packages.test.ts
 test/page-bake.test.ts
 test/page-frames.test.ts
 test/pages-relay.test.ts
+test/panel-events.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
