@@ -659,7 +659,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('move_keyframes', {
     fr: 'FR1',
     description:
-      "Move keyframes as picked on the timeline: each named by its element, value (element_params' name) and moment t (seconds from the element's start), all by the same number of frames (by, signed); copy: true copies them there instead, leaving them where they were too. Several values and elements in one change. Refused onto a keyframe of the same value that does not move (copying: onto any), earlier to before the element's start, or on a locked element. base: the version it was worked out on.",
+      "Move keyframes as picked on the timeline: each named by its element, value (element_params' name) and moment t (seconds from the element's start), all by the same number of frames (by, signed); copy: true copies them there instead, leaving them where they were too. Several values and elements in one change. A keyframe may go before the element's start or after its end, as in After Effects: it still shapes the value the element shows. Refused onto a keyframe of the same value that does not move (copying: onto any), or on a locked element. base: the version it was worked out on.",
     mutates: true,
     run: (ctx, i) =>
       keyframesEdit(ctx, i.composition, i.keys, i.base, (stops, ts, fps, where) => {
@@ -668,7 +668,6 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         const stay = i.copy ? stops : stops.filter((s) => !moving.has(f(s.t)));
         const moved = stops.filter((s) => moving.has(f(s.t))).map((s) => ({ ...s, t: (f(s.t) + i.by) / fps }));
         for (const m of moved) {
-          if (m.t < 0 && i.by < 0) throw new Error(`${where}: a keyframe would move before the element's start`);
           if (stay.some((s) => f(s.t) === f(m.t))) throw new Error(`${where}: a keyframe would land on another at ${m.t.toFixed(3)} s`);
         }
         return [...stay, ...moved].sort((a, b) => a.t - b.t);
@@ -677,7 +676,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('paste_keyframes', {
     fr: 'FR1',
     description:
-      "Paste keyframes copied on the timeline: each named by its element, value (element_params' name), the moment t it was copied from (seconds on the composition's clock), its value v and ease as element_params gives a stop. The earliest goes at at (seconds on the composition's clock, the playhead), the rest as far after as they were; onto elements when given (each taking every value copied), else each onto the element it came from. A keyframe already on that frame of the value is replaced. One change. Refused before an element's start, onto an element without that value, with a value the value cannot take, or on a locked element. base: the version it was worked out on.",
+      "Paste keyframes copied on the timeline: each named by its element, value (element_params' name), the moment t it was copied from (seconds on the composition's clock), its value v and ease as element_params gives a stop. The earliest goes at at (seconds on the composition's clock, the playhead), the rest as far after as they were; onto elements when given (each taking every value copied), else each onto the element it came from. A keyframe already on that frame of the value is replaced; one may land before an element's start or after its end. One change. Refused onto an element without that value, with a value the value cannot take, or on a locked element. base: the version it was worked out on.",
     mutates: true,
     run: (ctx, i) => {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -699,7 +698,6 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         (stops, _ts, fps, where, ks, p) => {
           const f = (t: number) => Math.round(t * fps);
           const pasted = ks.map((k) => {
-            if (f(k.t) < 0) throw new Error(`${where}: a keyframe would go before the element's start`);
             if (p.type === 'number' && !(typeof k.v === 'number' && Number.isFinite(k.v))) throw new Error(`${where} takes a finite number`);
             if (p.type === 'choice' && !p.options?.includes(String(k.v))) throw new Error(`${where} is one of ${p.options?.join(', ')}`);
             return { t: f(k.t) / fps, v: k.v, ...(k.ease !== undefined ? { ease: k.ease } : {}) };

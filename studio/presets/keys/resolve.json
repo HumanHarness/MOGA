@@ -46,6 +46,12 @@
       "ripple-trim-head": "mod+shift+[",
       "ripple-trim-tail": "mod+shift+]",
       "paste-insert": "mod+shift+v",
+      "separate-audio": null,
+      "tool-select": "a",
+      "tool-blade": "b",
+      "tool-ripple": "t",
+      "tool-slip": null,
+      "tool-pick": null,
       "nest-clips": null
     }
   }

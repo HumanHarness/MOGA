@@ -70,10 +70,11 @@ const makeStage = () =>
       waiting: { waiting: boolean };
       tuned: { error?: string };
       viewpoint: { n: number };
+      unplayable: { src: string; message: string; html: true; failed: true };
     }
   >('moga/stage', {
     props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'view', 'viewpoint'],
-    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint'],
+    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint', 'unplayable'],
   });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
@@ -488,6 +489,8 @@ export function EngineView(props: {
         if (follow.length) await sayFollowed();
       })}
       onWaiting={bind((d: { waiting: boolean }) => say({ type: 'waiting', waiting: d.waiting }))}
+      // an <Html> page the page server could not draw, or the page server itself: told as the engine page tells it
+      onUnplayable={bind((d: { src: string; message: string; html: true; failed: true }) => say({ type: 'unplayable', ...d }))}
       onEnded={bind(() => {
         playing.set(false);
         now = meta?.duration ?? now;

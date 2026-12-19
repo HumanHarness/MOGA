@@ -268,7 +268,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   the playhead, Shift/⌘/Ctrl adds it or takes it out, a press on an empty lane drops them); picked ones are drawn larger
   in the primary colour. Delete takes them out (`delete_keyframes`), a drag moves them all by whole frames
   (`move_keyframes`, the `picked` adapter of the held values in `studio/features/held-picked.ts`: drawn while held,
-  written once against the rows' version, never earlier than the element's start). Both operations refuse a locked
+  written once against the rows' version, before the element's start or past its end too: §7.11). Both operations refuse a locked
   element and a keyframe that is not there, and `move_keyframes` one that would land on a keyframe of its value that
   stays. A composition written with a media path is now named by id as it is written, as it is on read
   (`ops/project.ts` put), so an undo that brings such a path back is not rewritten behind the history's back, which
@@ -501,8 +501,9 @@ One pick, shared with the frame, and the same pick mode switch (default one at a
 
 <a id="snapping"></a>
 
-On by default, S toggles. Edges and the playhead snap to the playhead, other elements' edges, keyframes and whole
-seconds; a vertical line shows where.
+On by default, S toggles (also the magnet on the play bar, and on the canvas's zoom chip). Edges and the playhead snap
+to the playhead, other elements' edges, keyframes and whole seconds; a vertical line shows where. The same switch governs
+an element moved on the frame ([§7.19](#transform-box)).
 
 ### 7.3 Dropping things in
 
@@ -745,6 +746,25 @@ header renames with a double press and cuts its name in the middle as a layer's 
 - **Self-explaining.** No line on the panel says what a gesture does (松手写入 and the like). A control says what it is
   by its icon and its tooltip, and what it does by doing it; anything more opens on hover or press (progressive disclosure).
 
+<a id="tools"></a>
+**Editing tools** (_2026-12-19_, #2169). On a track composition the panel header holds, after the search field, the
+tools and then the actions (`studio/features/timeline-tools.tsx`); a layer composition keeps its own header. One tool is
+on; it says what a press or a drag on a clip does, and the pointer over a clip shows it ([§7.9](#cursors)):
+
+| Tool         | A press or drag on a clip                                                                   | Premiere Pro | DaVinci Resolve |
+| ------------ | ------------------------------------------------------------------------------------------- | ------------ | --------------- |
+| Select       | moves and trims, as before; a held Alt slips, Ctrl/⌘ inserts or ripples, for that drag only | V            | A               |
+| Blade        | splits the clip where it is pressed (`split_element`)                                       | C            | B               |
+| Ripple trim  | an edge drag ripples what comes after on the tracks that sync                               | B            | T               |
+| Slip         | a sideways drag moves the clip's source under it                                            | Y            | —               |
+| Pick forward | picks every clip from where it is pressed on; Shift: that track only                        | A            | —               |
+
+The actions after them work on the picked clips or at the playhead: split, ripple delete, insert a gap
+(`insert_gap`, [§7.6](#keys)) and split a video's own sound off (`separate_audio`). Each tool and action is a key action
+the presets bind; MOGA's own preset leaves the tools without keys, since its single letters already mean other things.
+When the header is narrow the actions fold into More first, then the tools. Roll and slide are not tools yet: they need
+an operation that moves the cut between two clips.
+
 ### 7.9 Pointer shapes
 
 <a id="cursors"></a>
@@ -801,7 +821,8 @@ desktop preview is now drawn natively by the engine, so the bar went with the DO
   shows 2–3 s solid at 4–5 s, and B's 0–2 s and 3–10 s translucent either side).
 - **Keyframes outside the layer.** Allowed, before its start and after its end, and at negative times of the
   composition: they shape the curve into what plays (as in After Effects) and `I3` keeps them. They are drawn faded
-  and are moved and picked like any other.
+  and are moved, pasted and picked like any other, on a layer as on a track's clip (`move_keyframes` and
+  `paste_keyframes` take them there; no keyframe is added at a cut or at the start for them).
 - **Sticky name.** When a bar's head is scrolled off the left of the lane, its name (and type icon) stays at the lane's
   left edge, inside the bar, until the bar's tail pushes it out (as Notion's timeline does).
 
@@ -980,7 +1001,9 @@ The keyframe value popover ([§7.13](#keyframe-rows)) and the floating toolbar o
 The picked elements are changed on the frame as After Effects' selection tool changes layers. One picked element shows
 its own box as drawn (turned and scaled with it, through a camera too), eight scale handles and its anchor; several
 share one box around them all, with their own boxes drawn thin inside. A drag on an element moves it, snapping its
-edges and middle to the frame's and to the other elements' (a dashed line shows each), Shift keeping to one axis; a
+edges and middle to the frame's and to the other elements' (a dashed line shows each) while snapping is on
+([§7.2](#snapping), one switch for time and space as in After Effects), ⌘ or Ctrl held as the move begins doing the other
+for that drag (After Effects and Photoshop flip snapping with it), Shift keeping to one axis; a
 corner handle scales evenly from the one across from it (`scale`; Alt: from the middle), Shift on it freely (both
 stretches, `scaleX` and `scaleY`), and a side handle stretches that one axis (`scaleX` or `scaleY`), along the element's
 own axes (several picked: each along its own); the turn handle (a ring on a stem 24 pt above the middle of the top edge,
@@ -989,6 +1012,11 @@ outside a corner turns it around its anchor, several around their box's middle (
 anchor moves the anchor alone (Pan Behind), so nothing moves on the frame. A thin box (a line of text) drops the handles
 too near its middle, so a drag on it still moves it. While dragging, the stage draws the change tuned, not written
 ([§6](#held)); letting go writes one `transform_elements` at the playhead, one undo.
+
+The picked elements go back to the frame's middle with ⌘ / Ctrl + Home (After Effects' Center In View) or the pick
+toolbar's crosshair, across alone with Alt + H and down alone with Alt + V (Figma's align, which with one element picked
+aligns to the frame). Their box as drawn is centred, so a turned or scaled element looks centred, and it is written as a
+drag would be: one `transform_elements` move at the playhead (`centreMove`), one undo.
 
 What the box is drawn from is the preview renderer's, behind one interface (`core/preview-boxes.ts`): `boxes(t, ids)`
 answers each element's local box, anchor, `matrix` (local pixels to frame pixels; only the best fit under perspective,

@@ -1,9 +1,11 @@
-// The key actions of quick track edits from the playhead (#1890; features/timeline-quick.ts), in shortcuts.ts's ACTIONS.
+// The key actions of quick track edits from the playhead (#1890; features/timeline-quick.ts) and the timeline's tools
+// (#2169; features/timeline-tools.tsx), in shortcuts.ts's ACTIONS.
 // Which scopes have them, and their keys, are the presets' (presets/keys/*.json).
 import { t as tr, type Translations } from 'nsh/i18n';
 import type { Action } from './key-presets';
 import { insertGap, nudgePicked, pickForward, pickUnder, rippleTrimToPlayhead } from './features/timeline-quick';
 import { pasteInsert } from './features/timeline-paste';
+import { separatePicked, timelineTool } from './features/timeline-tools';
 import { nestClips, nestable } from './features/precompose';
 import { picksOf } from './features/feedback';
 import { selection } from './store';
@@ -29,6 +31,13 @@ export const TRACK_ACTIONS: Action[] = [
   action('ripple-trim-head', 'shortcut.ripple_trim_head', () => void rippleTrimToPlayhead('head')),
   action('ripple-trim-tail', 'shortcut.ripple_trim_tail', () => void rippleTrimToPlayhead('tail')),
   action('paste-insert', 'shortcut.paste_insert', () => void pasteInsert()),
+  action('separate-audio', 'timeline.clip_separate_audio', () => void separatePicked()),
+  // the timeline's tools (timeline-tools.tsx, #2169)
+  action('tool-select', 'timeline.tool_select', () => timelineTool.set('select')),
+  action('tool-blade', 'timeline.tool_blade', () => timelineTool.set('blade')),
+  action('tool-ripple', 'timeline.tool_ripple', () => timelineTool.set('ripple')),
+  action('tool-slip', 'timeline.tool_slip', () => timelineTool.set('slip')),
+  action('tool-pick', 'timeline.tool_pick', () => timelineTool.set('pick')),
   // the picked clips nested as a track composition, as the clip menu's 嵌套为轨道合成 does
   action('nest-clips', 'shortcut.nest_clips', () => {
     const first = picksOf(selection())[0]?.layer;

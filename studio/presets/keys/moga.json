@@ -18,6 +18,9 @@
       "say": "enter",
       "focus": "f",
       "hide": "h",
+      "centre": "mod+home",
+      "centre-x": "alt+h",
+      "centre-y": "alt+v",
       "canvas-fit": "shift+1",
       "canvas-actual": "shift+0",
       "copy": "mod+c",
@@ -116,6 +119,12 @@
       "ripple-trim-head": "mod+shift+[",
       "ripple-trim-tail": "mod+shift+]",
       "paste-insert": "mod+shift+v",
+      "separate-audio": null,
+      "tool-select": null,
+      "tool-blade": null,
+      "tool-ripple": null,
+      "tool-slip": null,
+      "tool-pick": null,
       "nest-clips": null
     },
     "layers": {

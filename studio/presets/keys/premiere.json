@@ -4,7 +4,7 @@
   "notes": {
     "split": "Premiere's Add Edit (Ctrl/Cmd+K) splits on a track composition; the palette, Ctrl/Cmd+K everywhere else, opens from the rail's search there."
   },
-  "over": ["mod+k", "q"],
+  "over": ["c", "mod+k", "q", "v"],
   "sections": {
     "tracks": {
       "prev-cut": "up",
@@ -50,6 +50,12 @@
       "ripple-trim-head": "q",
       "ripple-trim-tail": "w",
       "paste-insert": "mod+shift+v",
+      "separate-audio": null,
+      "tool-select": "v",
+      "tool-blade": "c",
+      "tool-ripple": "b",
+      "tool-slip": "y",
+      "tool-pick": "a",
       "nest-clips": null
     }
   }
