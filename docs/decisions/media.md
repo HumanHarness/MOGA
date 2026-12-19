@@ -310,6 +310,24 @@ the view (`FrameCache::fill`), and so to disk, and stops when anything is asked 
 room, or after 30 fills that kept nothing; it fills only once the frame shown is kept, so filling never moves the
 clips away from a frame still to be drawn.
 
+<a id="clocks"></a>
+**Which clock a play runs on (#2225, #2226, #2227).** The native stage runs on the display's clock while it plays
+(`GpuRenderer::animating`): each display frame shows the film frame due when that display frame reaches the screen
+(`GpuFrame::shown_at`, which NSH predicts from the display's timing and how many display frames its frames have lately
+taken to be shown), and a display frame within the film frame shown keeps it (`GpuFrame::keep`: nothing drawn or
+presented). It used to wake itself on a timer thread at each film frame's start: NSH then drew at its next display
+frame, so a frame landed up to the timer's lateness (about 15.6 ms on Windows' default timer) plus a display frame late,
+and a 30 fps film missed the display frame it was due on, unevenly. Playing in real time with sound, the film's time is
+the sound card's (`Speaker::heard`): the card plays on by its own samples from where a play or seek put it, its clock
+smoothed over its buffers (`CardClock`: each buffer's instant jitters with its callback's lateness), and the picture
+shows where the card is when the frame is shown, so the sound is never moved while it plays. The picture used to be
+the clock and the sound followed it, jumping back whenever the two came more than 40 ms apart (`SLIP`): the display's
+and the card's clocks drift apart steadily, so a long play skipped or repeated sound again and again (5 minutes at a
+card 0.1 % fast, simulated: at least 5 jumps; on the card's clock, none). Without sound, and playing exact (#1534,
+whose film holds or slows with its frames), the display's clock stays the film's, and the sound is told where the film
+is when the frame is shown, so it no longer runs ahead of the picture by the render-to-display latency. Each move of
+the sound nobody asked for is counted, and a play logs them when it stops (`stage sound: N corrections over S s`).
+
 Two models check this design with TLC. `formal/play-clock` plays a film exact and in real time against a clock, with
 edits and undos between draws: a frame shown from the cache is the frame as it would draw now, a draw is kept under the
 key it started with, and an exact play never skips a frame, which it did when a frame shown from the cache was
