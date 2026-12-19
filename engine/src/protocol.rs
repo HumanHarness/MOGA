@@ -456,6 +456,13 @@ fn pixels(
 }
 
 impl Session {
+    /// The identity of what later frames draw ([`crate::frame_cache::identity`]): the composition loaded, with what
+    /// solo and hide leave out. None with no composition.
+    pub fn identity(&self) -> Option<u128> {
+        let comp = self.comp.as_ref()?;
+        Some(crate::frame_cache::identity(comp, &self.solo, &self.hidden))
+    }
+
     pub fn new(device_fonts: bool) -> Self {
         let mut painter = Painter::new(device_fonts);
         // pictures and clips: natively opened from the working folder; on the web asked of the host (`wants`)
