@@ -456,6 +456,7 @@ test/value-tune.test.ts
 test/version-grid-sound.test.ts
 test/version-grid-time.test.ts
 test/video-sound.test.ts
+test/viewpoint-monkey.test.ts
 test/wait-feedback.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
