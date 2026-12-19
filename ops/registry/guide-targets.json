@@ -4366,6 +4366,13 @@
       "file": "studio/features/export-encoding.tsx"
     },
     {
+      "id": "export-audio-codec",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/export-encoding.tsx"
+    },
+    {
       "id": "export-body",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
@@ -4601,13 +4608,13 @@
     {
       "id": "export-progress",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["exports", "preview"],
       "kind": "Chip",
       "label": {
         "en": "Exporting %{pct}% · %{n} more",
         "zh": "导出中 %{pct}% · 还有 %{n} 个"
       },
-      "file": "studio/features/export.tsx"
+      "file": "studio/features/export-menu.tsx"
     },
     {
       "id": "export-quality",
@@ -4629,6 +4636,34 @@
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/export-encoding.tsx"
+    },
+    {
+      "id": "export-sound-depth",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/export-sound.tsx"
+    },
+    {
+      "id": "export-sound-format",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/export-sound.tsx"
+    },
+    {
+      "id": "export-sound-kbps",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/export-sound.tsx"
+    },
+    {
+      "id": "export-sound-rate",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/export-sound.tsx"
     },
     {
       "id": "export-start",
@@ -4690,13 +4725,13 @@
     {
       "id": "export-video",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["exports", "preview"],
       "kind": "Button",
       "label": {
         "en": "Export",
         "zh": "导出"
       },
-      "file": "studio/features/export.tsx"
+      "file": "studio/features/export-menu.tsx"
     },
     {
       "id": "extension-forget",

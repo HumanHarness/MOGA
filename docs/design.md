@@ -24,6 +24,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/layer-switches.ts`
   - `core/placement.ts`
   - `core/sound-track.ts`
+  - `core/sound-formats.ts`
   - `core/sound-effect.ts`
   - `core/voice-presets.ts`
   - `core/sound-clip.ts`
@@ -353,6 +354,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/render-outputs.ts`
   - `ops/encode.ts`
   - `ops/sound-mix.ts`
+  - `ops/sound-export.ts`
   - `ops/loudness.ts`
   - `core/loudness-rpc.ts`
   - `ops/sound-tracks.ts`

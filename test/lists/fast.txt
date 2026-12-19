@@ -129,6 +129,8 @@ test/events.test.ts
 test/exchange.test.ts
 test/explicit-layers.test.ts
 test/export-rpc.test.ts
+test/export-sound-monkey.test.ts
+test/export-sound.test.ts
 test/extension-access.test.ts
 test/extension-panel-schedule.test.ts
 test/extension-panel.test.ts
