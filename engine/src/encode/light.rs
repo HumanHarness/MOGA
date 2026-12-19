@@ -76,13 +76,11 @@ impl Meter {
     }
 
     pub fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("moga-gpu light"),
-            source: wgpu::ShaderSource::Wgsl(
-                (crate::colour::wgsl() + include_str!("nv12.wgsl") + include_str!("light.wgsl"))
-                    .into(),
-            ),
-        });
+        let shader = crate::wgsl::module(
+            device,
+            "moga-gpu light",
+            &(crate::colour::wgsl() + include_str!("nv12.wgsl") + include_str!("light.wgsl")),
+        );
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("moga-gpu light"),
             entries: &[

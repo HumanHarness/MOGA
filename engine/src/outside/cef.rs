@@ -285,10 +285,10 @@ struct Blit {
 
 impl Blit {
     fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("moga-gpu outside blit"),
-            source: wgpu::ShaderSource::Wgsl(
-                r#"
+        let module = crate::wgsl::module(
+            device,
+            "moga-gpu outside blit",
+            &r#"
 @group(0) @binding(0) var src: texture_2d<f32>;
 struct Origin { at: vec2i, pad: vec2i };
 @group(0) @binding(1) var<uniform> origin: Origin;
@@ -298,10 +298,8 @@ struct Origin { at: vec2i, pad: vec2i };
 }
 @fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
   return textureLoad(src, vec2i(p.xy) + origin.at, 0);
-}"#
-                .into(),
-            ),
-        });
+}"#,
+        );
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("moga-gpu outside blit"),
             layout: None,

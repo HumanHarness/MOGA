@@ -607,10 +607,7 @@ fn copy_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 ";
 
 fn copy_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("moga frame cache copy"),
-        source: wgpu::ShaderSource::Wgsl(COPY.into()),
-    });
+    let module = crate::wgsl::module(device, "moga frame cache copy", COPY);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("moga frame cache copy"),
         layout: None,

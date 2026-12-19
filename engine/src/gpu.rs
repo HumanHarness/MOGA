@@ -427,19 +427,17 @@ impl Renderer {
         queue: wgpu::Queue,
         output: wgpu::TextureFormat,
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("moga-gpu"),
-            source: wgpu::ShaderSource::Wgsl(
-                [
-                    crate::colour::wgsl().as_str(),
-                    include_str!("shaders.wgsl"),
-                    include_str!("ocio.wgsl"),
-                    include_str!("pictures.wgsl"),
-                ]
-                .concat()
-                .into(),
-            ),
-        });
+        let shader = crate::wgsl::module(
+            &device,
+            "moga-gpu",
+            &[
+                crate::colour::wgsl().as_str(),
+                include_str!("shaders.wgsl"),
+                include_str!("ocio.wgsl"),
+                include_str!("pictures.wgsl"),
+            ]
+            .concat(),
+        );
         let storage = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -584,16 +582,14 @@ impl Renderer {
                 count: None,
             }],
         });
-        let shader_vs = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("moga-gpu shader vs"),
-            source: wgpu::ShaderSource::Wgsl(
-                "@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n\
+        let shader_vs = crate::wgsl::module(
+            &device,
+            "moga-gpu shader vs",
+            "@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n\
                    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));\n\
                    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);\n\
-                 }\n"
-                    .into(),
-            ),
-        });
+                 }\n",
+        );
         let boxes = pipeline(&flat, "box_vs", "box_fs", WORK, over);
         let paths = pipeline(&flat, "path_vs", "path_fs", WORK, over);
         let with_mask = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1928,12 +1924,7 @@ impl Renderer {
         if self.shader_pipes.contains_key(&key) {
             return key;
         }
-        let module = self
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("moga-gpu <Shader>"),
-                source: wgpu::ShaderSource::Wgsl(shader.wgsl.as_str().into()),
-            });
+        let module = crate::wgsl::module(&self.device, "moga-gpu <Shader>", &shader.wgsl);
         let groups = [Some(&self.shader_group), Some(&self.group2)];
         let layout = self
             .device
@@ -3892,10 +3883,7 @@ pub async fn device(
 /// The pass that draws one texture into a smaller one in `format`, each texel the mean of the area it covers
 /// (mips.wgsl): a picture's mip levels ([`Renderer::mipped`]) and a frame read back shrunk ([`Renderer::shrunk`]).
 fn mip_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("moga-gpu mips"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("mips.wgsl").into()),
-    });
+    let shader = crate::wgsl::module(device, "moga-gpu mips", include_str!("mips.wgsl"));
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("moga-gpu mips"),
         layout: None,

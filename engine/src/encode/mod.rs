@@ -395,10 +395,7 @@ impl Convert {
                     .replace("UV_FORMAT", uv),
             );
         }
-        device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("moga-gpu planes"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        })
+        crate::wgsl::module(device, "moga-gpu planes", &source)
     }
 
     fn fragments(&self, device: &wgpu::Device) -> [wgpu::RenderPipeline; 2] {
