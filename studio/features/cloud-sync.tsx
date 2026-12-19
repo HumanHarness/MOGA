@@ -102,7 +102,8 @@ onScope((s) => {
   let gone = '';
   let over = 0;
   let reader = false;
-  let lost = false;
+  /** the cleared projects said in this window, by name */
+  const lost = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** the project last asked about, when, and how long until the next ask */
   let asked: { id: string | undefined; at: number; wait: number } | null = null;
@@ -137,11 +138,10 @@ onScope((s) => {
         timer = setTimeout(look, SOON);
         // this copy became a reader (past the plan's limit, the organization unpaid): a value held now is let go, not
         // written into a project that may not change (docs/decisions/studio.md#held-values)
-        // projects the browser cleared since the last visit (web version): said once in this window
-        if (!lost && status()?.local?.lost?.length) {
-          lost = true;
-          for (const line of lostLines(status())) tell(line, undefined, true);
-        }
+        // projects the browser cleared (web version), since the last visit or under the open tab: each said once in
+        // this window, a later loss too
+        for (const line of lostLines(status(), lost)) tell(line, undefined, true);
+        for (const p of status()?.local?.lost ?? []) lost.add(p.name);
         const read = !!(l && l.state !== 'off' && l.read);
         if (read && !reader) cancelHeld();
         reader = read;

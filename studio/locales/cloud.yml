@@ -1361,3 +1361,13 @@ cloud.local_lost_gone:
   de: 'Dieser Browser hat die Projekte gelöscht, die diese Website gespeichert hatte: %{names}. Sie waren nicht mit der Cloud synchronisiert und lassen sich nicht zurückholen.'
   fr: 'Ce navigateur a effacé les projets que ce site gardait : %{names}. Ils n’étaient pas synchronisés avec le cloud et ne peuvent pas être récupérés.'
   pt: 'Este navegador apagou os projetos que este site guardava: %{names}. Eles não estavam sincronizados com a nuvem e não podem ser recuperados.'
+cloud.local_lost_open:
+  en: 'This browser cleared the projects this site kept: %{names}. Another tab of this site that still has one open saves it again; with none open, it cannot be brought back.'
+  zh: '浏览器清除了这个网站保存的工程：%{names}。如果这个网站的另一个标签页还开着其中的工程，它会重新保存；没有标签页开着的，已无法找回。'
+  zh-Hant: '瀏覽器清除了這個網站儲存的專案：%{names}。如果這個網站的另一個分頁還開著其中的專案，它會重新儲存；沒有分頁開著的，已無法找回。'
+  ja: 'このブラウザがこのサイトに保存されていたプロジェクトを消去しました：%{names}。このサイトの別のタブで開いているものは、そのタブがもう一度保存します。どのタブでも開いていないものは元に戻せません。'
+  ko: '이 브라우저가 이 사이트에 저장된 프로젝트를 지웠습니다: %{names}. 이 사이트의 다른 탭에 열려 있는 프로젝트는 그 탭이 다시 저장합니다. 어느 탭에도 열려 있지 않은 것은 되돌릴 수 없습니다.'
+  es: 'Este navegador borró los proyectos que guardaba este sitio: %{names}. Otra pestaña de este sitio que aún tenga uno abierto lo guarda de nuevo; sin ninguna abierta, no se puede recuperar.'
+  de: 'Dieser Browser hat die Projekte gelöscht, die diese Website gespeichert hatte: %{names}. Ein anderer Tab dieser Website, in dem eines noch offen ist, speichert es erneut; ist es nirgends offen, lässt es sich nicht zurückholen.'
+  fr: 'Ce navigateur a effacé les projets que ce site gardait : %{names}. Un autre onglet de ce site où l’un d’eux est encore ouvert l’enregistre à nouveau ; s’il n’est ouvert nulle part, il ne peut pas être récupéré.'
+  pt: 'Este navegador apagou os projetos que este site guardava: %{names}. Outra aba deste site que ainda tenha um aberto o salva de novo; sem nenhuma aberta, não pode ser recuperado.'
