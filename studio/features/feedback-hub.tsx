@@ -36,7 +36,7 @@ function Sides() {
 }
 
 const MODES: { mode: AgentMode; icon: IconName; title: Parameters<typeof tr>[0]; detail: Parameters<typeof tr>[0] }[] = [
-  { mode: 'builtin', icon: 'bot', title: 'feedback.to_chat', detail: 'hub.mode_builtin' },
+  { mode: 'builtin', icon: 'agent-spark', title: 'feedback.to_chat', detail: 'hub.mode_builtin' },
   { mode: 'mcp', icon: 'plug', title: 'feedback.outside', detail: 'hub.mode_mcp' },
 ];
 

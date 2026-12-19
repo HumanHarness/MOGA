@@ -42,7 +42,6 @@ import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
 import type { LayerSwitches, RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
-import { keyMarks } from '../../core/key-shape.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
 import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 import { refused } from '../../core/error-code.ts';
@@ -533,6 +532,19 @@ function playsOf(el: TsxEl): { from: number; speed: number } | undefined {
   return speed === null || offset === null ? undefined : { from: offset, speed };
 }
 
+/** What a sound or a video plays, to draw its waveform (RowClip.wave): its file, offset and speed, and its volume. None
+ * when its speed or time is keyed (its source time is then not a straight line), or it names no file. */
+function waveOf(dir: string, el: TsxEl): RowClip['wave'] | undefined {
+  if ((el.tag !== 'Video' && el.tag !== 'Audio') || el.attrs.time !== undefined || !el.attrs.src) return;
+  const src = valueOf(el.attrs.src);
+  const speed = numberOf(el, 'speed') ?? 1;
+  const offset = numberOf(el, 'offset') ?? 0;
+  if (src.kind !== 'text' || speed === null || offset === null) return;
+  const v = el.attrs.volume === undefined ? null : valueOf(el.attrs.volume);
+  const volume = v?.kind === 'number' ? v.n : v?.kind === 'keys' && v.numeric ? v.stops.map((s) => ({ at: s.at, value: s.value as number })) : undefined;
+  return { src: videoPath(dir, src.text), offset, speed, ...(volume !== undefined && volume !== 1 ? { volume } : {}) };
+}
+
 /** The files the videos at and under `el` play, as their rows read their lengths. */
 function clipFiles(dir: string, el: TsxEl): string[] {
   const src = el.tag === 'Video' && el.attrs.src ? valueOf(el.attrs.src) : null;
@@ -548,16 +560,20 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
   const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
-  // a track's clip's keyframes: its keyframe chip's counts and the marks along its foot (RowClip keys, marks)
-  const clipKeys = new Map<string, Pick<RowClip, 'keys' | 'marks'>>();
-  const keysOf = (el: TsxEl): Pick<RowClip, 'keys' | 'marks'> => {
-    const lists = Object.values(el.attrs).flatMap((src) => {
-      const v = valueOf(src);
-      return v.kind === 'keys' ? [v.stops.map((k) => ({ t: k.at, ease: k.ease }))] : [];
-    });
+  // a track's clip's keyframes, as its keyframe chip counts them (RowClip keys): its own and its nodes', which share its time
+  const clipKeys = new Map<string, Pick<RowClip, 'keys'>>();
+  const keysOf = (el: TsxEl): Pick<RowClip, 'keys'> => {
+    const own = (e: TsxEl): { t: number }[][] => [
+      ...Object.values(e.attrs).flatMap((src) => {
+        const v = valueOf(src);
+        return v.kind === 'keys' ? [v.stops.map((k) => ({ t: k.at }))] : [];
+      }),
+      ...e.children.flatMap(own),
+    ];
+    const lists = own(el);
     if (!lists.length) return {};
     const frames = lists.reduce((n, l) => n + new Set(l.map((k) => Math.round(k.t * c.fps))).size, 0);
-    return { keys: { values: lists.length, frames }, marks: keyMarks(lists, c.fps) };
+    return { keys: { values: lists.length, frames } };
   };
   // the layer row switches and label, as set_layers writes them (docs/decisions/tsx-format.md#switches)
   const switches = (el: TsxEl): LayerSwitches => {
@@ -598,6 +614,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       // a video has a time of its own (format 2.0): its file starts where its row does
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
       const plays = file ? playsOf(el) : undefined;
+      const wave = waveOf(ctx.project.dir, el);
       const clip = {
         element: id,
         ...(file ? { src: file } : {}),
@@ -606,6 +623,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
         ...(holds.length ? { holds } : {}),
         ...(plays ? { plays } : {}),
         ...previewOf(ctx.project.dir, el),
+        ...(wave ? { wave } : {}),
       };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       const filmed = canSwitchDepth(el);
@@ -666,6 +684,15 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
     .filter((el) => el.tag === 'Marker' && typeof text(el, 'at') === 'number')
     .map((el) => ({ id: el.id, at: text(el, 'at') as number, text: String(text(el, 'text') ?? '') }));
   const version = history.head(ctx.project)?.id ?? null;
+  // a track's clip's nodes, in the order written (RowClip nodes)
+  const nodesOf = (r: TimelineRow): Pick<RowClip, 'nodes'> => {
+    const order = r.tsx?.children ?? [];
+    const kids = rows
+      .filter((x) => x.layer?.group === r.id && x.tsx)
+      .map((x) => ({ id: x.id, tag: x.tsx!.tag, keyed: x.tsx!.keyed }))
+      .sort((a, b) => order.indexOf(a.id.slice(r.id.length + 1)) - order.indexOf(b.id.slice(r.id.length + 1)));
+    return kids.length ? { nodes: kids } : {};
+  };
   // a track composition: its tracks, top first, each with the clips it holds (by their path, `<track>/<clip>`, which
   // the track operations take), numbered from the bottom as the JSON tracks are
   if (tracked) {
@@ -685,7 +712,9 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           ...(on('sync') === false ? { sync: false } : {}),
           clips: rows
             .filter((r) => r.layer?.group === t.id)
-            .flatMap((r) => r.clips.map((clip) => ({ ...clip, ...clipSwitches(r.layer), ...clipKeys.get(r.id), ...(r.tsx ? { tsx: r.tsx } : {}) })))
+            .flatMap((r) =>
+              r.clips.map((clip) => ({ ...clip, ...clipSwitches(r.layer), ...clipKeys.get(r.id), ...(r.tsx ? { tsx: r.tsx } : {}), ...nodesOf(r) })),
+            )
             .sort((a, b) => a.start - b.start),
         };
       })

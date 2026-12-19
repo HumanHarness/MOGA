@@ -494,6 +494,12 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     item 6), where moga-play's IOSurface import applies. CEF is not packaged with the app yet: the Studio needs
     `CEF_PATH` and a moga-gpu built `--features cef` (`MOGA_GPU`, or `engine/target/release`). Without one, a page is
     drawn as nothing and the console says why once.
+  - **The native desktop preview** (`studio/ext/moga-native/src/pages.rs`) asks the same relay as the engine worker:
+    after each frame it draws with pages, one request at a time on a thread of its own, the next frame's pages while
+    playing, the owed ones again (at most 100 times) while still. What comes is handed into its session (`outside`) and
+    the frame drawn again. A frame with pages is not kept in its frame cache, since the page server keeps their frames.
+    A page the server cannot draw, or the server itself failing, is told as the engine page tells it (`unplayable`).
+    The page server paints in software on Linux and Windows, so `<Html>` pages show on a machine with no GPU too.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
   GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
   export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.

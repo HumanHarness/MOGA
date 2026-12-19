@@ -9,6 +9,7 @@ import { hasTsxParser, isBytes, type Bytes, type Change, type Lease, type Origin
 import { needsProjectFiles, projectFont, unsupported } from './sync-kinds.ts';
 import { flightOf, unsureOf, type Flight, type Link } from './live-link.ts';
 import type { Agreed, CopyRecord, LiveSyncOptions } from './live-options.ts';
+import { namedByRoom } from './live-sealed.ts';
 
 /** How many asks run here a copy record keeps (the newest). */
 const RAN_KEPT = 200;
@@ -34,7 +35,15 @@ export function resumeFiles(dir: string, agreed: Agreed, lazy?: boolean) {
 export const support = (o: LiveSyncOptions) => ({ projectFiles: hasTsxParser(), projectSources: !!o.media });
 
 /** What to measure offline edits against after a restart. */
-export function agreement(o: LiveSyncOptions, rev: number, files: Files, base: Files | null, fetching: Map<string, Bytes>, recover: Set<string>): Agreed {
+export function agreement(
+  o: LiveSyncOptions,
+  rev: number,
+  files: Files,
+  base: Files | null,
+  fetching: Map<string, Bytes>,
+  recover: Set<string>,
+  over: Record<string, string> = {},
+): Agreed {
   return {
     ...support(o),
     ...(recover.size && { recover: [...recover] }),
@@ -42,6 +51,7 @@ export function agreement(o: LiveSyncOptions, rev: number, files: Files, base: F
     files,
     ...(base && !Object.keys(files).length ? { base } : {}),
     ...(fetching.size ? { fetching: Object.fromEntries(fetching) } : {}),
+    ...(Object.keys(over).length ? { fetchingOver: over } : {}),
   };
 }
 
@@ -101,8 +111,9 @@ export class CopyKeep {
   // Keep font sheets with their faces and snapshot repairs together. Other media follow the documents
   // in the next change, carrying the same attribution when no new commit was made meanwhile.
   private later?: Origin;
-  batch(all: Change[], o: LiveSyncOptions, recover: Set<string>, files?: string[]) {
-    const bytes = (c: Change) => 'value' in c && isBytes(c.value) && !!o.media && !projectFont(c.file) && !recover.has(c.file);
+  batch(all: Change[], o: LiveSyncOptions, recover: Set<string>, files?: string[], room: Files = {}) {
+    // bytes the room names already (a file moved here) send nothing up, so they go with the rest: a move stays whole
+    const bytes = (c: Change) => 'value' in c && isBytes(c.value) && !!o.media && !projectFont(c.file) && !recover.has(c.file) && !namedByRoom(room, c.value);
     const changes = all.some(bytes) && !all.every(bytes) ? all.filter((c) => !bytes(c)) : all;
     let from = changes.length ? o.origin?.(files) : undefined;
     if (from && !from.commits?.length && this.later) from = this.later;

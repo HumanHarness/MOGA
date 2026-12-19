@@ -193,24 +193,17 @@ fn inspection_lists_what_a_person_chooses_from_and_what_moga_cannot_use() {
     let display = i.spaces.iter().find(|s| s.name == "sRGB Display").unwrap();
     assert_eq!(display.reference, Reference::Display);
     assert!(i.spaces.iter().find(|s| s.name == "Raw").unwrap().is_data);
+    // a built-in transform MOGA has (#2007): the space is used like any other
     let builtin = i
         .spaces
         .iter()
         .find(|s| s.name == "ACEScct (built-in)")
         .unwrap();
-    assert!(
-        !builtin.usable
-            && builtin
-                .why
-                .as_deref()
-                .unwrap()
-                .contains("ACEScct_to_ACES2065-1"),
-        "{builtin:?}"
-    );
-    assert_eq!(i.spaces.iter().filter(|s| !s.usable).count(), 1);
-    // media is read in a space that holds colour and reaches the reference; data and the built-in one are not
+    assert!(builtin.usable && builtin.input, "{builtin:?}");
+    assert!(i.spaces.iter().all(|s| s.usable));
+    // media is read in a space that holds colour and reaches the reference; data is not
     let input = |n: &str| i.spaces.iter().find(|s| s.name == n).unwrap().input;
-    assert!(input("ACEScg") && input("Film Log") && !input("Raw") && !input("ACEScct (built-in)"));
+    assert!(input("ACEScg") && input("Film Log") && !input("Raw"));
     assert_eq!(i.displays.len(), 1);
     let views: Vec<&str> = i.displays[0]
         .views
@@ -227,10 +220,13 @@ fn inspection_lists_what_a_person_chooses_from_and_what_moga_cannot_use() {
     assert_eq!(i.environment["LUT_DIR"], "luts");
     let files: Vec<&str> = i.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(files, ["luts/film-curve.spi1d", "luts/film-look.cube"]);
-    // converting through the unusable space says why, naming it
-    let e = c.processor("ACEScct (built-in)", "ACEScg").unwrap_err();
-    assert_eq!(e.code, ErrorCode::Unsupported);
-    assert_eq!(e.space.as_deref(), Some("ACEScct (built-in)"));
+    // the built-in ACEScct decodes its grey, (log2(0.18) + 9.72) / 17.52, to 0.18 in ACEScg
+    let code = (0.18f32.log2() + 9.72) / 17.52;
+    let grey = c
+        .processor("ACEScct (built-in)", "ACEScg")
+        .unwrap()
+        .apply_rgb([code; 3]);
+    assert!(grey.iter().all(|v| (v - 0.18).abs() < 1e-5), "{grey:?}");
     let e = c.processor("ACEScg", "Rec.2020").unwrap_err();
     assert_eq!(e.code, ErrorCode::UnknownSpace);
     // names, aliases and roles, without regard to case
@@ -771,4 +767,68 @@ fn views_match_opencolorios_display_view_transform() {
         }
     }
     eprintln!("views within {worst:e} of OpenColorIO");
+}
+
+/// A config of two spaces: the reference, and one a built-in transform away from it.
+fn builtin_config(style: &str) -> Config {
+    Config::load(&Bundle {
+        config: format!(
+            "ocio_profile_version: 2.6\nroles:\n  aces_interchange: a\ncolorspaces:\n  - !<ColorSpace>\n    name: a\n  - !<ColorSpace>\n    name: b\n    from_scene_reference: !<BuiltinTransform> {{style: {style}}}\n"
+        ),
+        ..Bundle::default()
+    })
+    .unwrap()
+}
+
+/// How close MOGA's built-in transforms must land to OpenColorIO's: its built-in curves are tables sampled from the
+/// formulas MOGA evaluates (fixed.rs), 4096 entries or one a half float, read with linear interpolation. Measured
+/// on Linux: 36 styles both ways on 18 colours within 3.5e-5 (ADX's inverse and PQ, where a half float's step is
+/// widest against the curve's bend); everything else, matrices and the fixed functions, within 6e-8.
+const TABLE_TOLERANCE: f32 = 1e-4;
+
+#[test]
+fn built_in_transforms_match_opencolorio_both_ways() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixture/ocio");
+    let r: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("builtins.json")).unwrap()).unwrap();
+    let samples: Vec<[f32; 3]> = r["samples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(triple)
+        .collect();
+    let mut compared = 0;
+    for row in r["styles"].as_array().unwrap() {
+        let style = row["style"].as_str().unwrap();
+        let direction = row["direction"].as_str().unwrap();
+        let c = builtin_config(style);
+        let p = match direction {
+            "forward" => c.processor("a", "b"),
+            _ => c.processor("b", "a"),
+        }
+        .unwrap();
+        for (s, want) in samples.iter().zip(row["rgb"].as_array().unwrap()) {
+            // a colour past what single precision holds (a Log curve decoding a code of 16) is not compared
+            if want.as_array().unwrap().iter().any(|v| v.is_string()) {
+                continue;
+            }
+            let want = triple(want);
+            let got = p.apply_rgb(*s);
+            assert!(
+                off(want, got) <= TABLE_TOLERANCE,
+                "{style} ({direction}) of {s:?}: OpenColorIO {want:?}, MOGA {got:?}"
+            );
+            compared += 1;
+        }
+    }
+    assert!(compared > 1200, "{compared}");
+}
+
+#[test]
+fn a_built_in_style_moga_lacks_is_reported_with_its_name() {
+    // an ACES 1 output transform
+    let c = builtin_config("ACES-OUTPUT - ACES2065-1_to_CIE-XYZ-D65 - SDR-VIDEO_1.0");
+    let e = c.processor("a", "b").unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unsupported);
+    assert!(e.message.contains("SDR-VIDEO_1.0"), "{}", e.message);
 }

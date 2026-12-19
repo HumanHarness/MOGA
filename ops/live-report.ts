@@ -2,8 +2,10 @@
 // with no answer from the room yet, so no one reads it as synced while either is true (formal/sync/Status.tla). And
 // the room's refusal as a code the Studio words with a next step (core/error-code.ts), its English kept for the log.
 import type { ErrorCode } from '../core/error-code.ts';
-import { same, type Files, type FromRoom } from '../core/sync-patch.ts';
+import { readOnly, same, type Bytes, type Change, type Files, type FromRoom } from '../core/sync-patch.ts';
+import { hubStatus } from './hub.ts';
 import { unsureOf, type Link } from './live-link.ts';
+import type { SyncStatus } from './live-options.ts';
 
 /** pending: files written here since the room last agreed with them, not sent yet (offline, waiting for the gather or
  * for media to upload, held by a running turn, or a reader's); unconfirmed: files of the change sent that the room has
@@ -30,12 +32,72 @@ export function waiting(link: Link, dirty: ReadonlySet<string>, wrote: ReadonlyS
 /** After a restart (or a pause) every file is changed here (dirty) until measured, since which were written is kept
  * in memory only. Of those not seen written, the ones that differ from what the room agreed (shadow) were written while
  * this copy did not look: they wait to be sent (pending); one the same is no change and is not said as one. read: the
- * files on disk, read as a send reads them (under the project's lock). formal/sync/Status.tla Restart. */
-export function unmeasured(shadow: Files, dirty: ReadonlySet<string>, wrote: ReadonlySet<string>, read: (files: string[]) => Files): string[] {
+ * files on disk, read as a send reads them (under the project's lock). unread: whether a file could not be read then
+ * (live-unread.ts): it reads as the room has it, but what it holds is not known, so it waits too until it can be read
+ * (then a send agrees on it if it is the same). formal/sync/Status.tla Restart. */
+export function unmeasured(
+  shadow: Files,
+  dirty: ReadonlySet<string>,
+  wrote: ReadonlySet<string>,
+  read: (files: string[]) => Files,
+  unread: (f: string) => boolean,
+): string[] {
   const files = [...dirty].filter((f) => !wrote.has(f));
   if (!files.length) return [];
   const local = read(files);
-  return files.filter((f) => !same(shadow[f], local[f]));
+  return files.filter((f) => unread(f) || !same(shadow[f], local[f]));
+}
+
+/** Of a copy's files changed here (its dirty set, shared with it), the ones a write was seen in since they were last
+ * sent: what `waiting` says is pending. */
+export class Writes {
+  private readonly wrote = new Set<string>();
+  private readonly dirty: Set<string>;
+  constructor(dirty: Set<string>) {
+    this.dirty = dirty;
+  }
+  /** Written here: changed, and waiting to be sent. */
+  touch = (files: Iterable<string>) => {
+    for (const f of files) {
+      this.dirty.add(f);
+      this.wrote.add(f);
+    }
+  };
+  /** The same as the room's again: no longer changed, nor waiting. */
+  agree = (f: string) => void (this.dirty.delete(f), this.wrote.delete(f));
+  /** Sent: waiting again only once written again. */
+  sent(changes: readonly Change[]) {
+    for (const c of changes) this.wrote.delete(c.file);
+  }
+  /** The files changed here not yet measured that differ from the room's (or cannot be read now) are writes (`unmeasured`). */
+  measure(shadow: Files, read: (files: string[]) => Files, unread: { has(f: string): boolean }) {
+    this.touch(unmeasured(shadow, this.dirty, this.wrote, read, (f) => unread.has(f)));
+  }
+  waiting(link: Link, held: readonly string[]): Waiting {
+    return waiting(link, this.dirty, this.wrote, held);
+  }
+}
+
+/** What moves between this device and the cloud, as a status says it: this copy's upload, other copies' (incoming), the
+ * files on their way here with how far (received), the ones a lazy copy left in the cloud (away), the file whose upload
+ * the Hub refused for want of space (full) and the changes waiting for the project's key (locked, live-sealed.ts). */
+export function moving(
+  uploading: SyncStatus['uploading'],
+  incoming: NonNullable<SyncStatus['incoming']>,
+  fetching: ReadonlyMap<string, Bytes>,
+  received: ReadonlyMap<string, number>,
+  away: ReadonlyMap<string, Bytes>,
+  full: string | undefined,
+  locked: ReadonlySet<string>,
+): Pick<SyncStatus, 'uploading' | 'incoming' | 'fetching' | 'away' | 'full' | 'locked'> {
+  return {
+    ...(uploading ? { uploading } : {}),
+    ...(Object.keys(incoming).length ? { incoming: { ...incoming } } : {}),
+    ...(fetching.size ? { fetching: Object.fromEntries([...fetching].map(([f, b]) => [f, { done: received.get(f) ?? 0, total: b.$bytes.size }])) } : {}),
+    ...(away.size ? { away: Object.fromEntries([...away].map(([f, b]) => [f, b.$bytes.size])) } : {}),
+    ...(full ? { full } : {}),
+    ...(locked.size ? { locked: [...locked] } : {}),
+  };
 }
 
 type RoomCode = NonNullable<Extract<FromRoom, { t: 'error' }>['code']>;
@@ -43,3 +105,17 @@ type RoomCode = NonNullable<Extract<FromRoom, { t: 'error' }>['code']>;
  * this version of MOGA too old for its files. */
 const ROOM_CODES: Partial<Record<RoomCode, ErrorCode>> = { access: 'sync/access_ended', upgrade: 'sync/upgrade' };
 export const roomErrorCode = (code: RoomCode | undefined): ErrorCode | undefined => (code ? ROOM_CODES[code] : undefined);
+
+/** What stops this copy syncing as a status says it: an error (the room's refusal with its code, or another's), and
+ * why it only views (reading: the room said so; null while it edits). */
+export function refused(error: string | undefined, code: ErrorCode | undefined, reading: { limit: number; moved?: true } | null) {
+  return {
+    ...(error ? { error } : {}),
+    ...(error && code ? { code } : {}),
+    ...(reading !== null ? { read: readOnly(reading.limit, reading.moved) } : {}),
+  };
+}
+
+/** Whether an upload was refused for want of space, as the Hub answers it (cloud/full: a 413 it marks full), never as
+ * the words say: an offline error names its address, and a chunk too large is a 413 too. Said as the status's `full`. */
+export const spaceFull = (e: unknown) => hubStatus(e) === 413 && (e as { code?: string }).code === 'cloud/full';

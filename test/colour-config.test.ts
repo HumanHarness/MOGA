@@ -21,7 +21,7 @@ function copied(ctx: ReturnType<typeof createContext>): string {
   return to;
 }
 
-test('inspect_colour_config lists spaces, roles, displays and views, and which spaces MOGA cannot use', async () => {
+test('inspect_colour_config lists spaces, roles, displays and views, and which spaces MOGA can use', async () => {
   const ctx = createContext(tmpProject());
   const r = await run(ctx, 'inspect_colour_config', { config: FIXTURE });
   assert.equal(r.name, 'moga-mini-v1');
@@ -36,12 +36,12 @@ test('inspect_colour_config lists spaces, roles, displays and views, and which s
     r.files.map((f: { path: string }) => f.path),
     ['luts/film-curve.spi1d', 'luts/film-look.cube'],
   );
-  const unusable = r.spaces.filter((s: { usable: boolean }) => !s.usable);
+  // every space converts, the one made of OpenColorIO's built-in ACEScct transform too (#2007)
   assert.deepEqual(
-    unusable.map((s: { name: string }) => s.name),
-    ['ACEScct (built-in)'],
+    r.spaces.filter((s: { usable: boolean }) => !s.usable),
+    [],
   );
-  assert.match(unusable[0].why, /built-in transforms/);
+  assert.equal(r.spaces.find((s: { name: string }) => s.name === 'ACEScct (built-in)').input, true);
   // the same config named by its file, or relative to the project, is the same bundle
   const dir = copied(ctx);
   const again = await run(ctx, 'inspect_colour_config', { config: 'colour/mini/config.ocio' });

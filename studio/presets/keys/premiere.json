@@ -4,7 +4,7 @@
   "notes": {
     "split": "Premiere's Add Edit (Ctrl/Cmd+K) splits on a track composition; the palette, Ctrl/Cmd+K everywhere else, opens from the rail's search there."
   },
-  "over": ["mod+k"],
+  "over": ["mod+k", "q"],
   "sections": {
     "tracks": {
       "prev-cut": "up",
@@ -25,14 +25,31 @@
         "other": "shift+delete"
       },
       "split": "mod+k",
-      "trim-head": null,
-      "trim-tail": null,
+      "trim-head": { "mac": "alt+q", "other": "ctrl+alt+q" },
+      "trim-tail": { "mac": "alt+w", "other": "ctrl+alt+w" },
       "move-head": null,
       "move-tail": null,
       "layer-up": null,
       "layer-down": null,
       "group": "mod+g",
-      "ungroup": "mod+shift+g"
+      "ungroup": "mod+shift+g",
+      "pick-forward": null,
+      "pick-under": null,
+      "nudge-left": {
+        "mac": "mod+left",
+        "other": "alt+left"
+      },
+      "nudge-right": {
+        "mac": "mod+right",
+        "other": "alt+right"
+      },
+      "nudge-left-10": null,
+      "nudge-right-10": null,
+      "pick-forward-track": null,
+      "insert-gap": null,
+      "ripple-trim-head": "q",
+      "ripple-trim-tail": "w",
+      "paste-insert": "mod+shift+v"
     }
   }
 }

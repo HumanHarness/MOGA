@@ -22,8 +22,9 @@ export type MediaGiven = Pick<MediaInfo, 'use' | 'loop' | 'bpm' | 'key' | 'credi
 export type MediaFrom = { package: string; version: string; license: string };
 /** Why a file's bytes are only on the device that added it, said on its entry so every copy shows it
  * (sync.md#media-quota): over-quota, refused for want of space (with how much more it needs); kept, kept off the cloud
- * on purpose. Removed once its upload is under way. */
-export type MediaUpload = { device: string; state: 'over-quota' | 'kept'; need?: number };
+ * on purpose; locked, an end-to-end encrypted project's file waiting for that device to hold the key (sync.md#e2ee).
+ * Removed once its upload is under way. */
+export type MediaUpload = { device: string; state: 'over-quota' | 'kept' | 'locked'; need?: number };
 /** colour: what the file was recorded in when its tags do not say, a colour interpretation's id
  * (core/colour-interpretations.ts; interpret_media) or ocio:<space> of the project's colour configuration: the engine
  * reads it from here and draws the file's frames from it (docs/decisions/colour.md sections 5 and 7). detected: the
@@ -185,10 +186,16 @@ export async function readDetectedInConfig(dir: string, id: string): Promise<str
   return colour;
 }
 
+/** What else starts when a file is taken in, set by the module that does it (ops/waveform.ts: its waveform, as work
+ * for later), which this one cannot import without a cycle. */
+export const onTakenIn: { peaks?: (dir: string, file: string) => void } = {};
+
 /** A file taken into the project (import_file, link_reference): identifyMedia, then a camera its metadata names is then
- * read the config's way when the project's config has the one space that draws it (readDetectedInConfig). */
+ * read the config's way when the project's config has the one space that draws it (readDetectedInConfig); then what
+ * else starts with it (onTakenIn). */
 export async function takeIn(dir: string, p: string, importingVideo?: { original?: string }): Promise<{ id: string; autoColour?: true } | undefined> {
   const r = identifyMedia(dir, p, importingVideo);
+  onTakenIn.peaks?.(dir, abs(dir, p));
   if (r?.autoColour) await readDetectedInConfig(dir, r.id);
   return r;
 }

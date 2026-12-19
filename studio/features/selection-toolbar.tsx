@@ -335,7 +335,7 @@ export function SelectionToolbar() {
                   {/* send: keeps the note for the batch */}
                   <Button
                     label={tr('toolbar.send_note_button')}
-                    icon="message-square-plus"
+                    icon="feedback-pin"
                     size={WORDS_H}
                     disabled={!canSubmit()}
                     onPress={() => void say('note', m.mentions())}

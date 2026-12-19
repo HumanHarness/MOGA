@@ -100,7 +100,9 @@ test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
 test/duck.test.ts
+test/e2ee-devices.test.ts
 test/e2ee-live.test.ts
+test/e2ee-locked.test.ts
 test/e2ee.test.ts
 test/edit-rpc.test.ts
 test/effects-lint.test.ts
@@ -243,6 +245,7 @@ test/live-sync.test.ts
 test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
+test/live-unread.test.ts
 test/live-view.test.ts
 test/local-guard.test.ts
 test/locales.test.ts
@@ -389,6 +392,7 @@ test/tabs-gone.test.ts
 test/tags.test.ts
 test/take-recording.test.ts
 test/test-lists.test.ts
+test/test-temp.test.ts
 test/text-animator.test.ts
 test/time-view.test.ts
 test/timeline-add.test.ts
@@ -475,6 +479,7 @@ test/version-grid-time.test.ts
 test/video-sound.test.ts
 test/viewpoint-monkey.test.ts
 test/wait-feedback.test.ts
+test/waveform.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-crypto.test.ts

@@ -21,9 +21,9 @@ export function CommentButton(props: { words: boolean }) {
     <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
       <If
         when={props.words}
-        else={<IconButton icon="message-square-plus" label={tr('common.comment')} variant="tonal" onPress={commentOnPreviewed} testID="comment-frame" />}
+        else={<IconButton icon="feedback-pin" label={tr('common.comment')} variant="tonal" onPress={commentOnPreviewed} testID="comment-frame" />}
       >
-        <Button label={tr('common.comment')} icon="message-square-plus" variant="tonal" onPress={commentOnPreviewed} testID="comment-frame" />
+        <Button label={tr('common.comment')} icon="feedback-pin" variant="tonal" onPress={commentOnPreviewed} testID="comment-frame" />
       </If>
     </View>
   );

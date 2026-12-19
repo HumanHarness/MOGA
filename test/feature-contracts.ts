@@ -235,7 +235,7 @@ export const reviewed = {
   structure: {
     both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut',
     person: [
-      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps separate_compositions',
+      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
       'link_value set_parent set_speed freeze_frame trim_elements move_elements delete_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',
@@ -297,7 +297,7 @@ export const prior = {
   person: [
     'pin export_html export_item downloads market_preview curve_presets list_branches lookup',
     'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
-    'tool_panel motion profile compare cut_still proxy_demand export_project pack_project open_project',
+    'tool_panel motion profile compare cut_still proxy_demand waveform export_project pack_project open_project',
     'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
     'timeline_rows list_skills logs working_projects prompt_preview open_pack hub_publish hub_yank',
     'hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel share_feedback',

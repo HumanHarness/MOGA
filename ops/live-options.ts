@@ -59,6 +59,8 @@ export type SyncStatus = {
   /** files a lazy copy left in the cloud, by size: brought when played or exported */
   away?: Record<string, number>;
   full?: string;
+  /** media changed here in an end-to-end encrypted project that wait, unsent, for this device to hold its key (e2ee_unlock) */
+  locked?: string[];
   error?: string;
   /** the room's refusal as a code the Studio words with a next step (core/error-code.ts); error keeps its English */
   code?: ErrorCode;
@@ -84,10 +86,25 @@ export type MediaMover = {
   /** Fetches a file only when asked (bring): the browser, whose storage is small, gets a file when it plays or
    * exports it, and meanwhile leaves it in the cloud. */
   lazy?: boolean;
+  /** A file added here waits for the project's key (live-sealed.ts KeyWait): said on its media entry, so every other
+   * copy shows why it is not there yet. */
+  held?(rel: string): Promise<void>;
+  /** A file went with bytes the room names already, so no upload: what its media entry said of why it was not in the
+   * cloud (held for the key, the space full), which an upload clears, goes too. */
+  named?(rel: string): Promise<void>;
 };
-/** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here; base: the
- * documents as this copy started, while its first upload is not in the room yet. */
-export type Agreed = ProjectSupport & { undo?: UndoState; recover?: string[]; rev: number; files: Files; fetching?: Record<string, Bytes>; base?: Files };
+/** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here, and
+ * fetchingOver what each was on disk when its fetch began (live-sealed.ts FetchStamps); base: the documents as this
+ * copy started, while its first upload is not in the room yet. */
+export type Agreed = ProjectSupport & {
+  undo?: UndoState;
+  recover?: string[];
+  rev: number;
+  files: Files;
+  fetching?: Record<string, Bytes>;
+  fetchingOver?: Record<string, string>;
+  base?: Files;
+};
 /** Who this copy is to its room, kept where it outlives the process (sync.md#reconnect): its id, the last number it gave
  * a change, and the change on its way (`unsure`) when it was sent. A copy that starts again with it says hello as the
  * same copy, so the room's answer says whether that change landed, as after a dropped socket. ran: the chat asks this
