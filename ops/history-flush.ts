@@ -13,15 +13,27 @@ export function flushFiles(dir: string, files: string[], folders: Iterable<strin
   for (const f of files) {
     const abs = path.join(dir, f);
     dirs.add(path.dirname(abs));
+    // opened for writing, as the log is: Windows flushes a file (FlushFileBuffers) only through a handle that may
+    // write it, and answers EPERM for one opened to read
     let fd: number;
+    let readOnly = false;
     try {
-      fd = fs.openSync(abs, 'r');
+      fd = fs.openSync(abs, 'r+');
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      throw e;
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') continue;
+      // a file this process may read but not write (made read-only by hand): flushed through a reading handle where
+      // the system allows it
+      if (code !== 'EACCES' && code !== 'EPERM') throw e;
+      fd = fs.openSync(abs, 'r');
+      readOnly = true;
     }
     try {
       fs.fsyncSync(fd);
+    } catch (e) {
+      // only that reading handle, only where the system refuses to flush through one (Windows): as a folder there,
+      // the file stays unflushed rather than the change failing
+      if (!readOnly || (e as NodeJS.ErrnoException).code !== 'EPERM') throw e;
     } finally {
       fs.closeSync(fd);
     }

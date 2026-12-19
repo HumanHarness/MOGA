@@ -206,6 +206,18 @@ for (const [name, fault] of [
     );
   });
 
+test('a system that refuses to flush a file opened only for reading (Windows) keeps the edit and its commit', { timeout: 120_000 }, () => {
+  // FlushFileBuffers needs write access: on Windows every fsync of a descriptor opened 'r' answers EPERM, a folder's too
+  const dir = setup();
+  const r = crash(dir, 'set_tsx_attr', SET_B, { call: 'fsyncSync', match: '.', readOnly: true, every: true, action: 'EPERM' });
+  assert.equal(r.answer?.ok, true, r.answer?.error);
+  assert.ok(has(r.text(C), 'b'), 'the edit is kept');
+  assert.deepEqual(
+    r.look.commits.map((c) => c.op),
+    ['start', 'put_composition', 'set_tsx_attr'],
+  );
+});
+
 const ASSET = 'assets/cardLabel.json';
 const asset = (dir: string) => ({ name: 'cardLabel', asset: { ...JSON.parse(fs.readFileSync(path.join(dir, ASSET), 'utf8')), label: 'x'.repeat(40) } });
 
