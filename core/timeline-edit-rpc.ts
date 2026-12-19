@@ -410,6 +410,17 @@ export const timelineEditInputs = {
       },
     },
   },
+  insert_gap: {
+    type: 'object',
+    required: ['composition', 'at', 'length'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      at: { ...timeFields.time, description: 'Where the gap opens, on the composition\'s clock (seconds, "80f" or "4b")' },
+      length: { ...timeFields.time, description: 'How long the gap is (seconds, "30f" or "2b"), at least a frame' },
+      track: { type: 'string', description: 'The track (id) it opens on, with every track that syncs; left out: the bottom track' },
+    },
+  },
   delete_track: {
     type: 'object',
     required: ['composition', 'track'],
@@ -640,6 +651,7 @@ export type TimelineEditResults = {
   move_track: { tracks: string[] };
   delete_track: { tracks: string[]; removed: string[] };
   close_gaps: { moved: TimedElement[] };
+  insert_gap: { moved: TimedElement[] };
   split_element: { elements: TimedElement[]; added: string };
   delete_elements: { elements: string[]; moved?: TimedElement[] };
   move_elements: { elements: TimedElement[]; tracks?: string[]; removed?: string[]; moved?: TimedElement[] };

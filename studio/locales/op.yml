@@ -611,6 +611,16 @@ op.close_gaps:
   de: 'Lücken geschlossen'
   fr: 'Vides fermés'
   pt: 'Lacunas fechadas'
+op.insert_gap:
+  en: 'Inserted a gap'
+  zh: '插入空隙'
+  zh-Hant: '插入空隙'
+  ja: '隙間を挿入した'
+  ko: '빈 곳 넣음'
+  es: 'Hueco insertado'
+  de: 'Lücke eingefügt'
+  fr: 'Vide inséré'
+  pt: 'Lacuna inserida'
 op.delete_track:
   en: 'Deleted track'
   zh: '删除轨道'

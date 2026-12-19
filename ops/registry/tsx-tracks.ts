@@ -21,6 +21,7 @@ import {
   laneOf,
   moveTrack,
   type Lane,
+  pushFrom,
   shiftAfter,
   switchOf,
   trackBelow,
@@ -146,6 +147,22 @@ export function tsxCloseGaps(ctx: Context, rel: string, i: { track: string; at?:
   }
   if (gaps.length) tree = finish(ctx, rel, tree, 'the ripple would run them into each other');
   return { moved: timed(tree, changed) };
+}
+
+/** Opens a gap at `at` (#1890): on the track (the bottom one when none is named) and every track that syncs, what is at
+ * or after it moves `length` later, a clip it falls inside cut there and its second part moved, in one change. */
+export function tsxInsertGap(ctx: Context, rel: string, i: { at: Time; length: Time; track?: string }) {
+  let tree = trackTree(ctx, rel, 'insert_gap');
+  const ls = lanes(tree);
+  const lane = i.track === undefined ? ls[0] : laneOf(ls, i.track);
+  if (!lane) throw new Error('the composition has no track to open a gap on');
+  const at = framesOf(tree, i.at);
+  const by = framesOf(tree, i.length);
+  if (at < 0) throw new Error(`at is a time in the composition, not before its start (${i.at})`);
+  if (by <= 0) throw new Error(`length is at least one frame (${i.length})`);
+  const pushed = pushFrom(tree, lane.id, at, by, new Set());
+  tree = finish(ctx, rel, pushed.tree, 'the gap would run them into each other');
+  return { moved: timed(tree, pushed.changed) };
 }
 
 /** A track's id from the name asked for: a TSX track is called by its id. */
