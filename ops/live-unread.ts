@@ -160,9 +160,11 @@ export class Arrived {
     return k.wait;
   }
 
-  /** Puts the bytes kept for f as `want` at `to`, whole (a rename, or a body beside it renamed over it); false when
-   * none are kept (or their file went). */
-  put(f: string, want: Bytes, to: string, publish: (to: string, bytes: Uint8Array) => void): boolean {
+  /** Puts `bytes` that just arrived for f, or else the ones kept for f as `want`, at `to`, whole (a rename, or a body
+   * beside it renamed over it); false when none came and none are kept (or their file went). */
+  put(f: string, want: Bytes, to: string, publish: (to: string, bytes: Uint8Array) => void, bytes?: Uint8Array): boolean {
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    if (bytes) return (publish(to, bytes), true);
     const k = this.kept.get(f);
     if (!k || !same(k.want, want)) return false;
     if (k.bytes) publish(to, k.bytes);

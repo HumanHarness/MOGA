@@ -123,9 +123,9 @@
       "ripple-trim-tail": "mod+shift+]",
       "paste-insert": "mod+shift+v",
       "separate-audio": null,
-      "tool-select": null,
-      "tool-blade": null,
-      "tool-ripple": null,
+      "tool-select": "e",
+      "tool-blade": "x",
+      "tool-ripple": "t",
       "tool-slip": null,
       "tool-pick": null,
       "nest-clips": null

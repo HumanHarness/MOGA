@@ -134,8 +134,7 @@ pub(crate) fn plain(path: &Path) -> PathBuf {
 /// The GPU clips decode on: a D3D11 device with video support behind a DXGI device manager, made once and shared by
 /// every clip.
 struct Gpu {
-    /// held by the manager too; asked in tests what it decodes
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// held by the manager too
     device: ID3D11Device,
     manager: IMFDXGIDeviceManager,
 }
@@ -197,6 +196,12 @@ static SHARING: AtomicBool = AtomicBool::new(false);
 pub fn decoder_luid() -> Option<i64> {
     let (low, high) = adapter_luid(&gpu()?.device)?;
     Some((i64::from(high) << 32) | i64::from(low))
+}
+
+/// The decoders' D3D11 device and its DXGI device manager: an export on the same GPU hands its frames to Media
+/// Foundation's encoder there (`crate::encode::d3d11`). None as [`gpu`] is.
+pub(crate) fn device() -> Option<(ID3D11Device, IMFDXGIDeviceManager)> {
+    gpu().map(|g| (g.device.clone(), g.manager.clone()))
 }
 
 /// A device's adapter's LUID, low part and high part.
@@ -301,7 +306,7 @@ impl Drop for Plane {
 }
 
 /// A texture of the decoders' device: `bind` as it is used, shared through an NT handle when `shared`.
-fn texture(
+pub(crate) fn texture(
     device: &ID3D11Device,
     (width, height): (u32, u32),
     format: DXGI_FORMAT,
@@ -572,10 +577,10 @@ impl Drop for Event {
     }
 }
 
-struct Held(ID3D11Multithread);
+pub(crate) struct Held(ID3D11Multithread);
 
 impl Held {
-    fn new(device: &ID3D11Device) -> Result<Self, Error> {
+    pub(crate) fn new(device: &ID3D11Device) -> Result<Self, Error> {
         let m = device.cast::<ID3D11Multithread>().map_err(mf)?;
         unsafe { m.Enter() };
         Ok(Self(m))
