@@ -581,7 +581,27 @@ seconds; a vertical line shows where.
 | [ / ]                 | Move the picked elements' start / end to the playhead |
 | Esc                   | Cancel the gesture, then let the pick go              |
 
-Whoever has the focus keeps its own keys (`studio/shortcuts.ts`).
+Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset.
+
+<a id="key-scopes"></a>
+
+**Scopes and presets** (_#2167, 2026-12-19_). Each key applies in one scope: everywhere (play, undo, panels, the
+preview's tools), on a track composition, on a layer composition, or over the graph view (`studio/key-presets.ts`). An
+editing action has a key in each kind of composition, so the same key can do one thing on tracks and another on layers.
+When a key is pressed, the graph view (when it is here) decides first, then the open composition's kind, then
+everywhere. J goes backward a frame each frame's time while paused (the stage plays forward only), K stops, L plays.
+
+- Settings › 快捷键 lists 通用, 轨道合成, 图层合成 and 节点图, with a search and a reset per action. A key may be bound
+  once per scope, and a key set by hand is refused when another action has it in the same scope or everywhere.
+- Presets are data, one file each under `studio/presets/keys/`: 轨道合成 picks MOGA, DaVinci Resolve or Premiere Pro,
+  图层合成 picks MOGA or After Effects, each read from the product's own keyboard reference for the actions MOGA has (an
+  action the product has no key for stays unbound). A preset may take a key from everywhere in its scope, saying so in
+  `over` (Premiere's Ctrl/⌘+K splits on tracks, where elsewhere it opens the palette); Settings says so under that key.
+- A person's own keys (`moga.keys`, `scope:action`) sit on top of the chosen preset (`moga.keys.presets`), both on this
+  device, and survive switching preset; 恢复为预设 clears them for that scope. Keys set before scopes apply in every
+  scope of their action.
+- `test/key-presets.test.ts` checks every preset: only MOGA's actions, all of a scope's listed, keys the keymap reads,
+  and no clash where scopes meet on any platform.
 
 ### 7.7 Across compositions
 

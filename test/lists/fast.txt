@@ -470,3 +470,4 @@ test/web-resample.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
 test/write-signal.test.ts
+test/key-presets.test.ts

@@ -1,0 +1,38 @@
+{
+  "name": "Premiere Pro",
+  "source": "https://helpx.adobe.com/premiere-pro/using/default-keyboard-shortcuts.html",
+  "notes": {
+    "split": "Premiere's Add Edit (Ctrl/Cmd+K) splits on a track composition; the palette, Ctrl/Cmd+K everywhere else, opens from the rail's search there."
+  },
+  "over": ["mod+k"],
+  "sections": {
+    "tracks": {
+      "prev-cut": "up",
+      "next-cut": "down",
+      "shuttle-back": "j",
+      "shuttle-stop": "k",
+      "shuttle-forward": "l",
+      "mark-in": "i",
+      "mark-out": "o",
+      "snap": "s",
+      "magnetic": null,
+      "time-zoom-in": "plus",
+      "time-zoom-out": "minus",
+      "time-zoom-fit": "\\",
+      "delete": "backspace",
+      "ripple-delete": {
+        "mac": "shift+backspace",
+        "other": "shift+delete"
+      },
+      "split": "mod+k",
+      "trim-head": null,
+      "trim-tail": null,
+      "move-head": null,
+      "move-tail": null,
+      "layer-up": null,
+      "layer-down": null,
+      "group": "mod+g",
+      "ungroup": "mod+shift+g"
+    }
+  }
+}
