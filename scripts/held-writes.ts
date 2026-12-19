@@ -93,7 +93,7 @@ function info(rel: string, text: string, known: Set<string>): FileInfo {
   return { rel, text, root, local, imports, exported, parent };
 }
 
-/** The operation a call names, when it is `op('name', …)` or `op<T>('name', …)`. */
+/** The operation a call names, when it is `op('name', …)`, `op<T>('name', …)` or `rpc('name', …)`. */
 function opName(n: Node): string | null {
   if (n.type !== 'CallExpression' || !['op', 'rpc'].includes(nameOf(n.callee) ?? '')) return null;
   const a = (n.arguments as Node[])[0];
