@@ -43,7 +43,7 @@ import { checkedPath } from './branch-migrate.ts';
 import { onWritten, WRITTEN } from './write-signal.ts';
 import { putBackKept, restorable } from './live-over.ts';
 import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
-import type { Refusal } from './live-asks.ts';
+import { askOffline, GATE_WORDS, unknownOutcome } from './ask-words.ts';
 import { personsEdits, theirEdits } from './live-fence.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
@@ -178,17 +178,6 @@ export function liveAsk(
   const { stream: _stream, background: _background, confirm: _confirm, ...rest } = input;
   return { ask: sync.ask(chat.id, chat.home, rest) };
 }
-/** Why a tool of a turn running another device's ask may not run, as the agent reads it (its turn stops). */
-const GATE_WORDS: Record<Refusal, string> = {
-  access: 'stopped: the person who sent this request may no longer edit this project',
-  home: 'stopped: this device may not edit the project now',
-  unreached:
-    'stopped: the project room could not be reached for 30 s to confirm the request still holds; what was done so far is kept and goes to the room once back',
-  gone: 'stopped: this request was withdrawn',
-  cancelled: 'stopped: this request was cancelled',
-  stale: 'stopped: another device has taken this request over',
-  unknown: 'stopped: this request was given up on while it ran',
-};
 /** The gate of a chat's turn (agent/turn.ts TurnInput.gate) when it runs another device's ask: the room is asked
  * before each tool (live-asks.ts gate), a fresh answer reused for the next few; none for any other turn. */
 export const turnGates = {
@@ -203,17 +192,6 @@ export const turnGates = {
     );
   },
 };
-/** What chat_send answers while an earlier message to the chat has an unknown outcome. */
-function unknownOutcome(doubt: { id: string; commits: Landed[] }) {
-  return coded(
-    'ask/unknown',
-    {},
-    `an earlier message to this chat (${doubt.id}) may or may not have run: its home device stopped after ${doubt.commits.length} change(s) landed. Read the chat and the project's history (get_chat shows the commits), then send again with confirm: "${doubt.id}" to run it again, or abandon it with stop_chat`,
-  );
-}
-/** Running again or giving up on a message whose outcome is unknown needs the room: this copy is cut off from it. */
-const askOffline = () =>
-  coded('ask/offline', {}, 'this device is not connected to the project room now: try again once it is back online (nothing was changed)');
 /** A person gives up on a chat's message whose home went silent, or whose outcome is unknown: false when there is none.
  * Throws ask/offline when there is one but the room cannot be reached to say so. */
 export function liveAbandon(dir: string, chat: string): boolean {

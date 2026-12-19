@@ -153,7 +153,7 @@ const sync: LiveSync = new LiveSync(args.dir, 'agents', {
       () => ctx.chats.get(chat),
       input,
       id,
-      (message) => ctx.chats.moving(chat, message),
+      (message) => ctx.chats.held.moving(chat, message),
     );
     sync.noteWrite(path.join(args.dir, 'chats', `${chat}.json`));
     await stage('written', chat, String(input.text ?? ''));

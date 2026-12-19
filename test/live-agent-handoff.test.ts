@@ -6,12 +6,11 @@
 // turn's chat file. `runs` above 1 in the room is the same request executed twice.
 //
 // The home takes each ask under a lease from the room (hub/room-asks.ts), and the room fences what a lease that is not
-// current sends; formal/agent/Takeover.tla is the design.
+// current sends; formal/agent/Takeover.tla is the design. Whose writes are the run's: test/live-agent-attribution.test.ts.
 //
 //   node --import ./test/home.ts --test --test-concurrency=1 test/live-agent-handoff.test.ts
 //   SCHEDULE_SEED=2 node --import ./test/home.ts --test test/live-agent-handoff.test.ts
 import assert from 'node:assert/strict';
-import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -21,152 +20,8 @@ import { LEASE_MS, RoomAsks } from '../hub/room-asks.ts';
 import { noteFenced } from '../ops/live-fence.ts';
 import { adopt, liveAbandon, liveAsk } from '../ops/live-sync.ts';
 import type { LeaseWhy } from '../core/sync-patch.ts';
+import { askState, gate, homeDevice, mac, runHere, runs, sender, shown, until, waits, web } from './live-ask-devices.ts';
 import { schedules } from './collaboration-seeds.ts';
-
-type Room = ReturnType<typeof memoryRoom>;
-const mac = { id: 'mac', name: 'Mac' };
-const web = { id: 'web', name: 'Browser' };
-const CHILD = path.join(import.meta.dirname, 'live-ask-home.ts');
-
-async function until(ok: () => boolean, why: string, rounds = 600) {
-  for (let i = 0; i < rounds; i++) {
-    if (ok()) return;
-    await tick();
-  }
-  assert.fail(why);
-}
-function gate() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((r) => (resolve = r));
-  return { promise, resolve };
-}
-/** How often the request's tool ran, as the room has it. */
-const runs = (room: Room, chat: string) => (room.saved.files[`compositions/${chat}.json`] as { runs: number } | undefined)?.runs ?? 0;
-const waits = (room: Room, id: string) => room.core.asks['asks'].has(id) as boolean;
-const askState = (room: Room, id: string) => (room.core.asks['asks'].get(id) as { state?: string } | undefined)?.state;
-
-type Stage = { stage: string; chat: string; text: string; pid: number };
-
-/** The home device: its folder and kept state survive each process; `start` is the app starting again. */
-function homeDevice(t: TestContext, room: Room, gates: string[], token = 'good') {
-  const dir = project({});
-  const state = path.join(dir, '..', path.basename(dir) + '.kept.json');
-  const stages: Stage[] = [];
-  let child: ChildProcess | null = null;
-  let offline = false;
-  const parked: (() => void)[] = [];
-  const live = new Map<string, Socket>();
-  const device = {
-    dir,
-    stages,
-    state: '',
-    start() {
-      const me = fork(CHILD, [JSON.stringify({ dir, state, device: mac, gates })], { execArgv: process.execArgv, stdio: 'inherit' });
-      child = me;
-      me.on('message', (m: { t: string; id: string; text: string; state: string } & Stage) => {
-        if (m.t === 'stage')
-          stages.push({
-            stage: m.stage,
-            chat: m.chat,
-            text: m.text,
-            pid: m.pid,
-          });
-        if (m.t === 'state') device.state = m.state;
-        if (m.t === 'connect') {
-          const wire = () => {
-            if (child !== me) return;
-            const s = room.connect(token);
-            live.set(m.id, s);
-            s.onopen = () => me.connected && me.send({ t: 'open', id: m.id });
-            s.onmessage = (e) => me.connected && me.send({ t: 'msg', id: m.id, data: e.data });
-            s.onclose = () => {
-              live.delete(m.id);
-              if (me.connected) me.send({ t: 'close', id: m.id });
-            };
-          };
-          if (offline) parked.push(wire);
-          else wire();
-        }
-        if (m.t === 'send') live.get(m.id)?.send(m.text);
-        if (m.t === 'close') live.get(m.id)?.close();
-      });
-      me.on('exit', () => {
-        // the room sees the socket of a killed process close
-        for (const s of live.values()) s.close();
-      });
-      return device;
-    },
-    go: () => child?.send({ t: 'go' }),
-    /** The person edits a file on the home with a MOGA operation (history records it as theirs); merge: into the JSON
-     * there; by: a conversation's turn on the home wrote it with its own file tools. */
-    edit: (file: string, value: unknown, o: { merge?: boolean; by?: { chat: string; message: string } } = {}) =>
-      child?.send({ t: 'edit', file, value, ...o }),
-    /** The person on the home sends a message of their own to a chat there. */
-    say: (chat: string, text: string) => child?.send({ t: 'say', chat, text }),
-    /** SIGKILL: no done, no flush, no goodbye. */
-    async kill() {
-      const me = child!;
-      child = null;
-      device.state = '';
-      if (me.exitCode === null && me.signalCode === null) {
-        const exited = new Promise((r) => me.once('exit', r));
-        me.kill('SIGKILL');
-        await exited;
-      }
-      await tick();
-    },
-    /** The network drops: the process runs on, its sockets close and it cannot reach the room until `heal`. */
-    partition() {
-      offline = true;
-      for (const s of live.values()) s.close();
-    },
-    heal() {
-      offline = false;
-      for (const w of parked.splice(0)) w();
-    },
-    ran: (chat: string, stage = 'took') => stages.filter((s) => s.chat === chat && s.stage === stage).length,
-  };
-  t.after(async () => {
-    if (child) await device.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(state, { force: true });
-  });
-  return device;
-}
-
-/** A copy in this process: the person's browser that sends the asks. */
-function sender(t: TestContext, room: Room, token = 'good', files: Record<string, unknown> = { 'moga.json': { name: 'asks' } }, device = web) {
-  const c = new LiveSync(project(files), 'agents', {
-    device,
-    gather: 0,
-    token: () => token,
-    connect: () => room.connect(token),
-  });
-  t.after(async () => {
-    c.stop();
-    await c.idle();
-    fs.rmSync(c.dir, { recursive: true, force: true });
-  });
-  return c.start();
-}
-const shown = (c: LiveSync, chat: string) =>
-  c.asks.show({
-    id: chat,
-    messages: [] as {
-      id: string;
-      role: 'user' | 'agent';
-      text: string;
-      at: string;
-      status?: 'error' | 'running';
-    }[],
-  }).messages;
-
-/** The sender carries an ask it took back into a turn of its own (chat_send with an API engine, liveAsk): its tool runs here. */
-function runHere(c: LiveSync, chat: string) {
-  const f = path.join(c.dir, 'compositions', `${chat}.json`);
-  const before = fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as { runs: number }).runs : 0;
-  write(c, `compositions/${chat}.json`, { runs: before + 1 });
-}
 
 // ---- 1. The home process is killed, another copy may take over, the original comes back --------------------------
 
@@ -339,185 +194,6 @@ test('a brief network drop mid-run: the tool waits for the room and the run goes
   assert.match(chat.messages.at(-1)!.text ?? '', /done by /);
 });
 
-// The person goes on editing on the home while another device's ask runs there: their edits are theirs, never the
-// run's, whatever becomes of the run.
-test("the person edits on the home while a remote ask runs; the asker cancels: their edits sync and stay, and are not the ask's", async (t) => {
-  const room = memoryRoom();
-  const browser = sender(t, room);
-  await until(() => browser.state === 'live', 'sender joins');
-  const home = homeDevice(t, room, ['took', 'executed']).start();
-  await until(() => home.state === 'live', 'home joins');
-  const ask = browser.ask('caskh', mac, { text: 'make a title' });
-  await until(() => home.ran('caskh') === 1, 'took');
-  home.go();
-  await until(() => runs(room, 'caskh') === 1, "the run's tool landed under the lease");
-  const intro = { title: 'intro' };
-  home.edit('compositions/intro.json', intro);
-  await until(() => room.saved.files['compositions/intro.json'] !== undefined, 'the edit reached the room');
-  const introRev = room.applied.find((a) => a.changes.some((c) => c.file === 'compositions/intro.json'))!.rev;
-  // the asker cancels while the turn still runs: the run has lost its lease
-  assert.equal(browser.asks.abandon(ask.id), true);
-  await until(() => !waits(room, ask.id), 'cancelled');
-  for (let i = 0; i < 10; i++) await tick();
-  const outro = { title: 'outro' };
-  home.edit('compositions/outro.json', outro);
-  await until(() => room.saved.files['compositions/outro.json'] !== undefined, "the person's edit syncs while the cancelled run is still going");
-  home.go();
-  await until(() => {
-    const chat = room.saved.files['chats/caskh.json'] as { messages: { code?: string }[] } | undefined;
-    return !!chat?.messages.some((m) => m.code === 'ask/cancelled');
-  }, 'the run is fenced');
-  for (let i = 0; i < 10; i++) await tick();
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home.dir, 'compositions/intro.json'), 'utf8')), intro, 'not reverted on the home');
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home.dir, 'compositions/outro.json'), 'utf8')), outro, 'not reverted on the home');
-  assert.ok(!fs.existsSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'compositions', 'intro.json')));
-  assert.ok(!fs.existsSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'compositions', 'outro.json')));
-  const note = (room.saved.files['chats/caskh.json'] as { messages: { code?: string; commits?: { rev: number }[] }[] }).messages.find(
-    (m) => m.code === 'ask/cancelled',
-  )!;
-  assert.ok(note.commits?.length, 'the run landed something under its lease');
-  assert.ok(!note.commits.some((c) => c.rev === introRev), `the ask's changes leave out the person's edit (rev ${introRev})`);
-});
-
-// Another conversation on the home (the person's own Claude Code chat, writing with its own file tools: no MOGA
-// operation) and a later turn of the person's in the ask's own chat are the person's, not the run's: when the asker is
-// removed, their writes sync, are not counted as the ask's, and are not reverted.
-for (const who of ['another conversation', "the person's own turn in the ask's chat"] as const)
-  test(`${who} writes on the home while a remote ask runs; the asker is removed: those writes sync and stay`, async (t) => {
-    const org = 'org_agent';
-    const room = memoryRoom('u1', undefined, org);
-    const home = homeDevice(t, room, ['took', 'executed'], 'person:owner').start();
-    await until(() => home.state === 'live', 'home joins');
-    const other = sender(t, room, 'person:other', { 'moga.json': { name: 'asks' } }, { id: 'other', name: 'Other' });
-    await until(() => other.state === 'live', 'member joins');
-    const ask = other.ask('caskx', mac, { text: 'make a title' });
-    await until(() => home.ran('caskx') === 1, 'took');
-    home.go();
-    await until(() => runs(room, 'caskx') === 1, "the run's tool landed under the lease");
-    const by = who === 'another conversation' ? { chat: 'cy', message: 'my' } : { chat: 'caskx', message: 'mine' };
-    const one = { title: 'one' };
-    home.edit('compositions/one.json', one, { by });
-    await until(() => room.saved.files['compositions/one.json'] !== undefined, 'the write reached the room');
-    const oneRev = room.applied.find((a) => a.changes.some((c) => c.file === 'compositions/one.json'))!.rev;
-    // the asker is removed: the room cancels what it keeps for them, and refuses the run's changes from here on
-    await room.core.asks.cancel(org, 'other');
-    assert.equal(waits(room, ask.id), false);
-    const two = { title: 'two' };
-    home.edit('compositions/two.json', two, { by });
-    await until(() => room.saved.files['compositions/two.json'] !== undefined, 'a write after the removal syncs');
-    home.go();
-    await until(() => {
-      const chat = room.saved.files['chats/caskx.json'] as { messages: { code?: string }[] } | undefined;
-      return !!chat?.messages.some((m) => m.code === 'ask/revoked');
-    }, 'the run is fenced');
-    for (let i = 0; i < 10; i++) await tick();
-    for (const [f, v] of [
-      ['one', one],
-      ['two', two],
-    ] as const) {
-      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home.dir, `compositions/${f}.json`), 'utf8')), v, `${f}: not reverted on the home`);
-      assert.deepEqual(room.saved.files[`compositions/${f}.json`], v, `${f}: in the room`);
-      assert.ok(!fs.existsSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'compositions', `${f}.json`)), `${f}: not kept aside`);
-    }
-    const note = (room.saved.files['chats/caskx.json'] as { messages: { code?: string; commits?: { rev: number }[] }[] }).messages.find(
-      (m) => m.code === 'ask/revoked',
-    )!;
-    assert.ok(!note.commits?.some((c) => c.rev === oneRev), `the ask's changes leave out that write (rev ${oneRev})`);
-  });
-
-// A file both the run and the person changed is never the person's alone: while the run's lease is lost, it is kept
-// aside with the run's result, and what is written back is the room's with the person's edit, whichever came first.
-for (const first of ['the run', 'the person'] as const)
-  test(`${first} changes a file first, the other after, once the run lost its lease: the run's part is kept aside, the person's stays`, async (t) => {
-    const room = memoryRoom();
-    const browser = sender(t, room);
-    await until(() => browser.state === 'live', 'sender joins');
-    const home = homeDevice(t, room, ['took', 'executed', 'late']).start();
-    await until(() => home.state === 'live', 'home joins');
-    home.edit('compositions/shared.json', { title: 'shared' });
-    await until(() => room.saved.files['compositions/shared.json'] !== undefined, 'the file is in the room');
-    const ask = browser.ask('casks2', mac, { text: 'make a title' });
-    await until(() => home.ran('casks2') === 1, 'took');
-    home.go();
-    await until(() => home.ran('casks2', 'executed') === 1 && runs(room, 'casks2') === 1, 'the tool landed');
-    // the asker cancels: the run's lease is lost from here on
-    assert.equal(browser.asks.abandon(ask.id), true);
-    await until(() => !waits(room, ask.id), 'cancelled');
-    for (let i = 0; i < 10; i++) await tick();
-    const shared = () => JSON.parse(fs.readFileSync(path.join(home.dir, 'compositions/shared.json'), 'utf8')) as Record<string, unknown>;
-    if (first === 'the run') {
-      home.go();
-      await until(() => home.ran('casks2', 'late') === 1 && shared().run === 'casks2', 'the run writes the file');
-      home.edit('compositions/shared.json', { person: 'p' }, { merge: true });
-      await until(() => shared().person === 'p', 'the person writes it after');
-    } else {
-      // cut off, so the person's edit is not in the room before the run writes over it
-      home.partition();
-      home.edit('compositions/shared.json', { person: 'p' }, { merge: true });
-      await until(() => shared().person === 'p', 'the person writes the file');
-      home.go();
-      await until(() => home.ran('casks2', 'late') === 1 && shared().run === 'casks2', 'the run writes it after');
-      home.heal();
-      await until(() => home.state === 'live', 'home back');
-    }
-    for (let i = 0; i < 20; i++) await tick();
-    assert.equal((room.saved.files['compositions/shared.json'] as { run?: string }).run, undefined, "the run's part never reaches the room");
-    home.go();
-    await until(() => {
-      const chat = room.saved.files['chats/casks2.json'] as { messages: { code?: string }[] } | undefined;
-      return !!chat?.messages.some((m) => m.code === 'ask/cancelled');
-    }, 'the run is fenced');
-    const want = { title: 'shared', person: 'p' };
-    await until(() => (room.saved.files['compositions/shared.json'] as { person?: string }).person === 'p', "the person's edit reaches the room");
-    assert.deepEqual(room.saved.files['compositions/shared.json'], want);
-    assert.deepEqual(shared(), want, "the home keeps the person's edit");
-    const aside = JSON.parse(fs.readFileSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'compositions', 'shared.json'), 'utf8'));
-    assert.equal(aside.run, 'casks2', "the run's result is kept aside");
-  });
-
-// The ask's gate is its own turn's: a turn of the person's in the same chat on the home (while the ask waits behind
-// it, or after the ask's turn ended but before its end reached the room, as when the home is offline) is never checked
-// against the ask's lease, so it neither waits for the room nor is stopped.
-test("the ask's gate belongs to its own turn: none for the person's turns in that chat, none once its turn ended", async (t) => {
-  const room = memoryRoom();
-  const browser = sender(t, room);
-  await until(() => browser.state === 'live', 'sender joins');
-  const go = gate();
-  t.after(() => go.resolve());
-  let offline = false;
-  let socket!: Socket;
-  const home = new LiveSync(project({}), 'agents', {
-    device: mac,
-    gather: 0,
-    token: () => 'good',
-    // offline: a socket that never opens
-    connect: () => (offline ? { send() {}, close() {}, onopen: null, onmessage: null, onclose: null, onerror: null } : (socket = room.connect('good'))),
-    run: async () => {
-      await go.promise;
-    },
-  });
-  t.after(async () => {
-    home.stop();
-    await home.idle();
-    fs.rmSync(home.dir, { recursive: true, force: true });
-  });
-  home.start();
-  await until(() => home.state === 'live', 'home joins');
-  const ask = browser.ask('caskg', mac, { text: 'make a title' });
-  await until(() => home.asks.runs() !== undefined, 'the home runs it under a lease');
-  assert.equal(home.asks.gate('caskg', 'a message of the person'), undefined, "the person's own turn in the chat has no gate");
-  assert.equal(typeof home.asks.gate('caskg', ask.id), 'function', "the ask's own turn is gated");
-  offline = true;
-  socket.close();
-  await until(() => home.state !== 'live', 'the home is cut off');
-  go.resolve();
-  await until(() => home.asks['running']?.complete === true, "the ask's turn ended");
-  assert.ok(home.asks.runs(), 'its end is not told yet: it still runs here');
-  assert.equal(home.asks.gate('caskg', ask.id), undefined, 'a turn after it has no gate, even under its id');
-  assert.equal(home.asks.gate('caskg', 'a later message of the person'), undefined);
-});
-
-// A message to a chat where a turn of the person's runs on the home waits for its own turn: its ask is done only once
 // that turn ran, gated, never when it was only queued.
 test("an ask queued behind the person's own turn on the home is done once its own turn ran, not when queued", async (t) => {
   const room = memoryRoom();
@@ -656,9 +332,15 @@ test('a run past 30 minutes keeps its lease through a brief drop; its holder awa
   // away again, now past the lease's time
   home.partition();
   await until(() => held()?.taken?.away !== undefined, 'the room notes when it left');
-  held()!.taken!.away = Date.now() - LEASE_MS - 1;
-  browser.ask('caskt3', mac, { text: 'and another' });
-  await until(() => askState(room, ask.id) === 'waiting', 'away past the lease: it ends (nothing ran under it: waiting again)');
+  // the next message to the room finds it away past the lease's time (the home's last socket may close a moment later
+  // and note it again: each try counts from long ago)
+  for (let i = 0; i < 10 && askState(room, ask.id) === 'taken'; i++) {
+    held()!.taken!.away = Date.now() - LEASE_MS - 1;
+    browser.ask(`caskt3-${i}`, mac, { text: 'and another' });
+    for (let k = 0; k < 50 && askState(room, ask.id) === 'taken'; k++) await tick();
+  }
+  // what landed under it (the conversation the turn started) makes its outcome unknown; nothing at all, waiting again
+  assert.ok(['waiting', 'unknown'].includes(askState(room, ask.id)!), `away past the lease: it ends: ${askState(room, ask.id)}`);
 });
 
 // ---- 2. Permission at the execution boundary ------------------------------------------------------------------
@@ -861,8 +543,14 @@ test('confirming or giving up on an unknown ask while cut off from the room says
   socket.close();
   await until(() => browser.state !== 'live', 'the sender is cut off');
   const chat = { id: 'caskf', engine: 'claude', home: mac };
-  assert.throws(() => liveAsk(browser.dir, chat, { text: '', confirm: ask.id }), (e: { code?: string }) => e.code === 'ask/offline');
-  assert.throws(() => liveAbandon(browser.dir, 'caskf'), (e: { code?: string }) => e.code === 'ask/offline');
+  assert.throws(
+    () => liveAsk(browser.dir, chat, { text: '', confirm: ask.id }),
+    (e: { code?: string }) => e.code === 'ask/offline',
+  );
+  assert.throws(
+    () => liveAbandon(browser.dir, 'caskf'),
+    (e: { code?: string }) => e.code === 'ask/offline',
+  );
   assert.equal(askState(room, ask.id), 'unknown', 'nothing reached the room');
 });
 
