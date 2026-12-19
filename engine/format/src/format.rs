@@ -113,6 +113,8 @@ pub struct Comp {
     pub theme: Theme,
     pub background: Option<String>,
     pub blend_space: Option<BlendSpace>,
+    /// its sound's master: `loudness`, `loudnessGain` and `truePeak` as written
+    pub master: crate::sounds::Master,
     pub nodes: Vec<Node>,
     /// Component inputs retained for inspection, separate from the enclosing group's attributes.
     pub instance_inputs: HashMap<String, Props>,
@@ -533,6 +535,10 @@ pub enum Kind {
     /// a page or a component an outside renderer draws (gpu-engine.md, "Browser content"): a w × h picture at the
     /// element's own time; for now its frames baked ahead, `frames` naming each by its number (`{n}`)
     Html,
+    /// an effect of a sound (`<HighPass>`, `<Compressor>`…, inside an `<Audio>` or a `<Video>`), which one held as its
+    /// `effect` prop (a tag of [`crate::sound_effects::KINDS`]); heard, never drawn: crate::sounds writes it on the
+    /// sound's track. Last, so the other kinds keep the numbers frame keys are made of.
+    SoundEffect,
 }
 
 #[derive(Debug, Clone)]
@@ -647,6 +653,101 @@ impl Compiler<'_, '_> {
     }
 
     /// An effect's `in`: the one picture it takes, a `<Draw>` or another effect of its layer.
+    /// A sound effect's tag kept as its `effect`, each attribute it is written with checked against what its kind
+    /// takes (`crate::sound_effects`), and its place: inside an `<Audio>` or a `<Video>`.
+    fn sound_effect(&mut self, el: &JSXElement, tag: &str, id: &str, props: &mut Props) {
+        let Some(k) = crate::sound_effects::kind(tag) else {
+            return;
+        };
+        if !self.in_sound {
+            self.error(
+                "node-stage",
+                &format!("<{tag}> `{id}` is a sound effect: it changes a sound, so it is held by an <Audio> or a <Video>"),
+                el.opening_element.span,
+                Some(id),
+                None,
+                Some(format!("put it inside the <Audio> or <Video> whose sound it changes: <Audio src=…><{tag} /></Audio>")),
+            );
+        }
+        props.insert("effect", Param::Fixed(Value::Str(k.tag.to_owned())));
+        for a in &el.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else {
+                continue;
+            };
+            let name = attr_name(a);
+            if name == "id" {
+                continue;
+            }
+            let choice = k.choice.filter(|c| c.id == name);
+            let Some(p) = k.params.iter().find(|p| p.id == name) else {
+                if let Some(c) = choice {
+                    if let Some(Param::Fixed(Value::Str(v))) = props.get(c.id)
+                        && !c.values.contains(&v.as_str())
+                    {
+                        let v = v.clone();
+                        self.error(
+                            "out-of-range",
+                            &format!(
+                                "<{tag}> `{}` is one of {}; not \"{v}\"",
+                                c.id,
+                                c.values.join(", ")
+                            ),
+                            a.span,
+                            Some(id),
+                            Some(c.id),
+                            closest(&v, c.values).map(|n| format!("did you mean \"{n}\"?")),
+                        );
+                    }
+                } else {
+                    let names: Vec<&str> = k
+                        .params
+                        .iter()
+                        .map(|p| p.id)
+                        .chain(k.choice.map(|c| c.id))
+                        .collect();
+                    self.error(
+                        "unknown-prop",
+                        &format!("<{tag}> takes {}; not `{name}`", names.join(", ")),
+                        a.span,
+                        Some(id),
+                        Some(&name),
+                        closest(&name, &names).map(|n| format!("did you mean `{n}`?")),
+                    );
+                }
+                continue;
+            };
+            if !p.keys && !matches!(props.get(p.id), Some(Param::Fixed(_)) | None) {
+                self.error(
+                    "not-keyable",
+                    &format!(
+                        "<{tag}> `{}` holds one value for the whole sound; it takes no keyframes",
+                        p.id
+                    ),
+                    a.span,
+                    Some(id),
+                    Some(p.id),
+                    Some(format!("{}={{{}}}", p.id, p.default_value)),
+                );
+            }
+            if let Some(Param::Fixed(Value::Num(v))) = props.get(p.id)
+                && !(p.min_value..=p.max_value).contains(v)
+            {
+                let v = *v;
+                self.error(
+                    "out-of-range",
+                    &format!(
+                        "<{tag}> `{}` is from {} to {} {}; not {v}",
+                        p.id, p.min_value, p.max_value, p.units
+                    ),
+                    a.span,
+                    Some(id),
+                    Some(p.id),
+                    None,
+                );
+            }
+        }
+    }
+
     fn effect_in(&mut self, el: &JSXElement, tag: &str, id: &str) {
         let Some(layer) = self.layer.clone() else {
             self.error(
@@ -4123,6 +4224,7 @@ const VIDEO: &[Spec] = &[
     p("pitch", Type::Pitch, false, None),
     // its own sound's level and fades, as an `<Audio>`'s (sounds.rs reads them on any element it hears)
     p("volume", Type::Number, true, Some((0.0, 10.0))),
+    p("duckedFrom", Type::Number, true, Some((0.0, 10.0))),
     p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
     p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
     // the track composition's track it is on: what a real-time preview holds while it is not decoded yet
@@ -4233,6 +4335,11 @@ const COMP: &[Spec] = &[
     p("variant", Type::Variant, false, None),
     // "tracks": an editing composition whose clips sit on `<Track>`s (timeline.md, two kinds of composition)
     p("timeline", Type::String, false, None),
+    // its sound's master (media.md#loudness): the integrated loudness it was brought to (LUFS), the gain that took it
+    // there (dB, written by normalize_loudness), and the true-peak ceiling its limiter holds (dBTP)
+    p("loudness", Type::Number, false, Some((-70.0, 0.0))),
+    p("loudnessGain", Type::Number, false, Some((-60.0, 20.0))),
+    p("truePeak", Type::Number, false, Some((-20.0, 0.0))),
 ];
 /// a track of a track composition: a folder of clips with the track's switches, and nothing drawn or timed of its own
 /// (timeline.md, state); `sync` says whether a ripple moves it, for the operations only
@@ -4449,6 +4556,9 @@ const SHADOW: &[Spec] = &[
 const AUDIO: &[Spec] = &[
     p("src", Type::String, false, None),
     p("volume", Type::Number, true, Some((0.0, 10.0))),
+    // its volume before duck_music laid a dip over it (ops/registry/duck.ts): kept so ducking again starts from it
+    // and taking the dip away puts it back; nothing plays it
+    p("duckedFrom", Type::Number, true, Some((0.0, 10.0))),
     p("start", Type::Number, false, None),
     p("offset", Type::Number, false, Some((0.0, 1e6))),
     p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
@@ -4481,6 +4591,23 @@ pub fn node_attributes(tag: &str) -> String {
     let Some(kind) = tag_kind(tag) else {
         return "null".into();
     };
+    // a sound effect: its own values, each in its own range, with its unit and default
+    if let Some(k) = crate::sound_effects::kind(tag).filter(|_| kind == Kind::SoundEffect) {
+        let mut params = serde_json::Map::new();
+        for p in k.params {
+            params.insert(
+                p.id.to_owned(),
+                serde_json::json!({"type": "number", "keyable": p.keys, "range": [p.min_value, p.max_value], "unit": p.units, "default": p.default_value}),
+            );
+        }
+        if let Some(c) = k.choice {
+            params.insert(
+                c.id.into(),
+                serde_json::json!({"type": "string", "keyable": false, "choices": c.values}),
+            );
+        }
+        return serde_json::Value::Object(params).to_string();
+    }
     let mut params = serde_json::Map::new();
     for spec in specs(Some(kind)) {
         let mut property = serde_json::json!({"type":spec.ty,"keyable":spec.keys});
@@ -4523,6 +4650,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Solver) => SOLVER,
         Some(Kind::Instances) => INSTANCES,
         Some(Kind::Shadow) => SHADOW,
+        Some(Kind::SoundEffect) => sound_effect_specs(),
     };
     // Trim has its own start, end and offset. All path makers share the same paint.
     let (draw, ops): (&[Spec], &[Spec]) = match kind {
@@ -4628,6 +4756,42 @@ fn tag_kind(tag: &str) -> Option<Kind> {
     TAGS.iter()
         .find(|(name, _)| *name == tag)
         .map(|(_, kind)| *kind)
+        .or_else(|| {
+            crate::sound_effects::kind(tag)
+                .filter(|k| k.tag == tag)
+                .map(|_| Kind::SoundEffect)
+        })
+}
+
+/// What a sound effect takes, as the format reads it: every value of every kind, each in the widest range any kind
+/// gives it, and an `<Eq>`'s `shape`. Which of them one effect takes, and its own range, are checked where its tag is
+/// known (`Compiler::sound_effect`); the engine keeps each value in its kind's range.
+fn sound_effect_specs() -> &'static [Spec] {
+    static SPECS: std::sync::LazyLock<Vec<Spec>> = std::sync::LazyLock::new(|| {
+        let mut all: Vec<Spec> = vec![];
+        for p in crate::sound_effects::KINDS.iter().flat_map(|k| k.params) {
+            match all.iter_mut().find(|s| s.name == p.id) {
+                Some(s) => {
+                    let (lo, hi) = s.range.unwrap_or((p.min_value, p.max_value));
+                    s.range = Some((lo.min(p.min_value), hi.max(p.max_value)));
+                    s.keys |= p.keys;
+                }
+                None => all.push(self::p(
+                    p.id,
+                    Type::Number,
+                    p.keys,
+                    Some((p.min_value, p.max_value)),
+                )),
+            }
+        }
+        for c in crate::sound_effects::KINDS.iter().filter_map(|k| k.choice) {
+            if !all.iter().any(|s| s.name == c.id) {
+                all.push(self::p(c.id, Type::String, false, None));
+            }
+        }
+        all
+    });
+    &SPECS
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -4861,6 +5025,7 @@ fn compile_file(
         scope: vec![],
         in_component: false,
         shader_root: false,
+        in_sound: false,
         filter_instance: false,
         locals: vec![],
         controls: HashMap::new(),
@@ -5039,6 +5204,8 @@ struct Compiler<'s, 'r> {
     shader_root: bool,
     /// reading the attributes of a shader file's instance, which takes `in` as an effect does
     filter_instance: bool,
+    /// reading what an `<Audio>` or a `<Video>` holds: its sound's effects, and nothing else
+    in_sound: bool,
     /// an expression's own `const` names, innermost last, each as what it computes
     locals: Vec<(String, Expr)>,
     /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
@@ -5832,6 +5999,10 @@ impl Compiler<'_, '_> {
             Some(Param::Fixed(Value::Str(s))) => Some(s.as_str()),
             _ => None,
         };
+        let opt = |k: &str| match props.get(k) {
+            Some(Param::Fixed(Value::Num(v))) => Some(*v),
+            _ => None,
+        };
         let scheme = Scheme::named(word("seed"), word("variant")).unwrap_or_default();
         let theme = word("theme").and_then(Theme::named).unwrap_or_default();
         self.top = id.clone().unwrap_or_else(|| "composition".into());
@@ -5879,6 +6050,11 @@ impl Compiler<'_, '_> {
             }),
             scheme,
             theme,
+            master: crate::sounds::Master {
+                loudness: opt("loudness"),
+                gain: opt("loudnessGain"),
+                true_peak: opt("truePeak"),
+            },
             nodes,
             instance_inputs: std::mem::take(&mut self.instance_inputs),
             nested: std::mem::take(&mut self.nested),
@@ -6440,6 +6616,9 @@ impl Compiler<'_, '_> {
         if kind == Kind::Html {
             self.page_check(el, &id);
         }
+        if kind == Kind::SoundEffect {
+            self.sound_effect(el, &tag, &id, &mut props);
+        }
         if is_effect(kind, el) {
             self.effect_in(el, &tag, &id);
         }
@@ -6598,6 +6777,44 @@ impl Compiler<'_, '_> {
                 }
             }
             children
+        } else if matches!(kind, Kind::Audio | Kind::Video) {
+            // a sound's effects, in the order they run
+            let outer = std::mem::replace(&mut self.in_sound, true);
+            let held = self.children(el, &id);
+            self.in_sound = outer;
+            // worked out for the whole file before anything runs on it, so nothing comes before it
+            for ch in held.iter().skip(1).filter(|c| {
+                matches!(c.props.get("effect"), Some(Param::Fixed(Value::Str(e))) if e == crate::sound_effects::OFFLINE)
+            }) {
+                self.error(
+                    "node-order",
+                    &format!(
+                        "<{}> `{}` works on the whole file before the sound's other effects run: it comes first in `{id}`",
+                        crate::sound_effects::OFFLINE,
+                        ch.id
+                    ),
+                    el.opening_element.span,
+                    Some(&ch.id),
+                    None,
+                    Some(format!("move <{}> to be the first thing inside `{id}`", crate::sound_effects::OFFLINE)),
+                );
+            }
+            for ch in held.iter().filter(|c| c.kind != Kind::SoundEffect) {
+                self.error(
+                    "node-type",
+                    &format!(
+                        "<{tag}> `{id}` holds only its sound's effects; `{}` is not one",
+                        ch.id
+                    ),
+                    el.opening_element.span,
+                    Some(&id),
+                    None,
+                    Some("put it beside this layer, in the composition".into()),
+                );
+            }
+            held.into_iter()
+                .filter(|c| c.kind == Kind::SoundEffect)
+                .collect()
         } else {
             if el
                 .children
@@ -12215,6 +12432,7 @@ impl Node {
             Kind::Camera
                 | Kind::Null
                 | Kind::Audio
+                | Kind::SoundEffect
                 | Kind::Grade
                 | Kind::Blur
                 | Kind::Glow
@@ -13776,6 +13994,7 @@ impl Node {
                 Kind::Camera
                     | Kind::Null
                     | Kind::Audio
+                    | Kind::SoundEffect
                     | Kind::Grade
                     | Kind::Blur
                     | Kind::Glow
@@ -14112,6 +14331,7 @@ impl Node {
             Kind::Camera
             | Kind::Null
             | Kind::Audio
+            | Kind::SoundEffect
             | Kind::Grade
             | Kind::Blur
             | Kind::Glow

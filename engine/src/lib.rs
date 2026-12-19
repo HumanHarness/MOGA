@@ -14,7 +14,9 @@ pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod colr;
+pub mod effects;
 pub mod encode;
+pub mod loudness;
 pub mod mix;
 pub use moga_format::eval;
 pub mod changed;
@@ -44,6 +46,7 @@ pub use moga_format::sounds;
 pub mod shapes;
 pub mod svg;
 pub mod tone;
+pub mod voice;
 pub use moga_format::time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

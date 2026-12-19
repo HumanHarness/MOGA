@@ -138,6 +138,8 @@ struct Compiled {
     dir: String,
     pickable: JsonValue,
     sounds: Vec<moga_gpu::mix::Sound>,
+    /// what is done to their mix as a whole (docs/decisions/media.md#loudness)
+    master: moga_gpu::sounds::Master,
     working: moga_gpu::colour::Working,
 }
 
@@ -591,11 +593,13 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
     errors_of(&compiled)?;
     let comp = compiled.comp.take().ok_or("nothing compiled")?;
     // the composition's sound track as an export mixes it (moga_format::sounds), played on the stage's clock (sound.rs)
-    let sounds = moga_gpu::sounds::track(&comp)
+    let track = moga_gpu::sounds::track(&comp);
+    let sounds = track
         .sounds
         .iter()
         .map(moga_gpu::mix::Sound::from)
         .collect();
+    let master = track.master;
     let dir = got.dir.unwrap_or_else(|| {
         std::path::Path::new(&entry)
             .parent()
@@ -622,6 +626,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
             dir,
             pickable: got.pickable.unwrap_or_else(|| json!({})),
             sounds,
+            master,
             working,
         },
         base,
@@ -840,7 +845,7 @@ impl Stage {
     }
 
     /// The sounds of what is drawn, played from now on (none: whatever played stops).
-    fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound]) {
+    fn play_sounds(&mut self, sounds: &[moga_gpu::mix::Sound], master: &moga_gpu::sounds::Master) {
         if self.speaker.is_none() && !sounds.is_empty() && !self.mute {
             self.speaker = Speaker::new();
             self.mute = self.speaker.is_none();
@@ -849,7 +854,7 @@ impl Stage {
             }
         }
         if let Some(speaker) = &self.speaker {
-            speaker.sounds(sounds, &self.origin);
+            speaker.sounds(sounds, master, &self.origin);
         }
     }
 
@@ -892,9 +897,10 @@ impl Stage {
                 Fetched::Compiled(hash, mut compiled) => {
                     let pickable = std::mem::take(&mut compiled.pickable);
                     let sounds = std::mem::take(&mut compiled.sounds);
+                    let master = std::mem::take(&mut compiled.master);
                     match compiled.open(self.real_time) {
                         Ok(mut loaded) => {
-                            self.play_sounds(&sounds);
+                            self.play_sounds(&sounds, &master);
                             // a load that carried values tuned is compiled with them (hash 0)
                             self.compiled_tuned = hash == 0;
                             // values tuned here since the load was asked: set again in what it drew, which a tune

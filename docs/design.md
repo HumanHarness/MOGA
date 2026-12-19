@@ -24,6 +24,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/layer-switches.ts`
   - `core/placement.ts`
   - `core/sound-track.ts`
+  - `core/sound-effect.ts`
+  - `core/voice-presets.ts`
+  - `core/sound-clip.ts`
   - `core/pointer-path.ts`
   - `core/performance-keys.ts`
   - `core/bake-key.ts`
@@ -88,6 +91,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/proxy-variants.ts`
   - `ops/proxy-settings.ts`
   - `ops/sound-conform.ts`
+  - `ops/sound-decode.ts`
+  - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
   - `ops/codebases.ts`
   - `ops/sites.ts`
@@ -185,6 +190,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-tracks.ts`
   - `core/tsx-cut.ts`
   - `core/quiet.ts`
+  - `core/duck.ts`
   - `core/tsx-retime.ts`
   - `core/tsx-migrate.ts`
   - `core/tsx-speed.ts`
@@ -336,10 +342,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`
   - `ops/speech-job.ts`
+  - `ops/denoise-job.ts`
   - `ops/proxy-service.ts`
   - `ops/render-outputs.ts`
   - `ops/encode.ts`
   - `ops/sound-mix.ts`
+  - `ops/loudness.ts`
+  - `core/loudness-rpc.ts`
   - `ops/sound-tracks.ts`
   - `ops/frame-grab.ts`
   - `ops/engine-baked.ts`

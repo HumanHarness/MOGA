@@ -618,6 +618,20 @@
       "keywords": ["导出", "render", "mp4"]
     },
     {
+      "id": "export-loudness",
+      "panel": "exports",
+      "en": {
+        "title": "Loudness",
+        "what": "Bring the film to a loudness target in one press (streaming, podcast, broadcast); the preview hears it at once and the render writes the same."
+      },
+      "zh": {
+        "title": "响度标准化",
+        "what": "一键把整片响度调到目标（流媒体、播客、广播），预览立刻听到，导出写入同样的增益。"
+      },
+      "controls": ["export-loudness-preset", "export-loudness-apply"],
+      "keywords": ["响度", "LUFS", "normalize", "loudness"]
+    },
+    {
       "id": "export-part",
       "panel": "exports",
       "en": {
@@ -4381,6 +4395,44 @@
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/export.tsx"
+    },
+    {
+      "id": "export-loudness",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/export-loudness.tsx"
+    },
+    {
+      "id": "export-loudness-apply",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Button",
+      "label": {
+        "en": "Measuring…",
+        "zh": "正在测量…"
+      },
+      "file": "studio/features/export-loudness.tsx",
+      "features": ["export-loudness"]
+    },
+    {
+      "id": "export-loudness-preset",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Picker",
+      "label": {
+        "en": "Loudness",
+        "zh": "响度"
+      },
+      "file": "studio/features/export-loudness.tsx",
+      "features": ["export-loudness"]
+    },
+    {
+      "id": "export-loudness-said",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/export-loudness.tsx"
     },
     {
       "id": "export-mbps",
@@ -11210,6 +11262,20 @@
         "zh": "合成控制"
       },
       "file": "studio/features/tsx-nodes.tsx"
+    },
+    {
+      "id": "tsx-effect-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Row",
+      "file": "studio/features/effect-rows.tsx"
+    },
+    {
+      "id": "tsx-effect-values-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/effect-rows.tsx"
     },
     {
       "id": "tsx-global",

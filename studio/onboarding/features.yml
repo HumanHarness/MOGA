@@ -259,6 +259,16 @@ features:
     zh: { title: '渲染视频', what: '把合成渲染成 MP4、WebM 或 ProRes，可以调设置。' }
     controls: [exports-render, export-offer-render-now, export-offer-settings]
     keywords: [导出, render, mp4]
+  - id: export-loudness
+    panel: exports
+    en:
+      {
+        title: 'Loudness',
+        what: 'Bring the film to a loudness target in one press (streaming, podcast, broadcast); the preview hears it at once and the render writes the same.',
+      }
+    zh: { title: '响度标准化', what: '一键把整片响度调到目标（流媒体、播客、广播），预览立刻听到，导出写入同样的增益。' }
+    controls: [export-loudness-preset, export-loudness-apply]
+    keywords: [响度, LUFS, normalize, loudness]
   - id: export-part
     panel: exports
     en: { title: 'Export a part', what: 'Export one layer as a transparent video, an element, or a code layer as a package.' }

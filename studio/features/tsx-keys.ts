@@ -13,6 +13,7 @@ import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
+import type { SoundEffectKind } from '../../core/sound-effect.ts';
 import type { NodeAt, Param, Params } from '../param-data.ts';
 import type { PropertyField } from './preview-layout.ts';
 import { sourceOf, valueOf, type Stop, type Value } from '../../core/tsx-values.ts';
@@ -40,9 +41,19 @@ export function attributes(n: TsxEl, tree?: TsxTree) {
   return attrs;
 }
 
+/** A slider's step for a span: a power of ten about a hundredth of it, so a few hundred stops cover it. */
+const stepOf = (span: number) => 10 ** Math.floor(Math.log10(span / 100));
+
 // Both resting and animated numbers use the same editor. Only an explicit
 // slider limits numeric input: a rotation can still be typed past one turn.
-export function propertyControl(tree: TsxTree | null | undefined, element: string, tag: string, name: string, value: Value) {
+export function propertyControl(
+  tree: TsxTree | null | undefined,
+  element: string,
+  tag: string,
+  name: string,
+  value: Value,
+  range?: Pick<Param, 'min' | 'max' | 'step'>,
+) {
   let declared: ReturnType<typeof sliderOf> = null;
   let slider: ReturnType<typeof sliderOf> = null;
   let field: PropertyField = 'wide';
@@ -55,6 +66,9 @@ export function propertyControl(tree: TsxTree | null | undefined, element: strin
     else if (name === 'opacity' || name === 'rotate' || name === 'scale') slider = SLIDER_RANGES[name];
     else if ((name === 'logStrength' || name === 'cstStrength') && (tag === 'Image' || tag === 'Video')) slider = { min: 0, max: 100, step: 1 };
     else if (name === 'volume' && (tag === 'Audio' || tag === 'Video')) slider = SLIDER_RANGES.volume;
+    // a value whose table gives its range (a sound effect's: tsx-keys effectParams)
+    else if (range?.min !== undefined && range.max !== undefined)
+      slider = { min: range.min, max: range.max, step: range.step ?? stepOf(range.max - range.min) };
     if (!slider) field = 'number';
   } else if (value.kind === 'switch') field = 'boolean';
   else if (value.kind === 'color') field = 'color';
@@ -64,7 +78,13 @@ export function propertyControl(tree: TsxTree | null | undefined, element: strin
 /** The file's node values with keyframes, as the row's values: a number's, a colour's or a text's, in the file's order.
  * Include resting numbers in the inspector for first-key focus. Expressions and springs remain read-only on the row.
  * `named` says what a person calls an attribute of a tag (attr-labels.ts attrLabel); unset, it is named as written. */
-export function tsxParams(path: string, tree: TsxTree, includeResting = false, named: (tag: string, attr: string) => string = (_, attr) => attr): Params {
+export function tsxParams(
+  path: string,
+  tree: TsxTree,
+  includeResting = false,
+  named: (tag: string, attr: string) => string = (_, attr) => attr,
+  effects: SoundEffectKind[] | null = null,
+): Params {
   const fps = rootNumber(tree, 'fps', 30);
   const params: Param[] = [];
   // A parameter exposed by several controls still has just one track. The row uses
@@ -137,6 +157,7 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false, n
         node,
       });
     }
+  if (effects) params.push(...effectParams(tree, rows.keys(), effects, includeResting, named));
   return {
     element: path,
     type: 'tsx',
@@ -147,6 +168,54 @@ export function tsxParams(path: string, tree: TsxTree, includeResting = false, n
     keys: keysOf(Object.fromEntries(params.map((x) => [x.name, x.stops!])), fps),
     tsx: path,
   };
+}
+
+/** The values of a sound's effects (docs/decisions/media.md#sound-effects), for each <Audio> and <Video> among `els`:
+ * every value each turns, those not written at their defaults (with includeResting), with the range, unit, choices
+ * and whether it keys from the effect's table (list_sound_effects). Each is named by its clip's id and its own,
+ * `voice/pitchShift/semitones`, as the tab column's rows name it, and written with set_tsx_attr there; keys count
+ * from the sound's start. */
+export function effectParams(
+  tree: TsxTree,
+  els: Iterable<TsxEl>,
+  effects: SoundEffectKind[],
+  includeResting: boolean,
+  named: (tag: string, attr: string) => string,
+): Param[] {
+  const params: Param[] = [];
+  for (const clip of els) {
+    if (clip.tag !== 'Audio' && clip.tag !== 'Video') continue;
+    for (const e of clip.children) {
+      const kind = effects.find((k) => k.tag === e.tag);
+      if (!kind) continue;
+      const element = clip.id + '/' + e.id;
+      const offset = attributeOffset(tree, element);
+      const values = kind.params.map((d) => ({
+        attr: d.id,
+        src: e.attrs[d.id] ?? `{${d.defaultValue}}`,
+        look: { min: d.minValue, max: d.maxValue, ...(d.type === 'int' ? { step: 1 } : {}), ...(d.units ? { unit: d.units } : {}), keyable: d.keys },
+      }));
+      const c = kind.choice;
+      const all = c ? [...values, { attr: c.id, src: e.attrs[c.id] ?? `"${c.values[0]}"`, look: { options: c.values, keyable: false } }] : values;
+      for (const { attr, src, look } of all) {
+        const v = valueOf(src);
+        if (!includeResting && v.kind !== 'keys') continue;
+        const stops = v.kind === 'keys' ? v.stops : [];
+        const node: NodeAt = { element, node: element, attr, offset };
+        params.push({
+          name: nameOf(node),
+          prop: attr,
+          label: [clip.id, e.id, named(e.tag, attr)].join(' · '),
+          type: 'options' in look ? 'choice' : 'number',
+          value: resting(v)!,
+          ...look,
+          stops: stops.map((s, i) => ({ t: s.at + offset, v: s.value, ...(s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}) })),
+          node,
+        });
+      }
+    }
+  }
+  return params;
 }
 
 // Count stops, including simultaneous ones on different values. Each binding is indexed once.
