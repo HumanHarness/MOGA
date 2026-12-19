@@ -82,6 +82,21 @@ for (const colorScheme of ['dark', 'light'] as const)
         await screenshot('ease-kept');
         await press(52, 456); // and forgets it, for the next theme
         await app.wait(600);
+
+        await app.keyboard.press('Shift+F5');
+        await app.wait(3500);
+        await screenshot('comfyui');
+        await press(200, 106);
+        await app.wait(1500);
+        await screenshot('comfyui-chosen');
+        await press(200, 274); // runs it again
+        await app.wait(9000);
+        await screenshot('comfyui-made');
+        await press(200, 534); // into the composition
+        await app.wait(3000);
+        await screenshot('comfyui-added');
+        await app.keyboard.press('F12');
+        await app.wait(1500);
       } catch (error) {
         await screenshot('failure');
         throw error;

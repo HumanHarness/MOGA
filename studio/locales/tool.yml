@@ -452,6 +452,16 @@ tool.read_tsx:
   de: 'TSX-Komposition lesen'
   fr: 'Lire la composition TSX'
   pt: 'Ler composição TSX'
+tool.bring_media:
+  en: 'Bring in media for an extension'
+  zh: '为扩展导入素材'
+  zh-Hant: '為擴充功能匯入素材'
+  ja: '拡張機能用に素材を取り込む'
+  ko: '확장 기능용 소재 가져오기'
+  es: 'Importar medios para una extensión'
+  de: 'Medien für eine Erweiterung importieren'
+  fr: 'Importer un média pour une extension'
+  pt: 'Importar mídia para uma extensão'
 tool.edit_tsx:
   en: 'Edit TSX elements'
   zh: '编辑 TSX 元素'

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { MANIFEST_FILE, readManifest } from '../core/extension-manifest.ts';
@@ -27,6 +28,37 @@ const original = `export default (
 );
 `;
 const read = () => fs.readFileSync(film, 'utf8');
+/** Stands in for a ComfyUI: one workflow in its history, and a run is done at the third look. */
+const asked: { words?: string; seed?: number }[] = [];
+let looks = 0;
+const graph = (text: string, seed: number) => ({
+  3: { class_type: 'KSampler', inputs: { seed, steps: 20, model: ['4', 0] } },
+  6: { class_type: 'CLIPTextEncode', inputs: { text, clip: ['4', 1] }, _meta: { title: 'Positive prompt' } },
+});
+const ran = (id: string, g: object) => ({
+  [id]: {
+    prompt: [1, id, g, {}, ['9']],
+    outputs: { 9: { images: [{ filename: 'fox_00001_.png', subfolder: '', type: 'output' }] } },
+    status: { status_str: 'success', messages: [] },
+  },
+});
+const comfy = http.createServer(async (req, res) => {
+  const u = new URL(req.url!, 'http://x');
+  let body = '';
+  for await (const c of req) body += c;
+  const json = (v: unknown) => void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+  if (u.pathname === '/history') return json(ran('old', graph('a red fox in the snow', 5)));
+  if (u.pathname === '/prompt') {
+    const { prompt } = JSON.parse(body) as { prompt: ReturnType<typeof graph> };
+    asked.push({ words: prompt[6].inputs.text, seed: prompt[3].inputs.seed });
+    looks = 0;
+    return json({ prompt_id: 'new', number: 2, node_errors: {} });
+  }
+  if (u.pathname === '/history/new') return json(++looks < 3 ? {} : ran('new', graph('', 0)));
+  if (u.pathname === '/queue') return json({ queue_running: [[2, 'new']], queue_pending: [] });
+  if (u.pathname === '/view') return void res.writeHead(200, { 'content-type': 'image/png' }).end(fs.readFileSync(path.join(REPO, 'studio/art/app-icon.png')));
+  res.writeHead(404).end();
+});
 const lens = () => /<Camera[^>]*>/.exec(read())![0];
 const words = () => /<Text[^>]*>/.exec(read())![0];
 const steps: Record<string, () => void> = {
@@ -49,16 +81,27 @@ const steps: Record<string, () => void> = {
     assert.doesNotMatch(words(), /value: 400, ease: \[0\.34, 1\.56/, 'the second has the dragged one');
     fs.writeFileSync(film, original);
   },
+  made: () => {
+    assert.equal(asked.length, 1, 'the workflow ran again');
+    assert.equal(asked[0]!.words, 'a red fox in the snow');
+    assert.notEqual(asked[0]!.seed, 5, 'with another seed');
+    assert.match(read(), /<Image id="comfy"[^>]* src="media\/fox_00001_\.png"/);
+    assert.ok(fs.existsSync(path.join(dir, 'media/fox_00001_.png')));
+    asked.length = 0;
+    fs.rmSync(path.join(dir, 'media/fox_00001_.png'));
+    fs.writeFileSync(film, original);
+  },
 };
 
 try {
   fs.writeFileSync(film, original);
   fs.mkdirSync(path.join(REPO, 'out/studio-nsh'), { recursive: true });
-  for (const name of ['handheld', 'aurora', 'ease']) {
+  await new Promise<void>((ok, no) => comfy.once('error', no).listen(8188, '127.0.0.1', ok));
+  for (const name of ['handheld', 'aurora', 'ease', 'comfyui']) {
     const folder = path.join(REPO, 'examples/extensions', name);
     const { id, grants } = readManifest(fs.readFileSync(path.join(folder, MANIFEST_FILE), 'utf8'));
     await registry.run('install_extension', { path: folder }, ctx);
-    await registry.run('enable_extension', { id, operations: grants.operations }, ctx);
+    await registry.run('enable_extension', { id, operations: grants.operations, hosts: grants.network }, ctx);
   }
   const handler = createHandler(ctx.project, { registry, ctx });
   const failures: string[] = [];
@@ -86,12 +129,16 @@ try {
     const theme = Object.keys(steps);
     assert.deepEqual(done, [...theme, ...theme], 'every step of both themes was asked for and passed');
     assert.equal(status, 0);
-    console.log('The camera swayed and stood still again, the aurora was added and adjusted, curves went onto keyframes, in both themes.');
+    console.log(
+      'The camera swayed and stood still again, the aurora was added and adjusted, curves went onto keyframes, a ComfyUI workflow ran again, in both themes.',
+    );
   } finally {
     server.closeAllConnections();
     server.close();
   }
 } finally {
+  comfy.closeAllConnections();
+  comfy.close();
   await ctx.renderer.close();
   for (const f of [home, dir]) fs.rmSync(f, { recursive: true, force: true });
 }

@@ -1,0 +1,10 @@
+{
+  "manifest": 1,
+  "id": "@local/comfyui",
+  "version": "1.0.0",
+  "title": "ComfyUI",
+  "moga": ">=0.3.0 <1.0.0",
+  "sdk": 1,
+  "contributes": { "views": [{ "id": "comfyui", "title": "ComfyUI", "entry": "view.tsx" }] },
+  "grants": { "operations": ["read_tsx", "edit_tsx", "bring_media"], "network": ["127.0.0.1", "localhost"] }
+}

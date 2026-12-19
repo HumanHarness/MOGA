@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { coded, type ErrorCode } from '../core/error-code.ts';
-import { GRANTABLE, isGrantable, type Grantable } from '../core/extension-manifest.ts';
+import { GRANTABLE, isGrantable, reachesHost, type Grantable } from '../core/extension-manifest.ts';
 import { log, newRef, type LoggedError } from '../core/log.ts';
 import type { Context } from './context.ts';
 import { valueOf } from '../core/tsx-values.ts';
@@ -56,7 +56,9 @@ export function holds(lease: Lease) {
 }
 
 /** Whether this call is an extension's. */
-export const forExtension = (ctx: Context): boolean => ctx.extension !== undefined || carried?.getStore() !== undefined;
+export const forExtension = (ctx: Context): boolean => leaseOf(ctx) !== undefined;
+/** The extension this call is made for. */
+export const leaseOf = (ctx: Context): Lease | undefined => ctx.extension ?? carried?.getStore();
 
 /** Runs fn as the extension's, when the context says so. */
 export const withLease = <T>(ctx: Context, fn: () => T): T => (ctx.extension && carried ? carried.run(ctx.extension, fn) : fn());
@@ -69,6 +71,7 @@ const INPUT: Record<Grantable, readonly string[]> = {
   set_tsx_attrs: ['path', 'sets', 'expected'],
   edit_tsx: ['path', 'edit'],
   write_tsx_nodes: ['path', 'layer', 'edit'],
+  bring_media: ['url', 'name'],
 };
 type Sets = { path?: unknown; sets?: unknown };
 /** Whether a panel's edit stays on the attributes the person bound, and writes only numbers there. */
@@ -86,6 +89,7 @@ function within(name: Grantable, input: unknown, lease: Lease, dir: string): boo
   if (typeof input !== 'object' || !Object.keys(input).every((k) => INPUT[name].includes(k))) return false;
   if (name === 'set_tsx_attrs' && !bound(input as Sets, lease)) return false;
   if ((name === 'edit_tsx' || name === 'write_tsx_nodes') && lease.reach !== 'compositions') return false;
+  if (name === 'bring_media') return lease.reach === 'compositions' && reachesHost(lease.hosts, String((input as { url?: unknown }).url));
   const { path: rel } = input as { path?: unknown };
   if (rel === undefined || !INPUT[name].includes('path')) return true;
   if (typeof rel !== 'string' || !/^compositions\/[^\\]+\.tsx$/.test(rel) || rel.split('/').some((s) => s === '' || s === '.' || s === '..')) return false;
