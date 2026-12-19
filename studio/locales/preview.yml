@@ -712,6 +712,16 @@ preview.seconds_unit:
   de: 's'
   fr: 's'
   pt: 's'
+preview.look_note:
+  en: 'Showing only layer %{layer}, up to its step %{node}; the other layers are hidden'
+  zh: '只显示图层 %{layer}，并且只到 %{node} 这一步；其他图层先隐藏'
+  zh-Hant: '只顯示圖層 %{layer}，並且只到 %{node} 這一步；其他圖層先隱藏'
+  ja: 'レイヤー %{layer} の %{node} までだけを表示中。ほかのレイヤーは隠れています'
+  ko: '레이어 %{layer}의 %{node} 단계까지만 보여 줍니다. 다른 레이어는 숨겨져 있습니다'
+  es: 'Solo se muestra la capa %{layer}, hasta su paso %{node}; las demás capas están ocultas'
+  de: 'Nur Ebene %{layer} bis zum Schritt %{node}; die anderen Ebenen sind ausgeblendet'
+  fr: 'Seul le calque %{layer} est affiché, jusqu’à son étape %{node} ; les autres calques sont masqués'
+  pt: 'Mostrando só a camada %{layer}, até o passo %{node}; as outras camadas estão ocultas'
 preview.see_all:
   en: 'Show all'
   zh: '看全部'

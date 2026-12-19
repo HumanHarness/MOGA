@@ -508,7 +508,7 @@
         "title": "浏览节点图",
         "what": "拖动画布、缩放、适配视图、重新排列节点。"
       },
-      "controls": ["graph-hand-tool*", "graph-zoom-in", "graph-zoom-out", "graph-fit", "graph-layout"]
+      "controls": ["graph-hand-tool*", "graph-zoom-in", "graph-zoom-out", "graph-fit", "graph-layout", "pick-look", "graph-look-end", "preview-look"]
     },
     {
       "id": "graph-presets",
@@ -4847,6 +4847,25 @@
       "file": "studio/features/graph-surface.tsx"
     },
     {
+      "id": "graph-look",
+      "panel": null,
+      "panels": ["graph", "preview"],
+      "kind": "View",
+      "file": "studio/features/graph-look.tsx"
+    },
+    {
+      "id": "graph-look-end",
+      "panel": null,
+      "panels": ["graph", "preview"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Show all",
+        "zh": "看全部"
+      },
+      "file": "studio/features/graph-look.tsx",
+      "features": ["graph-view"]
+    },
+    {
       "id": "graph-map",
       "panel": null,
       "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
@@ -8474,6 +8493,18 @@
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/preview-zoom.tsx"
+    },
+    {
+      "id": "preview-look",
+      "panel": null,
+      "panels": ["graph", "preview"],
+      "kind": "Chip",
+      "label": {
+        "en": "Only %{layer} › %{node}",
+        "zh": "只看 %{layer} › %{node}"
+      },
+      "file": "studio/features/graph-look.tsx",
+      "features": ["graph-view"]
     },
     {
       "id": "preview-room",
@@ -14729,6 +14760,17 @@
         "zh": "显示图层名称"
       },
       "file": "studio/features/pick-labels.tsx"
+    },
+    {
+      "id": "pick-look",
+      "panel": "preview",
+      "kind": "IconButton",
+      "label": {
+        "en": "Show all",
+        "zh": "看全部"
+      },
+      "file": "studio/features/pick-toolbar.tsx",
+      "features": ["graph-view"]
     },
     {
       "id": "pick-loop",

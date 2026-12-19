@@ -214,7 +214,7 @@ features:
     panel: graph
     en: { title: 'Move round the graph', what: 'Pan, zoom, fit the view and lay the nodes out again.' }
     zh: { title: '浏览节点图', what: '拖动画布、缩放、适配视图、重新排列节点。' }
-    controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout]
+    controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout, pick-look, graph-look-end, preview-look]
   - id: graph-presets
     panel: graph
     en: { title: 'Presets', what: "Save a layer's nodes as a preset, or apply one." }
