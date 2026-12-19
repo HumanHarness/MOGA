@@ -39,8 +39,9 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use moga_gpu::changed::{Fingerprint, Frames};
 use moga_gpu::format::{self, Comp};
-use moga_gpu::frame_cache::{FrameCache, content_key, painted_whole};
+use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
 use moga_gpu::gpu::Renderer;
 use moga_gpu::playback::{Playback, frame_start};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
@@ -63,13 +64,16 @@ struct Placed {
 
 /// Where a frame is drawn, as the frame cache finds it ([`FrameCache::show_place`]): the film frame, the view's size
 /// and where the Studio puts the frame in it. What the composition is, the cache's edits count.
-fn place_of(film: i64, view: (u32, u32), placed: Option<Placed>) -> u64 {
+fn place_of(film: i64, view: (u32, u32), placed: Option<Placed>) -> Place {
     let mut h = DefaultHasher::new();
     (film, view).hash(&mut h);
     placed
         .map(|p| [p.x, p.y, p.width].map(f64::to_bits))
         .hash(&mut h);
-    h.finish()
+    Place {
+        at: h.finish(),
+        film,
+    }
 }
 
 /// The matrix that draws a frame of `film` (width, height) into a view of `view` pixels: where `placed` says, or fitted
@@ -642,6 +646,8 @@ pub struct Stage {
     tuned_here: bool,
     /// whole frames drawn, kept by what they show and drawn again from there (made with the first frame drawn)
     cache: Option<FrameCache>,
+    /// the composition as the cache last took it ([`Stage::edited`]): an edit compares the next with it
+    print: Option<Fingerprint>,
     /// the project's files as the keys of the frames kept take them (`Fetched::Stamp`)
     stamp: String,
 }
@@ -684,11 +690,21 @@ impl Stage {
         Self::default()
     }
 
-    /// What is drawn changed: frames kept are found again by what they show, not by where they were.
+    /// What is drawn may have changed: the cache finds frames by the places of the composition as it stands now,
+    /// those of the film frames the edit did not change carried over, and the places it had when it last stood so (an
+    /// undo, a solo turned off) included.
     fn edited(&mut self) {
+        let Some(now) = self.shown.as_ref().and_then(|s| s.session.fingerprint()) else {
+            return;
+        };
+        let changed = self
+            .print
+            .as_ref()
+            .map_or(Frames::All, |before| now.changed(before));
         if let Some(cache) = &mut self.cache {
-            cache.new_edit();
+            cache.set_edit(now.identity(), |film| changed.contains(film));
         }
+        self.print = Some(now);
     }
 
     /// The sounds of what is drawn, played from now on (none: whatever played stops).
@@ -887,19 +903,18 @@ impl Stage {
         let Some(shown) = &mut self.shown else {
             return;
         };
+        let mut shown_asked = false;
         for (id, ask) in &self.asks {
             if *id <= self.answered {
                 continue;
             }
             self.answered = *id;
-            // what solo and hide leave out may have changed: the frame is drawn again
-            self.last = None;
-            if let Some(cache) = &mut self.cache {
-                cache.new_edit();
-            }
             let answered = serde_json::from_value::<Request>(ask.clone())
                 .map_err(|e| format!("request: {e}"))
-                .and_then(|req| shown.session.answer(req, None))
+                .and_then(|req| {
+                    shown_asked |= matches!(req, Request::Shown { .. });
+                    shown.session.answer(req, None)
+                })
                 .and_then(|step| match step {
                     Step::Done(v) => Ok(v),
                     _ => Err(
@@ -914,6 +929,13 @@ impl Stage {
                     Err(error) => json!({ "id": id, "error": error }),
                 },
             ));
+        }
+        // solo and hide may draw another composition: the frame is drawn again, and the same composition again (solo
+        // off) finds its places again. Only then: every draw answers, and boxes, hit and values asked while dragging
+        // change nothing drawn, so hashing the composition for them took frame time from playing a heavy project.
+        if shown_asked {
+            self.last = None;
+            self.edited();
         }
     }
 
@@ -1182,9 +1204,13 @@ impl GpuRenderer for Stage {
         // a frame drawn whole before is drawn from the cache: found where it was (the composition as it stands, the
         // film frame, its place in the view), nothing is sampled, hashed or painted for it; else found by what it
         // shows, nothing painted
-        let cache = self
-            .cache
-            .get_or_insert_with(|| FrameCache::new(moga_gpu::memory::Ledger::shared()));
+        let cache = self.cache.get_or_insert_with(|| {
+            let mut cache = FrameCache::new(moga_gpu::memory::Ledger::shared());
+            if let Some(print) = &self.print {
+                cache.set_edit(print.identity(), |_| true);
+            }
+            cache
+        });
         cache.give_way();
         let place = place_of(film, (width, height), self.placed);
         let prims = if cache.show_place(gpu, place, frame.target()) {

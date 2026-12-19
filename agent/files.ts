@@ -449,7 +449,7 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
           !WRITES.has(name) || !within(i.projectDir, target)
             ? write()
             : i.record
-              ? await i.record({ path: path.relative(i.projectDir, target), ...said(args) }, write)
+              ? await i.record({ path: rel, ...said(args) }, write)
               : await exclusiveDir(i.projectDir, write);
         // a composition written answers what the compiler refuses in it (tsx-guard.ts)
         if (!check || !i.compiled) return { ok: true, text };

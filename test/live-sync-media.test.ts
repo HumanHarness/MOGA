@@ -334,7 +334,7 @@ test('short of storage, a lazy copy lets go of the media read least lately, whic
   const estimate = async () => ({ quota, usage: quota * 0.6 + 1_500_000 });
   const gone = await keepWithinBudget({ estimate, recentMs: 0 });
   assert.deepEqual(
-    gone.map((g) => path.relative(tab.dir, g)),
+    gone.map((g) => path.relative(tab.dir, g).split(path.sep).join('/')),
     ['media/old.wav', 'media/recent.wav'],
   );
   assert.ok(has(tab, 'media/small.wav'));

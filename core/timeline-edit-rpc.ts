@@ -303,7 +303,14 @@ export const timelineEditInputs = {
         additionalProperties: false,
         description: 'Factors to stretch each element by along its own x and y (its scaleX and scaleY), around pivot: a side handle of the transform box',
       },
-      rotate: { type: 'number', description: 'Degrees to turn by (clockwise), around pivot' },
+      rotate: {
+        anyOf: [
+          { type: 'number' },
+          { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' } }, additionalProperties: false },
+        ],
+        description:
+          "Degrees to turn by (clockwise), around pivot. Or, for a TSX composition's element in depth as the preview's rotation rings turn it, { x, y, z }: degrees added to its own rotateX, rotateY and rotate where they are written (it turns about its anchor and originZ); goes alone",
+      },
       pivot: point('Frame pixels scale and rotate go around (default: each element’s own anchor)'),
       anchor: point('One element: its anchor’s new place in its own pixels; it does not move on the frame'),
       spaces: {
@@ -317,6 +324,13 @@ export const timelineEditInputs = {
         required: ['w', 'h'],
         properties: { w: { type: 'number' }, h: { type: 'number' } },
         description: 'With anchor, for an element that sizes itself (a text): its size as drawn, whose centre its anchor is now',
+      },
+      shift: {
+        type: 'object',
+        properties: { x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' } },
+        additionalProperties: false,
+        description:
+          "A TSX composition's element in depth: px added to its own x, y and z where they are written (the space of the layers it follows), as the preview's axis handles drag it along one axis; goes alone",
       },
     },
   },
