@@ -5,6 +5,7 @@
     "examples/**/golden/**",
     "engine/fixture/eval/**",
     "engine/fixture/ocio/*/reference.json",
+    "engine/fixture/ocio/builtins.json",
     "skills/extract-taste/measure.mjs",
     "skills/extract-taste/canvas/**",
     "examples/**/media/**",
