@@ -216,6 +216,13 @@ export const timelineEditInputs = {
         anyOf: [{ enum: [...LABELS] }, { type: 'null' }],
         description: "A TSX track's label colour on the timeline, one of the eight labels; null: none",
       },
+      volume: {
+        type: 'number',
+        minimum: 0,
+        maximum: 2,
+        description:
+          "A TSX track's fader: what is heard of every sound on it, multiplying each clip's own volume (keyed or not); 1, the default, takes it out; 0 is silent; 2 is +6 dB",
+      },
     },
   },
   freeze_frame: {
@@ -581,6 +588,8 @@ export type TimelineRow = {
   muted?: boolean;
   locked?: boolean;
   sync?: boolean;
+  /** A TSX track's fader (1 when not written): what is heard of every sound on it. */
+  volume?: number;
   /** A layer composition's row: its element's kind, switches and colour. */
   layer?: { type: string } & LayerSwitches;
   /** A TSX composition's row: its path of ids from the composition (what element_params takes), its tag, its

@@ -847,7 +847,11 @@ A track's header (track compositions) has no type icon, since a track holds anyt
 its **name** (untitled: 轨道, dimmed; renamed in place by a double press, `set_track { name }`), and five switch columns
 with the track's own fields: visible (`off`), solo, lock, sound (`muted`, every track has it: any track may hold sound),
 and **sync** (link / unlink: whether ripples and inserts move it). A drag down a column sets every track it passes in one
-`set_track`. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
+`set_track`. All five show by default on a track composition, always in view as Resolve and Premiere keep them (a layer
+composition shows visible and sound by default); each kind of composition keeps its own column picks on the device.
+A track tall enough for a second line (the large size) shows its **fader** there: a slider in decibels from silent to
++6 dB with its reading, pressed to go back to 0 dB, written when let go as `set_track { volume }`, a gain from 0 to 2
+that every sound on the track is multiplied by after its own volume, keyed or still (`<Track volume>`, TSX only). Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
 deletes it: at once when empty, after asking (saying how many clips go with it) when not; a locked track and the last
 track cannot be deleted.
 

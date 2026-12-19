@@ -4066,6 +4066,35 @@ fn switch(nodes: &mut [Node], solo: bool, in_solo: bool, muted: bool) {
     }
 }
 
+/// The prop a track's `volume` is carried on to the sounds on it (sounds.rs): a level its clips' own volume, keyed or
+/// still, is multiplied by. Never written: `track_volume` puts it there.
+pub(crate) const TRACK_GAIN: &str = "trackGain";
+
+/// A track's volume (a fader in its header, 1: as its clips are) on every `<Audio>` and `<Video>` in its clips, as
+/// [`TRACK_GAIN`]: their own volume stays theirs, keys and all, and the track's scales what they give. Taken off the
+/// track, which draws and sounds nothing itself.
+fn track_volume(track: &mut Node) {
+    let Some(Param::Fixed(Value::Num(v))) = track.props.remove("volume") else {
+        return;
+    };
+    fn on(nodes: &mut [Node], v: f64) {
+        for n in nodes {
+            if matches!(n.kind, Kind::Audio | Kind::Video) {
+                let g = match n.props.get(TRACK_GAIN) {
+                    Some(Param::Fixed(Value::Num(g))) => g * v,
+                    _ => v,
+                };
+                n.props.insert(TRACK_GAIN, Param::Fixed(Value::Num(g)));
+                n.memo = Memo::default();
+            }
+            on(&mut n.children, v);
+        }
+    }
+    if v != 1.0 {
+        on(&mut track.children, v);
+    }
+}
+
 /// A track composition's clips in the order they draw, once `switch` has read each track's switches onto them: track 1
 /// first, each track's clips as written. A track draws nothing itself, so its clips stand in its place; one switched off
 /// (or not solo while another is) passes that on, as its clips are what is not drawn.
@@ -4378,6 +4407,8 @@ const TRACK: &[Spec] = &[
     p("locked", Type::Bool, false, None),
     p("sync", Type::Bool, false, None),
     p("label", Type::String, false, None),
+    // its fader: what is heard of every sound on it, 1 as its clips have it (0 to 2, +6 dB at most), not keyed
+    p("volume", Type::Number, false, Some((0.0, 2.0))),
 ];
 const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
@@ -6057,6 +6088,9 @@ impl Compiler<'_, '_> {
         self.check_measures(&nodes);
         drop_broken(&mut nodes, &self.broken);
         let solo = nodes.iter().any(holds_solo);
+        if self.tracks.is_some() {
+            nodes.iter_mut().for_each(track_volume);
+        }
         switch(&mut nodes, solo, false, false);
         if self.tracks.is_some() {
             nodes = unfold_tracks(nodes);
@@ -6492,6 +6526,24 @@ impl Compiler<'_, '_> {
                 d.fix = Some(fix.clone());
                 self.fixes.push(fix);
             }
+            self.out.diagnostics.push(d);
+        }
+        // a camera and a grade are a layer composition's tools: a track composition is fixed 2D, and a track is for
+        // cutting clips in order (timeline.md, two kinds of composition). One already on a track still draws as written
+        for (span, n) in &clips {
+            let what = match n.kind {
+                Kind::Camera => "a camera",
+                Kind::Grade => "an adjustment (grade)",
+                _ => continue,
+            };
+            let mut d = self.diag(
+                Severity::Warning,
+                "track/compositing",
+                format!("`{}` is {what} on track {number}: a track composition is for cutting, in fixed 2D; cameras and grading belong to a layer composition", n.id),
+                *span,
+            );
+            d.element = Some(n.id.clone());
+            d.suggestion = Some("put it in a layer composition with what it films or grades, and nest that on a track".into());
             self.out.diagnostics.push(d);
         }
         let mut reach: Option<usize> = None;
@@ -21352,6 +21404,34 @@ export default (
         let out = compile(&swapped);
         assert_eq!(codes(&swapped), [("track/order", "a".to_string())]);
         assert_eq!(out.fixed.as_deref(), Some(TRACKS));
+    }
+
+    #[test]
+    fn a_camera_or_a_grade_on_a_track_is_said_to_belong_to_a_layer_composition() {
+        let src = r##"export default (
+  <Composition id="c" timeline="tracks" width={100} height={100} duration={4}>
+    <Track id="main">
+      <Rect id="ground" w={100} h={100} fill="#000" />
+    </Track>
+    <Track id="look">
+      <Grade id="warm" duration={2} />
+      <Camera id="cam" start={2} duration={2} />
+    </Track>
+  </Composition>
+);"##;
+        let out = compile(src);
+        let said: Vec<_> = out
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "track/compositing")
+            .map(|d| (d.severity, d.element.clone().unwrap_or_default()))
+            .collect();
+        assert_eq!(
+            said,
+            [(Severity::Warning, "warm".into()), (Severity::Warning, "cam".into())]
+        );
+        // still drawn as written: nothing is lost
+        assert!(out.comp.is_some());
     }
 
     #[test]
