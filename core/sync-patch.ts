@@ -158,9 +158,8 @@ export type Over = { file: string; path: Seg[]; device?: Device; base?: unknown 
  * by: whose value it was; replacedBy: the device whose change replaced it; at: when (ms). */
 export type Kept = { id: string; file: string; path: Seg[]; value?: unknown; base?: unknown; rev: number; at: number; by?: Device; replacedBy?: Device };
 
-/** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
- * they changed was removed meanwhile, or a reversal another copy has written over since); skipped: which of those were
- * such reversals, by their indexes in the sender's change (a room from before says only the count, #2051). */
+/** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (removed
+ * meanwhile, or a reversal another copy wrote over since); skipped: those reversals' indexes in it (an old room: none) */
 export type Applied = {
   t: 'applied';
   moved?: true;
