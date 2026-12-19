@@ -238,3 +238,23 @@ export function snapshot(dir: string) {
   walk(dir);
   return out;
 }
+
+/** Makes reading `abs` fail as a file another app holds exclusively does (EBUSY; EACCES and EPERM alike) while
+ * writing it stays possible; answers what lets it be read again. */
+export function busy(abs: string) {
+  const { openSync, readFileSync } = fs;
+  const reads = (p: unknown, flag: unknown) => typeof p === 'string' && path.resolve(p) === abs && (flag === undefined || flag === 'r');
+  const no = () => Object.assign(new Error(`EBUSY: resource busy or locked, open '${abs}'`), { code: 'EBUSY' });
+  fs.openSync = ((p: fs.PathLike, flag?: fs.OpenMode, mode?: fs.Mode) => {
+    if (reads(p, flag)) throw no();
+    return openSync(p, flag ?? 'r', mode);
+  }) as typeof fs.openSync;
+  fs.readFileSync = ((p: fs.PathOrFileDescriptor, o?: unknown) => {
+    if (reads(p, (o as { flag?: string } | undefined)?.flag)) throw no();
+    return readFileSync(p, o as never);
+  }) as typeof fs.readFileSync;
+  return () => {
+    fs.openSync = openSync;
+    fs.readFileSync = readFileSync;
+  };
+}

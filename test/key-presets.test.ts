@@ -52,7 +52,8 @@ test('every preset file is offered, and every offered preset has a file', () => 
 
 test("MOGA's keys name every action of the Studio, each once per scope", () => {
   const source = fs.readFileSync(path.join(import.meta.dirname, '../studio/shortcuts.ts'), 'utf8');
-  const ids = new Set([...source.matchAll(/\bid: '([a-z0-9-]+)'/g)].map((m) => m[1]!));
+  const actions = fs.readFileSync(path.join(import.meta.dirname, '../studio/track-actions.ts'), 'utf8');
+  const ids = new Set([...source.matchAll(/\bid: '([a-z0-9-]+)'/g), ...actions.matchAll(/\baction\('([a-z0-9-]+)'/g)].map((m) => m[1]!));
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) ids.add(`rail-${n}`).add(`tab-${n}`);
   const listed = new Set(SCOPES.flatMap((s) => Object.keys(MOGA.sections[s] ?? {})));
   assert.deepEqual([...ids].sort(), [...listed].sort());

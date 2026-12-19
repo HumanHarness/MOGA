@@ -22,7 +22,7 @@ const OTHERS: Credit[] = [
   },
   { name: 'sherpa-onnx (SenseVoice int8 export)', version: '', license: 'Apache-2.0', url: 'https://github.com/k2-fsa/sherpa-onnx' },
   { name: 'Silero VAD', version: '5', license: 'MIT', url: 'https://github.com/snakers4/silero-vad' },
-  // engine/format/src/ocio: the CPU renderers of the transforms MOGA evaluates follow OpenColorIO's, as the ocio crate ports them
+  // engine/format/src/ocio: the CPU renderers of the transforms MOGA evaluates follow OpenColorIO's, as the ocio crate ports them; aces2/ is its ACES 2 code, vendored with its LICENSE
   { name: 'OpenColorIO', version: '2.6.0', license: 'BSD-3-Clause', url: 'https://github.com/AcademySoftwareFoundation/OpenColorIO' },
   { name: 'ocio (Rust port of OpenColorIO)', version: '0.3.1', license: 'BSD-3-Clause', url: 'https://github.com/doubleailes/ocio-rs' },
 ];

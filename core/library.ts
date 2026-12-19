@@ -132,7 +132,7 @@ export type Relinked = { src: string; id: string; path: string; name: string; al
 
 export type MediaPhase = 'ready' | 'coming' | 'downloading' | 'failed' | 'elsewhere' | 'missing';
 /** Why a file's bytes are only on another device, as its entry says. */
-export type Elsewhere = 'over-quota' | 'kept' | 'paused';
+export type Elsewhere = 'over-quota' | 'kept' | 'paused' | 'locked';
 export type MediaPreview = 'plays' | 'waits' | 'none';
 export type MediaState = {
   path: string;

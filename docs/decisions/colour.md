@@ -361,7 +361,8 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
 - **Not an ACES view by default.** Only a Log or HDR clip is converted, clip by clip; the film is not put through an
   ACES output transform, which would wash out brand colours and bring pure-white text to about 0.8. Arbitrary
   `.ocio` configs are now read and evaluated headless by MOGA's own port of OpenColorIO's renderers
-  ([section 6](#ocio)); the ACES 2.0 output transforms are still to come, and an ACES workflow stays opt-in.
+  ([section 6](#ocio)), the ACES 2.0 output transforms among them ([below](#ocio-aces2)), and an ACES workflow stays
+  opt-in.
 - **Kept with the file's id.** A file's interpretation is its entry's `colour` in `library/media.json`, set by
   `interpret_media` (a linked video too), so it follows the file when it moves or is renamed. A native engine reads
   the table itself (`media::ProjectColours`, read again when the file changes), so the Studio's stage, `moga-gpu serve`
@@ -583,12 +584,12 @@ computer, in the browser and offline:
 
 **The subset MOGA evaluates.**
 
-| part       | supported                                                                                                                                                                                                                                                                                                                                                                                                              | refused, with why                                                                                                                                                                                                                                                                                   |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| profile    | `ocio_profile_version` 1 and 2.0 to 2.6                                                                                                                                                                                                                                                                                                                                                                                | 2.7 and later                                                                                                                                                                                                                                                                                       |
-| config     | colour spaces (scene and display reference, aliases, families, encodings, categories, `isdata`), roles, `inactive_colorspaces`, displays with views and `shared_views`, active displays and views, view transforms, `default_view_transform`, looks (listed)                                                                                                                                                           | named transforms, viewing rules and virtual displays are read past (`ignored` in the inspection)                                                                                                                                                                                                    |
-| transforms | `MatrixTransform`, `ExponentTransform` (clamp, mirror, pass_thru), `ExponentWithLinearTransform` (linear, mirror), `LogTransform`, `LogAffineTransform`, `LogCameraTransform`, `CDLTransform` (noclamp, OpenColorIO 2's default, and asc), `RangeTransform`, `GroupTransform`, `ColorSpaceTransform`, `BuiltinTransform` (the styles the Academy's ACES configs use, [below](#ocio-builtin)), each forward and inverse | `BuiltinTransform`'s ACES 2.0 output transforms (#2007) and other styles, `FixedFunctionTransform`, `ExposureContrastTransform`, the grading transforms, `LookTransform`, `DisplayViewTransform`, `AllocationTransform`, inline LUT transforms; a CDL read from a file; anything that changes alpha |
-| files      | `.cube` (Iridas `DOMAIN_MIN/MAX`, Resolve `LUT_1D/3D_INPUT_RANGE` with a 1D shaper), `.spi1d`; 3D read trilinearly or tetrahedrally (`tetrahedral`, `best`); a 1D table inverted when every channel rises strictly                                                                                                                                                                                                     | `.clf`, `.ctf`, `.spi3d`, `.3dl`, `.csp` and the rest; a 3D table used inverted; a 1D table with flat or falling stretches used inverted                                                                                                                                                            |
+| part       | supported                                                                                                                                                                                                                                                                                                                                                                                                                                                   | refused, with why                                                                                                                                                                                                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| profile    | `ocio_profile_version` 1 and 2.0 to 2.6                                                                                                                                                                                                                                                                                                                                                                                                                     | 2.7 and later                                                                                                                                                                                                                                                                                      |
+| config     | colour spaces (scene and display reference, aliases, families, encodings, categories, `isdata`), roles, `inactive_colorspaces`, displays with views and `shared_views`, active displays and views, view transforms, `default_view_transform`, looks (listed)                                                                                                                                                                                                | named transforms, viewing rules and virtual displays are read past (`ignored` in the inspection)                                                                                                                                                                                                   |
+| transforms | `MatrixTransform`, `ExponentTransform` (clamp, mirror, pass_thru), `ExponentWithLinearTransform` (linear, mirror), `LogTransform`, `LogAffineTransform`, `LogCameraTransform`, `CDLTransform` (noclamp, OpenColorIO 2's default, and asc), `RangeTransform`, `GroupTransform`, `ColorSpaceTransform`, `BuiltinTransform` (the styles the Academy's ACES configs use, ACES 2.0 output transforms included, [below](#ocio-builtin)), each forward and inverse | `BuiltinTransform`'s other styles (ACES 1 output transforms among them), `FixedFunctionTransform`, `ExposureContrastTransform`, the grading transforms, `LookTransform`, `DisplayViewTransform`, `AllocationTransform`, inline LUT transforms; a CDL read from a file; anything that changes alpha |
+| files      | `.cube` (Iridas `DOMAIN_MIN/MAX`, Resolve `LUT_1D/3D_INPUT_RANGE` with a 1D shaper), `.spi1d`; 3D read trilinearly or tetrahedrally (`tetrahedral`, `best`); a 1D table inverted when every channel rises strictly                                                                                                                                                                                                                                          | `.clf`, `.ctf`, `.spi3d`, `.3dl`, `.csp` and the rest; a 3D table used inverted; a 1D table with flat or falling stretches used inverted                                                                                                                                                           |
 
 Between a scene-referred and a display-referred space a conversion goes through the config's
 `default_view_transform` (else its first scene-referred one), as OpenColorIO does; a data space at either end converts
@@ -617,7 +618,7 @@ crate itself stays a dev-dependency of the engine only (section 5):
 - GPU: each op of the subset is a few lines of WGSL, to be written from the same Rust constants as camera Log's
   curves are (`camera::wgsl`), so the CPU and the GPU keep one source when #2004 to #2006 draw with it.
 - The ACES 2.0 output transforms (#2007) need OpenColorIO's fixed functions: they are ported into this module the same
-  way, as the other built-in transforms are ([below](#ocio-builtin)), or this choice is measured again then.
+  way, as the other built-in transforms are ([below](#ocio-builtin), [ACES 2.0 output](#ocio-aces2)).
 
 **Checked against OpenColorIO itself** (`cargo test` in engine/format, `test/colour-config.test.ts` through the
 registry). The fixture `engine/fixture/ocio/mini-v1` is a small versioned config with a 9-point 3D `.cube` and a
@@ -661,10 +662,10 @@ file. MOGA builds each style it has from what OpenColorIO builds it from (`Built
 
 The styles: the AP0 and AP1 to XYZ and Rec.709 utilities; ACEScc, ACEScct and ACEScg to ACES2065-1; ADX10 and ADX16;
 the ACES 1.3 gamut compression LMT; Canon Log 2 and 3 with Cinema Gamut; Apple Log with BT.2020 and Apple Wide Gamut;
-the Rec.1886, gamma 2.2, sRGB, gamma 2.6 P3, Display P3, PQ (Rec.2100, P3-D65) and HLG displays and curves. A style
-outside them (an ACES 1 output transform, ARRI's or Sony's built-in curves, which the ACES configs write as
-`LogCameraTransform` instead) is read and reported unusable with its name, as any transform MOGA does not evaluate.
-The ACES 2.0 output transforms, the `ACES-OUTPUT - … _2.0` styles of the view transforms, are the rest of #2007.
+the Rec.1886, gamma 2.2, sRGB, gamma 2.6 P3, Display P3, PQ (Rec.2100, P3-D65) and HLG displays and curves; and the
+ACES 2.0 output transforms ([below](#ocio-aces2)). A style outside them (an ACES 1 output transform, ARRI's or Sony's
+built-in curves, which the ACES configs write as `LogCameraTransform` instead) is read and reported unusable with its
+name, as any transform MOGA does not evaluate.
 
 **Checked against OpenColorIO** (`cargo test` in engine/format). `engine/fixture/ocio/builtins.py` ran PyOpenColorIO
 2.6.0 (`OPTIMIZATION_NONE`, 32-bit float) on all 36 styles forward and inverse, on reference.py's 15 colours and three
@@ -677,6 +678,35 @@ conversions from each scene space to ACEScg and between each display space and C
 OpenColorIO's on six colours. On the GPU (`programs_tests.rs`), every style both ways on the 13×13×13 sweep and on
 light and codes from −70 000 to 70 000 lands within 1.5e-4 of the CPU on llvmpipe, worst on PQ's decode, whose power
 of 6.3 multiplies the error of the GPU's `log2` and `exp2`; within the 2e-4 the test allows.
+
+### ACES 2.0 output transforms
+
+<a id="ocio-aces2"></a>
+_Accepted (2026-12-19, part of #2007); built in `engine/format/src/ocio/aces2/` and `builtin.rs`, drawn by `ocio.wgsl`
+kind 13._
+
+The ACES 2.0 configs' view transforms are the 31 `ACES-OUTPUT - ACES2065-1_to_CIE-XYZ-D65 - … _2.0` styles: SDR and HDR
+video and cinema, from 100 to 4000 nits, limited to Rec.709, P3 or Rec.2020, some D60 simulated, some with a linear
+scale for a cinema's 48 or 108 nits. OpenColorIO builds each as a chain, and MOGA builds the same chain from the same
+numbers: AP0 to AP1 clamped to the range the peak allows, the `ACES_OUTPUT_TRANSFORM_20` fixed function (the
+tonescale, the CAM16-based chroma compression and the gamut compression to the limiting primaries, with the peak and
+those primaries as its parameters), the clamp to the peak, the white scale and linear scale where the style has them,
+and the limiting primaries to CIE XYZ D65.
+
+- **The fixed function** is the pure-Rust `ocio` crate's port of OpenColorIO's `ACES2` code (0.3.1, BSD-3-Clause),
+  vendored into `aces2/` with only what the output transform uses: it builds the per-peak tables (360 hue cusps,
+  the gamut's reach, the upper hull's gamma) once when the processor is built, as OpenColorIO does, and evaluates
+  each colour in single precision.
+- **On the GPU** the program carries the fixed function's parameters and its tables (about 490 texels a style), and
+  `ocio.wgsl` evaluates the same steps, so a view is one program like any other conversion, not a baked 3D LUT.
+
+**Checked against OpenColorIO** (`cargo test` in engine/format): all 31 styles both ways, on the 18 colours of
+`builtins.json`, land on PyOpenColorIO 2.6.0's figures exactly (1116 of 1116, a difference of 0). Every display and
+view of `studio-config-v5.0.0_aces-v2.1_ocio-v2.6` from ACEScg (51) lands within 6.7e-5 of OpenColorIO's
+`DisplayViewTransform`, worst on the PQ displays, where the analytic PQ curve and OpenColorIO's half-float table differ.
+On the GPU (`programs_tests.rs`, llvmpipe) the forward transforms land within 1e-5 of the CPU; the inverses within
+5e-4, worst on colours outside the limiting gamut, where the inverse's hue and chroma search is ill-conditioned and a
+GPU's `atan2`, `pow` and `exp2` move it further. The test allows 2e-3 for an inverse output transform.
 
 ### On the GPU: one interpreter, programs in one texture
 

@@ -5,6 +5,35 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import * as shares from '../cloud-share.ts';
 import { reportTo } from '../download.ts';
 import { projectE2ee } from '../seal.ts';
+import { fetchFile, projectInfo, type Manifest, type OwnCard } from '../cloud.ts';
+import { authed, call, token } from '../hub.ts';
+import { listProjects } from '../projects.ts';
+import { joinedHere, roomOf } from '../live-sync.ts';
+
+const sealed = (by: string) =>
+  `this project is end-to-end encrypted (${by}), so a public link could not show its media: turn that off first (e2ee_project { on: false })`;
+
+/** Who says the cloud project `id` is end-to-end encrypted, by its moga.json (never sealed) as this computer can read
+ * it; null when none does. A folder here joined with its room now has the room's moga.json, newer than any save, and
+ * decides alone. Any other folder bound to it may be older than its newest save (not opened since another device
+ * sealed it), so either one saying it is sealed refuses. Throws when nothing can be read: a link is made only for a
+ * project known not to be sealed. Only a first answer, in this computer's words: a device joined with the room may have
+ * sealed it since the newest save and every folder here, so the Hub decides again by the room's moga.json as it is now
+ * and refuses a sealed project's link itself (hub/shares.ts sealedNow). */
+async function sealedBy(dir: string, id: string): Promise<string | null> {
+  const here = [dir, ...listProjects().flatMap((p) => (p.missing ? [] : [p.dir]))].filter((d) => roomOf(d) === id);
+  const live = here.filter((d) => joinedHere(d));
+  if (live.length) return live.some((d) => projectE2ee(d)) ? 'as the folder here that live-syncs with it says' : null;
+  if (here.some((d) => projectE2ee(d))) return 'as a folder here bound to it says';
+  const latest = ((await projectInfo(id)) as Partial<OwnCard>).latest;
+  const config = latest && (await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${latest}`, { headers: authed() })).files['moga.json'];
+  if (config && (JSON.parse(new TextDecoder().decode(await fetchFile(id, 'moga.json', config, {}))) as { e2ee?: unknown }).e2ee)
+    return 'as its newest cloud save says';
+  if (config || here.length) return null;
+  throw new Error(
+    'cannot tell whether this cloud project is end-to-end encrypted: it has no cloud save and no folder here syncs with it. Open it here (cloud_open) or save it (cloud_save) first',
+  );
+}
 
 export const SHARE_OPERATIONS: Operation[] = [
   rpcOperation('cloud_share_info', {
@@ -20,10 +49,13 @@ export const SHARE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       "Share this cloud project publicly, or change what its link shows: a read-only link (url) anyone opens in a browser without an account, showing the project as it is now (its live-synced room, else its newest cloud save), as a view link in Figma does. Its work always; chats, version history, documents and feedback only when named in include. Plus, Pro and Studio only (the trial too); an organization's project only when its policy allows (hub_org_share_policy). The token stays the same as options change; cloud_share_reset makes a new one. Save the project to the cloud first (cloud_save).",
-    run: (ctx, i) => {
-      // a link's visitors hold no key: an end-to-end encrypted project's media would not open (ops/seal.ts)
-      if (!i.id && projectE2ee(ctx.project.dir))
-        throw new Error('this project is end-to-end encrypted, so a public link could not show its media: turn that off first (e2ee_project { on: false })');
+    run: async (ctx, i) => {
+      // a link's visitors hold no key: an end-to-end encrypted project's media would not open (ops/seal.ts); one named
+      // by its cloud id (the start screen's cloud list) is read wherever it is, whichever folder is open (signed out,
+      // share refuses first)
+      if (!i.id && projectE2ee(ctx.project.dir)) throw new Error(sealed('as its moga.json here says'));
+      const by = i.id && token() ? await sealedBy(ctx.project.dir, i.id) : null;
+      if (by) throw new Error(sealed(by));
       return shares.share(ctx.project.dir, { include: i.include, allow_copy: i.allow_copy, allow_download: i.allow_download, start: i.start, id: i.id });
     },
   }),

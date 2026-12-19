@@ -1,23 +1,9 @@
 // Where a sound is quiet (issue 1865): its level, window by window, and the stretches below a threshold for at least a
 // minimum length, so an agent can hand them to `cut` (core/tsx-cut.ts). The level is the root mean square of each window
-// in dB below full scale. The waveform peaks a file's info keeps (ops/media-info.ts, PEAKS pairs across the whole file)
-// are too coarse for this: on a ten-minute file one pair spans some 2.3 s, longer than most pauses, and a peak says how
-// loud the loudest sample was, not how loud the stretch sounds. So the sound is read again at a low rate
-// (ops/registry/tsx-cut.ts). Pure.
-
-/** The level of each `window` samples of 16-bit mono sound, in dB below full scale (-120 for silence). */
-export function levelsOf(pcm: Int16Array, window: number): Float32Array {
-  const n = Math.ceil(pcm.length / window);
-  const out = new Float32Array(n);
-  for (let k = 0; k < n; k++) {
-    const [a, b] = [k * window, Math.min(pcm.length, (k + 1) * window)];
-    let sum = 0;
-    for (let j = a; j < b; j++) sum += pcm[j]! * pcm[j]!;
-    const rms = Math.sqrt(sum / Math.max(1, b - a)) / 32768;
-    out[k] = rms > 1e-6 ? 20 * Math.log10(rms) : -120;
-  }
-  return out;
-}
+// in dB below full scale. A peak says how loud the loudest sample was, not how loud a stretch sounds, so the peaks a
+// file keeps for the timeline's waveform (ops/waveform.ts) keep each finest bin's loudness beside its peaks (10 ms),
+// and find_silence reads its windows from those (levelsFrom, ops/registry/tsx-cut.ts) rather than decoding the sound
+// again. Pure.
 
 export type QuietOptions = {
   /** seconds a level stands for */

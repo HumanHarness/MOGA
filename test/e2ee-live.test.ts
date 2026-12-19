@@ -13,7 +13,7 @@ import type { Env } from '../hub/worker.ts';
 import { joinedAs, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { exportScopes, keepRoomBytes } from '../hub/space.ts';
 import { seedPerson, seedSession } from '../hub/people.ts';
-import type { Applied, Files } from '../core/sync-patch.ts';
+import { isBytes, type Applied, type Files } from '../core/sync-patch.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { hubMedia } from '../ops/live-sync.ts';
 import { setUpload } from '../ops/media-ids.ts';
@@ -59,7 +59,8 @@ function memoryRoom() {
   const joined = new Set<Socket>();
   let chain = Promise.resolve();
   let n = 0;
-  return (): Socket => {
+  // files: the project as the room has it now
+  const connect = (): Socket => {
     const id = `c${++n}`;
     let name = id;
     const s: Socket = {
@@ -82,6 +83,7 @@ function memoryRoom() {
     setTimeout(() => s.onopen?.(), 0);
     return s;
   };
+  return Object.assign(connect, { files: () => saved.files });
 }
 
 /** Each copy's mover as the app builds it (ops/live-sync.ts): room in the space first (sync.md#media-quota), a
@@ -133,4 +135,102 @@ test('a file added in one copy goes up sealed, and the other copy opens it and p
   const held = ((await exportScopes(env, 'user_ana', [`r:${ROOM}`]))[`r:${ROOM}`] ?? []).map((r) => r.hash);
   assert.equal(held.length, 1);
   assert.notEqual(held[0], 'sha256-' + crypto.createHash('sha256').update(clip).digest('hex'), 'the room points at the sealed chunk, not the plain piece');
+});
+
+// ——— encryption turned on or off while a copy holds a file's earlier pointer rather than its bytes (live-copy.ts
+// writeLocal): the room's new chunks name the same bytes, and only bytes on disk are already the ones wanted ———
+const plain = JSON.stringify({ name: 'P' }) + '\n';
+const keyFile = path.join(process.env.MOGA_HOME!, 'e2ee.json');
+const X = 'media/x.bin';
+const others: LiveSync[] = [];
+after(() => others.forEach((s) => s.stop()));
+/** A copy joined to a room; before runs ahead of each fetch (to hold one). */
+function joined(connect: Room, dir: string, o: { lazy?: boolean; before?: () => Promise<void> } = {}) {
+  const m = mover(() => s, dir);
+  const s: LiveSync = new LiveSync(dir, ROOM, {
+    token: () => 'x',
+    connect,
+    gather: 0,
+    media: {
+      ...m,
+      lazy: o.lazy,
+      fetch: async (rel, f, p) => {
+        await o.before?.();
+        return m.fetch(rel, f, p);
+      },
+    },
+  }).start();
+  others.push(s);
+  return s;
+}
+const has = (dir: string, rel: string, bytes: Buffer) => fs.existsSync(path.join(dir, rel)) && fs.readFileSync(path.join(dir, rel)).equals(bytes);
+type Room = ReturnType<typeof memoryRoom>;
+const chunks = (room: Room) => {
+  const v = room.files()[X];
+  return isBytes(v) ? v.$bytes.chunks.join() : undefined;
+};
+/** Turns the project's encryption on or off in copy s, its file x sent again, then writes a note the room applies after
+ * both: once another copy has the note, it has heard x's new chunks. */
+async function turn(s: LiveSync, room: Room, to: string, note: string) {
+  const was = chunks(room);
+  fs.writeFileSync(path.join(s.dir, 'moga.json'), to);
+  s.noteWrite(path.join(s.dir, 'moga.json'));
+  s.noteWrite(path.join(s.dir, X));
+  await until(() => chunks(room) !== was, 'the room names x by its new chunks');
+  fs.mkdirSync(path.join(s.dir, 'locales'), { recursive: true });
+  fs.writeFileSync(path.join(s.dir, NOTE), JSON.stringify({ note }) + '\n');
+  s.noteWrite(path.join(s.dir, NOTE));
+}
+const NOTE = 'locales/en.json';
+const heard = (dir: string, note: string) => fs.existsSync(path.join(dir, NOTE)) && JSON.parse(fs.readFileSync(path.join(dir, NOTE), 'utf8')).note === note;
+
+test('turned on while a file is on its way to a copy, the copy fetches the sealed chunks and puts the file in place', async () => {
+  const connect = memoryRoom();
+  const bytes = crypto.randomBytes(80_000);
+  const a = joined(connect, project({ 'moga.json': plain, [X]: bytes }));
+  await until(() => !!chunks(connect), 'x is in the room');
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  const bDir = project({});
+  const b = joined(connect, bDir, { before: () => gate });
+  await until(() => !!b.status().fetching?.[X], 'x is on its way to b, plain');
+  await turn(a, connect, config, 'sealed');
+  await until(() => heard(bDir, 'sealed'), 'b hears x sealed');
+  open();
+  // before, b kept its plain pointer: that fetch came, no longer the room's, and x was never written
+  await until(() => has(bDir, X, bytes) && !b.status().fetching, 'x is in place at b');
+});
+
+test('turned off while a copy without the key waits for a sealed file, the copy fetches it plain', async () => {
+  const connect = memoryRoom();
+  const bytes = crypto.randomBytes(80_000);
+  const a = joined(connect, project({ 'moga.json': config, [X]: bytes }));
+  await until(() => !!chunks(connect), 'x is in the room, sealed');
+  fs.renameSync(keyFile, keyFile + '.aside');
+  try {
+    const bDir = project({});
+    const b = joined(connect, bDir);
+    await until(() => !!b.status().fetching?.[X], 'x waits for the key at b');
+    await turn(a, connect, plain, 'plain');
+    await until(() => heard(bDir, 'plain'), 'b hears x plain');
+    // before, b kept the sealed pointer and tried it again every 10 s, never opening it
+    await until(() => has(bDir, X, bytes) && !b.status().fetching, 'x is in place at b, without the key');
+  } finally {
+    fs.renameSync(keyFile + '.aside', keyFile);
+  }
+});
+
+test('turned on while a lazy copy left a file in the cloud, the file is brought by its sealed chunks', async () => {
+  const connect = memoryRoom();
+  const bytes = crypto.randomBytes(80_000);
+  const a = joined(connect, project({ 'moga.json': plain, [X]: bytes }));
+  await until(() => !!chunks(connect), 'x is in the room');
+  const bDir = project({});
+  const b = joined(connect, bDir, { lazy: true });
+  await until(() => !!b.status().away?.[X], 'x is left in the cloud at b');
+  await turn(a, connect, config, 'sealed');
+  await until(() => heard(bDir, 'sealed'), 'b hears x sealed');
+  // before, b kept the plain pointer: bringing it fetched bytes the room no longer named, and wrote nothing
+  assert.equal(await b.bring(X), true);
+  assert.ok(has(bDir, X, bytes));
 });

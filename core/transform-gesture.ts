@@ -6,7 +6,9 @@
 import { apply, boundsOf, inQuad, invert, multiply, quadOf, type Mat, type PreviewBox, type Pt, type Quad } from './preview-boxes.ts';
 
 export type Grab = { kind: 'move' } | { kind: 'scale'; hx: number; hy: number } | { kind: 'rotate' } | { kind: 'anchor' };
-export type Keys = { shift?: boolean; alt?: boolean };
+/** shift and alt as each gesture reads them; snap: whether a move snaps (the magnet, flipped while ⌘ or Ctrl is held),
+ * on when left out. */
+export type Keys = { shift?: boolean; alt?: boolean; snap?: boolean };
 /** What a drag changes, as transform_elements takes it. */
 export type Change = {
   move?: { x: number; y: number };
@@ -162,6 +164,16 @@ function snapMove(moving: readonly Quad[], others: readonly Quad[], frame: { w: 
   return { d: out, guides };
 }
 
+/** The move that puts the boxes' bounds in the middle of the frame, across (`x`), down (`y`) or both, as After Effects'
+ * Center In View and Figma's align to the frame do: the box as drawn, so a turned or scaled element lands centred as
+ * seen. */
+export function centreMove(boxes: readonly PreviewBox[], frame: { w: number; h: number }, axis: 'x' | 'y' | 'both' = 'both'): Change {
+  const b = boundsOf(boxes.map((x) => x.quad));
+  const dx = axis === 'y' ? 0 : frame.w / 2 - (b.x0 + b.x1) / 2;
+  const dy = axis === 'x' ? 0 : frame.h / 2 - (b.y0 + b.y1) / 2;
+  return { move: { x: dx, y: dy } };
+}
+
 /**
  * A drag from `from` to `to` with what it took hold of: the change to write, and the snap lines to show. others: the
  * boxes of the elements not picked (for snapping a move); frame: its size; tol: a handle's reach in frame pixels.
@@ -181,13 +193,16 @@ export function dragTo(
     let d: Pt = [to[0] - from[0], to[1] - from[1]];
     // Shift keeps to the axis moved along more
     if (keys.shift) d = Math.abs(d[0]) >= Math.abs(d[1]) ? [d[0], 0] : [0, d[1]];
-    const s = snapMove(
-      boxes.map((x) => x.quad),
-      others,
-      frame,
-      d,
-      tol,
-    );
+    const s =
+      keys.snap === false
+        ? { d: [...d] as Pt, guides: [] as Guide[] }
+        : snapMove(
+            boxes.map((x) => x.quad),
+            others,
+            frame,
+            d,
+            tol,
+          );
     if (keys.shift) s.d = d[1] === 0 ? [s.d[0], 0] : [0, s.d[1]];
     return { change: { move: { x: s.d[0], y: s.d[1] } }, guides: s.guides.filter((x) => !keys.shift || (x.axis === 'x') === (d[1] === 0)) };
   }

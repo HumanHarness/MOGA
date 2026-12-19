@@ -72,7 +72,7 @@ function Row(props: { n: Note; index: number; count: number }) {
     <ListRow
       index={props.index}
       count={props.count}
-      icon="message-square-plus"
+      icon="feedback-pin"
       headline={n.text}
       // a picture or a text has no clock: no time, and a press opens the comment over it (its circled part drawn again)
       supporting={`${n.layer ?? n.track ?? n.on?.slice(n.on.indexOf(':') + 1) ?? noteComposition()}${timeline() ? ` · ${span(n.t, n.to)}` : ''}${said()}`}
@@ -82,7 +82,7 @@ function Row(props: { n: Note; index: number; count: number }) {
           <If when={n.held}>
             <If when={chatOn()}>
               <IconButton
-                icon="send"
+                icon="agent-spark"
                 label={tr('feedback.send_one_chat')}
                 size="sm"
                 onPress={() => void handFeedback('chat', [n.id])}
@@ -90,7 +90,7 @@ function Row(props: { n: Note; index: number; count: number }) {
               />
             </If>
             <IconButton
-              icon="bot"
+              icon="plug"
               label={tr('feedback.send_one')}
               size="sm"
               onPress={() => void handFeedback('agents', [n.id])}
@@ -149,26 +149,12 @@ export function Batch(props: { start?: 'kept' | 'handed'; done?: () => void; tes
               on its hint */}
           <If when={chatOn()}>
             <View tooltip={<Hint>{tr('feedback.chat_hint')}</Hint>}>
-              <Button
-                label={tr('feedback.to_chat')}
-                icon="message-square"
-                iconBadge="send"
-                variant="tonal"
-                onPress={() => hand('chat')}
-                testID="batch-to-chat"
-              />
+              <Button label={tr('feedback.to_chat')} icon="agent-spark" variant="tonal" onPress={() => hand('chat')} testID="batch-to-chat" />
             </View>
           </If>
           {/* Agents outside MOGA, the one waiting or else the inbox */}
           <View tooltip={<Hint>{waiting() ? tr('feedback.to_mcp_hint', { who: waiter() }) : tr('feedback.to_inbox_hint')}</Hint>} testID="batch-leave-hint">
-            <Button
-              label={tr('feedback.outside')}
-              icon="bot"
-              iconBadge="message-square-plus"
-              variant="filled"
-              onPress={() => hand('agents')}
-              testID="batch-send-all"
-            />
+            <Button label={tr('feedback.outside')} icon="plug" variant="filled" onPress={() => hand('agents')} testID="batch-send-all" />
           </View>
         </View>
       </If>

@@ -376,7 +376,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   right below in a layer composition, and mutes the video; one undo. Only a video separates (a composition's sound is
   its own elements), at rate 1, not keyframed in its `in`. The menu is one per lane, for the clip under the pointer, so
   a clip redrawn while dragged keeps its view. The seed gains `street`, a track composition with one video, for
-  `studio/test/timeline-clip-sound.test.tsx`. The waveform along a clip's foot is still to come.
+  `studio/test/timeline-clip-sound.test.tsx`. The waveform along a clip's foot came with [§7.4](#clips) (#2165).
 - **Then (TB32).** A layer moved to another row: `move_elements { row }` (layer compositions, one element) puts it in the
   row of that element in draw order, drawn over it when moved up and under it when moved down, with `by` in the same
   change; refused with several elements, in a track composition, or inside a group. In the Studio a clip's body dragged
@@ -484,8 +484,9 @@ One pick, shared with the frame, and the same pick mode switch (default one at a
 
 <a id="snapping"></a>
 
-On by default, S toggles. Edges and the playhead snap to the playhead, other elements' edges, keyframes and whole
-seconds; a vertical line shows where.
+On by default, S toggles (also the magnet on the play bar, and on the canvas's zoom chip). Edges and the playhead snap
+to the playhead, other elements' edges, keyframes and whole seconds; a vertical line shows where. The same switch governs
+an element moved on the frame ([§7.19](#transform-box)).
 
 ### 7.3 Dropping things in
 
@@ -530,6 +531,24 @@ seconds; a vertical line shows where.
   picture repeated along it (16:9 tiles), a text's words (a literal `text` only) in its colour; a sound's waveform goes
   there too. A clip too low for a body (the small track height: under 10 px left) is all strip. A layer row's clip
   keeps its flat bar with the stills behind its name.
+- **Waveforms (#2165).** A file's sound is kept as a pyramid of peaks (`ops/waveform.ts`), as audio editors keep one:
+  the finest level one bin each 10 ms (8 kHz mono, 80 samples), each level above one bin each four of the level below,
+  up to a level of at most 512 bins; a bin keeps its lowest and highest sample and its loudness (root mean square, half
+  dB), three bytes, so an hour of sound takes about 1.4 MB. It is worked out once per file by streaming the sound
+  (`sampleChunks`: memory stays the same however long the file is), kept in `out/footage/peaks-v1-<content hash>-<bytes>/`
+  (the file's fingerprint, so the same file under another name or linked twice is worked out once) in the footage
+  cache's share of the disk, and goes with it, used longest ago first. It is a job in the heavy-job queue
+  (`holdPlace`, [resources](resources.md#classes)): `later` on import, `asked` when a clip of it is drawn without one or
+  an agent looks for silence (one waiting as `later` moves up). The `waveform` operation answers its levels' sizes and a
+  level's tiles of 2048 bins; the timeline draws from the level whose bins are just finer than a point at its zoom
+  (at most four bins a point), only over the part of the clip the lanes show, so a long file at fit and one frame at
+  32 points a frame both draw from a few thousand bins. On a track a sound's waveform fills its clip's body (under the
+  title strip), a video's own sound runs along the body's foot (40 % of its height) over its stills; on a layer row
+  across the whole clip; it is faded when the clip, its track or its layer row is muted, scaled by the
+  clip's `volume` (straight between its keys) and stretched by its `speed` (a keyed speed or `time` draws none).
+  `timeline_rows` gives each sound and video clip its `wave` (file, offset, speed, volume). `find_silence` reads its
+  windows' loudness from the same peaks ([core/quiet.ts](../../core/quiet.ts)), and the Marketplace's 256 peaks of a
+  sound are its pyramid summed up (`ops/media-info.ts`).
 - **Layer compositions (After Effects).** A composition or video element shows its whole source: the part it plays in
   solid colour, the rest before and after in the same colour translucent, and its edges drag out into it. Past the end
   of what it shows (a nested composition shorter than the element) the bar is clear with hatching: nothing is drawn
@@ -625,6 +644,10 @@ _Accepted (#2164)._
 | Alt+[ / ]             | Trim the picked elements' head / tail to the playhead |
 | [ / ]                 | Move the picked elements' start / end to the playhead |
 | Esc                   | Cancel the gesture, then let the pick go              |
+| A / Shift+A           | Pick everything from the playhead on / on this track  |
+| Alt+← → / Shift       | Nudge what is picked a frame / ten                    |
+| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)    |
+| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)             |
 
 Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset.
 
@@ -645,6 +668,15 @@ everywhere. J goes backward a frame each frame's time while paused (the stage pl
 - A person's own keys (`moga.keys`, `scope:action`) sit on top of the chosen preset (`moga.keys.presets`), both on this
   device, and survive switching preset; 恢复为预设 clears them for that scope. Keys set before scopes apply in every
   scope of their action.
+- Quick track edits from the playhead (_#1890_, `studio/features/timeline-quick.ts`): pick forward (on every track, or
+  the picked clip's), pick what is under the playhead, nudge, ripple trim to the playhead, paste with insert, and
+  Insert gap, which opens one second at the playhead on the picked clip's track (else the bottom one) and every track
+  that syncs, a clip it falls inside cut there (`insert_gap`, one change). Each is a key action; Insert gap has no key
+  in MOGA's preset and is the timeline's button. Trimming to the playhead comes in the two kinds editors have, on
+  their keys: a plain trim leaves a gap (Alt+[ / ] as in After Effects, Shift+[ / ] in DaVinci Resolve, Ctrl+Alt+Q / W
+  or Option+Q / W in Premiere Pro), a ripple trim closes it, what follows moving with the edge (⌘/Ctrl+Shift+[ / ] as in
+  Resolve, Q / W in Premiere). MOGA's preset keeps both on Resolve's and After Effects' keys, so no key a person knows
+  from one of them closes a gap they expected to stay.
 - `test/key-presets.test.ts` checks every preset: only MOGA's actions, all of a scope's listed, keys the keymap reads,
   and no clash where scopes meet on any platform.
 
@@ -816,9 +848,13 @@ find, as it dims hidden clips; a clip's source span shows only while its edge is
   value's keyframes, and a faint line between two keyframes.
 - **On a track.** A track opens the clip picked on it (its chevron and keyframe chip appear with the clip's name once
   one is), keyed by the clip's element, so another clip picked there shows its own rows and none picked shows none.
-  The rows' lanes move with the clip while it is dragged. Closed, a keyed clip draws its keyframes as small diamonds
-  along its foot (`RowClip.marks`, the first value with a keyframe at a moment shaping it), faded where they fall
-  outside a trimmed clip. Everything else here works on them as on a layer's.
+  The rows' lanes move with the clip while it is dragged. A keyed clip carries its own keyframe chip at its bottom
+  right (`RowClip.keys`, hidden on a clip too short to hold it): pressed, the clip is picked and its track opens the
+  values with keyframes. Its keyframes are not drawn on the closed clip: diamonds along every clip told little and
+  crowded the lanes. Everything else here works on them as on a layer's. The nodes written inside the clip (a
+  layer's shapes and effects, a sound's effects) follow its own values, each a group under its name and icon with the
+  values it has to show (`RowClip.nodes`); a group is open when only keyframed values are shown, closed until pressed
+  when every value is, and the clip's chips count its nodes' keyframes with its own.
 - **Their shape.** As in After Effects, a keyframe is drawn in two halves: the left one for how the value moves into
   it, the right one for how it moves out of it (`core/key-shape.ts`). Each half is a point where the curve meets it at
   speed (linear), a notch where the curve comes to rest there (eased: an ease-in, an ease-out at that end, a spring, the
@@ -928,7 +964,9 @@ The keyframe value popover ([§7.13](#keyframe-rows)) and the floating toolbar o
 The picked elements are changed on the frame as After Effects' selection tool changes layers. One picked element shows
 its own box as drawn (turned and scaled with it, through a camera too), eight scale handles and its anchor; several
 share one box around them all, with their own boxes drawn thin inside. A drag on an element moves it, snapping its
-edges and middle to the frame's and to the other elements' (a dashed line shows each), Shift keeping to one axis; a
+edges and middle to the frame's and to the other elements' (a dashed line shows each) while snapping is on
+([§7.2](#snapping), one switch for time and space as in After Effects), ⌘ or Ctrl held as the move begins doing the other
+for that drag (After Effects and Photoshop flip snapping with it), Shift keeping to one axis; a
 corner handle scales evenly from the one across from it (`scale`; Alt: from the middle), Shift on it freely (both
 stretches, `scaleX` and `scaleY`), and a side handle stretches that one axis (`scaleX` or `scaleY`), along the element's
 own axes (several picked: each along its own); the turn handle (a ring on a stem 24 pt above the middle of the top edge,
@@ -937,6 +975,11 @@ outside a corner turns it around its anchor, several around their box's middle (
 anchor moves the anchor alone (Pan Behind), so nothing moves on the frame. A thin box (a line of text) drops the handles
 too near its middle, so a drag on it still moves it. While dragging, the stage draws the change tuned, not written
 ([§6](#held)); letting go writes one `transform_elements` at the playhead, one undo.
+
+The picked elements go back to the frame's middle with ⌘ / Ctrl + Home (After Effects' Center In View) or the pick
+toolbar's crosshair, across alone with Alt + H and down alone with Alt + V (Figma's align, which with one element picked
+aligns to the frame). Their box as drawn is centred, so a turned or scaled element looks centred, and it is written as a
+drag would be: one `transform_elements` move at the playhead (`centreMove`), one undo.
 
 What the box is drawn from is the preview renderer's, behind one interface (`core/preview-boxes.ts`): `boxes(t, ids)`
 answers each element's local box, anchor, `matrix` (local pixels to frame pixels; only the best fit under perspective,

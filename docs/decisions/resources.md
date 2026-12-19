@@ -29,15 +29,15 @@ waits); a lower class never makes a higher one wait. Each place that ranks work 
 <a id="accounts"></a>
 _Accepted for what exists; the rest is §4._
 
-| Account  | Module                       | Lends                                                                                                           |
-| -------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `memory` | `ops/memory-lease.ts`        | memory of one Node process: render pages, web bake stages, proxy jobs, transcription (`ops/memory.ts` sizes it) |
-| `jobs`   | `ops/proxy-jobs.ts`          | a place in the heavy-job queue: proxies, transcription, timeline stills (`holdPlace`), ranked by playback       |
-| `disk`   | `ops/disk-budget.ts`         | each cache's share of the disk                                                                                  |
-| `turns`  | `engine/src/media/ahead.rs`  | a turn to decode a frame, most pressing first (`Turns`), as many as the computer has cores                      |
-| `places` | `engine/src/media/places.rs` | a clip's place on the hardware decoder, from video memory and the decoder's busy share                          |
-| `cores`  | `engine/src/media/cpu.rs`    | threads below the drawing thread and kept off efficiency cores, and the decoding pool                           |
-| `ledger` | `engine/src/memory.rs`       | memory the engine's preview holds to play, by class, within the preview's share (#2091)                         |
+| Account  | Module                       | Lends                                                                                                                   |
+| -------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `memory` | `ops/memory-lease.ts`        | memory of one Node process: render pages, web bake stages, proxy jobs, transcription (`ops/memory.ts` sizes it)         |
+| `jobs`   | `ops/proxy-jobs.ts`          | a place in the heavy-job queue: proxies, transcription, timeline stills and waveforms (`holdPlace`), ranked by playback |
+| `disk`   | `ops/disk-budget.ts`         | each cache's share of the disk                                                                                          |
+| `turns`  | `engine/src/media/ahead.rs`  | a turn to decode a frame, most pressing first (`Turns`), as many as the computer has cores                              |
+| `places` | `engine/src/media/places.rs` | a clip's place on the hardware decoder, from video memory and the decoder's busy share                                  |
+| `cores`  | `engine/src/media/cpu.rs`    | threads below the drawing thread and kept off efficiency cores, and the decoding pool                                   |
+| `ledger` | `engine/src/memory.rs`       | memory the engine's preview holds to play, by class, within the preview's share (#2091)                                 |
 
 ## 3. The lint
 

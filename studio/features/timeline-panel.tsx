@@ -45,13 +45,13 @@ import {
   type SlipDrag,
 } from './held-timing';
 import { iconOfClip, iconOfRow, isFolder, labelOfClip, labelOfRow, lookOfRow } from './timeline-looks';
-import { KEY_ROW, KeyChip, KeyPopover, keyRowOf, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
+import { KEY_ROW, KeyChip, keyItemsOf, KeyPopover, keyRowOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
-import { opened, rows, type RowEdit } from './timeline-rows';
-import { ClipMarks, LANE, PickedClipName } from './timeline-clip-marks';
+import { keyedElements, opened, rows, type RowEdit } from './timeline-rows';
+import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { Grip } from './timeline-grip';
 import { pickedTrack, pickTrack } from './timeline-track-pick';
@@ -78,6 +78,7 @@ import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { HoldSpans } from './timeline-hold';
 import { ClipName, ClipStills } from './timeline-stills';
+import { ClipWave } from './timeline-wave';
 import { ClipBody, faceOf } from './timeline-clip-face';
 import { lit } from './feedback-lit';
 import { TimelineFoot } from './timeline-foot';
@@ -128,12 +129,12 @@ function TimelinePane() {
     return q && rows()?.layout !== 'tracks' ? (rows()?.rows ?? []).filter((r) => nameOf(r).toLowerCase().includes(q)) : arrange(rows());
   };
   // the rows top first as the headers lay them out, for a drag down a switch column
-  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.band ? null : r.id, h: laneHeight(r) }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
+  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.band ? null : r.id, h: laneHeight(r) }, ...keyItemsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
   const lanes = (): LaneSlot[] =>
     shown().flatMap((r) => [
       { h: laneHeight(r), row: r.id, clips: r.clips },
-      ...keyRowsOf(r).map((k) => (typeof k === 'string' ? { h: KEY_ROW } : laneSlotOf(r, k, KEY_ROW))),
+      ...keyItemsOf(r).map(({ row, k }) => (typeof k === 'string' ? { h: KEY_ROW } : laneSlotOf(row, k, KEY_ROW))),
     ]);
   const per = () => 1 / pps();
   // each row's top and height down the lanes, top first, with its keyframe rows
@@ -142,7 +143,7 @@ function TimelinePane() {
     return shown().map((r) => {
       const top = y;
       const h = laneHeight(r);
-      y += h + keyRowsOf(r).length * KEY_ROW;
+      y += h + keyItemsOf(r).length * KEY_ROW;
       return { id: r.id, top, h, bottom: y, locked: !!r.locked, layerLocked: !!r.layer?.locked, track: rows()?.layout === 'tracks' && !r.layer && !r.band };
     });
   };
@@ -387,7 +388,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
               icon={opened()[r.id] === 'all' ? 'chevron-down' : 'chevron-right'}
               label={opened()[r.id] === 'all' ? tr('timeline.close_values') : tr('timeline.open_values')}
               size="sm"
-              onPress={() => toggleOpen(r.id, 'all', w, keyRowOf(r)?.id)}
+              onPress={() => toggleOpen(r.id, 'all', w, keyedElements(r, selection()))}
               testID={`timeline-open-${r.id}`}
             />
           </If>
@@ -532,15 +533,10 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
             per={props.per}
             trackAt={(dy) => props.trackAt(props.row.id, dy)}
             row={props.row.id}
+            track={props.row.layer ? undefined : props.row}
             lane={props.row.layer ? undefined : laneHeight(props.row)}
           />
         ))}
-        {/* a track's clips' keyframes, closed: small diamonds along each one's foot */}
-        <If when={!props.row.layer}>
-          {props.row.clips.map((c) => (
-            <ClipMarks clip={c} row={props.row} x={props.x} />
-          ))}
-        </If>
       </View>
     </RightMenu>
   );
@@ -571,6 +567,8 @@ function Clip(props: {
   trackAt: (dy: number) => Pick<MoveTo, 'track' | 'dy' | 'newTrack' | 'line'>;
   /** The row (track) it is on. */
   row: string;
+  /** On a track: its row, for the keyframe chip of a keyed clip (timeline-clip-keys.tsx). */
+  track?: TimelineRow;
   /** On a track: its lane's height (px), for its title strip and what shows under it (timeline-clip-face.tsx). */
   lane?: number;
 }) {
@@ -745,6 +743,10 @@ function Clip(props: {
           <>
             {/* a video's stills along it, behind its icon and name; flat colour until they come (timeline-stills.tsx) */}
             <ClipStills clip={c} x={props.x} start={start} end={end} />
+            {/* its waveform: a sound's across it, a video's own sound along its foot (timeline-wave.tsx) */}
+            <If when={c.wave}>
+              <ClipWave clip={c} x={props.x} per={props.per} look={look()} picked={picked()} row={props.row} />
+            </If>
             {name()}
           </>
         }
@@ -757,6 +759,10 @@ function Clip(props: {
             <If when={f().body > 0}>
               <View class="relative flex-1 overflow-hidden" testID={`timeline-clip-body-${c.element}`}>
                 <ClipBody clip={c} x={props.x} start={start} end={end} height={f().body} look={look()} picked={picked()} />
+                {/* its waveform: a sound's across it, a video's own sound along its foot (timeline-wave.tsx) */}
+                <If when={c.wave}>
+                  <ClipWave clip={c} x={props.x} per={props.per} look={look()} picked={picked()} row={props.row} />
+                </If>
               </View>
             </If>
           </>
@@ -764,6 +770,8 @@ function Clip(props: {
       </If>
       <CameraShade clip={c} filming={props.filming} x={props.x} />
       <HoldSpans clip={c} x={props.x} look={look()} picked={picked()} />
+      {/* a track's keyed clip's keyframe count, at its bottom right */}
+      <If when={props.track}>{(t) => <ClipKeyChip clip={c} track={t()} width={props.x(end()) - props.x(start())} />}</If>
       <If when={props.folder}>{(f) => <FolderStripes folder={f()} x={props.x} from={c.start} />}</If>
       {/* a composition nested inline trims only at its tail (trim_elements) */}
       <If when={!props.locked}>

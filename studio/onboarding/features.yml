@@ -159,6 +159,16 @@ features:
     zh: { title: '在画面上选中', what: '在画面上点一下选中元素，或者圈出一块；可以选择点击画面时做什么。' }
     controls: [stage-frame, pick-tool, preview-tools, lasso, marquee]
     keywords: [选中, 圈选]
+  - id: preview-align
+    panel: preview
+    en:
+      {
+        title: 'Line up on the frame',
+        what: 'Drag an element and it snaps to the frame and the other elements; put it back in the middle of the frame; turn snapping off.',
+      }
+    zh: { title: '在画面上对齐', what: '拖动元素会吸附到画面和其他元素的边缘、中心；一键居中到画面；可以关掉吸附。' }
+    controls: [pick-centre, canvas-snap]
+    keywords: [吸附, 对齐, 居中, snap, align, center]
   - id: preview-comment
     panel: preview
     en: { title: 'Comment on the frame', what: 'Comment on what the preview shows and hand comments to the agent, built in or external.' }
@@ -214,7 +224,7 @@ features:
     panel: graph
     en: { title: 'Move round the graph', what: 'Pan, zoom, fit the view and lay the nodes out again.' }
     zh: { title: '浏览节点图', what: '拖动画布、缩放、适配视图、重新排列节点。' }
-    controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout]
+    controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout, pick-look, graph-look-end, preview-look]
   - id: graph-presets
     panel: graph
     en: { title: 'Presets', what: "Save a layer's nodes as a preset, or apply one." }
