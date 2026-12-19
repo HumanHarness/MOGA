@@ -18,10 +18,11 @@ import { pick, picking, refOfEntry } from './palette';
 import { iconOfEntry, inkOfEntry, type Entry } from './palette-results';
 import { chipsIn, noteEditor, refIcon, textOf } from './draft';
 
-/** A thing named as the note keeps it: kind:id (an element as element:<composition>/<id>); none for what a note cannot
- * point at. */
+/** A thing named as the note keeps it: kind:id (an element as element:<composition>/<id>, a node of a layer's graph
+ * after it as #node/<node>, and one of its values as #node/<node>/<value>); none for what a note cannot point at. */
 export function mentionOf(r: Ref): string {
-  if (r.kind === 'layer' || r.kind === 'scene') return `element:${r.composition ?? composition()}/${r.id}`;
+  if (r.kind === 'layer' || r.kind === 'scene')
+    return `element:${r.composition ?? composition()}/${r.id}${r.node ? `#node/${r.node}${r.param ? `/${r.param}` : ''}` : ''}`;
   return `${r.kind}:${r.id}`;
 }
 
