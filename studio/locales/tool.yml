@@ -2192,6 +2192,16 @@ tool.close_gaps:
   de: 'Lücken schließen'
   fr: 'Fermer les vides'
   pt: 'Fechar lacunas'
+tool.insert_gap:
+  en: 'Insert a gap'
+  zh: '插入空隙'
+  zh-Hant: '插入空隙'
+  ja: '隙間を挿入'
+  ko: '빈 곳 넣기'
+  es: 'Insertar un hueco'
+  de: 'Lücke einfügen'
+  fr: 'Insérer un vide'
+  pt: 'Inserir lacuna'
 tool.delete_track:
   en: 'Delete track'
   zh: '删除轨道'
@@ -2402,6 +2412,16 @@ tool.media_state:
   de: 'Medienstatus'
   fr: 'État des médias'
   pt: 'Status da mídia'
+tool.sync_state:
+  en: 'Sync status'
+  zh: '同步状态'
+  zh-Hant: '同步狀態'
+  ja: '同期の状態'
+  ko: '동기화 상태'
+  es: 'Estado de la sincronización'
+  de: 'Synchronisierungsstatus'
+  fr: 'État de la synchronisation'
+  pt: 'Status da sincronização'
 tool.upload_part:
   en: 'Upload file part'
   zh: '上传文件分块'

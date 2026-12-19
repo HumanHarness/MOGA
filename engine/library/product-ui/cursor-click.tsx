@@ -9,6 +9,8 @@
 // on the stage's felt spring (bounce 0.25, half a second); a click's press only shows while it settles, so two clicks
 // closer than about half a second add their dips. Its shadows are black at the opacity that darkens in linear light as
 // the stage's sRGB blend does, and the ring's fill its colour at 0.27 (the stage mixes 18 % in sRGB).
+// prettier-ignore
+export const meta = {"preview":{"duration":3.6}};
 export const params = {
   stops: { type: 'list', default: ['700 420', '1180 520 click', '1240 760 click'], group: 'Path' },
   at: { type: 'list', default: ['0.4', '1.6', '2.8'], group: 'Path' },

@@ -9,6 +9,7 @@
 
 import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
+import { jsonText } from './json-tables.ts';
 import { branchHash } from './branch-file.ts';
 import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
 import type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
@@ -157,8 +158,8 @@ export type Over = { file: string; path: Seg[]; device?: Device; base?: unknown 
  * by: whose value it was; replacedBy: the device whose change replaced it; at: when (ms). */
 export type Kept = { id: string; file: string; path: Seg[]; value?: unknown; base?: unknown; rev: number; at: number; by?: Device; replacedBy?: Device };
 
-/** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
- * they changed was removed meanwhile). */
+/** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (removed
+ * meanwhile, or a reversal another copy wrote over since); skipped: those reversals' indexes in it (an old room: none) */
 export type Applied = {
   t: 'applied';
   moved?: true;
@@ -168,6 +169,7 @@ export type Applied = {
   changes: Change[];
   from?: Origin;
   dropped?: number;
+  skipped?: number[];
   over?: Over[];
   /** the values this change replaced, now kept by the room; settled: kept versions it put back, let go */
   kept?: Kept[];
@@ -233,8 +235,8 @@ export type FromRoom =
   | { t: 'presence'; by: string; device?: string; list: RoomPresence[]; fresh?: true }
   // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own.
   // retry: the room failed while applying this copy's change and applied none of it; the copy says hello again (its
-  // answer says so) and sends what is still changed here
-  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' | 'retry' }
+  // answer says so) and sends what is still changed here. access, upgrade: ops/sync-kinds.ts ACCESS_ENDED, UPGRADE
+  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' | 'retry' | 'access' | 'upgrade' }
   /** this copy only views now (limit: the plan's devices, all editing; moved: the same sign-in took it over from
    * another network, hub/room-seat.ts takenOver), or edits again (null) */
   | { t: 'read'; limit: number | null; moved?: true };
@@ -790,9 +792,9 @@ export function parseFile(path: string, text: string): unknown {
   }
 }
 
-/** A file's bytes from its value, written as MOGA writes JSON (ops/project.ts), a tree printed canonically. A file
- * whose value is text did not parse, and is written as it was. */
-export function formatFile(_path: string, v: unknown): string {
+/** A file's bytes from its value: JSON as MOGA writes it, id-keyed tables in key order (core/json-tables.ts), a tree
+ * printed canonically. A file whose value is text did not parse, and is written as it was. */
+export function formatFile(path: string, v: unknown): string {
   if (isTree(v)) return printTree(v);
-  return typeof v === 'string' ? v : JSON.stringify(v, (k, x: unknown) => (k === BORN ? undefined : x), 2) + '\n';
+  return typeof v === 'string' ? v : jsonText(path, v, (k, x: unknown) => (k === BORN ? undefined : x));
 }

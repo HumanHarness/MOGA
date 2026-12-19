@@ -100,7 +100,9 @@ test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
 test/duck.test.ts
+test/e2ee-devices.test.ts
 test/e2ee-live.test.ts
+test/e2ee-locked.test.ts
 test/e2ee.test.ts
 test/edit-rpc.test.ts
 test/effects-lint.test.ts
@@ -236,8 +238,10 @@ test/live-project-files.test.ts
 test/live-project-fonts.test.ts
 test/live-project-sources.test.ts
 test/live-read.test.ts
+test/live-refusal.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
+test/live-sync-key-order.test.ts
 test/live-sync-long-offline.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
@@ -247,6 +251,7 @@ test/live-sync.test.ts
 test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
+test/live-unread.test.ts
 test/live-view.test.ts
 test/local-guard.test.ts
 test/locales.test.ts
@@ -307,6 +312,7 @@ test/performance-keys.test.ts
 test/pick-under.test.ts
 test/place-link.test.ts
 test/plays.test.ts
+test/pointing-words.test.ts
 test/pr-evidence.test.ts
 test/presence-cloud.test.ts
 test/presence-where.test.ts
@@ -394,6 +400,7 @@ test/tabs-gone.test.ts
 test/tags.test.ts
 test/take-recording.test.ts
 test/test-lists.test.ts
+test/test-temp.test.ts
 test/text-animator.test.ts
 test/time-view.test.ts
 test/timeline-add.test.ts
@@ -419,6 +426,7 @@ test/tool-panel.test.ts
 test/toolset.test.ts
 test/track-clip-keys.test.ts
 test/trail.test.ts
+test/transcribe-ops.test.ts
 test/transitions.test.ts
 test/tsx-add-more.test.ts
 test/tsx-add.test.ts
@@ -480,10 +488,12 @@ test/version-grid-time.test.ts
 test/video-sound.test.ts
 test/viewpoint-monkey.test.ts
 test/wait-feedback.test.ts
+test/waveform.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-crypto.test.ts
 test/web-handles.test.ts
+test/web-local-copy.test.ts
 test/web-resample.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts

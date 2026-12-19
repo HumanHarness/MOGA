@@ -8,16 +8,21 @@ import { applyAll, same, touches, type Ask, type Change as Patch, type Files, ty
 import * as history from './history.ts';
 import type { Persons, Run } from './live-options.ts';
 import { syncedBytes } from './sync-kinds.ts';
+import { Unread } from './live-unread.ts';
 
 /** What a copy (ops/live-copy.ts) lends its fence: its turn of work and its lock, the files changed here (its dirty
- * set, stamps looked at), the room's files (shadow), reading and writing files, and telling of a file written. */
+ * set, stamps looked at), the room's files (shadow), reading and writing files, whether a file could not be read when
+ * last read (live-unread.ts), the files that agree with the room's again (no longer changed nor waiting to be sent), and
+ * telling of a file written. */
 export type FenceCopy = {
   queue: (fn: () => Promise<void>) => void;
   lock: <T>(fn: () => T) => Promise<T>;
   changed: () => Set<string>;
   shadow: () => Files | undefined;
   read: (files: string[]) => Files;
+  unread: (file: string) => boolean;
   write: (files: string[], values: Files) => void;
+  agree: (files: string[]) => void;
   wrote: (rel: string, files: string[]) => void;
   theirs?: (run: Run, files: string[]) => Set<string>;
   persons?: (run: Run, files: string[]) => Persons;
@@ -28,9 +33,44 @@ export class Fences {
   readonly aside: { ask: string; chat: string; files: string[]; dir: string }[] = [];
   private dir: string;
   private copy: FenceCopy;
+  /** Files a run whose lease ended changed that could not be read when it was set aside: what they hold is not known,
+   * so they are neither sent nor written over, and are set aside once they can be read (live-unread.ts). */
+  private readonly later = new Set<string>();
+  /** Whether f waits to be set aside: not sent meanwhile. */
+  waits(f: string): boolean {
+    return this.later.has(f);
+  }
+  /** The tries again waiting, each with its timer while the copy runs; a stopped copy writes nothing and keeps them
+   * for when it starts again (the files they wait for are never sent meanwhile). */
+  private readonly tries = new Map<() => void, ReturnType<typeof setTimeout> | undefined>();
+  private stopped = false;
   constructor(dir: string, copy: FenceCopy) {
     this.dir = dir;
     this.copy = copy;
+  }
+  stop() {
+    this.stopped = true;
+    for (const [again, timer] of this.tries) {
+      clearTimeout(timer);
+      this.tries.set(again, undefined);
+    }
+  }
+  /** Started again, the tries waiting are queued at once: a fence put off by a stop (no ask runs any more, so nothing
+   * else holds its files) takes its turn before the copy can join and send, never after its files went as the
+   * person's. Started already: nothing to do, its timers run. */
+  start() {
+    if (!this.stopped) return;
+    this.stopped = false;
+    for (const again of this.tries.keys()) {
+      this.tries.delete(again);
+      again();
+    }
+  }
+  /** Runs `again` in the copy's turn in a while (Unread.RETRY), once the copy runs. */
+  private retry(again: () => void) {
+    const timer = this.stopped ? undefined : setTimeout(() => (this.tries.delete(again), again()), Unread.RETRY);
+    timer?.unref?.();
+    this.tries.set(again, timer);
   }
   /** A run lost its lease: what it changed here meanwhile is kept aside, its files go back to the room's (with the
    * person's edits to them since the run started), and the conversation says so; the person's own edits stay and sync
@@ -39,23 +79,32 @@ export class Fences {
     // the turn's work settles this promise either way: a fence that throws rejects it, never leaves its caller waiting
     return new Promise<void>((resolve, reject) => this.copy.queue(() => this.fence(ask, why, landed, run).then(resolve, reject)));
   }
-  private async fence(ask: Ask, why: LeaseWhy, landed: Landed[], run: Run): Promise<void> {
+  /** only: the files that could not be read when this run was set aside before, set aside now if they can be. */
+  private async fence(ask: Ask, why: LeaseWhy, landed: Landed[], run: Run, only?: string[]): Promise<void> {
     const c = this.copy;
     const out = await c.lock(() => {
+      if (this.stopped) return 'stopped';
       const shadow = c.shadow();
       if (!shadow) return null;
       const dirty = c.changed();
-      const changed = [...dirty];
+      const changed = only ? only.filter((f) => dirty.has(f)) : [...dirty];
       const theirs = c.theirs?.(run, changed) ?? new Set<string>();
-      const local = c.read(changed);
+      const local = c.read(changed); // one that cannot be read reads as the room's: not set aside, nothing written
+      for (const f of only ?? []) this.later.delete(f);
+      const later = changed.filter((f) => !theirs.has(f) && c.unread(f));
+      for (const f of later) this.later.add(f);
       const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
       const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
       c.write(kept.files, kept.back);
-      for (const f of kept.files) dirty.delete(f);
-      return { ...kept, chat: noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) };
+      c.agree(kept.files);
+      const said = !only || kept.files.length;
+      return { ...kept, later, chat: said ? noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) : undefined };
     });
+    // stopped meanwhile: nothing written, set aside once the copy starts again
+    if (out === 'stopped') return this.retry(() => c.queue(() => this.fence(ask, why, landed, run, only)));
     if (out?.files.length) this.aside.push({ ask: ask.id, chat: ask.chat, files: out.files, dir: out.dir });
-    if (out) c.wrote(out.chat, out.files);
+    if (out?.chat) c.wrote(out.chat, out.files);
+    if (out?.later.length) this.retry(() => c.queue(() => this.fence(ask, why, landed, run, out.later)));
   }
 }
 
@@ -130,6 +179,15 @@ export function noteFenced(dir: string, ask: Ask, why: LeaseWhy, landed: Landed[
   chat.messages ??= [];
   if (!chat.messages.some((m) => m.id === ask.id)) chat.messages.push({ id: ask.id, role: 'user', text: String(ask.input.text ?? ''), at: ask.at });
   const [code, error] = FENCED[why];
+  // files set aside later (they could not be read at first) join what the message says was kept
+  const was = chat.messages.find((m) => m.id === `${ask.id}-fenced`) as { kept?: { files: string[]; person?: string[] } } | undefined;
+  if (was)
+    kept = {
+      ...kept,
+      files: [...new Set([...(was.kept?.files ?? []), ...kept.files])],
+      person: [...new Set([...(was.kept?.person ?? []), ...(kept.person ?? [])])],
+    };
+  if (was) chat.messages = chat.messages.filter((m) => m !== was);
   chat.messages.push({
     id: `${ask.id}-fenced`,
     role: 'agent',

@@ -13,16 +13,69 @@
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-use web_sys::{HtmlCanvasElement, OffscreenCanvas};
+use web_sys::{
+    CanvasRenderingContext2d, HtmlCanvasElement, ImageData, OffscreenCanvas,
+    OffscreenCanvasRenderingContext2d,
+};
 
 use crate::gpu::{self, Renderer};
 use crate::protocol::{self, Request, Session, Step};
 use crate::scene::Frame;
 
-/// Where frames are shown: a canvas's surface, or nowhere.
-struct Shown {
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
+/// Where frames are shown: a canvas's WebGPU surface, or its 2D context on a fallback adapter.
+enum Shown {
+    Surface {
+        surface: wgpu::Surface<'static>,
+        config: wgpu::SurfaceConfiguration,
+    },
+    /// A fallback adapter (SwiftShader, drawing on the CPU) reads each frame back and puts it on the canvas in 2D:
+    /// Chromium's software WebGPU draws and reads back correctly, but a canvas it presents to stays blank and the
+    /// adapter stops answering afterwards. Its textures live in CPU memory, so the read back costs a copy, not a
+    /// trip across a bus.
+    Picture(Canvas2d),
+}
+
+/// A canvas's 2D context, on the page or in the engine worker.
+enum Canvas2d {
+    Element(HtmlCanvasElement, CanvasRenderingContext2d),
+    Offscreen(OffscreenCanvas, OffscreenCanvasRenderingContext2d),
+}
+
+impl Canvas2d {
+    fn new(target: &JsValue) -> Result<Self, JsValue> {
+        let none = || js("the canvas has no 2D context");
+        if let Some(c) = target.dyn_ref::<OffscreenCanvas>() {
+            let cx = c.get_context("2d")?.ok_or_else(none)?;
+            Ok(Canvas2d::Offscreen(c.clone(), cx.unchecked_into()))
+        } else {
+            let c: &HtmlCanvasElement = target.unchecked_ref();
+            let cx = c.get_context("2d")?.ok_or_else(none)?;
+            Ok(Canvas2d::Element(c.clone(), cx.unchecked_into()))
+        }
+    }
+
+    /// Sizes the canvas to the frame and puts its pixels (straight RGBA, row by row) on it.
+    fn put(&self, w: u32, h: u32, px: &mut [u8]) -> Result<(), String> {
+        let picture = ImageData::new_with_u8_clamped_array_and_sh(wasm_bindgen::Clamped(px), w, h)
+            .map_err(|e| format!("frame picture: {e:?}"))?;
+        let put = match self {
+            Canvas2d::Element(c, cx) => {
+                if (c.width(), c.height()) != (w, h) {
+                    c.set_width(w);
+                    c.set_height(h);
+                }
+                cx.put_image_data(&picture, 0.0, 0.0)
+            }
+            Canvas2d::Offscreen(c, cx) => {
+                if (c.width(), c.height()) != (w, h) {
+                    c.set_width(w);
+                    c.set_height(h);
+                }
+                cx.put_image_data(&picture, 0.0, 0.0)
+            }
+        };
+        put.map_err(|e| format!("frame picture: {e:?}"))
+    }
 }
 
 #[wasm_bindgen]
@@ -73,14 +126,21 @@ pub async fn create_engine(target: JsValue) -> Result<WebEngine, JsValue> {
             "an engine draws to an OffscreenCanvas, a canvas or nothing",
         ));
     };
-    let surface = surface
-        .map(|s| instance.create_surface(s))
-        .transpose()
-        .map_err(|e| js(format!("surface: {e}")))?;
-    let (adapter, device, queue) = gpu::device(&instance, surface.as_ref()).await.map_err(js)?;
+    // the adapter is chosen before the canvas is given a context: a WebGPU context taken on a fallback adapter
+    // could not be swapped for the 2D one it then needs (a browser's adapters all present to its canvases)
+    let (adapter, device, queue) = gpu::device(&instance, None).await.map_err(js)?;
     let Some(surface) = surface else {
         return Ok(WebEngine::new(None, Renderer::new(device, queue)));
     };
+    if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+        return Ok(WebEngine::new(
+            Some(Shown::Picture(Canvas2d::new(&target)?)),
+            Renderer::new(device, queue),
+        ));
+    }
+    let surface = instance
+        .create_surface(surface)
+        .map_err(|e| js(format!("surface: {e}")))?;
     let caps = surface.get_capabilities(&adapter);
     // the canvas's preferred format comes first (bgra8unorm on most), so the browser composites it without a copy;
     // the present pass writes it, and frames read back are drawn into the renderer's own format
@@ -117,7 +177,7 @@ pub async fn create_engine(target: JsValue) -> Result<WebEngine, JsValue> {
     surface.configure(&device, &config);
     // a browser page names its fonts itself (op `font`); the device's are not reachable from Wasm
     Ok(WebEngine::new(
-        Some(Shown { surface, config }),
+        Some(Shown::Surface { surface, config }),
         Renderer::with_output(device, queue, format),
     ))
 }
@@ -169,7 +229,7 @@ impl WebEngine {
                 json: v.to_string(),
                 bytes: Some(bytes),
             }),
-            Step::Show(frame) => self.show(&frame).map(answer),
+            Step::Show(frame) => self.show(&frame).await.map(answer),
             Step::Read(frame, width) => {
                 let (w, h, px) =
                     protocol::read(&mut self.session.painter, &mut self.gpu, &frame, width).await?;
@@ -178,12 +238,13 @@ impl WebEngine {
                     bytes: Some(px),
                 })
             }
-            Step::Planes(frame) => {
+            Step::Planes(frame, size) => {
                 let (w, h, px) = protocol::planes(
                     &mut self.session.painter,
                     &mut self.gpu,
                     &mut self.convert,
                     &frame,
+                    size,
                 )
                 .await?;
                 let mut json = self.session.read_back(w, h);
@@ -197,22 +258,37 @@ impl WebEngine {
     }
 
     /// Draws a frame and shows it on the canvas, sized to the frame; headless, draws it into a texture of its own.
-    fn show(&mut self, frame: &Frame) -> Result<serde_json::Value, String> {
+    async fn show(&mut self, frame: &Frame) -> Result<serde_json::Value, String> {
         let (prims, tally) = self.session.painter.paint(frame);
-        let Some(shown) = &mut self.shown else {
-            let target = self.gpu.target(prims.width.max(1), prims.height.max(1));
-            self.gpu.draw_target(
-                &prims,
-                &target.create_view(&wgpu::TextureViewDescriptor::default()),
-            );
-            return Ok(self.session.drawn(tally));
+        let (surface, config) = match &mut self.shown {
+            Some(Shown::Surface { surface, config }) => (surface, config),
+            shown => {
+                let (w, h) = (prims.width.max(1), prims.height.max(1));
+                let target = self.gpu.target(w, h);
+                self.gpu.draw_target(
+                    &prims,
+                    &target.create_view(&wgpu::TextureViewDescriptor::default()),
+                );
+                if let Some(Shown::Picture(canvas)) = shown {
+                    let mut enc = self
+                        .gpu
+                        .device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                    let copy = protocol::Copy::new(&self.gpu.device, &mut enc, &[(&target, 4)]);
+                    self.gpu.queue.submit([enc.finish()]);
+                    let mut px = copy.take(&self.gpu.device).await?;
+                    crate::outside::handed::unpremultiply(&mut px);
+                    canvas.put(w, h, &mut px)?;
+                }
+                return Ok(self.session.drawn(tally));
+            }
         };
-        if (prims.width, prims.height) != (shown.config.width, shown.config.height) {
-            shown.config.width = prims.width.max(1);
-            shown.config.height = prims.height.max(1);
-            shown.surface.configure(&self.gpu.device, &shown.config);
+        if (prims.width, prims.height) != (config.width, config.height) {
+            config.width = prims.width.max(1);
+            config.height = prims.height.max(1);
+            surface.configure(&self.gpu.device, config);
         }
-        let texture = match shown.surface.get_current_texture() {
+        let texture = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => return Err("no surface texture this frame".into()),

@@ -444,11 +444,20 @@ a file under `media/` would itself be listed as media). The file's hash is kept 
 and `transcribe` runs again instead of reusing it. It is a background job on both surfaces, with download, read,
 find-speech and transcribe steps.
 
+**It is work done once on a file, asked for by people and agents alike.** It is not a layer, a node or an effect: a
+person asks for it from the file's menu in the library (all that are picked, a job each) or from a clip's on the
+timeline (its whole file, once, however many clips are cut from it), and an agent calls the same operation. A file being transcribed is
+one job whoever asks, so a second ask follows it. The library shows each job: the model's download in bytes, what it is
+queued behind, how much is written down, or why it failed with a way to go on. The jobs are the server's, so one an
+agent started shows there too. A later tool of the same kind (one pass over a file, with an end, that may fail) takes
+this shape: a job of the runner, a line in the library, an entry in the file's menu.
+
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
 cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
-ships in the installer, and nothing is fetched unasked: `transcribe` first answers how many megabytes the model needs
-and runs only when called again with `download: true`, which downloads the three files by size and sha256 through the one download module
+ships in the installer: the first transcription on a device fetches the model as part of its job and says so (everything
+asked for meanwhile waits for the one download), and `download: false` answers how many megabytes it needs instead. It
+fetches the three files by size and sha256 through the one download module
 (`ops/download.ts`: progress, retries, resume, cancel), from MOGA's own copy on download.trymoga.app (R2), into
 `<home>/speech/` on desktop and Cache Storage in the browser (`MOGA_SPEECH_MIRROR` points at another copy).
 
@@ -491,6 +500,19 @@ words are the same as one run's, word for word. On desktop the speech process ke
 file per fingerprint and language asked (`ops/speech/runs.ts`), written whole at most every 15 s (a stop loses at most
 that much) and removed when the run ends well; one nobody picks up within two weeks is swept then. It is the device's
 state, never synced. The tab keeps none: its files are in memory.
+
+**A transcription takes a second reader while nothing else wants the room (#2011).** The WASM runtime reads one segment
+at a time per loaded model, so reading several at once loads the model again for each. On BEAR-PC (6 performance cores)
+the 32 segments of a 160 s recording took 6.8 s with one reader, 4.6 s with two and 3.8 s with three, about 1 GiB more
+for each; one reader with 6 threads instead of 4 took 6.1 s. So the most is two, the queue's two places. The second is
+an extra place (`holdPlace` with `class: 'extra'`): it ranks after every job that waits, borrows as `later`, is asked for
+only with at least 6 segments left, and gives its place back, after the segment it has, when the Studio plays, draws
+under a gesture or renders, or another job or a more pressing borrowing wants the room. The readers are worker threads of
+the speech process (`ops/speech/crew.ts`). Their segments are taken in order, and one whose start moved with the end of
+the one before it is read again, so words, times and the runs kept are those of reading in turn. The process stays 30 s
+after it answers with its model loaded, for the next of several files; that memory is borrowed as `later` too, so
+whatever needs it ends the process. Whole, that recording went from 9.9 to 11.0 s to 6.5 to 7.8 s, and a 7 s clip after
+another from 2.3 to 3.1 s to 0.6 to 1.3 s; the process peaked at 1.9 GiB with two readers.
 
 <a id="loudness"></a>
 
@@ -713,7 +735,7 @@ until the dip is laid along its time map.
    0.75, and its PSNR sticks near 55 dB from 0.55 to 0.65 (a few poorly coded frames) while VMAF stays smooth.
 4. ~~**Decode ahead**~~ (section 3): exports draw the same frames, byte for byte, as before.
 5. ~~**Pre-roll cuts**~~ (section 3): the preview asks for a clip's first frames a second before it comes into view, so a cut never waits on a seek.
-6. **Windows hardware encode** (export done, zero-copy to come): `encode/windows.rs` writes H.264 or HEVC (Main, Main 10
+6. **Windows hardware encode** (done, zero-copy included): `encode/windows.rs` writes H.264 or HEVC (Main, Main 10
    for HDR10) through Media Foundation's sink writer and the GPU's own MFT (NVIDIA's on BEAR-PC), with the sound as AAC,
    in every colour space a video is written in: Display P3 is tagged P3-D65 (`MFVideoPrimaries_Display_P3`, 13, newer
    than the bindings) with BT.709's curve and matrix, as Apple writes it (until #1525 it fell to libx264/libx265). The
@@ -731,8 +753,19 @@ until the dip is laid along its time map.
    (`moga-gpu --json` stages): uploading each decoded 8 MB BGRA frame (`write_texture`, 3 ms), then the encoder's
    submit (3.5 ms). Clips now decode into buffers of frames let go (`Pool`): a new 8 MB buffer a frame, freed on the
    drawing thread, had cost it 1.7 ms, and a cut's longest wait in the preview fell from 21 to 13 ms. Zero-copy encode
-   is not built: wgpu runs on Vulkan here by default (DX12 drew the cuts 1 ms a frame slower), NV12 is a render target
-   only on DX12, and the submit it would save is under half of a cuts frame. Next, by the numbers: decode to NV12 (3 MB
+   (#2239): where wgpu's device is on the decoders' GPU, the planes are D3D11 textures of the decoders' device, shared
+   by NT handle and opened by wgpu (Vulkan or D3D12) for writing, as decoded frames are opened for reading; a compute
+   shader there copies them, code value for code value, into an NV12 or P010 texture from Media Foundation's sample
+   allocator, and the sink writer, given the same DXGI device manager, hands that to the MFT (`encode/d3d11.rs`). Three
+   pairs of planes are in flight, as with the copies back; each side waits for the other on the CPU (wgpu's submission
+   before the pack, a D3D11 fence before wgpu writes a pair again). Before, a 4K frame spent 3.2 to 3.6 ms copying the
+   planes into the sink writer's memory buffer, 85 to 90 % of its submit. On BEAR-PC (RTX 3090, Vulkan, 300 frames,
+   medians of 3 alternated runs) the motion film exports at 533 fps against 408 read back (1080p H.264), 771 against
+   520 (HEVC), 154 against 121 (4K H.264) and 232 against 161 (4K HEVC); the decoded frames are the same, bit for bit
+   (the files differ in 6 bytes of the MP4 header, its creation times by their place). 4K H.264 now keeps NVENC at about 95 %, its ceiling, and the
+   export's CPU time halved. The film of cuts barely moves (157 against 151 fps): its frames wait on decoding and
+   seeks. Read back remains for a renderer on another GPU or one that cannot open shared textures, an input format the
+   GPU cannot write by compute shader, and `MOGA_ZERO_COPY=off`. Next, by the numbers: decode to NV12 (3 MB
    instead of 8 to upload, no CPU colour conversion in Media Foundation) and convert on the GPU.
 7. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
    first, software only for what the hardware cannot do. On Linux (measured on a Dell G15: i7-11800H, RTX 3060,

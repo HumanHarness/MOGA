@@ -9,6 +9,8 @@
 // brackets), `info` each unit's "caption,said at,keyword,space before" and `spans` each caption's "from,to" in seconds.
 // One Row lays out the caption on screen (the others' units are not drawn, so they take no room); a unit is a Row of
 // its own (its space and a keyword's margins as padding) around its word and, for a keyword, the highlighter.
+// prettier-ignore
+export const meta = {"preview":{"duration":6}};
 export const params = {
   units: { type: 'list', default: [], group: 'Text' },
   info: { type: 'list', default: [], group: 'Text' },

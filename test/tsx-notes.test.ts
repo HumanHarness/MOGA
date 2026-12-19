@@ -75,3 +75,36 @@ test('a note on an element of a TSX composition follows it when it moves, and la
   [now] = await run('list_notes', { composition: 'film' });
   assert.equal(now.placed.targets[0].gone, true);
 });
+
+test('a note on a clip of a TSX track composition finds it by the id the preview picks it by, as by its track path', async () => {
+  const cut = `export default (
+  <Composition id="cut" timeline="tracks" width={1280} height={720} fps={30} duration={6}>
+    <Track id="v1">
+      <Rect id="band" w={1280} h={120} y={600} fill="#6b4f8a" duration={6} />
+    </Track>
+    <Track id="v2">
+      <Text id="title" text="Hi" x={640} y={360} size={48} color="#ffffff" start={1} duration={3} />
+    </Track>
+  </Composition>
+);
+`;
+  const w = tsxWorld((rel) => (rel === 'compositions/cut.tsx' ? parseTsx(cut) : undefined), 'compositions/cut.tsx')!;
+  // the stage names it `title`, the timeline `v2/title`: both are the same clip
+  assert.deepEqual([w.element('title')!.kind, w.element('title')!.start, w.element('title')!.end], ['Text', 1, 4]);
+  const at = (name: string) => {
+    const e = w.element(name)!;
+    return [e.kind, e.start, e.end, e.clockStart];
+  };
+  assert.deepEqual(at('title'), at('v2/title'));
+  assert.equal(w.element('nope'), undefined);
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'compositions', 'cut.tsx'), cut);
+  const ctx = createContext(dir);
+  const run = (op: string, i: Record<string, unknown>): Promise<any> => registry.run(op, i, ctx);
+  // picked on the canvas, and in a region drawn over it
+  const one = await run('add_note', { composition: 'cut', t: 2, text: '大一点', element: 'title' });
+  assert.equal(one.targets[0].kind, 'Text');
+  const region = await run('add_note', { composition: 'cut', t: 2, text: '这里', elements: ['title', 'band'], region: { x: 0, y: 0, w: 1280, h: 720 } });
+  assert.ok(region.id);
+});

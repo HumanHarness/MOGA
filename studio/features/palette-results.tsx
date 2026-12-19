@@ -24,7 +24,7 @@ import { Cover, frameKey, Thumb, wantSoon } from './library-cover';
 import { ElementCover, elementFrameKey, ElementThumb } from './element-cover';
 
 /** An element as the search operation finds it (search kind element). */
-export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group'> & { at?: number };
+export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group' | 'clip'> & { at?: number };
 /** What the chips narrow by: the library's kinds, and elements. */
 export type ChipKind = Kind | 'element' | 'feedback';
 export type Entry = {

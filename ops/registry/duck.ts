@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { duckGain, duckedVolume, loudSpans, type Span } from '../../core/duck.ts';
-import { levelAt, levelsOf, quietLevel } from '../../core/quiet.ts';
+import { levelAt, quietLevel } from '../../core/quiet.ts';
 import type { PlacedSound } from '../../core/sound-track.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
@@ -16,15 +16,15 @@ import { parseTranscript, transcriptPath } from '../../core/transcript.ts';
 import type { Context } from '../context.ts';
 import { trackOf } from '../loudness.ts';
 import { idOf } from '../media-ids.ts';
-import { samplesOf } from '../media-read.ts';
 import type { Operation } from '../operation.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
 import { checked } from './tsx-ops.ts';
+import { levelsFrom } from '../peaks.ts';
+import { ensurePeaks } from '../waveform.ts';
 
-/** The voice is read at this rate and its level taken over windows of this many seconds, as find_silence reads it. */
-const RATE = 8000;
+/** The voice's level is taken over windows of this many seconds from its kept peaks (ops/waveform.ts), as find_silence reads it. */
 const WINDOW = 0.02;
 /** What duck_music does when not told (the defaults of Premiere's and Resolve's ducking). */
 const BY = -12;
@@ -65,8 +65,8 @@ function spoken(
   if (said && fs.existsSync(said))
     return { spans: clip(parseTranscript(JSON.parse(fs.readFileSync(said, 'utf8'))).segments.map((g) => ({ from: g.start, to: g.end }))), from: 'transcript' };
   if (source === 'transcript') throw new Error(`${s.id} has no transcript (transcribe it first, or duck from its level: source "level")`);
-  return samplesOf(file, { rate: RATE, channels: 1, from: skip, seconds: s.dur }).then((pcm) => {
-    const levels = levelsOf(pcm, Math.round(RATE * WINDOW));
+  return ensurePeaks(dir, file, 'asked').then((peaks) => {
+    const levels = peaks ? levelsFrom(peaks, skip, s.dur, WINDOW) : new Float32Array(0);
     const level = quietLevel(levelAt(levels, 0.1), levelAt(levels, 0.9));
     return { spans: loudSpans(levels, WINDOW, level).map((x) => ({ from: s.at + x.from, to: s.at + x.to })), from: 'level' as const };
   });

@@ -13,6 +13,7 @@ import { componentsDir } from './components.ts';
 import { idOf, MEDIA_ID, MEDIA_REF, pathOf } from './media-ids.ts';
 import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
 import { coded } from '../core/error-code.ts';
+import { jsonText } from '../core/json-tables.ts';
 
 export type { Description, Span } from '../core/library.ts';
 export const DESCRIBED_KINDS = ['media', 'component', 'preset', 'asset', 'composition'] as const;
@@ -193,9 +194,8 @@ export function keepDescribedTags(p: Project, ref: string, keep: (tag: string) =
 }
 
 function save(p: Project, all: Record<string, Description>) {
-  const sorted = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)));
-  if (!Object.keys(sorted).length) fs.rmSync(file(p), { force: true });
-  else fs.writeFileSync(file(p), JSON.stringify(sorted, null, 2) + '\n');
+  if (!Object.keys(all).length) fs.rmSync(file(p), { force: true });
+  else fs.writeFileSync(file(p), jsonText('descriptions.json', all));
 }
 
 /**

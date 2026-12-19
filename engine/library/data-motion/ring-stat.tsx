@@ -7,6 +7,8 @@
 // engine/convert.ts). Each expression repeats the timeline: the track springs open `delay` seconds in, the arc sweeps
 // and the number counts 0.5 s later over 1.5 s, the label fades up 0.4 s after the number; it holds 1.5 s at least (or
 // `hold` seconds) and leaves so it is gone at the element's end.
+// prettier-ignore
+export const meta = {"preview":{"duration":3.5}};
 export const params = {
   amount: { type: 'number', default: 72, min: 0, group: 'Data' },
   total: { type: 'number', default: 100, min: 0, group: 'Data' },

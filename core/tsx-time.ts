@@ -289,7 +289,6 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
     const by = e.move;
     stops = v.stops.map((s) => (picked(s) ? { ...s, at: v.numeric ? round(s.at + by) : s.at + by } : s));
     if (e.copy) stops.push(...v.stops.filter(picked));
-    if (stops.some((s) => s.at < -SAME)) return refuse('a keyframe would go before the element starts');
     const times = stops.map((s) => s.at).sort((a, b) => a - b);
     if (times.some((t, k) => k > 0 && t - times[k - 1]! < SAME)) return refuse('two keyframes would be at the same time');
     stops.sort((a, b) => a.at - b.at);

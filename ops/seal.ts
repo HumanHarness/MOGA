@@ -121,8 +121,11 @@ export function projectE2ee(dir: string): E2ee | undefined {
   }
 }
 
+/** The id of a project's sealing (Seal id): what a cached chunk list says it was named under. */
+export const sealId = (e: E2ee) => `${e.key}.${e.salt}`;
+
 export function sealWith(secret: Uint8Array, e: E2ee): Seal {
-  return { id: `${e.key}.${e.salt}`, key: hmac(secret, LABEL, 'project', e.salt) };
+  return { id: sealId(e), key: hmac(secret, LABEL, 'project', e.salt) };
 }
 
 /** The sealing of the project in dir: null when it is not sealed; throws when it is and this device cannot seal or open

@@ -72,7 +72,7 @@ function drawn(m: Mention): Drawn {
       const c = chats().find((x) => x.id === m.id);
       return opened({
         name: c?.title || m.id,
-        icon: 'message-square',
+        icon: 'chat-spark',
         gone: !c,
         open: () => {
           showChat();

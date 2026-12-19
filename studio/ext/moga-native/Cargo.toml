@@ -87,9 +87,9 @@ naga = { version = "31", features = ["wgsl-in"] }
 # alone (`cargo check` here, the cloud, editors); the nsh CLI's workspace patches these to its own checkout instead.
 # scripts/setup-nsh.ts builds the CLI from this revision: the one place it is written.
 [patch.crates-io]
-nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8" }
-nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8" }
-nsh-platform-macos = { git = "https://github.com/HumanHarness/nsh", rev = "fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8" }
-nsh-engine = { git = "https://github.com/HumanHarness/nsh", rev = "fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8" }
-nsh-base = { git = "https://github.com/HumanHarness/nsh", rev = "fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8" }
-nsh-bundler = { git = "https://github.com/HumanHarness/nsh", rev = "fb1e84e27573abb2e08b7a2cae8c9e83f4f688b8" }
+nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "714e798df3b823dd5c89f3bb7f2198d4d93c3f71" }
+nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "714e798df3b823dd5c89f3bb7f2198d4d93c3f71" }
+nsh-platform-macos = { git = "https://github.com/HumanHarness/nsh", rev = "714e798df3b823dd5c89f3bb7f2198d4d93c3f71" }
+nsh-engine = { git = "https://github.com/HumanHarness/nsh", rev = "714e798df3b823dd5c89f3bb7f2198d4d93c3f71" }
+nsh-base = { git = "https://github.com/HumanHarness/nsh", rev = "714e798df3b823dd5c89f3bb7f2198d4d93c3f71" }
+nsh-bundler = { git = "https://github.com/HumanHarness/nsh", rev = "714e798df3b823dd5c89f3bb7f2198d4d93c3f71" }

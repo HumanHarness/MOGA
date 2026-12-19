@@ -144,9 +144,18 @@ const CRASH_WRITE = {
   CrashTempNoSync: 'WholeFile violated', // Before: the body was flushed only at the commit, so a power cut after the rename left it empty.
 };
 
+// #2051. What a copy says of its own changes: never synced unless the room has everything and said so.
+const STATUS = {
+  Status: 'pass', // The code: unconfirmed and pending are said before synced.
+  StatusBefore: 'Honest violated', // Before: the rail said synced whenever the link was live with no media moving.
+  StatusRestartBefore: 'Honest violated', // Before: after a restart nothing measured counted as written, so an edit made before it was not said.
+  StatusReadBefore: 'Honest violated', // Before: a send cleared every write seen up to it, so an edit between its read and the send was not said.
+};
+
 const models = [
   { module: 'Room', expect: EXPECT },
   { module: 'LongAway', expect: LONG_AWAY },
+  { module: 'Status', expect: STATUS },
   { module: 'MultiFile', expect: MULTI_FILE },
   { module: 'CrashWrite', expect: CRASH_WRITE },
   { module: 'Undo', expect: UNDO },
