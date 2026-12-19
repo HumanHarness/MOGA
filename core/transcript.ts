@@ -65,7 +65,7 @@ export function parseTranscript(v: unknown): Transcript {
   return t;
 }
 
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+export const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 /** Words as they are written down: a space between two, except beside a Chinese or Japanese character. */
 export const transcriptText = (words: string[]) =>
   words.reduce((said, w) => said + (said && !CJK.test(w[0] ?? '') && !CJK.test([...said].findLast((c) => !/\p{P}/u.test(c)) ?? '') ? ' ' : '') + w, '');

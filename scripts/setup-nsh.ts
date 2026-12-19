@@ -78,7 +78,17 @@ function prebuilt(rev: string, bin: string): boolean {
   }
 }
 
+/** Drops the variables that tie Git to one repository (`git rev-parse --local-env-vars`: GIT_DIR, GIT_WORK_TREE,
+ * GIT_INDEX_FILE, …) from this process, so every git this script starts, and cargo's, acts on the NSH checkout it is
+ * pointed at. Git sets them for hooks (GIT_DIR in a linked worktree), and the post-checkout hook runs this script:
+ * with them kept, the `git init` below re-initialised the MOGA repository itself and wrote `core.bare = true` there. */
+export function leaveRepository(env: NodeJS.ProcessEnv = process.env): void {
+  const vars = execFileSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' });
+  for (const name of vars.split('\n')) if (name) delete env[name];
+}
+
 function setup(): string {
+  leaveRepository();
   const rev = pinnedRev();
   const { dir, bin, nsh } = kept(rev);
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'inherit' });

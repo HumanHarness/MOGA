@@ -18,7 +18,7 @@ export const ERROR_CODES = {
   'timeline/changed': [],
   'account/signed_out': [],
   'hub/offline': [],
-  'cloud/full': [],
+  'cloud/full': ['used', 'quota'],
   'sync/access_ended': [],
   'sync/upgrade': [],
   'bake/changed': [],

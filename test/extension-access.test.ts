@@ -6,13 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { errorCode } from '../core/error-code.ts';
 import type { Context } from '../ops/context.ts';
-import { openLease } from '../ops/extension-access.ts';
 import type { Lease } from '../ops/extension-lease.ts';
 import { runAsExtension, runOperation } from '../ops/operation.ts';
 import { home } from '../ops/projects.ts';
 import '../ops/registry.ts';
 import { schedules } from './collaboration-seeds.ts';
-import { asks, extension, move, project, source } from './extensions-fixture.ts';
+import { asks, bound, extension, move, project, source } from './extensions-fixture.ts';
 
 const id = '@local/wind';
 const operations = ['read_tsx', 'set_tsx_attrs'];
@@ -51,7 +50,7 @@ schedules('an extension’s writes against the person ending its access', async 
 
   const enable = async (place: (typeof places)[number]) => {
     await runOperation('enable_extension', { id, operations }, place.ctx);
-    place.lease ??= openLease(id, place.ctx.project.dir);
+    place.lease ??= bound(id, place.ctx.project.dir);
   };
   for (const place of places) await enable(place);
   for (let step = 0; step < 40; step++) {
@@ -90,7 +89,7 @@ schedules('an extension’s writes against the person ending its access', async 
   await Promise.all(places.flatMap((p) => p.writes));
   for (const { ctx } of places) {
     await runOperation('enable_extension', { id, operations }, ctx);
-    await runAsExtension(openLease(id, ctx.project.dir), 'set_tsx_attrs', move(1), ctx);
+    await runAsExtension(bound(id, ctx.project.dir), 'set_tsx_attrs', move(1), ctx);
     assert.match(source(ctx), /x=\{1\}/);
   }
   await runOperation('uninstall_extension', { id }, places[0]!.ctx);
