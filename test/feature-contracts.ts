@@ -294,7 +294,7 @@ export const prior = {
   person: [
     'pin export_html export_item downloads market_preview curve_presets list_branches lookup',
     'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
-    'tool_panel motion profile compare cut_still proxy_demand export_project pack_project open_project',
+    'tool_panel motion profile compare cut_still proxy_demand waveform export_project pack_project open_project',
     'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
     'timeline_rows list_skills logs working_projects prompt_preview open_pack hub_publish hub_yank',
     'hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel share_feedback',

@@ -13,6 +13,8 @@ import { rendering } from './render-outputs.ts';
 
 type Request = {
   work: Pick<ProxyWork, 'dir' | 'src' | 'manual'>;
+  /** The class it borrows memory as (docs/decisions/resources.md#classes): `asked` unless it is work for later. */
+  cls?: 'asked' | 'later';
   /** GiB it holds of the drawing pool while it runs. */
   gib: number;
   since: number;
@@ -112,9 +114,10 @@ function admit() {
     }
     // Keep 256 MiB free per writer even for a short proxy. The footage cache sets the long-term cap.
     if (proxy && (disk.get(dir) ?? Infinity) < (running.length + 1) * 256 * MIB) return 'disk';
-    if (!memoryFull) request.release = holdMemory(request.gib);
-    // Asked for by a person and with nothing else to wait on, it goes on as a render's first page does.
-    if (!request.release && !proxy && !running.length) request.release = () => {};
+    if (!memoryFull) request.release = holdMemory(request.gib, { class: request.cls ?? 'asked' });
+    // Asked for by a person and with nothing else to wait on, it goes on as a render's first page does; work for
+    // later waits for room.
+    if (!request.release && !proxy && !running.length && request.cls !== 'later') request.release = () => {};
     if (!request.release) {
       memoryFull = true;
       return 'memory';
@@ -238,12 +241,14 @@ function program(request: ProxyRequest, report: JobProgress) {
   );
 }
 
-/** A place in the queue for other heavy work a person asked for, beside the proxies: it waits for what a proxy made by
- * hand waits for (a render, a gesture, a free slot), told why through `queued`. Resolves with the function that gives
- * the place back. */
-export async function holdPlace(o: { gib: number; signal: AbortSignal; queued?: (why: QueueReason) => void }): Promise<() => void> {
+/** A place in the queue for other heavy work beside the proxies. Asked for by a person (`asked`, the default), it waits
+ * for what a proxy made by hand waits for (a render, a gesture, a free slot); work for `later` (a waveform worked out on
+ * import) waits as a proxy nobody waits on does: behind what playback needs, and for room in the pool. Told why through
+ * `queued`. Resolves with the function that gives the place back. */
+export async function holdPlace(o: { gib: number; signal: AbortSignal; class?: 'asked' | 'later'; queued?: (why: QueueReason) => void }): Promise<() => void> {
   const request: Request = {
-    work: { dir: '', src: '', manual: true },
+    work: { dir: '', src: '', manual: o.class !== 'later' },
+    cls: o.class ?? 'asked',
     gib: o.gib,
     since: Date.now(),
     software: false,

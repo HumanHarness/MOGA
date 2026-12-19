@@ -31,7 +31,7 @@ import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
-import type { LayerSwitches, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
+import type { LayerSwitches, RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
 import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 import { refused } from '../../core/error-code.ts';
@@ -467,6 +467,19 @@ function holdsOf(el: TsxEl, at: number, clip: { start: number; end: number }, le
   return from < clip.end - 1e-6 ? [{ start: +from.toFixed(6), end: clip.end }] : [];
 }
 
+/** What a sound or a video plays, to draw its waveform (RowClip.wave): its file, offset and speed, and its volume. None
+ * when its speed or time is keyed (its source time is then not a straight line), or it names no file. */
+function waveOf(dir: string, el: TsxEl): RowClip['wave'] | undefined {
+  if ((el.tag !== 'Video' && el.tag !== 'Audio') || el.attrs.time !== undefined || !el.attrs.src) return;
+  const src = valueOf(el.attrs.src);
+  const speed = numberOf(el, 'speed') ?? 1;
+  const offset = numberOf(el, 'offset') ?? 0;
+  if (src.kind !== 'text' || speed === null || offset === null) return;
+  const v = el.attrs.volume === undefined ? null : valueOf(el.attrs.volume);
+  const volume = v?.kind === 'number' ? v.n : v?.kind === 'keys' && v.numeric ? v.stops.map((s) => ({ at: s.at, value: s.value as number })) : undefined;
+  return { src: videoPath(dir, src.text), offset, speed, ...(volume !== undefined && volume !== 1 ? { volume } : {}) };
+}
+
 /** The files the videos at and under `el` play, as their rows read their lengths. */
 function clipFiles(dir: string, el: TsxEl): string[] {
   const src = el.tag === 'Video' && el.attrs.src ? valueOf(el.attrs.src) : null;
@@ -518,7 +531,16 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const span = { start, end: Math.max(start, end) };
       // a video has a time of its own (format 2.0): its file starts where its row does
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
-      const clip = { element: id, ...(file ? { src: file } : {}), type, ...span, ...(holds.length ? { holds } : {}) };
+      const wave = waveOf(ctx.project.dir, el);
+      const clip = {
+        element: id,
+        ...(file ? { src: file } : {}),
+        type,
+        ...(switches(el).muted ? { muted: true } : {}),
+        ...span,
+        ...(holds.length ? { holds } : {}),
+        ...(wave ? { wave } : {}),
+      };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       const filmed = canSwitchDepth(el);
       const follows = layerRef(el.attrs.parent);

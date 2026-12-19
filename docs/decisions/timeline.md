@@ -376,7 +376,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   right below in a layer composition, and mutes the video; one undo. Only a video separates (a composition's sound is
   its own elements), at rate 1, not keyframed in its `in`. The menu is one per lane, for the clip under the pointer, so
   a clip redrawn while dragged keeps its view. The seed gains `street`, a track composition with one video, for
-  `studio/test/timeline-clip-sound.test.tsx`. The waveform along a clip's foot is still to come.
+  `studio/test/timeline-clip-sound.test.tsx`. The waveform along a clip's foot came with [§7.4](#clips) (#2165).
 - **Then (TB32).** A layer moved to another row: `move_elements { row }` (layer compositions, one element) puts it in the
   row of that element in draw order, drawn over it when moved up and under it when moved down, with `by` in the same
   change; refused with several elements, in a track composition, or inside a group. In the Studio a clip's body dragged
@@ -519,6 +519,23 @@ seconds; a vertical line shows where.
   ([own sound](#own-sound)), faded when muted; **sound:** its waveform, worked out once on import;
   **composition:** its name and a still of its first frame; **text:** its words. Too narrow: its colour and name only.
   Stills and waveforms come in the background, flat colour until then.
+- **Waveforms (#2165).** A file's sound is kept as a pyramid of peaks (`ops/waveform.ts`), as audio editors keep one:
+  the finest level one bin each 10 ms (8 kHz mono, 80 samples), each level above one bin each four of the level below,
+  up to a level of at most 512 bins; a bin keeps its lowest and highest sample and its loudness (root mean square, half
+  dB), three bytes, so an hour of sound takes about 1.4 MB. It is worked out once per file by streaming the sound
+  (`sampleChunks`: memory stays the same however long the file is), kept in `out/footage/peaks-v1-<content hash>-<bytes>/`
+  (the file's fingerprint, so the same file under another name or linked twice is worked out once) in the footage
+  cache's share of the disk, and goes with it, used longest ago first. It is a job in the heavy-job queue
+  (`holdPlace`, [resources](resources.md#classes)): `later` on import, `asked` when a clip of it is drawn without one or
+  an agent looks for silence (one waiting as `later` moves up). The `waveform` operation answers its levels' sizes and a
+  level's tiles of 2048 bins; the timeline draws from the level whose bins are just finer than a point at its zoom
+  (at most four bins a point), only over the part of the clip the lanes show, so a long file at fit and one frame at
+  32 points a frame both draw from a few thousand bins. A sound's waveform runs across its clip, a video's own sound
+  along its foot (40 % of its height); it is faded when the clip, its track or its layer row is muted, scaled by the
+  clip's `volume` (straight between its keys) and stretched by its `speed` (a keyed speed or `time` draws none).
+  `timeline_rows` gives each sound and video clip its `wave` (file, offset, speed, volume). `find_silence` reads its
+  windows' loudness from the same peaks ([core/quiet.ts](../../core/quiet.ts)), and the Marketplace's 256 peaks of a
+  sound are its pyramid summed up (`ops/media-info.ts`).
 - **Layer compositions (After Effects).** A composition or video element shows its whole source: the part it plays in
   solid colour, the rest before and after in the same colour translucent, and its edges drag out into it. Past the end
   of what it shows (a nested composition shorter than the element) the bar is clear with hatching: nothing is drawn

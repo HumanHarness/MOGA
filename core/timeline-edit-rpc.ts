@@ -475,6 +475,10 @@ export type RowClip = {
   /** Where a video holds one frame, in seconds of this composition: all of a clip at speed 0, and past the end of its
    * file, where its last frame stays (docs/decisions/media.md#freeze). Drawn hatched and marked as a still frame. */
   holds?: { start: number; end: number }[];
+  /** A sound's or a video's own sound, to draw its waveform (docs/decisions/timeline.md#clips): its file (`waveform`
+   * reads its peaks), the second of the file the clip's start plays, the speed it plays at, and its volume (a gain, 1
+   * as recorded), keyed or not, keys at seconds from the clip's start. Not when its speed or time is keyed. */
+  wave?: { src: string; offset: number; speed: number; volume?: number | { at: number; value: number }[] };
 };
 /** A nested composition's `source` (RowClip) when it starts at `at` s: where its own time 0 and its end fall. */
 export const sourceOf = (el: Layer, at: number, nested: Compiled['nested']): Pick<RowClip, 'source'> => {

@@ -41,6 +41,7 @@ import { missingMediaInputs, type MissingMediaResults } from './missing-media-rp
 import { applyTakeInput, type AppliedTake } from './performance-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import { proxyInputs, type ProxyResults } from './proxy-rpc.ts';
+import { waveformInputs, type WaveformResults } from './waveform-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
 import { betaInputs, type BetaResults } from './beta-rpc.ts';
@@ -135,6 +136,7 @@ export const rpcInputs = {
   ...curvePresetInputs,
   ...renderInputs,
   ...proxyInputs,
+  ...waveformInputs,
   ...accountInputs,
   ...betaInputs,
   ...cloudInputs,
@@ -379,6 +381,7 @@ export type RpcResults = CurvePresetResults &
   TimelineEditResults &
   RenderResults &
   ProxyResults &
+  WaveformResults &
   AccountResults &
   BetaResults &
   CloudResults &

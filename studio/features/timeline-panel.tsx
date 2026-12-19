@@ -75,6 +75,7 @@ import { KeyRowHeads, KeyRowLanes } from './timeline-key-rows';
 import { TREE_STEP } from './timeline-tree';
 import { SourceSpans } from './timeline-source';
 import { HoldSpans } from './timeline-hold';
+import { ClipWave } from './timeline-wave';
 import { lit } from './feedback-lit';
 import { TimelineFoot } from './timeline-foot';
 import { columnShown } from './timeline-columns';
@@ -670,6 +671,11 @@ function Clip(props: {
   };
   const picked = () => selection()?.layer === c.element;
   const look = () => props.look;
+  // its sound not heard: its own switch, or its track's or its layer row's
+  const muted = () => {
+    const r = rows()?.rows.find((x) => x.id === props.row);
+    return !!(c.muted || r?.muted || r?.layer?.muted);
+  };
   return (
     <View
       class={`absolute flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().solid : pointed() === c.element || lit()?.elements.has(c.element) ? look().fill : look().fillSoft} ${lit()?.elements.size && !lit()!.elements.has(c.element) ? 'opacity-40' : ''}`}
@@ -689,6 +695,10 @@ function Clip(props: {
       onResponderTerminate={terminate}
       testID={`timeline-clip-${c.element}`}
     >
+      {/* its waveform under its name: a sound's across it, a video's own sound along its foot (timeline-wave.tsx) */}
+      <If when={c.wave}>
+        <ClipWave clip={c} x={props.x} per={props.per} look={look()} picked={picked()} muted={muted()} />
+      </If>
       {/* a clip that starts left of the shown stretch keeps its icon and name at the lanes' left edge (timeline-view.ts) */}
       <View style={{ width: Math.max(0, Math.min(scrollPx() - props.x(start()), props.x(end()) - props.x(start()) - LABEL_KEEP)) }} />
       <If when={props.icon}>
