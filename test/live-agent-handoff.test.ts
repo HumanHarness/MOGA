@@ -594,10 +594,12 @@ test('a person gives up on a cut-off home: its late result is kept aside there, 
   );
   assert.equal(browser.asks.confirm(ask.id), true);
   await until(() => home.ran('caskg') === 2, 'the home runs it again, confirmed');
-  for (let i = 0; i < 3; i++) {
-    home.go();
-    await tick();
-  }
+  // a go reaches the home only while it waits at a stage, so each is sent once the home is there
+  home.go();
+  await until(() => home.ran('caskg', 'executed') === 2, 'executed again');
+  home.go();
+  await until(() => home.ran('caskg', 'written') === 2, 'written again');
+  home.go();
   await until(() => !waits(room, ask.id), 'done');
   assert.equal(runs(room, 'caskg'), 2, 'the second execution is the one the person confirmed');
 });
