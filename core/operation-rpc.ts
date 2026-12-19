@@ -1,4 +1,5 @@
 import { mappingInput } from './mapping-input.ts';
+import type { PageLook } from './colour-interpretations.ts';
 import {
   elementsAtInput,
   timelineInput,
@@ -424,6 +425,7 @@ export type RpcResults = CurvePresetResults &
       maker?: string;
       candidates: string[];
     };
+    media_look: PageLook | null;
     upload_part: { upload: string; bytes: number };
     list_branches: { branches: { branch: string; base: string; head: string; paths: string[] }[] };
     adopt_branch: { branch: string; head: string; paths: string[] };

@@ -188,6 +188,7 @@ test/inbox.test.ts
 test/industrial-ui.test.ts
 test/inertia.test.ts
 test/infra-cost.test.ts
+test/input-space-sync.test.ts
 test/isolate.test.ts
 test/key-pick.test.ts
 test/key-shape.test.ts
