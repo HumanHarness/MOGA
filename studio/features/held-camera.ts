@@ -3,6 +3,7 @@
 // pressed; letting go writes one move_camera with the same move, and the stage keeps drawing it until it has loaded the
 // write. Design: docs/decisions/camera.md §10, timeline.md §6 held gestures.
 import { moved, ownOf, type Move, type Rig } from '../../core/camera-moves.ts';
+import type { Point3 } from '../../core/pick-under.ts';
 import { op } from '../api';
 import { here } from '../scope';
 import { refresh, tell } from '../store';
@@ -26,6 +27,10 @@ export type CameraDrag = {
   to: [number, number] | null;
   tool: 'orbit' | 'pan' | 'dolly' | 'select';
   rig: Rigged | null;
+  /** What an orbit turns about: the point of the scene under the press, in the camera's container, asked of the stage
+   * once (preview-stage.ts pointAt); null for move_camera's own (on the view axis, `lens` ahead) when nothing is under
+   * it or the tool does not orbit; 'asking' until the stage answers. */
+  about: Point3 | null | 'asking';
   move: Move | null;
 };
 

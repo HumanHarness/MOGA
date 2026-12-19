@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
-import { REPO, tmpProject } from './helpers.ts';
+import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { durationSeconds, framesSeconds, rateOf } from '../core/rate.ts';
 import { engineStills } from '../ops/engine-draw.ts';
+import { engineBinary } from '../ops/engine-render.ts';
 
-const real = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
+const real = engineBinary();
 const skip = !fs.existsSync(real) && 'moga-gpu is not built';
 
 const cover = `export default (

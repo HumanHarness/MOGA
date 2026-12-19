@@ -45,6 +45,7 @@ import { watchPresenceRequests } from '../ops/presence-view.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
+import { atomicWrites } from '../ops/write-atomic.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
@@ -365,7 +366,16 @@ export function createHandler(
           }, 60);
         };
         const relevant = (f: string) => f.endsWith('.json') || (f.startsWith('compositions/') && isTsxPath(f));
-        const w = fs.watch(project.dir, { recursive: true }, (_, f) => {
+        const w = fs.watch(project.dir, { recursive: true }, (_, f) => saw(f));
+        // a file this process wrote beside and renamed over (ops/write-atomic.ts: an operation's JSON and TSX writes) is
+        // told here as well, whatever the system's watcher reports for a rename
+        const root = path.resolve(project.dir) + path.sep;
+        const onAtomic = (file: string) => {
+          const abs = path.resolve(file);
+          if (abs.startsWith(root)) saw(abs.slice(root.length));
+        };
+        atomicWrites.add(onAtomic);
+        function saw(f: string | null) {
           if (f === path.join('out', 'show.json')) {
             // an agent pointing the Studio at something (the show_in_studio operation)
             try {
@@ -381,7 +391,7 @@ export function createHandler(
           if (!f || f.startsWith('out') || !(relevant(f.replace(/\\/g, '/')) || /^components[\\/]/.test(f))) return;
           if (fallback) fallback.notify(f);
           else changed(f);
-        });
+        }
         const fallback = process.platform === 'darwin' ? followCompositions(project.dir, changed) : null;
         // On Linux the recursive watch lists each new folder itself, and one that is gone by then (another process's
         // footage stills, made in a .part folder and removed) is an error event: without a listener it ends the server
@@ -427,6 +437,7 @@ export function createHandler(
           clearTimeout(timer);
           fallback?.stop();
           w.close();
+          atomicWrites.delete(onAtomic);
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
           presenceEvents.off('presence', onPresence);

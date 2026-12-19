@@ -1,5 +1,5 @@
 import { parseCube, type Cube } from '../../core/grade.ts';
-import type { Look } from '../../ops/input-look.ts';
+import type { PageLook } from '../../core/colour-interpretations.ts';
 import { ycbcr } from '../../runtime/engine-media.ts';
 
 // Only load the look used by this file. Keep its parsed table for the other frames of a strip.
@@ -9,7 +9,7 @@ const tables = new Map<string, Cube>();
 
 /** The table a file's stills are drawn with (ops/input-look.ts Look): a camera interpretation's, fetched by its id
  * from core/colour-luts; a colour configuration's space's, baked by the engine's own code and handed over as text. */
-export async function cameraLook(look: Look | string): Promise<Cube> {
+export async function cameraLook(look: PageLook | string): Promise<Cube> {
   const id = typeof look === 'string' ? look : look.key;
   const cached = tables.get(id);
   if (cached) return cached;

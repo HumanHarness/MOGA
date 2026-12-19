@@ -126,12 +126,30 @@ const engineOf = (dir: string) =>
     (e) =>
       Effect.sync(() => {
         if (--e.users) return;
+        // one that ended (no engine built, a crash) draws nothing more: the next still starts another, so it is not
+        // kept, nor a timer for it (#1805: each project drawn held one for IDLE_MS)
+        if (e.ended) {
+          if (kept.get(dir) === e) kept.delete(dir);
+          return;
+        }
         e.idle = setTimeout(() => {
           if (kept.get(dir) === e) kept.delete(dir);
           e.close();
         }, IDLE_MS).unref();
       }),
   );
+
+/** Let go of the engine of the project in `dir` now, not IDLE_MS after its last still: for a project closed or
+ * deleted. One still drawing keeps it until that still is done. */
+export function letGoOfEngine(dir: string): void {
+  const e = kept.get(dir);
+  if (!e || e.users) return;
+  clearTimeout(e.idle);
+  kept.delete(dir);
+  e.close();
+}
+/** How many projects' engines are kept now (for leak checks). */
+export const keptEngines = (): number => kept.size;
 
 const fail = (what: string, a: Answer) => (a.json.error ? Effect.fail(new Error(`${what}: ${a.json.error}`)) : Effect.succeed(a));
 

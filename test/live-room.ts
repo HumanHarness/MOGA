@@ -61,7 +61,19 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   const joins: string[] = [];
   const sockets = new Map<
     string,
-    { s: Socket; joined: boolean; up: boolean; device?: string; keys?: boolean; projectFiles?: boolean; projectSources?: boolean }
+    {
+      s: Socket;
+      joined: boolean;
+      up: boolean;
+      device?: string;
+      keys?: boolean;
+      projectFiles?: boolean;
+      projectSources?: boolean;
+      /** its copy's name in the room, the process its hello named, and whether it only views (Room's `read`) */
+      name?: string;
+      proc?: string;
+      read?: boolean;
+    }
   >();
   let chain = Promise.resolve();
   let n = 0;
@@ -87,6 +99,11 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
     restart() {
       core = new RoomCore(store);
     },
+    /** The room makes the copy on this socket a reader (limit) or an editor again (null), as Room does on a plan change. */
+    read(socket: Socket, limit: number | null) {
+      for (const x of sockets.values()) if (x.s === socket) x.read = limit !== null;
+      deliver(socket, { t: 'read', limit });
+    },
     /** Cuts every socket, as a network drop does. */
     drop() {
       for (const x of sockets.values()) {
@@ -105,9 +122,17 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
         onclose: null,
         onerror: null,
         close: () => {
-          if (!sockets.has(id)) return;
+          const was = sockets.get(id);
+          if (!was) return;
           sockets.delete(id);
           setTimeout(() => s.onclose?.(), 0);
+          // as Room.webSocketClose: the asks waiting for its device hear it is away, if no copy of it is left
+          const device = was.device;
+          if (was.joined && device)
+            chain = chain.then(async () => {
+              const here = (d: string) => [...sockets.values()].some((x) => x.joined && x.device === d);
+              for (const { msg } of await core.left(device, here)) for (const x of sockets.values()) if (x.joined) deliver(x.s, msg);
+            });
         },
         send: (text) => {
           const m = JSON.parse(text) as ToRoom;
@@ -136,13 +161,23 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
                 : null;
             if (m.t === 'hello') {
               sockets.get(id)!.device = m.device?.id;
+              sockets.get(id)!.proc = m.proc;
               sockets.get(id)!.projectFiles = m.projectFiles === true;
               sockets.get(id)!.projectSources = m.projectSources === true;
             }
             // a copy from before (old: its hello leaves out keys) hears what it can apply, as Room sends it
             if (m.t === 'hello') sockets.get(id)!.keys = m.keys === true && !old;
-            const out = await core.receive(m.t === 'hello' ? id : name, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d));
-            if (m.t === 'hello') name = joinedAs(out) ?? id;
+            const reads = (copy: string) => {
+              const x = [...sockets.values()].filter((y) => y.joined && y.name === copy);
+              return x.length ? x.every((y) => !!y.read) : undefined;
+            };
+            const me = sockets.get(id)!;
+            const out = await core.receive(m.t === 'hello' ? id : name, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d), {
+              device: me.device,
+              proc: me.proc,
+              reads,
+            });
+            if (m.t === 'hello') name = me.name = joinedAs(out) ?? id;
             if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));
             if (m.t === 'hello' && !out.some((o) => o.msg.t === 'error')) sockets.get(id)!.joined = true;
             for (const { to, msg, legacy } of out) {

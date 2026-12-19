@@ -9,5 +9,8 @@ export function keeping(what: string, job: () => Promise<void>) {
   void p.finally(() => jobs.delete(p));
 }
 
+/** How many clips and frames are being kept now (tests check none is left running). */
+export const keptJobs = (): number => jobs.size;
+
 /** Resolves when every clip and frame being kept has been written. */
 export const clipsSettled = () => Promise.allSettled(jobs).then(() => undefined);

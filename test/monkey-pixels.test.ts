@@ -19,8 +19,9 @@ import { coldProject } from './monkey/cold.ts';
 import { test } from './slow-test.ts';
 
 const STEPS = Number(process.env.MONKEY_STEPS ?? 150);
+const STRETCH = 15;
 
-test(`monkey pixels: over ${STEPS} random operations, no frame key shows two different pictures`, { timeout: 30 * 60_000 }, async () => {
+test(`monkey pixels: over ${STEPS} random operations, no frame key shows two different pictures`, { timeout: 30 * 60_000 }, async (t) => {
   const { dir: media, files } = monkeyMedia();
   const p = await monkeyProject(files);
   const oracle = coldProject(p);
@@ -32,7 +33,7 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
     let previous: { pixels: string[]; render: string[]; bake: string[] } | undefined;
     const extra = { render: 0, bake: 0, frames: 0 };
     const edges = { render: 0, bake: 0 };
-    for (let i = 0; i <= STEPS; i++) {
+    const step = async (i: number) => {
       // Step 0 is the project as made.
       const label = i === 0 ? 'the project as made' : (await p.step(r, i)).label;
       if (process.env.MONKEY_TRACE) console.log('TRACE', label);
@@ -75,6 +76,16 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
           if (keys.bake[n] !== previous!.bake[n]) extra.bake++;
         });
       previous = { pixels, ...keys };
+    };
+    // A stretch of steps is a test of its own, so `pnpm check` sees the walk moving (scripts/check-report.ts): on a slow
+    // or busy computer the whole of it outlasts the time a suite may go without a test finishing.
+    for (let from = 0, ok = true; ok && from <= STEPS; from += STRETCH) {
+      const to = Math.min(from + STRETCH - 1, STEPS);
+      ok = false;
+      await t.test(`steps ${from} to ${to}`, { timeout: 30 * 60_000 }, async () => {
+        for (let i = from; i <= to; i++) await step(i);
+        ok = true;
+      });
     }
     // Precision, for the record: of the frames whose pixels an operation left alone, how many it made render again.
     console.log(

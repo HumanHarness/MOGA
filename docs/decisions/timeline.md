@@ -672,8 +672,8 @@ ring just outside a corner shows the open hand, closed while turning (`turnCurso
 <a id="cache-bar"></a>
 
 **Cache bar** (缓存条, _added 2026-12-12, removed 2026-12-17_). It showed which frames the DOM stage had baked. The
-desktop preview is now drawn natively by the engine at the film's rate and bakes nothing, so the bar went with the
-[baked frames](studio.md#baked-frames).
+desktop preview is now drawn natively by the engine, so the bar went with the DOM stage's
+[baked frames](studio.md#baked-frames); the engine's own frame cache (#2094) shows no bar yet.
 
 ### 7.11 Beyond the composition's time
 

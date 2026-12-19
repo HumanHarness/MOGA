@@ -1292,6 +1292,16 @@ tool.show_in_studio:
   de: 'In MOGA zeigen'
   fr: 'Afficher dans MOGA'
   pt: 'Mostrar no MOGA'
+tool.studio_map:
+  en: 'Read the Studio map'
+  zh: '查看 Studio 功能地图'
+  zh-Hant: '查看 Studio 功能地圖'
+  ja: 'Studio のマップを見る'
+  ko: 'Studio 지도 보기'
+  es: 'Leer el mapa del Studio'
+  de: 'Studio-Karte lesen'
+  fr: 'Lire la carte du Studio'
+  pt: 'Ler o mapa do Studio'
 tool.snapshot:
   en: 'Name version'
   zh: '命名版本'

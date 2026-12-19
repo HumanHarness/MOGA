@@ -462,6 +462,33 @@ test('show_in_studio pins an ordered comparison without writing history, even wi
   assert.deepEqual(await history(), before);
 });
 
+test('show_in_studio plays a tour an agent writes, pointing only at controls the Studio has', async () => {
+  // studio_map: each panel and what it is for, every feature; then a question finds the feature and its controls
+  const all = await run('studio_map', {});
+  assert.ok(all.panels.some((p: { id: string; what: string }) => p.id === 'library' && p.what.includes('素材')));
+  assert.ok(all.features.some((f: { id: string }) => f.id === 'preview-history'));
+  const found = await run('studio_map', { q: '透明' });
+  assert.ok(found.features.some((f: { id: string }) => f.id === 'export-part'));
+  assert.ok(found.controls.some((c: { id: string; features?: string[] }) => c.id === 'export-offer-layer' && c.features?.includes('export-part')));
+  const lib = await run('studio_map', { panel: 'library' });
+  assert.ok(lib.controls.some((c: { id: string; label?: string }) => c.id === 'import' && c.label?.includes('添加素材')));
+  assert.ok((await run('studio_map', { q: '新对话' })).controls.some((c: { id: string }) => c.id === 'new-chat'));
+  // each step's panel is filled in from the catalogue; a pattern's id (rail-*) is matched
+  const s = await run('show_in_studio', {
+    tour: {
+      title: '把素材放进来',
+      steps: [
+        { target: 'rail-library', title: '打开素材', body: '左边的「素材」里是工程用到的所有东西。', do: 'press' },
+        { target: 'import', title: '添加素材', body: '点这里从电脑里选文件。' },
+      ],
+    },
+  });
+  assert.equal(s.tour.steps[1].panel, 'library');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'out', 'show.json'), 'utf8')).tour.title, '把素材放进来');
+  // a control the Studio does not have is refused, with what is close
+  await assert.rejects(run('show_in_studio', { tour: { title: 'x', steps: [{ target: 'importt', title: 'x', body: 'x' }] } }), /no control "importt"/);
+});
+
 test('search finds Chinese names by pinyin, media files, and keeps a list of kinds (the Studio palette)', async () => {
   await run('put_asset', { name: 'heroCard', asset: { description: '首页卡片', type: 'text', props: { text: '你好' } } });
   fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });

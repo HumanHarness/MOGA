@@ -3,7 +3,7 @@ import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { PreviewFrame } from '../../runtime/protocol.ts';
-import { base, inAppStage, WEB, type Region } from '../api';
+import { base, inAppStage, rpc, WEB, type Region } from '../api';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
 import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
@@ -120,6 +120,7 @@ type Tuned = Record<string, Record<string, unknown>>;
 const frame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
 const tuneOf = perScope(() => ({
   over: null as Tuned | null,
+  on: '', // what the stage showed when it was tuned (loadWhat)
   /** What was tuned is written: the next load carries none (until then the stage keeps drawing it). */
   ends: false,
   gate: frameGate<Tuned | null>((over) => post({ type: 'tune', tune: over }), frame),
@@ -146,6 +147,7 @@ export function tune(element: string, prop: string, value: unknown) {
 /** Several elements' values drawn as tuned (the transform box's drag), in place of any tuned before. */
 export function tuneAll(over: Tuned) {
   const s = tuneOf();
+  s.on = JSON.stringify(untracked(loadWhat));
   s.ends = false;
   s.gate.push((s.over = over));
 }
@@ -177,7 +179,8 @@ export function untune(written?: Promise<boolean>): Promise<void> {
     );
   });
 }
-/** What a load carries: the values tuned, or none once what was tuned is written. */
+/** What a load carries: the values tuned, or none once what was tuned is written; none into another composition (a copy
+ * has the same ids), where a tune waiting for its frame is not posted either (formal/frame-gesture DrawnOnFront). */
 function tuneForLoad(): Tuned | null {
   const s = tuneOf();
   if (s.ends) {
@@ -186,7 +189,8 @@ function tuneForLoad(): Tuned | null {
     s.gate.drop();
     backNow(s);
   }
-  return s.over;
+  // tuned on another composition: not carried, nor posted when its frame comes
+  return s.over && s.on !== JSON.stringify(untracked(loadWhat)) ? (s.gate.drop(), null) : s.over;
 }
 
 export const ready = scoped(false);
@@ -538,7 +542,7 @@ export function onMessage(data: string) {
       return;
     }
     const b = (m as { boxes?: FollowedBox[] }).boxes;
-    if (b) onBoxes(b);
+    if (b) onBoxes(b, untracked(drawnRevision));
     // Sample the take before throttling Studio redraws.
     own.lastT = t;
     if (at - own.headAt < HEAD_MS) return;
@@ -560,7 +564,7 @@ export function onMessage(data: string) {
     }
   } else if (m.type === 'perf') {
     stageTally(m as unknown as StageSecond & { t: number });
-  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
+  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? [], untracked(drawnRevision));
   else if (m.type === 'ended') {
     if (st().record?.(duration(), true)) return;
     const from = layerSpan()?.from ?? (looping() ? (workArea()?.from ?? 0) : null);
@@ -571,7 +575,7 @@ export function onMessage(data: string) {
     }
     playhead.set(from);
     post({ type: 'play', t: from });
-  } else if (m.type === 'hit' || m.type === 'near' || m.type === 'drawn' || m.type === 'values') st().geometry.receive(m as GeometryReply);
+  } else if (['hit', 'near', 'drawn', 'values', 'point'].includes(m.type)) st().geometry.receive(m as GeometryReply);
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
@@ -615,16 +619,17 @@ export function load() {
   const server = base();
   if (reference()) {
     const ref = reference();
-    const colour = mediaColour(ref)?.id;
+    const colour = mediaColour(ref);
     if (!handsDoc()) return send({ type: 'load', reference: ref, seq });
-    // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays
-    return void referenceFiles(server, ref, own.handed)
-      .then((files) =>
+    // the stage's frame cannot fetch on the web: the app hands it the video as a file, read from storage as it plays,
+    // and a colour configuration's look as its table (a built-in interpretation's it finds by its id)
+    return void Promise.all([referenceFiles(server, ref, own.handed), colour?.config ? rpc('media_look', { media: ref }, w) : colour?.id])
+      .then(([files, look]) =>
         w.run(() => {
           if (seq !== own.loadSeq) return;
           handFiles(files);
           mark(seq, 'document');
-          send({ type: 'load', reference: ref, seq, colour });
+          send({ type: 'load', reference: ref, seq, colour: look ?? undefined });
         }),
       )
       .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
@@ -756,7 +761,7 @@ export function stageOwner() {
   const view = own.queryView;
   return () => !w.closed && own.web === page && own.loadSeq === load && own.queryView === view && base.of(w)() === source;
 }
-export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values', args: object) {
+export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values' | 'point', args: object) {
   const w = here();
   const own = st();
   const current = stageOwner();
