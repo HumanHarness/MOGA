@@ -31,7 +31,19 @@ function write(file: string, data: string | Buffer, options: { mode?: number }) 
   const tmp = tempBeside(file);
   try {
     fs.writeFileSync(tmp, data, options);
-    beforeReplace.getStore()?.(file, data);
+    const keep = beforeReplace.getStore();
+    if (keep) {
+      // a change history records: the body is on the disk before the rename points the file at it, or a power cut
+      // before its commit can leave the file empty with no commit naming it (formal/sync/CrashWrite.tla TempSync).
+      // Opened for writing, as Windows flushes only through a handle that may write
+      const fd = fs.openSync(tmp, 'r+');
+      try {
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      keep(file, data);
+    }
     // Windows refuses the rename for a moment while another process has the file open: try again, then write in place
     for (let k = 0; ; k++) {
       try {

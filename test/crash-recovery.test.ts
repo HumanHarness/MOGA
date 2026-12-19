@@ -478,3 +478,17 @@ test("a project's first change: the bodies it starts from are in history's folde
     ['start', 'put_composition'],
   );
 });
+
+test("a power cut between an operation's rename and its commit: the new body was on the disk before the rename", { timeout: 120_000 }, () => {
+  // a rename may reach the disk before the data it points at: flushed only at the commit, the file could be left empty
+  // with no commit naming it (formal/sync/CrashWrite.tla WholeFile, TempSync)
+  const dir = setup();
+  const trace = path.join(dir, '..', path.basename(dir) + '-trace.txt');
+  const answer = child(['run', dir, 'set_tsx_attr', writeInput(dir, SET_B)], { MOGA_FAULT_TRACE: trace }).out as Answer;
+  assert.ok(answer.ok, answer.error);
+  const calls = fs.readFileSync(trace, 'utf8').trim().split('\n');
+  const temp = calls.findIndex((l) => /^fsyncSync .*compositions\/c\.tsx\..*\.tmp$/.test(l));
+  const rename = calls.findIndex((l) => /^renameSync .*compositions\/c\.tsx\..*\.tmp$/.test(l));
+  assert.ok(rename >= 0, calls.join('\n'));
+  assert.ok(temp >= 0 && temp < rename, 'the temporary body is flushed before it replaces the file');
+});

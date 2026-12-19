@@ -15,14 +15,19 @@
 \*          (putBack) and cuts the commit off the log (the code);
 \*          "first": the file is written before history stores it (before).
 \* Flush  = whether the file and its folder are fsync'd before the commit
-\*          (history.ts flush: the code "yes").
+\*          (history.ts flush: the code "yes"). Until then the write is not
+\*          durable: a power cut may drop the rename (the file is "old").
+\* TempSync = whether the new body is fsync'd beside the file before the
+\*          rename (write-atomic's write inside an operation: the code "yes");
+\*          without it the rename may reach the disk before the data, and a
+\*          power cut before the commit leaves the file "empty".
 \* Cuts   = "exit": only the process ends; "power": the power may go too.
 \* Guard  = whether sync holds a file that does not parse, or an empty one
 \*          (ops/live-tsx.ts read: the code "yes").
 \* CrashWrite.cfg is the code; the other configs keep the old behaviour as
 \* counterexamples (formal/sync/check.mjs).
 EXTENDS Naturals
-CONSTANTS Write, Order, Flush, Guard, Cuts
+CONSTANTS Write, Order, Flush, Guard, Cuts, TempSync
 VARIABLES pc, file, durable, commit, answer, room
 vars == <<pc, file, durable, commit, answer, room>>
 
@@ -36,13 +41,17 @@ At(i) == Steps[i]
 pcIndex == CASE pc = "start" -> 1 [] pc = "s2" -> 2 [] pc = "s3" -> 3 [] OTHER -> 4
 nextPc(i) == CASE i = 1 -> "s2" [] i = 2 -> "s3" [] OTHER -> "done"
 
+\* the rename is not on the disk by itself: only the flush before the commit
+\* makes it last
 DoWrite ==
   /\ file' = "new"
-  /\ durable' = (Flush = "yes")
+  /\ durable' = FALSE
 Step ==
   /\ pc \in {"start", "s2", "s3"}
   /\ LET s == At(pcIndex) IN
-       /\ IF s = "write" THEN DoWrite ELSE UNCHANGED <<file, durable>>
+       /\ IF s = "write" THEN DoWrite
+          ELSE /\ file' = file
+               /\ durable' = (durable \/ (s = "commit" /\ Flush = "yes"))
        /\ commit' = (commit \/ s = "commit")
   /\ pc' = nextPc(pcIndex)
   /\ answer' = IF nextPc(pcIndex) = "done" THEN "ok" ELSE answer
@@ -72,12 +81,15 @@ Exit ==
   /\ pc' = "down"
   /\ UNCHANGED <<durable, commit, answer, room>>
 
-\* the power goes: a change of the file that was never flushed is lost, as the
-\* old file (the rename never reached the disk) or an empty one (the data did not)
+\* the power goes: a change of the file that was never flushed may be lost, as
+\* the old file (the rename never reached the disk) or, when its body was not
+\* flushed before the rename, an empty one (the rename did, the data did not)
 Power ==
   /\ Cuts = "power"
   /\ pc \in {"start", "s2", "s3", "done"}
-  /\ file' \in IF durable THEN {file} ELSE {"old", "empty"}
+  /\ file' \in IF durable THEN {file}
+               ELSE IF TempSync = "yes" THEN {"old", file}
+               ELSE {"old", "empty", file}
   /\ durable' = TRUE
   /\ pc' = "down"
   /\ UNCHANGED <<commit, answer, room>>
