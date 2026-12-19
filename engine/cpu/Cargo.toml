@@ -1,0 +1,12 @@
+[package]
+name = "moga-cpu"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Work below the drawing thread and never on slower cores: a thread lowered, or a process started lowered (engine/src/media/cpu.rs). Shared by moga-gpu and the programs beside it."
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Threading"] }

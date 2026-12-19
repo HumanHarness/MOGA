@@ -381,3 +381,119 @@ test("the timeline's rows are the tracks, top first, each with its clips by the 
   await p.run('delete_elements', { elements: [main.clips[1]!.element], ripple: true });
   assert.deepEqual(p.where().c, ['main', 4, 6]);
 });
+
+// A nested composition put on a track is written as a wrapping, its time on the clock group inside (engine/convert-core.ts
+// `composition`), as convert_project writes the seed's `cut` (scripts/studio-seed-cut.ts): the clip's time is the clock's.
+const NESTED = `import Teaser from "./teaser.tsx";
+
+export default (
+  <Composition id="cut" timeline="tracks" width={1920} height={1080} fps={30} duration={6}>
+    <Track id="v1">
+      <Rect id="shot-a" duration={3} fill="#336699" h={1080} w={1920} x={960} y={540} />
+      <Rect id="shot-b" start={3} duration={3} fill="#996633" h={1080} w={1920} x={960} y={540} />
+    </Track>
+    <Track id="v3">
+      <Group id="nest" x={960} y={540}>
+        <Group id="fit" x={-960} y={-540}>
+          <Group id="clock" duration={2} start={3.5} time={[{at: 0, value: 1}, {at: 1.966667, value: 2.966667}]}>
+            <Teaser id="c" />
+          </Group>
+        </Group>
+      </Group>
+    </Track>
+  </Composition>
+);
+`;
+const TEASER = `export default (
+  <Composition id="teaser" width={1920} height={1080} fps={30} duration={4}>
+    <Rect id="ground" w={1920} h={1080} x={960} y={540} fill="#ffffff" />
+  </Composition>
+);
+`;
+
+function nested() {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const file = path.join(dir, 'compositions', 'cut.tsx');
+  fs.writeFileSync(file, NESTED);
+  fs.writeFileSync(path.join(dir, 'compositions', 'teaser.tsx'), TEASER);
+  const ctx = createContext(dir);
+  const tree = () => parseTsx(fs.readFileSync(file, 'utf8'));
+  const run = (name: string, i: Record<string, unknown>) => registry.run(name, { composition: 'cut', ...i }, ctx);
+  const where = () =>
+    Object.fromEntries(lanes(tree()).flatMap((l) => l.clips.map((c) => [c.id, [l.id, c.from / 30, c.to / 30]] as const))) as Record<
+      string,
+      [string, number, number]
+    >;
+  /** The clip's element on its track, and its clock group inside its wrapping. */
+  const clip = (id: string) =>
+    tree()
+      .root[0]!.children.find((t) => t.id === 'v3')!
+      .children.find((c) => c.id === id)!;
+  const clock = (id: string) => clip(id).children[0]!.children[0]!;
+  return { run, where, clip, clock, tree };
+}
+
+test("a nested composition's clip on a track has its clock's time, and ripples and inserts move it there", async () => {
+  const p = nested();
+  assert.deepEqual(p.where().nest, ['v3', 3.5, 5.5]);
+  // a ripple delete before it moves it a whole shot earlier, its wrapping untouched
+  await p.run('delete_elements', { elements: ['shot-a'], ripple: true });
+  assert.deepEqual(p.where().nest, ['v3', 0.5, 2.5]);
+  assert.equal(p.clip('nest').attrs.start, undefined);
+  assert.equal(p.clock('nest').attrs.start, '{0.5}');
+  assert.equal(overlapIn(p.tree()), null);
+});
+
+test("an insert at a frame inside a nested composition's clip cuts it into two wrapped clips, each playing on", async () => {
+  const p = nested();
+  // shot-b moved to 4 s with insert: everything from there on the tracks that sync goes its length, 3 s, later
+  await p.run('move_elements', { elements: ['shot-b'], by: 30, insert: true });
+  const w = p.where();
+  assert.deepEqual(
+    [w['shot-b'], w.nest, w['nest-2']],
+    [
+      ['v1', 4, 7],
+      ['v3', 3.5, 4],
+      ['v3', 7, 8.5],
+    ],
+  );
+  // each part keeps the wrapping; the second's clock plays its source from where the first stopped
+  assert.deepEqual([p.clip('nest-2').children[0]!.id, p.clock('nest-2').id, p.clock('nest-2').children[0]!.id], ['fit', 'clock', 'c']);
+  assert.equal(p.clock('nest').attrs.duration, '{0.5}');
+  assert.equal(p.clock('nest-2').attrs.start, '{7}');
+  // its remapped time keeps its keys, which move with it: at its start it plays 1.5 s in
+  assert.match(p.clock('nest-2').attrs.time!, /at: -0\.5, value: 1\b/);
+  assert.equal(p.clock('nest-2').children[0]!.attrs.offset, undefined);
+  assert.equal(overlapIn(p.tree()), null);
+});
+
+test("a nested composition's clip is trimmed, split and moved at its clock, and a refusal names the clip", async () => {
+  const p = nested();
+  await p.run('trim_elements', { elements: ['nest'], edge: 'head', by: '15f' });
+  assert.deepEqual(p.where().nest, ['v3', 4, 5.5]);
+  assert.match(p.clock('nest').attrs.time!, /at: -0\.5, value: 1\b/);
+  assert.equal(p.clock('nest').children[0]!.attrs.offset, undefined);
+  await p.run('split_element', { element: 'nest', at: 5 });
+  assert.deepEqual(
+    [p.where().nest, p.where()['nest-2']],
+    [
+      ['v3', 4, 5],
+      ['v3', 5, 5.5],
+    ],
+  );
+  await p.run('move_elements', { elements: ['nest-2'], by: 15 });
+  assert.deepEqual(p.where()['nest-2'], ['v3', 5.5, 6]);
+  await assert.rejects(p.run('split_element', { element: 'nest-2', at: 5.5 }), /a cut is inside `nest-2`/);
+});
+
+test("the timeline draws a nested composition's clip over its clock's time, and moves it with a nudge", async () => {
+  const p = nested();
+  const span = async () => {
+    const r = (await p.run('timeline_rows', {})) as TimelineRows;
+    return r.rows.find((row) => row.id === 'v3')!.clips.map((c) => [c.element, +c.start.toFixed(6), +c.end.toFixed(6)]);
+  };
+  assert.deepEqual(await span(), [['v3/nest', 3.5, 5.5]]);
+  await p.run('move_elements', { elements: ['v3/nest'], by: 10 });
+  assert.deepEqual(await span(), [['v3/nest', 3.833333, 5.833333]]);
+});

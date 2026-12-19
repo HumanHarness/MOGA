@@ -98,7 +98,9 @@ let stamped: { dir: string; asked: string | null; at: number; stamp: string } | 
  * were; fonts and sites are walked whole either way. Worked out at most once a second for the same ask. */
 export function bakedStamp(projectDir: string, files?: string[]): string {
   const asked = files ? [...new Set(files)].sort().join('\n') : null;
-  if (stamped && stamped.dir === projectDir && stamped.asked === asked && Date.now() - stamped.at < 1000) return stamped.stamp;
+  // only the whole walk is kept for a second: a stage asks for the files it names each time one of them changes, and a
+  // file copied in slowly changes several times within a second, the last of which a kept stamp would not see
+  if (asked === null && stamped && stamped.dir === projectDir && stamped.asked === null && Date.now() - stamped.at < 1000) return stamped.stamp;
   const h = crypto.createHash('sha256');
   const walk = (rel: string) => {
     const abs = path.join(projectDir, rel);

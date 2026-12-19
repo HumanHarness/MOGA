@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { buildEngineWasm } from './engine-wasm.ts';
+import { buildDenoiseWasm, buildEngineWasm } from './engine-wasm.ts';
 import {
   assertUatUrl,
   decideDeployOrder,
@@ -167,6 +167,8 @@ function cmdBuildWeb(hubUrlRaw: string, skipStudio: boolean) {
   }
   // the engine's Wasm build, which the tab draws TSX compositions with (web/src/engine-draw.ts)
   buildEngineWasm();
+  // and the denoiser's, which it takes a sound's noise out with (web/src/denoise-job.ts)
+  buildDenoiseWasm();
   run('pnpm', ['exec', 'vite', 'build', '--config', 'web/vite.config.ts'], buildEnv);
   const verified = verifyUatWebDist(WEB_DIST, hubUrl);
   console.log(`Verified UAT Studio Web bundle: boot=${verified.bootScript} (${verified.checkedFiles} asset chunks, hub=${hubUrl})`);

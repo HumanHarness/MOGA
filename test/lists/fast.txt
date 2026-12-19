@@ -44,6 +44,7 @@ test/chat-store-rpc.test.ts
 test/chat-tsx.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
+test/clip-stills.test.ts
 test/cloud-cover.test.ts
 test/cloud-parallel.test.ts
 test/cloud-projects-rpc.test.ts
@@ -98,6 +99,7 @@ test/disk-total.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
+test/duck.test.ts
 test/e2ee-live.test.ts
 test/e2ee.test.ts
 test/edit-rpc.test.ts

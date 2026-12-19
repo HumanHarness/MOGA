@@ -56,6 +56,26 @@ export const timelineEditInputs = {
     required: ['composition'],
     properties: { composition: timeFields.composition },
   },
+  clip_stills: {
+    type: 'object',
+    required: ['src'],
+    properties: {
+      src: { type: 'string', minLength: 1, description: "A video under media/ or linked, as timeline_rows names a clip's file (src)" },
+      height: { type: 'integer', minimum: 16, maximum: 256, default: 72, description: 'How high each still is, in pixels' },
+      stills: {
+        type: 'array',
+        maxItems: 64,
+        description:
+          "Times of the file to make, from its ladder (core/clip-stills.ts): key: true for a key frame's own time (decoded alone), else a grid point decoded exactly. Left out: only the ladder (its key frames) and the picture's size.",
+        items: {
+          type: 'object',
+          required: ['t'],
+          additionalProperties: false,
+          properties: { t: { type: 'number', minimum: 0 }, key: { type: 'boolean', default: false } },
+        },
+      },
+    },
+  },
   trim_elements: {
     type: 'object',
     required: ['composition', 'elements', 'edge'],
@@ -483,6 +503,9 @@ export type RowClip = {
   /** Where a video holds one frame, in seconds of this composition: all of a clip at speed 0, and past the end of its
    * file, where its last frame stays (docs/decisions/media.md#freeze). Drawn hatched and marked as a still frame. */
   holds?: { start: number; end: number }[];
+  /** A video's file under it: the second of its file shown at the clip's start and how many of them play a second
+   * (its speed), for the stills drawn along it (docs/decisions/timeline.md#stills). Not when a time expression drives it. */
+  plays?: { from: number; speed: number };
 };
 /** A nested composition's `source` (RowClip) when it starts at `at` s: where its own time 0 and its end fall. */
 export const sourceOf = (el: Layer, at: number, nested: Compiled['nested']): Pick<RowClip, 'source'> => {
@@ -492,6 +515,8 @@ export const sourceOf = (el: Layer, at: number, nested: Compiled['nested']): Pic
   const start = at - Number(el.props?.in ?? 0) / rate;
   return { source: { start, end: start + n.frames / n.meta.fps / rate } };
 };
+/** A JSON video element's RowClip.plays: its file from `in` s at `rate`. */
+export const playsOf = (el: Layer): NonNullable<RowClip['plays']> => ({ from: Number(el.props?.in ?? 0) || 0, speed: Number(el.props?.rate ?? 1) || 1 });
 /** A layer's switches and colour as the timeline row header draws them (docs/decisions/timeline.md#row-header). */
 export type LayerSwitches = {
   off?: boolean;
@@ -551,8 +576,23 @@ export type TimelineRows = {
   markers?: { id: string; at: number; text: string }[];
 };
 
+/** A video's stills along a timeline clip (clip_stills): its ladder and picture size, or the stills made. */
+export type ClipStillsResult = {
+  src: string;
+  duration: number;
+  width: number;
+  height: number;
+  /** its key frames' times, seconds from its first frame (with no stills asked) */
+  keys?: number[];
+  /** its frame rate when every frame is a key frame (with no stills asked) */
+  intra?: number;
+  /** the stills there are of those asked, each a WebP under out/strips/: a time not among them is asked again later */
+  stills: { t: number; file: string }[];
+};
+
 export type TimelineEditResults = {
   timeline_rows: TimelineRows;
+  clip_stills: ClipStillsResult;
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
   set_track: { tracks: string[] };

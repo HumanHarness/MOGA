@@ -148,7 +148,8 @@ export async function keepThrough(abs: string, text: string): Promise<void> {
 /** A media file this size or larger stays in browser storage and is read through its handle (node/handles.ts), where
  * the engine runs in a worker: the only place a handle reads synchronously, as the operations read. */
 const IN_STORAGE = 1 << 20;
-const MEDIA = /\.(mp4|mov|m4v|webm|mkv|mxf|mp3|wav|m4a|aac|ogg|oga|flac|png|jpe?g|webp|gif|avif)$/i;
+// .f32: a sound's samples as the stage plays them (ops/sound-conform.ts) and with its noise taken out (ops/denoise.ts)
+const MEDIA = /\.(mp4|mov|m4v|webm|mkv|mxf|mp3|wav|m4a|aac|ogg|oga|flac|png|jpe?g|webp|gif|avif|f32)$/i;
 const canBack = () =>
   typeof document === 'undefined' && typeof FileSystemFileHandle !== 'undefined' && 'createSyncAccessHandle' in FileSystemFileHandle.prototype;
 /** Opens a stored file's handle for reading, shared with other tabs where the browser can (mode read-only, Chrome 121+). */
@@ -190,6 +191,57 @@ async function keepInStorage(abs: string, file: { size: number; lastModified: nu
   vol.utimesSync(abs, t, t);
   backWith(vol, abs, src);
   return true;
+}
+
+/** Writes at byte offsets of a file being made. */
+export type Put = (bytes: Uint8Array, at: number) => void;
+type SyncHandle = ByteSource & { write(b: Uint8Array, at: { at: number }): number; truncate(n: number): void; flush(): void };
+
+/**
+ * Makes the file `abs` a piece at a time straight in browser storage, never whole in memory (an hour of a sound's
+ * samples is 1.4 GB): `make` writes at offsets as it works the bytes out. Written beside the file and moved in once
+ * whole, so a tab ended mid-way leaves no cut file; then the file in memory is an empty stand-in read through its
+ * handle, as a stored media file's. Where there are no sync handles (the page, or a browser without them) the pieces
+ * are put together in memory and mirrored, as any file written.
+ */
+export async function writeInStorage(abs: string, make: (put: Put) => Promise<void>): Promise<void> {
+  const parts: [Uint8Array, number][] = [];
+  const inMemory = async () => {
+    await make((b, at) => parts.push([b.slice(), at]));
+    const all = new Uint8Array(parts.reduce((n, [b, at]) => Math.max(n, at + b.length), 0));
+    for (const [b, at] of parts) all.set(b, at);
+    put(abs, all);
+  };
+  if (!canBack()) return inMemory();
+  const root = await opfs();
+  const { dir, name } = await dirFor(root, abs.slice(ROOT.length + 1), true);
+  // beside it under a name still read through a handle, should a tab end mid-way (pcm.part.f32), where the browser can
+  // move a stored file; else in place
+  const canMove = 'move' in FileSystemFileHandle.prototype;
+  const part = canMove ? name.replace(/(\.[^.]*)?$/, '.part$1') : name;
+  const file = await dir.getFileHandle(part, { create: true });
+  const h = (await (file as unknown as { createSyncAccessHandle(): Promise<SyncHandle> }).createSyncAccessHandle()) as SyncHandle;
+  try {
+    h.truncate(0);
+    await make((b, at) => {
+      for (let done = 0; done < b.length;) done += h.write(b.subarray(done), { at: at + done });
+    });
+    h.flush();
+  } catch (e) {
+    h.close();
+    await dir.removeEntry(part).catch(() => {});
+    throw e;
+  }
+  h.close();
+  if (canMove) await (file as unknown as { move(name: string): Promise<void> }).move(name);
+  const stored = await (await dir.getFileHandle(name)).getFile();
+  if (!(await keepInStorage(abs, stored, await dir.getFileHandle(name)))) {
+    // too small to leave in storage, or no handle to read it through: in memory, and already stored
+    const data = new Uint8Array(await stored.arrayBuffer());
+    vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')) || '/', { recursive: true });
+    vol.writeFileSync(abs, data);
+    remember(abs, data);
+  }
 }
 
 function put(abs: string, data: string | Uint8Array) {
