@@ -58,3 +58,6 @@ export const pickedLayers = (p: TsxPick): string[] => (p.kind === 'layers' ? p.l
 export const layersPick = (ids: string[]): TsxPick => (ids.length ? { kind: 'layers', layers: ids } : NONE);
 /** The node the pick names, or null. */
 export const pickedNode = (p: TsxPick) => (p.kind === 'node' ? p.node : null);
+
+/** The element picked, as a composition's edits name it. */
+export const picked = (p: TsxPick) => (p.kind === 'layer' ? p.layer : p.kind === 'node' ? `${p.layer}/${p.node}` : null);

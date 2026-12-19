@@ -11,7 +11,7 @@ import { here } from '../scope';
 import { mode, playhead } from '../store';
 import theme from '../theme.json';
 import { Button } from '../ui/button';
-import { picked } from './panel-events';
+import { picked } from './tsx-pick';
 import { tsxOpen } from './tsx-open';
 import { tsxPick } from './tsx-picked';
 
