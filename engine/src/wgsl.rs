@@ -37,7 +37,7 @@ fn fxc_source(wgsl: &str) -> wgpu::ShaderSource<'_> {
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
 /// Every function and entry point with a result ends in a statement FXC sees returning.
 pub(crate) fn end_with_returns(module: &mut naga::Module) {
     for (_, function) in module.functions.iter_mut() {
@@ -48,7 +48,7 @@ pub(crate) fn end_with_returns(module: &mut naga::Module) {
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
 fn end_with_return(function: &mut naga::Function) {
     let Some(result) = &function.result else {
         return;
@@ -66,7 +66,7 @@ fn end_with_return(function: &mut naga::Function) {
     );
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
 /// Whether FXC sees every path through `block` return: its last statement is a `return`, or a block or an `if`
 /// whose every branch does. A `switch` or a loop never counts, whatever its bodies do, and nor does `discard`.
 fn returns(block: &naga::Block) -> bool {
@@ -78,7 +78,7 @@ fn returns(block: &naga::Block) -> bool {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 
