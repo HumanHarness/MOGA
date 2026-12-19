@@ -486,3 +486,14 @@ test("a nested composition's clip is trimmed, split and moved at its clock, and 
   assert.deepEqual(p.where()['nest-2'], ['v3', 5.5, 6]);
   await assert.rejects(p.run('split_element', { element: 'nest-2', at: 5.5 }), /a cut is inside `nest-2`/);
 });
+
+test("the timeline draws a nested composition's clip over its clock's time, and moves it with a nudge", async () => {
+  const p = nested();
+  const span = async () => {
+    const r = (await p.run('timeline_rows', {})) as TimelineRows;
+    return r.rows.find((row) => row.id === 'v3')!.clips.map((c) => [c.element, +c.start.toFixed(6), +c.end.toFixed(6)]);
+  };
+  assert.deepEqual(await span(), [['v3/nest', 3.5, 5.5]]);
+  await p.run('move_elements', { elements: ['v3/nest'], by: 10 });
+  assert.deepEqual(await span(), [['v3/nest', 3.833333, 5.833333]]);
+});
