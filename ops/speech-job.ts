@@ -8,7 +8,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { log } from '../core/log.ts';
-import { holdCores, shareOf } from './cores.ts';
+import { freeCores, holdCores, shareOf } from './cores.ts';
 import { holdMemory } from './memory-lease.ts';
 import { holdPlace } from './proxy-jobs.ts';
 import type { QueueReason } from './render-jobs.ts';
@@ -225,6 +225,8 @@ class SpeechProcess {
   /** Asks for another reader while there is enough left for one. */
   private async hire(job: Run, left: number) {
     if (job.hiring || this.alone || left < WORTH || this.readers.size >= READERS - 1) return;
+    // a reader starts on all its threads (MOGA_SPEECH_THREADS), so only while the cores have them free
+    if (freeCores() < speechThreads()) return;
     job.hiring = true;
     const reader: Reader = { leave: () => {}, going: false };
     try {

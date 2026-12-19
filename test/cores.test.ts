@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from '../ops/projects.ts';
-import { heldCores, holdCores, keptCores, shareOf } from '../ops/cores.ts';
+import { freeCores, heldCores, holdCores, keptCores, shareOf } from '../ops/cores.ts';
 import { forgetOthers } from '../ops/memory-ledger.ts';
 
 test('an eighth of the cores, at least two, stays with drawing; the rest is split over the two places', () => {
@@ -49,4 +49,13 @@ test("what another MOGA process's heavy work runs on is not free here", async ()
   } finally {
     p.kill();
   }
+});
+
+test('what is free is what is neither kept nor held', () => {
+  const n = 16;
+  const before = freeCores(n);
+  const h = holdCores(7, n);
+  assert.equal(freeCores(n), before - 7);
+  h.release();
+  assert.equal(freeCores(n), before);
 });

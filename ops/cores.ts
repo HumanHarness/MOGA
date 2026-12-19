@@ -27,14 +27,16 @@ export const shareOf = (n = cpus()): number => Math.max(1, Math.floor((n - keptC
 
 let held = 0;
 
+/** Threads free for heavy work now: what is not kept, held here or held by the device's other processes. */
+export const freeCores = (n = cpus()): number => Math.max(0, n - keptCores(n) - held - othersCores());
+
 /** What this process's heavy work runs on now. */
 export const heldCores = (): number => held;
 
 /** Takes threads for a heavy job: at most `want`, its share and what this process and the device's others leave, and
  * always one, so the job goes on. Give them back when the job ends (`release`, once). */
 export function holdCores(want: number, n = cpus()): { n: number; release: () => void } {
-  const free = n - keptCores(n) - held - othersCores();
-  const got = Math.max(1, Math.min(Math.floor(want), shareOf(n), free));
+  const got = Math.max(1, Math.min(Math.floor(want), shareOf(n), freeCores(n)));
   held += got;
   coresNow(held);
   let given = false;
