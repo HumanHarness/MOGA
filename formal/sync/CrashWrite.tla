@@ -21,13 +21,18 @@
 \*          rename (write-atomic's write inside an operation: the code "yes");
 \*          without it the rename may reach the disk before the data, and a
 \*          power cut before the commit leaves the file "empty".
+\* PutBack = how a failed commit puts the file back: "rename" of the old body
+\*          kept aside by a hard link until the commit lands, which needs no
+\*          new space (ops/history-aside.ts: the code); "write" of the old
+\*          body beside it and renamed in (before), which a full disk can
+\*          refuse too, leaving the change with the error.
 \* Cuts   = "exit": only the process ends; "power": the power may go too.
 \* Guard  = whether sync holds a file that does not parse, or an empty one
 \*          (ops/live-tsx.ts read: the code "yes").
 \* CrashWrite.cfg is the code; the other configs keep the old behaviour as
 \* counterexamples (formal/sync/check.mjs).
 EXTENDS Naturals
-CONSTANTS Write, Order, Flush, Guard, Cuts, TempSync
+CONSTANTS Write, Order, Flush, Guard, Cuts, TempSync, PutBack
 VARIABLES pc, file, durable, commit, answer, room
 vars == <<pc, file, durable, commit, answer, room>>
 
@@ -62,11 +67,13 @@ Step ==
 Full ==
   /\ pc \in {"start", "s2", "s3"}
   /\ LET s == At(pcIndex) IN
-       file' = CASE s = "write" /\ Write = "inplace" -> "half"
-                 \* the plan: a failure after the file is in puts back its body
-                 \* from before, which history stored first
-                 [] s = "commit" /\ Order = "last" -> "old"
-                 [] OTHER -> file
+       file' \in CASE s = "write" /\ Write = "inplace" -> {"half"}
+                 \* a failure after the file is in puts back its body from
+                 \* before: by a rename it cannot meet the full disk; written
+                 \* again it can, and the file stays changed
+                 [] s = "commit" /\ Order = "last" ->
+                      IF PutBack = "rename" THEN {"old"} ELSE {"old", file}
+                 [] OTHER -> {file}
   /\ durable' = durable
   /\ pc' = "down" /\ answer' = "error"
   /\ UNCHANGED <<commit, room>>

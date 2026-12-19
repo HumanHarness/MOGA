@@ -33,6 +33,7 @@ import { signalWrite } from './write-signal.ts';
 import { beforeReplace, tempBeside, writeFileAtomic } from './write-atomic.ts';
 import { flushFiles, foldersAbove, syncFolder, writeDurable } from './history-flush.ts';
 import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
+import { dropAside, putAsideBack, setAside, type Before } from './history-aside.ts';
 import { breakIfLeft, lockTiming, newOwner, ownerOf } from './history-lock.ts';
 export { lockTiming } from './history-lock.ts';
 export { tracked } from './history-files.ts';
@@ -339,7 +340,7 @@ export async function around<T>(
   // the operation with the file as it was (ops/write-atomic.ts beforeReplace). Each file it writes so is noted with
   // what the disk held before and the body it wrote, so a failure puts back this operation's writes and nothing else.
   let unkept = false;
-  const wrote = new Map<string, { before: Buffer | null; after: string }>();
+  const wrote = new Map<string, { before: Before; after: string }>();
   const stored = new Set<string>();
   const keep = (file: string, data: string | Buffer) => {
     const rel = path.relative(p.dir, file).split(path.sep).join('/');
@@ -358,7 +359,8 @@ export async function around<T>(
       }
     const w = wrote.get(rel);
     if (w) w.after = h;
-    else wrote.set(rel, { before: readOrNull(file), after: h });
+    // what it replaces is kept aside until the commit lands: putting it back is then a rename (history-aside.ts)
+    else wrote.set(rel, { before: setAside(file), after: h });
   };
   // under the lock nothing of MOGA's wrote beside it, and what changed outside MOGA was recorded first: every change
   // since base is this operation's. An operation that runs without the lock (a conversation's whole turn) shares the
@@ -367,19 +369,23 @@ export async function around<T>(
   const undo = (e: unknown) => putBack(p, locked ? base : null, wrote, e);
   let out: T;
   try {
-    out = await beforeReplace.run(keep, run);
-  } catch (e) {
-    // a body the store could not take, or any later failure (a full disk on the next file's write): what the
-    // operation replaced before it goes back, so an operation that answers an error leaves nothing changed
-    if (unkept || wrote.size) undo(e);
-    throw e;
-  }
-  try {
-    record(p, c, base.tree);
-  } catch (e) {
-    // the files are in place but their commit is not: an operation that answers an error leaves nothing changed
-    undo(e);
-    throw e;
+    try {
+      out = await beforeReplace.run(keep, run);
+    } catch (e) {
+      // a body the store could not take, or any later failure (a full disk on the next file's write): what the
+      // operation replaced before it goes back, so an operation that answers an error leaves nothing changed
+      if (unkept || wrote.size) undo(e);
+      throw e;
+    }
+    try {
+      record(p, c, base.tree);
+    } catch (e) {
+      // the files are in place but their commit is not: an operation that answers an error leaves nothing changed
+      undo(e);
+      throw e;
+    }
+  } finally {
+    for (const w of wrote.values()) dropAside(w.before);
   }
   return out;
 }
@@ -402,7 +408,7 @@ const readOrNull = (file: string): Buffer | null => {
 function putBack(
   p: Project,
   base: { tree: Record<string, string>; bodies: Map<string, Buffer> } | null,
-  wrote: Map<string, { before: Buffer | null; after: string }>,
+  wrote: Map<string, { before: Before; after: string }>,
   cause: unknown,
 ) {
   const mine = (f: string) => {
@@ -419,8 +425,12 @@ function putBack(
   try {
     for (const f of files) {
       const abs = path.join(p.dir, f);
-      const body = base ? (base.tree[f] ? (base.bodies.get(base.tree[f]) ?? fs.readFileSync(objFile(p, base.tree[f]))) : null) : wrote.get(f)!.before;
-      if (body) writeFileAtomic(abs, body);
+      const before = wrote.get(f)?.before;
+      // what this operation kept aside goes back by a rename, no new space; under the lock only when it is the file as
+      // it was at base (the operation may have written it another way before)
+      if (!base) putAsideBack(abs, before!);
+      else if (before?.aside && hash(fs.readFileSync(before.aside)) === base.tree[f]) putAsideBack(abs, before);
+      else if (base.tree[f]) writeFileAtomic(abs, base.bodies.get(base.tree[f]) ?? fs.readFileSync(objFile(p, base.tree[f])));
       else fs.rmSync(abs, { force: true });
     }
     flushFiles(p.dir, files);

@@ -436,3 +436,66 @@ test('a settings file whose rename Windows keeps refusing, written in place and 
   }
   assert.equal(fs.readFileSync(file, 'utf8'), '{"theme":"dark"}\n');
 });
+
+/** The disk fills as the commit is appended: that append and every write after it fail with ENOSPC. */
+function fillDiskAtCommit() {
+  const append = fs.appendFileSync;
+  const write = fs.writeFileSync;
+  const writeSync = fs.writeSync;
+  const full = () => Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  let filled = false;
+  fs.appendFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (filled || (typeof f === 'string' && f.endsWith('commits.jsonl'))) {
+      filled = true;
+      throw full();
+    }
+    return (append as (...a: unknown[]) => void)(f, ...rest);
+  }) as typeof fs.appendFileSync;
+  fs.writeFileSync = ((...a: unknown[]) => {
+    if (filled) throw full();
+    return (write as (...a: unknown[]) => void)(...a);
+  }) as typeof fs.writeFileSync;
+  fs.writeSync = ((...a: unknown[]) => {
+    if (filled) throw full();
+    return (writeSync as (...a: unknown[]) => number)(...a);
+  }) as typeof fs.writeSync;
+  return () => {
+    fs.appendFileSync = append;
+    fs.writeFileSync = write;
+    fs.writeSync = writeSync;
+  };
+}
+
+for (const locked of [true, false])
+  test(`a commit failing on a full disk puts the operation's files back with no new space (${locked ? 'locked' : 'unlocked'})`, async () => {
+    const dir = tmpProject();
+    const p = createContext(dir).project;
+    history.checkpoint(p);
+    const at = (f: string) => path.join(dir, f);
+    const read = (f: string) => fs.readFileSync(at(f), 'utf8');
+    const was = { a: read('assets/cardLabel.json'), b: read('assets/ctaButton.json') };
+    const op = () =>
+      history.around(p, who('put_asset'), () => {
+        writeFileAtomic(at('assets/cardLabel.json'), '{"label":"first"}\n');
+        writeFileAtomic(at('assets/cardLabel.json'), '{"label":"again"}\n');
+        writeFileAtomic(at('assets/ctaButton.json'), '{"label":"second"}\n');
+        writeFileAtomic(at('assets/brandNew.json'), '{"label":"new"}\n');
+      });
+    const restore = fillDiskAtCommit();
+    let error: Error | undefined;
+    try {
+      await (locked ? history.exclusive(p, op) : op()).catch((e: Error) => (error = e));
+    } finally {
+      restore();
+    }
+    assert.match(String(error?.message), /ENOSPC/);
+    assert.doesNotMatch(String(error?.message), /could not be put back/);
+    assert.equal(read('assets/cardLabel.json'), was.a);
+    assert.equal(read('assets/ctaButton.json'), was.b);
+    assert.equal(fs.existsSync(at('assets/brandNew.json')), false);
+    assert.deepEqual(
+      fs.readdirSync(at('assets')).filter((n) => n.endsWith('.tmp')),
+      [],
+      'nothing is left aside',
+    );
+  });
