@@ -7,14 +7,19 @@
 //! the frames it is drawn in and the names it mentions. Two fingerprints compared ([`Fingerprint::changed`]) give
 //! the frames of every element whose description differs, before and after, with those of every element that names
 //! one of them (a matte, a reference, a particle field drawn by another element) until no more do. An element draws
-//! and affects others only from its `start` for its `duration` (`Node::drawn`); anything that cannot be bounded so
-//! (an element with no window or a keyed one, a camera, a change to what applies to every frame, elements put in
-//! another order) changes every frame. The frames are widened by one on each side for a frame's rounding and a
-//! motion blur's shutter.
+//! and affects others only from its `start` for its `duration` (`Node::drawn`); a camera, a trim, a change to what
+//! applies to every frame or elements put in another order change every frame. An element whose own keyed values
+//! alone changed draws differently only over the segments that read a key that differs (`eval::keys::sample`):
+//! moving one key of an element drawn the whole film draws again from the key before it to the key after it. The
+//! frames are widened by one on each side for a frame's rounding and a motion blur's shutter.
 
 use std::fmt::Write;
 
-use crate::format::{Comp, Kind, Node, Param, Value};
+use crate::format::{Comp, Ease, Kind, Node, Param, Value};
+
+/// Keys either side of the ones an edit added or took away that the values between may still read: a segment reads
+/// the key it leaves and the one it arrives at, and an automatic handle reads the keys either side of its own.
+const KEYS_AROUND: usize = 2;
 
 /// Raise when what a fingerprint covers changes, so no fingerprint from before matches one taken after.
 const VERSION: &str = "moga-changed-1";
@@ -44,6 +49,22 @@ struct Element {
     mentions: Vec<u64>,
     /// hidden by the Studio
     hidden: bool,
+    /// what is left of it beside its own values (its kind, the elements under it, the one it follows), hashed;
+    /// None for an element whose values can reach past their keys (particles, pages, shaders, a camera)
+    rest: Option<u128>,
+    /// its own values by name, hashed, with their keys for a keyed value
+    values: Vec<(&'static str, u128, Option<Vec<KeyPrint>>)>,
+}
+
+/// A key as a fingerprint takes it.
+#[derive(Clone, Debug)]
+struct KeyPrint {
+    at: f64,
+    hash: u128,
+    /// the segment arriving at it reads the keys either side of both its ends (automatic handles)
+    around: bool,
+    /// a spring: past the last key it keeps settling, reading the key before
+    spring: bool,
 }
 
 /// The film frames an edit changed ([`Fingerprint::changed`]).
@@ -211,6 +232,8 @@ impl Fingerprint {
                 break;
             }
         }
+        // an element changed only in its keyed values changes only around the keys that differ (an element that
+        // reads it changed too, over the whole of its own window); any other change, over the whole of its window
         let mut ranges = Vec::new();
         for (e, _) in self
             .elements
@@ -219,9 +242,24 @@ impl Fingerprint {
             .chain(before.elements.iter().zip(&then))
             .filter(|(_, c)| **c)
         {
-            let Some((from, until)) = e.window else {
+            let Some((mut from, mut until)) = e.window else {
                 return Frames::All;
             };
+            let other = find(&self.elements, &e.id)
+                .map(|i| &self.elements[i])
+                .zip(find(&before.elements, &e.id).map(|j| &before.elements[j]));
+            if let Some((a, b)) = other
+                && a.hash != b.hash
+                && a.hidden == b.hidden
+                && a.window == b.window
+                && let Some(around) = keyed_change(a, b)
+            {
+                from = from.max(around.0);
+                until = until.min(around.1);
+                if from >= until {
+                    continue;
+                }
+            }
             let first = (from * self.fps).floor() - 1.0;
             let last = (until * self.fps).ceil() + 1.0;
             ranges.push((
@@ -252,6 +290,48 @@ fn element(n: &Node, hidden: &[String]) -> Element {
     mentions.sort_unstable();
     mentions.dedup();
     let hidden = ids.iter().any(|id| hidden.contains(id));
+    let hash128 = |text: &str| xxhash_rust::xxh3::xxh3_128(text.as_bytes());
+    let rest = matches!(
+        n.kind,
+        Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Image
+            | Kind::Video
+            | Kind::Text
+            | Kind::Group
+            | Kind::Row
+            | Kind::Column
+    )
+    .then(|| {
+        hash128(&format!(
+            "{:?}\0{:?}\0{:?}\0{:?}",
+            n.kind, n.children, n.parent, n.motion_path
+        ))
+    });
+    let mut values: Vec<_> = n
+        .props
+        .iter()
+        .map(|(&name, p)| {
+            let keys = match p {
+                Param::Keys(keys) if keys.iter().all(|k| k.live.is_none()) => Some(
+                    keys.iter()
+                        .map(|k| KeyPrint {
+                            at: k.at,
+                            hash: hash128(&format!("{k:?}")),
+                            around: matches!(k.ease, Ease::Smooth | Ease::Bezier),
+                            spring: matches!(k.ease, Ease::Spring { .. }),
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            };
+            (name, hash128(&format!("{p:?}")), keys)
+        })
+        .collect();
+    values.sort_by(|a, b| a.0.cmp(b.0));
     Element {
         id: n.id.clone(),
         hash: h.digest128(),
@@ -259,7 +339,92 @@ fn element(n: &Node, hidden: &[String]) -> Element {
         ids,
         mentions,
         hidden,
+        rest,
+        values,
     }
+}
+
+/// The seconds two versions of an element can draw differently in when they differ only in keyed values, the union
+/// over its values of [`keys_changed`]. None when anything else differs, or a value that changed reads time as a
+/// whole (`speed` and `time` are integrated from the element's start).
+fn keyed_change(a: &Element, b: &Element) -> Option<(f64, f64)> {
+    if a.rest.is_none() || a.rest != b.rest || a.values.len() != b.values.len() {
+        return None;
+    }
+    let mut from = f64::INFINITY;
+    let mut until = f64::NEG_INFINITY;
+    for (x, y) in a.values.iter().zip(&b.values) {
+        if x.0 != y.0 {
+            return None;
+        }
+        if x.1 == y.1 {
+            continue;
+        }
+        if matches!(x.0, "speed" | "time") {
+            return None;
+        }
+        let (Some(p), Some(q)) = (&x.2, &y.2) else {
+            return None;
+        };
+        let (start, end) = keys_changed(p, q);
+        from = from.min(start);
+        until = until.max(end);
+    }
+    Some((from, until))
+}
+
+/// The seconds two key lists of one value can sample differently in (`eval::keys::sample`). Before the first key
+/// the value is the first key's; a segment reads the key it leaves and the one it arrives at, and an automatic
+/// handle (a smooth or bezier segment) the keys either side of each; past the last key the value is the last key's,
+/// or a spring into it still settling. With a key added or taken away, from [`KEYS_AROUND`] keys before the first
+/// that differs to as many after the last.
+fn keys_changed(p: &[KeyPrint], q: &[KeyPrint]) -> (f64, f64) {
+    let (mut from, mut until) = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut span = |a: f64, b: f64| {
+        from = from.min(a);
+        until = until.max(b);
+    };
+    if p.len() != q.len() || p.is_empty() {
+        let same = |i: usize, j: usize| p[i].hash == q[j].hash;
+        let n = p.len().min(q.len());
+        let prefix = (0..n).take_while(|&i| same(i, i)).count();
+        let suffix = (0..n - prefix)
+            .take_while(|&k| same(p.len() - 1 - k, q.len() - 1 - k))
+            .count();
+        let start = if prefix >= KEYS_AROUND {
+            p[prefix - KEYS_AROUND].at
+        } else {
+            f64::NEG_INFINITY
+        };
+        let end = if suffix >= KEYS_AROUND {
+            p[p.len() - suffix + KEYS_AROUND - 1].at
+        } else {
+            f64::INFINITY
+        };
+        return (start, end);
+    }
+    let n = p.len();
+    let differs = |i: isize| i >= 0 && (i as usize) < n && p[i as usize].hash != q[i as usize].hash;
+    let at = |i: usize| (p[i].at.min(q[i].at), p[i].at.max(q[i].at));
+    if differs(0) {
+        span(f64::NEG_INFINITY, at(0).1);
+    }
+    for s in 1..n {
+        let i = s as isize;
+        let reads = if p[s].around || q[s].around {
+            i - 2..=i + 1
+        } else {
+            i - 1..=i
+        };
+        if reads.into_iter().any(differs) {
+            span(at(s - 1).0, at(s).1);
+        }
+    }
+    let last = n as isize - 1;
+    if differs(last) || ((p[n - 1].spring || q[n - 1].spring) && differs(last - 1)) {
+        span(at(n - 1).0, f64::INFINITY);
+    }
+    (from, until)
 }
 
 /// The ids of `n` and everything under it.
@@ -297,22 +462,21 @@ fn strings(text: &str) -> impl Iterator<Item = &[u8]> {
 }
 
 /// The seconds an element at the top of a composition is drawn in, as `Node::drawn` bounds them: from a fixed
-/// `start` (0 when keyed, or for a group or camera with none) for a fixed `duration` (or on), never for one with
-/// neither, a keyed `duration`, a trim (whose `start` is a share of its path) or a camera (which moves every
-/// element drawn under it).
+/// `start` (0 when keyed or for a group with none; always for any other element with neither `start` nor
+/// `duration`) for a fixed `duration` (else on). None for a trim (whose `start` is a share of its path) or a camera
+/// (which moves every element drawn under it).
 fn window(n: &Node) -> Option<(f64, f64)> {
     if matches!(n.kind, Kind::Trim | Kind::Camera) {
         return None;
     }
     let start = match (n.props.get("start"), n.props.get("duration")) {
-        (None, None) if n.kind != Kind::Group => return None,
+        (None, None) if n.kind != Kind::Group => f64::NEG_INFINITY,
         (Some(Param::Fixed(Value::Num(s))), _) => *s,
         _ => 0.0,
     };
     let until = match n.props.get("duration") {
-        None => f64::INFINITY,
         Some(Param::Fixed(Value::Num(d))) => start + d,
-        Some(_) => return None,
+        _ => f64::INFINITY,
     };
     Some((start, until))
 }
@@ -371,6 +535,62 @@ mod tests {
             }
         }
         assert!(narrowed > 0, "no edit kept any frame");
+    }
+
+    /// A key of an element drawn the whole film moved: only the frames between the keys around it draw again, and
+    /// every other frame draws exactly as before. Each key, each ease and each value in turn.
+    #[test]
+    fn a_key_changes_only_the_frames_around_it() {
+        let source = r##"export default (
+  <Composition id="keys" width={320} height={180} fps={30} duration={4} background="#ffffff">
+    <Rect id="mover" w={40} h={40} fill="#6b4f8a" y={90}
+      x={[
+        { at: 0, value: 20 },
+        { at: 1, value: 80 },
+        { at: 2, value: 160, ease: 'out' },
+        { at: 3, value: 240, ease: 'inOut' },
+        { at: 3.9, value: 300 },
+      ]}
+      opacity={[{ at: 0.5, value: 1 }, { at: 3.5, value: 0.5 }]} />
+    <Ellipse id="still" w={30} h={30} x={160} y={40} fill="#f5a524" start={1} duration={2} />
+  </Composition>
+);"##;
+        let none: [String; 0] = [];
+        let a = crate::format::compile(source).comp.unwrap();
+        let before = Fingerprint::of(&a, &none, &none);
+        let frames = (a.duration * a.fps).ceil() as i64;
+        let mut kept = 0;
+        for (from, to) in [
+            ("value: 160", "value: 170"),
+            ("value: 80", "value: 90"),
+            ("value: 20", "value: 25"),
+            ("value: 300", "value: 310"),
+            ("ease: 'out'", "ease: 'in'"),
+            ("at: 2, ", "at: 2.2, "),
+            ("value: 0.5", "value: 0.6"),
+        ] {
+            let edited = source.replacen(from, to, 1);
+            let b = crate::format::compile(&edited).comp.unwrap();
+            let changed = Fingerprint::of(&b, &none, &none).changed(&before);
+            assert_ne!(changed, Frames::All, "{from} → {to}");
+            for film in 0..frames {
+                let t = film as f64 / a.fps;
+                let same = format!("{:?}", a.frame(t)) == format!("{:?}", b.frame(t));
+                if !changed.contains(film) {
+                    kept += 1;
+                    assert!(
+                        same,
+                        "{from} → {to}: frame {film} drew differently, outside {changed:?}"
+                    );
+                }
+            }
+        }
+        // the middle key's value draws again from the key before it to the key after it, no further
+        let edited = source.replacen("value: 160", "value: 170", 1);
+        let b = crate::format::compile(&edited).comp.unwrap();
+        let changed = Fingerprint::of(&b, &none, &none).changed(&before);
+        assert_eq!(changed, Frames::Some(vec![(29, 91)]));
+        assert!(kept > frames, "{kept} frames kept over the edits");
     }
 
     /// An undo compiles the source again: the composition it gives is the one before the edit, identity and all;
