@@ -127,6 +127,7 @@ const LONG_AWAY = {
   LongAwayPause: 'NoSilentLoss violated', // Before: a paused link took its stamps again on start, missing its edits.
   LongAwayForgot: 'NoReplay violated', // Before: a forgotten copy heard 0 applied and sent a landed change again.
   LongAwayGuess: 'NoReplay violated', // Sending it again when the room's value is the agreed one: a write set it back.
+  LongAwayLost: 'NoReplay violated', // Before: after a lost forgot answer the room kept 0 applied, and said so again.
   LongAwayWitness: 'NoAside violated', // Reachability: the room forgot the copy and it kept its change aside.
 };
 
@@ -165,7 +166,8 @@ const [group] = args;
 const selected = models
   .map(({ module, expect }) => ({
     module,
-    expect: Object.fromEntries(Object.entries(expect).filter(([cfg]) => group === undefined || groupOf(cfg) === group)),
+    // a group, or one model's configs by its module's name (node formal/sync/check.mjs LongAway)
+    expect: Object.fromEntries(Object.entries(expect).filter(([cfg]) => group === undefined || group === module || groupOf(cfg) === group)),
   }))
   .filter(({ expect }) => Object.keys(expect).length);
 if (args.length > 1 || !selected.length) throw new Error('Unknown sync check group: ' + args.join(' '));

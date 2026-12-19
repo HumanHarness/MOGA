@@ -27,13 +27,14 @@ SEEDS=200 COPIES=4 DROPS=1 node --test test/live-sync-order.test.ts   # the real
 | `Deaf.cfg` | the copy before it looked at stamps (`Rescan = "none"`): it sent only what the watcher reported | `Kept` broken: the room's next change to the file is written over the edit |
 | `DeafSend.cfg`, `DeafLate.cfg` | stamps looked at only before a send (`Rescan = "send"`, #1058 at first) | `Kept` broken as above; with `Kept` left out, `Converge` broken: an edit whose every event was dropped is never sent |
 
-**A copy away for long** (`formal/sync/LongAway.tla`, run by the same command; `test/live-sync-long-offline.test.ts`): its link paused after ten minutes offline and started again, or its process ended, while the room's log and its record of the copy (30 days) let go. **`NoSilentLoss`**: once quiet, the copy's last edit landed or is kept aside (`.moga/dropped/<rev>/`); **`NoReplay`**: a landed edit is never applied again over a later value.
+**A copy away for long** (`formal/sync/LongAway.tla`, run by the same command, alone with `node formal/sync/check.mjs LongAway`; `test/live-sync-long-offline.test.ts`): its link paused after ten minutes offline and started again, or its process ended, while the room's log and its record of the copy (30 days) let go. **`NoSilentLoss`**: once quiet, the copy's last edit landed or is kept aside (`.moga/dropped/<rev>/`); **`NoReplay`**: a landed edit is never applied again over a later value.
 
 | Config | Models | Expected |
 | --- | --- | --- |
-| `LongAway.cfg` | the code: a paused link measures every file on starting again; a room that forgot the copy says `forgot` and the copy keeps its unsure change aside | both hold |
+| `LongAway.cfg` | the code: a paused link measures every file on starting again; a room that forgot the copy says `forgot`, and says it again to a hello whose answer was lost, and the copy keeps its unsure change aside | both hold |
 | `LongAwayPause.cfg` | a paused link took its stamps again on starting | `NoSilentLoss` broken |
 | `LongAwayForgot.cfg` | the room answered 0 applied for a copy it forgot | `NoReplay` broken |
+| `LongAwayLost.cfg` | the answer to a forgotten copy's hello lost (`LostAnswer`), and the room kept 0 applied after it (`KeepAnswer = FALSE`) | `NoReplay` broken: the second hello heard nothing landed |
 | `LongAwayGuess.cfg` | the change sent again when the room's value is still the one the copy agreed | `NoReplay` broken: another write set it back |
 | `LongAwayWitness.cfg` | the code | `NoAside` broken: the kept-aside path is reached |
 

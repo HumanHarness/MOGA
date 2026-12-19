@@ -350,3 +350,68 @@ test('a room that forgot a copy reads what it applied from its log while the log
     else assert.deepEqual([msg.t, msg.last, msg.forgot], ['state', 0, true], 'the log no longer says');
   }
 });
+
+test('a forgotten copy whose answer was lost says hello again: the room answers the same, never that nothing landed', async () => {
+  const who = { id: 'u1', admin: false };
+  const change = (seq: number, title: string) => ({ t: 'change' as const, seq, changes: [{ file: 'moga.json', path: ['title'], value: title }] });
+  type Msg = { t: string; last?: number; forgot?: true };
+  for (const keep of [100, 1]) {
+    const room = memoryRoom('u1', keep);
+    await room.core.receive('s1', who, { t: 'hello', copy: 'copy-aaaaaaaa', seq: 0 });
+    await room.core.receive('copy-aaaaaaaa', who, change(1, 'mine'));
+    await room.core.receive('s2', who, { t: 'hello', copy: 'copy-bbbbbbbb', seq: 0 });
+    await room.core.receive('copy-bbbbbbbb', who, change(1, 'theirs'));
+    delete room.saved.seen['copy-aaaaaaaa'];
+    room.restart();
+    const hello = { t: 'hello' as const, copy: 'copy-aaaaaaaa', seq: 1, rev: 0 };
+    const first = (await room.core.receive('s3', who, hello))[0]!.msg as Msg;
+    // the answer is lost on the way; the copy says hello again with the same number, to the room as it is or started again
+    for (const restart of [false, true]) {
+      if (restart) room.restart();
+      const again = (await room.core.receive('s4', who, hello))[0]!.msg as Msg;
+      assert.deepEqual([again.t, again.last, again.forgot], [first.t, first.last, first.forgot], `keep ${keep}: the same answer`);
+    }
+    // a number above the fence: the copy heard the answer. Said at hello, it is not forgot any more and was never applied
+    const later = (await room.core.receive('s5', who, { ...hello, seq: 2 }))[0]!.msg as Msg;
+    assert.deepEqual([later.last, later.forgot], [1, undefined], `keep ${keep}: past the fence`);
+    // applied, the copy is known again
+    await room.core.receive('copy-aaaaaaaa', who, change(3, 'next'));
+    const known = (await room.core.receive('s6', who, { ...hello, seq: 3 }))[0]!.msg as Msg;
+    assert.deepEqual([known.last, known.forgot], [3, undefined], `keep ${keep}: known again`);
+  }
+});
+
+test('a forgotten copy whose catchup is too large to send gets the project with what the log says it applied, not forgot', async () => {
+  const who = { id: 'u1', admin: false };
+  const change = (seq: number) => ({ t: 'change' as const, seq, changes: [{ file: 'moga.json', path: ['title'], value: 'mine' }] });
+  const room = memoryRoom('u1', 100);
+  await room.core.receive('s1', who, { t: 'hello', copy: 'copy-aaaaaaaa', seq: 0 });
+  await room.core.receive('copy-aaaaaaaa', who, change(1));
+  await room.core.receive('s2', who, { t: 'hello', copy: 'copy-bbbbbbbb', seq: 0 });
+  // past what a catchup carries (MAX_CATCHUP, 4 MB)
+  const big = { file: 'assets/big.json', path: [], value: { big: 'x'.repeat(5 * 1024 * 1024) } };
+  await room.core.receive('copy-bbbbbbbb', who, { t: 'change', seq: 1, changes: [big] });
+  delete room.saved.seen['copy-aaaaaaaa'];
+  room.restart();
+  const [out] = await room.core.receive('s3', who, { t: 'hello', copy: 'copy-aaaaaaaa', seq: 1, rev: 0 });
+  const msg = out!.msg as { t: string; last?: number; forgot?: true };
+  assert.deepEqual([msg.t, msg.last, msg.forgot], ['state', 1, undefined]);
+});
+
+test('a forgotten copy whose next number is fenced (a first upload refused) is known again: its next hello is not forgot', async () => {
+  const who = { id: 'u1', admin: false };
+  const room = memoryRoom('u1', 1);
+  const change = (seq: number) => ({ t: 'change' as const, seq, changes: [{ file: 'moga.json', path: [], value: { name: `n${seq}` } }] });
+  await room.core.receive('s1', who, { t: 'hello', copy: 'copy-aaaaaaaa', seq: 0 });
+  await room.core.receive('copy-aaaaaaaa', who, change(1));
+  await room.core.receive('s2', who, { t: 'hello', copy: 'copy-bbbbbbbb', seq: 0 });
+  await room.core.receive('copy-bbbbbbbb', who, change(1));
+  delete room.saved.seen['copy-aaaaaaaa'];
+  room.restart();
+  const hello = { t: 'hello' as const, copy: 'copy-aaaaaaaa', seq: 1, rev: 0 };
+  assert.equal(((await room.core.receive('s3', who, hello))[0]!.msg as { forgot?: true }).forgot, true);
+  const [refused] = await room.core.receive('copy-aaaaaaaa', who, { ...change(2), seed: true });
+  assert.deepEqual(refused!.msg.t === 'state' && [refused!.msg.refused, refused!.msg.last, refused!.msg.forgot], [true, 1, undefined]);
+  const again = (await room.core.receive('s4', who, { ...hello, seq: 2 }))[0]!.msg as { last?: number; forgot?: true };
+  assert.deepEqual([again.last, again.forgot], [1, undefined]);
+});

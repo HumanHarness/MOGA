@@ -70,7 +70,9 @@ export type Out = { to: string; msg: FromRoom; legacy?: FromRoom };
 
 export type { Seen };
 /** The last of a copy's numbers the room applied. */
-const doneOf = (s: Seen | undefined) => (s ? (s.done ?? s.seq) : undefined);
+const doneOf = (s: Seen | undefined) => (s && !s.forgot ? (s.done ?? s.seq) : undefined);
+// a number past its fence fenced too: a copy the room forgot heard so, and is known again
+const fence = ({ forgot, ...had }: Seen, seq: number): Seen => ({ ...had, seq, at: Date.now(), ...(forgot && { done: had.seq }) });
 
 class AccessEnded extends Error {}
 
@@ -189,13 +191,17 @@ export class RoomCore {
       // a copy with an id is named by it, unless someone else signed in with it
       const id = typeof m.copy === 'string' && COPY.test(m.copy) && (this.seen.get(m.copy)?.who ?? who.id) === who.id ? m.copy : null;
       const name = id ?? copy;
-      const joined = await this.join(name, m.rev, id ? doneOf(this.seen.get(id)) : undefined, m, !!id);
+      const seq = Number.isSafeInteger(m.seq) && m.seq! > 0 ? m.seq! : 0;
+      const was = id ? this.seen.get(id) : undefined;
+      // forgot before and a number past its fence: the copy heard that answer, and none of its later numbers landed
+      const last = was?.forgot && seq > was.seq ? was.seq : doneOf(was);
+      const joined = await this.join(name, m.rev, last, m, !!id);
       if (id) {
-        // what it answers says the last number applied; then every number the copy gave so far is fenced: a change
-        // still on its way on a socket it gave up is never applied now, and the copy measures it again from the answer
-        const seq = Number.isSafeInteger(m.seq) && m.seq! > 0 ? m.seq! : 0;
-        const was = this.seen.get(id);
-        const seen: Seen = { ...was, seq: Math.max(was?.seq ?? 0, seq), done: doneOf(was) ?? 0, who: who.id, at: Date.now() };
+        // what it answers (the last number applied, or forgot) is kept, so a copy whose answer was lost hears it again; every
+        // number it gave so far is fenced: one still on its way on a socket it gave up never lands, and is measured again
+        const told = joined.t === 'state' || joined.t === 'catchup' ? joined : undefined;
+        const forgot = told?.t === 'state' ? told.forgot : undefined;
+        const seen: Seen = { ...was, seq: Math.max(was?.seq ?? 0, seq), done: told?.last ?? 0, who: who.id, at: Date.now(), forgot };
         this.seen.set(id, seen);
         await this.store.save(this.rev, this.owner, {}, undefined, [id, seen]);
       }
@@ -229,7 +235,7 @@ export class RoomCore {
       // a first upload into a room another copy filled since it was found empty (sync.md#layers): not over that project;
       // the copy gets it instead, and keeps what changed there on top. Its number is fenced, so it never lands later
       if (m.seed === true && (this.rev > 0 || Object.keys(this.files).length)) {
-        const seen: Seen | undefined = had && { ...had, seq: m.seq, at: Date.now() };
+        const seen = had && fence(had, m.seq);
         if (seen) this.seen.set(copy, seen);
         if (seen) await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
         return back({ ...this.state(copy, doneOf(seen)), refused: true });
@@ -240,7 +246,7 @@ export class RoomCore {
       const lost = lease && this.asks.holds(copy, lease);
       if (lease && lost) {
         if (had) {
-          const seen: Seen = { ...had, seq: m.seq, at: Date.now() };
+          const seen = fence(had, m.seq);
           this.seen.set(copy, seen);
           await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
         }
@@ -332,7 +338,7 @@ export class RoomCore {
    * copy back after a while, the desktop app opening), the whole project otherwise (a new copy, or one too far
    * behind). The room's files are always its newest snapshot, so a new copy never replays history. named: the copy said
    * its id; last undefined then means the room let go of it (SEEN_FOR): what it applied from it is read from the changes
-   * since its revision, or, when the log no longer reaches back, the answer says the room does not know (`forgot`). */
+   * since its revision (sent or not), or, when the log no longer reaches back, the answer says the room does not know (`forgot`). */
   private async join(
     copy: string,
     rev: number | undefined,
@@ -340,11 +346,11 @@ export class RoomCore {
     hello: Extract<ToRoom, { t: 'hello' }>,
     named = false,
   ): Promise<FromRoom> {
-    const forgot = named && last === undefined && Number.isSafeInteger(hello.seq) && hello.seq! > 0;
+    let forgot = named && last === undefined && Number.isSafeInteger(hello.seq) && hello.seq! > 0;
     if (named) last ??= 0;
     if (typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 && rev <= this.rev) {
       const applied = rev === this.rev ? [] : await this.store.since(rev);
-      if (forgot && applied) last = Math.max(0, ...applied.filter((a) => a.by === copy).map((a) => a.seq ?? 0));
+      if (forgot && applied) [last, forgot] = [Math.max(0, ...applied.filter((a) => a.by === copy).map((a) => a.seq ?? 0)), false];
       // a copy from before cannot apply a prop's keyframes changed alone: it gets the whole project instead
       if (
         applied &&
