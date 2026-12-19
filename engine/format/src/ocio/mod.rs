@@ -11,6 +11,7 @@
 //! Everything a conversion depends on is in its [`Processor::fingerprint`]: the config's bytes, every file it
 //! uses, and the two spaces, so a cache keyed by it never serves a frame from a LUT that has since changed.
 
+mod aces2;
 mod builtin;
 mod config;
 mod fixed;
@@ -695,7 +696,7 @@ impl Config {
             Transform::Fixed {
                 function,
                 inverse: inv,
-            } => out.push(Op::fixed(*function, inverse != *inv)),
+            } => out.push(Op::fixed(*function, inverse != *inv)?),
             Transform::Unsupported { tag, why } => return Err(ops::unsupported(tag, why)),
         }
         Ok(())

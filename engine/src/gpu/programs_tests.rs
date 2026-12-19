@@ -254,6 +254,13 @@ fn builtin_programs() -> Vec<(String, Program)> {
     out
 }
 
+/// How close the GPU must land to the CPU on an ACES 2.0 output transform read backwards. Near the edge of the
+/// display's gamut and past its peak (white scaled for a D60 white, light above the display's), the inverse gains
+/// up small differences several hundred times: the GPU's `pow`, `log2` and `atan2` a few ULP off become 5e-4 of
+/// the scene colour (measured on llvmpipe, at XYZ 16 through the 300-nit cinema transform); forward, every output
+/// transform lands within 1e-5.
+const ACES2_INVERSE_TOLERANCE: f32 = 2e-3;
+
 #[test]
 fn every_built_in_transform_lands_on_the_gpu_where_it_does_on_the_cpu() {
     let mut gpu = renderer();
@@ -280,8 +287,13 @@ fn every_built_in_transform_lands_on_the_gpu_where_it_does_on_the_cpu() {
             continue;
         }
         let d = off(*cpu, *gpu);
+        let allowed = if name.starts_with("ACES-OUTPUT") && name.ends_with("(inverse)") {
+            ACES2_INVERSE_TOLERANCE
+        } else {
+            TOLERANCE
+        };
         assert!(
-            d <= TOLERANCE,
+            d <= allowed,
             "{name} of {c:?}: CPU {cpu:?}, GPU {gpu:?} ({d:e})"
         );
         if d > worst.0 {
