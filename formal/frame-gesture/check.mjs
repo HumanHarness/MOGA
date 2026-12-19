@@ -1,6 +1,6 @@
 // Model-checks formal/frame-gesture/FrameGesture.tla with TLC (formal/tlc.mjs): who has the preview's frame and how
 // each gesture ends (studio/features/frame-gesture.ts, frame-owner.ts, camera-tool.tsx, preview.tsx, transform-box.tsx,
-// text-edit.tsx, preview-stage.ts, store.ts; the orbit's point under the press, #1768; the axis handles, #2000, AxisHandle.tla; its rotation rings and world / local axes, AxisRotate.tla), once with the code's protections and once with each turned off.
+// text-edit.tsx, preview-stage.ts, store.ts; the orbit's point under the press, #1768; the axis handles, #2000, AxisHandle.tla; its rotation rings and world / local axes, AxisRotate.tla; the preview's viewpoints, #1769, Viewpoint.tla), once with the code's protections and once with each turned off.
 import { fileURLToPath } from 'node:url';
 import { check } from '../tlc.mjs';
 
@@ -76,6 +76,21 @@ check(
         RotNoOnlyChanged: 'UntouchedKept',
         // a turn of a value worked out in the file (a link) overwrites the link
         RotNoRefuseWorked: 'WorkedKept',
+      },
+    },
+    {
+      // #1769: the preview's viewpoints (viewpoint.ts, camera-tool.tsx's viewpoint drags, axis-gizmo.tsx)
+      module: 'Viewpoint',
+      expect: {
+        Viewpoint: 'pass',
+        // another viewpoint chosen during a drag: the drag goes on, drawn from a view it was not pressed in
+        ViewNoEndOnSwitch: 'DragInOneView',
+        // the camera tools in a viewpoint move the camera: a navigation in a free view writes move_camera
+        ViewNoNavMovesView: 'NavNeverWrites',
+        // an arrow pressed on boxes the stage measured from the last viewpoint: the shift is read through the wrong view
+        ViewNoBoxesOfView: 'AxisSeenAsShown',
+        // Escape on an orbit in a top view: the free view it became stays
+        ViewNoEscRestore: 'EscRestores',
       },
     },
   ],

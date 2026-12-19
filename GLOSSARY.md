@@ -369,6 +369,10 @@ _Avoid_: gizmo, manipulator, axis tool
 One of the three rings the preview draws around an element in depth picked alone, about X, Y or Z, centred on the point it turns about; dragging one turns the element about that axis only, written as a change of its own rotateX, rotateY and rotate ([decision](docs/decisions/camera.md), section 10).
 _Avoid_: rotate gizmo, trackball, arcball
 
+**Viewpoint** (视角):
+Where the preview shows a depth space from while editing: the camera filming (what renders), or the front, left, top or a free one of the Studio's own, from which every camera is drawn as its frustum and path. A viewpoint is never saved in the project nor rendered; the camera tools move it without writing anything ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: custom view, 3D view, edit camera
+
 **World axes / local axes** (世界轴 / 本地轴):
 Which X, Y and Z the axis handles and rotation rings follow, chosen in the preview's tools menu: world axes are those of the space the element is in, local ones its own, turned and mirrored with it and with what it follows.
 _Avoid_: global, object space, coordinate mode
