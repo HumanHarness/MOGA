@@ -4,26 +4,8 @@ import { LiveAsks } from './live-asks.ts';
 import { Fences } from './live-fence.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  applyAll,
-  diffFiles,
-  formatFile,
-  isBytes,
-  readOnly,
-  same,
-  type Applied,
-  type Ask,
-  type Bytes,
-  type Change,
-  type Device,
-  type Files,
-  type FromRoom,
-  type Kept,
-  type Origin,
-  type Over,
-  type RoomPresence,
-  type ToRoom,
-} from '../core/sync-patch.ts';
+import { applyAll, diffFiles, formatFile, isBytes, readOnly, same } from '../core/sync-patch.ts';
+import type { Applied, Ask, Bytes, Change, Device, Files, FromRoom, Kept, Origin, Over, RoomPresence, ToRoom } from '../core/sync-patch.ts';
 import { tsxIntent, followMove, projectMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
 import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kinds.ts';
 import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
@@ -139,6 +121,7 @@ export class LiveSync {
       changed: () => (this.looked().forEach((f) => this.dirty.add(f)), this.dirty),
       shadow: () => this.shadow ?? undefined,
       read: (files) => this.read(files, false),
+      unread: (f) => this.unread.has(f),
       write: (files, values) => this.writeLocal(new Set(files), values, false, undefined, []),
       wrote: (rel, files) => (this.noteWrite(path.join(dir, rel)), this.o.onRemote?.([rel, ...files]), this.emit()),
       theirs: o.theirs,
@@ -295,7 +278,7 @@ export class LiveSync {
     if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
     const shadow = this.shadow;
     if (this.reading !== null) return; // a reader's changes wait until it edits again
-    let ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
+    let ready = [...this.dirty].filter((f) => !this.o.holds?.(f) && !this.fences.waits(f));
     // while an ask runs here: the person's own edits go first as theirs, outside its lease; the rest is the run's, under
     // it, or kept aside once the run ends when its lease is lost (live-fence.ts)
     const run = this.asks.runs();
@@ -642,7 +625,7 @@ export class LiveSync {
       const peer = m.by !== this.you;
       this.writeLocal(files, next, peer || (reversed && !!m.dropped), peer ? m.from : undefined, peer ? m.changes : []);
       // changed here again since its change on its way: still changed, that change may yet land over it (Room.tla Noticed)
-      for (const f of this.dirty) if (same(shadow[f], next[f]) && !mine.some((c) => c.file === f)) this.dirty.delete(f);
+      for (const f of this.dirty) if (same(shadow[f], next[f]) && !mine.some((c) => c.file === f) && !this.unread.held(f)) this.dirty.delete(f);
     });
     return took;
   }
@@ -752,12 +735,19 @@ export class LiveSync {
 
   /** Makes these paths on disk what `want` says (absent: removed), touching only those that differ; one commit from `from` when `record`. */
   private writeLocal(files: Set<string>, want: Files, record: boolean, from: Origin | undefined, theirs: Change[], lost: Change[] = []) {
-    const have = this.read(files, false, undefined, null); // one that cannot be read now is not known: the room's goes over it
+    // one that cannot be read now and may hold a change here is never written over: a document's change goes over the
+    // room's once it can be read (as a held one's), and bytes are put in place only if it held none (FetchStamps)
+    const kept = this.unread.mine(files);
+    const rest = [...files].filter((f) => !kept.has(f));
+    const have = this.read(rest, false, undefined, null);
     if (this.o.share) want = keepView(have, want); // a view stays one: the room's moga.json is the owner's
     const wrote: string[] = [];
     this.writing = true;
     try {
       for (const f of files) {
+        if (kept.has(f) && !syncedBytes(f) && !branchHash(f)) this.tsx.hold(f, kept.get(f), want[f]);
+        else if (kept.has(f) && isBytes(want[f]) && !same(kept.get(f), want[f])) this.fetch(f, want[f], from, kept.get(f));
+        if (kept.has(f)) continue;
         if (!this.carries(f) || same(have[f], want[f]) || sameOnDisk(this.dir, f, have, want, this.fetching) || skipLegacyWrite(f, want[f], have[f])) continue;
         if (branchHash(f)) {
           if (this.branches.write(this.dir, f, want[f])) wrote.push(f);

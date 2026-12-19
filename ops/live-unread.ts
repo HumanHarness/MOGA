@@ -3,6 +3,8 @@
 // It is not removed: taken for a removal, the room would remove it from every copy. What it holds is not known yet
 // either, so it reads as the room has it (unchanged for now), stays changed here and is read again in a while, until
 // it can be read and goes as any change. Only a file that is not there (ENOENT) or replaced by a folder is removed here.
+// Nor is what the room sends written over it meanwhile (`mine`): it may hold a change made here, which goes over the room's
+// once it can be read (a document held as live-tsx.ts holds one, bytes fetched as live-sealed.ts FetchStamps begins one).
 import fs from 'node:fs';
 import path from 'node:path';
 import { same, type Bytes, type Files } from '../core/sync-patch.ts';
@@ -26,6 +28,8 @@ export class Unread {
   /** How long until a file that could not be read is read again (and a fetch held over one is tried again). */
   static RETRY = 5_000;
   private readonly files = new Set<string>();
+  /** per file that cannot be read now: the room's value when it was first found so (what its change here started from) */
+  private readonly from = new Map<string, unknown>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly dirty: Set<string>;
   private readonly again: () => void;
@@ -37,21 +41,45 @@ export class Unread {
 
   /** Each file read with `read` into a new Files. One there that cannot be read now takes its value in `known` (the
    * room's as this copy has it: unchanged for now), or is left out when known is null (its value is not known: a write
-   * here puts the room's over it as before). */
+   * here asks `mine` first). A file first found so with `known` keeps its value there as where its change here started. */
   each(files: Iterable<string>, known: Files | null | undefined, read: (out: Files, f: string) => void): Files {
     const out: Files = {};
     for (const f of files) {
       try {
         read(out, f);
         this.files.delete(f);
+        this.from.delete(f);
       } catch (e) {
         if (gone(e)) {
           this.files.delete(f);
+          this.from.delete(f);
           continue;
         }
         this.files.add(f);
+        if (known && !this.from.has(f)) this.from.set(f, structuredClone(known[f]));
         if (known?.[f] !== undefined) out[f] = known[f];
       }
+    }
+    return out;
+  }
+
+  /** Whether f could not be read when last read. */
+  has(f: string): boolean {
+    return this.files.has(f);
+  }
+
+  /** Of these files, those that could not be read when last read against the room's values (`each` with `known`), each
+   * with the value its change here started from. What they hold is not known, so they may hold a change made here: the
+   * room's value is never written over them, they stay changed here and are read again in a while (`held`). A file
+   * first found unreadable by a read with no `known` (writing what the room sends) was not changed here as far as this
+   * copy knows (not in its changed files), so it is not among them. */
+  mine(files: Iterable<string>): Map<string, unknown> {
+    const out = new Map<string, unknown>();
+    for (const f of files) {
+      if (!this.files.has(f) || !this.from.has(f)) continue;
+      out.set(f, this.from.get(f));
+      this.dirty.add(f);
+      this.held(f);
     }
     return out;
   }

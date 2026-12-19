@@ -270,6 +270,7 @@ test("a fenced run whose person's version is missing is still set aside, and set
       changed: () => new Set(['TASTE.md']),
       shadow: () => room,
       read: () => local,
+      unread: () => false,
       write: () => {},
       wrote: () => {},
       persons: () => missing,

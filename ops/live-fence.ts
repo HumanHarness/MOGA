@@ -8,15 +8,18 @@ import { applyAll, same, touches, type Ask, type Change as Patch, type Files, ty
 import * as history from './history.ts';
 import type { Persons, Run } from './live-options.ts';
 import { syncedBytes } from './sync-kinds.ts';
+import { Unread } from './live-unread.ts';
 
 /** What a copy (ops/live-copy.ts) lends its fence: its turn of work and its lock, the files changed here (its dirty
- * set, stamps looked at), the room's files (shadow), reading and writing files, and telling of a file written. */
+ * set, stamps looked at), the room's files (shadow), reading and writing files, whether a file could not be read when
+ * last read (live-unread.ts), and telling of a file written. */
 export type FenceCopy = {
   queue: (fn: () => Promise<void>) => void;
   lock: <T>(fn: () => T) => Promise<T>;
   changed: () => Set<string>;
   shadow: () => Files | undefined;
   read: (files: string[]) => Files;
+  unread: (file: string) => boolean;
   write: (files: string[], values: Files) => void;
   wrote: (rel: string, files: string[]) => void;
   theirs?: (run: Run, files: string[]) => Set<string>;
@@ -28,6 +31,13 @@ export class Fences {
   readonly aside: { ask: string; chat: string; files: string[]; dir: string }[] = [];
   private dir: string;
   private copy: FenceCopy;
+  /** Files a run whose lease ended changed that could not be read when it was set aside: what they hold is not known,
+   * so they are neither sent nor written over, and are set aside once they can be read (live-unread.ts). */
+  private readonly later = new Set<string>();
+  /** Whether f waits to be set aside: not sent meanwhile. */
+  waits(f: string): boolean {
+    return this.later.has(f);
+  }
   constructor(dir: string, copy: FenceCopy) {
     this.dir = dir;
     this.copy = copy;
@@ -39,23 +49,29 @@ export class Fences {
     // the turn's work settles this promise either way: a fence that throws rejects it, never leaves its caller waiting
     return new Promise<void>((resolve, reject) => this.copy.queue(() => this.fence(ask, why, landed, run).then(resolve, reject)));
   }
-  private async fence(ask: Ask, why: LeaseWhy, landed: Landed[], run: Run): Promise<void> {
+  /** only: the files that could not be read when this run was set aside before, set aside now if they can be. */
+  private async fence(ask: Ask, why: LeaseWhy, landed: Landed[], run: Run, only?: string[]): Promise<void> {
     const c = this.copy;
     const out = await c.lock(() => {
       const shadow = c.shadow();
       if (!shadow) return null;
       const dirty = c.changed();
-      const changed = [...dirty];
+      const changed = only ? only.filter((f) => dirty.has(f)) : [...dirty];
       const theirs = c.theirs?.(run, changed) ?? new Set<string>();
-      const local = c.read(changed);
+      const local = c.read(changed); // one that cannot be read reads as the room's: not set aside, nothing written
+      for (const f of only ?? []) this.later.delete(f);
+      const later = changed.filter((f) => !theirs.has(f) && c.unread(f));
+      for (const f of later) this.later.add(f);
       const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
       const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
       c.write(kept.files, kept.back);
       for (const f of kept.files) dirty.delete(f);
-      return { ...kept, chat: noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) };
+      const said = !only || kept.files.length;
+      return { ...kept, later, chat: said ? noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) : undefined };
     });
     if (out?.files.length) this.aside.push({ ask: ask.id, chat: ask.chat, files: out.files, dir: out.dir });
-    if (out) c.wrote(out.chat, out.files);
+    if (out?.chat) c.wrote(out.chat, out.files);
+    if (out?.later.length) setTimeout(() => c.queue(() => this.fence(ask, why, landed, run, out.later)), Unread.RETRY).unref?.();
   }
 }
 
@@ -130,6 +146,15 @@ export function noteFenced(dir: string, ask: Ask, why: LeaseWhy, landed: Landed[
   chat.messages ??= [];
   if (!chat.messages.some((m) => m.id === ask.id)) chat.messages.push({ id: ask.id, role: 'user', text: String(ask.input.text ?? ''), at: ask.at });
   const [code, error] = FENCED[why];
+  // files set aside later (they could not be read at first) join what the message says was kept
+  const was = chat.messages.find((m) => m.id === `${ask.id}-fenced`) as { kept?: { files: string[]; person?: string[] } } | undefined;
+  if (was)
+    kept = {
+      ...kept,
+      files: [...new Set([...(was.kept?.files ?? []), ...kept.files])],
+      person: [...new Set([...(was.kept?.person ?? []), ...(kept.person ?? [])])],
+    };
+  if (was) chat.messages = chat.messages.filter((m) => m !== was);
   chat.messages.push({
     id: `${ask.id}-fenced`,
     role: 'agent',

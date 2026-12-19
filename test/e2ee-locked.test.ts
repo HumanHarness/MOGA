@@ -56,6 +56,8 @@ async function until(ok: () => boolean, what: string) {
 }
 /** A while for messages and writes to go round when there is no state to wait for (an absence: nothing sent). */
 const settle = () => new Promise((r) => setTimeout(r, 300));
+/** A file's contents as no stubbed app holds it (busy() refuses reads only). */
+const readHeld = (abs: string) => fs.readFileSync(abs, { flag: 'r+' });
 const sha = (b: Uint8Array) => 'sha256-' + crypto.createHash('sha256').update(b).digest('hex');
 
 // ——— the room in memory, whose messages to one copy can be held back ———
@@ -541,6 +543,14 @@ test('a file here that cannot be read is never sent as removed, and goes as a ch
     write(one, D, '{ "a": "2" }\n');
     await settle();
     await one.idle();
+    // the room's answer to a change of this copy's to another file comes while they cannot be read: it never writes
+    // the room's older versions over them (before, the document went back to "1" and the bytes to a)
+    write(one, 'locales/side.json', '{ "n": "1" }\n');
+    await until(() => JSON.stringify(saved.files['locales/side.json'] ?? '').includes('"n"'), 'the other file in the room');
+    await one.idle();
+    assert.equal(one.status().rev, saved.rev, 'the answer applied here');
+    assert.equal(readHeld(path.join(oneDir, D)).toString(), '{ "a": "2" }\n', 'the document here stays');
+    assert.equal(sha(readHeld(path.join(oneDir, X))), sha(b), 'and so do the bytes');
     assert.ok(!landed(X, undefined, from) && !landed(D, undefined, from), 'never sent as removed');
     assert.equal(roomSha(X), sha(a), 'the room keeps its x');
     assert.ok(JSON.stringify(saved.files[D]).includes('"1"'), 'and its document');

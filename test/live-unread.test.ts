@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isBytes } from '../core/sync-patch.ts';
+import { isBytes, type Ask, type Files } from '../core/sync-patch.ts';
+import { Fences } from '../ops/live-fence.ts';
 import { LiveSync, type MediaMover } from '../ops/live-sync.ts';
 import { Arrived, Unread } from '../ops/live-unread.ts';
 import { busy, memoryRoom, project, tick } from './live-room.ts';
@@ -32,10 +33,10 @@ afterEach(() => {
   Arrived.MEMORY = MEMORY;
 });
 
-/** A room, and copies whose media go through a map; `fetches` counts each download by the sha256 it asked for, and
+/** A room (keep: how many changes its log keeps), and copies whose media go through a map; `fetches` counts each download by the sha256 it asked for, and
  * `onFetch` runs as a download begins. */
-function setup() {
-  const room = memoryRoom();
+function setup(keep?: number) {
+  const room = memoryRoom('u1', keep);
   const data = new Map<string, Uint8Array>();
   const fetches = new Map<string, number>();
   const hooks: { onFetch?: (rel: string) => void } = {};
@@ -155,4 +156,93 @@ test('a file replaced by a folder of its name is removed, and the folder’s fil
   // before, reading a folder (EISDIR) counted as a file there and unreadable: never removed, read again forever
   await until(() => room.saved.files[X] === undefined, 'the file it replaced is removed');
   await one.idle();
+});
+
+test('the room’s whole project heard while files here cannot be read writes nothing over them, and what changed in them here goes over it once they can be', async () => {
+  // the room's log keeps one change: a copy coming back after two hears the whole project (`state`), not a catchup
+  const { room, copy, roomSha } = setup(1);
+  const D = 'locales/busy.json';
+  const a = crypto.randomBytes(40_000);
+  const one = copy(project({ 'moga.json': '{"name":"P"}\n', [D]: '{"a":"1","b":"1"}\n' }));
+  write(one, X, a);
+  await until(() => roomSha(X) === sha(a) && room.saved.files[D] !== undefined, 'both in the room');
+  const two = copy(project({}));
+  await until(() => shaHere(two.dir, X) === sha(a) && fs.existsSync(path.join(two.dir, D)), 'two has both');
+  await two.idle();
+  await one.idle();
+  one.stop();
+  // while one is away, the person changes both here and two changes both in the room
+  const b = crypto.randomBytes(45_000);
+  fs.writeFileSync(path.join(one.dir, D), '{"a":"2","b":"1"}\n');
+  fs.writeFileSync(path.join(one.dir, X), b);
+  fs.writeFileSync(path.join(two.dir, D), '{"a":"1","b":"3"}\n');
+  two.noteWrite(path.join(two.dir, D));
+  await until(() => JSON.stringify(room.saved.files[D]).includes('"3"'), 'two’s document in the room');
+  const c = crypto.randomBytes(50_000);
+  write(two, X, c);
+  await until(() => roomSha(X) === sha(c) && JSON.stringify(room.saved.files[D]).includes('"3"'), 'two’s changes in the room');
+  await two.idle();
+  // another app holds both as one comes back
+  const joins = room.joins.length;
+  const freeD = busy(path.join(one.dir, D));
+  const freeX = busy(path.join(one.dir, X));
+  try {
+    one.start();
+    await until(() => one.status().state === 'live' && one.status().rev === room.saved.rev, 'one back');
+    await one.idle();
+    assert.deepEqual(room.joins.slice(joins), ['state'], 'it heard the whole project');
+    await wait(200);
+    // before, the room's document and bytes went over the person's: their change to it was lost
+    assert.equal(fs.readFileSync(path.join(one.dir, D), { encoding: 'utf8', flag: 'r+' }), '{"a":"2","b":"1"}\n', 'the document here stays');
+    assert.equal(shaHere(one.dir, X), sha(b), 'and so do the bytes');
+    assert.ok(JSON.stringify(room.saved.files[D]).includes('"3"') && roomSha(X) === sha(c), 'nothing sent for them yet');
+  } finally {
+    freeX();
+    freeD();
+  }
+  // once they can be read: the document's change here goes over the room's (two's change kept), the bytes written here
+  // are newer than the room's and go as a change, as a write over a file on its way does
+  await until(() => JSON.stringify(room.saved.files[D]) === JSON.stringify({ a: '2', b: '3' }), 'the change here goes over the room’s');
+  await until(() => roomSha(X) === sha(b), 'the bytes here go');
+  await one.idle();
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(one.dir, D), 'utf8')), { a: '2', b: '3' }, 'two’s change is here too');
+  assert.equal(shaHere(one.dir, X), sha(b));
+  await until(() => shaHere(two.dir, X) === sha(b), 'and two gets them');
+  assert.equal(one.status().held, undefined, 'nothing held any more');
+});
+
+test('a run set aside while a file it changed cannot be read waits for it: not sent meanwhile, set aside once it can be', async () => {
+  const dir = project({});
+  const F = 'locales/x.json';
+  const abs = path.join(dir, F);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, '{"a":"run"}\n'); // the run wrote it, then lost its lease
+  const shadow: Files = { [F]: { a: '1' } };
+  const dirty = new Set([F]);
+  let held = true;
+  let chain = Promise.resolve();
+  const fences = new Fences(dir, {
+    queue: (fn) => void (chain = chain.then(fn).catch(() => {})),
+    lock: async (fn) => fn(),
+    changed: () => dirty,
+    shadow: () => shadow,
+    // one that cannot be read reads as the room has it, as the copy's read does
+    read: (files) => Object.fromEntries(files.map((f) => [f, held ? shadow[f] : JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))])),
+    unread: () => held,
+    write: (files, values) => files.forEach((f) => fs.writeFileSync(path.join(dir, f), JSON.stringify(values[f]) + '\n')),
+    wrote: () => {},
+  });
+  const ask = { id: 'k1', chat: 'c1', home: { id: 'mac', name: 'Mac' }, input: { text: 'x' }, at: new Date().toISOString() } as Ask;
+  await fences.set(ask, 'cancelled', [], { chat: 'c1', message: 'k1', since: new Date().toISOString() });
+  assert.ok(fences.waits(F), 'it waits: never sent as the person’s');
+  assert.deepEqual(fences.aside, []);
+  assert.equal(fs.readFileSync(abs, 'utf8'), '{"a":"run"}\n', 'nothing written over it');
+  held = false;
+  await until(() => !fences.waits(F) && fences.aside.length === 1, 'set aside once it can be read');
+  assert.deepEqual(JSON.parse(fs.readFileSync(abs, 'utf8')), { a: '1' }, 'back to the room’s');
+  assert.equal(fs.readFileSync(path.join(dir, '.moga', 'fenced', 'k1', F), 'utf8'), '{"a":"run"}\n', 'the run’s kept aside');
+  assert.ok(!dirty.has(F));
+  const said = JSON.parse(fs.readFileSync(path.join(dir, 'chats', 'c1.json'), 'utf8')).messages.filter((m: { id: string }) => m.id === 'k1-fenced');
+  assert.equal(said.length, 1, 'the conversation says it once');
+  assert.deepEqual(said[0].kept.files, [F]);
 });

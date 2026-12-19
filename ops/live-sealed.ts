@@ -10,6 +10,7 @@ import { isBytes, type Bytes, type Change, type Files } from '../core/sync-patch
 import { hashFile, type Cached } from './cloud.ts';
 import type { MediaMover } from './live-options.ts';
 import { comingPointer } from './media-later.ts';
+import { gone } from './live-unread.ts';
 import { projectE2ee, sealId, sealOf, trySealOf, type Seal } from './seal.ts';
 
 /** Whether the project in dir is end-to-end encrypted and this device holds no key that opens it. */
@@ -153,9 +154,12 @@ export class FetchStamps {
     this.at = new Map(Object.entries(kept ?? {}));
   }
   /** Puts rel on its way (`fetching`) to be `want`; when it was not, what is on disk now is what the fetch goes over
-   * (`over`: its pointer as read here, which is the room's earlier one, else the change here would be kept on top). */
+   * (`over`: its pointer as read here, which is the room's earlier one, else the change here would be kept on top). A
+   * file there that cannot be read now (live-unread.ts) may already hold a change made here: `over` is then what its
+   * change started from, and it is looked at by its bytes (`?`, never its stamp) until it can be read, so bytes other
+   * than those end the fetch and go as a change here. */
   begin(dir: string, fetching: Map<string, Bytes>, rel: string, want: Bytes, over?: unknown) {
-    if (!fetching.has(rel) || !this.at.has(rel)) this.at.set(rel, stampOf(dir, rel) + (isBytes(over) ? ` ${over.$bytes.sha256}` : ''));
+    if (!fetching.has(rel) || !this.at.has(rel)) this.at.set(rel, lookOf(dir, rel) + (isBytes(over) ? ` ${over.$bytes.sha256}` : ''));
     fetching.set(rel, want);
   }
   /** Ends the fetches of the files on their way written here since they began (on disk, with another stamp and other
@@ -198,6 +202,17 @@ export class FetchStamps {
 const stampOf = (dir: string, rel: string) => {
   const st = fs.statSync(path.join(dir, rel), { throwIfNoEntry: false });
   return st ? `${st.size}:${st.mtimeMs}:${st.ino}` : '-';
+};
+/** The stamp a fetch begins with: `?` for a file there that cannot be opened now, which no stamp is. */
+const lookOf = (dir: string, rel: string) => {
+  const stamp = stampOf(dir, rel);
+  if (stamp === '-') return stamp;
+  try {
+    fs.closeSync(fs.openSync(path.join(dir, rel), 'r'));
+    return stamp;
+  } catch (e) {
+    return gone(e) ? stamp : '?';
+  }
 };
 /** A file's plain sha256 (needs no key): the cache's when it has the file as it is and the file is the one it was (`same`
  * inode: a file moved into place keeping the size and time is another), else read here (the cache is left as it is: an
