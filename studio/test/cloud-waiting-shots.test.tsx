@@ -45,7 +45,7 @@ for (const [name, liveSync] of Object.entries(states) as [keyof typeof states, o
       if (name === 'access') expect(app.texts().some((t) => t.includes('not yours'))).toBe(false);
       // turned away for access: it asks again by itself, and 重新连接 asks now (#2042, a member added back)
       expect(app.shows('id:cloud-reconnect')).toBe(name === 'access' || name === 'refused');
-      if (name === 'access' || name === 'refused') expect(app.texts().some((t) => t.includes('10 分钟内会自动恢复同步'))).toBe(true);
+      if (name === 'access' || name === 'refused') expect(app.texts().some((t) => t.includes('通常 10 分钟内会自动恢复同步'))).toBe(true);
     }, 60000);
 
 // An undo the room skipped, since another device had changed the value since (#2051): said as such, naming the element
