@@ -25,10 +25,14 @@
 //! one: a looping play longer than the cache otherwise let every frame go just before it came round again, and the
 //! second round found none (4K, BEAR-PC). Frames last shown before the latest edit, or of another view size, make room
 //! for new ones. Exports never use it: only a preview makes one.
+//!
+//! A host can keep its frames on disk as well ([`FrameCache::keep_on_disk`], [`disk`]): written as they are kept, and
+//! read back ahead of the frames it will show ([`FrameCache::want`], [`FrameCache::tend`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub mod disk;
 mod hash;
 
 use crate::Prims;
@@ -97,6 +101,8 @@ pub struct CacheStats {
     /// frames held now, and their bytes
     pub frames: usize,
     pub bytes: u64,
+    /// what the disk tier has done ([`FrameCache::keep_on_disk`])
+    pub disk: disk::DiskStats,
 }
 
 /// Film frames and content keys by place ([`Place::at`]).
@@ -119,6 +125,8 @@ pub struct FrameCache {
     /// the pass that copies a kept frame to a view, by the view's format
     copies: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     stats: CacheStats,
+    /// where kept frames are also written, and read back from ([`FrameCache::keep_on_disk`])
+    disk: Option<disk::Disk>,
 }
 
 impl FrameCache {
@@ -133,6 +141,77 @@ impl FrameCache {
             past: Vec::new(),
             copies: HashMap::new(),
             stats: CacheStats::default(),
+            disk: None,
+        }
+    }
+
+    /// Writes every frame kept from now on to `store` as well, and reads frames back from it ([`FrameCache::want`]),
+    /// named with `stamp`, the host's word for the project's files ([`disk`]). Called again with the same store, it
+    /// only takes the new stamp.
+    pub fn keep_on_disk(&mut self, store: Arc<dyn disk::Store>, stamp: &str) {
+        match &mut self.disk {
+            Some(d) => d.set_stamp(stamp),
+            None => self.disk = Some(disk::Disk::new(store, stamp)),
+        }
+    }
+
+    /// Asks the disk tier for the frame at `place`, at the view's `size`, unless it is held in memory: it comes in
+    /// at a later [`FrameCache::tend`]. A host playing asks for the frames it will show next.
+    pub fn want(&mut self, place: Place, size: (u32, u32, wgpu::TextureFormat)) {
+        if self.disk.is_none() || self.holds_place(place) {
+            return;
+        }
+        let key = self.place_key(place);
+        if self.kept.contains_key(&key) {
+            return;
+        }
+        let edit = self.edit;
+        if let Some(d) = &mut self.disk {
+            d.want(key, place, edit, size);
+        }
+    }
+
+    /// Takes in the frames read from disk since the last call, where there is room for them and the composition
+    /// still stands as it did when they were asked for. A host calls it once a frame, before it shows one.
+    pub fn tend(&mut self, gpu: &Renderer) {
+        let Some(d) = &mut self.disk else {
+            return;
+        };
+        let loaded = d.take_loaded();
+        for l in loaded {
+            let Some(px) = l.px else {
+                continue;
+            };
+            let (width, height, format) = l.size;
+            if l.edit != self.edit || self.kept.contains_key(&l.key) {
+                continue;
+            }
+            let bytes = px.len() as u64;
+            if !self.room(bytes, l.size) {
+                break;
+            }
+            let texture = new_texture(gpu, width, height, format);
+            gpu.queue.write_texture(
+                texture.as_image_copy(),
+                &px,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: None,
+                },
+                texture.size(),
+            );
+            let charge = self.ledger.charge(Class::Later, bytes);
+            self.places.insert(l.place.at, (l.place.film, l.key));
+            self.kept.insert(
+                l.key,
+                Kept {
+                    texture,
+                    shown: self.clock,
+                    edit: self.edit,
+                    charge,
+                },
+            );
         }
     }
 
@@ -140,6 +219,7 @@ impl FrameCache {
         CacheStats {
             frames: self.kept.len(),
             bytes: self.kept.values().map(|k| k.charge.bytes()).sum(),
+            disk: self.disk.as_ref().map(|d| d.stats).unwrap_or_default(),
             ..self.stats
         }
     }
@@ -285,22 +365,7 @@ impl FrameCache {
         }
         let texture = match self.spare.take() {
             Some(t) if t.width() == width && t.height() == height && t.format() == format => t,
-            _ => gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("moga frame cache"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            }),
+            _ => new_texture(gpu, width, height, format),
         };
         let pages_late = gpu.outside_stale + gpu.outside_behind;
         gpu.draw(prims, &texture.create_view(&Default::default()));
@@ -314,6 +379,9 @@ impl FrameCache {
         self.stats.kept += 1;
         if let Some(place) = place {
             self.places.insert(place.at, (place.film, key));
+        }
+        if let Some(d) = &mut self.disk {
+            d.keep(gpu, key, &texture);
         }
         self.kept.insert(
             key,
@@ -425,6 +493,33 @@ impl FrameCache {
         }
         gpu.queue.submit([encoder.finish()]);
     }
+}
+
+/// A texture for a kept frame: drawn into, or written from disk, then copied to a view and back to disk.
+fn new_texture(
+    gpu: &Renderer,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("moga frame cache"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
 }
 
 /// Texel for texel: a kept frame is the view's size and format, so reading and writing it changes nothing (an sRGB
@@ -699,6 +794,133 @@ mod tests {
         cache.set_edit(11, |_| true);
         assert!(cache.show_place(&mut gpu, SEVEN, &view));
         assert_eq!(cache.stats().hits, 2);
+    }
+
+    /// Draws `frame` at `place` through `cache` as a host playing does (kept by its place, taken in from disk first),
+    /// and reads it back; whether it came from the cache.
+    fn at_place(
+        cache: &mut FrameCache,
+        gpu: &mut Renderer,
+        painter: &mut crate::Painter,
+        frame: &Frame,
+        place: Place,
+    ) -> (bool, Vec<u8>) {
+        cache.tend(gpu);
+        let target = gpu.target(16, 8);
+        let view = target.create_view(&Default::default());
+        let hit = cache.show_place(gpu, place, &view);
+        if !hit {
+            let (prims, _) = painter.paint(frame);
+            let whole = painted_whole(painter, &prims);
+            let key = cache.place_key(place);
+            cache.draw(gpu, key, Some(place), &prims, whole, &view);
+        }
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let copy = Copy::new(&gpu.device, &mut enc, &[(&target, 4)]);
+        gpu.queue.submit([enc.finish()]);
+        (hit, pollster::block_on(copy.take(&gpu.device)).unwrap())
+    }
+
+    /// Asks for the frame at `place` from disk and waits until the read is back.
+    fn read_back(
+        cache: &mut FrameCache,
+        gpu: &Renderer,
+        place: Place,
+        format: wgpu::TextureFormat,
+    ) {
+        let before = cache.stats().disk;
+        cache.want(place, (16, 8, format));
+        for _ in 0..500 {
+            cache.tend(gpu);
+            let now = cache.stats().disk;
+            if now.read + now.missed > before.read + before.missed {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        panic!("no read came back");
+    }
+
+    /// A frame kept is written to disk and, in a cache made again (the project closed and opened), read back and
+    /// shown as it was drawn; under another stamp (a clip replaced), or damaged, it is a miss.
+    #[test]
+    fn a_frame_kept_on_disk_is_shown_again_after_a_reopen() {
+        let dir = std::env::temp_dir().join(format!("moga-frame-disk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn disk::Store> = Arc::new(disk::Folder::new(&dir, 1 << 30));
+        let mut gpu = renderer();
+        let format = gpu.target(16, 8).format();
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        let drawn = {
+            let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+            cache.keep_on_disk(store.clone(), "stamp-a");
+            cache.set_edit(5, |_| true);
+            let (hit, drawn) = at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+            assert!(!hit);
+            drawn
+            // dropped: what was on its way is written
+        };
+        let files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(files.len(), 1, "{files:?}");
+        let reopen = |stamp: &str| {
+            let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+            cache.keep_on_disk(store.clone(), stamp);
+            cache.set_edit(5, |_| true);
+            cache
+        };
+        let mut cache = reopen("stamp-a");
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert_eq!(cache.stats().disk.read, 1);
+        let (hit, shown) = at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+        assert!(hit);
+        assert_eq!(shown, drawn);
+        // the project's files changed: the frame is not found
+        let mut cache = reopen("stamp-b");
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert_eq!(cache.stats().disk.missed, 1);
+        assert!(!at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
+        // a damaged file is a miss
+        let file = files[0].path();
+        let mut bytes = std::fs::read(&file).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0xff;
+        std::fs::write(&file, bytes).unwrap();
+        let mut cache = reopen("stamp-a");
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert_eq!(cache.stats().disk.missed, 1);
+        assert!(!at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Past its budget a folder lets go of the frames used longest ago, down to four fifths of it.
+    #[test]
+    fn a_folder_past_its_budget_lets_the_frames_used_longest_ago_go() {
+        use disk::Store;
+        let dir = std::env::temp_dir().join(format!("moga-frame-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = disk::Folder::new(&dir, 3000);
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        for (i, name) in ["a", "b", "c"].iter().enumerate() {
+            folder.put(&format!("{name}.rgba.z"), &[0; 900]);
+            let f = std::fs::File::options()
+                .write(true)
+                .open(dir.join(format!("{name}.rgba.z")))
+                .unwrap();
+            f.set_modified(old + std::time::Duration::from_secs(i as u64))
+                .unwrap();
+        }
+        // a, read now, is used last
+        assert!(folder.get("a.rgba.z").is_some());
+        folder.put("d.rgba.z", &[0; 900]);
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["a.rgba.z", "d.rgba.z"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

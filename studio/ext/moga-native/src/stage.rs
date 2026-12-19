@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 
 use moga_gpu::changed::{Fingerprint, Frames};
 use moga_gpu::format::{self, Comp};
+use moga_gpu::frame_cache::disk::Store;
 use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
 use moga_gpu::gpu::Renderer;
 use moga_gpu::playback::{FrameCosts, PREROLL, Playback, frame_start};
@@ -337,6 +338,39 @@ fn stamp(origin: &str) -> String {
         .and_then(|mut r| r.body_mut().read_json::<JsonValue>().ok())
         .and_then(|j| j["stamp"].as_str().map(str::to_owned))
         .unwrap_or_default()
+}
+
+/// The frames the frame cache keeps on disk, through the project's server: `out/baked/engine/`, within the preview's
+/// bake budget (`ops/engine-baked.ts`), the store the web version's baked frames are kept in.
+struct Baked {
+    origin: String,
+}
+
+/// Where the frame cache keeps frames on disk: the server at `origin`.
+fn baked_store(origin: &str) -> Arc<dyn Store> {
+    Arc::new(Baked {
+        origin: origin.to_owned(),
+    })
+}
+
+impl Store for Baked {
+    fn get(&self, name: &str) -> Option<Vec<u8>> {
+        let mut answer = ureq::get(format!("{}/baked/engine/{name}", self.origin))
+            .call()
+            .ok()?;
+        answer
+            .body_mut()
+            .with_config()
+            .limit(64 << 20)
+            .read_to_vec()
+            .ok()
+    }
+
+    fn put(&self, name: &str, bytes: &[u8]) {
+        if let Err(e) = ureq::put(format!("{}/baked/engine/{name}", self.origin)).send(bytes) {
+            log::debug!("stage: frame not kept on disk: {e}");
+        }
+    }
 }
 
 /// The source drawn with values tuned: set in place in the untuned source where each is written as itself, else the
@@ -759,6 +793,9 @@ impl Stage {
                     if stamp != self.stamp {
                         if let Some(cache) = &mut self.cache {
                             cache.clear();
+                            if !self.origin.is_empty() {
+                                cache.keep_on_disk(baked_store(&self.origin), &stamp);
+                            }
                         }
                         self.stamp = stamp;
                     }
@@ -1215,14 +1252,19 @@ impl GpuRenderer for Stage {
         // a frame drawn whole before is drawn from the cache: found where it was (the composition as it stands, the
         // film frame, its place in the view), nothing is sampled, hashed or painted for it; else found by what it
         // shows, nothing painted
+        // and kept on disk too, through the server the load came from: read back ahead of the frames played next
         let cache = self.cache.get_or_insert_with(|| {
             let mut cache = FrameCache::new(moga_gpu::memory::Ledger::shared());
             if let Some(print) = &self.print {
                 cache.set_edit(print.identity(), |_| true);
             }
+            if !self.origin.is_empty() {
+                cache.keep_on_disk(baked_store(&self.origin), &self.stamp);
+            }
             cache
         });
         cache.give_way();
+        cache.tend(gpu);
         let place = place_of(film, (width, height), self.placed);
         let prims = if cache.show_place(gpu, place, frame.target()) {
             None
@@ -1302,6 +1344,23 @@ impl GpuRenderer for Stage {
             && let Some(comp) = &session.comp
         {
             self.playback.read_ahead(&mut session.painter, comp, t);
+        }
+        // the frames of the next half second not held in memory are read back from disk, if they were kept there
+        if self.playback.playing()
+            && let Some(cache) = &mut self.cache
+        {
+            let fps = rate.num as f64 / rate.den.max(1) as f64;
+            let ends = session
+                .comp
+                .as_ref()
+                .map_or(0, |c| (c.duration * fps).ceil() as i64);
+            let format = frame.target().texture().format();
+            for f in (film + 1..=film + (fps * PREROLL).ceil() as i64).take_while(|&f| f < ends) {
+                cache.want(
+                    place_of(f, (width, height), self.placed),
+                    (width, height, format),
+                );
+            }
         }
         // exact playing paces itself by what its frames cost: those after this one, each drawn or found in the cache
         if self.playback.playing() && exact {

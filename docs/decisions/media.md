@@ -276,8 +276,22 @@ every other frame, a coming cut's included, waits for room beside every reader's
 frame, and a cut's pinned frames, past a full budget instead took 16 readers of 4K 4–30 % past it, more the slower
 they decoded, and 50–90 % with the cache on as a looping play came round. Kept frames are counted in the same ledger as decoded
 frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own (#2104). Exports
-never make one. A full cache helps only the stretch it holds; longer stretches need the disk tier under
-`out/baked/engine/` (#2095).
+never make one.
+
+**Whole frames kept on disk (#2095).** Every frame the cache keeps is also written as MOG2 (`frame_cache::disk`,
+`FrameCache::keep_on_disk`), named by its key in the cache, the server's stamp for the project's files and the view's
+size and format, so a clip or picture replaced under its name names new frames and an old one is never shown; the
+file's checksum makes a damaged one a miss. The Studio's native stage keeps them through the project's server in
+`out/baked/engine/` (`PUT`/`GET /baked/engine/<name>`, `ops/engine-baked.ts`), the folder and budget the web version's
+baked frames already have (the preview's bake budget, `ops/disk-budget.ts`): past it the files used longest ago go,
+down to four fifths, a read counting as a use. Playing, the stage asks for the next half second of frames not held in
+memory (`FrameCache::want`); a thread reads and decodes them (`baked::decode_bands`, the chunks on several threads) and
+the next draw takes them into the cache (`FrameCache::tend`) where there is room, so they count as kept when exact
+playing paces itself (#2093). Places are keyed by the composition's identity, which is its description hashed with its
+maps in order, so they name the same frames after the project is opened again. Writing never holds up the drawing
+thread: the copy back from the GPU is waited for and the frame encoded and handed over on a thread of its own, and at
+most three frames (`IN_FLIGHT`, 33 MB each at 4K) are on their way; one kept while that many are is kept in memory
+only. `moga-play` and tests keep them in a folder of their own (`disk::Folder`).
 
 Two models check this design with TLC. `formal/play-clock` plays a film exact and in real time against a clock, with
 edits and undos between draws: a frame shown from the cache is the frame as it would draw now, a draw is kept under the

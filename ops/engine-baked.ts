@@ -2,8 +2,9 @@
 // read back once, kept losslessly as MOG2 (engine/src/baked.rs) under its key (the engine's `key`, an XXH3-128 of
 // everything it draws and the project's files), and shown from there the next time it plays. They live in
 // out/baked/engine/, this computer's cache (in OPFS on the web), kept to the preview's bake budget: past it, the
-// frames written longest ago go first. The preview reads them as files (/baked/engine/<key>.rgba.z) and writes them
-// here (PUT); `bakedStamp` is the word for the project's files that every key includes.
+// frames used (written or read) longest ago go first. The preview, and the desktop's native stage (the engine's frame
+// cache, engine/src/frame_cache/disk.rs), read them as files (/baked/engine/<key>.rgba.z) and write them here (PUT);
+// `bakedStamp` is the word for the project's files that every key includes.
 //
 // The frames `<Html>` pages gave are kept the same way in out/baked/pages/ (kind `pages`), named by the engine
 // (engine/src/outside/mod.rs `frame_name`), as the desktop's engine keeps them itself (cache.rs): one store, wherever
@@ -53,7 +54,17 @@ export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Arra
   noteHeld(out, as, pruneBakedFrames(projectDir, within(out, as, budgetOf(kind, inTab)), kind).bytes);
 }
 
-/** Removes the frames written longest ago until their folder is within `budget`, then to a fifth under it. */
+/** A baked frame was read: its time is now, so the frames used longest ago go first past the budget. */
+export function usedBakedFrame(file: string): void {
+  const now = new Date();
+  try {
+    fs.utimesSync(file, now, now);
+  } catch {
+    // gone since it was read: nothing to keep
+  }
+}
+
+/** Removes the frames used longest ago until their folder is within `budget`, then to a fifth under it. */
 export function pruneBakedFrames(projectDir: string, budget: number, kind: BakedKind = 'engine'): { bytes: number; removed: number } {
   const dir = path.join(projectDir, FOLDER[kind]);
   if (!fs.existsSync(dir)) return { bytes: 0, removed: 0 };
