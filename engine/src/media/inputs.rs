@@ -43,6 +43,11 @@ impl Inputs {
         self.targets.clear();
     }
 
+    /// The config read now, and its working space.
+    pub(crate) fn config(&self) -> Option<(&Arc<Config>, &str)> {
+        self.config.as_ref().map(|(c, w)| (c, w.as_str()))
+    }
+
     /// Reads moga.json's `colour` again when the file changed since, and the config it names: true when what the
     /// engine reads through changed. A config that does not load is said once and read as none: the files that name
     /// its spaces are drawn by their tags, and `project_colour` tells the person why (ops/project-colour.ts). The web

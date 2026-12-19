@@ -30,6 +30,7 @@ import { colourTable, placeholdersLater } from '../ops/media-ids.ts';
 import { readOwn } from '../ops/tokens.ts';
 import { flattenTokens } from '../core/core.ts';
 import { projectColourBundle, projectWorking } from '../ops/project-working.ts';
+import { previewView } from '../ops/colour-views.ts';
 import { enginePreview, nativeFolders, packSheets, pickable, referencePreview, tsxPreview } from '../ops/engine-preview.ts';
 import { branchSource } from '../ops/registry/branch-store.ts';
 import { versionProject, versionSource } from '../ops/engine-history.ts';
@@ -248,6 +249,7 @@ export function createHandler(
               colours: colourTable(project.dir),
               working: projectWorking(project.dir),
               colourConfig: await projectColourBundle(project.dir),
+              monitorView: await previewView(project),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });
@@ -294,6 +296,7 @@ export function createHandler(
               colours: colourTable(project.dir),
               working: projectWorking(project.dir),
               colourConfig: await projectColourBundle(project.dir),
+              monitorView: await previewView(project),
             });
           } catch (e) {
             return json(res, 404, { error: (e as Error).message });

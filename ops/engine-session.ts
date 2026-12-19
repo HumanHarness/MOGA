@@ -25,7 +25,8 @@ import { engineBinary } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { partReader } from './parts.ts';
 import { writePng } from './png-work.ts';
-import { workingChange } from '../runtime/engine-colours.ts';
+import { viewChange, workingChange } from '../runtime/engine-colours.ts';
+import type { EngineView } from './render.ts';
 import { projectWorking } from './project-working.ts';
 
 /** How long a project's engine is kept after its last still. */
@@ -136,11 +137,22 @@ const engineOf = (dir: string) =>
 const fail = (what: string, a: Answer) => (a.json.error ? Effect.fail(new Error(`${what}: ${a.json.error}`)) : Effect.succeed(a));
 
 /** `rel` loaded into `e`, unless it is already and nothing it imports changed. */
-const load = (e: Engine, dir: string, rel: string) =>
+const load = (e: Engine, dir: string, rel: string, view: EngineView | undefined) =>
   Effect.gen(function* () {
     // the project's working space (ops/project-colour.ts), before any frame is drawn: a change draws every frame anew
     const working = workingChange(e, projectWorking(dir));
     if (working) yield* fail('working', yield* e.ask(working));
+    // the display view the stills leave through (docs/decisions/colour.md#views), found by the engine in the config
+    // the project's moga.json names; none for MOGA's own output
+    const asked = viewChange(e, view ? { display: view.display, view: view.view } : null);
+    if (asked) {
+      const a = yield* e.ask(asked);
+      if (a.json.error) {
+        // the engine draws through none now
+        viewChange(e, null);
+        return yield* Effect.fail(new Error(`view ${view!.display} / ${view!.view}: ${a.json.error}`));
+      }
+    }
     const src = sourceFiles(path.join(dir, rel));
     const key = JSON.stringify([src.entry, Object.entries(src.files).sort(([a], [b]) => a.localeCompare(b))]);
     if (e.loaded?.key === key) return e.loaded;
@@ -164,7 +176,7 @@ export const sessionStills = (
   dir: string,
   rel: string,
   frames: number[],
-  o: { theme?: string; outDir: string; width?: number; transparent?: boolean },
+  o: { theme?: string; outDir: string; width?: number; transparent?: boolean; view?: EngineView },
   drawPage?: (page: PageWanted) => Effect.Effect<Buffer, Error, Scope.Scope>,
 ): Effect.Effect<SessionStill[] | null, Error> =>
   Effect.scoped(
@@ -172,7 +184,7 @@ export const sessionStills = (
       const e = yield* engineOf(path.resolve(dir));
       return yield* e.permit.withPermit(
         Effect.gen(function* () {
-          const loaded = yield* load(e, dir, rel);
+          const loaded = yield* load(e, dir, rel, o.view);
           if (loaded.pages && !drawPage) return null;
           fs.mkdirSync(o.outDir, { recursive: true });
           const out: SessionStill[] = [];
