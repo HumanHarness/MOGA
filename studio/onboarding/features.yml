@@ -292,7 +292,11 @@ features:
     zh: { title: '面板', what: '左边栏的按钮打开各个面板；拖出去可以把面板放到别的位置。' }
     controls: [rail-*]
   - id: search
-    en: { title: 'Search MOGA', what: 'Search everything in the project and MOGA (⌘K), and find effects to add to a layer or a sound, a sound effect heard before it is added.' }
+    en:
+      {
+        title: 'Search MOGA',
+        what: 'Search everything in the project and MOGA (⌘K), and find effects to add to a layer or a sound, a sound effect heard before it is added.',
+      }
     zh: { title: '全局搜索', what: '搜索工程和 MOGA 里的一切（⌘K），也能找效果加到图层或声音上，声音效果可以先试听原声和加效果。' }
     controls: [palette-input, palette-effect-target-*, palette-play-original-*, palette-play-effect-*]
   - id: settings
