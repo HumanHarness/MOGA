@@ -39,7 +39,12 @@ export function engineMixer(
       // the engine holds the denoised samples under a name of their own, beside the file's
       const src = d ? `${s.src}#denoise=${d}` : s.src;
       let handed = files.get(src);
-      if (!handed) files.set(src, (handed = (d ? handSamples(e, src, denoised(s.src, d)) : Promise.resolve(null)).then((n) => n ?? hand(e, src, url(s.src)))));
+      if (!handed) {
+        const taken = d ? handSamples(e, src, denoised(s.src, d)) : Promise.resolve(null);
+        // played as recorded while the server takes the noise out: asked again on a later play
+        taken.then((t) => t?.making && setTimeout(() => files.get(src) === handed && files.delete(src), MAKING_MS));
+        files.set(src, (handed = taken.then((t) => t?.seconds ?? hand(e, src, url(s.src)))));
+      }
       const seconds = await handed;
       if (seconds === null) return null;
       const dur = Math.min(s.dur ?? Infinity, s.map ? reaches(s.map, seconds) : seconds - (s.in ?? 0));
@@ -60,16 +65,20 @@ export function engineMixer(
   };
 }
 
-/** Hands the engine samples already at its rate and channels (the stage server's /sound): their seconds, or null when
- * there is no such address or it does not answer. */
-async function handSamples(e: EngineClient, src: string, url: string | null): Promise<number | null> {
+/** How long a sound the server plays as recorded, while it takes its noise out, is kept before it is asked for again. */
+const MAKING_MS = 3000;
+
+/** Hands the engine samples already at its rate and channels (the stage server's /sound): their seconds, and whether
+ * they are the sound as recorded for now (x-moga-denoise: making), or null when there is no such address or it does
+ * not answer. */
+async function handSamples(e: EngineClient, src: string, url: string | null): Promise<{ seconds: number; making: boolean } | null> {
   if (!url) return null;
-  const bytes = await fetch(url)
-    .then((r) => (r.ok ? r.arrayBuffer() : null))
+  const got = await fetch(url)
+    .then(async (r) => (r.ok ? { bytes: await r.arrayBuffer(), making: r.headers.get('x-moga-denoise') === 'making' } : null))
     .catch(() => null);
-  if (!bytes) return null;
-  await e.ask({ op: 'sound', src }, new Uint8Array(bytes));
-  return bytes.byteLength / 4 / CHANNELS / RATE;
+  if (!got) return null;
+  await e.ask({ op: 'sound', src }, new Uint8Array(got.bytes));
+  return { seconds: got.bytes.byteLength / 4 / CHANNELS / RATE, making: got.making };
 }
 
 /** Decodes the file at `url` and hands its samples to the engine as `src`: its seconds, or null when it has no sound. */

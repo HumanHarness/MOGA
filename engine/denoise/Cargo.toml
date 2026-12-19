@@ -9,7 +9,13 @@ description = "A sound's noise taken out once, off line, by a speech model (Deep
 deep-filter-rt = "0.2.0"
 nnnoiseless = { version = "0.5.2", default-features = false }
 ndarray = "0.17"
+# its threads below the drawing thread, as the engine's decoders run (#2100)
+moga-cpu = { path = "../cpu" }
 
 [[bin]]
 name = "moga-denoise"
 path = "src/bin/moga-denoise.rs"
+
+# the browser's build (web/src): tract and its config reader draw on getrandom, which needs its JS source there
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }

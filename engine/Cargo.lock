@@ -2349,10 +2349,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "moga-cpu"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows",
+]
+
+[[package]]
 name = "moga-denoise"
 version = "0.1.0"
 dependencies = [
  "deep-filter-rt",
+ "getrandom 0.4.4",
+ "moga-cpu",
  "ndarray",
  "nnnoiseless",
 ]
@@ -2401,6 +2411,7 @@ dependencies = [
  "kurbo",
  "libc",
  "libloading 0.9.1",
+ "moga-cpu",
  "moga-format",
  "naga 31.0.1",
  "objc2 0.6.5",

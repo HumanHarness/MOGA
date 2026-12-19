@@ -90,6 +90,9 @@ struct Cache {
     frames: HashMap<String, Option<usize>>,
     /// by the file (`Voice::file`) and the window: no address is copied to find one on the sound card's thread
     windows: HashMap<(usize, usize), Arc<Vec<f32>>>,
+    /// sounds the server plays as recorded while it takes their noise out (ops/denoise-job.ts), with when it was last
+    /// asked: once it says they are done, their windows are read again
+    making: HashMap<String, Instant>,
 }
 
 struct Shared {
@@ -655,13 +658,34 @@ fn fetcher(shared: &Shared, nudged: &std::sync::mpsc::Receiver<()>) {
         };
         in_parallel(unknown, |url| {
             let have = frames_of(&url);
-            shared
-                .cache
-                .lock()
-                .expect("sound cache")
-                .frames
-                .insert(url, have);
+            let mut cache = shared.cache.lock().expect("sound cache");
+            if let Some((_, true)) = have {
+                cache.making.insert(url.clone(), Instant::now());
+            }
+            cache.frames.insert(url, have.map(|h| h.0));
         });
+        // a sound whose noise is being taken out: asked again every few seconds, and read again once it is done
+        let due: Vec<String> = {
+            let cache = shared.cache.lock().expect("sound cache");
+            cache
+                .making
+                .iter()
+                .filter(|(_, at)| at.elapsed() >= MAKING_EVERY)
+                .map(|(u, _)| u.clone())
+                .collect()
+        };
+        for url in due {
+            let done = !matches!(frames_of(&url), Some((_, true)));
+            let mut cache = shared.cache.lock().expect("sound cache");
+            if !done {
+                cache.making.insert(url, Instant::now());
+                continue;
+            }
+            cache.making.remove(&url);
+            for v in voices.iter().filter(|v| v.url == url) {
+                cache.windows.retain(|k, _| k.0 != v.file);
+            }
+        }
         // each window wanted, with the film's time it starts playing at
         let mut wanted: HashMap<(usize, usize), (f64, String)> = HashMap::new();
         {
@@ -737,12 +761,18 @@ fn in_parallel<T: Send>(items: Vec<T>, work: impl Fn(T) + Sync) {
 }
 
 /// How many frames the sound at `url` has: None when it has no sound (a video with none) or cannot be read.
-fn frames_of(url: &str) -> Option<usize> {
+/// How often a sound the server is taking the noise out of is asked about again.
+const MAKING_EVERY: Duration = Duration::from_secs(2);
+
+/// A sound's frames, and whether the server plays it as recorded for now while it takes its noise out.
+fn frames_of(url: &str) -> Option<(usize, bool)> {
     #[derive(serde::Deserialize)]
     struct Meta {
         frames: usize,
         rate: u32,
         channels: usize,
+        #[serde(default)]
+        making: bool,
     }
     let meta: Meta = ureq::get(&format!("{url}&meta"))
         .call()
@@ -751,7 +781,8 @@ fn frames_of(url: &str) -> Option<usize> {
         .read_json()
         .ok()?;
     // the server conforms every sound to the mix's rate and channels (ops/sound-conform.ts)
-    (meta.frames > 0 && meta.rate == RATE && meta.channels == CHANNELS).then_some(meta.frames)
+    (meta.frames > 0 && meta.rate == RATE && meta.channels == CHANNELS)
+        .then_some((meta.frames, meta.making))
 }
 
 /// Window `win` of the sound at `url`: its frames, interleaved stereo floats.
@@ -1058,6 +1089,7 @@ mod tests {
                 load: 1,
                 frames: HashMap::from([(url.clone(), Some(PER_WIN))]),
                 windows: HashMap::from([((0, 0), Arc::new(vec![1f32; PER_WIN * CHANNELS]))]),
+                making: HashMap::new(),
             }),
             silent: AtomicBool::new(false),
         };
@@ -1126,6 +1158,7 @@ mod tests {
                 load: 1,
                 frames: HashMap::from([(url.clone(), Some(PER_WIN))]),
                 windows: HashMap::from([((0, 0), Arc::new(sine.clone()))]),
+                making: HashMap::new(),
             }),
             silent: AtomicBool::new(false),
         };

@@ -10,7 +10,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import { footageFrameAsync, footageIndexAsync, referenceFile } from './references.ts';
-import { denoiseParam, withDenoise } from './denoise.ts';
+import { denoiseParam, readyDenoised, wantDenoise } from './denoise.ts';
 import { playIndexAsync, proxyTiming, readyProxy } from './proxy.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
@@ -176,9 +176,20 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const root = path.resolve(project.dir);
     const f = path.resolve(root, (u.searchParams.get('src') || '').replace(/^\//, ''));
     if (!f.startsWith(root + path.sep) || !fs.existsSync(f)) return (res.writeHead(404).end('not found'), true);
-    // &denoise=<model>:<reduce>: with its noise taken out (ops/denoise.ts), as a <Denoise> first in it asks
-    withDenoise(project.dir, f, denoiseParam(u.searchParams.get('denoise'))).then(
-      (c) => (u.searchParams.has('meta') ? json(res, 200, { frames: c.frames, rate: c.rate, channels: c.channels }) : sendFile(res, c.file, req.headers.range)),
+    // &denoise=<model>:<reduce>: with its noise taken out (ops/denoise.ts), as a <Denoise> first in it asks. Until that
+    // is worked out (a job, ops/denoise-job.ts) the sound is played as recorded, which is as long, frame for frame, and
+    // says so (x-moga-denoise: making), so a player that keeps what it read asks again later
+    const d = denoiseParam(u.searchParams.get('denoise'));
+    readyDenoised(project.dir, f, d).then(
+      ({ sound: c, ready }) => {
+        if (!ready) {
+          wantDenoise(project.dir, f, d!);
+          res.setHeader('x-moga-denoise', 'making');
+        }
+        return u.searchParams.has('meta')
+          ? json(res, 200, { frames: c.frames, rate: c.rate, channels: c.channels, making: !ready })
+          : sendFile(res, c.file, req.headers.range);
+      },
       (e: Error) => json(res, 500, { ok: false, error: e.message }),
     );
     return true;

@@ -2,15 +2,14 @@
 // <Audio> or a <Video> is not run as the mix plays, as the other effects are, but worked out on the conformed sound by
 // moga-denoise (engine/denoise) and kept beside it (out/footage/<file>.pcm/denoise-<model>-<reduce>.f32, in the
 // footage cache's budget), so the preview, every render and the loudness meter read the same denoised samples and pay
-// for the model once. DeepFilterNet3's files are fetched the first time it is used, pinned by size and sha256, into the
+// for the model once. The work itself is a job (ops/denoise-job.ts): a render waits for it, a preview plays the sound
+// as recorded until it is done. DeepFilterNet3's files are fetched the first time it is used, pinned by size and sha256, into the
 // MOGA home (<home>/denoise/), as the speech model's are (ops/speech/files.ts); RNNoise is built into the program.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { gunzipSync } from 'node:zlib';
 import type { SoundEffect } from '../core/sound-effect.ts';
 import { download, type Download } from './download.ts';
-import { addedToClip } from './footage-cache.ts';
 import { home } from './projects.ts';
 import { conformSound, type Conformed } from './sound-conform.ts';
 
@@ -20,10 +19,12 @@ export const denoiseBinary = () =>
   process.env.MOGA_DENOISE ?? path.join(ENGINE, 'target/release', process.platform === 'win32' ? 'moga-denoise.exe' : 'moga-denoise');
 
 /** DeepFilterNet3 as upstream publishes it (Rikorose/DeepFilterNet, MIT or Apache-2.0, code and weights): its ONNX
- * export, at the commit deep-filter-rt vendors. */
+ * export, at the commit deep-filter-rt vendors (`source`), fetched from MOGA's own copy of those very bytes
+ * (download.trymoga.app, Cloudflare R2, beside the speech model's). */
 export const DENOISE_MODEL = {
   name: 'DeepFilterNet3_onnx.tar.gz',
-  url: 'https://raw.githubusercontent.com/Rikorose/DeepFilterNet/d375b2d8309e0935d165700c91da9de862a99c31/models/DeepFilterNet3_onnx.tar.gz',
+  url: 'https://download.trymoga.app/denoise/DeepFilterNet3_onnx.tar.gz',
+  source: 'https://raw.githubusercontent.com/Rikorose/DeepFilterNet/d375b2d8309e0935d165700c91da9de862a99c31/models/DeepFilterNet3_onnx.tar.gz',
   size: 7_983_136,
   sha256: 'c94d91f70911001c946e0fabb4aa9adc37045f45a03b56008cb0c8244cb63616',
   files: ['config.ini', 'enc.onnx', 'erb_dec.onnx', 'df_dec.onnx'],
@@ -84,44 +85,26 @@ export function untar(tar: Buffer): [string, Buffer][] {
   return out;
 }
 
-const making = new Map<string, Promise<Conformed>>();
+/** Where `d`'s take on a conformed sound is kept, beside it. */
+export const denoisedPath = (c: Conformed, d: Denoise) => path.join(path.dirname(c.file), `denoise-${d.model}-${+d.reduce.toFixed(1)}.f32`);
 
-/** The samples a sound is mixed from: its file conformed (ops/sound-conform.ts), and with its noise taken out when its
- * first effect is a `<Denoise>`, worked out the first time and kept. */
-export async function soundSamples(dir: string, file: string, effects?: readonly SoundEffect[]): Promise<Conformed> {
-  return withDenoise(dir, file, denoiseOf(effects));
-}
-
-/** The conformed sound `file` with `d`'s noise taken out (none: as conformed). It is part of reading the sound, as
- * conforming it is: one process on one core (tract runs a model on one thread), a second of sound at a time, so a
- * render or a preview waits on it as on decoding the file, and takes no place in the proxies' queue (a render holds
- * that queue, so waiting in it there would wait for itself). */
-export async function withDenoise(dir: string, file: string, d: Denoise | null): Promise<Conformed> {
+/** The conformed sound `file` with `d`'s noise taken out, when it has been worked out already; null while it has not
+ * (none asked: the sound as conformed). */
+export async function readyDenoised(dir: string, file: string, d: Denoise | null): Promise<{ sound: Conformed; ready: boolean }> {
   const c = await conformSound(dir, file);
-  if (!d || c.frames === 0) return c;
-  const out = path.join(path.dirname(c.file), `denoise-${d.model}-${+d.reduce.toFixed(1)}.f32`);
-  if (fs.existsSync(out)) return { ...c, file: out };
-  let p = making.get(out);
-  if (p) return p;
-  p = (async () => {
-    if (!fs.existsSync(denoiseBinary())) throw new Error('taking noise out needs moga-denoise built: run cargo build --release -p moga-denoise in engine/');
-    const args = [d.model, String(d.reduce), c.file, out];
-    // fetched before it takes a place: a download is the network's work, not the computer's
-    if (d.model === 'deepFilterNet3') args.push(await denoiseModel());
-    await run(denoiseBinary(), args);
-    addedToClip(path.dirname(out), fs.statSync(out).size);
-    return { ...c, file: out };
-  })().finally(() => making.delete(out));
-  making.set(out, p);
-  return p;
+  if (!d || c.frames === 0) return { sound: c, ready: true };
+  const out = denoisedPath(c, d);
+  return fs.existsSync(out) ? { sound: { ...c, file: out }, ready: true } : { sound: c, ready: false };
 }
 
-function run(bin: string, args: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-    let err = '';
-    child.stderr.on('data', (b: Buffer) => (err += b.toString()));
-    child.on('error', reject);
-    child.on('close', (code) => (code ? reject(new Error(`moga-denoise: ${err.trim() || `exit ${code}`}`)) : resolve()));
-  });
+type Want = (dir: string, file: string, d: Denoise) => void;
+let wanted: Want | undefined;
+/** How the queue that works sounds out (ops/denoise-job.ts) hears that a preview plays one not worked out yet: it
+ * says so once it is loaded, as the server's operations load it. */
+export function onDenoiseWanted(f: Want) {
+  wanted = f;
+}
+/** A preview plays `file` as conformed for now and wants `d`'s take on it: worked out in the background. */
+export function wantDenoise(dir: string, file: string, d: Denoise) {
+  wanted?.(dir, file, d);
 }

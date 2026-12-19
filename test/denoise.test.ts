@@ -11,7 +11,8 @@ import { after } from 'node:test';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { engineBinary } from '../ops/engine-render.ts';
-import { denoiseBinary, denoiseOf, denoiseParam, untar } from '../ops/denoise.ts';
+import { denoiseBinary, denoiseOf, denoiseParam, readyDenoised, untar, wantDenoise } from '../ops/denoise.ts';
+import { denoised } from '../ops/denoise-job.ts';
 import { tmpProject } from './helpers.ts';
 
 const built = fs.existsSync(engineBinary()) && fs.existsSync(denoiseBinary());
@@ -92,5 +93,24 @@ test(
     assert.ok(light.integrated > clean.integrated + 10 && light.integrated < plain.integrated - 1, JSON.stringify({ plain, light, clean }));
     // a Denoise after another effect is refused, not played as recorded
     await assert.rejects(run('put_composition', { name: 'film', tsx: film('<Gate id="g" /><Denoise id="clean" />') }), /first/);
+  },
+);
+
+test(
+  'a preview plays a sound as recorded while its noise is taken out in the background, then the taken-out one',
+  { skip: !built && 'moga-denoise or moga-gpu is not built' },
+  async () => {
+    const file = path.join(dir, 'media', 'room.wav');
+    const d = { model: 'rnnoise' as const, reduce: 40 };
+    const first = await readyDenoised(dir, file, d);
+    assert.equal(first.ready, false);
+    assert.match(first.sound.file, /pcm\.f32$/, 'as recorded meanwhile, as long frame for frame');
+    wantDenoise(dir, file, d);
+    // the job the preview's ask started: a render asking now waits on it rather than starting another
+    const asked = await denoised(dir, file, d, { class: 'asked' });
+    assert.match(asked.file, /denoise-rnnoise-40\.f32$/);
+    assert.equal(fs.statSync(asked.file).size, fs.statSync(first.sound.file).size);
+    const after = await readyDenoised(dir, file, d);
+    assert.deepEqual([after.ready, after.sound.file], [true, asked.file]);
   },
 );

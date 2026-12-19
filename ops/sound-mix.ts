@@ -12,7 +12,7 @@ import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/
 import { ffmpeg } from './ffmpeg.ts';
 import { engineBinary } from './engine-render.ts';
 import { CHANNELS, RATE } from './sound-conform.ts';
-import { soundSamples } from './denoise.ts';
+import { soundSamples } from './denoise-job.ts';
 
 /** A keyframed volume (gain points, seconds from the sound's start) as an ffmpeg expression of t, the time since
  * the trimmed sound begins (off seconds into it): straight lines between the points, flat before and after. */

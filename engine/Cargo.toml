@@ -7,8 +7,9 @@ description = "Prototype: MOGA's frames drawn by its own wgpu pipelines, nativel
 
 [workspace]
 # the TSX format, compiled and checked with no GPU (engine/format): this crate paints what it compiles; and a sound's
-# noise taken out by a speech model (engine/denoise), a program of its own so moga-gpu builds without its runtime
-members = ["format", "denoise"]
+# noise taken out by a speech model (engine/denoise), a program of its own so moga-gpu builds without its runtime; and
+# the rule that work runs below the drawing thread (engine/cpu), which both follow
+members = ["format", "denoise", "cpu"]
 
 [lib]
 crate-type = ["rlib", "cdylib"]
@@ -26,6 +27,7 @@ libav = ["dep:ffmpeg-sys-next", "dep:ash", "dep:libloading"]
 
 [dependencies]
 moga-format = { path = "format" }
+moga-cpu = { path = "cpu" }
 # a sound at another speed keeps its pitch (src/mix.rs `Stretch`): storytold's WSOLA (MIT OR Apache-2.0), no
 # dependencies of its own, so the web build mixes it too. Pinned with the other craft crates.
 craft-audio-dsp = { git = "https://github.com/storytold/craft-libs", rev = "7d318385bc28770d45c5da2f2e5d1a82eed6ee95" }

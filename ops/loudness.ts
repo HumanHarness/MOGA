@@ -12,7 +12,7 @@ import type { Loudness, SoundMaster } from '../core/sound-track.ts';
 import { engineBinary } from './engine-render.ts';
 import { hasSound } from './sound-mix.ts';
 import { RATE, conformSound } from './sound-conform.ts';
-import { soundSamples } from './denoise.ts';
+import { soundSamples } from './denoise-job.ts';
 import { compileTsx } from './tsx-compile.ts';
 
 /** A composition's sound track as compiled: its sounds placed, each as long as it is heard, and its master. */

@@ -477,8 +477,7 @@ and Maier 2023; MIT or Apache-2.0, code and weights), a full-band deep filter th
 or RNNoise (Valin 2018, BSD-3-Clause), a small recurrent network, as the light one. Both run in Rust on the CPU:
 DeepFilterNet3 through tract (`deep-filter-rt`, its inference with current dependencies), RNNoise through
 `nnnoiseless`, in `moga-denoise` (engine/denoise), a program apart from moga-gpu so the engine and the app's two builds
-of it carry no model runtime. On this container's CPU a 20 s stereo sound took 0.6 s with DeepFilterNet3 and 0.15 s
-with RNNoise.
+of it carry no model runtime.
 
 It is not run as the sound plays. A model looks ahead (DeepFilterNet3 30 ms, RNNoise 10 ms) and costs far more than a
 filter, and a voice's noise does not change from one preview to the next, so it is worked out once on the conformed
@@ -489,8 +488,39 @@ mixed. Everything that mixes the sound reads those samples: a render and the lou
 (`/sound?src=…&denoise=<model>:<reduce>`). So it comes first in a sound, before the effects that run as it plays; the
 format refuses it elsewhere. `reduce` (dB) limits how far anything is lowered, keeping that share of the input, which
 sounds less processed than taking all of it. DeepFilterNet3's ONNX files (8 MB, pinned by size and sha256) are
-fetched from upstream into `<home>/denoise/` the first time it runs; RNNoise is built into the program. The browser
-tab has no server to run a model, so it plays such a sound as recorded for now.
+fetched the first time it runs, from MOGA's copy of upstream's bytes on download.trymoga.app, into `<home>/denoise/`;
+RNNoise is built into the program. The browser tab has no server to run a model, so it plays such a sound as recorded
+for now.
+
+**A long file is never held whole, and runs on the cores it is lent.** The program reads and writes a second at a
+time, so it holds its model and a few seconds of sound whatever the file's length. It takes the file out in blocks of
+5 minutes, each run in from 2 s before its start with a fresh model (so it sounds there as mid-file) and faded into the
+next over 10 ms, on as many threads as the caller lends it (`--threads`); the blocks are the file's, not the cores',
+so the result is the same, byte for byte, on any computer and any count. A block's frames are written in place, and
+it is done once its seam frames are kept aside (`<out>.part.seams/<k>`), so a run that is stopped picks up from the
+blocks it finished. A block whose two channels are the same throughout (a mono recording conformed to stereo) runs
+the model once for both: the same result, at half the work for RNNoise and two thirds for DeepFilterNet3, which
+batches its channels. Blocks of a minute ran a fresh model too often: DeepFilterNet3 takes tens of seconds to lower
+the quietest stretches as far as it does mid-file (their lowest tenth 4 dB higher over a 10-minute file), and running
+in from 10 s instead of 2 did not close that; at 5 minutes the file's quietest stretches end where one pass leaves
+them (−61.9 against −62.6 dB). On this container (4 cores) a 10-minute stereo recording with noise took:
+
+|                | One pass (before) | Mono-alike channels run once | Blocks, 2 threads |
+| -------------- | ----------------- | ---------------------------- | ----------------- |
+| DeepFilterNet3 | 44.5 s, 47 MB     | 32.5 s                       | 23.2 s, 72 MB     |
+| RNNoise        | 7.0 s, 13 MB      | 3.6 s                        | 3.6 s, 14 MB      |
+
+**It is a job, lent memory and threads by who waits on it (ops/denoise-job.ts, docs/decisions/resources.md).** A
+render, an export's mix and the loudness meter need the sound now: they borrow its memory as part of that work
+(`asked`) and take no place in the heavy-job queue, which a render holds. A preview does not wait: the stage server's
+`/sound` answers the sound as recorded (as long, frame for frame) with `x-moga-denoise: making`, and starts the job
+in the queue proxies and transcriptions share (`later`), so it never starts during a render or a gesture and gives
+its memory back when a more pressing borrowing asks, stopping after the block it is on. The native preview asks again
+every 2 s and reads its windows again once it is done; the browser preview fetches it again 3 s on. A render that
+comes to need a sound a preview's job is working on waits on that job, which from then on is the render's. The
+program runs below the Studio in priority, its threads lowered as the engine's decoders are (engine/cpu, shared by
+both), and is given two threads, what a job of that queue is counted for, until #2103 sizes it from the device's
+share.
 
 <a id="ducking"></a>
 
