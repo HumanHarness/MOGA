@@ -150,9 +150,13 @@ then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
   Enforced by: `studio/features/node-pick.ts` (the TSX pick followed into the selection), `add_note`'s `node`,
   `core/tsx-world.ts` `node`; `test/feedback-targets.test.ts`, `studio/test/graph-node-note.test.tsx`.
 - **Only this step** (_added 2026-12-19_, VeReach). A node's toolbar also has 只看这一步: the preview shows its layer
-  up to that node and leaves every other layer out. The look holds while the file is in front, whatever is picked
-  after it: the graph's header names it (只看 title-shadow) with × to see the whole picture again, the boxes its picture
-  does not use are dimmed, and the button on the node looked at turns it off. A node before Draw is drawn alone; Draw
+  up to that node and leaves every other layer out, two holds at once (the layer alone, and it only up to the step).
+  The look holds while the graph shows that layer, whatever node of it is picked or let go with Esc, and lets go by
+  itself once the graph turns to another layer, is hidden or closed, or another file comes in front: the graph is
+  where a look is made, and one kept out of its sight would leave the preview missing layers with no reason on screen.
+  While it holds, the graph's header names it (只看 title › shadow) and the preview says over its frame what it holds
+  back, each with a way to see the whole picture again; the boxes its picture does not use are dimmed, and the button
+  on the node looked at turns it off. A layer soloed by hand is the person's own choice and gets no such note. A node before Draw is drawn alone; Draw
   or an effect is what Output shows, with the effects after it left out. Nothing is written: the step is held over the
   file as written, as a held control mapping is, and a value tuned meanwhile keeps it. Particles have no picture of
   their own and are not shown alone.

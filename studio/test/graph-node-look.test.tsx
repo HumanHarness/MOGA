@@ -1,6 +1,8 @@
 // A node picked in the graph can be looked at alone (只看这一步, features/held-mapping.ts `toggleLook`): the pick
 // toolbar's button holds the step over the file as written (`$look`, ops/engine-preview.ts `lookOnly`); the graph's
-// header names it with × to let it go (graph-look.tsx), and it stays while other things are picked. In compositions/layers.tsx's `title`, its shadow.
+// header and the preview name it with × to let it go (graph-look.tsx); it stays while other nodes of the layer are
+// picked, and lets go by itself once the graph turns to another layer or is hidden. In compositions/layers.tsx's `title`,
+// its shadow.
 // Pictures land in out/studio-nsh/graph-node-look-*.png.
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/layers.tsx as compositions/layers.tsx>`
 // on its default port: nsh test --target web test/graph-node-look.test.tsx
@@ -21,7 +23,7 @@ const LAYOUT = JSON.stringify({
         axis: 'col',
         kids: [
           { t: 'stack', id: 'top', tabs: ['preview'] },
-          { t: 'stack', id: 'graph', tabs: ['graph'] },
+          { t: 'stack', id: 'graph', tabs: ['graph', 'library'] },
         ],
       },
     ],
@@ -63,13 +65,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:graph-look')).toBe(false);
     await app.screenshot(out(`graph-node-look-pick-${colorScheme}`));
 
-    // on: the graph names the step, and its boxes the picture leaves out are dimmed
+    // on: the graph and the preview name the layer and the step, and the graph's boxes the picture leaves out are dimmed
     await app.press('id:pick-look');
     expect(on()).toBe(true);
     await app.waitFor('id:graph-look', { timeout: 3000 });
+    expect(app.shows('id:preview-look')).toBe(true);
     await app.screenshot(out(`graph-node-look-on-${colorScheme}`));
 
-    // another pick keeps it: the step stays named in the graph, and the button there looks at that node instead
+    // another node of the layer keeps it: the step stays named, and the button there looks at that node instead
     await app.press('id:graph-node-plate');
     await app.waitFor('id:pick-look', { timeout: 5000 });
     expect(on()).toBe(false);
@@ -79,7 +82,29 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:graph-look')).toBe(true);
     await app.screenshot(out(`graph-node-look-kept-${colorScheme}`));
 
-    // the chip's × shows the whole picture again
+    // the preview's way out shows the whole picture again
+    await app.press('id:preview-look-end');
+    await app.waitUntil(() => !app.shows('id:graph-look') && !app.shows('id:preview-look'), { timeout: 3000 });
+
+    // the graph turning to another layer lets it go by itself
+    await app.press('id:graph-node-title-shadow');
+    await app.press('id:pick-look');
+    await app.waitFor('id:graph-look', { timeout: 3000 });
+    await app.press('id:tsx-layer-badge');
+    await app.waitUntil(() => !app.shows('id:preview-look'), { timeout: 3000 });
+
+    // the graph's × lets it go as well
+    await app.press('id:tsx-layer-title');
+    await app.press('id:graph-node-title-shadow');
+    await app.press('id:pick-look');
+    await app.waitFor('id:graph-look', { timeout: 3000 });
     await app.press('id:graph-look-end');
-    await app.waitUntil(() => !app.shows('id:graph-look'), { timeout: 3000 });
+    await app.waitUntil(() => !app.shows('id:preview-look'), { timeout: 3000 });
+
+    // and so does the graph going behind another tab
+    await app.press('id:pick-look');
+    await app.waitFor('id:preview-look', { timeout: 3000 });
+    await app.press('id:handle-library');
+    await app.waitUntil(() => !app.shows('id:preview-look'), { timeout: 3000 });
+    await app.screenshot(out(`graph-node-look-hidden-${colorScheme}`));
   });
