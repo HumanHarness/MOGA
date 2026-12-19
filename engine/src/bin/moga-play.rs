@@ -297,7 +297,10 @@ impl App {
         }
         // a frame kept whole before is drawn from memory: found by its film frame (the window's size and the
         // composition never change here), nothing is sampled, hashed or painted for it
-        let place = film as u64;
+        let place = moga_gpu::frame_cache::Place {
+            at: film as u64,
+            film: film as i64,
+        };
         if let Some(c) = &mut self.cache {
             c.give_way();
         }
