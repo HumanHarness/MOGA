@@ -20,7 +20,7 @@ export async function inParallel<T>(
 ): Promise<void> {
   if (signal?.aborted) throw new Error('cancelled');
   if (!items.length) return;
-  const bytes = Number.isFinite(budget) ? Semaphore.makeUnsafe(budget) : null;
+  const bytes = Number.isFinite(budget) ? permits(budget) : null;
   const one = (x: T) => {
     const run = Effect.tryPromise({ try: (stop) => work(x, stop), catch: (e) => e });
     return bytes ? bytes.withPermits(Math.max(0, Math.min(size(x), budget)))(run) : run;
@@ -29,6 +29,34 @@ export async function inParallel<T>(
     throw signal?.aborted ? new Error('cancelled') : e;
   });
 }
+
+/** One permit per byte of a transfer budget: inParallel's for one list, gate's for transfers asked one by one. */
+const permits = (budget: number) => Semaphore.makeUnsafe(budget);
+
+/** The same bound as inParallel's for transfers asked for one by one rather than as a list (live sync asks for each
+ * file it lacks as it hears of it, ops/live-copy.ts fetch): `run(size, work)` waits until `budget` has room for size,
+ * counted as at least budget / n() so that no more than n() run at once (one larger than the budget runs alone), then
+ * runs work. Before, a copy joining a project started a download of every file at once (234 at once for a 485-file
+ * project), each held whole in memory once its chunks were in. halted: the asker stopped while this waited its turn
+ * (a live copy stopped: what it fetched would be thrown away), so work is not started and the turn goes to the next. */
+export function gate(budget: number, n: () => number) {
+  const bytes = permits(budget);
+  return <A>(size: number, work: () => Promise<A>, halted?: () => boolean): Promise<A> =>
+    Effect.runPromise(
+      bytes.withPermits(Math.min(budget, Math.max(Math.ceil(budget / Math.max(1, n())), size)))(
+        Effect.tryPromise({ try: () => (halted?.() ? Promise.reject(new Error('stopped')) : work()), catch: (e) => e }),
+      ),
+    );
+}
+
+/** How many files a project opens with at once. Opening the 224-file sample (12.4 MB) took 7.7 s at 6, 4.6 s at 12,
+ * 2.5 s at 24, 1.7 s at 48 and 2.4 s at 96; with 150 ms more latency 12.2 s at 6, 2.8 s at 48. A setting, so a
+ * benchmark can try others. */
+export const openTuning = { atOnce: 48, upAtOnce: 8, budget: 256 * 1024 * 1024 };
+
+/** Every live copy's downloads in this process (ops/live-sync.ts hubMedia), held to an open's numbers: as many at once,
+ * and as many bytes in memory at once, as opening a project takes. */
+export const liveDownloads = gate(openTuning.budget, () => openTuning.atOnce);
 
 /** How long a request to the Hub may take before it is given up (a small JSON call, and one chunk sent: 4 MiB on a
  * slow line), and the first wait before a retry. Tests shorten them. */

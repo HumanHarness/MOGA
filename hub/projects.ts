@@ -342,6 +342,7 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
       return json(
         {
           error: `this save needs ${mb(r.used ?? 0)} of cloud space and you have ${mb(quota!)}; delete a cloud project or leave large media out`,
+          full: true,
           used: r.used,
           quota,
         },

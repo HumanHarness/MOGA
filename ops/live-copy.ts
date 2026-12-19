@@ -662,7 +662,7 @@ export class LiveSync {
     const job = (async () => {
       // none: kept from a try before (Arrived), not fetched again; null: tried again soon (a cut download resumes)
       const progress = (done: number) => (this.received.set(f, done), this.emit());
-      const bytes = this.arrived.has(f, want) ? undefined : await this.o.media!.fetch(f, want.$bytes, progress).catch(() => null);
+      const bytes = this.arrived.has(f, want) ? undefined : await this.o.media!.fetch(f, want.$bytes, progress, () => this.stopped).catch(() => null);
       if (bytes === null) return void later(10_000);
       await new Promise<void>((done) =>
         this.queue(async () => {

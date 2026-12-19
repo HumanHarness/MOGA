@@ -34,6 +34,8 @@ import {
   uploadFile,
   type Progress,
 } from './cloud.ts';
+import { liveDownloads } from './cloud-parallel.ts';
+import { hereAlready } from './cloud-files.ts';
 import { home, idOf, onMoved } from './projects.ts';
 import { projectE2ee, sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
@@ -257,7 +259,7 @@ export function hubMedia(
             .then(() => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size), seal })),
         )
         .then(() => {}),
-    fetch: (rel, f, progress) => {
+    fetch: (rel, f, progress, halted) => {
       let done = 0;
       const onBytes = (n: number) => progress?.((done += n));
       const seal = dir ? trySealOf(dir) : null;
@@ -265,7 +267,9 @@ export function hubMedia(
       // the whole file again for nothing); the copy keeps it on its way and tries again (live-copy.ts fetch)
       if (dir && !seal && projectE2ee(dir)) return Promise.reject(new Error(`${rel} is end-to-end encrypted and this device has no key for it`));
       // a shared view reads by its link's token, not the person's own access to the room
-      return share ? fetchFile(`share=${share}`, rel, f, { onBytes, seal }) : fetchBytes(room, rel, f, { onBytes, seal });
+      const get = async () =>
+        (dir && hereAlready(dir, rel, f)) || (share ? fetchFile(`share=${share}`, rel, f, { onBytes, seal }) : fetchBytes(room, rel, f, { onBytes, seal }));
+      return liveDownloads(f.size, get, halted);
     },
     // cleared as for a full space: once its upload is under way (reserveFile)
     held: (rel) => say(rel, { device: thisDevice().name, state: 'locked' }),
