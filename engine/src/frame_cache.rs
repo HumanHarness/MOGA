@@ -350,18 +350,56 @@ impl FrameCache {
         view: &wgpu::TextureView,
     ) {
         self.stats.misses += 1;
-        let (width, height, format) = {
-            let v = view.texture();
-            (v.width(), v.height(), v.format())
-        };
+        let v = view.texture();
+        self.paint(
+            gpu,
+            key,
+            place,
+            prims,
+            whole,
+            (v.width(), v.height(), v.format()),
+            Some(view),
+        );
+    }
+
+    /// Draws `prims` for `place` into a texture of the cache's of `size`, shown nowhere, and keeps it under the
+    /// place's key ([`FrameCache::place_key`]) when `whole`: a host filling the frames it will play while it rests.
+    /// Whether it was kept (not when not whole, or there is no room).
+    pub fn fill(
+        &mut self,
+        gpu: &mut Renderer,
+        place: Place,
+        prims: &Prims,
+        whole: bool,
+        size: (u32, u32, wgpu::TextureFormat),
+    ) -> bool {
+        let key = self.place_key(place);
+        self.paint(gpu, key, Some(place), prims, whole, size, None)
+    }
+
+    /// Paints `prims` through a texture of the cache's of `size` into `view`, if any, keeping it under `key` when
+    /// `whole`; whether it was kept.
+    #[allow(clippy::too_many_arguments)]
+    fn paint(
+        &mut self,
+        gpu: &mut Renderer,
+        key: u128,
+        place: Option<Place>,
+        prims: &Prims,
+        whole: bool,
+        (width, height, format): (u32, u32, wgpu::TextureFormat),
+        view: Option<&wgpu::TextureView>,
+    ) -> bool {
         let bytes = u64::from(width)
             * u64::from(height)
             * u64::from(format.block_copy_size(None).unwrap_or(4));
         // a frame that will not be kept is drawn straight into the view: through a texture of the cache's, every
         // miss of 16 tracks of 4K in real time (one frame in 2,000 kept) cost about 4 ms more (BEAR-PC)
         if !whole || !self.room(bytes, (width, height, format)) {
-            gpu.draw(prims, view);
-            return;
+            if let Some(view) = view {
+                gpu.draw(prims, view);
+            }
+            return false;
         }
         let texture = match self.spare.take() {
             Some(t) if t.width() == width && t.height() == height && t.format() == format => t,
@@ -369,11 +407,13 @@ impl FrameCache {
         };
         let pages_late = gpu.outside_stale + gpu.outside_behind;
         gpu.draw(prims, &texture.create_view(&Default::default()));
-        self.copy(gpu, &texture, view);
+        if let Some(view) = view {
+            self.copy(gpu, &texture, view);
+        }
         // a page late or behind as it drew: not kept
         if gpu.outside_stale + gpu.outside_behind != pages_late {
             self.spare = Some(texture);
-            return;
+            return false;
         }
         let charge = self.ledger.charge(Class::Later, bytes);
         self.stats.kept += 1;
@@ -392,6 +432,7 @@ impl FrameCache {
                 charge,
             },
         );
+        true
     }
 
     /// Gives back, least recently shown first, until the ledger holds no more than the cache fills it to: the clips'
@@ -891,6 +932,33 @@ mod tests {
         assert_eq!(cache.stats().disk.missed, 1);
         assert!(!at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A frame filled while the preview rests is drawn nowhere and found at its place as if it had been played.
+    #[test]
+    fn a_frame_filled_is_found_at_its_place() {
+        let mut gpu = renderer();
+        let mut painter = crate::Painter::new(false);
+        let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+        let red = frame("#ff0000", None);
+        let format = gpu.target(16, 8).format();
+        let (prims, _) = painter.paint(&red);
+        assert!(cache.fill(&mut gpu, SEVEN, &prims, true, (16, 8, format)));
+        let (hit, filled) = at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+        assert!(hit);
+        let mut fresh = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+        assert_eq!(
+            at_place(&mut fresh, &mut gpu, &mut painter, &red, SEVEN).1,
+            filled
+        );
+        // a frame not drawn whole is not kept
+        assert!(!cache.fill(
+            &mut gpu,
+            Place { at: 8, film: 1 },
+            &prims,
+            false,
+            (16, 8, format)
+        ));
     }
 
     /// Past its budget a folder lets go of the frames used longest ago, down to four fifths of it.

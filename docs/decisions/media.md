@@ -291,7 +291,13 @@ playing paces itself (#2093). Places are keyed by the composition's identity, wh
 maps in order, so they name the same frames after the project is opened again. Writing never holds up the drawing
 thread: the copy back from the GPU is waited for and the frame encoded and handed over on a thread of its own, and at
 most three frames (`IN_FLIGHT`, 33 MB each at 4K) are on their way; one kept while that many are is kept in memory
-only. `moga-play` and tests keep them in a folder of their own (`disk::Folder`).
+only. `moga-play` and tests keep them in a folder of their own (`disk::Folder`). While the preview rests, the stage
+fills the frames of the seconds that played slow, nearest the playhead first, as the web version bakes them
+(`playback::Heavy`): a second is heavy when more than a tenth of its frames took longer than their time (exact) or
+were skipped by the clock (real time). It waits 0.6 s of rest (`REST`), draws one frame a draw into the cache, not
+the view (`FrameCache::fill`), and so to disk, and stops when anything is asked of the preview, when the cache has no
+room, or after 30 fills that kept nothing; it fills only once the frame shown is kept, so filling never moves the
+clips away from a frame still to be drawn.
 
 Two models check this design with TLC. `formal/play-clock` plays a film exact and in real time against a clock, with
 edits and undos between draws: a frame shown from the cache is the frame as it would draw now, a draw is kept under the

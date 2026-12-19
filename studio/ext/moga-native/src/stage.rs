@@ -44,7 +44,7 @@ use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::disk::Store;
 use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
 use moga_gpu::gpu::Renderer;
-use moga_gpu::playback::{FrameCosts, PREROLL, Playback, frame_start};
+use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
 use moga_gpu::scene::Item;
 use moga_gpu::time::Rate;
@@ -338,6 +338,38 @@ fn stamp(origin: &str) -> String {
         .and_then(|mut r| r.body_mut().read_json::<JsonValue>().ok())
         .and_then(|j| j["stamp"].as_str().map(str::to_owned))
         .unwrap_or_default()
+}
+
+/// Fills in a row that keep nothing (a clip that never comes, a frame that never draws whole, no room) before a resting
+/// preview stops filling until it rests again.
+const FILL_TRIES: u32 = 30;
+
+/// `drawn` laid out in a view of `view` pixels: the composition where the Studio's canvas puts it (`placed`), or fitted
+/// and centred.
+fn lay_out(drawn: &mut moga_gpu::scene::Frame, view: (u32, u32), placed: Option<Placed>) {
+    let (w, h) = (view.0 as f64, view.1 as f64);
+    let matrix = placing((drawn.width, drawn.height), (w, h), placed);
+    drawn.items.insert(
+        0,
+        Item::Push {
+            streak: None,
+            blur: 0.0,
+            matrix,
+            opacity: 1.0,
+            clip: None,
+            corners: None,
+            grade: None,
+            filter: None,
+            blend: Default::default(),
+            blend_space: None,
+            mask: None,
+            warp: None,
+            displace: None,
+        },
+    );
+    drawn.items.push(Item::Pop);
+    drawn.width = w;
+    drawn.height = h;
 }
 
 /// The frames the frame cache keeps on disk, through the project's server: `out/baked/engine/`, within the preview's
@@ -664,7 +696,17 @@ pub struct Stage {
     /// the last film frame shown while playing exact, not yet counted in `costs`: when its render began, how long it
     /// took, and whether the cache kept it. Its cost is counted at the next frame, when the time between the two shows
     /// what the render alone did not (the GPU's share, the wait for the display) if that frame was behind.
-    costing: Option<(Instant, f64, bool)>,
+    costing: Option<(Instant, f64, bool, i64)>,
+    /// the seconds of the composition shown that played slow: filled into the frame cache while the preview rests
+    heavy: Heavy,
+    /// the film frame last drawn playing in real time, to tell a frame the clock skipped
+    played: Option<i64>,
+    /// when the preview began to rest (paused, nothing asked of it): heavy seconds are filled once it has for [`REST`]
+    rested: Option<Instant>,
+    /// fills that kept nothing since the preview began to rest: past [`FILL_TRIES`] it stops filling
+    fill_failures: u32,
+    /// the composition whose seconds `heavy` counts
+    heavy_of: String,
     /// the protocol requests the Studio asked (`asks`), and the newest id answered
     asks: Vec<(u64, JsonValue)>,
     answered: u64,
@@ -815,6 +857,12 @@ impl Stage {
                                 && let Some(tuned) = tune_in_place(comp, &h.over)
                             {
                                 self.here = Some(Here { over: h.over, tuned });
+                            }
+                            // another composition: what played slow was another's
+                            let id = loaded.session.comp.as_ref().map(|c| c.id.clone()).unwrap_or_default();
+                            if id != self.heavy_of {
+                                self.heavy.forget();
+                                self.heavy_of = id;
                             }
                             self.shown = Some(loaded);
                             self.pickable = pickable;
@@ -1025,6 +1073,9 @@ impl GpuRenderer for Stage {
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        // anything asked of the preview ends its rest: filling waits until it rests again
+        self.rested = None;
+        self.fill_failures = 0;
         match name {
             // every load is fetched and answered, the same source again too, as the engine page answers each: a load
             // left unanswered (a theme change of a TSX composition asks for the same URL) had the Studio's watchdog
@@ -1279,30 +1330,7 @@ impl GpuRenderer for Stage {
                     return;
                 }
             };
-            // drawn at the view's size: the composition where the Studio's canvas puts it, or fitted and centred
-            let (w, h) = (width as f64, height as f64);
-            let matrix = placing((drawn.width, drawn.height), (w, h), self.placed);
-            drawn.items.insert(
-                0,
-                Item::Push {
-                    streak: None,
-                    blur: 0.0,
-                    matrix,
-                    opacity: 1.0,
-                    clip: None,
-                    corners: None,
-                    grade: None,
-                    filter: None,
-                    blend: Default::default(),
-                    blend_space: None,
-                    mask: None,
-                    warp: None,
-                    displace: None,
-                },
-            );
-            drawn.items.push(Item::Pop);
-            drawn.width = w;
-            drawn.height = h;
+            lay_out(&mut drawn, (width, height), self.placed);
             // playing, a frame is kept by its place alone: hashing a heavy frame can take longer than drawing it
             let key = if self.playback.playing() {
                 Some(cache.place_key(place))
@@ -1365,12 +1393,14 @@ impl GpuRenderer for Stage {
         // exact playing paces itself by what its frames cost: those after this one, each drawn or found in the cache
         if self.playback.playing() && exact {
             let fps = rate.num as f64 / rate.den.max(1) as f64;
-            if let Some((at, took, kept)) = self.costing.take() {
+            if let Some((at, took, kept, was)) = self.costing.take() {
                 let gap = begun.saturating_duration_since(at).as_secs_f64();
-                self.costs
-                    .observe(kept, if self.behind { took.max(gap) } else { took }, fps);
+                let cost = if self.behind { took.max(gap) } else { took };
+                self.costs.observe(kept, cost, fps);
+                // a frame that took longer than its time played slow
+                self.heavy.played(was, fps, cost > 1.0 / fps);
             }
-            self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none()));
+            self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none(), film));
             let ends = session
                 .comp
                 .as_ref()
@@ -1386,6 +1416,73 @@ impl GpuRenderer for Stage {
             self.playback.aim_pace(self.costs.aim(ahead, fps));
         } else {
             self.costing = None;
+        }
+        // playing in real time, a frame the clock skipped played slow
+        if self.playback.playing() && !exact {
+            let fps = rate.num as f64 / rate.den.max(1) as f64;
+            self.heavy
+                .played(film, fps, self.played.is_some_and(|p| film > p + 1));
+            self.played = Some(film);
+        } else {
+            self.played = None;
+        }
+        // resting, the frames of the heavy seconds nearest the playhead are filled into the cache, one a draw
+        if self.playback.playing() || self.request.is_some() {
+            self.rested = None;
+        } else if self.fill_failures < FILL_TRIES
+            && let Some(cache) = &mut self.cache
+            && let Some(comp) = &session.comp
+        {
+            let fps = rate.num as f64 / rate.den.max(1) as f64;
+            let ends = (comp.duration * fps).ceil() as i64;
+            let size = (width, height, frame.target().texture().format());
+            let placed = self.placed;
+            let held = |c: &FrameCache, f: i64| c.holds_place(place_of(f, (width, height), placed));
+            let rested = *self.rested.get_or_insert(begun);
+            // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back
+            let next = held(cache, film)
+                .then(|| self.heavy.to_fill(film, fps, ends, |f| held(cache, f)))
+                .flatten();
+            if let Some(f) = next {
+                let due = rested + Duration::from_secs_f64(REST);
+                if begun < due {
+                    if let Some(ticker) = &self.ticker {
+                        ticker.at(due);
+                    }
+                } else if let Ok(mut drawn) = session.frame_at(At {
+                    frame: f,
+                    rate: *rate,
+                }) {
+                    lay_out(&mut drawn, (width, height), placed);
+                    let (prims, _) = session.painter.paint(&drawn);
+                    let whole = painted_whole(&session.painter, &prims);
+                    let kept = cache.fill(
+                        gpu,
+                        place_of(f, (width, height), placed),
+                        &prims,
+                        whole,
+                        size,
+                    );
+                    if kept {
+                        self.fill_failures = 0;
+                        if let Some(waker) = &self.waker {
+                            waker.wake();
+                        }
+                    } else if whole {
+                        // no room: the cache is full
+                        self.fill_failures = FILL_TRIES;
+                    } else {
+                        // a clip or picture not there yet: tried again once it is
+                        self.fill_failures += 1;
+                        if let (Some(media), Some(waker)) = (&session.painter.media, &self.waker) {
+                            let waker = waker.clone();
+                            media.redraw_when_ready(move || waker.wake());
+                        }
+                    }
+                } else {
+                    self.fill_failures += 1;
+                }
+            }
         }
         // kept for a frame shown from the cache too: exact playing holds the film to the frame after it
         self.last = self

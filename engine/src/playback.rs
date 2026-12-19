@@ -296,6 +296,63 @@ impl FrameCosts {
     }
 }
 
+/// Past this share of a second's frames played slow, the second is heavy ([`Heavy`]), as the web's bake has it
+/// (`runtime/engine-bake.ts`).
+pub const HEAVY: f64 = 0.1;
+
+/// How long a preview rests before it fills the frames of heavy seconds ([`Heavy::to_fill`]), as the web's bake waits.
+pub const REST: f64 = 0.6;
+
+/// The seconds of a film that played slow: frames drawn later than their time (exact) or skipped by the clock (real
+/// time). While the preview rests, a host fills their frames into its frame cache, the second nearest the playhead
+/// first, so they play at the film's rate the next time.
+#[derive(Clone, Debug, Default)]
+pub struct Heavy {
+    /// frames played and frames played slow, by second
+    seconds: std::collections::BTreeMap<i64, (u32, u32)>,
+}
+
+impl Heavy {
+    /// Film frame `film` of a film at `fps` was played, `slow` or not.
+    pub fn played(&mut self, film: i64, fps: f64, slow: bool) {
+        let second = film.div_euclid(fps.round().max(1.0) as i64);
+        let counts = self.seconds.entry(second).or_default();
+        counts.0 += 1;
+        counts.1 += slow as u32;
+    }
+
+    /// Forgets every second: another composition is shown.
+    pub fn forget(&mut self) {
+        self.seconds.clear();
+    }
+
+    /// Whether `second` played slow in more than [`HEAVY`] of its frames.
+    pub fn heavy(&self, second: i64) -> bool {
+        self.seconds
+            .get(&second)
+            .is_some_and(|&(frames, slow)| slow as f64 > HEAVY * frames as f64)
+    }
+
+    /// The next frame to fill while the preview rests at film frame `at`: the first one `held` does not answer for, in
+    /// the heavy second nearest `at` (the one it is in first, then after and before it in turn), up to film frame
+    /// `ends`. None once every heavy second is filled.
+    pub fn to_fill(&self, at: i64, fps: f64, ends: i64, held: impl Fn(i64) -> bool) -> Option<i64> {
+        let per = fps.round().max(1.0) as i64;
+        let here = at.div_euclid(per);
+        let mut heavy: Vec<i64> = self
+            .seconds
+            .keys()
+            .copied()
+            .filter(|&s| self.heavy(s))
+            .collect();
+        heavy.sort_by_key(|&s| ((s - here).abs(), s < here));
+        heavy
+            .into_iter()
+            .flat_map(|s| (s * per).max(0)..((s + 1) * per).min(ends))
+            .find(|&f| !held(f))
+    }
+}
+
 /// The start of the frame that holds `t`, at `fps`. A frame's own start counts as in it, though `t * fps` comes out a
 /// hair under its number (123 / 30 * 30 is 122.99999…): exact playing clamps `t` to a frame's start, and without the
 /// allowance it drew the frame before again forever, as `render` takes film frames with the same allowance.
@@ -541,6 +598,34 @@ mod tests {
         assert!(now.slowed && !now.behind);
         assert!((now.t - 0.1).abs() < 1e-9, "{}", now.t);
         assert_eq!(p.clock_of(0.2), Some(secs(1.4)));
+    }
+
+    #[test]
+    fn the_heavy_seconds_nearest_the_playhead_are_filled_first() {
+        let mut h = Heavy::default();
+        // seconds 1 and 3 heavy (a fifth slow), 2 just past a tenth (4 of 30), 0 and 4 under it (1 of 30)
+        for f in 0..150 {
+            let slow = match f / 30 {
+                1 | 3 => f % 5 == 0,
+                2 => f == 60 || f == 61 || f == 62 || f == 63,
+                _ => f % 30 == 0,
+            };
+            h.played(f, 30.0, slow);
+        }
+        assert!(!h.heavy(0) && h.heavy(1) && h.heavy(2) && h.heavy(3) && !h.heavy(4));
+        // resting in second 3: its frames first, then 2 (as near as 4, which is light), then 1
+        assert_eq!(h.to_fill(100, 30.0, 150, |_| false), Some(90));
+        assert_eq!(h.to_fill(100, 30.0, 150, |f| f < 115), Some(115));
+        assert_eq!(h.to_fill(100, 30.0, 150, |f| f >= 90), Some(60));
+        assert_eq!(h.to_fill(100, 30.0, 150, |f| f >= 60), Some(30));
+        assert_eq!(h.to_fill(100, 30.0, 150, |_| true), None);
+        // past the end: nothing
+        assert_eq!(
+            h.to_fill(100, 30.0, 95, |f| (60..95).contains(&f)),
+            Some(30)
+        );
+        h.forget();
+        assert_eq!(h.to_fill(100, 30.0, 150, |_| false), None);
     }
 
     #[test]
