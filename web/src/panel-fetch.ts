@@ -4,3 +4,4 @@ const none = (): never => {
 };
 export const send = none;
 export const answer = none;
+export const save = none;

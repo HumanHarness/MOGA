@@ -5,13 +5,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { leaseOf } from '../extension-access.ts';
 import type { Lease } from '../extension-lease.ts';
 import { takeIn } from '../media-ids.ts';
 import type { Operation } from '../operation.ts';
-import { send } from '../panel/fetch.ts';
+import { save } from '../panel/fetch.ts';
 import { home } from '../projects.ts';
 import { prepareProxy } from '../proxy.ts';
 import { mediaKind } from '../references.ts';
@@ -21,28 +19,10 @@ const KINDS = ['image', 'video', 'audio'];
 
 /** Downloads to a file among the parts of other downloads, which are swept a day later if nothing takes them. */
 async function part(lease: Lease, url: string, signal: AbortSignal): Promise<string> {
-  const res = await send(lease.hosts, { url }, signal);
-  if (res.statusCode !== 200) {
-    res.destroy();
-    throw new Error(`The service answered ${res.statusCode}, not the file`);
-  }
   const file = path.join(home(), 'downloads', `x-${crypto.randomBytes(8).toString('hex')}.part`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  try {
-    let bytes = 0;
-    const count = new Transform({
-      transform(chunk: Buffer, _, done) {
-        bytes += chunk.length;
-        done(bytes > MAX_BYTES ? new Error(`The file is larger than ${MAX_BYTES / 1024 ** 3} GB`) : null, chunk);
-      },
-    });
-    await pipeline(res, count, fs.createWriteStream(file, { flags: 'wx' }), { signal });
-    if (!bytes) throw new Error('The service sent an empty file');
-    return file;
-  } catch (e) {
-    fs.rmSync(file, { force: true });
-    throw e;
-  }
+  await save(lease.hosts, url, file, MAX_BYTES, signal);
+  return file;
 }
 
 export const BRING_MEDIA: Operation = {
