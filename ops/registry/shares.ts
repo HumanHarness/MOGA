@@ -5,6 +5,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import * as shares from '../cloud-share.ts';
 import { reportTo } from '../download.ts';
 import { projectE2ee } from '../seal.ts';
+import { bindingOf } from '../cloud.ts';
 
 export const SHARE_OPERATIONS: Operation[] = [
   rpcOperation('cloud_share_info', {
@@ -21,8 +22,9 @@ export const SHARE_OPERATIONS: Operation[] = [
     description:
       "Share this cloud project publicly, or change what its link shows: a read-only link (url) anyone opens in a browser without an account, showing the project as it is now (its live-synced room, else its newest cloud save), as a view link in Figma does. Its work always; chats, version history, documents and feedback only when named in include. Plus, Pro and Studio only (the trial too); an organization's project only when its policy allows (hub_org_share_policy). The token stays the same as options change; cloud_share_reset makes a new one. Save the project to the cloud first (cloud_save).",
     run: (ctx, i) => {
-      // a link's visitors hold no key: an end-to-end encrypted project's media would not open (ops/seal.ts)
-      if (!i.id && projectE2ee(ctx.project.dir))
+      // a link's visitors hold no key: an end-to-end encrypted project's media would not open (ops/seal.ts); named by
+      // its own cloud id (the start screen's cloud list) it is the same project
+      if ((!i.id || i.id === bindingOf(ctx.project.dir)?.project) && projectE2ee(ctx.project.dir))
         throw new Error('this project is end-to-end encrypted, so a public link could not show its media: turn that off first (e2ee_project { on: false })');
       return shares.share(ctx.project.dir, { include: i.include, allow_copy: i.allow_copy, allow_download: i.allow_download, start: i.start, id: i.id });
     },
