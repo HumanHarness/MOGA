@@ -47,8 +47,8 @@ const openOrg = async (id: string) => {
   const o = await act(`open-${id}`, (w) => rpc('hub_org', { id }, w));
   if (o) shown.set(o);
 };
-const refresh = (o: Org | { left: string } | { deleted: true } | undefined) => {
-  // left or deleted: the next one, if any, is shown
+const refresh = (o: Org | { left: string } | { removed: string } | { deleted: true } | undefined) => {
+  // left, deleted, or removed while WorkOS could not be read: the next one, if any, is shown
   shown.set(o && 'members' in o ? o : null);
   void loadOrgs().then(showFirst);
 };

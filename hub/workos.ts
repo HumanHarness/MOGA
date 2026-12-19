@@ -78,6 +78,21 @@ export async function workosGone(env: Env, path: string): Promise<void> {
   }
 }
 
+/** Ends at WorkOS the memberships a removal from this organization has not ended yet (`list`, else those its space
+ * has; space-orgs.ts ending_memberships): each that WorkOS ends, or finds gone, leaves the list; one it fails to end
+ * stays there, keeping its person off the roster, for the next try (the organization's next removal, or its person's
+ * next read of WorkOS). Never fails: whoever tries has done their own part already. */
+export async function endMemberships(env: Env, org: string, list?: string[]): Promise<void> {
+  const todo = list ?? (await orgAsk(env, org, { op: 'ending' })).ending ?? [];
+  const done: string[] = [];
+  for (const m of todo)
+    await workosGone(env, `/user_management/organization_memberships/${encodeURIComponent(m)}`).then(
+      () => done.push(m),
+      (e: Error) => console.error(`workos: membership ${m} of ${org} not ended yet: ${e.message}`),
+    );
+  if (done.length) await orgAsk(env, org, { op: 'ending', done });
+}
+
 /** Who runs MOGA Hub besides its token: a person with the role ADMIN_ROLE in the WorkOS organization HUB_ADMIN_ORG
  * (MOGA's own, set in the WorkOS dashboard). They review uploads, see the people and set plans, as MOGA's token may. */
 export const ADMIN_ROLE = 'org-moga-admin';
@@ -129,6 +144,8 @@ async function refresh(env: Env, user: string, again = true): Promise<Fresh> {
     if (!me || (me.membership && me.membership !== m.id)) {
       const joined = await orgAsk(env, m.organization_id, { op: 'member', user, role: 'member', membership: m.id, join: true });
       me = joined.members?.find((x) => x.user === user);
+      // a membership the Hub removed and WorkOS has not ended yet: WorkOS answers now, so end what is left
+      if (joined.ending?.includes(m.id)) await endMemberships(env, m.organization_id, joined.ending);
     }
     // a roster with a newer membership than this read listed has no role for this one: the read did not find it
     if (me && (!me.membership || me.membership === m.id)) {

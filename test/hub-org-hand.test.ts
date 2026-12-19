@@ -165,8 +165,11 @@ test('an admin lowering the person the owner hands the organization to meanwhile
   assert.equal((await cached('user_h3'))[org], 'owner', 'their own record is not lowered');
 });
 
-test('WorkOS failing once the space has removed someone: they stay removed, and no read of WorkOS brings them back', async (t) => {
-  const { adm, org } = await team('user_o4', 'user_a4', 'user_h4');
+const ending = async (org: string) => (await orgAsk(env, org, { op: 'ending' })).ending ?? [];
+
+test('WorkOS failing once the space has removed someone: the removal stands, they stay out, and the next removal ends them at WorkOS', async (t) => {
+  const { own, adm, org } = await team('user_o4', 'user_a4', 'user_h4');
+  const held = () => fake.memberships.filter((m) => m.user_id === 'user_h4' && m.organization_id === org);
   t.after(() => fake.down(0));
   race(
     org,
@@ -174,13 +177,70 @@ test('WorkOS failing once the space has removed someone: they stay removed, and 
     async () => fake.down(503),
     'after',
   );
-  assert.equal((await adm(`/v1/orgs/${org}/members/user_h4`, { method: 'DELETE' })).status, 500);
+  // the space has decided: the person is removed, whatever WorkOS answers after
+  const r = await adm(`/v1/orgs/${org}/members/user_h4`, { method: 'DELETE' });
+  // WorkOS is down, so the organization's invitations cannot be read for its view: the answer names who went
+  assert.deepEqual([r.status, r.body], [200, { id: org, removed: 'user_h4' }]);
   fake.down(0);
-  assert.equal(fake.memberships.filter((m) => m.user_id === 'user_h4' && m.organization_id === org).length, 1, 'left at WorkOS');
+  assert.equal(held().length, 1, 'left at WorkOS');
+  assert.deepEqual(await ending(org), [held()[0]!.id], 'the space still means to end it');
   assert.equal((await cached('user_h4'))[org], undefined);
-  assert.equal((await (await person('user_h4'))('/v1/me/orgs')).body.orgs.length, 0, 'a read of WorkOS keeps them out');
-  assert.deepEqual(await roles(org), [
-    ['user_o4', 'owner'],
-    ['user_a4', 'admin'],
-  ]);
+  // a removal asked for again finds nobody to remove
+  assert.equal((await adm(`/v1/orgs/${org}/members/user_h4`, { method: 'DELETE' })).status, 404);
+  // the organization's next removal ends the membership left at WorkOS
+  assert.equal((await own(`/v1/orgs/${org}/members/user_a4`, { method: 'DELETE' })).status, 200);
+  assert.equal(held().length, 0, 'ended at WorkOS');
+  assert.deepEqual(await ending(org), []);
+  assert.deepEqual(await roles(org), [['user_o4', 'owner']]);
+});
+
+test('a membership WorkOS failed to end stays out however many removals come after, until a later try ends it', async (t) => {
+  const { adm, org } = await team('user_o5', 'user_a5', 'user_h5');
+  const held = () => fake.memberships.filter((m) => m.user_id === 'user_h5' && m.organization_id === org);
+  const deletes = (method: string, path: string) => (method === 'DELETE' && path.startsWith('/user_management/organization_memberships/') ? 503 : undefined);
+  fake.refuse(deletes);
+  t.after(() => fake.refuse(null));
+  assert.equal((await adm(`/v1/orgs/${org}/members/user_h5`, { method: 'DELETE' })).status, 200);
+  const om = held()[0]!.id;
+  assert.deepEqual(await ending(org), [om]);
+  // more removals than the roster's memory of removed memberships keeps
+  for (let i = 0; i < 201; i++) {
+    await orgAsk(env, org, { op: 'member', user: `user_x${i}`, role: 'member', membership: `om_x${i}`, add: true });
+    assert.equal((await orgAsk(env, org, { op: 'member', user: `user_x${i}`, role: null })).ok, true);
+  }
+  // their own read of WorkOS, which still lists the membership (and still fails to end it), keeps them out
+  const h5 = await person('user_h5');
+  assert.equal((await h5('/v1/me/orgs')).body.orgs.length, 0);
+  assert.equal((await orgAsk(env, org, { op: 'member', user: 'user_h5' })).ok, false, 'not on the roster');
+  assert.deepEqual(await ending(org), [om]);
+  assert.equal(held().length, 1);
+  // WorkOS ends memberships again: their next read finds it, ends it, and the space lets go of it
+  fake.refuse(null);
+  assert.equal((await h5('/v1/me/orgs')).body.orgs.length, 0);
+  assert.equal(held().length, 0, 'ended at WorkOS');
+  assert.deepEqual(await ending(org), []);
+  assert.equal((await orgAsk(env, org, { op: 'member', user: 'user_h5' })).ok, false);
+});
+
+test('the space: a trim of the removed memberships keeps one WorkOS has not ended yet, and a read of WorkOS never brings it back', () => {
+  const s = new SpaceCore(memorySql());
+  s.answer({ op: 'org', set: { name: 'Org', owner: 'user_a', seats: 3, quota: null, plan: 'team', created: '', state: 'active', sub: null } });
+  s.answer({ op: 'member', user: 'user_a', role: 'owner', membership: 'om_a', add: true });
+  s.answer({ op: 'member', user: 'user_b', role: 'member', membership: 'om_b', add: true });
+  assert.equal(s.answer({ op: 'member', user: 'user_b', role: null, ended: ['om_b', 'om_b2'] }).ok, true);
+  assert.deepEqual(s.answer({ op: 'ending' }).ending, ['om_b', 'om_b2']);
+  for (let i = 0; i < 250; i++) {
+    s.answer({ op: 'member', user: `user_x${i}`, role: 'member', membership: `om_x${i}`, add: true });
+    s.answer({ op: 'member', user: `user_x${i}`, role: null, ended: [`om_x${i}`] });
+    s.answer({ op: 'ending', done: [`om_x${i}`] });
+  }
+  // the first of the removed, long past the last 200, is still remembered while WorkOS has it
+  const back = s.answer({ op: 'member', user: 'user_b', role: 'member', membership: 'om_b', join: true });
+  assert.equal(s.answer({ op: 'member', user: 'user_b' }).ok, false);
+  assert.deepEqual(back.ending, ['om_b', 'om_b2'], 'the read is told what is left to end');
+  // ended at WorkOS (or found gone): no longer pending
+  assert.deepEqual(s.answer({ op: 'ending', done: ['om_b'] }).ending, ['om_b2']);
+  // a membership other than the ended ones (invited again) joins as any other
+  s.answer({ op: 'member', user: 'user_b', role: 'member', membership: 'om_b3', join: true });
+  assert.equal(s.answer({ op: 'member', user: 'user_b' }).ok, true);
 });

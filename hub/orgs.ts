@@ -37,7 +37,7 @@ import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './spac
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
-import { memberLeft, refreshOrgs, workos, workosEvents, workosGone, workosList, workosPages, WorkosError } from './workos.ts';
+import { endMemberships, memberLeft, refreshOrgs, workos, workosEvents, workosGone, workosList, workosPages, WorkosError } from './workos.ts';
 import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, orgStateOf, type OrgAct } from './org-life.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
@@ -249,10 +249,17 @@ async function removeMember(env: Env, who: Who, id: string, user: string, u: URL
   if (off.owner) return fail(409, 'they own this organization now: the owner hands it on before leaving it');
   await orgAsk(env, user, { op: 'orgs', remove: id });
   await memberLeft(env, id, user);
-  // last, WorkOS: a membership it fails to end (the request fails) stays off the roster, since the roster remembers
-  // it as ended, so no read of WorkOS puts them back; it lingers at WorkOS only, holding no seat
-  for (const m of ended) await workosGone(env, `/user_management/organization_memberships/${m}`);
-  return json(user === who.id ? { left: id } : await view(env, id, u), 200, 'no-store');
+  // last, WorkOS, with any membership an earlier removal here left at WorkOS. The removal is done whatever WorkOS
+  // answers: a membership it fails to end stays in the space's list of those still to end, which keeps them off the
+  // roster for any read of WorkOS, and is tried again later (endMemberships); it lingers at WorkOS only, holding no seat
+  await endMemberships(env, id);
+  if (user === who.id) return json({ left: id }, 200, 'no-store');
+  // the organization as it is now, unless WorkOS cannot be read for its invitations: the removal stands all the same
+  const after = await view(env, id, u).catch((e: unknown) => {
+    if (outage(e)) return { id, removed: user };
+    throw e;
+  });
+  return json(after, 200, 'no-store');
 }
 
 /** Deletes an organization once it owns nothing. Every step may have been done by an earlier try that failed later
@@ -298,9 +305,9 @@ async function teardown(env: Env, who: Who, id: string, why: 'deleted' | 'expire
   return null;
 }
 
-/** WorkOS down or out of reach (its 5xx, or no answer: fetch itself failed, which is all workos() throws besides a
- * WorkosError), as against a refusal of what was asked, which fails as any other WorkOS call here does. */
-const outage = (e: unknown) => !(e instanceof WorkosError) || e.status >= 500;
+/** WorkOS down or out of reach (its 5xx, or no answer: fetch itself failed, a TypeError), as against a refusal of
+ * what was asked or a fault of the Hub's own, which fails as any other error here does. */
+const outage = (e: unknown) => e instanceof TypeError || (e instanceof WorkosError && e.status >= 500);
 
 /** An owner's own say over what their organization pays: what the state allows, else why not. */
 function owns(who: Who, id: string, state: Parameters<typeof allowed>[0], act: OrgAct): string | null {

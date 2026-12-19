@@ -39,6 +39,7 @@ export async function fakeWorkos(key = 'sk_test') {
   let n = 0;
   let hold: Hold = () => undefined;
   let down = 0;
+  let refuse: ((method: string, path: string) => number | void) | null = null;
   let order: 'asc' | 'desc' = 'desc';
   const id = (p: string) => `${p}_${String(++n).padStart(6, '0')}`;
   const seq = (x: string) => Number(x.slice(x.lastIndexOf('_') + 1));
@@ -83,6 +84,8 @@ export async function fakeWorkos(key = 'sk_test') {
     const u = new URL(req.url!, 'http://x');
     if (req.headers.authorization !== `Bearer ${key}`) return send(res, { message: 'unauthorized' }, 401);
     if (down) return send(res, { message: 'unavailable' }, down);
+    const refused = refuse?.(req.method!, u.pathname);
+    if (refused) return send(res, { message: 'unavailable' }, refused);
     const p = u.pathname;
     if (p === '/organizations' && req.method === 'POST') {
       const o = id('org');
@@ -210,6 +213,10 @@ export async function fakeWorkos(key = 'sk_test') {
     /** Every call answers this status (0: up again). */
     down: (status: number) => {
       down = status;
+    },
+    /** Calls `f` picks answer the status it gives (null: none refused): an outage of one kind of call. */
+    refuse: (f: ((method: string, path: string) => number | void) | null) => {
+      refuse = f;
     },
   };
 }
