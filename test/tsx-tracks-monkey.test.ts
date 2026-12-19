@@ -25,7 +25,8 @@ import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
 import type { Lint } from '../core/chat-rpc.ts';
 import { valueOf } from '../core/tsx-values.ts';
 
-const SEEDS = Number(process.env.SEEDS ?? 4);
+// six: with fewer, a change to how one step lands can leave a kind of step untaken in every walk
+const SEEDS = Number(process.env.SEEDS ?? 6);
 const STEPS = Number(process.env.STEPS ?? 40);
 const ONLY = process.env.SEED === undefined ? null : Number(process.env.SEED);
 

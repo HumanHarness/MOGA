@@ -428,6 +428,34 @@ test("a cut in a clip that runs past the composition's end keeps all of it: the 
   );
 });
 
+test("a clip that runs past the composition's end is cut past it too, by a split or by what lands in it", async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['c'], by: 90 });
+  await p.run('split_element', { element: 'c', at: 12.5 });
+  let w = p.where();
+  assert.deepEqual(
+    Object.entries(w)
+      .filter(([id]) => id.startsWith('c'))
+      .map(([, v]) => v),
+    [
+      ['main', 11, 12.5],
+      ['main', 12.5, 13],
+    ],
+  );
+  // vo lands over c from 12.5 s, past film's 12 s end: it trims what it covers, the rest of c is kept
+  const q = project();
+  await q.run('move_elements', { elements: ['c'], by: 90 });
+  await q.run('move_elements', { elements: ['vo'], by: 195, overwrite: true, track: 'main' });
+  w = q.where();
+  assert.deepEqual(
+    [w.vo, w.c],
+    [
+      ['main', 12.5, 14.5],
+      ['main', 11, 12.5],
+    ],
+  );
+});
+
 test("a clip's lower half dropped on a track that does not sync lands where it was aimed", async () => {
   const p = project();
   // titles kept its place while main closed a's gap, so a lands at 3 as aimed, and the insert pushes t1 back
