@@ -90,6 +90,11 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
 - An input that takes several wires is one port with a count beside it, not one port per wire.
 - A port's colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square), so the type
   reads without colour too.
+- A port says in plain words what it is for when a hand rests on it (_added 2026-12-19_, VeReach: a person should not
+  need to understand nodes first). An input says what the step takes there (`in` what it works on, `of` what it
+  follows, `map` what drives its values) and of what kind (a shape, a position and direction, a picture, particles).
+  An output says what it gives and to drag a wire from it to the next step's `in`. Enforced by: `inWords` and
+  `outWords` in `studio/features/graph-ports.tsx`; `studio/test/graph-port-words.test.tsx`.
 - A node section's title is a chip above its area, on its own background colour so it reads well; the area itself has no
   coloured header. A long title is cut in the middle (`ring …spark`), and the chip keeps its size on screen as the
   graph zooms out, so node sections can be found from far away.

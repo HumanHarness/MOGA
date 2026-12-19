@@ -12683,6 +12683,12 @@
       "features": ["export-render"]
     },
     {
+      "id": "*-hint",
+      "panel": "graph",
+      "kind": "Hint",
+      "file": "studio/features/graph-ports.tsx"
+    },
+    {
       "id": "graph-add",
       "panel": "graph",
       "kind": "Button",
@@ -13128,7 +13134,7 @@
     {
       "id": "graph-link-from-*",
       "panel": "graph",
-      "kind": "View",
+      "kind": "Hint",
       "file": "studio/features/graph-view.tsx"
     },
     {
