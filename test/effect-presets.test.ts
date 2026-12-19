@@ -10,6 +10,7 @@ import { parse } from 'yaml';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { EFFECT_PRESETS, presetFits } from '../core/effect-presets.ts';
 import { addNode } from '../core/node-edits.ts';
+import { drawnWith } from '../scripts/effect-previews.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const LANGS = ['en', 'zh', 'zh-Hant', 'ja', 'ko', 'es', 'de', 'fr', 'pt'];
@@ -34,4 +35,13 @@ test('each preset has its name and hint in every language', () => {
   for (const p of EFFECT_PRESETS)
     for (const key of [`effects.${p.id}`, `effects.${p.id}_hint`])
       for (const lang of LANGS) assert.ok((words[key]?.[lang]?.trim().length ?? 0) > 1, `${key} in ${lang}`);
+});
+
+test('each preset has its picture, drawn with its values as they are now', () => {
+  const dir = path.join(root, 'studio/presets/effects');
+  const drawn = JSON.parse(fs.readFileSync(path.join(dir, 'previews.json'), 'utf8')) as Record<string, string>;
+  for (const p of EFFECT_PRESETS) {
+    assert.ok(fs.existsSync(path.join(dir, `${p.id}.webp`)), `${p.id}.webp`);
+    assert.equal(drawn[p.id], drawnWith(p), `${p.id} changed since its picture was drawn: run node scripts/effect-previews.ts`);
+  }
 });

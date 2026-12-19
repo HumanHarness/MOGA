@@ -5,7 +5,7 @@
 // for once is kept, so typing never waits on pictures. The arrows move in two directions in the grid: across a row, and up and down a column
 // within a kind's group of cards. Each card and row carries the quote button (引用到对话, as Shift+Enter does: shown while
 // hovered or highlighted, always on a touch screen) and a menu on a right click or a held finger.
-import { cleanup, computed, effect, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
+import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View, type ImageAsset, type JSX, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { KeyCap } from '../ui/keycap';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -43,6 +43,8 @@ export type Entry = {
   thumb?: string;
   /** An effect preset's id (core/effect-presets.ts): Enter adds it to the layers picked (palette-effects.ts). */
   effect?: string;
+  /** A picture shipped with the Studio for its cover (an effect's before and after). */
+  preview?: ImageAsset;
 };
 export type Group = ChipKind | 'open' | 'recent' | 'now';
 export type Item = { entry: Entry; group: Group };
@@ -109,6 +111,8 @@ export function Results(props: {
   empty?: string;
   /** Picking several (@ in a note): whether each is checked, drawn as a check in place of the quote button. */
   checked?: (key: string) => boolean;
+  /** What a card is dragged with, when it can be dragged (an effect, onto a layer: palette-effects.ts). */
+  hold?: (e: Entry) => object | undefined;
   /** The key that checks the highlighted card, drawn on it beside its check. */
   checkKey?: string;
 }) {
@@ -164,6 +168,7 @@ export function Results(props: {
                   onCite={props.onCite}
                   citable={props.citable}
                   menu={props.menu}
+                  hold={props.hold}
                   refs={props.refs}
                   checked={props.checked}
                   checkKey={props.checkKey}
@@ -185,6 +190,7 @@ const sameEntry = (a: Entry, b: Entry) =>
   a.detail === b.detail &&
   a.row === b.row &&
   a.thumb === b.thumb &&
+  a.preview === b.preview &&
   (a.el === b.el || (!!a.el && !!b.el && a.el.type === b.el.type && a.el.in === b.el.in && a.el.time === b.el.time && a.el.text === b.el.text));
 
 /** One thing found: a card in the grid, a row in the list. Its picture is drawn once it has come near the screen, and
@@ -203,6 +209,7 @@ function Found(props: {
   refs: ViewRef[];
   checked?: (key: string) => boolean;
   checkKey?: string;
+  hold?: (e: Entry) => object | undefined;
 }) {
   const box = signal<{ y: number; h: number } | null>(null);
   const hovered = signal(false);
@@ -264,6 +271,7 @@ function Found(props: {
           <TileCard
             fill={on() ? 'bg-primary-container' : props.selected() ? 'bg-secondary-container' : CARD_IDLE}
             width={props.width}
+            hold={props.hold?.(e())}
             testID={`palette-row-${e().key}`}
             onPress={() => props.onChoose(props.index())}
             onLongPress={opener.hold}
@@ -271,6 +279,10 @@ function Found(props: {
             cover={
               e().row ? (
                 <Cover r={e().row!} shown={shown()} testID={shown() ? `palette-cover-${e().key}` : undefined} />
+              ) : e().preview ? (
+                <View class="overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
+                  <Image src={e().preview!} class="absolute inset-0 h-full w-full object-cover" testID={`palette-preview-${e().key}`} />
+                </View>
               ) : e().thumb ? (
                 <View class="overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
                   <Picture src={e().thumb!} class="absolute inset-0 h-full w-full object-cover" />

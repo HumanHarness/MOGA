@@ -144,9 +144,14 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   searches nodes. The palette's own search finds them too. Enter adds the one highlighted to the wand's layer, else to
   each layer picked (tab column, timeline or graph); a layer that cannot take a picture effect (a picture, a video, a
   layer without Draw and Output) is skipped, and one notice says how many were added and which were not. Each add is
-  written as the node search writes it (`addKind`), at the end of the chain before Output; with one layer it is picked,
-  so its values open under the layer. Dragging an effect onto a layer is not done yet. Enforced by:
-  `studio/features/palette-effects.ts`; `test/effect-presets.test.ts`; `studio/test/palette-effects.test.tsx`.
+  written as the node search writes it (`addKind`), at the end of the chain before Output; with one layer its row opens,
+  so its values open under the layer. Each card shows what its effect does: one sample picture drawn by the engine
+  (`scripts/effect-previews.ts`), its left half as it is and its right half with the effect, drawn again whenever a
+  preset's values change (the test fails until it is). With nothing picked, a card is dragged onto a layer, or a layer
+  pressed, in the row of layers under the cards; the palette is a modal sheet and a drag stays in the root view it
+  started in (nsh `core/drag.rs`), so the tab column's rows take a dropped effect only from outside the sheet. Enforced
+  by: `studio/features/palette-effects.ts`, `studio/features/palette-effect-targets.tsx`; `test/effect-presets.test.ts`;
+  `studio/test/palette-effects.test.tsx`.
 - A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
   and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
   away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now

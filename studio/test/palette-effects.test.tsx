@@ -34,15 +34,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:layer-effect-add-badge');
     await app.waitFor('id:palette-row-effect:glow-neon', { timeout: 5000 });
     expect(app.shows('id:palette-row-effect:grade-film')).toBe(true);
+    // each card shows the effect on one sample picture, before on the left and after on the right
+    await app.waitFor('id:palette-preview-effect:glow-neon', { timeout: 5000 });
     await app.wait(500);
     await app.screenshot(out(`palette-effects-wand-${colorScheme}`));
     await app.type('id:palette-input', '霓虹');
     await app.waitUntil(() => !app.shows('id:palette-row-effect:blur'), { timeout: 3000 });
     await app.keyboard.press('enter');
-    // written after Draw, before Output, and picked: the layer's rows open on it
-    await app.waitUntil(() => app.shows('id:tsx-node-glow1') || app.shows('id:tsx-layer-badge-tree'), { timeout: 10000 });
-    if (!app.shows('id:tsx-node-glow1')) await app.press('id:tsx-layer-badge-tree');
-    await app.waitFor('id:tsx-node-glow1', { timeout: 5000 });
+    // written after Draw, before Output: the layer's rows open on it
+    await app.waitFor('id:tsx-node-glow1', { timeout: 10000 });
     expect(app.texts().some((t: string) => t.includes('已给 1 个图层加上「霓虹光」'))).toBe(true);
     await app.wait(400);
     await app.screenshot(out(`palette-effects-added-${colorScheme}`));
@@ -62,4 +62,20 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.screenshot(out(`palette-effects-skipped-${colorScheme}`));
     await app.keyboard.press('mod+z');
-  }, 150000);
+    await app.waitUntil(() => !app.shows('id:tsx-node-grade1'), { timeout: 5000 });
+
+    // dragged onto a layer under the cards: the effect goes on that layer alone, whatever is picked
+    await app.press('id:rail-search');
+    await app.waitFor('id:palette-input', { timeout: 3000 });
+    await app.type('id:palette-input', '金色');
+    await app.waitFor('id:palette-row-effect:glow-gold', { timeout: 5000 });
+    expect(app.shows('id:palette-effect-target-photo')).toBe(true);
+    await app.wait(300);
+    await app.screenshot(out(`palette-effects-targets-${colorScheme}`));
+    await app.drag('id:palette-row-effect:glow-gold', 'id:palette-effect-target-dots');
+    await app.waitUntil(() => app.texts().some((t: string) => t.includes('已给 1 个图层加上「金色光晕」')), { timeout: 10000 });
+    expect(app.shows('id:palette')).toBe(false);
+    await app.wait(300);
+    await app.screenshot(out(`palette-effects-dropped-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+  }, 180000);

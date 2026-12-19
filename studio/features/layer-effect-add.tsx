@@ -6,13 +6,10 @@
 import { t as tr } from 'nsh/i18n';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { RowSwitch } from '../ui/button';
-import { openPaletteOn } from './palette';
-import { effectFor } from './palette-effects';
+import { openEffects } from './palette-effects';
 
 export function LayerEffectAdd(props: { layer: TsxEl }) {
-  const open = () => {
-    effectFor.set(props.layer.id);
-    openPaletteOn(['effect']);
-  };
-  return <RowSwitch icon="wand-sparkles" label={tr('graph.effect_add')} onPress={open} testID={`layer-effect-add-${props.layer.id}`} />;
+  return (
+    <RowSwitch icon="wand-sparkles" label={tr('graph.effect_add')} onPress={() => openEffects(props.layer.id)} testID={`layer-effect-add-${props.layer.id}`} />
+  );
 }

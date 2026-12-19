@@ -4,6 +4,7 @@ import { isSoundEffect, soundEntries, soundKinds } from './sound-menu';
 import { EffectRow } from './effect-rows';
 import { EffectAdd } from './effect-add';
 import { LayerEffectAdd } from './layer-effect-add';
+import { effectDrop } from './palette-effects';
 // Navigation and property disclosure are independent. Every editor reads the same file and draft.
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
@@ -502,7 +503,7 @@ function LayerRow(props: { layer: TsxEl }) {
     ...(sound() && composition() && !viewOnlyNow() ? [{ type: 'separator' as const }, ...soundEntries(composition()!, clipName())] : []),
   ];
   return (
-    <View>
+    <View {...effectDrop(props.layer, reveal)}>
       <RightMenu items={menu}>
         <Row
           icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}

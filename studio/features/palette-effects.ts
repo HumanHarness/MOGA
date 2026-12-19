@@ -4,7 +4,7 @@
 // timeline and the graph pick the same, tsx-picked.ts), or to the one layer whose wand opened the palette; a layer
 // that cannot take a picture effect (a picture, a video, a layer with no Draw and Output) is skipped, and one notice
 // says how many were added and which were not. Each add is the node search's (graph-search.tsx addKind): the effect
-// goes at the end of the chain before Output; with one layer it is picked, so its values open where it is.
+// goes at the end of the chain before Output; with one layer its row opens in the tab column, its values under it.
 import { t as tr } from 'nsh/i18n';
 import { EFFECT_PRESETS, presetFits } from '../../core/effect-presets.ts';
 import { tell } from '../store';
@@ -15,13 +15,23 @@ import { nodeIcon } from './node-look';
 import type { Entry } from './palette-results';
 import { tsxOpen, editTsx } from './tsx-open';
 import { findLayer } from './tsx-pick';
-import { pickTsx, tsxPick } from './tsx-picked';
+import { tsxPick } from './tsx-picked';
+import type { TsxEl } from '../../core/tsx-tree.ts';
+import { EFFECT_PREVIEWS } from '../presets/effects/index';
 
 /** A preset's words (studio/locales/effects.yml has one name and one hint per preset of core/effect-presets.ts). */
 const said = (key: string) => tr(key as Parameters<typeof tr>[0]);
 
 /** The layer whose wand opened the palette, which takes the effect over the pick; null when opened otherwise. */
 export const effectFor = scoped<string | null>(null);
+/** How the palette opens on its 效果 chip, its field empty (palette.tsx sets it; this module cannot import it). */
+const opening = scoped<() => void>(() => {});
+export const onEffectsOpen = (open: () => void) => opening.set(open);
+/** Opens the palette on the effects, for this layer (a layer's wand). */
+export function openEffects(layer: string) {
+  effectFor.set(layer);
+  opening()();
+}
 
 /** The layers an effect chosen now goes on: the wand's, else what is picked (a node or wire picks its layer). */
 export function effectTargets(): string[] {
@@ -49,14 +59,19 @@ export function effectEntries(): Entry[] {
       effect: p.id,
       icon: nodeIcon({ tag: p.tag, attrs: p.attrs }),
       ink: 'label-green' as const,
+      // the sample picture, its left half as it is and its right half with the effect (scripts/effect-previews.ts)
+      ...(EFFECT_PREVIEWS[p.id] ? { preview: EFFECT_PREVIEWS[p.id] } : {}),
     };
   });
 }
 
-/** Adds the preset to each target layer that can take it, one write each, and says in one notice what happened. */
-export async function applyEffect(id: string): Promise<void> {
+/** Adds the preset to each target layer that can take it (the wand's or the picked ones, else the one it was dropped
+ * on), one write each, and says in one notice what happened. The targets are read before the first wait. */
+/** `show`: how a new node is shown open where it is (the tab column's reveal, which this module cannot import: it
+ * imports this one). */
+export type Show = (layer: string, node: string) => void;
+export async function applyEffect(id: string, targets: string[] = effectTargets(), show: Show = () => {}): Promise<void> {
   const preset = EFFECT_PRESETS.find((p) => p.id === id);
-  const targets = effectTargets();
   effectFor.set(null);
   if (!preset) return;
   const name = said(`effects.${id}`);
@@ -82,10 +97,35 @@ export async function applyEffect(id: string): Promise<void> {
       added = { layer: target, node };
     }
   }
-  if (targets.length === 1 && added) pickTsx({ kind: 'node', ...added });
+  // one layer: the new node's row is shown open in the tab column, its values under it. It is not picked: a pick made
+  // here, away from the hand, would put the pick toolbar where the hand last let go
+  if (targets.length === 1 && added) show(added.layer, added.node);
   tell(
     skipped.length
       ? tr('effects.added_some', { ok: String(ok), no: String(skipped.length), skipped: skipped.join('、') })
       : tr('effects.added', { name, n: String(ok) }),
   );
+}
+
+// ---- dragging an effect card onto a layer (VeReach, 2026-12-20): the card carries its preset, a layer's row in the tab
+// column takes it and the effect goes on that layer alone, whatever is picked.
+type EffectDrag = { effect: string };
+const isEffectDrag = (v: unknown): v is EffectDrag => typeof v === 'object' && v !== null && typeof (v as EffectDrag).effect === 'string';
+/** What a card is dragged with. */
+export const effectDrag = (id: string): EffectDrag => ({ effect: id });
+/** The palette's close, which a drop calls before it writes (palette.tsx sets it). */
+const closing = scoped<() => void>(() => {});
+export const onEffectDropped = (close: () => void) => closing.set(close);
+/** A layer's row as a place to drop an effect on: lit while a card is over it. Only a `<Layer>` takes one. */
+export function effectDrop(layer: TsxEl, show: Show) {
+  if (layer.tag !== 'Layer') return {};
+  return {
+    canDrop: isEffectDrag,
+    onDrop: (e: { value: unknown }) => {
+      if (!isEffectDrag(e.value)) return;
+      closing()();
+      void applyEffect(e.value.effect, [layer.id], show);
+    },
+    class: 'rounded-(--radius-md) data-drag-over:bg-primary/20',
+  };
 }

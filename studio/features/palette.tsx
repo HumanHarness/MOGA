@@ -8,7 +8,7 @@
 // as a double click in the library does; Shift+Enter puts it into the message being written, as @ does (a skill as its
 // /skill). Without keys (a touch screen) a tap previews, each card's quote button puts it into the message, and a held
 // finger (or a right click) opens its menu.
-import { effect, keymap, Storage, Text, untracked, View, type InputRef, type ViewRef } from 'nsh';
+import { effect, Image, keymap, Storage, Text, untracked, View, type InputRef, type ViewRef } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
@@ -32,7 +32,9 @@ import { TOUCH } from '../ui/touch';
 import { countOf } from './assets-filters';
 import { openElement } from './open-element';
 import { feedbackOptions } from './chat-mentions';
-import { applyEffect, effectEntries, effectFor } from './palette-effects';
+import { EffectTargets } from './palette-effect-targets';
+import { reveal } from './tsx-nodes';
+import { applyEffect, effectDrag, effectEntries, effectFor, onEffectDropped, onEffectsOpen } from './palette-effects';
 import { iconOfEntry, inkOfEntry, Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
@@ -57,13 +59,6 @@ let field: InputRef | undefined;
 const isChecked = (key: string) => checked().some((e) => e.key === key);
 function toggleChecked(e: Entry) {
   checked.set(isChecked(e.key) ? checked().filter((x) => x.key !== e.key) : [...checked(), e]);
-}
-/** Opens the palette on these kinds' chips, its field empty (a layer's wand opens it on the effects). */
-export function openPaletteOn(on: ChipKind[]) {
-  query.set('');
-  kinds.set(on);
-  media.set([]);
-  paletteOpen.set(true);
 }
 /** Opens the palette to pick, its field holding `q` (what was typed after the @). */
 export function pick(request: PickRequest, q = '') {
@@ -396,7 +391,7 @@ function choose(withShift: boolean, i = hi()) {
   if (picking()) return withShift ? toggleChecked(it.entry) : confirmPick(it.entry);
   const e = it.entry;
   // an effect goes on the layers picked (or the wand's, which close() forgets: applyEffect reads them before it waits)
-  if (e.effect) return void (applyEffect(e.effect), close());
+  if (e.effect) return void (applyEffect(e.effect, undefined, reveal), close());
   close();
   // an element opened is kept once it is picked, after its composition's tab
   if (!e.el || withShift) remember(e.key, e.el);
@@ -483,7 +478,25 @@ const chipInk = (k: string) => {
   return l ? LOOK[l].ink : undefined;
 };
 
+/** What follows the pointer while an effect's card is dragged: its picture and name. */
+function DragChip(props: { e: Entry }) {
+  return (
+    <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary-container py-(--space-1) pr-(--space-3) pl-(--space-1) shadow-lg">
+      {props.e.preview ? <Image src={props.e.preview} class="h-6 w-10 rounded-(--radius-full)" /> : null}
+      <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-primary-container">{props.e.title}</Text>
+    </View>
+  );
+}
+
 export function Palette() {
+  // an effect dropped on a layer closes the palette first; a layer's wand opens it on the effects (palette-effects.ts)
+  onEffectDropped(close);
+  onEffectsOpen(() => {
+    query.set('');
+    kinds.set(['effect']);
+    media.set([]);
+    paletteOpen.set(true);
+  });
   // the project's opened things, read once per project; nothing is written until they are in
   const loadedFor = scoped('');
   effect(() => {
@@ -672,6 +685,10 @@ export function Palette() {
             ))
           : null}
       </View>
+      {/* effects listed: the layers to drag one onto, or press (palette-effect-targets.tsx) */}
+      <If when={!picking() && items().some((x) => x.entry.effect)}>
+        <EffectTargets effect={() => (cur()?.effect ? cur()!.effect : items().find((x) => x.entry.effect)?.entry.effect)} done={close} />
+      </If>
       <If when={picking() && drill()}>
         <DrillPath />
       </If>
@@ -687,6 +704,8 @@ export function Palette() {
         // the key that checks the highlighted card, on it, while the keys are the cards'
         checkKey={picking() && onCards() ? 'space' : undefined}
         menu={menuAt}
+        // an effect's card is dragged onto a layer's row in the tab column to add it there
+        hold={(e) => (e.effect && !picking() ? { dragValue: effectDrag(e.effect), dragPreview: <DragChip e={e} /> } : undefined)}
         onColumns={columns.set}
         refs={refs}
         empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}

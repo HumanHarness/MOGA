@@ -689,13 +689,13 @@
       "panel": null,
       "en": {
         "title": "Search MOGA",
-        "what": "Search everything in the project and MOGA (⌘K)."
+        "what": "Search everything in the project and MOGA (⌘K), and find effects to add to a layer."
       },
       "zh": {
         "title": "全局搜索",
-        "what": "搜索工程和 MOGA 里的一切（⌘K）。"
+        "what": "搜索工程和 MOGA 里的一切（⌘K），也能找效果加到图层上。"
       },
-      "controls": ["palette-input"]
+      "controls": ["palette-input", "palette-effect-target-*"]
     },
     {
       "id": "settings",
@@ -4017,7 +4017,7 @@
     {
       "id": "draft-chip",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/draft.tsx"
     },
@@ -7669,16 +7669,35 @@
     {
       "id": "palette",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-drill",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette-drill.tsx"
+    },
+    {
+      "id": "palette-effect-target-*",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "Chip",
+      "label": {
+        "en": "Add the highlighted effect to %{layer}",
+        "zh": "把高亮的效果加到 %{layer}"
+      },
+      "file": "studio/features/palette-effect-targets.tsx",
+      "features": ["search"]
+    },
+    {
+      "id": "palette-effect-targets",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/palette-effect-targets.tsx"
     },
     {
       "id": "palette-empty",
@@ -7697,7 +7716,7 @@
     {
       "id": "palette-input",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "KeyCap",
       "file": "studio/features/palette.tsx",
       "features": ["search"]
@@ -7705,21 +7724,21 @@
     {
       "id": "palette-input-key",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "KeyCap",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-keys",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-kind-*",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "Elements",
@@ -7730,14 +7749,14 @@
     {
       "id": "palette-kinds",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "palette-media-*",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/palette.tsx"
     },
@@ -7746,6 +7765,13 @@
       "panel": null,
       "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "Icon",
+      "file": "studio/features/palette-results.tsx"
+    },
+    {
+      "id": "palette-preview-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Image",
       "file": "studio/features/palette-results.tsx"
     },
     {
@@ -7776,7 +7802,7 @@
     {
       "id": "palette-touch-hint",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Text",
       "label": {
         "en": "Tap to preview · Hold for more",
@@ -7787,7 +7813,7 @@
     {
       "id": "palette-view",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/palette.tsx"
     },
@@ -8161,7 +8187,7 @@
     {
       "id": "pick-confirm",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Insert %{n}",
@@ -8172,7 +8198,7 @@
     {
       "id": "pick-head",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette.tsx"
     },
@@ -8187,14 +8213,14 @@
     {
       "id": "pick-tray",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/palette.tsx"
     },
     {
       "id": "pick-tray-*",
       "panel": null,
-      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Press",
       "file": "studio/features/palette.tsx"
     },
