@@ -28,8 +28,9 @@ export type Socket = {
 
 /** joining: this copy has nothing of the project yet (a new device), so it shows 同步中 and takes no edits until the
  * room's project arrives. */
-/** dropped: how many of this copy's changes the room could not apply since it started (an element another copy
- * deleted meanwhile); they stay in this copy's history. */
+/** dropped: how many of this copy's changes the room could not apply since it started (an element or file another copy
+ * deleted or renamed meanwhile); aside: the files they were made in, copied as they were here into dir (under .moga/,
+ * not synced) before the room's project was written over them (ops/live-dropped.ts). */
 /** uploading: this copy's file on its way to the Hub; incoming: other copies' (by file, with the device's name);
  * fetching: files this copy is getting, with how far (total 0 until the first chunk is in); full: set when the Hub refused an upload for want of space (sync.md#media-states). */
 export type SyncStatus = {
@@ -40,6 +41,7 @@ export type SyncStatus = {
   rev: number;
   joining?: true;
   dropped?: number;
+  aside?: { rev: number; dir: string; files: string[] }[];
   /** TSX files that do not parse now: held on this copy, not sent (tsx-format.md#recommend) */
   held?: string[];
   uploading?: { file: string; done: number; total: number };

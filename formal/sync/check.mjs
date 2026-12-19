@@ -120,8 +120,19 @@ const MULTI_FILE = {
   MultiWitness: 'NoLostAnswer violated', // A peer write, lost reply, replay and fresh join all ran.
 };
 
+// #2048. A copy away for long: its link paused and started again, or its process ended; the room's log and its record
+// of the copy let go meanwhile.
+const LONG_AWAY = {
+  LongAway: 'pass',
+  LongAwayPause: 'NoSilentLoss violated', // Before: a paused link took its stamps again on start, missing its edits.
+  LongAwayForgot: 'NoReplay violated', // Before: a forgotten copy heard 0 applied and sent a landed change again.
+  LongAwayGuess: 'NoReplay violated', // Sending it again when the room's value is the agreed one: a write set it back.
+  LongAwayWitness: 'NoAside violated', // Reachability: the room forgot the copy and it kept its change aside.
+};
+
 const models = [
   { module: 'Room', expect: EXPECT },
+  { module: 'LongAway', expect: LONG_AWAY },
   { module: 'MultiFile', expect: MULTI_FILE },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },

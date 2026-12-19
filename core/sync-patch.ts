@@ -191,6 +191,8 @@ export type FromRoom =
       keys?: true;
       /** the copy's first upload refused: the room had a project by then, and this is it */
       refused?: true;
+      /** the room let go of this copy's id (unheard of for 30 days) and its log no longer says whether its last change landed */
+      forgot?: true;
       /** every value the room keeps to put back (sync.md#offline): a room from before says none */
       kept?: Kept[];
     }
