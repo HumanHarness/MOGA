@@ -13,7 +13,7 @@ import { CircularProgress, LinearProgress } from '../ui/progress';
 import { askFirst } from '../ui/ask';
 import type { MediaState, PendingMedia } from '../../core/library.ts';
 import { base, rpc } from '../api';
-import { info, launching, openTab, showLauncher, tellError } from '../store';
+import { info, launching, openTab, showLauncher, tellError, uiLocale } from '../store';
 import { bind, here, scoped, scopedComputed } from '../scope';
 import { requireSignIn } from './account';
 import { bring } from './media-state';
@@ -51,6 +51,9 @@ function moving(s: SyncStatus | null): number | null {
   return total ? all.reduce((n, x) => n + x.done, 0) / total : 0;
 }
 
+/** The rail's word read as one line (it may break in two to fit the rail): Chinese, Japanese and Korean join without
+ * a space, other languages with one. */
+const spoken = (label: string) => label.replace('\n', /^(zh|ja|ko)\b/.test(uiLocale()) ? '' : ' ');
 /** The word under the rail's cloud: short, as the other switches' names are. */
 function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: boolean; warn?: boolean } {
   // a change only in this browser tab (full storage) comes first, signed in or not: closing the tab loses it
@@ -71,6 +74,8 @@ function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: bool
   if (Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length) return { label: tr('cloud.rail_down'), icon: 'cloud-download' };
   if (l.state === 'connecting' || l.joining) return { label: tr('cloud.rail_syncing'), icon: 'cloud' };
   if (l.full || waiting().some((w) => w.only?.why === 'over-quota')) return { label: tr('cloud.rail_full'), icon: 'cloud-alert', warn: true };
+  // a file on this copy that is not whole is not sent: the rail says so, its tooltip which and why (lastLine)
+  if (l.held?.length) return { label: tr('cloud.rail_held'), icon: 'cloud-alert', warn: true };
   return { label: tr('cloud.rail_live'), icon: 'cloud-check' };
 }
 
@@ -137,7 +142,7 @@ export function RailCloud() {
             ref={spot('rail-cloud', () => () => toggle(true))}
             // the popover toggles itself on a press of its trigger (onOpenChange)
             selected={open()}
-            accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${now().label}` : tr('cloud.panel_title')}
+            accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${spoken(now().label)}` : tr('cloud.panel_title')}
             tooltip={
               open() ? undefined : (
                 <Tooltip placement="right" delay={600} class="max-w-md rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
@@ -167,6 +172,7 @@ export function RailCloud() {
                 <View class="absolute right-(--space-3) top-(--space-1) h-2 w-2 rounded-(--radius-full) bg-destructive" testID="rail-cloud-alert" />
               </If>
             </View>
+            {/* a longer word (有文件暂不同步, Some files paused) wraps centred within the rail rather than past it */}
             <Text
               class={`max-w-16 text-center text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${now().bad ? 'text-destructive' : 'text-muted-foreground group-selected:text-foreground'}`}
               testID="rail-cloud-word"

@@ -766,6 +766,12 @@ export const hasTsxParser = () => tsxParser !== null;
 
 /** A file's value from its bytes: JSON for `.json` (its text when it does not parse); a composition's TSX as its tree
  * (its text when it does not parse, which live sync holds back: ops/live-tsx.ts); text otherwise. */
+/** Whether sync reads a file as JSON (parseFile): a `.json` file, not one of a package's or a branch's. Its value is its
+ * text only when it does not parse. */
+export function jsonDocument(path: string): boolean {
+  return path.endsWith('.json') && !inPackage(path) && !branchHash(path.slice(path.lastIndexOf('/.branches/') + 1));
+}
+
 export function parseFile(path: string, text: string): unknown {
   if (isTsxPath(path) && tsxParser) {
     try {
@@ -774,7 +780,7 @@ export function parseFile(path: string, text: string): unknown {
       return text;
     }
   }
-  if (!path.endsWith('.json') || inPackage(path) || branchHash(path.slice(path.lastIndexOf('/.branches/') + 1))) return text;
+  if (!jsonDocument(path)) return text;
   try {
     return JSON.parse(text);
   } catch {

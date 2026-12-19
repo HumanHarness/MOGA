@@ -40,8 +40,11 @@ export type SyncStatus = {
   rev: number;
   joining?: true;
   dropped?: number;
-  /** TSX files that do not parse now: held on this copy, not sent (tsx-format.md#recommend) */
+  /** files held on this copy, not sent and not written over until they are whole again (tsx-format.md#recommend,
+   * #2046): a TSX or JSON file that does not parse, or one left empty where it was not (a full disk, a power cut) */
   held?: string[];
+  /** why each held file is held: parse (it does not parse) or empty */
+  heldWhy?: Record<string, 'parse' | 'empty'>;
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;
