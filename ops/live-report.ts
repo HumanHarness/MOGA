@@ -2,7 +2,7 @@
 // with no answer from the room yet, so no one reads it as synced while either is true (formal/sync/Status.tla). And
 // the room's refusal as a code the Studio words with a next step (core/error-code.ts), its English kept for the log.
 import type { ErrorCode } from '../core/error-code.ts';
-import type { FromRoom } from '../core/sync-patch.ts';
+import { same, type Files, type FromRoom } from '../core/sync-patch.ts';
 import { unsureOf, type Link } from './live-link.ts';
 
 /** pending: files written here since the room last agreed with them, not sent yet (offline, waiting for the gather or
@@ -25,6 +25,17 @@ export function waiting(link: Link, dirty: ReadonlySet<string>, wrote: ReadonlyS
     ...(pending.size ? { pending: [...pending].sort() } : {}),
     ...(unconfirmed.size ? { unconfirmed: [...unconfirmed].sort() } : {}),
   };
+}
+
+/** After a restart (or a pause) every file is changed here (dirty) until measured, since which were written is kept
+ * in memory only. Of those not seen written, the ones that differ from what the room agreed (shadow) were written while
+ * this copy did not look: they wait to be sent (pending); one the same is no change and is not said as one. read: the
+ * files on disk, read as a send reads them (under the project's lock). formal/sync/Status.tla Restart. */
+export function unmeasured(shadow: Files, dirty: ReadonlySet<string>, wrote: ReadonlySet<string>, read: (files: string[]) => Files): string[] {
+  const files = [...dirty].filter((f) => !wrote.has(f));
+  if (!files.length) return [];
+  const local = read(files);
+  return files.filter((f) => !same(shadow[f], local[f]));
 }
 
 type RoomCode = NonNullable<Extract<FromRoom, { t: 'error' }>['code']>;

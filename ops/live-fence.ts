@@ -10,7 +10,8 @@ import type { Persons, Run } from './live-options.ts';
 import { syncedBytes } from './sync-kinds.ts';
 
 /** What a copy (ops/live-copy.ts) lends its fence: its turn of work and its lock, the files changed here (its dirty
- * set, stamps looked at), the room's files (shadow), reading and writing files, and telling of a file written. */
+ * set, stamps looked at), the room's files (shadow), reading and writing files, the files that agree with the room's
+ * again (no longer changed nor waiting to be sent), and telling of a file written. */
 export type FenceCopy = {
   queue: (fn: () => Promise<void>) => void;
   lock: <T>(fn: () => T) => Promise<T>;
@@ -18,6 +19,7 @@ export type FenceCopy = {
   shadow: () => Files | undefined;
   read: (files: string[]) => Files;
   write: (files: string[], values: Files) => void;
+  agree: (files: string[]) => void;
   wrote: (rel: string, files: string[]) => void;
   theirs?: (run: Run, files: string[]) => Set<string>;
   persons?: (run: Run, files: string[]) => Persons;
@@ -51,7 +53,7 @@ export class Fences {
       const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
       const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
       c.write(kept.files, kept.back);
-      for (const f of kept.files) dirty.delete(f);
+      c.agree(kept.files);
       return { ...kept, chat: noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) };
     });
     if (out?.files.length) this.aside.push({ ask: ask.id, chat: ask.chat, files: out.files, dir: out.dir });

@@ -392,5 +392,8 @@ test('built-in Chat and external MCP read sync_state, redacted, and it never say
   assert.deepEqual(syncOverview(status({ ...live, pending: ['moga.json'] })).pending, ['moga.json']);
   assert.equal(syncOverview(status({ ...live, pending: ['moga.json'] })).state, 'pending');
   assert.equal(syncOverview(status(live)).state, 'synced');
-  assert.equal(syncOverview(status({ ...live, state: 'error', error: 'odd' })).error, 'other');
+  const odd = syncOverview(status({ ...live, state: 'error', error: 'odd', pending: ['moga.json'] }));
+  assert.equal(odd.error, 'other');
+  assert.match(odd.next, /cloud panel/, 'an error with no code: the person reads what stopped it in the cloud panel');
+  assert.deepEqual(odd.pending, ['moga.json'], 'a refused change is still named as waiting');
 });

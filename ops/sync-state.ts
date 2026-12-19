@@ -63,7 +63,7 @@ const NEXT: Record<SyncWord, string> = {
   conflict: 'Two saves met. The person chooses: cloud_pull opens the cloud one beside this one, or cloud_save force keeps this one.',
   deleted: 'Its cloud project was deleted; the files here stay as a project of this device.',
   elsewhere: 'This process does not sync. The MOGA app or `moga serve` syncs the project while it has it open; edits to its files are sent from there.',
-  error: 'Sync stopped. Keep working: changes stay here. Tell the person what error says and how they can recover.',
+  error: 'Sync stopped. Keep working: changes stay here. Point the person to the cloud panel, which says what stopped it and what to do next.',
   'read-only': 'This device views the project and changes nothing until the plan allows another editing device.',
   offline: 'Offline. Keep working: changes stay here and are sent when it is back; an unconfirmed change is checked with the room first, never sent twice.',
   paused: 'Offline for a while, so it stopped asking. The person reconnects from the cloud panel (live_sync_reconnect).',
@@ -78,7 +78,7 @@ const NEXT: Record<SyncWord, string> = {
 /** The next step for an error the room said with a code. */
 const ERROR_NEXT: Partial<Record<ErrorCode, string>> = {
   'sync/access_ended':
-    'The project is no longer this person’s to sync (removed from its organization, or someone else’s). Its files stay here: they can keep a copy on this device, or ask the owner for access.',
+    'This person has no access to sync the project (never given it, removed from its organization, or someone else’s). Its files stay here: they keep working on this device, or ask the owner to add them.',
   'sync/upgrade': 'This version of MOGA cannot read every file of the project: the person updates MOGA, and it syncs again.',
 };
 

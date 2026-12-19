@@ -3,10 +3,12 @@
 // status, which the Studio words with the next step (studio/locales/error.yml) and sync_state gives an agent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveSync } from '../ops/live-sync.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { ACCESS_ENDED, UPGRADE } from '../ops/sync-kinds.ts';
 import { isErrorCode } from '../core/error-code.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { deliver, memoryRoom, project, settle } from './live-room.ts';
 
 test('the room says who it turns away, and an old version, with a code and the English older copies read', async () => {
   const room = memoryRoom('u1');
@@ -47,4 +49,44 @@ test("a copy turned away says the refusal's code in its status, its English kept
   assert.equal(mine.status().code, undefined, 'the owner is not refused');
   mine.stop();
   theirs.stop();
+});
+
+test('a change the room refuses on its way stays named as waiting here, never dropped from the status', async () => {
+  const room = memoryRoom('u1');
+  let refuse = false;
+  let outer!: Socket;
+  const dir = project({ 'moga.json': { name: 'P' }, 'TASTE.md': 'calm\n' });
+  const mine = new LiveSync(dir, 'room-refuse-flight', {
+    token: () => 'good',
+    connect: () => {
+      const inner = room.connect('good');
+      outer = {
+        // the room ends this person's access as the change arrives: it answers the refusal, never the change
+        send: (t) => (refuse && JSON.parse(t).t === 'change' ? deliver(outer, ACCESS_ENDED) : inner.send(t)),
+        close: () => inner.close(),
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+      };
+      inner.onopen = () => outer.onopen?.();
+      inner.onclose = () => outer.onclose?.();
+      inner.onmessage = (e) => outer.onmessage?.(e);
+      return outer;
+    },
+    gather: 0,
+  });
+  mine.start();
+  await settle();
+  assert.equal(mine.status().state, 'live');
+  refuse = true;
+  fs.writeFileSync(path.join(dir, 'TASTE.md'), 'bold\n');
+  mine.noteWrite(path.join(dir, 'TASTE.md'));
+  await settle();
+  const s = mine.status();
+  assert.equal(s.state, 'error');
+  assert.equal(s.code, 'sync/access_ended');
+  assert.deepEqual(s.pending, ['TASTE.md'], 'the refused change is still on this device, waiting');
+  assert.equal(s.unconfirmed, undefined);
+  mine.stop();
 });

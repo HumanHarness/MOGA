@@ -27,7 +27,7 @@ import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './li
 import { checkedPath, publish } from './branch-migrate.ts';
 import { FileStamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
-import { roomErrorCode, waiting } from './live-report.ts';
+import { roomErrorCode, unmeasured, waiting } from './live-report.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
 
@@ -120,6 +120,7 @@ export class LiveSync {
       shadow: () => this.shadow ?? undefined,
       read: (files) => this.read(files, false),
       write: (files, values) => this.writeLocal(new Set(files), values, false, undefined, []),
+      agree: (files) => files.forEach(this.agreeOn),
       wrote: (rel, files) => (this.noteWrite(path.join(dir, rel)), this.o.onRemote?.([rel, ...files]), this.emit()),
       theirs: o.theirs,
       persons: o.persons,
@@ -147,7 +148,8 @@ export class LiveSync {
     if (this.stopped && this.shadow) for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     this.stopped = false;
     this.stamps.start(() => this.schedule());
-    void this.tsx.ready().then(() => !this.stopped && this.open()); // TSX read as trees first (the web version loads its parser)
+    // TSX read as trees first (the web version loads its parser); the files measured before the room is asked
+    void this.tsx.ready().then(() => this.stopped || (this.queue(() => this.lock(this.measure).then(() => this.emit())), this.open()));
     // files whose bytes were on their way when this copy stopped
     if (this.o.media) for (const [f, b] of this.fetching) this.fetch(f, b, undefined);
     return this;
@@ -388,6 +390,8 @@ export class LiveSync {
   sayPresence(list: RoomPresence[], fresh = false) {
     if (!this.o.share) this.send({ t: 'presence', list, ...(this.o.device ? { device: this.o.device.name } : {}), ...(fresh ? { fresh: true } : {}) });
   }
+  /** The files changed here not yet measured that differ from the room's are writes (live-report.ts unmeasured). */
+  private measure = () => void (this.shadow && !this.o.share && this.touch(unmeasured(this.shadow, this.dirty, this.wrote, (f) => this.read(f))));
   private touch = (files: string[]) => files.forEach((f) => (this.dirty.add(f), this.wrote.add(f)));
   private agreeOn = (f: string) => void (this.dirty.delete(f), this.wrote.delete(f));
   private send(m: ToRoom) {
@@ -425,11 +429,13 @@ export class LiveSync {
       return;
     }
     if (m.t === 'error' && m.code === 'read') {
-      this.error = m.error;
+      [this.error, this.code] = [m.error, undefined];
       this.emit();
       return;
     }
     if (m.t === 'error') {
+      // the change on its way (or unsure since a drop) may not have landed: its files wait here again (pending)
+      this.touch((flightOf(this.link) ?? unsureOf(this.link))?.changes.map((c) => c.file) ?? []);
       this.link = move(this.link, { s: 'error' });
       this.error = m.error;
       this.code = roomErrorCode(m.code);
@@ -487,12 +493,14 @@ export class LiveSync {
         }
         this.rev = m.rev;
         this.needState = false;
+        // joined for the first time, or with the files on disk taken as changed: which differ from the room's now
+        this.measure();
         if (!onWay) this.link = move(this.link, { s: 'idle' });
       });
       if (!took) return;
       this.kept.heard(m.last);
       await this.kept.settle(this.link);
-      this.error = undefined;
+      this.error = this.code = undefined;
       if (l.s === 'connecting') this.asks.joined();
       this.emit();
       this.agreed();
@@ -553,7 +561,7 @@ export class LiveSync {
         return;
       }
       this.link = move(this.link, { s: 'idle' });
-      this.error = undefined;
+      this.error = this.code = undefined;
       this.asks.joined();
       this.emit();
       this.agreed();

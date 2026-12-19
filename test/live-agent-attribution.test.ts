@@ -271,6 +271,7 @@ test("a fenced run whose person's version is missing is still set aside, and set
       shadow: () => room,
       read: () => local,
       write: () => {},
+      agree: () => {},
       wrote: () => {},
       persons: () => missing,
       ...over,
