@@ -75,3 +75,82 @@ test('nest_elements moves elements into a new TSX composition drawn in their pla
   assert.deepEqual(boxes(await at('film', 2)), boxes(before));
   await assert.rejects(registry.run('nest_elements', { composition: 'film', elements: ['ground'], name: 'card-part' }, ctx), /exists already/);
 });
+
+const TRACKS = `export default (
+  <Composition id="film" timeline="tracks" width={1280} height={720} fps={30} duration={8}>
+    <Track id="main">
+      <Rect id="a" w={1280} h={720} x={640} y={360} fill="#101820" start={0} duration={8} />
+    </Track>
+    <Track id="captions" label="green">
+      <Text id="one" text="One" x={640} y={600} size={40} start={1} duration={1} />
+      <Text id="two" text="Two" x={640} y={600} size={40} opacity={[{ at: 0, value: 0 }, { at: 0.5, value: 1 }]} start={2} duration={1} />
+      <Text id="three" text="Three" x={640} y={600} size={40} start={5} duration={1} />
+    </Track>
+    <Track id="notes" locked={true}>
+      <Text id="n" text="Note" x={100} y={60} size={20} start={0} duration={8} />
+    </Track>
+  </Composition>
+);
+`;
+
+function tracks() {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const file = (name: string) => path.join(dir, 'compositions', `${name}.tsx`);
+  fs.writeFileSync(file('film'), TRACKS);
+  const ctx = createContext(dir);
+  const nest = (elements: string[], name = 'subtitles') =>
+    registry.run('nest_elements', { composition: 'film', elements, name }, ctx) as Promise<Record<string, unknown>>;
+  const on = (name: string) =>
+    parseTsx(fs.readFileSync(file(name), 'utf8')).root[0]!.children.map((t) => [t.id, t.children.map((c) => [c.tag, c.id, c.attrs.start, c.attrs.duration])]);
+  return { dir, ctx, file, nest, on };
+}
+
+test('a whole track is nested as one clip on it, each of its clips at its time', async () => {
+  const p = tracks();
+  const r = await p.nest(['captions']);
+  assert.deepEqual([r.element, r.moved, r.start, r.end], ['subtitles', ['one', 'two', 'three'], 1, 6]);
+  assert.deepEqual(p.on('film')[1], ['captions', [['Subtitles', 'subtitles', '{1}', '{5}']]]);
+  assert.deepEqual(p.on('subtitles'), [
+    [
+      'captions',
+      [
+        ['Text', 'one', '{0}', '{1}'],
+        ['Text', 'two', '{1}', '{1}'],
+        ['Text', 'three', '{4}', '{1}'],
+      ],
+    ],
+  ]);
+  assert.match(fs.readFileSync(p.file('subtitles'), 'utf8'), /timeline="tracks"/);
+  for (const name of ['film', 'subtitles']) {
+    const l = (await registry.run('lint', { composition: name }, p.ctx)) as Lint;
+    assert.deepEqual(
+      l.issues.filter((x) => x.severity === 'error'),
+      [],
+      name,
+    );
+  }
+});
+
+test("a track's own name names the composition made of it", async () => {
+  const p = tracks();
+  await p.nest(['captions'], 'captions');
+  assert.deepEqual(p.on('captions').length, 1);
+  const l = (await registry.run('lint', { composition: 'film' }, p.ctx)) as Lint;
+  assert.deepEqual(
+    l.issues.filter((x) => x.severity === 'error'),
+    [],
+  );
+});
+
+test('clips nested around one left behind go on a track free for them, and a locked one is refused', async () => {
+  const p = tracks();
+  await p.nest(['captions/one', 'captions/three']);
+  const film = p.on('film');
+  assert.deepEqual(film[1], ['captions', [['Text', 'two', '{2}', '{1}']]]);
+  assert.deepEqual(film.at(-1)![1], [['Subtitles', 'subtitles', '{1}', '{5}']]);
+  const before = fs.readFileSync(p.file('film'), 'utf8');
+  await assert.rejects(p.nest(['n'], 'notes-part'), /locked/);
+  assert.equal(fs.readFileSync(p.file('film'), 'utf8'), before);
+  assert.equal(fs.existsSync(p.file('notes-part')), false);
+});

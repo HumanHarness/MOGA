@@ -228,6 +228,16 @@ export const timelineEditInputs = {
       duration: { type: 'number', exclusiveMinimum: 0, maximum: MAX_HOLD, description: 'How long it is held, in seconds (default 2)' },
     },
   },
+  add_captions: {
+    type: 'object',
+    required: ['composition'],
+    properties: {
+      composition: { type: 'string', description: 'The composition (written in TSX)' },
+      elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The clips to caption, by id (default: every sound heard)' },
+      from: { type: 'string', description: 'A track whose clips to caption, by id' },
+      into: { type: 'string', description: 'A track (or group) of captions to make again: its texts are replaced, in the look of its first' },
+    },
+  },
   separate_audio: {
     type: 'object',
     required: ['composition', 'elements'],
@@ -638,6 +648,7 @@ export type TimelineEditResults = {
   ungroup_elements: { elements: string[] };
   set_group: { group: string };
   freeze_frame: { element: string; start?: number; end?: number; later: string | null };
+  add_captions: { tracks: { track: string; lines: number }[]; start?: number; untranscribed?: string[] };
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };

@@ -1,4 +1,4 @@
-// 预合成 on the preview's right-click menu and the element list's: the picked elements of the composition in front move
+// 预合成 on the preview's right-click menu, the element list's, and a clip's and a track's on the timeline: the picked elements of the composition in front move
 // into a new composition of their own, and a composition element showing it takes their place (the nest_elements
 // operation, one change, undone by the undo key). The new composition is named after the first
 // of them; the snack bar's 打开 opens it. Only elements of the composition itself, not inside a group of it.
@@ -30,12 +30,13 @@ export function precomposeName(first: string, taken: string[]) {
 }
 
 /** Moves what is picked into a new composition and lets the pick go. */
-export async function precomposePicked() {
-  const from = untracked(composition);
-  const ids = untracked(precomposable);
+export const precomposePicked = () => precompose(untracked(composition), untracked(precomposable));
+
+/** Moves elements of a composition (or a track's clips, the track named) into a new one and lets the pick go. */
+export async function precompose(from: string | null | undefined, ids: string[]) {
   if (!from || !ids.length) return;
   const name = precomposeName(
-    ids[0]!,
+    ids[0]!.split('/').pop()!,
     (untracked(info)?.compositions ?? []).map((c) => c.name),
   );
   const w = here();

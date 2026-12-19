@@ -10,7 +10,7 @@ import { t as tr } from 'nsh/i18n';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { openTab, playhead, refresh, tell, timelineComposition } from '../store';
+import { openTab, playhead, refresh, selection, tell, timelineComposition } from '../store';
 import type { MenuEntries } from '../ui/menu';
 import { askName } from '../ui/ask';
 import { LABELS } from '../ui/labels';
@@ -19,10 +19,12 @@ import { rows, type RowEdit } from './timeline-rows';
 import { errorWords } from './error-words';
 import { libraryRows } from './assets-library';
 import { transcribeEntries } from './transcribe';
+import { clipCaptions } from './captions';
+import { precompose } from './precompose';
 import { pickLayer } from './feedback';
 import { splitPicked, trimToPlayhead } from './timeline-split';
 import { copyPicked, duplicatePicked } from './timeline-paste';
-import { deletePicked } from './delete-elements';
+import { deletable, deletePicked } from './delete-elements';
 import { labelOfClip } from './timeline-looks';
 import { layerName } from './labels';
 import { soundEntries as effectsOf } from './sound-menu';
@@ -141,6 +143,16 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
       onSelect: () => openTab({ kind: 'composition', name: c.composition! }),
       testID: `menu-clip-open-${c.element}`,
     },
+    r?.layout === 'tracks' && {
+      label: tr('menu.preview.precompose'),
+      icon: 'combine',
+      // every picked clip, when it is one of them
+      onSelect: () => {
+        const picked = deletable(untracked(selection));
+        void w.run(() => precompose(composition, picked.includes(c.element) ? picked : [c.element]));
+      },
+      testID: `menu-clip-precompose-${c.element}`,
+    },
     { type: 'separator' },
     tsx && {
       label: tr('timeline.clip_freeze'),
@@ -152,6 +164,7 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
     ...(c.sound ? soundEntries(c, w) : []),
     // its whole file, once, however many clips are cut from it
     ...(c.sound ? transcribeEntries(fileOf(c), c.element) : []),
+    ...clipCaptions(c, w),
     // its own effects, in a composition written in TSX, where they are nodes inside it
     ...((tag === 'Audio' || tag === 'Video') && composition ? [{ type: 'separator' as const }, ...effectsOf(composition, c.element, w)] : []),
     { type: 'separator' },

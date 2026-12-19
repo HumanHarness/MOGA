@@ -6,6 +6,10 @@ import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { afterYes } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
 import { rows, type RowEdit } from './timeline-rows';
+import { trackCaptions } from './captions';
+import { precompose } from './precompose';
+import { untracked } from 'nsh';
+import { timelineComposition } from '../store';
 import { closeGaps, gapAt } from './timeline-gaps';
 import { setTrackHeight, TRACK_HEIGHTS, trackSize, type TrackSize } from './timeline-track-height';
 
@@ -60,6 +64,14 @@ export function trackMenu(r: TimelineRow, write: (...args: RowEdit<'add_track' |
       disabled: !!r.locked || !hasGap,
       onSelect: () => void closeGaps(r.id),
       testID: `menu-timeline-close-gaps-${r.id}`,
+    },
+    ...trackCaptions(r),
+    {
+      label: tr('menu.preview.precompose'),
+      icon: 'combine',
+      disabled: !!r.locked || !r.clips.length,
+      onSelect: () => void precompose(untracked(timelineComposition), [r.id]),
+      testID: `menu-timeline-precompose-${r.id}`,
     },
     { type: 'separator' },
     {
