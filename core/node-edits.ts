@@ -284,6 +284,18 @@ function addEffect(layer: TsxEl, node: { id: string; tag: string; attrs?: Record
   return { ok: true, layer: { ...layer, children } };
 }
 
+/** order_nodes for an effect: taken out of the chain from Draw to Output (what took it takes what it took) and put
+ * back right after `after`, Draw or another effect, which then feeds it. Its values, and a Displace's map, stay. */
+export function chainAfter(layer: TsxEl, id: string, after: string): Written {
+  const g = graphOf(layer);
+  const e = g.effects.find((x) => x.id === id);
+  if (!e) return refuse(`\`${id}\` is not an effect of layer \`${layer.id}\``);
+  if (after === id) return refuse('an effect does not come after itself');
+  if (refsOf(e.attrs.in)?.[0] === after) return refuse(`\`${id}\` already comes after \`${after}\``);
+  const { in: _in, ...attrs } = e.attrs;
+  return addEffect(dropEffects(layer, new Set([id])), { id, tag: e.tag, attrs }, [after]);
+}
+
 /** delete_nodes: the nodes and every reference to them. Refused when a port that takes one would be left short; a node
  * no longer taken by anything goes back into Draw's list, so nothing is left undrawn unsaid. */
 export function deleteNodes(layer: TsxEl, ids: string[]): Written {
@@ -396,6 +408,7 @@ export type NodeEdit =
   | { edit: 'rename'; node: string; to: string }
   | { edit: 'link' | 'unlink'; from: string; to: string }
   | { edit: 'order'; node: string; at: number }
+  | { edit: 'order'; node: string; after: string }
   | { edit: 'drawn'; node: string; drawn: boolean };
 
 /** rename_node: the id, and every reference to it in the layer, in the same write. */

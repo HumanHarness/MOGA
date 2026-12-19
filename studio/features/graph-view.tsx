@@ -17,7 +17,7 @@ import { Trace, traceLabel, TraceToggle } from './graph-trace';
 import { currentTrace, startTrace, traceSelection } from './trace-state';
 import { InstanceGraph, locateEndpoint } from './graph-inputs';
 import { MappingEditor, canMap, graphMapping } from './graph-mapping';
-import { shortSource, type LinkDraft, curveOf, pointOn, ghostOf, drawWires, isWire, mid, nearestWire } from './graph-wires';
+import { shortSource, type LinkDraft, curveOf, pointOn, ghostOf, drawWires, isWire, mid, nearestWire, type Curve } from './graph-wires';
 export { nearestWire } from './graph-wires';
 import { Canvas, Scroll, computed, Text, View, type KeyEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -35,7 +35,8 @@ import { Icon } from '../ui/icon';
 import { boxIcon, iconTone, TYPE_LABEL } from './node-look';
 import { RightMenu } from '../ui/menu';
 import { staggered } from '../ui/stagger';
-import { linkAsk, movedTo, newId, unlinkAsk, type Target } from './graph-gesture';
+import { linkAsk, movedTo, newId, targetAt, unlinkAsk } from './graph-gesture';
+import { dropEnd, dropOver, dropWire } from './graph-drop';
 import { NodeFind, openFind } from './graph-search';
 import {
   BOX_W,
@@ -390,20 +391,6 @@ function toolsFor(layer: TsxEl, ctl: ViewCtl): GraphHere {
 
 // ---------------------------------------------------------------- a layer's graph
 
-/** The input a wire held at `at` is over: a port's row of a box (its first input when over the box elsewhere), not the
- * box it comes from. */
-function targetAt(boxes: Box[], from: string, at: XY): Target {
-  for (const b of boxes) {
-    if (b.id === from || at.x < b.x - DOT_HIT || at.x > b.x + BOX_W || at.y < b.y || at.y > b.y + boxHeight(b)) continue;
-    for (const p of b.ports) {
-      if (p.through) continue;
-      if (Math.abs(portAt(b, p.name).y - at.y) <= ROW_H / 2) return { node: b.id, port: p.name };
-    }
-    return { node: b.id, port: 'in' };
-  }
-  return null;
-}
-
 function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
   const id = () => props.layer.id;
   // derived once per change, not per reader: 200 boxes each read the graph, and a layer's graph is O(nodes) to make
@@ -515,10 +502,10 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
             style={{ pointerEvents: 'none', ...shownRect() }}
             draw={(cx) => {
               cx.translate(-shownRect().left, -shownRect().top);
-              drawWires(cx, curves(), pick(), ghostOf(link(), byId()), cutLine(), [
-                ...aboutLines(graph().notes, byId()),
-                ...(noteLink()?.layer === id() ? [[noteLink()!.a, noteLink()!.a, noteLink()!.at, noteLink()!.at] as [XY, XY, XY, XY]] : []),
-              ]);
+              const notes = aboutLines(graph().notes, byId());
+              const n = noteLink()?.layer === id() ? noteLink()! : null;
+              if (n) notes.push([n.a, n.a, n.at, n.at]);
+              drawWires(cx, curves(), pick(), ghostOf(link(), byId()), cutLine(), notes, dropWire(id()));
             }}
             testID="graph-wires"
           />
@@ -542,6 +529,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
                 box={b()}
                 shown={() => placedById().get(b().id) ?? b()}
                 boxes={() => graph().boxes}
+                curves={curves}
                 layer={props.layer}
                 ctl={props.ctl}
                 picked={selected(id(), pickedNode(pick())).includes(b().id)}
@@ -602,6 +590,7 @@ function NodeBox(props: {
   /** Where the box is without a hand on it. */
   shown: () => Box;
   boxes: () => Box[];
+  curves: () => Curve[];
   layer: TsxEl;
   ctl: ViewCtl;
   picked: boolean;
@@ -650,11 +639,16 @@ function NodeBox(props: {
     move: (d) => {
       const g0 = group;
       holdPlace(a, g0 ? Object.fromEntries(Object.entries(g0).map(([i, p]) => [i, movedTo(p, d.x, d.y)])) : movedTo(at0, d.x, d.y));
+      if (!g0) dropOver(props.curves(), props.layer, b().id, movedTo(at0, d.x, d.y));
     },
     end: (moved) => {
+      dropEnd(true);
       if (moved) void commitPlace(a);
     },
-    cancel: () => cancelPlace(a),
+    cancel: () => {
+      dropEnd(false);
+      cancelPlace(a);
+    },
   });
   let from: XY = { x: 0, y: 0 };
   const wire = drag(props.ctl, 'linking', {
@@ -665,7 +659,7 @@ function NodeBox(props: {
     near: () => from,
     move: (d) => {
       const at = { x: from.x + d.x, y: from.y + d.y };
-      const target = targetAt(props.boxes(), b().id, at);
+      const target = targetAt(props.boxes(), b().id, at, DOT_HIT);
       linkDraft.set({ layer: layer(), from: b().id, at, target, ask: linkAsk(props.layer, b().id, target) });
     },
     end: () => {
