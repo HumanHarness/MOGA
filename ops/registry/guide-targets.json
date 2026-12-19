@@ -15865,6 +15865,12 @@
       "file": "studio/features/timeline-units.tsx"
     },
     {
+      "id": "timeline-wave-**",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-wave.tsx"
+    },
+    {
       "id": "timeline-work-area",
       "panel": "timeline",
       "kind": "View",
