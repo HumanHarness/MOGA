@@ -11,6 +11,7 @@ import { applyAll, same, type Change, type Files } from '../core/sync-patch.ts';
 import { projectMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
 import type { LiveUndo } from './live-undo.ts';
 import { liveFile } from './live-files.ts';
+import { logError } from '../core/log.ts';
 
 /** A copy's files set aside at one revision: where (relative, with /) and which. */
 export type Aside = { rev: number; dir: string; files: string[] };
@@ -101,7 +102,10 @@ export class Dropped {
   }
 
   private aside(): Aside[] {
-    return (this.kept ??= scan(this.dir()));
+    // a folder the person removed while the copy runs is no longer said (one stat a folder kept aside, rarely any)
+    const dir = this.dir();
+    this.kept = (this.kept ?? scan(dir)).filter((a) => fs.existsSync(path.join(dir, a.dir)));
+    return this.kept;
   }
 }
 
@@ -121,7 +125,8 @@ function scan(dir: string): Aside[] {
       .filter((a) => a.files.length)
       .sort((a, b) => a.rev - b.rev);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw e;
+    // a stray file or a refused read there must not stop the copy's status from being said
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') logError('sync.dropped_scan', e);
+    return [];
   }
 }
