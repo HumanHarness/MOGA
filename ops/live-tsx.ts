@@ -27,6 +27,7 @@ import {
   type Moved,
 } from '../core/sync-patch.ts';
 import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 import './tsx-parse.ts'; // reads compositions' TSX into trees here (core/sync-patch.ts parseFile)
 
 /** TypeScript's and JavaScript's project settings: named .json, written as JSON with comments. */
@@ -88,7 +89,8 @@ export class TsxFiles {
       throw e;
     }
     const r = this.read(f, parseFile(f, text), text, room);
-    if (r.canonical !== undefined) fs.writeFileSync(abs, r.canonical);
+    // beside it and renamed in: a full disk part way never leaves the document cut (#2046)
+    if (r.canonical !== undefined) writeFileAtomic(abs, r.canonical);
     if (r.value !== undefined) out[f] = r.value;
   }
 

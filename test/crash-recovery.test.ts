@@ -450,6 +450,29 @@ test('a TSX composition cut part way (does not parse) is held: nothing is sent a
   assert.ok(has(fs.readFileSync(path.join(two.dir, C), 'utf8'), 'a'));
 });
 
+test('a TSX file sync writes again in its canonical bytes is written beside it and renamed in, never in place', async () => {
+  const { TsxFiles } = await import('../ops/live-tsx.ts');
+  const files = new TsxFiles();
+  await files.ready();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-canonical-'));
+  const abs = path.join(dir, 'c.tsx');
+  fs.writeFileSync(abs, SOURCE.replace('<Text id="t" text="a" />', '<Text   id="t"   text="a"/>'));
+  const direct: string[] = [];
+  const write = fs.writeFileSync;
+  fs.writeFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (f === abs) direct.push(String(f));
+    return (write as (...a: unknown[]) => void)(f, ...rest);
+  }) as typeof fs.writeFileSync;
+  try {
+    files.load({}, C, abs, undefined);
+  } finally {
+    fs.writeFileSync = write;
+  }
+  assert.ok(has(fs.readFileSync(abs, 'utf8'), 'a'));
+  assert.notEqual(fs.readFileSync(abs, 'utf8'), SOURCE.replace('<Text id="t" text="a" />', '<Text   id="t"   text="a"/>'), 'written again');
+  assert.deepEqual(direct, [], 'a full disk part way must not leave the composition cut');
+});
+
 // ---- a power cut, approximated: every write a commit names reaches the disk before the commit does
 
 test('a power cut after a change answered: the file, its folder and the body are flushed before the commit', { timeout: 120_000 }, () => {
