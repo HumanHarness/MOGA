@@ -31,26 +31,34 @@ const shown = (id: string | undefined): ShownColour | undefined => {
 export const mediaColour = (path: string) => shown(sources().get(path)?.colour);
 const title = (colour: string | null) => shown(colour ?? undefined)?.name ?? tr('library.log_original');
 
-/** The spaces of the project's colour configuration a file can be read in (project_colour inputs), for the project
- * they were read for; none on the built-in path. */
-const configInputs = scoped<{ project: string; names: readonly string[] } | null>(null);
+type ConfigSpaces = { names: readonly string[]; targets: readonly string[] };
+const NONE: ConfigSpaces = { names: [], targets: [] };
+/** The spaces of the project's colour configuration a file can be read in (project_colour inputs), and those of them a
+ * colour space transform can also end in (usable both ways), for the project they were read for; none on the built-in
+ * path. */
+const configInputs = scoped<({ project: string } & ConfigSpaces) | null>(null);
 /** Keeps what project_colour answered (the project settings' 色彩管理 reads it, and every change of config answers it). */
 export function heardProjectColour(c: ProjectColour) {
-  configInputs.set({ project: projectId(), names: c.mode === 'config' && !c.problem ? (c.inputs ?? []).map((i) => i.name) : [] });
+  const inputs = c.mode === 'config' && !c.problem ? (c.inputs ?? []) : [];
+  configInputs.set({ project: projectId(), names: inputs.map((i) => i.name), targets: inputs.filter((i) => i.usable).map((i) => i.name) });
 }
-/** The config's input spaces, asked for once per project the first time a menu lists them. */
-export function inputSpaces(): readonly string[] {
+/** The config's input spaces: what a file, a layer's logPreset or its cstSource can name. */
+export const inputSpaces = (): readonly string[] => configSpaces().names;
+/** The config's spaces a layer's cstTarget can name. */
+export const targetSpaces = (): readonly string[] => configSpaces().targets;
+/** Asked for once per project the first time a menu lists them. */
+function configSpaces(): ConfigSpaces {
   const had = configInputs();
-  if (had?.project === projectId()) return had.names;
+  if (had?.project === projectId()) return had;
   const w = here(),
     current = stillInProject(w);
   // asked once: a project that cannot answer lists the built-in interpretations alone
-  configInputs.set({ project: projectId(), names: [] });
+  configInputs.set({ project: projectId(), ...NONE });
   void rpc('project_colour', {}, w).then(
     (c) => current() && w.run(() => heardProjectColour(c)),
     () => {},
   );
-  return [];
+  return NONE;
 }
 
 async function change(file: Source, colour: string | null) {

@@ -8,7 +8,7 @@ import type { propertyControl } from './tsx-keys';
 import { setParam, filtered, focusParam, params, shown, type Param } from './params';
 import { tsxState } from './tsx-open';
 import { findLayer } from './tsx-pick';
-import { inputSpaces, mediaColour } from './media-colour';
+import { inputSpaces, mediaColour, targetSpaces } from './media-colour';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 import { keyAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
@@ -75,6 +75,10 @@ const withCurrent = (list: string[], now: string) => (now && !list.includes(now)
 /** A layer's logPreset choices: inherit and the built-in interpretations, then the project's colour configuration's
  * spaces, and what it names now if none of them is it (a space the config no longer has). */
 const logChoices = (now: string) => withCurrent([...choices.logPreset!, ...inputSpaces().map((n) => CONFIG_SPACE + n)], now);
+/** A colour space transform's ends, the built-in ones then the configuration's: a source is read in (an input
+ * space), a target converted into and back (a space usable both ways). */
+const cstChoices = (name: string, now: string) =>
+  withCurrent([...choices[name]!, ...(name === 'cstTarget' ? targetSpaces() : inputSpaces()).map((n) => CONFIG_SPACE + n)], now);
 
 export function Field(props: {
   engineValue: (node: string, name: string) => unknown;
@@ -177,9 +181,11 @@ export function Field(props: {
         size="sm"
         testID={props.id + '-choice'}
         wide={name === 'cstSource' || name === 'cstTarget'}
-        items={(name === 'logPreset' ? logChoices : (now: string) => withCurrent(choices[name]!, now))(
-          !props.param && v.kind === 'text' ? v.text : String(read()),
-        ).map((value) => ({
+        items={(name === 'logPreset'
+          ? logChoices
+          : name === 'cstSource' || name === 'cstTarget'
+            ? (now: string) => cstChoices(name, now)
+            : (now: string) => withCurrent(choices[name]!, now))(!props.param && v.kind === 'text' ? v.text : String(read())).map((value) => ({
           title: name === 'logPreset' ? logTitle(props.at.node, value) : SPACE_ATTRS.includes(name) ? spaceTitle(value) : value,
           // the button names the curve and gamut alone, the menu its maker too
           short: name === 'cstSource' || name === 'cstTarget' ? (interpretation(value)?.name ?? undefined) : undefined,

@@ -16,9 +16,9 @@ const project = {
   working: 'ACEScg',
   name: 'studio',
   inputs: [
-    { name: 'ARRI LogC4 Footage', family: 'Input/ARRI' },
-    { name: 'Sony S-Log3 Footage', family: 'Input/Sony' },
-    { name: 'sRGB Texture', family: 'Utility' },
+    { name: 'ARRI LogC4 Footage', family: 'Input/ARRI', usable: false },
+    { name: 'Sony S-Log3 Footage', family: 'Input/Sony', usable: false },
+    { name: 'sRGB Texture', family: 'Utility', usable: true },
   ],
 };
 const out = (name: string) => `../out/studio-nsh/input-space/${name}.png`;

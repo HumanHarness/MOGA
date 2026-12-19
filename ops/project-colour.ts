@@ -86,7 +86,7 @@ export async function projectColour(p: Project, bring?: (rel: string) => Promise
       description: info.description,
       fingerprint: info.fingerprint,
       choices: choices.map((c) => ({ name: c.name, ok: !!c.working, ...(c.error ? { why: c.error.message } : {}) })),
-      inputs: info.spaces.filter((sp) => sp.input && !sp.inactive).map((sp) => ({ name: sp.name, family: sp.family })),
+      inputs: info.spaces.filter((sp) => sp.input && !sp.inactive).map((sp) => ({ name: sp.name, family: sp.family, usable: sp.usable })),
       ...chosen,
     };
   } catch (e) {

@@ -247,6 +247,8 @@ test("project_colour lists the spaces a file can be read in, and media_look hand
   const inputs = (c.inputs as { name: string }[]).map((i) => i.name);
   assert.ok(inputs.includes('Camera Log') && inputs.includes('ACEScg'), JSON.stringify(inputs));
   assert.ok(!inputs.includes('Raw'), 'a data space holds no colour');
+  // a space defined both ways is a colour space transform's target too
+  assert.equal((c.inputs as { name: string; usable: boolean }[]).find((i) => i.name === 'ACEScg')?.usable, true);
   assert.equal(await run(ctx, 'media_look', { media: 'media/ramp.png' }), null);
   await run(ctx, 'interpret_media', { media: 'media/ramp.png', colour: 'ocio:Camera Log' });
   const look = await run(ctx, 'media_look', { media: 'media/ramp.png' });
