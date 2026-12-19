@@ -270,10 +270,11 @@ export const NOTE_OPERATIONS: Operation[] = [
         checkShape(given, i.composition);
         Object.assign(e, given);
       }
-      if (i.node && !i.element) throw new Error('node names a node of a layer: give element, the layer it is in');
+      const nodes = [...new Set([...(i.node ? [i.node as string] : []), ...((i.nodes as string[] | undefined) ?? [])])];
+      if (nodes.length && !i.element) throw new Error('node names a node of a layer: give element, the layer it is in');
       Object.assign(e, withKeys(feedbackShape(e, lookIn(ctx.project, i.composition)), i.composition, i.keys, !!i.element));
-      // a node of the element's graph: its own target after the element's, whose time the note follows
-      if (i.node && e.targets) e.targets = [...e.targets, { node: `${pathOf(i.composition, i.element!)}/${i.node}` }];
+      // nodes of the element's graph: a target each after the element's, whose time the note follows
+      if (nodes.length && e.targets) e.targets = [...e.targets, ...nodes.map((n) => ({ node: `${pathOf(i.composition, i.element!)}/${n}` }))];
       opening(ctx.project, e, me);
       new Library(ctx.project).save(e);
       markRead(ctx.project, me, [e.id]);

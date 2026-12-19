@@ -188,7 +188,7 @@ const ofElement = (e: El): Entry => ({
   key: elementKey(e),
   chip: 'element',
   title: e.name ?? e.id,
-  detail: [tr('palette.element_in', { composition: titleOf(e.composition) }), e.time, e.text].filter(Boolean).join(' · '),
+  detail: [tr(e.clip ? 'palette.clip_in' : 'palette.layer_in', { composition: titleOf(e.composition) }), e.time, e.text].filter(Boolean).join(' · '),
   fields: [e.name ?? '', e.id, e.text ?? ''],
   el: e,
 });

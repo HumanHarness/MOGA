@@ -44,6 +44,7 @@ import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
 import { pickedNode } from './node-pick';
+import { pickedNodes } from './graph-select';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
@@ -369,8 +370,10 @@ export const levels = scopedComputed((): Level[] => {
   // a node picked in the graph view: its layer › the node, the one thing its 批注 is about (a composition in TSX, which
   // has no timeline rows of its own here)
   const node = pickedNode();
-  if (s?.scope === 'layer' && s.layer && node)
-    return [{ key: 'node', label: `${layerName(s.layer)} › ${node}`, detail: tr('pick.node_word'), active: true, go: () => {}, element: s.layer, node }];
+  if (s?.scope === 'layer' && s.layer && node) {
+    const label = `${layerName(s.layer)} › ${pickedNodes().join(tr('common.list_sep'))}`;
+    return [{ key: 'node', label, detail: tr('pick.node_word'), active: true, go: () => {}, element: s.layer, node }];
+  }
   const tl = timeline();
   // a part circled on a picture: the picture, whole (it has no frame or elements around the part)
   const on = noteOn();
@@ -637,8 +640,8 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
             // a nested composition picked whole: the note is on it, not on the film
             // on an item (an asset, a video): about the item at its moment or in its circled part, not its elements
             ...(item ? {} : { layer: about ? about.element : (s.layer ?? (s.scope === 'scene' ? s.scene : undefined)) }),
-            // a node picked in the graph view: the note is about it too, after its layer
-            ...(!item && !about && s.layer && pickedNode() ? { node: pickedNode() } : {}),
+            // nodes picked in the graph view: the note is about them too, after their layer
+            ...(!item && !about && s.layer && pickedNodes().length ? { nodes: pickedNodes() } : {}),
             ...(!about && s.region ? { region: s.region } : {}),
             ...(!item && (layers.length > 1 || (layers.length && !s.layer)) ? { layers } : {}),
             ...(!item && s.scope === 'track' && s.track ? { track: s.track } : {}),
@@ -687,8 +690,8 @@ export function quoteSelection(s: Selection | null) {
     ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
     ...(s?.region ? { region: s.region } : {}),
     ...(layers.length ? { layers } : {}),
-    // a node picked in the graph view: the quote is about it, in its layer
-    ...(s?.layer && pickedNode() ? { nodes: [`${s.layer}/${pickedNode()}`] } : {}),
+    // nodes picked in the graph view: the quote is about them, in their layer
+    ...(s?.layer && pickedNodes().length ? { nodes: pickedNodes().map((n) => `${s.layer}/${n}`) } : {}),
     ...(s?.scope === 'track' && s.track ? { track: s.track } : {}),
     ...(keys.size ? { keys: [...keys.values()] } : {}),
   });

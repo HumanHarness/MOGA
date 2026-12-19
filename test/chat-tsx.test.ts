@@ -102,6 +102,17 @@ test('a note or a quote about a node of a layer names the node, with its own lin
   assert.match(moment, cited);
   // the layer's own nodes are in its lines: not named again among the others on screen
   assert.ok(!/^ {4}plate /m.test(moment) && /^ {4}badge Layer/m.test(moment));
+  // over a stretch, the node's keyframes inside it, in the layer's time
+  const file = path.join(dir, 'compositions', 'layers.tsx');
+  fs.writeFileSync(
+    file,
+    fs.readFileSync(file, 'utf8').replace('opacity={0.45}', 'opacity={[{ at: 0.5, value: 0.2 }, { at: 1.5, value: 0.45 }, { at: 2.5, value: 0.6 }]}'),
+  );
+  const over = await go('prompt_preview', {
+    composition: 'layers',
+    quotes: [{ kind: 'moment', composition: 'layers', t: 1, to: 2, layers: ['title'], nodes: ['title/title-shadow'] }],
+  });
+  assert.match(over.quotes[0], /nodes="title-shadow \(line 25\)"[^\n]*>\n {4}<keys node="title-shadow" value="opacity" at="1\.5"\/>\n/);
   // brief, as an earlier turn carries it: the node is still named
   assert.match(
     ctx.chats.quotePart([], { kind: 'moment', composition: 'layers', t: 1, layers: ['title'], nodes: ['title/title-shadow'] }, true),

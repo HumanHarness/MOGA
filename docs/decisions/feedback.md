@@ -291,8 +291,10 @@ Enforced by: `ops/tsx-where.ts`, `agent/tsx-pointed.ts`, `agent/composition-inde
 
 A note or a quote about a node of a layer's graph names the node beside the layer (`nodes="title/title-shadow"`), and
 the layer's cited block says which of its lines write it (`nodes="title-shadow (line 25)"`), so the agent edits that
-node and not the layer around it (_added 2026-12-19_, VeReach). A picked layer's own nodes are in its lines already and
-are not listed again among the others on screen.
+node and not the layer around it (_added 2026-12-19_, VeReach). Nodes picked together in the graph go into one note
+or quote. Over a stretch, the keyframes of those nodes inside it follow the layer's block, in the layer's time
+(`<keys node="title-shadow" value="opacity" at="1.5"/>`), since a node's values change over time as a layer's do. A
+picked layer's own nodes are in its lines already and are not listed again among the others on screen.
 
 <a id="agent-words-complete"></a>
 

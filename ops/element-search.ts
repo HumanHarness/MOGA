@@ -6,6 +6,9 @@ import { MG, type Project } from './project.ts';
 import type { ElementHit } from '../core/element-search.ts';
 import { layersOf } from '../core/core.ts';
 import type { Doc, Layer } from '../core/types.ts';
+import { isTrackComposition } from '../core/tracks.ts';
+import { findElement } from '../core/tsx-attr.ts';
+import { tsxNames, tsxWhere, type TsxWhere } from './tsx-where.ts';
 
 /** How many elements a search answers with by default. */
 const LIMIT = 50;
@@ -57,7 +60,8 @@ export function searchElements(project: Project, q: string, o: { composition?: s
     return fromAsset.get(use)!;
   };
   const out: ElementHit[] = [];
-  const names = o.composition ? [o.composition] : project.list('compositions');
+  const json = project.list('compositions');
+  const names = o.composition ? (json.includes(o.composition) || !tsxNames(project).includes(o.composition) ? [o.composition] : []) : json;
   for (const composition of names) {
     const doc = MG.migrate(project.get('compositions', composition) as Doc);
     // when each element and nested composition shows, so a hit says where in the film it is without a read
@@ -70,6 +74,7 @@ export function searchElements(project: Project, q: string, o: { composition?: s
     } catch {
       // one that does not compile is still searched, without times
     }
+    const clips = isTrackComposition(doc);
     const meta = leaves(doc.meta ?? {}, 'meta', []).filter(test);
     if (meta.length) out.push({ kind: 'element', composition, id: 'meta', path: '/meta', matched: meta.map(cut) });
     const walk = (ls: Layer[], base: string, parent?: string) =>
@@ -89,6 +94,7 @@ export function searchElements(project: Project, q: string, o: { composition?: s
             ...groupOf(l),
             path,
             ...(parent ? { in: parent } : {}),
+            ...(clips && !parent ? { clip: true as const } : {}),
             ...(span.has(l.id) ? { time: span.get(l.id) } : {}),
             ...(typeof text === 'string' && text ? { text: cut(text) } : {}),
             matched: [...own, ...via].map(cut),
@@ -97,5 +103,55 @@ export function searchElements(project: Project, q: string, o: { composition?: s
       });
     walk(doc.elements ?? [], '/elements');
   }
+  for (const composition of tsxNames(project)) {
+    if (json.includes(composition) || (o.composition && o.composition !== composition)) continue;
+    out.push(...tsxHits(project, composition, test));
+  }
   return out.slice(0, o.limit ?? LIMIT);
+}
+
+/** Tags whose children are the nodes or sound effects of one layer, not elements of their own. */
+const HOLDS_NODES = new Set(['Layer', 'Image', 'Video', 'Text', 'Audio']);
+
+/** The elements of a composition written in TSX that match, as for JSON: each attribute is a field ("text: Team of
+ * Bots"), its path the ids from the composition down. A layer's nodes are not elements: the graph finds those. */
+function tsxHits(project: Project, composition: string, test: (s: string) => boolean): ElementHit[] {
+  let w: TsxWhere | null;
+  try {
+    w = tsxWhere(project, composition);
+  } catch {
+    return []; // one that does not parse is not searched; read_tsx says why
+  }
+  if (!w) return [];
+  const root = w.tree.root[0]!;
+  const tracks = root.attrs.timeline === '"tracks"';
+  const byPath = new Map(w.elements.map((e) => [e.path.join('/'), e]));
+  return w.elements.flatMap((e): ElementHit[] => {
+    const up = byPath.get(e.path.slice(0, -1).join('/'));
+    if (up && HOLDS_NODES.has(up.tag)) return [];
+    const f = findElement(w.tree, e.path.slice(1).join('/'));
+    if ('why' in f) return [];
+    const fields = [`id: ${f.el.id}`, ...Object.entries(f.el.attrs).map(([k, v]) => `${k}: ${v.replace(/^"(.*)"$/s, '$1')}`)];
+    const own = fields.filter(test);
+    if (!own.length) return [];
+    const parent = e.path.length > 2 ? e.path[e.path.length - 2] : undefined;
+    const text = f.el.attrs.text?.replace(/^"(.*)"$/s, '$1');
+    const label = f.el.attrs.label?.replace(/^"(.*)"$/s, '$1');
+    return [
+      {
+        kind: 'element',
+        composition,
+        id: e.name,
+        ...(label ? { name: label } : {}),
+        type: e.tag.toLowerCase(),
+        path: `/${e.path.join('/')}`,
+        ...(parent && up?.tag !== 'Track' ? { in: parent } : {}),
+        // on a track of a track composition: the timeline shows it as a clip
+        ...(tracks && (!up || up.tag === 'Track') ? { clip: true as const } : {}),
+        time: `${e.start}–${e.end}s`,
+        ...(text ? { text: cut(text) } : {}),
+        matched: own.map(cut),
+      },
+    ];
+  });
 }

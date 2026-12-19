@@ -9,22 +9,10 @@ import { notesOf } from './feedback.ts';
 import { labelsOf } from './labels.ts';
 import { metaOf } from './tsx-meta.ts';
 import { parseTsx } from './tsx-parse.ts';
+import { tsxNames } from './tsx-where.ts';
+export { tsxNames };
 
 const IMPORT = /^\s*import\s+[\w$]+\s+from\s+["']\.\/([\w-]+)\.tsx["']/;
-
-/** The names of the TSX compositions in compositions/, with none that a JSON file of the same name already holds. */
-export function tsxNames(project: Project): string[] {
-  const dir = path.join(project.dir, 'compositions');
-  const json = new Set(project.list('compositions'));
-  return fs.existsSync(dir)
-    ? fs
-        .readdirSync(dir)
-        .filter((f) => f.endsWith('.tsx'))
-        .map((f) => f.slice(0, -4))
-        .filter((n) => !json.has(n))
-        .sort()
-    : [];
-}
 
 /** Every composition of the project by name: the ones in JSON, then the TSX ones. */
 export const compositionNames = (project: Project): string[] => [...project.list('compositions'), ...tsxNames(project)];

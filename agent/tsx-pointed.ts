@@ -138,10 +138,31 @@ export function tsxPointed(
     });
     return own.length ? ` nodes="${own.join(', ')}"` : '';
   };
+  // over a stretch, the keyframes of those nodes inside it, as a quote's keyframes are said (keysTags), in the layer's time
+  const nodeKeys = (e: TsxPlace) => {
+    if (to === undefined) return '';
+    const [from, until] = [Math.max(about.t, e.start) - e.start, Math.min(to, e.end) - e.start];
+    const f = findElement(w.tree, e.path.slice(1).join('/'));
+    if ('why' in f) return '';
+    return (about.nodes ?? [])
+      .flatMap((n) => {
+        const el = f.el.children.find((c) => n === `${e.name}/${c.id}` || n === `${e.ref}/${c.id}` || n === `${e.path.slice(1).join('/')}/${c.id}`);
+        return Object.entries(el?.attrs ?? {}).flatMap(([k, src]) => {
+          const v = valueOf(src);
+          const at = v.kind === 'keys' ? v.stops.map((x) => x.at).filter((x) => x >= from - 1e-6 && x <= until + 1e-6) : [];
+          return at.length ? [`\n    <keys node="${el!.id}" value="${k}" at="${at.map((x) => +x.toFixed(3)).join(', ')}"/>`] : [];
+        });
+      })
+      .join('');
+  };
   const block = (e: TsxPlace, isPicked: boolean) =>
     `<element id="${e.name}" tag="${e.tag}"${isPicked ? nodesIn(e) : ''}${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}"${timeAttrs(e, about.t, to)}${wanted(isPicked) && e.to <= shown ? ' source="above"' : ''}>` +
-    (isPicked ? now(e) : '') +
-    (wanted(isPicked) && e.to > shown ? `\n${sourceOf(w, e, style)}\n  </element>` : isPicked && style.values ? '\n  </element>' : '</element>');
+    (isPicked ? now(e) + nodeKeys(e) : '') +
+    (wanted(isPicked) && e.to > shown
+      ? `\n${sourceOf(w, e, style)}\n  </element>`
+      : isPicked && (style.values || nodeKeys(e))
+        ? '\n  </element>'
+        : '</element>');
   let body = picked.map((e) => '\n  ' + block(e, true)).join('');
   if (live.length) {
     const folded = live.length > style.fold;

@@ -3,7 +3,7 @@
 // test/chat-tsx.test.ts). In compositions/layers.tsx's `title`, its shadow. Pictures land in
 // out/studio-nsh/node-quote-*.png. Against `moga serve --project <a copy of examples/tobs with
 // engine/fixture/source/layers.tsx as compositions/layers.tsx>` on its default port: nsh test --target web test/node-quote.test.tsx
-import { expect, open, test } from 'nsh/test';
+import { open, test } from 'nsh/test';
 
 const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;

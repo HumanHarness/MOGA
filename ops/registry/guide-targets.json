@@ -7607,8 +7607,8 @@
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
-        "en": "Elements",
-        "zh": "元素"
+        "en": "Layers and clips",
+        "zh": "图层/片段"
       },
       "file": "studio/features/palette.tsx"
     },
