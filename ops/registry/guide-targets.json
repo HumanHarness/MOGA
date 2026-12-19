@@ -484,6 +484,20 @@
       "keywords": ["OCIO", "色彩", "显示器"]
     },
     {
+      "id": "extensions-on",
+      "panel": null,
+      "en": {
+        "title": "Turn extensions on",
+        "what": "Experimental, off at first: a switch in Settings that lets installed extensions add panels of their own to the Studio on this computer."
+      },
+      "zh": {
+        "title": "开启扩展插件",
+        "what": "实验功能，默认关闭：在设置里打开后，已安装的扩展可以在这台电脑的 Studio 里添加自己的面板。"
+      },
+      "controls": ["settings-extensions"],
+      "keywords": ["插件", "plugin", "extension", "实验"]
+    },
+    {
       "id": "extension-panel",
       "panel": null,
       "en": {
@@ -4512,8 +4526,16 @@
       "file": "studio/features/export.tsx"
     },
     {
+      "id": "extension-canvas",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Native",
+      "file": "studio/features/extension-view.tsx"
+    },
+    {
       "id": "extension-forget",
       "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Clear take",
@@ -4525,18 +4547,21 @@
     {
       "id": "extension-panel",
       "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/extension-panel.tsx"
     },
     {
       "id": "extension-parameters",
       "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/extension-panel.tsx"
     },
     {
       "id": "extension-remap",
       "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Map last take again",
@@ -4548,6 +4573,7 @@
     {
       "id": "extension-reopen",
       "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Open again",
@@ -4555,6 +4581,13 @@
       },
       "file": "studio/features/extension-panel.tsx",
       "features": ["extension-panel"]
+    },
+    {
+      "id": "extension-view",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/extension-view.tsx"
     },
     {
       "id": "feedback-closed",
@@ -9228,7 +9261,7 @@
     {
       "id": "read-only-chip",
       "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "View only",
@@ -9239,7 +9272,7 @@
     {
       "id": "read-only-upgrade",
       "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Upgrade",
@@ -9250,7 +9283,7 @@
     {
       "id": "read-only-why",
       "panel": null,
-      "panels": ["chat", "graph", "market", "moga-gesture-pad", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
       "kind": "View",
       "file": "studio/features/read-only.tsx"
     },
@@ -9753,6 +9786,18 @@
         "zh": "用 MOGA 引擎预览（Beta）"
       },
       "file": "studio/features/settings.tsx"
+    },
+    {
+      "id": "settings-extensions",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Switch",
+      "label": {
+        "en": "Extensions (experimental)",
+        "zh": "扩展插件（实验性功能）"
+      },
+      "file": "studio/features/settings.tsx",
+      "features": ["extensions-on"]
     },
     {
       "id": "settings-folder",

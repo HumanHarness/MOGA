@@ -204,6 +204,15 @@ features:
     controls: [preview-view-pick, preview-view-lost]
     keywords: [OCIO, 色彩, 显示器]
 
+  - id: extensions-on
+    en:
+      {
+        title: 'Turn extensions on',
+        what: 'Experimental, off at first: a switch in Settings that lets installed extensions add panels of their own to the Studio on this computer.',
+      }
+    zh: { title: '开启扩展插件', what: '实验功能，默认关闭：在设置里打开后，已安装的扩展可以在这台电脑的 Studio 里添加自己的面板。' }
+    controls: [settings-extensions]
+    keywords: [插件, plugin, extension, 实验]
   - id: extension-panel
     en:
       {
