@@ -5,7 +5,18 @@
 // device. One copy, what it says to its room and how it merges, is ops/live-copy.ts.
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyAll, formatFile, isDevicesFull, isProjectDeleted, parseFile, type Ask, type Device, type Files, type Origin } from '../core/sync-patch.ts';
+import {
+  applyAll,
+  formatFile,
+  isDevicesFull,
+  isProjectDeleted,
+  parseFile,
+  type Ask,
+  type Device,
+  type Files,
+  type Landed,
+  type Origin,
+} from '../core/sync-patch.ts';
 import { fingerprint, thisDevice } from './device.ts';
 import { mediaTable, setUpload, withCopies, type MediaUpload } from './media-ids.ts';
 import { liveMediaFrom } from './media-away.ts';
@@ -32,6 +43,8 @@ import { checkedPath } from './branch-migrate.ts';
 import { onWritten, WRITTEN } from './write-signal.ts';
 import { putBackKept, restorable } from './live-over.ts';
 import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
+import { askOffline, GATE_WORDS, unknownOutcome } from './ask-words.ts';
+import { personsEdits, theirEdits } from './live-fence.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
@@ -133,7 +146,7 @@ export function turnEnded(dir: string) {
 
 /** How the host runs an ask whose chat's home is this device (the app sets it: chat_send, waiting for the turn). */
 export const asks = {
-  run: async (_dir: string, _chat: string, _input: Record<string, unknown>): Promise<void> => {},
+  run: async (_dir: string, _chat: string, _input: Record<string, unknown>, _id?: string): Promise<void> => {},
   stop: (_dir: string, _chat: string): void => {},
 };
 /** The engines whose conversation lives on the computer that started it (its CLI's session): a message to one from
@@ -148,13 +161,50 @@ export function liveAsk(
   dir: string,
   chat: { id: string; engine: string; home?: Device },
   input: Record<string, unknown>,
-): { ask: Ask } | { carried: string[] } {
+): { ask: Ask } | { carried: string[] } | { confirmed: string } {
   const sync = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync;
   const engine = typeof input.engine === 'string' ? input.engine : chat.engine;
   if (!sync) return { carried: [] };
-  if (!chat.home || chat.home.id === thisDevice().id || !HOME_ENGINES.has(engine)) return { carried: sync.takeBack(chat.id) };
-  const { stream: _stream, background: _background, ...rest } = input;
+  // an earlier message's outcome is unknown: nothing more is sent to this chat until a person (or agent) has looked at
+  // it and confirms it is to run again (sync.md#chats); never redone by itself
+  // (the home running an ask it was sent, `message`, is past that check: it was sent before)
+  const doubt = typeof input.message === 'string' ? undefined : sync.asks.unknown(chat.id);
+  if (doubt) {
+    if (input.confirm !== doubt.id) throw unknownOutcome(doubt);
+    if (!sync.asks.confirm(doubt.id)) throw sync.state === 'live' ? unknownOutcome(doubt) : askOffline();
+    if (!String(input.text ?? '').trim()) return { confirmed: doubt.id };
+  }
+  if (!chat.home || chat.home.id === thisDevice().id || !HOME_ENGINES.has(engine)) return { carried: sync.asks.takeBack(chat.id) };
+  const { stream: _stream, background: _background, confirm: _confirm, ...rest } = input;
   return { ask: sync.ask(chat.id, chat.home, rest) };
+}
+/** The gate of a chat's turn (agent/turn.ts TurnInput.gate) when it runs another device's ask: the room is asked
+ * before each tool (live-asks.ts gate), a fresh answer reused for the next few; none for any other turn. */
+export const turnGates = {
+  of(dir: string, chat: string, message: string): ((tool: string) => Promise<string | null>) | undefined {
+    const g = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.asks.gate(chat, message);
+    return (
+      g &&
+      (async (tool) => {
+        const why = await g(tool);
+        return why ? GATE_WORDS[why] : null;
+      })
+    );
+  },
+};
+/** A person gives up on a chat's message whose home went silent, or whose outcome is unknown: false when there is none.
+ * Throws ask/offline when there is one but the room cannot be reached to say so. */
+export function liveAbandon(dir: string, chat: string): boolean {
+  const sync = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync;
+  const stuck = sync?.asks.stuck(chat);
+  if (!stuck) return false;
+  if (!sync!.asks.abandon(stuck)) throw askOffline();
+  return true;
+}
+/** What get_chat says of a chat's message with an unknown outcome. */
+export function liveUnknown(dir: string, chat: string): { waiting: string; state: 'unknown'; commits: Landed[] } | undefined {
+  const doubt = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.asks.unknown(chat);
+  return doubt && { waiting: doubt.id, state: 'unknown', commits: doubt.commits };
 }
 /** Stops a chat's turn on its home device when that is another one (answers true); false: stop it here. */
 export function liveStop(dir: string, chat: { id: string; engine: string; home?: Device }): boolean {
@@ -166,7 +216,7 @@ export function liveStop(dir: string, chat: { id: string; engine: string; home?:
 /** A chat as this copy shows it, with what waits for its home device and the turn running elsewhere. */
 export function liveShow<C extends { id: string; messages: unknown[] }>(dir: string, chat: C): C {
   const sync = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync;
-  return sync ? (sync.show(chat as never) as C) : chat;
+  return sync ? (sync.asks.show(chat as never) as C) : chat;
 }
 
 /** Told when another copy's change was written into a project here. */
@@ -323,6 +373,7 @@ function begin(dir: string, room: string): LiveSync {
   const keep = view ? undefined : host.keep;
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
+  const told = new Set<string>();
   /** Writes why a file is only here on its entry, as an operation would (under the project's lock), and sends it. */
   const say = async (rel: string, upload: MediaUpload | null) => {
     if (await history.exclusiveAfter(dir, () => setUpload(dir, rel, upload))) sync.noteWrite(path.join(dir, 'library', 'media.json'));
@@ -338,15 +389,23 @@ function begin(dir: string, room: string): LiveSync {
     holds: (rel) => rel.startsWith('chats/') && turns.running(dir),
     device: thisDevice(),
     fp: fingerprint(),
-    run: (chat, input) => asks.run(dir, chat, input),
+    run: (chat, input, id) => asks.run(dir, chat, input, id),
     stop: (chat) => asks.stop(dir, chat),
     onChat: (chat) => heard.forEach((f) => f(path.resolve(dir), `chats/${chat}.json`)),
-    origin: () => {
-      // the commits made here since the last message: whose they are travels with the change
-      const commits = history.commitsAfter(project, sent).filter((c) => !c.synced && c.op !== 'start');
-      sent = history.head(project)?.id ?? sent;
+    origin: (files) => {
+      // the commits made here since the last message: whose they are travels with the change; with files, only those
+      // that touched them (the rest go with the change that carries their files)
+      const after = history.commitsAfter(project, sent).filter((c) => !c.synced && c.op !== 'start' && !told.has(c.id));
+      const commits = files ? after.filter((c) => c.changes.some((x) => files.includes(x.path))) : after;
+      for (const c of commits) told.add(c.id);
+      if (commits.length === after.length) {
+        sent = history.head(project)?.id ?? sent;
+        told.clear();
+      }
       return { device: thisDevice(), commits: commits.map((c) => ({ op: c.op, message: c.message, author: c.author })) };
     },
+    theirs: (run, files) => theirEdits(project, run, files),
+    persons: (run, files) => personsEdits(project, run, files),
     commit: (from, superseded) => {
       // a copy that has no history yet (one that just joined) starts it with the project as it came, so what changes
       // from here on is recorded, with its device

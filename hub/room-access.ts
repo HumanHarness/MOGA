@@ -17,6 +17,11 @@ export type Socket = {
   deserializeAttachment(): unknown;
 };
 
+/** Whether a signed-in copy of a device has one of these sockets: whether the device is here (what a lease is checked
+ * against, room-asks.ts). */
+export const hereIn = (sockets: () => Socket[]) => (device: string) =>
+  sockets().some((s) => ((x: Attachment) => !!x.who && x.device === device)(s.deserializeAttachment() as Attachment));
+
 /** A socket's own record: who and which device it is, its copy, whether it reads keyframes per prop, a viewer's link;
  * when it joined and was last heard from (a ping answered by Cloudflare counts too), and when its plan was last read. */
 export type Attachment = ProjectSupport & {
@@ -32,6 +37,8 @@ export type Attachment = ProjectSupport & {
   net?: string;
   fp?: string;
   copy?: string | null;
+  /** the process its hello named (a chat ask's lease ends with the process that took it: room-asks.ts) */
+  proc?: string;
   keys?: boolean;
   /** reads birth stamps (BORN); a copy from before gets none */ born?: boolean;
   view?: Viewer;
@@ -42,7 +49,8 @@ export type Attachment = ProjectSupport & {
   read?: boolean;
   /** a reader because the same sign-in took it over from another network (room-seat.ts takenOver), not the plan */
   moved?: boolean;
-  /** Access ended. Close still needs to clear presence and free the seat. */
+  /** Access ended, or the room closed it as silent too long: its close still clears presence, frees the seat and starts
+   * the time away of the leases its device holds. */
   departed?: boolean;
 };
 
