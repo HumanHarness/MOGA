@@ -182,6 +182,15 @@ export class TsxFiles {
     return false;
   }
 
+  /** Holds a document that cannot be read now and may hold a change made here (ops/live-unread.ts), whose change
+   * started from `from`: sync takes it to be `want` (the room's value it is not written), and once it can be read what
+   * was changed in it since `from` goes over that, as a held file's edit does. */
+  hold(f: string, from: unknown, want: unknown): void {
+    if (!this.from.has(f)) this.from.set(f, structuredClone(from));
+    if (isTsxPath(f) && !isTree(want)) this.last.delete(f);
+    else this.last.set(f, want);
+  }
+
   /** Lets a held file go, with the edit it held. */
   private release(f: string): void {
     this.from.delete(f);

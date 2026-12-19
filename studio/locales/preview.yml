@@ -1402,6 +1402,16 @@ preview.media_only_paused:
   de: 'Nur auf %{from} · der Upload geht weiter, sobald es wieder online ist'
   fr: 'Uniquement sur %{from} · l’envoi reprend dès qu’il est de nouveau en ligne'
   pt: 'Só em %{from} · o envio continua quando ficar online de novo'
+preview.media_only_locked:
+  en: 'Only on %{from} · it uploads once that device has the account key'
+  zh: '只在 %{from} 上 · 该设备有了加密密钥后上传'
+  zh-Hant: '只在 %{from} 上 · 該裝置有了加密金鑰後上傳'
+  ja: '%{from} にのみあります · その端末に暗号鍵が入るとアップロードします'
+  ko: '%{from}에만 있음 · 그 기기에 암호화 키가 있으면 업로드합니다'
+  es: 'Solo en %{from} · se sube cuando ese dispositivo tenga la clave de cifrado'
+  de: 'Nur auf %{from} · wird hochgeladen, sobald das Gerät den Schlüssel hat'
+  fr: 'Uniquement sur %{from} · s’envoie dès que cet appareil a la clé de chiffrement'
+  pt: 'Só em %{from} · é enviado quando esse dispositivo tiver a chave de criptografia'
 preview.media_only_then_full:
   en: 'It uploads by itself once the cloud space has room: free some up or pick a bigger plan.'
   zh: '云空间有余量后会自动上传：清理一些空间或换更大的套餐即可。'

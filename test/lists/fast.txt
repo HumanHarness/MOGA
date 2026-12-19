@@ -100,7 +100,9 @@ test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
 test/duck.test.ts
+test/e2ee-devices.test.ts
 test/e2ee-live.test.ts
+test/e2ee-locked.test.ts
 test/e2ee.test.ts
 test/edit-rpc.test.ts
 test/effects-lint.test.ts
@@ -242,6 +244,7 @@ test/live-sync.test.ts
 test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
+test/live-unread.test.ts
 test/live-view.test.ts
 test/local-guard.test.ts
 test/locales.test.ts

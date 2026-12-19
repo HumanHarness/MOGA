@@ -269,6 +269,7 @@ function onlyLine(w: Waiting, full?: string): string {
   if (!o) return full === w.path ? tr('cloud.only_here_full') : w.phase === 'failed' ? tr('cloud.file_failed') : tr('cloud.file_coming');
   if (o.why === 'kept') return tr('cloud.only_kept', { device: o.from });
   if (o.why === 'paused') return tr('cloud.only_paused', { device: o.from });
+  if (o.why === 'locked') return tr('cloud.only_locked', { device: o.from });
   return o.need ? tr('cloud.only_full_need', { device: o.from, need: size(o.need) }) : tr('cloud.only_full', { device: o.from });
 }
 

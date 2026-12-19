@@ -4,33 +4,15 @@ import { LiveAsks } from './live-asks.ts';
 import { Fences } from './live-fence.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  applyAll,
-  diffFiles,
-  formatFile,
-  isBytes,
-  readOnly,
-  same,
-  type Applied,
-  type Ask,
-  type Bytes,
-  type Change,
-  type Device,
-  type Files,
-  type FromRoom,
-  type Kept,
-  type Origin,
-  type Over,
-  type RoomPresence,
-  type ToRoom,
-} from '../core/sync-patch.ts';
+import { applyAll, diffFiles, formatFile, isBytes, readOnly, same } from '../core/sync-patch.ts';
+import type { Applied, Ask, Bytes, Change, Device, Files, FromRoom, Kept, Origin, Over, RoomPresence, ToRoom } from '../core/sync-patch.ts';
 import { tsxIntent, followMove, projectMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
 import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kinds.ts';
 import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
 import { TsxFiles } from './live-tsx.ts';
-import { hashFile, livePointer, type Cached } from './cloud.ts';
+import type { Cached } from './cloud.ts';
 import { hubStatus } from './hub.ts';
-import { trySealOf } from './seal.ts';
+import { FetchStamps, holds, inCloud, KeyWait, livePointer, sameOnDisk } from './live-sealed.ts';
 import { dropLater } from './media-later.ts';
 import { namesWithCopies } from './media-ids.ts';
 import { flightOf, move, stateOf, unsureOf, type Link } from './live-link.ts';
@@ -45,6 +27,7 @@ import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './li
 import { checkedPath, publish } from './branch-migrate.ts';
 import { FileStamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
+import { Arrived, Unread } from './live-unread.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
 
@@ -88,6 +71,10 @@ export class LiveSync {
   private fetches = new Set<Promise<void>>();
   private active = new Map<string, Promise<void>>();
   private hashes: Record<string, Cached> = {};
+  /** Media changed here that wait for the project's key (live-sealed.ts). */ private readonly key = new KeyWait((rel) => void this.o.media?.held?.(rel));
+  /** What each file on its way was on disk when its fetch began (live-sealed.ts). */ private arriving = new FetchStamps();
+  /** Bytes that arrived for a file that cannot be read now (live-unread.ts). */ private readonly arrived = new Arrived(() => this.dir);
+  /** Files here that cannot be read now (live-unread.ts). */ private readonly unread = new Unread(this.dirty, () => !this.stopped && this.schedule());
   private uploading: SyncStatus['uploading'];
   private incoming: Record<string, { done: number; total: number; name?: string }> = {};
   private received = new Map<string, number>();
@@ -128,12 +115,14 @@ export class LiveSync {
       kept: () => this.kept,
       fence: (ask, why, landed, run) => this.fences.set(ask, why, landed, run),
     });
+    this.unread.remove = (f) => this.writeLocal(new Set([f]), {}, false); // one the room removed, unchanged here: removed here too
     this.fences = new Fences(dir, {
       queue: (fn) => this.queue(fn),
       lock: (fn) => this.lock(fn),
-      changed: () => (this.stamps.changed(this.byDesign).forEach((f) => this.dirty.add(f)), this.dirty),
+      changed: () => (this.looked().forEach((f) => this.dirty.add(f)), this.dirty),
       shadow: () => this.shadow ?? undefined,
       read: (files) => this.read(files, false),
+      unread: (f) => this.unread.has(f),
       write: (files, values) => this.writeLocal(new Set(files), values, false, undefined, []),
       wrote: (rel, files) => (this.noteWrite(path.join(dir, rel)), this.o.onRemote?.([rel, ...files]), this.emit()),
       theirs: o.theirs,
@@ -148,7 +137,7 @@ export class LiveSync {
       this.shadow = o.share ? shadow : this.snapshot.resume(dir, room, shadow, o.agreed, (files) => this.read(files));
       this.snapshot.pending = new Set(o.agreed.recover);
       this.needState = needState || this.snapshot.upgrading;
-      this.fetching = fetching;
+      [this.fetching, this.arriving] = [fetching, new FetchStamps(o.agreed.fetchingOver)];
       this.away = away;
       this.rev = o.agreed.rev;
       for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
@@ -162,6 +151,7 @@ export class LiveSync {
     if (this.stopped && this.shadow) for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     this.stopped = false;
     this.stamps.start(() => this.schedule());
+    this.fences.start();
     void this.tsx.ready().then(() => !this.stopped && this.open()); // TSX read as trees first (the web version loads its parser)
     // files whose bytes were on their way when this copy stopped
     if (this.o.media) for (const [f, b] of this.fetching) this.fetch(f, b, undefined);
@@ -170,6 +160,9 @@ export class LiveSync {
   stop() {
     this.stopped = true;
     this.stamps.stop();
+    this.key.stop();
+    this.fences.stop();
+    this.arrived.clear();
     this.watch.clear();
     this.turns.stop();
     const s = this.socket;
@@ -194,6 +187,7 @@ export class LiveSync {
         : {}),
       ...(this.away.size ? { away: Object.fromEntries([...this.away].map(([f, b]) => [f, b.$bytes.size])) } : {}),
       ...(this.full ? { full: this.full } : {}),
+      ...(this.key.files.size ? { locked: [...this.key.files] } : {}),
       ...(this.error || this.branches.error ? { error: this.error ?? this.branches.error } : {}),
       ...(this.reading !== null ? { read: readOnly(this.reading.limit, this.reading.moved) } : {}),
       ...(this.asks.legacy ? { asks: 'unleased' as const } : {}),
@@ -267,7 +261,7 @@ export class LiveSync {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      if (!this.writing && !this.o.share) for (const f of this.stamps.changed(this.byDesign)) this.dirty.add(f);
+      if (!this.writing && !this.o.share) for (const f of this.looked()) this.dirty.add(f);
       this.queue(() => this.flush());
     }, this.o.gather ?? 30);
   }
@@ -287,7 +281,7 @@ export class LiveSync {
     if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
     const shadow = this.shadow;
     if (this.reading !== null) return; // a reader's changes wait until it edits again
-    let ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
+    let ready = [...this.dirty].filter((f) => !this.o.holds?.(f) && !this.fences.waits(f));
     // while an ask runs here: the person's own edits go first as theirs, outside its lease; the rest is the run's, under
     // it, or kept aside once the run ends when its lease is lost (live-fence.ts)
     const run = this.asks.runs();
@@ -297,10 +291,10 @@ export class LiveSync {
     if (!ready.length) return;
     const out = await this.lock(() => {
       const local = this.read(ready);
-      const all = diffFiles(shadow, local, ready, { keys: this.keys });
-      for (const f of ready) if (same(shadow[f], local[f])) this.dirty.delete(f);
+      const all = this.key.hold(this.dir, diffFiles(shadow, local, ready, { keys: this.keys }), ready, shadow, () => !this.stopped && this.schedule());
+      for (const f of ready) if (same(shadow[f], local[f]) && !this.unread.held(f)) this.dirty.delete(f);
       this.undo.observe(this.rev);
-      const { changes, from: current } = this.kept.batch(all, this.o, this.snapshot.pending, run === undefined ? undefined : ready);
+      const { changes, from: current } = this.kept.batch(all, this.o, this.snapshot.pending, run === undefined ? undefined : ready, shadow);
       const from = current?.commits.length ? current : (retryMove(shadow, changes, retry)?.from ?? current);
       return { changes, from, undo: this.undo.guard(changes, ready, all), tsx: tsxIntent(shadow, this.rev, changes, from) };
     });
@@ -325,7 +319,7 @@ export class LiveSync {
     const up: Link = { s: 'uploading', flight };
     this.link = move(this.link, up);
     for (const c of out.changes) {
-      if (!('value' in c) || !isBytes(c.value) || !this.o.media) continue;
+      if (!('value' in c) || !isBytes(c.value) || !this.o.media || (await inCloud(shadow, c.file, c.value, this.o.media))) continue; // a moved file's
       const f = c.value.$bytes;
       try {
         await this.o.media.upload(checkedPath(this.dir, ...c.file.split('/')), c.file, f, (done, total) => {
@@ -409,9 +403,11 @@ export class LiveSync {
     this.o.onState?.(this.status());
   }
   private agreed() {
-    if (this.shadow)
-      this.o.onAgreed?.({ ...agreement(this.o, this.rev, this.shadow, this.base, this.fetching, this.snapshot.pending), undo: this.undo.save() });
+    const a = this.shadow && agreement(this.o, this.rev, this.shadow, this.base, this.fetching, this.snapshot.pending, this.arriving.saved(this.fetching));
+    if (a) this.o.onAgreed?.({ ...a, undo: this.undo.save() });
   }
+  /** The files written here since the last look; bytes written over a file on its way end that fetch (live-sealed.ts). */
+  private looked = () => [...this.arriving.ended(this.dir, this.fetching, this.received, this.hashes), ...this.stamps.changed(this.byDesign)];
 
   /** What the room said. */
   private async receive(m: FromRoom) {
@@ -477,7 +473,7 @@ export class LiveSync {
           // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now; a change
           // on its way the room never applied is measured again from disk, so its files are changed here
           if (flight && !inState && !onWay) for (const c of flight.changes) this.dirty.add(c.file);
-          for (const f of this.stamps.changed(this.byDesign)) this.dirty.add(f); // a write no operation said it made is a change here
+          for (const f of this.looked()) this.dirty.add(f); // a write no operation said it made is a change here
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
           const files = new Set([...here, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
           const base = pickFiles(this.shadow!, here, sent);
@@ -601,7 +597,7 @@ export class LiveSync {
       took = true;
       const sent = (flight && this.overlays.get(flight.changes)) || flight?.changes || [];
       const reversed = this.undo.observe(this.rev, answered ? sent : []);
-      for (const f of this.stamps.changed(this.byDesign)) this.dirty.add(f); // else a write no operation said it made is overwritten
+      for (const f of this.looked()) this.dirty.add(f); // else a write no operation said it made is overwritten
       const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
       const files = new Set([...here, ...m.changes.map((c) => c.file)]);
       // what changed here since this copy's change on its way was sent: an undo of it right after is a change too
@@ -632,70 +628,74 @@ export class LiveSync {
       const peer = m.by !== this.you;
       this.writeLocal(files, next, peer || (reversed && !!m.dropped), peer ? m.from : undefined, peer ? m.changes : []);
       // changed here again since its change on its way: still changed, that change may yet land over it (Room.tla Noticed)
-      for (const f of this.dirty) if (same(shadow[f], next[f]) && !mine.some((c) => c.file === f)) this.dirty.delete(f);
+      for (const f of this.dirty) if (same(shadow[f], next[f]) && !mine.some((c) => c.file === f) && !this.unread.held(f)) this.dirty.delete(f);
     });
     return took;
   }
 
-  /** The files on disk at these paths (absent ones left out; one still to come from the Hub as the cloud names it). */
-  private read(files: Iterable<string>, repair = true, replaced?: (file: string) => boolean): Files {
-    const out: Files = {};
-    for (const f of files) {
-      try {
-        const abs = this.carries(f) && liveFile(this.dir, f);
-        if (!abs) {
-          if (this.shadow?.[f] !== undefined) out[f] = this.shadow[f]; // unsupported here, keep the room's value
-        } else if (branchHash(f)) this.branches.load(out, this.dir, f, repair ? this.shadow?.[f] : undefined);
-        else if (!syncedBytes(f)) this.tsx.load(out, f, abs, this.shadow?.[f]);
-        else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
-        else if (this.away.has(f) && !fs.existsSync(abs)) out[f] = this.away.get(f);
-        else if (repair && keepLegacy(f, this.shadow?.[f], () => fs.readFileSync(abs), replaced)) out[f] = this.shadow![f];
-        else out[f] = livePointer(this.dir, f, this.hashes, this.shadow?.[f]);
-      } catch {}
-    }
-    return out;
+  /** The files on disk here (absent: left out; still to come: as the cloud names it; unreadable now: as `known` has it, live-unread.ts). */
+  private read(files: Iterable<string>, repair = true, replaced?: (file: string) => boolean, known = this.shadow): Files {
+    return this.unread.each(files, known, (out, f) => {
+      const abs = this.carries(f) && liveFile(this.dir, f);
+      if (!abs) {
+        if (this.shadow?.[f] !== undefined) out[f] = this.shadow[f]; // unsupported here, keep the room's value
+      } else if (branchHash(f)) this.branches.load(out, this.dir, f, repair ? this.shadow?.[f] : undefined);
+      else if (!syncedBytes(f)) this.tsx.load(out, f, abs, this.shadow?.[f]);
+      else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
+      else if (this.away.has(f) && !fs.existsSync(abs)) out[f] = this.away.get(f);
+      else if (repair && keepLegacy(f, this.shadow?.[f], () => fs.readFileSync(abs), replaced)) out[f] = this.shadow![f];
+      else out[f] = livePointer(this.dir, f, this.hashes, this.shadow?.[f], this.shadow ?? undefined);
+    });
   }
 
   /** Gets a file's bytes the room points at, outside the lock (it may take minutes), and puts them in place whole once
    * they are here and still the ones the room points at; then the change is recorded. */
-  private fetch(f: string, want: Bytes, from: Origin | undefined | null): Promise<void> {
-    const key = `${f}\0${want.$bytes.sha256}`;
-    this.fetching.set(f, want);
+  private fetch(f: string, want: Bytes, from: Origin | undefined | null, over?: unknown, mine?: boolean): Promise<void> {
+    const key = `${f}\0${want.$bytes.chunks.join()}`; // the same bytes sealed or plain are another fetch
+    this.arriving.begin(this.dir, this.fetching, f, want, over, mine);
+    this.arrived.sweep(this.fetching); // bytes kept for what this fetch takes over from
     this.emit();
     const going = this.active.get(key);
     if (going) return going;
+    const again = () => (this.arrived.sweep(this.fetching), !this.stopped && same(this.fetching.get(f), want) && this.fetch(f, want, from));
+    const later = (ms: number) => setTimeout(again, ms).unref?.();
     const job = (async () => {
-      let bytes: Uint8Array;
-      try {
-        bytes = await this.o.media!.fetch(f, want.$bytes, (done) => {
-          this.received.set(f, done);
-          this.emit();
-        });
-      } catch {
-        // tried again in a while (a cut download resumes at the next chunk); meanwhile it stays on its way
-        setTimeout(() => !this.stopped && same(this.fetching.get(f), want) && this.fetch(f, want, from), 10_000);
-        return;
-      }
+      // none: kept from a try before (Arrived), not fetched again; null: tried again soon (a cut download resumes)
+      const progress = (done: number) => (this.received.set(f, done), this.emit());
+      const bytes = this.arrived.has(f, want) ? undefined : await this.o.media!.fetch(f, want.$bytes, progress).catch(() => null);
+      if (bytes === null) return void later(10_000);
       await new Promise<void>((done) =>
         this.queue(async () => {
-          await this.lock(() => {
-            if (!same(this.fetching.get(f), want) || !same(this.shadow?.[f], want)) return;
-            const p = liveFile(this.dir, f);
-            if (!p) return;
-            fs.mkdirSync(path.dirname(p), { recursive: true });
-            this.writing = true;
-            try {
-              publish(p, bytes);
-              // a file brought on demand changes nothing in the project: no commit
-              if (from !== null) this.o.commit?.(from);
-            } finally {
-              this.writing = false;
-            }
-            this.fetching.delete(f);
-            this.received.delete(f);
-          });
-          this.o.onRemote?.([f]);
-          this.emit();
+          try {
+            const placed = await this.lock(() => {
+              if (this.stopped) return false; // the bytes go: kept, they could lie in .moga/arriving/ while this process runs
+              for (const f of this.arriving.ended(this.dir, this.fetching, this.received, this.hashes)) this.dirty.add(f); // the person's bytes stay
+              if (this.dirty.size) this.schedule(); // and go as any change here
+              this.arrived.sweep(this.fetching);
+              if (!same(this.fetching.get(f), want) || !same(this.shadow?.[f], want)) return;
+              // unreadable now (being written?): nothing put over it; only this step is tried again, with the bytes kept
+              if (this.arriving.unsure.has(f)) return void later(this.arrived.keep(f, want, bytes));
+              const p = liveFile(this.dir, f);
+              if (!p) return;
+              fs.mkdirSync(path.dirname(p), { recursive: true });
+              this.writing = true;
+              try {
+                if (bytes) publish(p, bytes);
+                else if (!this.arrived.put(f, want, p, publish)) return void later(0); // the kept bytes went: fetched again
+                // a file brought on demand changes nothing in the project: no commit
+                if (from !== null) this.o.commit?.(from);
+              } finally {
+                this.writing = false;
+              }
+              this.fetching.delete(f);
+              this.received.delete(f);
+            });
+            if (placed !== false) this.o.onRemote?.([f]);
+            this.emit();
+          } catch {
+            // not put in place (Windows refuses to replace a file another app holds): kept, tried again, the job settled
+            if (!this.stopped) later(this.arrived.keep(f, want, bytes));
+          }
           done();
         }),
       );
@@ -729,13 +729,7 @@ export class LiveSync {
       const want = this.shadow?.[rel];
       const p = liveFile(this.dir, rel);
       if (!p || !isBytes(want) || this.dirty.has(rel) || this.fetching.has(rel) || !fs.existsSync(p)) return false;
-      let here: { size: number; sha256: string };
-      try {
-        here = hashFile(p, rel, this.hashes, trySealOf(this.dir));
-      } catch {
-        return false;
-      }
-      if (here.size !== want.$bytes.size || here.sha256 !== want.$bytes.sha256) return false;
+      if (!holds(this.dir, rel, this.hashes, want)) return false;
       this.away.set(rel, want);
       this.writing = true;
       try {
@@ -749,14 +743,21 @@ export class LiveSync {
   }
 
   /** Makes these paths on disk what `want` says (absent: removed), touching only those that differ; one commit from `from` when `record`. */
-  private writeLocal(files: Set<string>, want: Files, record: boolean, from: Origin | undefined, theirs: Change[], lost: Change[] = []) {
-    const have = this.read(files, false);
+  private writeLocal(files: Set<string>, want: Files, record: boolean, from?: Origin, theirs: Change[] = [], lost: Change[] = []) {
+    // one that cannot be read now and may hold a change here is never written over: a document's change goes over the
+    // room's once it can be read (as a held one's), and bytes are put in place only if it held none (FetchStamps)
+    const kept = this.unread.mine(files);
+    const rest = [...files].filter((f) => !kept.has(f));
+    const have = this.read(rest, false, undefined, null);
     if (this.o.share) want = keepView(have, want); // a view stays one: the room's moga.json is the owner's
     const wrote: string[] = [];
     this.writing = true;
     try {
       for (const f of files) {
-        if (!this.carries(f) || same(have[f], want[f]) || skipLegacyWrite(f, want[f], have[f])) continue;
+        if (kept.has(f) && !syncedBytes(f) && !branchHash(f)) this.tsx.hold(f, kept.get(f), want[f]);
+        else if (kept.has(f) && isBytes(want[f]) && !same(kept.get(f), want[f])) this.fetch(f, want[f], from, kept.get(f), true);
+        if (kept.has(f)) continue;
+        if (!this.carries(f) || same(have[f], want[f]) || sameOnDisk(this.dir, f, have, want, this.fetching) || skipLegacyWrite(f, want[f], have[f])) continue;
         if (branchHash(f)) {
           if (this.branches.write(this.dir, f, want[f])) wrote.push(f);
           continue;
@@ -771,7 +772,7 @@ export class LiveSync {
           if (this.o.media?.lazy && !needsProjectFiles(f)) {
             this.away.set(f, want[f]);
             fs.rmSync(p, { force: true });
-          } else this.fetch(f, want[f], from);
+          } else this.fetch(f, want[f], from, have[f]);
           continue;
         }
         if (want[f] === undefined) {

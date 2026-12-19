@@ -80,6 +80,7 @@
     "verify:agent": "node formal/agent/check.mjs",
     "verify:create": "node formal/create/check.mjs",
     "verify:share": "node formal/share/check.mjs",
+    "verify:e2ee": "node formal/e2ee/check.mjs",
     "verify:fans": "node formal/fans/check.mjs",
     "verify:profile": "node formal/profile/check.mjs",
     "verify:audit": "node formal/audit/check.mjs",
