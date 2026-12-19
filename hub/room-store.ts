@@ -9,8 +9,10 @@ import { type Waiting } from './room-asks.ts';
 /** Per copy id: the last number of its changes the room applied or will never apply (a hello said the copy had given
  * it: the fence), the last it applied (done; a record from before has none, and its seq is taken), who the copy signed
  * in as (only they use the id), and when (ms) it was last heard of. A hello's answer says done, never the fence: a
- * copy whose answer was lost says hello again with the same number, and must not hear that the room applied it. */
-export type Seen = { seq: number; done?: number; skipped?: number[]; who: string; at: number };
+ * copy whose answer was lost says hello again with the same number, and must not hear that the room applied it.
+ * forgot: the hello's answer said the room did not know what it applied (it had let go of the id); answered again to
+ * every hello until the copy gives a number past the fence (it heard the answer), never a done it does not know. */
+export type Seen = { seq: number; done?: number; skipped?: number[]; who: string; at: number; forgot?: true };
 /** How many of its last changes a room keeps for copies catching up; one further behind gets the whole project. */
 export const LOG = 1000;
 /** A copy's id not heard of for this long is let go (ms): a copy back after that is a new one to the room. */

@@ -66,6 +66,11 @@ const workos = http.createServer(async (req, res) => {
   }
   if (u.pathname === '/user_management/invitations')
     return send({ data: invitations.filter((i) => i.organization_id === u.searchParams.get('organization_id')) });
+  const inv = /^\/user_management\/invitations\/(inv_\w+)$/.exec(u.pathname);
+  if (inv && req.method === 'GET') {
+    const i = invitations.find((x) => x.id === inv[1]);
+    return i ? send(i) : send({ message: 'Invitation not found' }, 404);
+  }
   const revoke = /^\/user_management\/invitations\/(inv_\w+)\/revoke$/.exec(u.pathname);
   if (revoke)
     return send(

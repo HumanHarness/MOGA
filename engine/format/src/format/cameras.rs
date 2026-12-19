@@ -19,6 +19,9 @@ pub struct CameraLayer {
 struct World {
     eye: [f64; 3],
     forward: [f64; 3],
+    /// with forward, its whole turn (before roll): a camera turned by a parent's turn need not keep right level
+    right: [f64; 3],
+    down: [f64; 3],
     roll: f64,
 }
 
@@ -134,6 +137,8 @@ impl Comp {
                 world: World {
                     eye: [cam.x, cam.y, cam.z + cam.lens],
                     forward: cam.axes[2],
+                    right: cam.axes[0],
+                    down: cam.axes[1],
                     roll: cam.roll,
                 },
             });

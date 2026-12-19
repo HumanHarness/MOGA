@@ -11,10 +11,8 @@
 //                          can come back), readable by the project's owner, then let go by the daily cron
 //   meta(k, v)             used: the bytes held; built: when the space was last rebuilt from D1; seats (for later)
 //   sessions(token_hash)   a person's own space: the sessions they signed in with, so checking a token reads no D1;
-//                          meta orgs: the organizations they belong to and their role in each (orgs.ts), so checking
-//                          a token also says what they may act for
-//   members(user, role)    an organization's space: who belongs (WorkOS keeps the memberships, the space their roles);
-//                          meta org: its name, owner, seats and quota
+//                          their organizations and roles (space-orgs.ts) also say what they may act for
+//   members(user, role)    an organization's space: who belongs, and its profile (space-orgs.ts)
 //
 // D1 keeps one count per chunk: how many spaces hold it (chunks.spaces). The sweep deletes a chunk only when no space
 // and no package holds it, so a space counts a chunk up before it keeps it and down after it lets it go: a step cut
@@ -26,17 +24,18 @@
 // It also keeps the list of its cloud projects (space-projects.ts), and a person's curve presets and favorites
 // (space-personal.ts), telling each package's tally who keeps it (tally.ts).
 import { type Env, type Role } from './base.ts';
-import { orgAfter, prepaidAfter, type OrgProfile, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
+import { orgAfter, prepaidAfter, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
 import { subAfter, type SubEvent, type SubMode, type SubscriptionRecord } from './sub-life.ts';
 import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts';
 import { isRenderAsk, RenderList, renderItems, type RenderAnswer, type RenderAsk } from './space-renders.ts';
 import { Personal, sendOwed, type PersonalAnswer, type PersonalAsk } from './space-personal.ts';
 import { dropLegacyPerson, legacyPerson } from './legacy.ts';
+import { OrgRecords, type Member, type OrgsAnswer, type OrgsAsk } from './space-orgs.ts';
 import { AuditLog, sendAudit, type AuditAnswer, type AuditAsk, type AuditRecord } from './space-audit.ts';
 import { chunkSizes, countChunks } from './ledger.ts';
 export { chunkSizes };
 
-export type { Role };
+export type { Role, Member };
 export type { SubEvent, SubscriptionRecord, SubscriptionStatus, TestSubEvent, TestSubscriptionRecord } from './sub-life.ts';
 export type { BillingInterval, OrgProfile, OrgSubEvent, OrgSubscription, PaidPlan, PayKind, PrepaidEvent, PrepaidRecord } from './org-pay.ts';
 export { addMonths } from './org-pay.ts';
@@ -82,14 +81,7 @@ export type Ask =
   | { op: 'reset'; scopes: Record<string, Item[]>; gone?: Gone[] }
   /** a person's session: keep it (login), check it, or end it (logout); hash: the sha256 of its token */
   | { op: 'login' | 'session' | 'logout'; hash: string }
-  /** an organization: make or change its profile (set), and read it with its members */
-  | { op: 'org'; set?: Partial<OrgProfile> }
-  /** an organization's member: omit role to check, give a role to set it or null to remove */
-  | { op: 'member'; user: string; role?: Role | null; membership?: string }
-  /** an organization's members as WorkOS has them: new ones join as members, ones gone leave, roles stay */
-  | { op: 'members'; list: { user: string; membership: string }[] }
-  /** a person's organizations and roles (set refreshes the timestamp, remove preserves it) */
-  | { op: 'orgs'; set?: Record<string, Role>; staff?: boolean; remove?: string }
+  | OrgsAsk
   /** a person's plan (plans.ts): read it, or change it */
   | { op: 'plan'; set?: Partial<PlanRecord> }
   /** a person's Waffo Test Mode subscription (billing.ts): read it, or apply one verified test event atomically */
@@ -108,22 +100,15 @@ export type Ask =
  * and storage bought for a while (bytes until when), stacked on the plan's. */
 export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
 export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
-export type Member = { user: string; role: Role; membership: string | null };
 export type Answer = Partial<ListAnswer> &
   RenderAnswer &
+  OrgsAnswer &
   PersonalAnswer &
   AuditAnswer & {
     used: number;
     ok?: boolean;
     adds?: number;
     rebuild?: true;
-    org?: OrgProfile | null;
-    members?: Member[];
-    orgs?: Record<string, Role>;
-    /** when orgs was last read from WorkOS */
-    orgsAt?: string | null;
-    /** the person runs MOGA Hub (the org-moga-admin role in MOGA's WorkOS organization), as last read with orgs */
-    staff?: boolean;
     scopes?: Record<string, Item[]>;
     plan?: PlanRecord | null;
     testSub?: SubscriptionRecord | null;
@@ -158,6 +143,8 @@ export class SpaceCore {
   personal: Personal;
   /** its own audit trail, copied to D1's (space-audit.ts) */
   audit: AuditLog;
+  /** an organization's profile and roster, a person's organizations (space-orgs.ts) */
+  private records: OrgRecords;
   constructor(sql: Sql) {
     this.sql = sql;
     this.list = new ProjectList(sql);
@@ -166,12 +153,12 @@ export class SpaceCore {
     sql.all(`CREATE TABLE IF NOT EXISTS refs (scope TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (scope, hash))`);
     sql.all(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)`);
     sql.all(`CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, used_at TEXT NOT NULL)`);
-    sql.all(`CREATE TABLE IF NOT EXISTS members (user TEXT PRIMARY KEY, role TEXT NOT NULL, membership TEXT)`);
     sql.all(`CREATE TABLE IF NOT EXISTS gone (project TEXT NOT NULL, hash TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (project, hash))`);
     sql.all(`CREATE TABLE IF NOT EXISTS billing_events (k TEXT PRIMARY KEY, at TEXT NOT NULL)`);
     sql.all(`CREATE TABLE IF NOT EXISTS reserved (scope TEXT PRIMARY KEY, at TEXT NOT NULL)`);
     this.personal = new Personal(sql);
     this.audit = new AuditLog(sql);
+    this.records = new OrgRecords(sql);
   }
 
   /** chunks the last ask began holding (firsts) and stopped holding (lasts): what D1's counts move by */
@@ -199,65 +186,8 @@ export class SpaceCore {
     return [...new Set([...items.map((i) => i.hash), ...gone])].filter((h) => isChunk(h) && !this.held(h));
   }
 
-  private orgs(): Pick<Answer, 'orgs' | 'orgsAt' | 'staff'> {
-    return {
-      orgs: JSON.parse(String(this.meta('orgs') ?? '{}')) as Record<string, Role>,
-      orgsAt: (this.meta('orgs_at') as string | undefined) ?? null,
-      staff: this.meta('staff') === '1',
-    };
-  }
-
   private org(): Answer {
-    const raw = this.meta('org');
-    return {
-      used: this.used(),
-      org: raw ? (JSON.parse(String(raw)) as OrgProfile) : null,
-      members: this.sql.all(`SELECT user, role, membership FROM members ORDER BY rowid`).map((r) => ({
-        user: String(r.user),
-        role: r.role as Role,
-        membership: (r.membership as string | null) ?? null,
-      })),
-    };
-  }
-
-  private orgAnswer(a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>): Answer {
-    if (a.op === 'orgs') {
-      if (a.remove) this.setMeta('orgs', JSON.stringify({ ...this.orgs().orgs, [a.remove]: undefined }));
-      if (a.set) this.sql.tx(() => (this.setMeta('orgs', JSON.stringify(a.set)), this.setMeta('orgs_at', new Date().toISOString())));
-      if (a.staff !== undefined) this.setMeta('staff', a.staff ? '1' : '0');
-      return { used: this.used(), ...this.orgs() };
-    }
-    if (a.op === 'org') {
-      if (a.set) {
-        const had = this.org().org;
-        this.setMeta('org', JSON.stringify({ ...had, ...a.set }));
-      }
-      return this.org();
-    }
-    if (a.op === 'member') {
-      // A live room checks one person. Do not return the organization's entire roster on every edit.
-      if (a.role === undefined) return { used: this.used(), ok: this.sql.all('SELECT 1 FROM members WHERE user = ?', a.user).length > 0 };
-      if (a.role === null) this.sql.all(`DELETE FROM members WHERE user = ?`, a.user);
-      else
-        this.sql.all(
-          `INSERT INTO members (user, role, membership) VALUES (?, ?, ?) ON CONFLICT (user) DO UPDATE SET role = excluded.role, membership = coalesce(excluded.membership, membership)`,
-          a.user,
-          a.role,
-          a.membership ?? null,
-        );
-      return this.org();
-    }
-    this.sql.tx(() => {
-      const now = new Set(a.list.map((m) => m.user));
-      for (const m of this.org().members ?? []) if (!now.has(m.user) && m.role !== 'owner') this.sql.all(`DELETE FROM members WHERE user = ?`, m.user);
-      for (const m of a.list)
-        this.sql.all(
-          `INSERT INTO members (user, role, membership) VALUES (?, 'member', ?) ON CONFLICT (user) DO UPDATE SET membership = excluded.membership`,
-          m.user,
-          m.membership,
-        );
-    });
-    return this.org();
+    return { used: this.used(), ...this.records.org() };
   }
 
   private session(op: 'login' | 'session' | 'logout', hash: string): Answer {
@@ -271,7 +201,7 @@ export class SpaceCore {
     const had = this.sql.all(`SELECT used_at FROM sessions WHERE token_hash = ?`, hash)[0];
     // when it was last used, to the day: enough to tell a live session from a forgotten one, written once a day
     if (had && String(had.used_at).slice(0, 10) !== t.slice(0, 10)) this.sql.all(`UPDATE sessions SET used_at = ? WHERE token_hash = ?`, t, hash);
-    return { used: this.used(), ok: !!had, ...(had ? this.orgs() : {}) };
+    return { used: this.used(), ok: !!had, ...(had ? this.records.mine() : {}) };
   }
 
   private meta(k: string): unknown {
@@ -348,7 +278,7 @@ export class SpaceCore {
     if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
     if (a.op === 'projects' || a.op === 'project' || a.op === 'project_add' || a.op === 'project_set' || a.op === 'project_drop')
       return { used: this.used(), ...this.list.answer(a) };
-    if (a.op === 'org' || a.op === 'member' || a.op === 'members' || a.op === 'orgs') return this.orgAnswer(a);
+    if (a.op === 'org' || a.op === 'member' || a.op === 'orgs' || a.op === 'hand' || a.op === 'ending') return { used: this.used(), ...this.records.answer(a) };
     if (a.op === 'audit_add' || a.op === 'audit_sent') return { used: this.used(), ...this.audit.answer(a) };
     if (PERSONAL.has(a.op) || a.op === 'fans_sent' || a.op === 'index_sent') return { used: this.used(), ...this.personal.answer(a as PersonalAsk) };
     if (a.op === 'plan') {
@@ -727,7 +657,7 @@ export const personalAsk = (env: Env, user: string, a: PersonalAsk) => send(env,
 export const carryAsk = (env: Env, user: string) => send(env, user, { op: 'carry' });
 
 /** Asks a space about its organization, or a person's space about their organizations (orgs.ts). */
-export const orgAsk = (env: Env, space: string, a: Extract<Ask, { op: 'org' | 'member' | 'members' | 'orgs' }>) => send(env, space, a);
+export const orgAsk = (env: Env, space: string, a: OrgsAsk) => send(env, space, a);
 
 /** Asks the space of `owner` (a person's id or an organization's); one never built is built from D1 first. */
 async function ask(env: Env, owner: string, a: Ask): Promise<Answer> {

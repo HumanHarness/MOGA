@@ -59,6 +59,22 @@ _Avoid_: footage layer, clip
 The sound a video element's file carries, played with it in the Studio and in renders (原声): from where its footage plays, for as long as it shows, at its `volume` (keyframed as a volume curve), silent with `muted`. Never added again as an audio element.
 _Avoid_: original audio, linked audio, embedded track; 视频音频
 
+**Loudness**:
+How loud a mix sounds over its length, in LUFS (ITU-R BS.1770, EBU R128): what platforms normalize to, unlike peak level. A composition is brought to a target with normalize_loudness, which writes a gain and a true-peak ceiling on it ([decision](docs/decisions/media.md#loudness)).
+_Avoid_: volume (that is one sound's level); 音量 for this sense, use 响度
+
+**Master**:
+What is done to a composition's whole mix after its sounds are mixed: the loudness gain, then the true-peak limiter. Heard the same in the preview and the export.
+_Avoid_: master bus, mastering chain
+
+**Sound effect**:
+A node inside an audio element or a video element that changes its sound: noise reduction, a high-pass, an EQ band, a compressor, a gate, a de-esser, de-hum, a limiter or a reverb, run in order before its volume ([decision](docs/decisions/media.md#sound-effects)). Not a sound file of a sound effect (a whoosh), which is an audio element.
+_Avoid_: plugin, insert, filter (for the whole set); 音效 for this sense, use 音频效果
+
+**Ducking**:
+Music lowered while someone speaks, written as keys into the music's own volume by duck_music, its volume from before kept in duckedFrom ([decision](docs/decisions/media.md#ducking)).
+_Avoid_: sidechain (nothing listens while it plays), auto-volume; 闪避
+
 **Audio element**:
 An element that plays music, a voice-over or a sound effect.
 _Avoid_: sound, track
@@ -338,6 +354,14 @@ _Avoid_: viewport
 The point in the world or element that a two-node camera looks at as it moves (After Effects' point of interest). A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
 _Avoid_: point of interest, aim, look-at
 
+**Focus target** (对焦目标):
+The layer a camera keeps in focus (`focusOn`): its distance along that camera's own view axis, every frame, as it moves; it never turns or moves the camera. A camera has a focus target or a focus distance (`focusDistance`, px), never both. While it follows a target, a distance it had (keyed or worked out too) is parked whole in the file and comes back when the target is cleared ([decision](docs/decisions/camera.md#4b-picking-a-focus-target-issue-2001)).
+_Avoid_: camera target (where it looks), focus point, link focus
+
+**Camera follow** (跟随):
+A camera's eye carried after a layer by a spring the engine works out at every frame (`follow`, `followSpring` by bounce and duration), its own place then an offset from that layer. Not where it looks (its target) and not where it is sharp (its focus); never a path baked into keys ([decision](docs/decisions/camera.md#4c-following-a-layer-with-a-spring-issue-627)).
+_Avoid_: tracking, chase cam, baked follow, parent (a parent carries without lag)
+
 **Null**:
 A layer that is never drawn: a transform for others to be parented to, and controls for others to read. The usual camera rig is a camera parented to a null that turns.
 _Avoid_: dummy, empty, controller
@@ -368,6 +392,10 @@ _Avoid_: gizmo, manipulator, axis tool
 **Rotation ring** (旋转环):
 One of the three rings the preview draws around an element in depth picked alone, about X, Y or Z, centred on the point it turns about; dragging one turns the element about that axis only, written as a change of its own rotateX, rotateY and rotate ([decision](docs/decisions/camera.md), section 10).
 _Avoid_: rotate gizmo, trackball, arcball
+
+**Viewpoint** (视角):
+Where the preview shows a depth space from while editing: the camera filming (what renders), or the front, left, top or a free one of the Studio's own, from which every camera is drawn as its frustum and path. A viewpoint is never saved in the project nor rendered; the camera tools move it without writing anything ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: custom view, 3D view, edit camera
 
 **World axes / local axes** (世界轴 / 本地轴):
 Which X, Y and Z the axis handles and rotation rings follow, chosen in the preview's tools menu: world axes are those of the space the element is in, local ones its own, turned and mirrored with it and with what it follows.
@@ -452,6 +480,10 @@ _Avoid_: property row, sub-row, channel
 **Keyframe chip** (关键帧计数):
 The chip in a layer's timeline row header that counts how many of its values have keyframes; pressed, it opens only those values' keyframe rows (After Effects' U).
 _Avoid_: badge, keyframe count
+
+**Clip stills** (片段缩略帧):
+The stills drawn along a video clip's bar on the timeline, one per slot about as wide as a still at the lane's height, flat colour until they come. Each slot shows a time of its file's ladder: a key frame of the file (a frame its decoder makes alone, not an animation's keyframe) near a point of a grid that doubles per zoom level, else that point, so a zoom or a scroll shows stills already made ([decision](docs/decisions/timeline.md#stills)). Made in the background as `later` work and kept in `out/strips/`.
+_Avoid_: thumbnails, filmstrip, poster frames
 
 ### Motion and look
 
