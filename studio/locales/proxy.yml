@@ -170,16 +170,6 @@ proxy.encoding:
   de: 'Kodierung läuft'
   fr: 'Encodage'
   pt: 'Codificando'
-proxy.transcribing:
-  en: 'Transcribing'
-  zh: '正在转写'
-  zh-Hant: '正在轉寫'
-  ja: '文字起こし中'
-  ko: '받아쓰는 중'
-  es: 'Transcribiendo'
-  de: 'Transkription läuft'
-  fr: 'Transcription'
-  pt: 'Transcrevendo'
 proxy.validating:
   en: 'Verifying'
   zh: '正在校验'
