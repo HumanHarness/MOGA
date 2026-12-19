@@ -360,6 +360,57 @@ test('a clip moved off the main track with ripple closes the gap it leaves there
   assert.deepEqual(p.where().c, ['main', 5, 7]);
 });
 
+test("a clip taken out and spliced back in on its own track: ripple with insert (Avid extract/splice-in, a clip's lower half)", async () => {
+  const p = project();
+  // a (0 to 4) dropped at b's end (8, as the track was): the gap it leaves closes, so b and c come back 4 s, and it lands
+  // 4 s earlier, between b and c, which it pushes back; vo (on b, a track that syncs) moves with b, titles (sync off) stays
+  await p.run('move_elements', { elements: ['a'], by: 240, insert: true, ripple: true });
+  let w = p.where();
+  assert.deepEqual(
+    [w.b, w.a, w.c, w.vo, w.t1],
+    [
+      ['main', 0, 4],
+      ['main', 4, 8],
+      ['main', 8, 10],
+      ['voice', 2, 4],
+      ['titles', 5, 7],
+    ],
+  );
+  p.kept();
+  // back to the start (0, before b): the order is as it was, and so is everything that syncs
+  await p.run('move_elements', { elements: ['a'], by: -120, insert: true, ripple: true });
+  w = p.where();
+  assert.deepEqual(
+    [w.a, w.b, w.c, w.vo],
+    [
+      ['main', 0, 4],
+      ['main', 4, 8],
+      ['main', 8, 10],
+      ['voice', 6, 8],
+    ],
+  );
+  // dropped inside its own stretch: it stays
+  await p.run('move_elements', { elements: ['b'], by: 30, insert: true, ripple: true });
+  assert.deepEqual(p.where().b, ['main', 4, 8]);
+  p.kept();
+});
+
+test("a clip dropped over what it lands on: overwrite takes out what it covers and leaves its own gap (a clip's upper half)", async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['a'], by: 150, overwrite: true });
+  const w = p.where();
+  // a (0 to 4) onto 5 to 9: b (4 to 8) keeps 4 to 5, c (8 to 10) keeps 9 to 10, and 0 to 4 is left empty
+  assert.deepEqual(
+    [w.b, w.a, w.c],
+    [
+      ['main', 4, 5],
+      ['main', 5, 9],
+      ['main', 9, 10],
+    ],
+  );
+  p.kept();
+});
+
 test('add_elements onto a new track, and with stack one new track each (issue 2166)', async () => {
   const p = project();
   const one = (await p.run('add_elements', { items: [{ kind: 'shape' }, { kind: 'text' }], start: 1, end: 2, new_track: 0 })) as {

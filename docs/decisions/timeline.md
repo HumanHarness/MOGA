@@ -786,6 +786,27 @@ Every shape comes from `studio/ui/cursors.ts`, by its rule there; the timeline a
 
 Grips win over the body, the playhead's line wins over a bar, and a keyframe wins over the bar it lies on.
 
+<a id="halves"></a>
+**A clip's halves** (_VeReach, 2026-12-19_, after Avid Media Composer's Smart Tool: red over, yellow in). On a track
+composition with the Select tool, a clip on a lane at least 28 points high says by where it is pressed what a drag does
+(`studio/features/timeline-halves.tsx`):
+
+| Pressed in            | Tint under the pointer | A drag                                                                                      | Operation                           |
+| --------------------- | ---------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------- |
+| The body's upper half | label red              | moves it over what it lands on, trimming or taking that out; the gap it leaves stays        | `move_elements` `overwrite`         |
+| The body's lower half | label amber            | takes it out (its gap closes) and splices it in where it lands, pushing what is there later | `move_elements` `insert` + `ripple` |
+| An edge's upper half  | label red              | trims the clip alone, stopping at its neighbour                                             | `trim_elements`                     |
+| An edge's lower half  | label amber            | ripples: what comes after moves with the edge                                               | `trim_elements` `ripple`            |
+
+Ctrl/⌘ held turns a drag into the other half's for that drag. The magnetic main track still inserts and ripples, Alt
+still slips, and the Ripple trim tool ripples at both halves. Where it lands is read on the track as it was: dropped
+past its own end, a clip taken out lands its length earlier, so the drop point the person sees is the edit point it
+goes to; dropped inside its own stretch it stays. Halves are on under MOGA's track keys and off under Premiere's and
+Resolve's, which have none; Settings › 快捷键 turns them on or off (kept on this device). With them off, a drag stops
+against its neighbours and Ctrl/⌘ inserts or ripples, as before. The pointer keeps its shapes: NSH has no coloured
+cursors yet, so the half says what it does by its tint before the press. Roll (Avid's dual roller at the cut between two
+clips) stays out, as for the tools ([§7.8](#tools)).
+
 On the frame the pointer keeps the arrow, except over a picked element's transform box ([§7.19](#transform-box)): a
 scale handle shows the resize arrows the way it pulls as the box is turned (`resizeCursor`), and the turn handle or the
 ring just outside a corner shows the open hand, closed while turning (`turnCursor`), until NSH has a turning shape.

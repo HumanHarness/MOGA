@@ -1,6 +1,8 @@
 // A clip's edge on the timeline panel (timeline-panel.tsx), dragged to trim it (held-timing.ts): caught by a moment near
 // it, else on whole frames, never shorter than a frame; in a track composition Ctrl/⌘ held (or the magnetic main
-// track) ripples. The playhead shows the frame at that edge while it is held, and comes back after.
+// track) ripples. With a clip's halves on (timeline-halves.tsx) each edge is two grips: the upper trims the clip alone,
+// the lower ripples, and Ctrl/⌘ turns one into the other. The playhead shows the frame at that edge while it is held, and
+// comes back after.
 import { View, type GestureResponderEvent } from 'nsh';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
 import { playhead, timelineComposition } from '../store';
@@ -13,12 +15,14 @@ import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
 import { toolNow } from './timeline-tools';
 import { magneticOn, trackOfElement } from './timeline-gaps';
+import { HALF_LOOK, halfOf, pointedHalf, type Half } from './timeline-halves';
+import { Icon } from '../ui/icon';
 
 /** How wide the grip at each end of a clip is. */
 const GRIP = 6;
 
 /** A clip's edge, dragged to trim it: the playhead shows the frame at that edge while it is held, and comes back after. */
-export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => number }) {
+export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => number; half?: Half }) {
   const c = props.clip;
   let x0 = 0;
   let at = 0;
@@ -32,7 +36,7 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
   const f = () => 1 / (rows()?.fps ?? 30);
   return (
     <View
-      class={`absolute top-0 bottom-0 ${props.edge === 'head' ? 'left-0' : 'right-0'} hover:bg-foreground/20`}
+      class={`absolute ${props.half === 'over' ? 'top-0 h-1/2' : props.half === 'in' ? 'bottom-0 h-1/2' : 'top-0 bottom-0'} ${props.edge === 'head' ? 'left-0' : 'right-0'} ${props.half ? HALF_LOOK[props.half].hover : 'hover:bg-foreground/20'}`}
       style={{ width: GRIP, cursor: TRIM }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e: GestureResponderEvent) => {
@@ -59,8 +63,10 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
         snapLine.set(near);
         const snapped = Math.round((near ?? raw) * drag.fps) / drag.fps;
         const to = props.edge === 'head' ? Math.max(0, Math.min(c.end - f(), snapped)) : Math.max(c.start + f(), snapped);
-        // in a track composition, Ctrl/⌘ held (or the magnetic main track) ripples: what comes after moves with the edge
-        drag.ripple = rows()?.layout === 'tracks' && (togglesOne(e.modifiers) || toolNow() === 'ripple' || magneticOn(trackOfElement(c.element)));
+        // in a track composition, the lower half, Ctrl/⌘ held (or the upper half with it), the Ripple trim tool or the
+        // magnetic main track ripples: what comes after moves with the edge
+        const lower = props.half ? halfOf(props.half, togglesOne(e.modifiers)) === 'in' : togglesOne(e.modifiers);
+        drag.ripple = rows()?.layout === 'tracks' && (lower || toolNow() === 'ripple' || magneticOn(trackOfElement(c.element)));
         holdEdge(drag, to);
       }}
       onResponderRelease={() => {
@@ -71,7 +77,54 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
         if (drag) cancelEdge(drag);
         done();
       }}
-      testID={`timeline-${props.edge}-${c.element}`}
+      testID={`timeline-${props.edge}${props.half === 'in' ? '-in' : ''}-${c.element}`}
     />
+  );
+}
+
+/** A press on one half of a clip's body: the clip's own handlers, told which half (timeline-halves.tsx). */
+export type HalfPress = {
+  grant: (e: GestureResponderEvent, half: Half) => void;
+  move: (e: GestureResponderEvent) => void;
+  release: () => void;
+  terminate: () => void;
+};
+
+/** What a clip that is not locked takes presses on over its face: with its halves on, its upper and lower half (each
+ * tinted under the pointer), then its edges, two grips each; else its edges alone. An inline composition trims only at
+ * its tail. */
+export function ClipGrips(props: { clip: RowClip; per: () => number; inline: boolean; halves: boolean; press: HalfPress }) {
+  const edge = (e: 'head' | 'tail') => (
+    <If when={props.halves} else={<Grip clip={props.clip} edge={e} per={props.per} />}>
+      <Grip clip={props.clip} edge={e} per={props.per} half="over" />
+      <Grip clip={props.clip} edge={e} per={props.per} half="in" />
+    </If>
+  );
+  return (
+    <>
+      <If when={props.halves}>
+        {(['over', 'in'] as const).map((h) => (
+          <View
+            class={`absolute left-0 right-0 h-1/2 flex-row items-center justify-end pr-(--space-2) ${h === 'over' ? 'top-0' : 'bottom-0'} ${HALF_LOOK[h].hover}`}
+            onMouseEnter={() => pointedHalf.set({ element: props.clip.element, half: h })}
+            onMouseLeave={() => pointedHalf()?.element === props.clip.element && pointedHalf()?.half === h && pointedHalf.set(null)}
+            onStartShouldSetResponder={() => true}
+            onResponderGrant={(e: GestureResponderEvent) => props.press.grant(e, h)}
+            onResponderMove={props.press.move}
+            onResponderRelease={props.press.release}
+            onResponderTerminate={props.press.terminate}
+            testID={`timeline-clip-${h}-${props.clip.element}`}
+          >
+            <If when={pointedHalf()?.element === props.clip.element && pointedHalf()?.half === h}>
+              <View class={`rounded-(--radius-xs) px-(--space-1) ${HALF_LOOK[h].mark}`} testID={`timeline-half-mark-${h}-${props.clip.element}`}>
+                <Icon name={HALF_LOOK[h].icon} size={12} tone="background" />
+              </View>
+            </If>
+          </View>
+        ))}
+      </If>
+      <If when={!props.inline}>{edge('head')}</If>
+      {edge('tail')}
+    </>
   );
 }

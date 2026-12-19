@@ -65,19 +65,27 @@ export function planTrackMove(tree: TsxTree, i: TrackInput & { elements: string[
   if (to) unlocked(to);
   let removed: string[] = [];
   let changed: string[] = [];
-  // ripple: a clip leaving its track closes the gap it leaves there (and on the tracks that sync), as a ripple delete
-  // would, worked out where everything is before it moves
+  // ripple: the clip closes the gap it leaves on its track (and on the tracks that sync), as a ripple delete would,
+  // worked out where everything is before it moves. Onto another track it lands `by` along as before; on its own track
+  // with insert it is taken out and spliced back in (Avid's extract/splice-in): `by` says where it lands on the track
+  // as it was, so past its own end it lands its length earlier, and inside its own stretch it stays. On its own track
+  // without insert there is no gap to close
+  let by = i.by;
   if (i.ripple) {
     if (els.length !== 1) throw new Error('a ripple move moves one element at a time');
     const { clip, lane } = els[0]!;
-    if (to && to.id !== lane.id) {
-      const shifted = shiftAfter(tree, lane.id, clip.to, clip.from - clip.to, new Set([clip.id]));
+    const leaves = !!to && to.id !== lane.id;
+    if (leaves || i.insert) {
+      const len = clip.to - clip.from;
+      const shifted = shiftAfter(tree, lane.id, clip.to, -len, new Set([clip.id]));
       tree = shifted.tree;
       changed = shifted.changed;
+      const at = clip.from + i.by;
+      if (!leaves) by = at >= clip.to ? i.by - len : at > clip.from ? 0 : i.by;
     }
   }
   for (const { clip } of els) {
-    tree = moveClip(tree, clip, i.by);
+    tree = moveClip(tree, clip, by);
     if (to) tree = onTrack(tree, clip, to.id);
   }
   if (how) {

@@ -437,6 +437,10 @@ _Avoid_: link, track lock (that stops edits)
 A way of editing a track composition in the Studio where track 1 holds only shots end to end and every edit to it ripples. The document still keeps absolute times.
 _Avoid_: magnetic timeline, primary storyline
 
+**Clip halves** (片段上下半区):
+On a track composition in the Studio, a clip's upper and lower half, each a different drag, as Avid's Smart Tool: the upper half moves it over what it lands on (overwrite) and trims it alone at its edges, the lower half takes it out and inserts it, closing the gap it leaves, and ripples at its edges ([decision](docs/decisions/timeline.md#halves)).
+_Avoid_: smart tool, zones, segment mode
+
 **Layer composition** (图层合成) and **track composition** (轨道合成):
 The two kinds of composition the timeline shows ([decision](docs/decisions/timeline.md#kinds)): a layer composition (the default) has one row per element in element order, as After Effects; a track composition (`timeline: "tracks"`) puts elements on numbered tracks, as Premiere and CapCut.
 _Avoid_: AE mode, NLE mode
