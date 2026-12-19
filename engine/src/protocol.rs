@@ -16,9 +16,10 @@
 //!                                              `width` (less than the frame's), shrunk on the GPU to that width and
 //!                                              its height in proportion before it is read (a cover, ops/covers.ts);
 //!                                              `ground: false` leaves the composition's background out (transparent)
-//!   { op: "planes", at }                       → { width, height, layout: "nv12" } + the frame as an export encodes it:
+//!   { op: "planes", at, size? }                → { width, height, layout: "nv12" } + the frame as an export encodes it:
 //!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
-//!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
+//!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs;
+//!                                              with `size` ([width, height], even), drawn at that size (a render's scale)
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
 //!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha, point? }, …]: what is drawn under the point,
@@ -214,6 +215,9 @@ pub enum Request {
     },
     Planes {
         at: At,
+        /// the film's size when not the composition's (a render's scale), even sides: the frame drawn at it
+        #[serde(default)]
+        size: Option<[u32; 2]>,
     },
     DrawList {
         frame: Frame,
@@ -385,7 +389,8 @@ pub enum Step {
     Show(Frame),
     /// read back, at the width asked when it is smaller than the frame's
     Read(Frame, Option<u32>),
-    Planes(Frame),
+    /// drawn at the size asked when there is one ([`planes`])
+    Planes(Frame, Option<(u32, u32)>),
 }
 
 /// Everything the engine keeps between requests that is not the GPU: the faces, the composition loaded, solo and hide.
@@ -573,7 +578,9 @@ impl Session {
                 }
                 return Ok(Step::Read(frame, width));
             }
-            Request::Planes { at } => return Ok(Step::Planes(self.frame_at(at)?)),
+            Request::Planes { at, size } => {
+                return Ok(Step::Planes(self.frame_at(at)?, size.map(|[w, h]| (w, h))));
+            }
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
             Request::PixelsList { frame } => return Ok(Step::Read(frame, None)),
             Request::Boxes { at, ids } => {
@@ -1005,15 +1012,16 @@ pub async fn read(
 
 /// Draws `frame` as [`read`] does and converts it into the planes an export encodes ([`crate::encode::Convert`], made
 /// the first time into `convert`, in the renderer's colour space): NV12, Y then CbCr, rows packed. Its size is the
-/// frame's, made even.
+/// frame's, or `size` when given: the frame drawn at it ([`Painter::paint_at`]), not drawn whole and resized.
 pub async fn planes(
     painter: &mut Painter,
     gpu: &mut Renderer,
     convert: &mut Option<crate::encode::Convert>,
     frame: &Frame,
+    size: Option<(u32, u32)>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
     use crate::encode::{Convert, Layout, Planes};
-    let (prims, _) = painter.paint(frame);
+    let (prims, _) = painter.paint_at(frame, size);
     prims.whole()?;
     let (w, h) = (prims.width, prims.height);
     if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
