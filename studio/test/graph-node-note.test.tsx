@@ -46,7 +46,6 @@ async function dropOn(app: App, wire: string) {
   await app.drag('id:graph-node-title-glow', { x: w.x - h.x, y: w.y - h.y });
 }
 
-
 for (const colorScheme of ['light', 'dark'] as const)
   test(`a node picked in the graph takes a 批注 about it (${colorScheme})`, async () => {
     const app = await open('./tsx-nodes-entry.tsx', {
@@ -93,7 +92,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => sent(app, 'add_note') > notes0, { timeout: 5000 });
 
     // one add_note about the layer, and the node in it
-    const body = app.requests().filter((r) => r.url.includes('/api/ops/add_note')).at(-1)?.body ?? '';
+    const body =
+      app
+        .requests()
+        .filter((r) => r.url.includes('/api/ops/add_note'))
+        .at(-1)?.body ?? '';
     expect(JSON.parse(String(body))).toMatchObject({ composition: 'layers', element: 'title', node: 'title-glow', text });
     await app.wait(400);
     await app.screenshot(out(`graph-node-note-sent-${colorScheme}`));
