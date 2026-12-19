@@ -6,7 +6,6 @@ import { isGroup } from './core.ts';
 import { MAX_HOLD } from './tsx-freeze.ts';
 import { LABELS } from './labels.ts';
 import type { Compiled, Layer } from './types.ts';
-import type { KeyShape } from './key-shape.ts';
 import { timeFields } from './timeline-rpc.ts';
 
 /** A signed amount of time: seconds (-0.5), frames ("-12f") or beats ("2b"). */
@@ -498,9 +497,6 @@ export type TimedElement = {
 export type RowClip = {
   /** A track composition's clip: how many of its values have keyframes, and how many there are (its keyframe chip). */
   keys?: LayerSwitches['keys'];
-  /** A track composition's clip: its keyframes as the small diamonds along its foot (core/key-shape.ts keyMarks), in
-   * seconds from its start. */
-  marks?: { t: number; shape: KeyShape }[];
   /** A track composition in TSX: the clip's element as its layer row would carry it (TimelineRow.tsx), for the
    * keyframe rows it opens under its track. */
   tsx?: TimelineRow['tsx'];

@@ -834,12 +834,13 @@ find, as it dims hidden clips; a clip's source span shows only while its edge is
   value's keyframes, and a faint line between two keyframes.
 - **On a track.** A track opens the clip picked on it (its chevron and keyframe chip appear with the clip's name once
   one is), keyed by the clip's element, so another clip picked there shows its own rows and none picked shows none.
-  The rows' lanes move with the clip while it is dragged. Closed, a keyed clip draws its keyframes as small diamonds
-  along its foot (`RowClip.marks`, the first value with a keyframe at a moment shaping it), faded where they fall
-  outside a trimmed clip. Everything else here works on them as on a layer's. The nodes written inside the clip (a
+  The rows' lanes move with the clip while it is dragged. A keyed clip carries its own keyframe chip at its bottom
+  right (`RowClip.keys`, hidden on a clip too short to hold it): pressed, the clip is picked and its track opens the
+  values with keyframes. Its keyframes are not drawn on the closed clip: diamonds along every clip told little and
+  crowded the lanes. Everything else here works on them as on a layer's. The nodes written inside the clip (a
   layer's shapes and effects, a sound's effects) follow its own values, each a group under its name and icon with the
   values it has to show (`RowClip.nodes`); a group is open when only keyframed values are shown, closed until pressed
-  when every value is, and the clip's chip and foot count its nodes' keyframes with its own.
+  when every value is, and the clip's chips count its nodes' keyframes with its own.
 - **Their shape.** As in After Effects, a keyframe is drawn in two halves: the left one for how the value moves into
   it, the right one for how it moves out of it (`core/key-shape.ts`). Each half is a point where the curve meets it at
   speed (linear), a notch where the curve comes to rest there (eased: an ease-in, an ease-out at that end, a spring, the

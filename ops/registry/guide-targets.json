@@ -15576,10 +15576,10 @@
       "file": "studio/features/timeline-panel.tsx"
     },
     {
-      "id": "timeline-clip-key-*-*",
+      "id": "timeline-clip-keys-*",
       "panel": "timeline",
-      "kind": "View",
-      "file": "studio/features/timeline-clip-marks.tsx"
+      "kind": "Hint",
+      "file": "studio/features/timeline-clip-keys.tsx"
     },
     {
       "id": "timeline-clip-muted-*",
@@ -16054,7 +16054,7 @@
       "id": "timeline-track-clip-*",
       "panel": "timeline",
       "kind": "Text",
-      "file": "studio/features/timeline-clip-marks.tsx"
+      "file": "studio/features/timeline-clip-keys.tsx"
     },
     {
       "id": "timeline-track-foot-*",

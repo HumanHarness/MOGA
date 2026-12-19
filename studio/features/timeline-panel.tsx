@@ -51,7 +51,7 @@ import { TimeRuler } from './timeline-ruler';
 import { WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { keyedElements, opened, rows, type RowEdit } from './timeline-rows';
-import { ClipMarks, LANE, PickedClipName } from './timeline-clip-marks';
+import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { Grip } from './timeline-grip';
 import { pickedTrack, pickTrack } from './timeline-track-pick';
@@ -533,15 +533,10 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
             per={props.per}
             trackAt={(dy) => props.trackAt(props.row.id, dy)}
             row={props.row.id}
+            track={props.row.layer ? undefined : props.row}
             lane={props.row.layer ? undefined : laneHeight(props.row)}
           />
         ))}
-        {/* a track's clips' keyframes, closed: small diamonds along each one's foot */}
-        <If when={!props.row.layer}>
-          {props.row.clips.map((c) => (
-            <ClipMarks clip={c} row={props.row} x={props.x} />
-          ))}
-        </If>
       </View>
     </RightMenu>
   );
@@ -572,6 +567,8 @@ function Clip(props: {
   trackAt: (dy: number) => Pick<MoveTo, 'track' | 'dy' | 'newTrack' | 'line'>;
   /** The row (track) it is on. */
   row: string;
+  /** On a track: its row, for the keyframe chip of a keyed clip (timeline-clip-keys.tsx). */
+  track?: TimelineRow;
   /** On a track: its lane's height (px), for its title strip and what shows under it (timeline-clip-face.tsx). */
   lane?: number;
 }) {
@@ -773,6 +770,8 @@ function Clip(props: {
       </If>
       <CameraShade clip={c} filming={props.filming} x={props.x} />
       <HoldSpans clip={c} x={props.x} look={look()} picked={picked()} />
+      {/* a track's keyed clip's keyframe count, at its bottom right */}
+      <If when={props.track}>{(t) => <ClipKeyChip clip={c} track={t()} width={props.x(end()) - props.x(start())} />}</If>
       <If when={props.folder}>{(f) => <FolderStripes folder={f()} x={props.x} from={c.start} />}</If>
       {/* a composition nested inline trims only at its tail (trim_elements) */}
       <If when={!props.locked}>
