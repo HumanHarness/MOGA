@@ -11,7 +11,6 @@
   "ops/cache-store.ts": 1,
   "ops/cloud-parallel.ts": 2,
   "ops/device.ts": 2,
-  "ops/engine-draw.ts": 1,
   "ops/engine-session.ts": 2,
   "ops/frame-decode.ts": 2,
   "ops/png-work.ts": 1,

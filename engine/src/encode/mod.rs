@@ -15,7 +15,7 @@
 //!   differ.
 //! - `ffmpeg` on Linux: the same pipe to ffmpeg's NVENC or VA-API encoder ([`ffmpeg::Ffmpeg::hardware`]).
 //! - `windows`: Media Foundation's sink writer (H.264, HEVC) through the GPU's hardware MFT (NVENC, Quick Sync, AMF),
-//!   fed planes read back to memory for now.
+//!   fed D3D11 textures on the GPU (`d3d11`), or planes read back to memory where wgpu cannot share them.
 //! - next: MediaCodec on Android.
 
 use std::path::{Path, PathBuf};
@@ -25,6 +25,8 @@ use crate::colour::Output;
 
 #[cfg(target_vendor = "apple")]
 pub mod apple;
+#[cfg(windows)]
+pub mod d3d11;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod faststart;
 #[cfg(not(target_arch = "wasm32"))]
@@ -162,6 +164,9 @@ pub struct Settings {
     /// picture as AAC, 48 kHz stereo, cut at the film's end (a shorter one ends early, silent after). None: a silent
     /// film.
     pub sound: Option<PathBuf>,
+    /// The sound's AAC bitrate, kbps: 192 (a final render's) unless set; 128 for a draft (ops/encode.ts). Media
+    /// Foundation's AAC encoder takes 96, 128, 160 or 192 only and is given the nearest.
+    pub audio_kbps: u32,
     /// The colour space the film is written in and tagged with: BT.709 SDR (sRGB-encoded values, as the stage shows
     /// them) unless set. The frames handed to [`Encoder::frame`] must be drawn in it ([`crate::gpu::Renderer::output`]).
     pub colour: Output,
@@ -187,6 +192,7 @@ impl Settings {
             rate: Rate::Crf(18.0),
             keyframe: 2.0,
             sound: None,
+            audio_kbps: 192,
             colour: Output::Srgb,
             working: crate::colour::Working::BT709,
             encoded: false,

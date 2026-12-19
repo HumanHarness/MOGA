@@ -25,7 +25,8 @@
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
 //!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265]
-//!            [--crf 18 | --quality 0.65 | --bitrate 8000] [--keyframe 2] [--fps 30] [--sound mix.wav]
+//!            [--crf 18 | --quality 0.65 | --bitrate 8000] [--keyframe 2] [--fps 30] [--size 960x540]
+//!            [--sound mix.wav] [--audio-bitrate 192]
 //!
 //! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same planes with libx264/libx265/prores_ks instead.
@@ -47,8 +48,11 @@
 //! `--colour srgb|p3|pq|hlg` is the colour space frames leave in (engine/src/colour.rs): sRGB 8-bit (and BT.709 video)
 //! unless set; Display P3; BT.2100 PQ or HLG (10-bit HEVC or ProRes). PNGs in any but sRGB are 16-bit, tagged with a
 //! cICP chunk.
-//! `--fps` is for a display list; a source has its own. `--sound` is the film's mixed sound (any file with an audio
-//! track, as long as the film), written beside the picture as AAC.
+//! `--fps` is for a display list; a source has its own. `--size` draws the film at that size (even sides) in place of
+//! the composition's, the frame scaled to fill it (`Painter::paint_at`): one draw at the size encoded, not a draw at
+//! full size resized after. `--sound` is the film's mixed sound (any file with an audio track; `--mix … out.wav`
+//! writes one), written beside the picture as AAC at `--audio-bitrate` kbps (192 unless set) by the same encoder and
+//! muxer, cut at the film's end.
 //!
 //! `--outside cef` draws `<Html>` pages (an http(s) URL or an .html file of the project) with an offscreen Chromium
 //! (engine/src/outside/cef.rs; built with `--features cef`, macOS only); a frame a page cannot give exactly fails the
@@ -64,7 +68,8 @@
 //! `--mix` mixes a film's sound with the engine's mixer (engine/src/mix.rs), the one the web export mixes with:
 //! `spec.json` is `{"sounds": [...], "from": seconds, "len": seconds}`, each sound as core/types.ts `Sound` says it but
 //! with `src` the path of its samples (48 kHz stereo 32-bit floats, interleaved: ops/sound-conform.ts). It writes the
-//! mix's samples the same way to `out.f32` and prints `{"frames": n}`; 0 and no file when no sound plays then.
+//! mix's samples the same way to `out.f32`, or as a 32-bit float WAVE to `out.wav` (an export's `--sound`), and prints
+//! `{"frames": n}`; 0 and no file when no sound plays then.
 //!
 //! `--serve` keeps the engine running and answers the engine protocol (engine/src/protocol.rs) on its standard input
 //! and output, as the engine worker answers it in the browser: each message is a 4-byte little-endian length and that
@@ -117,6 +122,40 @@ struct MixSpec {
     normalize: Option<moga_gpu::loudness::Target>,
 }
 
+/// A mix's samples (interleaved stereo at the mixer's rate) written to `out`: as they are, or, for a `.wav`, as a
+/// 32-bit float WAVE, which the encoders read as an export's `--sound` (AVAssetReader, Media Foundation's source
+/// reader, ffmpeg) with nothing lost before their AAC.
+fn write_samples(out: &str, m: &[f32]) -> Result<(), String> {
+    let data = m.len() * 4;
+    let wav = out.to_ascii_lowercase().ends_with(".wav");
+    let mut bytes = Vec::with_capacity(data + if wav { 58 } else { 0 });
+    if wav {
+        let channels = moga_gpu::mix::CHANNELS as u16;
+        let rate = moga_gpu::mix::RATE;
+        let riff = u32::try_from(data + 50).map_err(|_| format!("{out}: too long for a WAVE"))?;
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&riff.to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        // WAVE_FORMAT_IEEE_FLOAT, with the cbSize a non-PCM format carries
+        bytes.extend_from_slice(&18u32.to_le_bytes());
+        bytes.extend_from_slice(&3u16.to_le_bytes());
+        bytes.extend_from_slice(&channels.to_le_bytes());
+        bytes.extend_from_slice(&rate.to_le_bytes());
+        bytes.extend_from_slice(&(rate * 4 * u32::from(channels)).to_le_bytes());
+        bytes.extend_from_slice(&(4 * channels).to_le_bytes());
+        bytes.extend_from_slice(&32u16.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        // a fact chunk, as non-PCM WAVE asks: the frames it holds
+        bytes.extend_from_slice(b"fact");
+        bytes.extend_from_slice(&4u32.to_le_bytes());
+        bytes.extend_from_slice(&((m.len() / usize::from(channels)) as u32).to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&(data as u32).to_le_bytes());
+    }
+    bytes.extend(m.iter().flat_map(|v| v.to_le_bytes()));
+    std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))
+}
+
 /// `--mix`: the film's sound over [from, from + len), from each sound's samples on disk.
 fn mix(spec: &str, out: &str) -> Result<(), String> {
     let spec: MixSpec =
@@ -148,8 +187,7 @@ fn mix(spec: &str, out: &str) -> Result<(), String> {
     };
     if let Some(target) = &spec.normalize {
         let n = moga_gpu::loudness::normalize(&mut m, target);
-        let bytes: Vec<u8> = m.iter().flat_map(|v| v.to_le_bytes()).collect();
-        std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
+        write_samples(out, &m)?;
         let frames = m.len() / moga_gpu::mix::CHANNELS;
         println!(
             "{}",
@@ -161,8 +199,7 @@ fn mix(spec: &str, out: &str) -> Result<(), String> {
     let limited = moga_gpu::loudness::master(&mut m, &spec.master);
     let loudness = moga_gpu::loudness::measure(&m);
     let frames = m.len() / moga_gpu::mix::CHANNELS;
-    let bytes: Vec<u8> = m.iter().flat_map(|v| v.to_le_bytes()).collect();
-    std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
+    write_samples(out, &m)?;
     println!(
         "{}",
         serde_json::json!({ "frames": frames, "loudness": loudness, "limited": limited })
@@ -858,6 +895,8 @@ struct Export {
     keyframe: Option<f64>,
     fps: Option<f64>,
     sound: Option<String>,
+    audio_kbps: Option<u32>,
+    size: Option<(u32, u32)>,
     ten_bit: bool,
     prioritize_speed: bool,
 }
@@ -880,6 +919,18 @@ impl Export {
             "--keyframe" => self.keyframe = Some(num(value(a)?, a)?),
             "--fps" => self.fps = Some(num(value(a)?, a)?),
             "--sound" => self.sound = Some(value(a)?),
+            "--audio-bitrate" => self.audio_kbps = Some(num(value(a)?, a)? as u32),
+            "--size" => {
+                let v = value(a)?;
+                let size = v
+                    .split_once('x')
+                    .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+                    .filter(|&(w, h)| w >= 2 && h >= 2 && w % 2 == 0 && h % 2 == 0)
+                    .ok_or(format!(
+                        "--size {v}: <width>x<height>, each even and at least 2"
+                    ))?;
+                self.size = Some(size);
+            }
             "--10bit" => self.ten_bit = true,
             "--prioritize-speed" => self.prioritize_speed = true,
             _ => return Ok(false),
@@ -899,6 +950,7 @@ impl Export {
         h: u32,
         json: bool,
     ) -> Result<(), String> {
+        let (w, h) = self.size.unwrap_or((w, h));
         let mut s = encode::Settings::new(path, w, h, self.fps.unwrap_or(30.0));
         if let Some(c) = &self.codec {
             s.codec = encode::Codec::parse(c)?;
@@ -915,6 +967,9 @@ impl Export {
         s.ten_bit = self.ten_bit;
         s.prioritize_speed = self.prioritize_speed;
         s.sound = self.sound.as_ref().map(Into::into);
+        if let Some(k) = self.audio_kbps {
+            s.audio_kbps = k;
+        }
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
         let t0 = Instant::now();
         let backend = encode::open(adapter, &gpu.device, &gpu.queue, &s, prefer)?;
@@ -932,7 +987,7 @@ impl Export {
         for (i, &(n, frame)) in frames.iter().enumerate() {
             let base = *first.get_or_insert(n);
             let a = Instant::now();
-            let (prims, _) = painter.paint(frame);
+            let (prims, _) = painter.paint_at(frame, self.size);
             prims.whole().map_err(|e| format!("frame {n}: {e}"))?;
             if let Some(&(_, soon)) = frames.get(i + lead) {
                 painter.preroll(soon);
@@ -1186,12 +1241,13 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
                     ))?;
                     Ok((session.read_back(w, h), px))
                 }
-                Step::Planes(frame) => {
+                Step::Planes(frame, size) => {
                     let (w, h, px) = pollster::block_on(protocol::planes(
                         &mut session.painter,
                         &mut gpu,
                         &mut convert,
                         &frame,
+                        size,
                     ))?;
                     let mut v = session.read_back(w, h);
                     v["layout"] = "nv12".into();

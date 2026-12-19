@@ -740,7 +740,14 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   on it shows in no retain count.
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
-- Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
+- **Sound and size, one encode** (#2238): `render` mixes the film's sound first (`moga-gpu --mix … mix.wav`, 32-bit
+  float) and hands it to the encoder with the picture (`--sound`, `--audio-bitrate`): AAC by AVAssetWriter, Media
+  Foundation's sink writer (which takes 16-bit PCM only, at 96/128/160/192 kbps) or ffmpeg, cut at the last frame
+  (`encode/sound.rs`, formal/export). A scale below 1 draws each frame at the film's size (`--size`,
+  `Painter::paint_at`: the frame's matrix scaled, so outlines, strokes, blurs, text, pictures and pages are drawn at
+  that size as they are for a scaled layer), and the browser's export asks `planes` at that size. Nothing runs after
+  the encoder: no ffmpeg mux, no libx264 resize, no second generation of loss.
+- Next ([media.md](media.md#backlog-in-order)): `render` through this route, NVENC or Media Foundation on
   Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
   in the browser.
 - Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
