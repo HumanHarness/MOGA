@@ -4,7 +4,9 @@
 // draws no meshes; its parameters go to the page as `param:` attributes. `demo` 1 plays the stage preview's moves
 // (turning from -26° to 16°, the screen scrolling); 0 holds `turn` and `scroll` as keyed. `shot` is the example's
 // dashboard (the laptop's) or trails (the phone's) screenshot, or none; a page may load nothing, so a screenshot of the
-// project's own is not shown yet. It draws in a 1720 × 1000 box, the device about 80 % of it.
+// project's own is not shown yet. It draws in a 1720 × 1000 box, the device about 80 % of it. A page's `src` is a path
+// from the project's folder, so the page is named where the package is kept (packages/@moga/product-ui/), as a layer
+// packed with pack_layer names its own (ops/layer-package.ts).
 // prettier-ignore
 export const meta = {"preview":{"duration":6}};
 export const params = {
@@ -25,7 +27,7 @@ export const params = {
 export default () => (
   <Html
     id="device"
-    src="pages/device-3d.html"
+    src="packages/@moga/product-ui/pages/device-3d.html"
     w={1720}
     h={1000}
     param:device={device}

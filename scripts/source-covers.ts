@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PNG } from 'pngjs';
+import { engineCommand } from '../ops/engine-render.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const BIN = path.join(REPO, 'engine/target/release/moga-gpu');
@@ -32,15 +33,22 @@ function lengthOf(file: string): number {
 /** The component's name as a composition writes its tag: arrow-note → ArrowNote. */
 const tagOf = (c: string) => c.replace(/(^|-)([a-z0-9])/g, (_, __, ch: string) => ch.toUpperCase());
 
-function draw(dir: string, component: string, seconds: number, theme: 'light' | 'dark', frames: number[], out: string): string[] {
+function draw(dir: string, pack: string, component: string, seconds: number, theme: 'light' | 'dark', frames: number[], out: string): string[] {
   const file = path.join(dir, `cover-${component}-${theme}.tsx`);
   fs.writeFileSync(
     file,
-    `import ${tagOf(component)} from './pack/${component}.tsx';\n\nexport default (\n  <Composition id="cover" width={1920} height={1080} fps={${FPS}} duration={${seconds}} theme="${theme}" background="{md.sys.color.surface}">\n    <${tagOf(component)} id="c" x={960} y={540} duration={${seconds}} />\n  </Composition>\n);\n`,
+    `import ${tagOf(component)} from './${pack}/${component}.tsx';\n\nexport default (\n  <Composition id="cover" width={1920} height={1080} fps={${FPS}} duration={${seconds}} theme="${theme}" background="{md.sys.color.surface}">\n    <${tagOf(component)} id="c" x={960} y={540} duration={${seconds}} />\n  </Composition>\n);\n`,
   );
   fs.rmSync(out, { recursive: true, force: true });
+  // a layer with a web page is drawn by the build that runs CEF, as an export draws it (ops/engine-render.ts)
+  const pages = /<Html\b/.test(fs.readFileSync(path.join(dir, pack, `${component}.tsx`), 'utf8'));
+  const { bin, outside, env } = pages ? engineCommand(true) : { bin: BIN, outside: [], env: process.env };
   for (const n of frames)
-    execFileSync(BIN, ['--source', file, '--from', String(n), '--to', String(n), '--out', out, '--json'], { stdio: 'pipe', maxBuffer: 1 << 28 });
+    execFileSync(bin, ['--source', file, ...outside, '--from', String(n), '--to', String(n), '--out', out, '--json'], {
+      stdio: 'pipe',
+      env,
+      maxBuffer: 1 << 28,
+    });
   return frames.map((n) => path.join(out, `${String(n).padStart(5, '0')}.png`));
 }
 
@@ -137,13 +145,16 @@ function crop(png: PNG, b: Box): Uint8Array {
 export function layerCovers(
   folder: string,
   components: string[],
+  name = '@local/pack',
 ): {
   pack: Record<string, Uint8Array>;
   layers: Record<string, Record<string, Uint8Array>>;
 } {
   if (!fs.existsSync(BIN)) throw new Error(`${path.relative(REPO, BIN)} is not built: run cargo build --release in engine/ first`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-covers-'));
-  fs.cpSync(folder, path.join(dir, 'pack'), { recursive: true });
+  // kept where a project keeps the package (packages/<name>/), since a page's src is a path from the project's folder
+  const pack = `packages/${name}`;
+  fs.cpSync(folder, path.join(dir, pack), { recursive: true });
   const best = new Map<string, { score: number; frame: number; seconds: number }>();
   for (const c of components) {
     const seconds = lengthOf(path.join(folder, `${c}.tsx`));
@@ -153,9 +164,10 @@ export function layerCovers(
     const frames = Array.from({ length: Math.max(1, Math.floor((seconds * FPS) / step) - 1) }, (_, i) =>
       Math.max(0, Math.min(Math.round((i + 1) * step), last - AHEAD)),
     );
-    const files = draw(dir, c, seconds, 'light', frames, path.join(dir, `scan-${c}`));
+    const files = draw(dir, pack, c, seconds, 'light', frames, path.join(dir, `scan-${c}`));
     const later = draw(
       dir,
+      pack,
       c,
       seconds,
       'light',
@@ -182,7 +194,7 @@ export function layerCovers(
   const layers: Record<string, Record<string, Uint8Array>> = {};
   for (const c of components) {
     const at = best.get(c)!;
-    const files = (['light', 'dark'] as const).map((theme) => draw(dir, c, at.seconds, theme, [at.frame], path.join(dir, `cover-${c}-${theme}`))[0]!);
+    const files = (['light', 'dark'] as const).map((theme) => draw(dir, pack, c, at.seconds, theme, [at.frame], path.join(dir, `cover-${c}-${theme}`))[0]!);
     const pngs = files.map((f) => PNG.sync.read(fs.readFileSync(f)));
     const box = framing(pngs[0]!);
     layers[c] = {
@@ -196,7 +208,7 @@ export function layerCovers(
 }
 
 /** The package's covers alone (layerCovers' pack). */
-export const sourceCovers = (folder: string, components: string[]) => layerCovers(folder, components).pack;
+export const sourceCovers = (folder: string, components: string[], name?: string) => layerCovers(folder, components, name).pack;
 
 if (import.meta.filename === process.argv[1]) {
   const folder = path.resolve(process.argv[2] ?? '');

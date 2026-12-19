@@ -256,7 +256,7 @@ export async function sourcePackage(pack: Pack, dir: string, version: string, pu
   const meta = { name: pack.name, version, title: pack.title, description: pack.description, tags: pack.tags };
   // its covers, drawn by the engine from what is packed (--no-covers: none)
   const components = packSource(dir, meta, { skip: ['generate'] }).manifest.components;
-  const covers = o.covers ? layerCovers(dir, components) : undefined;
+  const covers = o.covers ? layerCovers(dir, components, pack.name) : undefined;
   const previews = covers?.pack ?? {};
   const { bytes, manifest } = packSource(dir, meta, { skip: ['generate'], previews });
   const OUT = path.join(REPO, 'out/packages');
