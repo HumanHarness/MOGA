@@ -155,13 +155,20 @@ export function tsxPreview(
 
 /** Apply the same frame edits as the timeline operations to the disposable preview tree. */
 export function previewTimeline(tree: TsxTree, action: Record<string, unknown>): TsxTree {
-  const { elements, by, edge, track, insert, ripple, edit } = action;
+  const { elements, by, edge, track, new_track, insert, ripple, edit } = action;
   if (!Array.isArray(elements) || !elements.every((e) => typeof e === 'string') || typeof by !== 'number' || !Number.isSafeInteger(by)) return tree;
   if (edit === 'slip') return planSlip(tree, { elements, by }).tree;
   const seconds = by / fpsOf(tree);
   const tracks = isTrackTree(tree);
   if (edit === 'move' && tracks)
-    return planTrackMove(tree, { elements, by, track: typeof track === 'string' ? track : undefined, insert: insert === true }).tree;
+    return planTrackMove(tree, {
+      elements,
+      by,
+      track: typeof track === 'string' ? track : undefined,
+      new_track: typeof new_track === 'number' ? new_track : undefined,
+      insert: insert === true,
+      ripple: ripple === true,
+    }).tree;
   if (edit === 'trim' && tracks && (edge === 'head' || edge === 'tail'))
     return planTrackTrim(tree, { elements, by: by + 'f', edge, ripple: ripple === true }).tree;
   const result =

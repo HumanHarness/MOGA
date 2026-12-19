@@ -37,6 +37,8 @@ const REFS = {
       composition: { type: 'string', description: 'For a note: the composition it is on' },
       label: { type: 'string' },
       focus: { type: 'boolean', description: 'The tab the person had open when writing' },
+      node: { type: 'string', description: "With kind layer: one node of the layer's graph (its id in the layer)" },
+      param: { type: 'string', description: 'With node: one of its values (its attribute)' },
     },
   },
 } as const;

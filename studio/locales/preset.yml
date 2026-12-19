@@ -131,3 +131,13 @@ preset.back:
   de: 'Zurück'
   fr: 'Retour'
   pt: 'Voltar'
+preset.editor:
+  en: 'Shortcuts from the editor you know'
+  zh: '沿用你熟悉的剪辑软件的快捷键'
+  zh-Hant: '沿用你熟悉的剪輯軟體的快捷鍵'
+  ja: '慣れた編集ソフトのショートカットを使う'
+  ko: '익숙한 편집기의 단축키 사용'
+  es: 'Atajos del editor que conoces'
+  de: 'Kürzel aus dem Editor, den du kennst'
+  fr: 'Raccourcis du logiciel que vous connaissez'
+  pt: 'Atalhos do editor que você conhece'

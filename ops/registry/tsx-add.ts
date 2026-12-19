@@ -37,6 +37,7 @@ export async function tsxAddElements(
     layout?: 'after' | 'stack';
     text?: string;
     track?: string;
+    new_track?: number;
     row?: string;
     overwrite?: boolean;
     insert?: boolean;
@@ -44,8 +45,9 @@ export async function tsxAddElements(
 ) {
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
   const tracks = isTrackTree(tree);
-  if (!tracks && (i.track !== undefined || i.overwrite || i.insert))
-    throw new Error('track, overwrite and insert are for track compositions: in a layer composition give row');
+  if (!tracks && (i.track !== undefined || i.new_track !== undefined || i.overwrite || i.insert))
+    throw new Error('track, new_track, overwrite and insert are for track compositions: in a layer composition give row');
+  if (i.track !== undefined && i.new_track !== undefined) throw new Error('track or new_track, one of them');
   if (tracks && i.row !== undefined) throw new Error('row is for layer compositions: in a track composition give track');
   if (i.overwrite && i.insert) throw new Error('overwrite or insert, one of them');
   if ((i.overwrite || i.insert) && i.layout === 'stack') throw new Error('stack puts them all at one time: overwrite and insert lay them one after another');
@@ -103,7 +105,18 @@ export async function tsxAddElements(
   // a track composition: the track they go on, the given one or else the top unlocked one (a new one when there is none)
   const newTracks: string[] = [];
   let onto: string | undefined;
-  if (tracks) {
+  // new_track: a new track at that place, or with layout stack one each, the first lowest (Alt on a drop)
+  const own: string[] = [];
+  if (tracks && i.new_track !== undefined) {
+    const n = i.layout === 'stack' ? made.length : 1;
+    for (let k = 0; k < n; k++) {
+      const id = trackId(tree, 'v');
+      tree = addTrack(tree, i.new_track + k, id);
+      own.push(id);
+      newTracks.push(id);
+    }
+    onto = own[0];
+  } else if (tracks) {
     const ls = lanes(tree);
     if (i.track !== undefined) unlocked(laneOf(ls, i.track));
     onto = i.track ?? [...ls].reverse().find((l) => !l.locked)?.id;
@@ -118,7 +131,8 @@ export async function tsxAddElements(
   const changed: string[] = [];
   let next = i.start;
   const answer: TimedElement[] = [];
-  for (const m of made) {
+  for (const [k, m] of made.entries()) {
+    if (own.length > 1) onto = own[k];
     if (m.top && !tree.tops.some((t) => t.id === m.top!.id)) tree = { ...tree, tops: [...tree.tops, m.top] };
     const want = m.want.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[^A-Za-z]+/, '') || m.tag.toLowerCase();
     // on a track an id is unique in the composition, so a clip is named by it alone (I2)

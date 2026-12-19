@@ -99,6 +99,7 @@ test/disk-total.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
+test/duck.test.ts
 test/e2ee-live.test.ts
 test/e2ee.test.ts
 test/edit-rpc.test.ts
@@ -178,6 +179,8 @@ test/hub-counts.test.ts
 test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
+test/hub-org-hand.test.ts
+test/hub-org-paging.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
 test/hub-project-limit.test.ts
@@ -200,6 +203,7 @@ test/infra-cost.test.ts
 test/input-space-sync.test.ts
 test/isolate.test.ts
 test/key-pick.test.ts
+test/key-presets.test.ts
 test/key-shape.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
@@ -239,6 +243,7 @@ test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
 test/live-view.test.ts
+test/local-guard.test.ts
 test/locales.test.ts
 test/log-hint.test.ts
 test/log.test.ts
@@ -392,6 +397,7 @@ test/timeline-edit.test.ts
 test/timeline-group.test.ts
 test/timeline-land.test.ts
 test/timeline-move.test.ts
+test/timeline-new-track.test.ts
 test/timeline-paste.test.ts
 test/timeline-slip.test.ts
 test/timeline-snap.test.ts
@@ -472,6 +478,7 @@ test/web-alive.test.ts
 test/web-async-hooks.test.ts
 test/web-crypto.test.ts
 test/web-handles.test.ts
+test/web-local-copy.test.ts
 test/web-resample.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
