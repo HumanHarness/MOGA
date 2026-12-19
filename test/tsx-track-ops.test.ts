@@ -412,6 +412,22 @@ test("a clip's lower half dropped on a track that syncs lands where it was aimed
   p.kept();
 });
 
+test("a cut in a clip that runs past the composition's end keeps all of it: the second part runs to its end", async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['c'], by: 90 });
+  // c is 11 to 13 s, past film's 12 s; cut at 11.5 s, nothing of it is lost
+  await p.run('split_element', { element: 'c', at: 11.5 });
+  const w = p.where();
+  const parts = Object.entries(w).filter(([id]) => id.startsWith('c'));
+  assert.deepEqual(
+    parts.map(([, v]) => v),
+    [
+      ['main', 11, 11.5],
+      ['main', 11.5, 13],
+    ],
+  );
+});
+
 test("a clip's lower half dropped on a track that does not sync lands where it was aimed", async () => {
   const p = project();
   // titles kept its place while main closed a's gap, so a lands at 3 as aimed, and the insert pushes t1 back

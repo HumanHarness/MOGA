@@ -256,7 +256,9 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const tailAttrs = playedIn(el, shiftKeys(el, -cut), cut);
   if ('why' in tailAttrs) return refuse(tailAttrs.why as string);
   tailAttrs.start = clipTime(el, e.at - w.parentStart);
-  if (el.attrs.duration !== undefined) tailAttrs.duration = clipTime(el, w.end - e.at);
+  // its own end, not its window's: what it runs past its composition's end goes with the second part, not lost
+  const own = numberOf(el, 'duration');
+  if (el.attrs.duration !== undefined) tailAttrs.duration = clipTime(el, (own === null || own === undefined ? w.end : w.start + own) - e.at);
   // its children keep their ids: they are told apart by their path (core/tsx-attr.ts findElement)
   const tail: TsxEl = { ...el, id, attrs: tailAttrs, children: shiftChildren(el, -cut) };
   const place = (list: TsxEl[]) => list.flatMap((c) => (c.id === el.id ? [head, tail] : [c]));
