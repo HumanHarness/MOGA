@@ -9,6 +9,7 @@ test/agent-tools.test.ts
 test/analytics.test.ts
 test/app-net.test.ts
 test/ax-issue.test.ts
+test/axis-handles.test.ts
 test/backgrounds.test.ts
 test/bake-compression.test.ts
 test/bake-expression.test.ts

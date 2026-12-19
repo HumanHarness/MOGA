@@ -2,7 +2,9 @@
 // frame pixels, scaled, stretched along its own axes (scaleX, scaleY) and turned around a pivot (default its own
 // anchor, so it stays where it is), at the moment shown. A value with keyframes gets one there; one without is set
 // where it rests. Its x and y are frame pixels unless `spaces` gives the map from its space to the frame (a camera's at
-// its depth). Part of the operation registry (DP6).
+// its depth). Or, as the preview's axis handles drag an element in depth (#2000), `shift` adds to its own x, y and z
+// where they are written. Given `base`, an element changed since that version (an undo, an agent, another device) is
+// refused before anything is written. Part of the operation registry (DP6).
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { windowOf } from '../../core/tsx-time.ts';
@@ -13,7 +15,9 @@ import type { Context } from '../context.ts';
 import { tsxProps } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
-import { refused } from '../../core/error-code.ts';
+import { coded, refused } from '../../core/error-code.ts';
+import * as history from '../history.ts';
+import { parseTsx } from '../tsx-parse.ts';
 
 type Point = { x: number; y: number };
 const round = (n: number) => +n.toFixed(4);
@@ -43,10 +47,14 @@ export async function tsxTransformElements(
     anchor?: Point;
     spaces?: Record<string, number[]>;
     size?: unknown;
+    shift?: { x?: number; y?: number; z?: number };
+    base?: string;
   },
 ) {
   if (i.anchor || i.size) throw new Error('anchor and size are not yet for a TSX composition');
   let tree = readTsx(ctx.project.dir, rel).tree;
+  if (i.base) unchangedSince(ctx, rel, tree, i.base, i.elements);
+  if (i.shift) return shiftElements(ctx, rel, tree, i.elements, i.at, i.shift, !!(i.move || i.scale !== undefined || i.stretch || i.rotate || i.pivot));
   const turn = ((i.rotate ?? 0) * Math.PI) / 180;
   const k = i.scale ?? 1;
   const [kx, ky] = [i.stretch?.x ?? 1, i.stretch?.y ?? 1];
@@ -91,4 +99,62 @@ export async function tsxTransformElements(
   }
   writeTsxTree(ctx.project.dir, rel, tree);
   return { elements: i.elements };
+}
+
+/** Refused when any of `elements` was changed since `base` (its attributes differ, or it was not there): the change was
+ * worked out on what was drawn then, so it would land on values it never saw (formal/frame-gesture BaseKept). */
+function unchangedSince(ctx: Context, rel: string, now: TsxTree, base: string, elements: string[]) {
+  const head = history.head(ctx.project)?.id;
+  if (!head || base === head) return;
+  let then: TsxTree;
+  try {
+    then = parseTsx(history.show(ctx.project, base, rel) as string);
+  } catch {
+    then = { root: [] } as unknown as TsxTree;
+  }
+  const attrs = (t: TsxTree, name: string) => {
+    const f = findElement(t, name);
+    return 'why' in f ? null : JSON.stringify(Object.entries(f.el.attrs).sort(([a], [b]) => (a < b ? -1 : 1)));
+  };
+  for (const name of elements) {
+    const was = attrs(then, name);
+    if (was === null || was !== attrs(now, name))
+      throw coded('timeline/changed', {}, `"${name}" was changed since ${base} (by another device, an agent or an undo): nothing was written; drag it again`);
+  }
+}
+
+/** Each element's own x, y and z moved by `shift` at `at`: a value with keyframes gets one there, one without changes
+ * where it rests; one worked out in the file (an expression, a link to another element) is refused, and nothing is
+ * written. Only what moves is touched. */
+async function shiftElements(
+  ctx: Context,
+  rel: string,
+  tree: TsxTree,
+  elements: string[],
+  at: number,
+  shift: { x?: number; y?: number; z?: number },
+  more: boolean,
+) {
+  if (more) throw new Error('shift goes alone: move, scale, stretch, rotate and pivot are a change of their own');
+  const by = (['x', 'y', 'z'] as const).filter((a) => Math.abs(shift[a] ?? 0) > 1e-9);
+  if (!by.length) throw new Error('shift moves nothing: give x, y or z');
+  for (const name of elements) {
+    const f = findElement(tree, name);
+    if ('why' in f) throw refused(f);
+    if (f.el.tag === 'Camera' || f.el.tag === 'Null') throw new Error(`"${f.el.id}" is a ${f.el.tag}: move it with its own tools`);
+    if (f.el.attrs.motionPath !== undefined) throw new Error(`"${f.el.id}" follows a path: move the path instead`);
+    const w = windowOf(tree, f.path);
+    if ('why' in w) throw refused(w);
+    const props = await tsxProps(ctx.project.dir, rel, f.el.id, at);
+    if (!props || 'diagnostics' in props) throw new Error(`${rel} does not compile, or has no element ${f.el.id}`);
+    const path = f.path.join('/');
+    for (const a of by) {
+      const v = props.find((p) => p.name === a)?.value;
+      const now = typeof v === 'number' ? v : 0;
+      const next = round(now + shift[a]!);
+      if (next !== round(now)) tree = setAt(tree, path, a, next, at - w.start);
+    }
+  }
+  writeTsxTree(ctx.project.dir, rel, tree);
+  return { elements };
 }

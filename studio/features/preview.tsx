@@ -45,7 +45,7 @@ import { Clock } from './preview-clock';
 import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
-import { frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
+import { AxisMarks, frameCursor, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
 import {
   cameraCancel,
   cameraLeave,
@@ -650,6 +650,7 @@ export function PreviewPane() {
                         <Outlines width={shown().image.width} area={canvasArea()} />
                         <MotionPathView width={shown().image.width} area={canvasArea()} />
                         <TransformBox width={shown().image.width} area={canvasArea()} />
+                        <AxisMarks width={shown().image.width} />
                         <CropFrame k={shown().image.width / (previewFormat()?.width ?? 1920)} />
                         {/* the field a text is edited in, over the outlines and handles around it (text-edit.tsx) */}
                         <TextEditor k={shown().image.width / (previewFormat()?.width ?? 1920)} width={shown().image.width} height={shown().image.height} />
