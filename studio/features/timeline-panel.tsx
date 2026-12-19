@@ -45,12 +45,12 @@ import {
   type SlipDrag,
 } from './held-timing';
 import { iconOfClip, iconOfRow, isFolder, labelOfClip, labelOfRow, lookOfRow } from './timeline-looks';
-import { KEY_ROW, KeyChip, KeyPopover, keyRowOf, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
+import { KEY_ROW, KeyChip, keyItemsOf, KeyPopover, keyRowOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
-import { opened, rows, type RowEdit } from './timeline-rows';
+import { keyedElements, opened, rows, type RowEdit } from './timeline-rows';
 import { ClipMarks, LANE, PickedClipName } from './timeline-clip-marks';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { Grip } from './timeline-grip';
@@ -129,12 +129,12 @@ function TimelinePane() {
     return q && rows()?.layout !== 'tracks' ? (rows()?.rows ?? []).filter((r) => nameOf(r).toLowerCase().includes(q)) : arrange(rows());
   };
   // the rows top first as the headers lay them out, for a drag down a switch column
-  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.band ? null : r.id, h: laneHeight(r) }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
+  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.band ? null : r.id, h: laneHeight(r) }, ...keyItemsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
   const lanes = (): LaneSlot[] =>
     shown().flatMap((r) => [
       { h: laneHeight(r), row: r.id, clips: r.clips },
-      ...keyRowsOf(r).map((k) => (typeof k === 'string' ? { h: KEY_ROW } : laneSlotOf(r, k, KEY_ROW))),
+      ...keyItemsOf(r).map(({ row, k }) => (typeof k === 'string' ? { h: KEY_ROW } : laneSlotOf(row, k, KEY_ROW))),
     ]);
   const per = () => 1 / pps();
   // each row's top and height down the lanes, top first, with its keyframe rows
@@ -143,7 +143,7 @@ function TimelinePane() {
     return shown().map((r) => {
       const top = y;
       const h = laneHeight(r);
-      y += h + keyRowsOf(r).length * KEY_ROW;
+      y += h + keyItemsOf(r).length * KEY_ROW;
       return { id: r.id, top, h, bottom: y, locked: !!r.locked, layerLocked: !!r.layer?.locked, track: rows()?.layout === 'tracks' && !r.layer && !r.band };
     });
   };
@@ -388,7 +388,7 @@ function RowHeader(props: { row: PanelRow; slots: () => Slot[] }) {
               icon={opened()[r.id] === 'all' ? 'chevron-down' : 'chevron-right'}
               label={opened()[r.id] === 'all' ? tr('timeline.close_values') : tr('timeline.open_values')}
               size="sm"
-              onPress={() => toggleOpen(r.id, 'all', w, keyRowOf(r)?.id)}
+              onPress={() => toggleOpen(r.id, 'all', w, keyedElements(r, selection()))}
               testID={`timeline-open-${r.id}`}
             />
           </If>
