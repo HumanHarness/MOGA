@@ -9,7 +9,7 @@
 \* did not change takes storage's, and the other tab takes what a mirror wrote
 \* unless it changed it since. A tab that found storage emptied, or started
 \* afresh by another tab, has nothing it agreed with storage left to merge
-\* from: its own files win (store.ts emptiedUnder).
+\* from: its own files win (storage-emptied.ts emptiedUnder).
 \* When a tab's mirror finds storage emptied, it writes all of its memory again
 \* (StorageLoss.tla models one tab). How it finds out:
 \* Code = "exists": the code before (5fa96686c): the mirror's own file
