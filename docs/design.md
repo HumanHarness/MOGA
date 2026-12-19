@@ -111,6 +111,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/history.ts`
   - `ops/history.ts`
   - `ops/history-recovery.ts`
+  - `ops/history-flush.ts`
+  - `ops/history-files.ts`
+  - `ops/history-lock.ts`
+  - `ops/history-aside.ts`
+  - `core/atomic-temp.ts`
   - `ops/branch-migrate.ts`
   - `ops/branch-packages.ts`
   - `ops/write-signal.ts`
@@ -160,6 +165,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/branch-file.ts`
   - `core/source-package-file.ts`
   - `core/sync-patch.ts`
+  - `core/sync-ask.ts`
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`
@@ -292,6 +298,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/place-link.ts`
   - `core/element-colors.ts`
   - `ops/stage-server.ts`
+  - `ops/ports.ts`
   - `ops/preview-rgba.ts`
   - `ops/frame-decode.ts`
   - `ops/stage-query.ts`
@@ -414,6 +421,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/diagnostics-rpc.ts`
   - `core/composition-rpc.ts`
   - `core/edit-rpc.ts`
+  - `core/tour-rpc.ts`
   - `core/frame-rpc.ts`
   - `core/chat-rpc.ts`
   - `core/chat-turn-rpc.ts`
@@ -520,6 +528,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/room.ts`
   - `hub/room-access.ts`
   - `hub/room-asks.ts`
+  - `hub/room-store.ts`
   - `hub/oauth.ts`
   - `hub/mcp-projects.ts`
   - `hub/engine.ts`
@@ -534,6 +543,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-sync.ts`
   - `ops/live-copy.ts`
   - `ops/live-asks.ts`
+  - `ops/live-fence.ts`
+  - `ops/ask-words.ts`
   - `ops/live-tsx.ts`
   - `ops/tsx-parse.ts`
   - `ops/format-load.ts`

@@ -1,0 +1,317 @@
+# The Studio's map: what each panel is for, and what a person can do there, by feature, with the controls that do it.
+# An agent reads it through studio_map to answer "can MOGA do X, and where?" and to point a tour at the right controls.
+# scripts/guide-targets.ts checks it against the Studio's source (pnpm lint): every panel says what it is for, every
+# control named here exists, and a control added to the Studio with words on it belongs to a feature here (or, until
+# someone describes it, to the list ops/registry/guide-undescribed.json, which may only shrink). Write `what` as what a
+# person does, in their words; `keywords` are other words they might ask with. Edit both languages together.
+_version: 1
+
+panels:
+  chat:
+    en: 'Everything you tell the agent, in one place: comments pinned to what they are about, and the conversation with the built-in agent (ask for a film or a change, answer its questions, see what it changed).'
+    zh: '你对 Agent 说的一切都在这里：钉在画面内容上的批注，以及和内置 Agent 的对话（让它做片子或改片子，回答它的提问，看它改了什么）。'
+  library:
+    en: 'Everything the project uses: compositions, assets, media and documents, searched, filed in folders and brought in.'
+    zh: '工程用到的所有东西：合成、素材、媒体和文档，在这里搜索、整理进文件夹、添加进来。'
+  market:
+    en: 'The Marketplace: packages, projects and media from MOGA Hub, browsed, previewed and imported.'
+    zh: '素材市场：MOGA Hub 上的组件包、工程和素材，在这里浏览、预览、导入。'
+  preview:
+    en: 'Play a composition, pick elements on the frame, comment, and go back through its versions.'
+    zh: '播放合成，在画面上选中元素、留批注，翻看历史版本。'
+  timeline:
+    en: 'The composition over time: tracks and clips, keyframes and their curves.'
+    zh: '合成的时间线：轨道和片段、关键帧和它们的曲线。'
+  exports:
+    en: 'Render the composition to a video, export one layer or element, and follow what is rendering.'
+    zh: '把合成渲染成视频，导出单个图层或元素，查看正在导出的进度。'
+  graph:
+    en: "The node graph: a composition's layers and how they reference each other; pick a layer to edit its nodes and wire them."
+    zh: '节点图：合成里的图层以及它们之间的引用关系；选中一个图层可以编辑它的节点、连线。'
+  moga-gesture-pad:
+    en: 'A tool panel the project brings: a pad whose gestures drive values in the composition.'
+    zh: '工程自带的工具面板：用手势在面板上拖动，驱动合成里的数值。'
+
+features:
+  - id: chat-ask
+    panel: chat
+    en:
+      {
+        title: 'Ask the agent',
+        what: 'Say what film you want or what to change; attach files, mention assets with @, call a skill with /, pick the model, stop it.',
+      }
+    zh: { title: '让 Agent 做事', what: '一句话说想做什么片子、改哪里；可以附文件、用 @ 提到素材、用 / 调用技能、选模型、随时停止。' }
+    controls: [composer-box, send, stop, composer-add, composer-at, composer-slash, engine-pick]
+    keywords: [AI, prompt, 发消息, 模型]
+  - id: chat-sessions
+    panel: chat
+    en: { title: 'Conversations', what: 'Start a new conversation, find an old one and go back to it.' }
+    zh: { title: '对话列表', what: '开新对话，搜索并回到以前的对话。' }
+    controls: [new-chat, sessions, session-search, session-list]
+  - id: chat-answer
+    panel: chat
+    en: { title: "Answer the agent's questions", what: 'When the agent asks or needs permission, answer, allow, refuse or let it decide.' }
+    zh: { title: '回答 Agent 的提问', what: 'Agent 提问或请求许可时，在这里回答、允许、拒绝，或者让它自己决定。' }
+    controls: [question-answer, ask-send, ask-skip, ask-allow, ask-deny]
+  - id: chat-unconfirmed
+    panel: chat
+    en:
+      {
+        title: 'A message nobody could confirm',
+        what: 'When the computer running a message stopped partway, read what it changed, then run it again or give it up.',
+      }
+    zh: { title: '没能确认的消息', what: '执行消息的电脑中途停了时，先看它改了什么，再选择重新执行或放弃。' }
+    controls: [ask-confirm, ask-abandon]
+  - id: chat-changes
+    panel: chat
+    en: { title: 'What a reply changed', what: "See a reply's changes before and after on the film, take a message back, quote one into the composer." }
+    zh: { title: '看一轮改动', what: '在片子上对比一轮回答前后的改动，撤回消息，或把一条消息引用到输入框。' }
+    controls: [turn-open-*, turn-frames-film, turn-frames-close, withdraw-*, quote-*]
+    keywords: [对比, diff, 撤回]
+  - id: chat-external-agent
+    panel: chat
+    en: { title: 'Use your own agent', what: 'Copy the MCP prompt for Claude Code, Codex or another agent to work on this project.' }
+    zh: { title: '用自己的 Agent', what: '复制 MCP 提示词，让 Claude Code、Codex 等外部 Agent 来做这个工程。' }
+    controls: [chat-copy-mcp]
+    keywords: [MCP, Claude Code, Codex]
+  - id: chat-context
+    panel: chat
+    en: { title: 'Context used', what: "See how much of the model's context the conversation takes, and by what." }
+    zh: { title: '上下文用量', what: '看这段对话占了模型多少上下文，分别用在哪里。' }
+    controls: [context-ring, context-breakdown]
+    keywords: [token]
+  - id: chat-starters
+    panel: chat
+    en:
+      {
+        title: 'Examples to try',
+        what: 'Start from an example request, ask the agent what MOGA can do (it answers and shows you round with a guided tour), or watch the tutorial.',
+      }
+    zh: { title: '试试案例', what: '从一个案例开始，问 Agent MOGA 能做什么（它会介绍并在界面上带你走一遍），或看演示教程。' }
+    controls: [starters-try, starters-learn, starters-tutorial]
+    keywords: [新手, 引导, tour, 教程, help]
+  - id: chat-orchestration
+    panel: chat
+    en: { title: 'Orchestration', what: 'Let one conversation hand parts of the work to others and follow them.' }
+    zh: { title: '编排', what: '让一个对话把工作分给其他对话，并跟进它们。' }
+    controls: [new-orchestrator, assignments, back-to-orchestrator]
+
+  - id: library-find
+    panel: library
+    en: { title: 'Find in the library', what: 'Search by name, tag or what it shows (Chinese, pinyin or English), and filter by kind.' }
+    zh: { title: '找素材', what: '按名字、标签或画面内容搜索（中文、拼音、英文都行），按类型筛选。' }
+    controls: [browse-search]
+    keywords: [搜索, search, 筛选]
+  - id: library-import
+    panel: library
+    en: { title: 'Add assets', what: 'Bring files in from the computer, or drop them on the library.' }
+    zh: { title: '添加素材', what: '从电脑里选文件，或直接拖进素材里。' }
+    controls: [import, library-drop]
+    keywords: [导入, import, 上传]
+  - id: library-folders
+    panel: library
+    en: { title: 'Folders', what: 'Make folders and move items into them.' }
+    zh: { title: '文件夹', what: '新建文件夹，把素材移进去。' }
+    controls: [new-folder, move-*-*, folder-up]
+  - id: library-pick
+    panel: library
+    en: { title: 'Pick several', what: 'Pick several items to quote them in the chat, move them or import them together.' }
+    zh: { title: '多选', what: '选中多个素材，一起引用到对话、移动或导入。' }
+    controls: [picked-bar, picked-cite, picked-move, picked-import, picked-clear, cite-*-*]
+  - id: library-new-composition
+    panel: library
+    en: { title: 'New composition', what: 'Start a new composition.' }
+    zh: { title: '新建合成', what: '新建一个合成。' }
+    controls: [new-composition]
+  - id: library-codebase
+    panel: library
+    en: { title: 'Link a codebase or site', what: 'Link a repository or website the film is about, so the agent tells its story with its own words.' }
+    zh: { title: '关联代码库或网站', what: '关联片子要讲的代码库或网站，让 Agent 用它自己的内容来讲。' }
+    controls: [codebase-path, codebase-link]
+    keywords: [GitHub, 网站, repository]
+
+  - id: market-browse
+    panel: market
+    en: { title: 'Browse the Marketplace', what: 'Search the Marketplace, sort it and narrow it by kind.' }
+    zh: { title: '逛素材市场', what: '搜索素材市场，排序，按类型筛选。' }
+    controls: [market-search, market-sort, market-kind-*, market-list]
+    keywords: [Hub, 组件, 下载]
+  - id: market-detail
+    panel: market
+    en: { title: "A package's page", what: 'See what a package holds, favorite it and share its link.' }
+    zh: { title: '素材详情', what: '看一个包里有什么，收藏，分享链接。' }
+    controls: [market-detail-items, market-detail-favorite, market-detail-share]
+  - id: market-publish
+    panel: market
+    en: { title: 'Publish this project', what: 'Publish the open project to the Marketplace as a project package.' }
+    zh: { title: '发布工程', what: '把当前工程作为工程包发布到素材市场。' }
+    controls: [market-publish-project]
+    keywords: [发布, publish, 分享]
+
+  - id: preview-play
+    panel: preview
+    en: { title: 'Play', what: 'Play and pause, loop, see the time, undo and redo.' }
+    zh: { title: '播放', what: '播放、暂停、循环播放，看时间，撤回和重做。' }
+    controls: [play, loop, clock, playbar-undo, playbar-redo]
+  - id: preview-pick
+    panel: preview
+    en: { title: 'Pick on the frame', what: 'Click an element on the frame to pick it, or draw round a part; choose what a click does.' }
+    zh: { title: '在画面上选中', what: '在画面上点一下选中元素，或者圈出一块；可以选择点击画面时做什么。' }
+    controls: [stage-frame, pick-tool, preview-tools, lasso, marquee]
+    keywords: [选中, 圈选]
+  - id: preview-comment
+    panel: preview
+    en: { title: 'Comment on the frame', what: 'Comment on what the preview shows and hand comments to the agent, built in or external.' }
+    zh: { title: '批注', what: '对预览画面留批注，并把批注交给内置或外部 Agent。' }
+    controls: [comment-frame, batch-tab, batch-to-chat, batch-send-all]
+    keywords: [反馈, feedback, 评论]
+  - id: preview-history
+    panel: preview
+    en: { title: 'History', what: 'Every version of the composition, what changed and why; go back to one.' }
+    zh: { title: '历史版本', what: '合成的每个版本、改了什么、为什么改；可以回到任意一个版本。' }
+    controls: [history-open, history-popup]
+    keywords: [版本, 回退, undo]
+  - id: preview-tabs
+    panel: preview
+    en: { title: 'Tabs', what: 'Open compositions, assets or references in tabs, and close them.' }
+    zh: { title: '标签页', what: '在标签页里打开合成、素材或参考，关闭标签页。' }
+    controls: [open-tab, tab-strip, close-*-*]
+  - id: preview-elements
+    panel: preview
+    en: { title: 'Elements', what: "The composition's elements: open one, jump to its start, show only what a version changed." }
+    zh: { title: '元素列表', what: '合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。' }
+    controls: [element-list, element-list-toggle, element-open-*, element-seek-start-*, element-diff-only]
+  - id: preview-quality
+    panel: preview
+    en: { title: 'Preview quality', what: 'Set the preview resolution and motion blur.' }
+    zh: { title: '预览质量', what: '设置预览分辨率和运动模糊。' }
+    controls: [preview-quality, preview-resolution, preview-motion]
+    keywords: [卡顿, FPS, 分辨率]
+  - id: preview-compare
+    panel: preview
+    en: { title: 'Compare versions', what: 'Lay two versions side by side and see every change together.' }
+    zh: { title: '版本对比', what: '把两个版本并排对比，一起看所有改动。' }
+    controls: [compare-edit-all]
+  - id: preview-follow
+    panel: preview
+    en: { title: 'Follow the agent', what: 'Let the preview follow what the agent works on.' }
+    zh: { title: '跟随 Agent', what: '让预览跟着 Agent 正在改的地方走。' }
+    controls: [follow-toggle]
+  - id: preview-monitor-view
+    panel: preview
+    en: { title: 'Monitor view', what: "Choose which display and view of the project's colour configuration this computer's preview shows." }
+    zh: { title: '监看视图', what: '选择这台电脑的预览用工程色彩配置里的哪个显示设备和视图。' }
+    controls: [preview-view-pick, preview-view-lost]
+    keywords: [OCIO, 色彩, 显示器]
+
+  - id: graph-edit
+    panel: graph
+    en: { title: 'Edit nodes', what: 'Add and find nodes, wire and unwire them, group them and leave notes on them.' }
+    zh: { title: '编辑节点', what: '添加、搜索节点，连线和断开连线，分组，加便签。' }
+    controls: [graph-add, graph-find-field, graph-unlink, graph-cut-tool*, graph-frame-add, graph-note-add, graph-delete]
+    keywords: [节点, node, 连线, wire]
+  - id: graph-view
+    panel: graph
+    en: { title: 'Move round the graph', what: 'Pan, zoom, fit the view and lay the nodes out again.' }
+    zh: { title: '浏览节点图', what: '拖动画布、缩放、适配视图、重新排列节点。' }
+    controls: [graph-hand-tool*, graph-zoom-in, graph-zoom-out, graph-fit, graph-layout]
+  - id: graph-presets
+    panel: graph
+    en: { title: 'Presets', what: "Save a layer's nodes as a preset, or apply one." }
+    zh: { title: '预设', what: '把一个图层的节点存成预设，或套用一个预设。' }
+    controls: [graph-presets-*, graph-preset-save, graph-preset-apply-**]
+  - id: graph-controls
+    panel: graph
+    en: { title: 'Controls and mapping', what: 'Map a control to a value with a range or an expression, and trace what drives what.' }
+    zh: { title: '控件和映射', what: '把控件映射到数值（范围或表达式），追踪谁驱动了谁。' }
+    controls: [graph-controls, graph-show-map, graph-show-trace, rig-add, rig-range, rig-expression]
+    keywords: [rig, 表达式, expression]
+  - id: timeline-zoom
+    panel: timeline
+    en: { title: 'Zoom the timeline', what: 'Zoom time in and out, show the whole composition, go to the previous or next cut.' }
+    zh: { title: '缩放时间线', what: '放大缩小时间，显示整个合成，跳到上一个或下一个切镜点。' }
+    controls: [timeline-zoom, timeline-zoom-in, timeline-zoom-out, timeline-zoom-fit, timeline-prev-cut, timeline-next-cut]
+  - id: timeline-keys
+    panel: timeline
+    en: { title: 'Keyframes', what: 'Go to the next or previous keyframe, copy, delete, and set the curve into one.' }
+    zh: { title: '关键帧', what: '跳到上一个或下一个关键帧，复制、删除，设置到某个关键帧的曲线。' }
+    controls: [timeline-key-before-*, timeline-key-after-*, timeline-key-copy, timeline-key-delete, timeline-key-ease]
+    keywords: [动画, 缓动, ease]
+  - id: timeline-layers
+    panel: timeline
+    en: { title: 'Layers and tracks', what: 'Search the layers, rename them, add one.' }
+    zh: { title: '图层和轨道', what: '搜索图层、重命名、新建。' }
+    controls: [timeline-search, timeline-rename-*, timeline-add]
+  - id: timeline-time
+    panel: timeline
+    en: { title: 'Move through time', what: 'Drag on the ruler to scrub, with snapping.' }
+    zh: { title: '拖动时间', what: '在时间尺上拖动来回看，可以吸附。' }
+    controls: [timeline-ruler, timeline-playhead, timeline-snap]
+  - id: timeline-curves
+    panel: timeline
+    en: { title: 'Curves', what: 'See and edit the speed curves between keyframes.' }
+    zh: { title: '曲线', what: '查看和编辑关键帧之间的速度曲线。' }
+    controls: [timeline-curves]
+
+  - id: export-render
+    panel: exports
+    en: { title: 'Render a video', what: 'Render the composition to MP4, WebM or ProRes, with its settings.' }
+    zh: { title: '渲染视频', what: '把合成渲染成 MP4、WebM 或 ProRes，可以调设置。' }
+    controls: [exports-render, export-offer-render-now, export-offer-settings]
+    keywords: [导出, render, mp4]
+  - id: export-part
+    panel: exports
+    en: { title: 'Export a part', what: 'Export one layer as a transparent video, an element, or a code layer as a package.' }
+    zh: { title: '导出一部分', what: '把一个图层导出成透明视频、导出一个元素，或把代码层打包。' }
+    controls: [export-offer-layer, export-offer-asset, export-offer-component]
+    keywords: [透明, alpha]
+  - id: export-queue
+    panel: exports
+    en: { title: 'What is exporting', what: 'Follow exports, stop or retry one, show the file, clear the finished.' }
+    zh: { title: '导出进度', what: '查看导出进度，停止或重试，打开文件所在位置，清除已结束的。' }
+    controls: [export-list, export-stop-*, export-retry-*, export-show-*, export-clear]
+
+  - id: feedback-list
+    panel: chat
+    en: { title: 'All comments', what: 'Read every comment, by author, or only those about what is picked.' }
+    zh: { title: '所有批注', what: '查看所有批注，按作者筛选，或只看和选中内容有关的。' }
+    controls: [feedback-list, feedback-filter, feedback-about-pick]
+
+  - id: rail
+    en: { title: 'Panels', what: "The rail's switches open each panel; drag one out to put its panel where it lands." }
+    zh: { title: '面板', what: '左边栏的按钮打开各个面板；拖出去可以把面板放到别的位置。' }
+    controls: [rail-*]
+  - id: search
+    en: { title: 'Search MOGA', what: 'Search everything in the project and MOGA (⌘K).' }
+    zh: { title: '全局搜索', what: '搜索工程和 MOGA 里的一切（⌘K）。' }
+    controls: [palette-input]
+  - id: settings
+    en: { title: 'Settings', what: 'Language, the default agent, notifications, the zoom of the interface, the onboarding again.' }
+    zh: { title: '设置', what: '语言、默认 Agent、系统通知、界面缩放，重新看新手引导。' }
+    controls: [settings-lang, settings-engine, settings-notify, settings-zoom, settings-guide]
+  - id: projects
+    en: { title: 'Projects', what: 'Open a project folder or a .moga package, or go back to a recent project.' }
+    zh: { title: '工程', what: '打开工程文件夹或 .moga 工程包，回到最近的工程。' }
+    controls: [launch-open-folder, launch-open-pack, launch-recent]
+  - id: project-settings
+    en: { title: 'Project settings', what: "The project's name and description." }
+    zh: { title: '工程设置', what: '工程的名字和简介。' }
+    controls: [project-settings, project-settings-name]
+  - id: project-colour
+    en:
+      {
+        title: 'Colour management',
+        what: "In project settings, use MOGA's own colour management or an OpenColorIO config, its working space, and the view deliveries go through.",
+      }
+    zh: { title: '色彩管理', what: '在工程设置里选择 MOGA 自带的色彩管理或 OpenColorIO 配置、工作色彩空间，以及交付用的视图。' }
+    controls:
+      [
+        project-colour-mode,
+        project-colour-choose,
+        project-colour-path,
+        project-colour-use,
+        project-colour-reset,
+        project-colour-working,
+        project-colour-delivery,
+      ]
+    keywords: [OCIO, ACES, 色彩空间, 交付视图]

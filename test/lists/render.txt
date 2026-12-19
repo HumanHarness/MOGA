@@ -15,6 +15,7 @@ test/golden.test.ts
 test/grade-render.test.ts
 test/grade-start-render.test.ts
 test/ground-render.test.ts
+test/input-space-surfaces.test.ts
 test/library-sort-sound.test.ts
 test/media-pack.test.ts
 test/monkey-pixels.test.ts

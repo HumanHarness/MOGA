@@ -1,0 +1,36 @@
+// Model-checks formal/frame-gesture/FrameGesture.tla with TLC (formal/tlc.mjs): who has the preview's frame and how
+// each gesture ends (studio/features/frame-gesture.ts, frame-owner.ts, camera-tool.tsx, preview.tsx, transform-box.tsx,
+// text-edit.tsx, preview-stage.ts, store.ts; the orbit's point under the press, #1768), once with the code's protections and once with each turned off.
+import { fileURLToPath } from 'node:url';
+import { check } from '../tlc.mjs';
+
+check(fileURLToPath(new URL('.', import.meta.url)), 'FrameGesture', {
+  // the code: every protection on
+  FrameGesture: 'pass',
+  // the code at fc514d0d3 (#1807 and #1825 in, the rest of #1801 not yet): Alt + wheel, another tab before the wheel
+  // rests, the rig comes: the camera of the composition behind is drawn moved on the one in front
+  Before: 'DrawnOnFront',
+  // #1807: a camera drag begun over another holds the old drag's camera and time
+  NoEndBeforeBegin: 'HeldIsGesture',
+  // #1807: the middle button let go away from the frame leaves the pan on
+  NoEndOnLeave: 'NothingLeftHeld',
+  // the box dragged with the select tool, a camera tool picked (Shift+V) and Alt + wheel: the dolly holds the camera,
+  // which commits the box's drag behind the hand, so Escape can no longer let it go (and a pan begun the same way over
+  // it writes twice)
+  NoOneOwner: 'EscapedNeverWritten',
+  // the wheel's dolly goes on after another composition comes to the front, drawn on its stage
+  NoEndOnFront: 'DrawnOnFront',
+  // a write on its way when another composition comes to the front: its load carries the tune
+  NoTuneByLoad: 'DrawnOnFront',
+  // Escape clears the pick and the drag goes on, written on release
+  NoEscCancels: 'EscapedNeverWritten',
+  // a pan or a wheel over an open field: the held value commits the field's words behind it
+  NoFieldFirst: 'FieldEndsFirst',
+  // a double click acts on a pick from a load no longer on
+  NoOwnPick: 'NoStaleDouble',
+  // a drag let go before its rig came moves whichever camera films when the write lands
+  NoNamedCamera: 'WriteIsOwn',
+  // #1768: an orbit's point answered after its drag ended (or out of order) is taken by the drag on now, which turns
+  // about the point another press asked for
+  NoOwnAbout: 'AboutIsOwn',
+});

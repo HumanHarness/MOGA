@@ -25,7 +25,6 @@ import { definitions } from './tsx-definitions.ts';
 import { parseTsx, tsxLines } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { refused } from '../core/error-code.ts';
-import { fingerprint } from '../core/bake-key.ts';
 
 /** The project's compositions written in TSX, by their path from the project's folder. */
 export function tsxCompositions(dir: string): string[] {
@@ -208,27 +207,35 @@ export function writeTsxAttr(
   attr: string,
   value: string | null,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
+  return prepareTsxAttr(dir, rel, element, attr, value).write();
+}
+
+/** set_tsx_attr worked out and not yet written: the text it would write, checked by the caller first (a refusal leaves
+ * the file as it was). */
+export function prepareTsxAttr(dir: string, rel: string, element: string, attr: string, value: string | null) {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   const w = setAttr(tree, element, attr, value);
   if (!w.ok) throw refused(w);
   checkOrientation(w.tree, element, attr);
   const text = printTree(w.tree);
-  const lines = tsxLines(text);
-  writeFileAtomic(path.join(dir, p), text);
-  return { path: p, tree: w.tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
+  return {
+    path: p,
+    text,
+    write() {
+      const lines = tsxLines(text);
+      writeFileAtomic(path.join(dir, p), text);
+      return { path: p, tree: w.tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
+    },
+  };
 }
 
 type AttrSet = { element: string; attr: string; value: string | null };
 
 /** set_tsx_attrs: several attributes, of one element or several (the same move of several picked layers), each as
  * set_tsx_attr takes it and applied in turn, written to the file once; one refused refuses them all, with its why, and
- * the file is left as it was. `expected`: the fingerprint of the text the values were worked out from, refused when the
- * file is no longer that. */
-export function writeTsxAttrs(dir: string, rel: string, sets: AttrSet[], expected?: string) {
-  return prepareTsxAttrs(dir, rel, (_, base) => {
-    if (expected !== undefined && fingerprint(base) !== expected) throw new Error(`${rel} changed since it was read. Read it again.`);
-    return sets;
-  }).write();
+ * the file is left as it was. */
+export function writeTsxAttrs(dir: string, rel: string, sets: AttrSet[]) {
+  return prepareTsxAttrs(dir, rel, () => sets).write();
 }
 
 /** Derive the changes from the file being edited. A caller checking the proposed text asynchronously

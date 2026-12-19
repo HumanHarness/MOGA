@@ -74,6 +74,7 @@ function LimitNotice(props: { m: Message }) {
 import { repliedWith } from './model-menu';
 import { money } from './usage';
 import { errorWords } from './error-words';
+import { Unknown } from './ask-unknown';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
 export const undo = scoped<Record<string, string>>({});
@@ -646,10 +647,17 @@ export function Bubble(props: { m: Message }) {
           <If
             when={m().limit}
             else={
-              <If when={m().error}>
-                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">
-                  {m().ref ? `${m().error} (${m().ref})` : m().error}
-                </Text>
+              <If
+                when={m().unknown}
+                else={
+                  <If when={m().error}>
+                    <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">
+                      {((e) => (m().ref ? `${e} (${m().ref})` : e))(m().code ? errorWords(m()) : m().error)}
+                    </Text>
+                  </If>
+                }
+              >
+                <Unknown m={m()} />
               </If>
             }
           >

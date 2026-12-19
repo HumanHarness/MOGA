@@ -102,3 +102,14 @@ test('opened to write, a backed file lets its handle go and is written in memory
   assert.ok(h.closed);
   assert.equal(fs.readFileSync(f, 'utf8'), 'xyz');
 });
+
+test('a file cut short by name (a commit taken back) is noted for the mirror to browser storage', async () => {
+  const { touched } = await import('../web/src/node/fs.ts');
+  const f = `${P}/history/commits.jsonl`;
+  fs.mkdirSync(`${P}/history`, { recursive: true });
+  fs.writeFileSync(f, 'one\ntwo\n');
+  touched.clear();
+  fs.truncateSync(f, 4);
+  assert.ok(touched.has(f));
+  assert.equal(fs.readFileSync(f, 'utf8'), 'one\n');
+});

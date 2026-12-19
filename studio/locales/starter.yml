@@ -91,6 +91,26 @@ starter.try:
   de: 'Beispiel ausprobieren'
   fr: 'Essayer un exemple'
   pt: 'Experimentar um exemplo'
+starter.learn:
+  en: 'What can MOGA do?'
+  zh: '了解 MOGA 能做什么'
+  zh-Hant: '了解 MOGA 能做什麼'
+  ja: 'MOGA でできること'
+  ko: 'MOGA로 할 수 있는 일'
+  es: '¿Qué puede hacer MOGA?'
+  de: 'Was kann MOGA?'
+  fr: 'Que peut faire MOGA ?'
+  pt: 'O que o MOGA faz?'
+starter.learn.prefill:
+  en: "Tell me briefly what MOGA can do, by panel, then ask me which features I'd like to learn. Once I pick, show me in my Studio with a guided tour."
+  zh: '简单介绍一下 MOGA 能做什么（按面板说），然后问我想先了解哪些功能。我选好后，在我的 Studio 里给我做一段画面引导。'
+  zh-Hant: '簡單介紹一下 MOGA 能做什麼（按面板說），然後問我想先了解哪些功能。我選好後，在我的 Studio 裡給我做一段畫面引導。'
+  ja: 'MOGA でできることをパネルごとに簡単に紹介して、どの機能を知りたいか聞いてください。選んだら、Studio の画面でガイドを見せてください。'
+  ko: 'MOGA로 할 수 있는 일을 패널별로 간단히 소개하고, 어떤 기능을 알고 싶은지 물어봐 주세요. 고르면 제 Studio에서 화면 안내로 보여 주세요.'
+  es: 'Cuéntame brevemente qué puede hacer MOGA, panel por panel, y pregúntame qué funciones quiero conocer. Cuando elija, enséñamelo en mi Studio con un recorrido guiado.'
+  de: 'Erklär mir kurz, was MOGA kann, Panel für Panel, und frag mich, welche Funktionen ich kennenlernen will. Wenn ich gewählt habe, zeig sie mir in meinem Studio mit einer geführten Tour.'
+  fr: 'Dis-moi en bref ce que MOGA sait faire, panneau par panneau, puis demande-moi quelles fonctions je veux découvrir. Une fois mon choix fait, montre-les-moi dans mon Studio avec une visite guidée.'
+  pt: 'Conte rapidamente o que o MOGA faz, painel por painel, e pergunte quais funções eu quero conhecer. Quando eu escolher, mostre no meu Studio com um tour guiado.'
 starter.tutorial:
   en: 'Watch the tutorial'
   zh: '查看演示教程'

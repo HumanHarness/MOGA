@@ -108,7 +108,21 @@ export const AREAS: [string, string[]][] = [
   ],
   [
     'The app',
-    ['info', 'logs', 'list_skills', 'chat_context', 'prompt_preview', 'cut_still', 'proxy_demand', 'upload_part', 'add_font', 'list_fonts', 'timeline_rows'],
+    [
+      'info',
+      'logs',
+      'list_skills',
+      'chat_context',
+      'prompt_preview',
+      'cut_still',
+      'proxy_demand',
+      'upload_part',
+      'add_font',
+      'list_fonts',
+      'timeline_rows',
+      'show_in_studio',
+      'studio_map',
+    ],
   ],
 ];
 

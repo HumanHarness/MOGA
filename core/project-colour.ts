@@ -72,6 +72,9 @@ export type ProjectColour =
       workingSpace?: WorkingSpace;
       /** every colour space, and why each that cannot be the working space cannot */
       choices?: { name: string; ok: boolean; why?: string }[];
+      /** the spaces a video or picture can be read in (interpret_media ocio:<space>), with their family; usable: it
+       * converts both ways, so a layer's colour space transform can end in it too */
+      inputs?: { name: string; family: string; usable: boolean }[];
       /** the copy does not read, or its working space no longer works, with what to do */
       problem?: ColourConfigFault & { recovery: string };
       /** the display and view renders, stills and covers are delivered through, when one is chosen */

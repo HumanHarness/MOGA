@@ -353,8 +353,8 @@ three handle modes, named curves and springs as presets, and the source writes t
 ### 10. Camera tools on the preview
 
 - **Orbit, pan and dolly**, as After Effects' camera tools: orbit turns the active camera about its target (two-node) or
-  about the point under the cursor (one-node; until that point is read from the stage, about the point on its view axis
-  at the plane drawn at life size); pan moves it in its own x and y; dolly moves it along its view axis towards the
+  about the point of the scene under the cursor where the drag began (one-node; over nothing the camera sees, about the
+  point on its view axis at the plane drawn at life size, `move_camera`'s default); pan moves it in its own x and y; dolly moves it along its view axis towards the
   cursor, by a share of its distance to what it frames (a drag across the whole frame quarters it), so a drag feels
   the same near or far and never passes through (revised 2026-12-16, after a check on a real GPU: a fixed pixels per
   point went through the scene on a small preview). One key cycles them (Shift+V; revised 2026-12-16: C stays 评论, the Studio's comment key); with the pointer,
@@ -368,6 +368,30 @@ three handle modes, named curves and springs as presets, and the source writes t
   frame, or on the next move over it without the button, rather than waiting for an up it may never hear. Checked by
   `formal/camera-gesture/CameraGesture.tla` (`pnpm verify:camera-gesture`): with no button down and the wheel at rest
   nothing is held, each drag writes once, and a write carries its own drag's camera and time.
+- **One gesture has the frame, and each ends cleanly** (2026-12-18, #1801). Every gesture on the frame (a camera
+  tool's left drag, the Alt pan, the Alt wheel's dolly, the transform box, a stroke, a marquee or a click) takes the
+  frame from one arbiter per window (`studio/features/frame-gesture.ts`): taking it finishes the text being edited
+  there, so its words are written before anything else is, and ends the gesture on, written as drawn, whichever tool
+  is on now. Before another tab comes to the front the gesture on is written as drawn into the composition it began
+  on and the text finished there; a tune is carried only into a load of the composition it was tuned on (a copy has
+  the same ids). Escape lets the gesture on go, writing nothing, before it lets the pick go. A drag let go before its
+  rig came writes the camera that rig read, by name, so a cut moved meanwhile (an undo, an agent, an MCP client) does
+  not move another camera. Checked by `formal/frame-gesture/FrameGesture.tla` (`pnpm verify:frame-gesture`, a config
+  per protection that must fail) and replayed at random against the real held-value table in
+  `test/frame-gesture.test.ts`.
+- **The point under the cursor is read from the stage** (2026-12-19, #1768). The engine's hit for a frame point, the
+  one a click picks by (`engine/format/src/boxes.rs` `hit`), says for each thing drawn there where it stands in the
+  space of the camera filming the composition: its point on the plane the element was drawn on (at its depth, or turned
+  with it), from the frame point back through that plane's projective map, in the camera's container, the space
+  `camera_rig` reads the pose in and `move_camera` takes `about` in. A fixed element, a line in depth and what is inside
+  a composition with a camera of its own have none. `pointUnder` (`core/pick-under.ts`) takes the nearest thing a person
+  sees there that has one, and the stage answers it as `point` (`preview-stage.ts` `pointAt`), so a handle that moves in
+  depth can be grabbed the same way. The orbit asks it once per press; its answer belongs to that drag (the arbiter's
+  number), is drawn only while that drag has the frame, and the orbit waits for it, so a drag never turns about one
+  point and then another, and an answer that comes late, out of order or for a load no longer on never turns another
+  drag (`formal/frame-gesture` AboutIsOwn). Over nothing, or with no answer in time, it turns about the default.
+  Agents pass the same `about` to `move_camera`; there is no new operation. After Effects' choice of around the cursor,
+  the scene or the point of interest is not offered yet.
 - **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
   committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
   a keyframe at the playhead, as any value does.

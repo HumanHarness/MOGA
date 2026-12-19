@@ -12,6 +12,7 @@ import { sourcePackageFile, PACKAGE_BYTES } from '../core/source-package-file.ts
 import { SOURCE_KINDS } from './sync-source-kinds.ts';
 import type { ProjectSupport } from '../core/sync-patch.ts';
 import { BRANCH_FILE } from '../core/branch-file.ts';
+import { ATOMIC_TEMP } from '../core/atomic-temp.ts';
 
 export type SyncRead = 'json' | 'tsx' | 'text' | 'bytes' | 'log';
 export type SyncWhen = 'live' | 'local' | `#${number}`;
@@ -31,7 +32,9 @@ export const SYNC_KINDS: SyncKind[] = [
     when: 'local',
     what: 'caches and tools',
   },
+  { pattern: ATOMIC_TEMP, read: 'bytes', when: 'local', what: 'a body a killed write left beside its file' },
   { pattern: /^out\//, read: 'bytes', when: 'local', what: 'renders and exports' },
+  { pattern: /^\.moga\//, read: 'bytes', when: 'local', what: "what a chat ask's run wrote after its lease ended, kept aside on its home (live-fence.ts)" },
   { pattern: /^history\/lock(\/|$)/, read: 'bytes', when: 'local', what: "the project's lock" },
   { pattern: BRANCH_FILE, projectFiles: true, read: 'text', when: 'live', what: 'immutable branch records and source files' },
   { pattern: /^\.branches\//, read: 'bytes', when: 'local', what: 'other files in the branch store' },
