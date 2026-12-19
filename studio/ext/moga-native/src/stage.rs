@@ -999,6 +999,9 @@ impl Stage {
         events.push((
             "loaded",
             json!({
+                // the media files it names, as compiled (imports, constants and component inputs followed); null when
+                // they cannot all be told: the Studio draws it again when one of them changes
+                "media": files_named(c),
                 "width": c.width,
                 "height": c.height,
                 "fps": c.fps,
