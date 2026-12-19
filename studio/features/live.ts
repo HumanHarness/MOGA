@@ -14,6 +14,8 @@ import { usesStageComponent } from './preview-stage';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
+import { tourGuide } from './agent-tour';
+import type { Tour } from '../../core/tour-rpc.ts';
 import { loadPending } from './review';
 import { openProperty } from './open-property';
 import { openComparison } from './version-grid';
@@ -38,6 +40,7 @@ type Show = {
   element?: string;
   guide?: string;
   task?: string;
+  tour?: Tour;
   auto?: boolean;
   at: string;
 };
@@ -152,6 +155,7 @@ async function show(s: Show) {
   if (s.at === kept().seen) return;
   kept().seen = s.at;
   const w = here();
+  if (s.tour) return startGuide(tourGuide(s.tour), { auto: s.auto });
   if (s.guide) return startGuide(s.guide, { auto: s.auto, at: s.task });
   // The request may reach the window before the files that tell it which compositions are in TSX.
   const names = s.compare?.map((x) => x.composition) ?? (s.composition ? [s.composition] : []);

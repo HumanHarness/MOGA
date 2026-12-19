@@ -27,6 +27,7 @@ export const ACCOUNTS: Record<string, string> = {
   turns: 'engine/src/media/ahead.rs',
   places: 'engine/src/media/places.rs',
   cores: 'engine/src/media/cpu.rs',
+  ledger: 'engine/src/memory.rs',
 };
 
 /** Modules that are accounts, or decide them: what they size is the account itself. */
@@ -40,6 +41,7 @@ export const ACCOUNT_MODULES = new Set([
   'engine/src/media/cpu.rs',
   'engine/src/media/ahead.rs',
   'engine/src/media/places.rs',
+  'engine/src/memory.rs',
 ]);
 
 export const TS_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'hub', 'web'];

@@ -77,12 +77,19 @@ export type TurnInput = {
    * turn, with what the write says it answers and follows. Without it, a write only waits for the lock and the turn's
    * end records what it changed (history.settle). */
   record?: <T>(c: FileChange, write: () => T) => Promise<T>;
+  /** Asked before each tool the agent calls: null when it may run, else why not (the turn then stops). A turn that runs
+   * a chat ask from another device asks its room that the ask's lease holds and its sender may still edit
+   * (sync.md#chats); any other turn has none. */
+  gate?: Gate;
   /** Root compositions affected by a file, including imports and rule edits. */
   affected?: (file: string) => string[];
   /** The compile errors of a TSX composition a file tool just wrote, as lines to act on; '' when it compiles or the
    * path is no composition (WriteChecks.compiled). */
   compiled?: (path: string, before?: string) => Promise<string>;
 };
+/** Whether a tool may run now: null, or why not in words for the agent. */
+export type Gate = (tool: string) => Promise<string | null>;
+
 /** What a conversation's file writes ask of MOGA's compiler and its refs, which conversations do not import (the
  * registry and the renderer depend on them, not they on those: design/axioms.json); given by whoever opens the
  * conversations (ops/context.ts, web/src/moga.ts). */

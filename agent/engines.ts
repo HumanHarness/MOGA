@@ -269,6 +269,21 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       // not compiling is answered with the compiler's errors (tsx-guard.ts)
       hooks: {
         PreToolUse: [
+          // a turn running another device's ask: its room says first that the ask still holds (turn.ts gate)
+          ...(i.gate
+            ? [
+                {
+                  hooks: [
+                    async (h: { hook_event_name: string; tool_name?: string }) => {
+                      const why = h.hook_event_name === 'PreToolUse' ? await i.gate!(String(h.tool_name ?? '')) : null;
+                      return why
+                        ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: why } }
+                        : {};
+                    },
+                  ],
+                },
+              ]
+            : []),
           {
             matcher: 'Write|Edit|MultiEdit',
             hooks: [

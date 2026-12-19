@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Effect, Fiber } from 'effect';
-import { holdPages, leasePages, poolState } from '../ops/memory-lease.ts';
+import { holdMemory, holdPages, leasePages, poolState } from '../ops/memory-lease.ts';
+import { setMemoryCap } from '../ops/memory.ts';
 
 // 1.5 GiB of every budget stays with the Studio; a page takes 0.2 GiB, the first 0.95 with the engine; a view 1.25
 const BUDGET = 1.5 + 2; // a 2 GiB pool
@@ -52,4 +53,41 @@ test('the pool follows the budget: a smaller cap leaves fewer pages', () => {
   assert.equal(small.n, 1); // 1 GiB: the first page and its engine (0.95), no room for another 0.2
   small.release();
   assert.ok(big.n > small.n);
+});
+
+test('a borrowing that does not fit asks lower classes to give back, and a now borrowing opens from its reserve', async () => {
+  setMemoryCap(BUDGET); // the pool holdMemory sizes from the budget: 2 GiB here
+  try {
+    const pool = poolState().pool;
+    let asked = 0;
+    let later: (() => void) | undefined;
+    later = holdMemory(pool, {
+      class: 'later',
+      giveBack: () => {
+        asked++;
+        later!();
+      },
+    });
+    assert.ok(later, 'the whole pool, for later');
+    // an asked borrowing finds no room, and asks the later one to give back
+    assert.equal(holdMemory(0.5, { class: 'asked' }), undefined);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(asked, 1);
+    const job = holdMemory(0.5, { class: 'asked' });
+    assert.ok(job, 'room once the later one gave back');
+    // a borrowing of the same class is never asked to give back for another
+    const fill = holdMemory(poolState().pool - poolState().held);
+    assert.ok(fill);
+    // a now borrowing past the pool takes from the small reserve, and no more
+    const panel = holdMemory(0.2, { class: 'now' });
+    assert.ok(panel, 'a panel under the hand opens');
+    assert.equal(holdMemory(0.2, { class: 'now' }), undefined, 'past the reserve');
+    panel!();
+    panel!(); // once only
+    fill!();
+    job!();
+    assert.equal(poolState().held, 0);
+  } finally {
+    setMemoryCap(0);
+  }
 });
