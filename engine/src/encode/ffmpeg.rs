@@ -217,12 +217,11 @@ impl Ffmpeg {
                     "2",
                     "-c:a",
                     "aac",
-                    "-b:a",
-                    "192k",
                     "-shortest",
                 ]
                 .map(String::from),
             );
+            args.extend(["-b:a".into(), format!("{}k", s.audio_kbps)]);
         }
         let lib = encoder(s.codec, hardware.as_ref());
         match (s.codec, &hardware) {

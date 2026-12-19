@@ -162,6 +162,9 @@ pub struct Settings {
     /// picture as AAC, 48 kHz stereo, cut at the film's end (a shorter one ends early, silent after). None: a silent
     /// film.
     pub sound: Option<PathBuf>,
+    /// The sound's AAC bitrate, kbps: 192 (a final render's) unless set; 128 for a draft (ops/encode.ts). Media
+    /// Foundation's AAC encoder takes 96, 128, 160 or 192 only and is given the nearest.
+    pub audio_kbps: u32,
     /// The colour space the film is written in and tagged with: BT.709 SDR (sRGB-encoded values, as the stage shows
     /// them) unless set. The frames handed to [`Encoder::frame`] must be drawn in it ([`crate::gpu::Renderer::output`]).
     pub colour: Output,
@@ -187,6 +190,7 @@ impl Settings {
             rate: Rate::Crf(18.0),
             keyframe: 2.0,
             sound: None,
+            audio_kbps: 192,
             colour: Output::Srgb,
             working: crate::colour::Working::BT709,
             encoded: false,
