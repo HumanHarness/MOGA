@@ -7,6 +7,8 @@
 // was emptied; another generation, another tab already wrote its memory back (or started afresh on the emptied
 // storage), and this tab writes its own too, which the first tab's check alone (the file being there) missed. A tab
 // that writes a new generation tells the others (tabs.ts tell), so they look at once rather than at their next write.
+// One that writes its memory over another tab's fresh start writes a new generation too, so the tabs that still had the
+// old one merge onto it rather than write their own files over it.
 // A tab with no generation (storage was full when it started, so the file was never written) looks instead for a file
 // it knows storage held (the start project's moga.json): gone, storage was emptied.
 
@@ -57,10 +59,13 @@ export class Sentinel {
 
   /** Makes sure storage holds a generation this tab knows: another tab's when there is one (taken), else a new one,
    * written with `write`; `why`: this tab starts, or writes its memory back. True when this tab wrote a new one (the
-   * other tabs are to be told); throws when storage refuses it (the next mirror tries again). */
+   * other tabs are to be told); throws when storage refuses it (the next mirror tries again). A write-back over
+   * another tab's fresh start (restarted) writes a new one too: kept, a tab with the same old generation would also
+   * see restarted and write its files over this one's, as nothing they agreed on is left to merge from; told, it and
+   * the tab that started afresh see repaired and merge onto it (formal/opfs/StorageTabs.tla). */
   async keep(root: Dir, why: 'start' | 'repair', write: (data: Uint8Array) => Promise<void>): Promise<boolean> {
     const now = await text(root, SENTINEL);
-    if (now) {
+    if (now && !(why === 'repair' && now.startsWith('start:') && now !== this.gen)) {
       this.gen = now;
       return false;
     }

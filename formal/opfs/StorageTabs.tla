@@ -2,11 +2,14 @@
 \* #2046: browser storage emptied under two open tabs of one site. Each tab
 \* keeps the projects it read in memory and mirrors what it changes to the one
 \* storage they share (web/src/store.ts); tab a never read project q (it
-\* waits in storage, unloaded), tab b has both p and q open. A file is a
-\* version number; -1 is a file that is not there. A mirror merges as the
-\* tabs do (tabs.ts): a file this tab did not change since it last agreed with
-\* storage takes storage's, and the other tab takes what a mirror wrote unless
-\* it changed it since.
+\* waits in storage, unloaded), tab b has both p and q open. A file is the set
+\* of edits it holds (an edit is the tab that made it); Gone is a file that is
+\* not there. A mirror merges as the tabs do (tabs.ts): a file this tab
+\* changed takes storage's edits and its own (merged onto storage's), a file it
+\* did not change takes storage's, and the other tab takes what a mirror wrote
+\* unless it changed it since. A tab that found storage emptied, or started
+\* afresh by another tab, has nothing it agreed with storage left to merge
+\* from: its own files win (store.ts emptiedUnder).
 \* When a tab's mirror finds storage emptied, it writes all of its memory again
 \* (StorageLoss.tla models one tab). How it finds out:
 \* Code = "exists": the code before (5fa96686c): the mirror's own file
@@ -17,52 +20,73 @@
 \* (or none) is storage emptied. A tab that writes a new generation tells the
 \* others (Tells), which look at once, and their page asks before closing
 \* until they have (store.ts hear: local.writing).
-\* A loss is silent when a tab closes holding a version storage lacks, no
-\* other open tab holds it, its page did not ask, and storage is not wholly
-\* empty (then the next start says what went: StorageLoss.tla).
-\* Not modelled: a tab started afresh on the emptied storage (store.ts
-\* 'restarted'), refused writes and the first start (StorageLoss.tla).
+\* Restart: a third tab started afresh on the emptied storage (FreshStart):
+\* it writes an empty start project p and a start: generation, and tells.
+\* "none": no such tab. "adopt": the code before: a tab that writes its memory
+\* over it keeps the start generation and tells nobody, so the other tab, with
+\* the same old generation, also sees restarted and writes its own files over
+\* the first's write-back (an edit is lost). "renew": the code now
+\* (storage-loss.ts keep): it writes a repair generation of its own and tells,
+\* so the other tab sees repaired and merges.
+\* A loss is silent when a tab closes holding an edit storage lacks, no other
+\* open tab holds it, its page did not ask, and storage is not wholly empty
+\* (then the next start says what went: StorageLoss.tla). An edit made since
+\* storage was emptied is overwritten when it is in neither storage nor an
+\* open tab though no tab closed with it (NoOverwrite).
+\* Not modelled: refused writes and the first start (StorageLoss.tla).
 EXTENDS Integers
-CONSTANT Code, Tells
+CONSTANT Code, Tells, Restart
 Tabs == {"a", "b"}
 Files == {"p", "q"}
 Held == [t \in Tabs |-> IF t = "a" THEN {"p"} ELSE {"p", "q"}]
-VARIABLES mem, disk, touched, sent, seen, gens, heard, open, silent, evicted
-vars == <<mem, disk, touched, sent, seen, gens, heard, open, silent, evicted>>
+Gone == {"gone"}
+VARIABLES mem, disk, touched, sent, seen, gens, starts, heard, open, silent,
+          evicted, restarted, late, left
+vars == <<mem, disk, touched, sent, seen, gens, starts, heard, open, silent,
+          evicted, restarted, late, left>>
 
 Init ==
-  /\ disk = [f \in Files |-> 0]
-  /\ mem = [t \in Tabs |-> [f \in Files |-> IF f \in Held[t] THEN 0 ELSE -1]]
+  /\ disk = [f \in Files |-> {}]
+  /\ mem = [t \in Tabs |-> [f \in Files |-> IF f \in Held[t] THEN {} ELSE Gone]]
   /\ touched = [t \in Tabs |-> {}]
   \* the generation written at the first start, read by both tabs
-  /\ sent = 1 /\ seen = [t \in Tabs |-> 1] /\ gens = 1
+  /\ sent = 1 /\ seen = [t \in Tabs |-> 1] /\ gens = 1 /\ starts = {1}
   /\ heard = [t \in Tabs |-> FALSE]
   /\ open = [t \in Tabs |-> TRUE]
-  /\ silent = FALSE /\ evicted = FALSE
+  /\ silent = FALSE /\ evicted = FALSE /\ restarted = FALSE
+  /\ late = [f \in Files |-> {}] /\ left = [f \in Files |-> {}]
 
-wholeGone == \A f \in Files : disk[f] = -1
+wholeGone == \A f \in Files : disk[f] = Gone
 \* the page asks before the tab closes: a write waits for the mirror, or the
 \* tab was told of a new generation and has not looked yet
 asks(t) == touched[t] # {} \/ heard[t]
 
 Edit(t, f) ==
-  /\ open[t] /\ f \in Held[t] /\ mem[t][f] < 1
-  /\ mem' = [mem EXCEPT ![t][f] = mem[t][f] + 1]
+  /\ open[t] /\ f \in Held[t] /\ t \notin mem[t][f]
+  /\ mem' = [mem EXCEPT ![t][f] = mem[t][f] \cup {t}]
   /\ touched' = [touched EXCEPT ![t] = touched[t] \cup {f}]
-  /\ UNCHANGED <<disk, sent, seen, gens, heard, open, silent, evicted>>
+  /\ late' = IF evicted THEN [late EXCEPT ![f] = late[f] \cup {t}] ELSE late
+  /\ UNCHANGED <<disk, sent, seen, gens, starts, heard, open, silent, evicted, restarted, left>>
 
 Mirror(t) ==
   /\ open[t] /\ (touched[t] # {} \/ heard[t])
-  /\ LET emptied == IF Code = "exists" THEN sent = 0 ELSE sent # seen[t]
-         go == touched[t] \cup (IF emptied THEN Held[t] ELSE {})
-         val(f) == IF f \in touched[t] \/ disk[f] = -1 THEN mem[t][f] ELSE disk[f]
+  /\ LET stale == IF Code = "exists" THEN sent = 0 ELSE sent # seen[t]
+         \* written over another tab's fresh start (store.ts 'restarted')
+         over == Code = "generation" /\ stale /\ sent \in starts
+         \* nothing agreed with storage is left: this tab's files win
+         mine == stale /\ (sent = 0 \/ over)
+         go == touched[t] \cup (IF stale THEN Held[t] ELSE {})
+         val(f) == IF mine \/ disk[f] = Gone THEN mem[t][f]
+                   ELSE IF f \in touched[t] THEN disk[f] \cup mem[t][f]
+                   ELSE disk[f]
          d2 == [f \in Files |-> IF f \in go THEN val(f) ELSE disk[f]]
-         fresh == emptied /\ sent = 0
+         fresh == stale /\ (sent = 0 \/ (over /\ Restart = "renew"))
      IN /\ disk' = d2
         /\ mem' = [u \in Tabs |-> [f \in Files |->
               IF f \in go /\ f \in Held[u] /\ (u = t \/ f \notin touched[u]) THEN d2[f] ELSE mem[u][f]]]
+        /\ starts' = starts
         /\ IF Code = "exists"
-             THEN /\ sent' = IF emptied THEN 1 ELSE sent
+             THEN /\ sent' = IF stale THEN 1 ELSE sent
                   /\ UNCHANGED <<seen, gens>>
                   /\ heard' = [heard EXCEPT ![t] = FALSE]
              ELSE /\ sent' = IF fresh THEN gens + 1 ELSE sent
@@ -70,13 +94,23 @@ Mirror(t) ==
                   /\ seen' = [seen EXCEPT ![t] = IF fresh THEN gens + 1 ELSE sent]
                   /\ heard' = [u \in Tabs |-> IF u = t THEN FALSE ELSE heard[u] \/ (fresh /\ Tells)]
   /\ touched' = [touched EXCEPT ![t] = {}]
-  /\ UNCHANGED <<open, silent, evicted>>
+  /\ UNCHANGED <<open, silent, evicted, restarted, late, left>>
 
 \* the browser reclaims the site's storage while tabs are open
 Evict ==
   /\ ~evicted /\ \E t \in Tabs : open[t]
-  /\ disk' = [f \in Files |-> -1] /\ sent' = 0 /\ evicted' = TRUE
-  /\ UNCHANGED <<mem, touched, seen, gens, heard, open, silent>>
+  /\ disk' = [f \in Files |-> Gone] /\ sent' = 0 /\ evicted' = TRUE
+  /\ UNCHANGED <<mem, touched, seen, gens, starts, heard, open, silent, restarted, late, left>>
+
+\* a third tab starts on storage with no generation: its empty start project
+\* and a start generation, told to the others (store.ts boot, keepSentinel)
+FreshStart ==
+  /\ Restart # "none" /\ evicted /\ ~restarted /\ sent = 0
+  /\ disk' = [disk EXCEPT !["p"] = {"c"}]
+  /\ sent' = gens + 1 /\ gens' = gens + 1 /\ starts' = starts \cup {gens + 1}
+  /\ heard' = [u \in Tabs |-> heard[u] \/ Tells]
+  /\ restarted' = TRUE
+  /\ UNCHANGED <<mem, touched, seen, open, silent, evicted, late, left>>
 
 Close(t) ==
   /\ open[t]
@@ -84,10 +118,16 @@ Close(t) ==
   /\ silent' = (silent \/ (~asks(t) /\ ~wholeGone /\
         \E f \in Held[t] : disk[f] # mem[t][f]
            /\ ~\E u \in Tabs \ {t} : open[u] /\ f \in Held[u] /\ mem[u][f] = mem[t][f]))
-  /\ UNCHANGED <<mem, disk, touched, sent, seen, gens, heard, evicted>>
+  \* what it held goes with it: said (it asked, or the next start says it),
+  \* or a silent loss above
+  /\ left' = [f \in Files |-> left[f] \cup (IF f \in Held[t] THEN mem[t][f] ELSE {})]
+  /\ UNCHANGED <<mem, disk, touched, sent, seen, gens, starts, heard, evicted, restarted, late>>
 
-Next == Evict \/ \E t \in Tabs : Mirror(t) \/ Close(t) \/ \E f \in Files : Edit(t, f)
+Next == Evict \/ FreshStart \/ \E t \in Tabs : Mirror(t) \/ Close(t) \/ \E f \in Files : Edit(t, f)
 Spec == Init /\ [][Next]_vars
 
 NoSilentLoss == ~silent
+NoOverwrite ==
+  \A f \in Files : \A e \in late[f] :
+     e \in disk[f] \/ e \in left[f] \/ \E u \in Tabs : open[u] /\ e \in mem[u][f]
 =============================================================================

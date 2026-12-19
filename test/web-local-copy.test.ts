@@ -233,6 +233,30 @@ test('a tab started afresh on the emptied storage: the tab that holds the projec
   assert.equal(await a.look(root), 'restarted');
 });
 
+test('a tab that writes its memory over another tab’s fresh start writes a new generation, so a third tab merges onto it', async () => {
+  let { top, root } = await folder();
+  const a = tab();
+  const b = tab();
+  await a.keep(root, 'start', writer(root));
+  await b.keep(root, 'start', writer(root));
+  top.empty();
+  root = (await top.getDirectoryHandle('moga', { create: true })) as unknown as FileSystemDirectoryHandle;
+  const c = tab();
+  await c.keep(root, 'start', writer(root));
+  assert.equal(await a.look(root), 'restarted');
+  // the first tab's files win over the fresh start; the new generation is told, so the others look at once
+  assert.equal(await a.keep(root, 'repair', writer(root)), true, 'a generation of its own, told to the others');
+  assert.ok(a.gen?.startsWith('repair:'));
+  assert.notEqual(a.gen, c.gen);
+  // the second tab, with the same old generation, merges onto the first's write-back rather than overwriting it
+  assert.equal(await b.look(root), 'repaired');
+  assert.equal(await b.keep(root, 'repair', writer(root)), false);
+  assert.equal(b.gen, a.gen);
+  // and so does the tab that started afresh: its empty start was written over
+  assert.equal(await c.look(root), 'repaired');
+  assert.equal(await a.look(root), 'kept');
+});
+
 test('storage full at the start (no generation written): a file storage held, gone, is an emptied storage', async () => {
   let { top, root } = await folder();
   await write(root, 'project/moga.json', '{"name":"Film"}');

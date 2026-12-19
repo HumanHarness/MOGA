@@ -222,7 +222,10 @@ something to write, or when the tab comes back to the foreground (`web/src/stora
 `.moga-kept` holds a random generation, each tab keeps the one it read or wrote, and the file gone or holding another
 generation (another tab wrote its memory back first) is storage emptied; a tab that writes a new generation tells the
 other tabs, which look at once and ask before closing until they have (`formal/opfs/StorageTabs.tla`; a check that the
-file exists, the code before, misses the second tab: `StorageTabsExists`). A tab whose generation was never written
+file exists, the code before, misses the second tab: `StorageTabsExists`). A tab that writes its memory over another
+tab's fresh start on the emptied storage (a `start:` generation) writes a `repair:` generation of its own and tells:
+taking the start one, a second tab with the same old generation would also find a fresh start, with nothing agreed to
+merge from, and write its files over the first's (`StorageTabsAdopt`). A tab whose generation was never written
 (storage full at its start) takes the start project's `moga.json` gone, which it read or wrote there, for storage
 emptied. A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
 this site, which writes it back (this tab cannot know which; the notice says so, and the project leaves the list of
