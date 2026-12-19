@@ -13,6 +13,7 @@ import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { here, scopedComputed } from '../scope';
+import { load } from './preview-stage';
 
 type Config = Extract<ColourViews, { mode: 'config' }>;
 
@@ -51,7 +52,10 @@ async function choose(input: { display?: string; view?: string; bypass?: boolean
   s.error.set('');
   try {
     const v = await rpc('set_monitor_view', input, w);
-    if (current()) s.views.set(v);
+    if (!current()) return;
+    s.views.set(v);
+    // the preview loads again with the view it now draws through (the engine source's monitorView)
+    w.run(load);
   } catch (e) {
     if (current()) s.error.set((e as Error).message);
   }

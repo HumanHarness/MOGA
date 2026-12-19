@@ -68,6 +68,10 @@
 //!                                              and the files it uses, by their paths from its folder; `working` the
 //!                                              space its conversions end in. config null: MOGA's built-in colour
 //!                                              management. Fails with the config's own fault when it does not load
+//!   { op: "view", display, view }              → {}: the display and view of that config (natively the one the
+//!                                              project's moga.json names) every frame leaves through, in place of the
+//!                                              output transform (docs/decisions/colour.md#views); nulls for the output
+//!                                              transform. Fails, keeping none, when the config has no such view
 //!   { op: "sound", src } + samples → {}: a sound file the host decoded, stereo 32-bit floats at 48 kHz, interleaved,
 //!                                              little-endian (none for a video with no sound of its own)
 //!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
@@ -170,6 +174,7 @@ pub fn frame_key(
     stamp: &str,
     working: &crate::colour::Working,
     pages: &std::collections::BTreeMap<String, u128>,
+    view: Option<&crate::ocio::Program>,
 ) -> String {
     let mut h = xxhash_rust::xxh3::Xxh3Default::new();
     for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
@@ -186,6 +191,11 @@ pub fn frame_key(
         h.update(src.as_bytes());
         h.update(&[0]);
         h.update(&folder.to_le_bytes());
+    }
+    // a display view leaves every frame as other codes; none adds nothing, so keys kept before stay
+    if let Some(v) = view {
+        h.update(format!("view {:016x}", v.key()).as_bytes());
+        h.update(&[0]);
     }
     h.update(format!("{frame:?}").as_bytes());
     format!("{:032x}", h.digest128())
@@ -373,6 +383,14 @@ pub enum Request {
         #[serde(default)]
         lengths: Vec<u32>,
     },
+    /// The display and view of the project's colour configuration (`colourConfig`; natively its moga.json's) every
+    /// frame leaves through, in place of the output transform (docs/decisions/colour.md#views); none for the output
+    /// transform. Kept, and found again in the config the engine reads through whenever that changes; let go when
+    /// that config lacks it.
+    View {
+        display: Option<String>,
+        view: Option<String>,
+    },
     /// The project's working space (docs/decisions/colour.md#working-space-ocio): BT.709's linear RGB to its own, a
     /// 3×3 matrix by rows, worked out by the host from the project's colour configuration; none for BT.709's own.
     /// Every frame drawn after is drawn in it, and a baked frame's key names it.
@@ -494,6 +512,9 @@ pub struct Session {
     /// the spans of the last load's source an editor can set in place (`editable`): asked for by prop rather than
     /// answered whole with the load, where a composition keyed at every frame has hundreds of thousands
     editable: Vec<format::Editable>,
+    /// the display and view asked for (`view`), and the config its program was made from
+    view: Option<(String, String)>,
+    view_config: Option<std::sync::Arc<moga_format::ocio::Config>>,
 }
 
 /// Pixels handed in, rows packed, as a picture.
@@ -615,6 +636,8 @@ impl Session {
             hidden: vec![],
             sounds: HashMap::new(),
             editable: vec![],
+            view: None,
+            view_config: None,
         }
     }
 
@@ -853,6 +876,17 @@ impl Session {
                     }
                 };
                 self.media().set_colour_config(config);
+                self.keep_view();
+                json!({})
+            }
+            Request::View { display, view } => {
+                self.view = display.zip(view);
+                self.view_config = None;
+                if let Err(e) = self.find_view() {
+                    // refused: nothing is kept, and frames leave through the output transform
+                    self.view = None;
+                    return Err(e);
+                }
                 json!({})
             }
             Request::Picture {
@@ -941,7 +975,13 @@ impl Session {
                 if !unhashed.is_empty() {
                     return Ok(Step::Done(json!({ "unhashed": unhashed })));
                 }
-                let key = frame_key(&frame, &stamp, &self.painter.working, &pages);
+                let key = frame_key(
+                    &frame,
+                    &stamp,
+                    &self.painter.working,
+                    &pages,
+                    self.painter.view.as_deref(),
+                );
                 let pages: std::collections::BTreeMap<_, _> = pages
                     .into_iter()
                     .map(|(src, f)| (src, format!("{f:032x}")))
@@ -977,6 +1017,8 @@ impl Session {
                 let frame: Frame = serde_json::from_value(json!({
                     "width": width,
                     "height": height,
+                    // read back after any view: shown as they are
+                    "codes": true,
                     "items": [{
                         "kind": "image",
                         "place": { "x": width as f64 / 2.0, "y": height as f64 / 2.0 },
@@ -1170,7 +1212,52 @@ impl Session {
     }
 
     /// The frame at `at`, with what solo and hide leave out (`shown`): what `draw` shows.
+    /// The painter's view ([`crate::Painter::view`]): the one asked for, through the config the engine reads now. Made
+    /// again only when that config is another than its program was made from; refused when the config has no such
+    /// view or no config is read, and then frames leave through the output transform.
+    fn find_view(&mut self) -> Result<(), String> {
+        let Some((display, view)) = self.view.clone() else {
+            self.painter.view = None;
+            return Ok(());
+        };
+        self.media();
+        let config = self.painter.media.as_mut().and_then(|m| m.colour_config());
+        if let (Some((c, _)), Some(was)) = (&config, &self.view_config)
+            && std::sync::Arc::ptr_eq(c, was)
+        {
+            return Ok(());
+        }
+        let config = config.map(|(c, w)| (c.clone(), w.to_owned()));
+        self.painter.view = None;
+        self.view_config = None;
+        let (config, working) = config.ok_or_else(|| {
+            format!(
+                "no colour configuration is read: display {display}, view {view} cannot be drawn"
+            )
+        })?;
+        let program = config
+            .view_processor(&working, &display, &view)
+            .map_err(|e| serde_json::to_string(&e).unwrap_or(e.message))?
+            .program();
+        self.painter.view = Some(std::sync::Arc::new(program));
+        self.view_config = Some(config);
+        Ok(())
+    }
+
+    /// The view asked for, found again in the config read now; let go (frames leave through the output transform)
+    /// when that config lacks it, which the host learns from the config's own views (ops/colour-views.ts).
+    fn keep_view(&mut self) {
+        if let Err(e) = self.find_view() {
+            eprintln!("moga-gpu: display view let go: {e}");
+            self.view = None;
+        }
+    }
+
     pub fn frame_at(&mut self, at: At) -> Result<Frame, String> {
+        if self.view.is_some() {
+            // natively the project's moga.json can name another config since
+            self.keep_view();
+        }
         let t = at.seconds()?;
         let comp = self.comp.as_ref().ok_or("no source loaded")?;
         if self.solo.is_empty() && self.hidden.is_empty() {
