@@ -198,6 +198,7 @@ impl WebEngine {
 
     /// Draws a frame and shows it on the canvas, sized to the frame; headless, draws it into a texture of its own.
     fn show(&mut self, frame: &Frame) -> Result<serde_json::Value, String> {
+        self.session.painter.draws_with(&self.gpu);
         let (prims, tally) = self.session.painter.paint(frame);
         let Some(shown) = &mut self.shown else {
             let target = self.gpu.target(prims.width.max(1), prims.height.max(1));

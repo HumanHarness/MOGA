@@ -963,9 +963,7 @@ impl Session {
         }
         let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
         let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
-        Ok(comp.with_lay(&mut self.painter, |measure| {
-            comp.frame_shown(t, &solo, &hidden, Some(measure))
-        }))
+        Ok(comp.frame_shown_lay(t, &solo, &hidden, &mut self.painter))
     }
 }
 
@@ -979,6 +977,7 @@ pub async fn read(
     frame: &Frame,
     width: Option<u32>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
+    painter.draws_with(gpu);
     let (prims, _) = painter.paint(frame);
     prims.whole()?;
     let (w, h) = (prims.width, prims.height);
@@ -1013,6 +1012,7 @@ pub async fn planes(
     frame: &Frame,
 ) -> Result<(u32, u32, Vec<u8>), String> {
     use crate::encode::{Convert, Layout, Planes};
+    painter.draws_with(gpu);
     let (prims, _) = painter.paint(frame);
     prims.whole()?;
     let (w, h) = (prims.width, prims.height);

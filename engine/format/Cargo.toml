@@ -12,7 +12,7 @@ crate-type = ["rlib", "cdylib"]
 # compile to `Comp` and sample frames (format.rs and what it needs): what moga-gpu draws. The Wasm for TypeScript
 # leaves it out for now (scripts/format-wasm.ts), as it only reads, prints and checks.
 default = ["compile", "ocio"]
-compile = ["dep:kurbo", "dep:color", "dep:naga", "dep:i_overlay"]
+compile = ["dep:kurbo", "dep:color", "dep:naga", "dep:i_overlay", "dep:xxhash-rust"]
 # OpenColorIO configurations read, checked and evaluated on the CPU (src/ocio/, docs/decisions/colour.md#ocio): a config
 # with the files it names, as one portable bundle; no file system, environment or network of its own
 ocio = ["dep:saphyr", "dep:xxhash-rust"]

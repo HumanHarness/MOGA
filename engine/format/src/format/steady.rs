@@ -1,0 +1,447 @@
+//! Steady elements: elements that draw the same at every time they are drawn, sampled once (#2228).
+//!
+//! An element at the top of a composition whose description reads no time (no keys, no expression of `t`, no clip,
+//! page, particles or shader, nothing else's place or size) draws the same items at every frame it is drawn in. Its
+//! items are sampled the first time and handed out again as one [`Item::Steady`] under a key of its description and
+//! of what every frame shares (size, rate, scheme, theme, the faces it is measured with). A painter lays a steady
+//! element down as a layer of its own, which a renderer keeps by that key (the layer cache, `engine/src/layer_cache.rs`),
+//! so the element is sampled, painted and drawn once for every frame it is drawn in.
+//!
+//! Which elements are steady is decided from the document alone, never from what is cached, so a frame drawn from
+//! kept layers and the same frame drawn afresh (an export) are the same pixels.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use super::{Kind, LayerBlend, Node, Param, Value};
+use crate::scene::Item;
+
+/// Raise when what a steady key covers changes.
+const VERSION: &str = "moga-steady-1";
+
+/// Steady elements' items kept at most; past it the oldest go (a composition edited for a long session keeps adding
+/// keys of versions no longer drawn).
+const KEEP: usize = 1024;
+
+/// The items of each steady element sampled so far, by key, with when each was last handed out; and the clock.
+type Sampled = (u64, HashMap<u128, (Arc<[Item]>, u64)>);
+
+thread_local! {
+    static SAMPLED: std::cell::RefCell<Sampled> = Default::default();
+    /// while a composition's own elements are drawn: what every frame of it shares, in each steady key
+    static FRAME: std::cell::Cell<Option<u128>> = const { std::cell::Cell::new(None) };
+    /// while the Studio's solo and hide are drawn (`Comp::frame_shown_lay`): the elements soloed and hidden
+    static SHOWN: std::cell::RefCell<Option<(Vec<String>, Vec<String>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Solo and hide being drawn, while this lives: only an element they show whole or leave out whole is steady, as one
+/// run of items they keep or drop together.
+pub(super) struct Shown;
+
+impl Shown {
+    pub(super) fn enter(solo: &[&str], hidden: &[&str]) -> Self {
+        let owned = |ids: &[&str]| ids.iter().map(|s| (*s).to_owned()).collect();
+        SHOWN.set(Some((owned(solo), owned(hidden))));
+        Self
+    }
+
+    /// Whether solo and hide are being drawn.
+    pub(super) fn now() -> bool {
+        SHOWN.with(|s| s.borrow().is_some())
+    }
+
+    /// Whether they show all of `node` or none of it: nothing under it hidden, and it soloed whole or nothing under
+    /// it soloed.
+    pub(super) fn whole(node: &Node) -> bool {
+        SHOWN.with(|s| {
+            let s = s.borrow();
+            let Some((solo, hidden)) = &*s else {
+                return true;
+            };
+            fn any(n: &Node, ids: &[String]) -> bool {
+                ids.contains(&n.id) || n.children.iter().any(|c| any(c, ids))
+            }
+            !any(node, hidden)
+                && (solo.is_empty()
+                    || solo.contains(&node.id)
+                    || !node.children.iter().any(|c| any(c, solo)))
+        })
+    }
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        SHOWN.set(None);
+    }
+}
+
+/// What every frame of a composition shares that its elements' items depend on: set while its own elements are drawn
+/// ([`Frame::enter`]), so the containers inside them are not.
+pub(super) struct Frame(Option<u128>);
+
+impl Frame {
+    /// `shared` is None when nothing may be steady (the preview asking where each element is drawn: its runs of items
+    /// are read one by one).
+    pub(super) fn enter(shared: Option<u128>) -> Self {
+        Self(FRAME.replace(shared))
+    }
+
+    /// What this frame's steady keys are made with, taken by the outermost container drawn (the composition): the
+    /// containers inside it are not steady.
+    pub(super) fn take() -> Option<u128> {
+        FRAME.take()
+    }
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        FRAME.set(self.0);
+    }
+}
+
+/// What every frame of a composition shares that an element's items depend on.
+pub(super) fn shared(size: [f64; 2], fps: f64, look: impl std::fmt::Debug, measured: u64) -> u128 {
+    let text = format!("{VERSION}\0{size:?}\0{fps:?}\0{look:?}\0{measured}");
+    xxhash_rust::xxh3::xxh3_128(text.as_bytes())
+}
+
+/// An element's steady key in a frame: its own, with what the frame shares.
+pub(super) fn mix(own: u128, shared: u128) -> u128 {
+    let mut bytes = [0; 32];
+    bytes[..16].copy_from_slice(&own.to_le_bytes());
+    bytes[16..].copy_from_slice(&shared.to_le_bytes());
+    xxhash_rust::xxh3::xxh3_128(&bytes)
+}
+
+/// The steady element of `key`, as sampled before.
+pub(super) fn found(key: u128) -> Option<Item> {
+    SAMPLED.with(|s| {
+        let (clock, kept) = &mut *s.borrow_mut();
+        *clock += 1;
+        kept.get_mut(&key).map(|(items, last)| {
+            *last = *clock;
+            Item::Steady {
+                key,
+                items: items.clone(),
+            }
+        })
+    })
+}
+
+/// The steady element of `key`, sampled now as `items`: kept to be handed out again.
+pub(super) fn keep(key: u128, items: Vec<Item>) -> Item {
+    let items: Arc<[Item]> = items.into();
+    SAMPLED.with(|s| {
+        let (clock, kept) = &mut *s.borrow_mut();
+        if kept.len() >= KEEP {
+            // the half handed out longest ago
+            let mut last: Vec<u64> = kept.values().map(|(_, l)| *l).collect();
+            last.sort_unstable();
+            let cut = last[last.len() / 2];
+            kept.retain(|_, (_, l)| *l > cut);
+        }
+        kept.insert(key, (items.clone(), *clock));
+    });
+    Item::Steady { key, items }
+}
+
+/// Lets go of every steady element's items (a test that counts samples; a host that wants the memory back).
+pub fn forget() {
+    SAMPLED.with(|s| s.borrow_mut().1.clear());
+}
+
+impl Node {
+    /// This element's steady key when it draws the same at every time it is drawn and is worth keeping as a layer of
+    /// its own; None otherwise. `named(id)` says whether `id` names an element of the composition other than this one
+    /// or one under it. Worked out once for a composition as compiled.
+    pub(super) fn steady(&self, named: &dyn Fn(&str) -> bool) -> Option<u128> {
+        *self.memo.4.get_or_init(|| {
+            (self.timeless(true) && self.worth() && !self.names_another(named)).then(|| {
+                let text = format!("{VERSION}\0{self:?}");
+                xxhash_rust::xxh3::xxh3_128(text.as_bytes())
+            })
+        })
+    }
+
+    /// Whether it and everything under it reads no time once drawn. `outer`: the element at the top, whose own window
+    /// (`start`, `duration`, `when`) only says whether it is drawn, which the composition asks each frame; an element
+    /// under it with a window of its own appears and goes inside the cached layer.
+    fn timeless(&self, outer: bool) -> bool {
+        // the kinds that draw from time whatever their values say: clips, pages, particles, shaders (`uTime`),
+        // cameras; and those that read what is drawn under them or apart from them (a grade with shapes is a
+        // backdrop, an adjustment grades what is drawn before it)
+        let kind = matches!(
+            self.kind,
+            Kind::Rect
+                | Kind::Ellipse
+                | Kind::Polygon
+                | Kind::Star
+                | Kind::Path
+                | Kind::Morph
+                | Kind::Union
+                | Kind::Intersect
+                | Kind::Subtract
+                | Kind::Xor
+                | Kind::Repeat
+                | Kind::Units
+                | Kind::Outline
+                | Kind::Trim
+                | Kind::Image
+                | Kind::Text
+                | Kind::Group
+                | Kind::Row
+                | Kind::Column
+                | Kind::Blur
+                | Kind::Glow
+                | Kind::Shadow
+                | Kind::Displace
+        );
+        // laid over what is under it by anything but plain alpha: it reads the frame under it, which a cached layer
+        // does not have
+        let plain = match self.prop("blend") {
+            None => true,
+            Some(Param::Fixed(_)) => self.layer_blend(0.0.into()) == LayerBlend::Normal,
+            Some(_) => false,
+        };
+        kind && plain
+            && self.parent.as_deref().is_none_or(|p| p.timeless(false))
+            && self.motion_path.is_none()
+            && self.props.iter().all(|(&name, p)| {
+                (outer && matches!(name, "start" | "duration" | "when")) || timeless(p)
+            })
+            && self.children.iter().all(|c| c.timeless(false))
+    }
+
+    /// Whether drawing it costs more than laying down a layer: more than one thing drawn, a text, a blur or a shadow.
+    fn worth(&self) -> bool {
+        !self.children.is_empty()
+            || matches!(self.kind, Kind::Text | Kind::Repeat | Kind::Units)
+            || ["blur", "boxShadow", "shadow", "glow"]
+                .iter()
+                .any(|k| self.props.contains_key(k))
+    }
+
+    /// Whether its description names an element that is not it or under it: a matte, a reference, a size or a place
+    /// read from another, which may move.
+    fn names_another(&self, named: &dyn Fn(&str) -> bool) -> bool {
+        let mut own = vec![];
+        fn under<'a>(n: &'a Node, out: &mut Vec<&'a str>) {
+            out.push(&n.id);
+            for c in &n.children {
+                under(c, out);
+            }
+        }
+        under(self, &mut own);
+        let text = format!("{self:?}");
+        quoted(&text).any(|s| !own.contains(&s) && named(s))
+    }
+}
+
+/// Whether a value reads no time: written as itself, or worked out from anything but `t`.
+fn timeless(p: &Param) -> bool {
+    match p {
+        // a transition plays over time
+        Param::Fixed(v) => !matches!(v, Value::Transition { .. }),
+        Param::Expr(p) => !p.uses_t,
+        Param::Pick(p) => !p.0.uses_t,
+        Param::PathOf(f) => f.values.iter().all(|p| !p.uses_t),
+        Param::Outlines(k) => k.len() == 1,
+        // a colour worked out or chosen may read time; colour keys and every other kind of keys do
+        Param::ColorIf(_)
+        | Param::ColorFn(_)
+        | Param::Colors(_)
+        | Param::Keys(_)
+        | Param::Steps(_)
+        | Param::Path(_)
+        | Param::Arg(_) => false,
+    }
+}
+
+/// The strings quoted in a description's `Debug` text, without their quotes.
+fn quoted(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        loop {
+            let open = rest.find('"')?;
+            let after = &rest[open + 1..];
+            let mut end = None;
+            let mut escaped = false;
+            for (i, c) in after.char_indices() {
+                match c {
+                    '\\' if !escaped => escaped = true,
+                    '"' if !escaped => {
+                        end = Some(i);
+                        break;
+                    }
+                    _ => escaped = false,
+                }
+            }
+            let end = end?;
+            let s = &after[..end];
+            rest = &after[end + 1..];
+            if !s.is_empty() {
+                return Some(s);
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Comp, Lay, compile};
+    use crate::scene::Item;
+    use kurbo::BezPath;
+    use std::sync::Arc;
+
+    /// Measures every text as one size, as a painter with no faces would.
+    struct Flat(u64);
+
+    impl Lay for Flat {
+        fn laid(&mut self, _: &Item, _: Option<[usize; 2]>) -> [f64; 4] {
+            [100.0, 20.0, 0.0, 0.0]
+        }
+        fn outline(&mut self, _: &Item) -> BezPath {
+            BezPath::new()
+        }
+        fn measured(&self) -> u64 {
+            self.0
+        }
+    }
+
+    fn comp(body: &str) -> Comp {
+        let src = format!(
+            r###"export default (
+  <Composition id="c" width={{320}} height={{180}} fps={{30}} duration={{2}} background="#ffffff">
+{body}
+  </Composition>
+);"###
+        );
+        let out = compile(&src);
+        out.comp.unwrap_or_else(|| panic!("{:?}", out.diagnostics))
+    }
+
+    /// The steady elements of a frame, by key.
+    fn steady(items: &[Item]) -> Vec<(u128, Arc<[Item]>)> {
+        items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Steady { key, items } => Some((*key, items.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A frame's items with each steady element's in its place.
+    fn flat(items: &[Item]) -> String {
+        items
+            .iter()
+            .map(|i| match i {
+                Item::Steady { items, .. } => flat(items),
+                i => format!("{i:?}"),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    const STILL: &str = r##"
+    <Group id="panel" x={100} y={90} opacity={0.9}>
+      <Rect id="a" w={40} h={40} radius={8} fill="#6750a4" />
+      <Ellipse id="b" x={50} w={30} h={30} fill="#207664" />
+    </Group>
+    <Ellipse id="dot" x={(t) => 40 + 100 * t} y={140} w={20} h={20} fill="#e8453c" />"##;
+
+    #[test]
+    fn a_steady_element_is_sampled_once_and_handed_out_again() {
+        super::forget();
+        let c = comp(STILL);
+        let mut lay = Flat(0);
+        let a = c.frame_lay(0.0, &mut lay);
+        let b = c.frame_lay(1.0, &mut lay);
+        let (ha, hb) = (steady(&a.items), steady(&b.items));
+        // the panel is steady, the moving dot is not
+        assert_eq!(ha.len(), 1);
+        assert_eq!(ha[0].0, hb[0].0);
+        assert!(Arc::ptr_eq(&ha[0].1, &hb[0].1));
+        // what it hands out is what sampling it anew draws
+        for (t, f) in [(0.0, &a), (1.0, &b)] {
+            assert_eq!(flat(&f.items), flat(&c.frame(t).items));
+        }
+        // another measure is another key
+        let other = c.frame_lay(1.0, &mut Flat(1));
+        assert_ne!(steady(&other.items)[0].0, ha[0].0);
+    }
+
+    #[test]
+    fn what_reads_time_or_another_element_is_not_steady() {
+        super::forget();
+        for body in [
+            // keyed
+            r##"<Group id="g" opacity={[{ at: 0, value: 0 }, { at: 1, value: 1 }]}><Rect id="a" w={4} h={4} fill="#000" /><Rect id="b" w={4} h={4} fill="#000" /></Group>"##,
+            // an expression of time inside
+            r##"<Group id="g"><Rect id="a" x={(t) => t * 10} w={4} h={4} fill="#000" /><Rect id="b" w={4} h={4} fill="#000" /></Group>"##,
+            // laid over what is under it by another blend
+            r##"<Group id="g"><Rect id="a" w={4} h={4} fill="#000" blend="multiply" /><Rect id="b" w={4} h={4} fill="#000" /></Group>"##,
+            // reading another element's size
+            r##"<Rect id="box" w={(t) => 10 + t} h={4} fill="#000" />
+    <Group id="g"><Rect id="a" w={(t) => size("box").w} h={4} fill="#000" /><Rect id="b" w={4} h={4} fill="#000" /></Group>"##,
+        ] {
+            let c = comp(body);
+            let f = c.frame_lay(0.5, &mut Flat(0));
+            assert!(steady(&f.items).is_empty(), "{body}");
+        }
+        // a single plain shape is not worth a layer of its own
+        let c = comp(r##"<Rect id="a" w={4} h={4} fill="#000" />"##);
+        assert!(steady(&c.frame_lay(0.5, &mut Flat(0)).items).is_empty());
+    }
+
+    #[test]
+    fn an_edit_lets_go_of_the_element_it_changed_only() {
+        super::forget();
+        let two = |colour: &str| {
+            comp(&format!(
+                r##"<Group id="one"><Rect id="a" w={{4}} h={{4}} fill="#000" /><Rect id="b" w={{4}} h={{4}} fill="#000" /></Group>
+    <Group id="two"><Rect id="c" w={{4}} h={{4}} fill="{colour}" /><Rect id="d" w={{4}} h={{4}} fill="#000" /></Group>"##
+            ))
+        };
+        let before = steady(&two("#111").frame_lay(0.0, &mut Flat(0)).items);
+        let after = steady(&two("#222").frame_lay(0.0, &mut Flat(0)).items);
+        assert_eq!(before[0].0, after[0].0);
+        assert_ne!(before[1].0, after[1].0);
+    }
+
+    #[test]
+    fn solo_and_hide_keep_or_drop_a_steady_element_whole() {
+        super::forget();
+        let body = r##"<Group id="one"><Rect id="a" w={4} h={4} fill="#100" /><Rect id="b" w={4} h={4} fill="#200" /></Group>
+    <Group id="two"><Rect id="c" w={4} h={4} fill="#300" /><Rect id="d" w={4} h={4} fill="#400" /></Group>"##;
+        let c = comp(body);
+        let mut lay = Flat(0);
+        for (solo, hidden) in [
+            (vec![], vec!["two"]),
+            (vec!["one"], vec![]),
+            (vec![], vec!["c"]),
+            (vec!["d"], vec![]),
+        ] {
+            // what is drawn is the same (a group left out whole leaves no empty push behind)
+            let drawn = |f: crate::scene::Frame| -> Vec<String> {
+                f.flat_items()
+                    .into_iter()
+                    .filter(|i| !matches!(i, Item::Push { .. } | Item::Pop))
+                    .map(|i| format!("{i:?}"))
+                    .collect()
+            };
+            let shown = c.frame_shown_lay(0.0, &solo, &hidden, &mut lay);
+            let fresh = c.frame_shown(0.0, &solo, &hidden, None);
+            assert_eq!(drawn(shown), drawn(fresh), "{solo:?} {hidden:?}");
+        }
+        // hiding something inside an element samples it anew; hiding it whole drops its steady run
+        assert_eq!(
+            steady(&c.frame_shown_lay(0.0, &[], &["c"], &mut lay).items).len(),
+            1
+        );
+        assert_eq!(
+            steady(&c.frame_shown_lay(0.0, &[], &["two"], &mut lay).items).len(),
+            1
+        );
+    }
+}
