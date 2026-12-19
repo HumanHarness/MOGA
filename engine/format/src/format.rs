@@ -2367,9 +2367,11 @@ fn words(param: Option<&Param>) -> Vec<&str> {
     }
 }
 
-/// A camera Log space: a colour interpretation id, which is also a colour space transform's built-in space.
-fn is_camera(space: &str) -> bool {
-    space != "working" && space != "inherit" && CST_SPACES.contains(&space)
+/// A space whose reading decodes a file's own codes: a camera Log space (a colour interpretation id, which is also a
+/// colour space transform's built-in space) or a space of the project's colour configuration (`ocio:<name>`).
+fn decodes_codes(space: &str) -> bool {
+    (space != "working" && space != "inherit" && CST_SPACES.contains(&space))
+        || space.strip_prefix("ocio:").is_some_and(|n| !n.is_empty())
 }
 
 fn step_at(keys: &[(f64, Value)], t: f64) -> Option<&Value> {
@@ -7370,15 +7372,15 @@ impl Compiler<'_, '_> {
                 Some("remove anchorX and anchorY, or remove originX and originY".into()),
             );
         }
-        // A camera source on the colour space transform reads the file's own codes; a camera preset on the same layer
-        // would decode them first, and the transform would decode linear light a second time.
+        // A camera or configuration source on the colour space transform reads the file's own codes; such a preset on
+        // the same layer would decode them first, and the transform would decode linear light a second time.
         if matches!(kind, Some(Kind::Image | Kind::Video))
             && let Some(source) = words(props.get("cstSource"))
                 .into_iter()
-                .find(|w| is_camera(w))
+                .find(|w| decodes_codes(w))
             && let Some(preset) = words(props.get("logPreset"))
                 .into_iter()
-                .find(|w| is_camera(w))
+                .find(|w| decodes_codes(w))
             && !matches!(
                 props.get("logEnabled"),
                 Some(Param::Fixed(Value::Bool(false)))
@@ -7386,7 +7388,7 @@ impl Compiler<'_, '_> {
         {
             self.error(
                 "cst-double-decode",
-                &format!("cstSource \"{source}\" decodes the file's camera codes, and logPreset \"{preset}\" has already decoded them: the transform would decode linear light a second time"),
+                &format!("cstSource \"{source}\" decodes the file's own codes, and logPreset \"{preset}\" has already decoded them: the transform would decode linear light a second time"),
                 attr_span(e, "cstSource").unwrap_or(e.opening_element.span),
                 id.as_deref(),
                 Some("cstSource"),
@@ -7687,14 +7689,19 @@ impl Compiler<'_, '_> {
                     Type::Orient => (&["path"], "orient is path"),
                     Type::LogPreset => (
                         LOG_PRESETS,
-                        "logPreset is inherit or a camera colour interpretation id",
+                        "logPreset is inherit, a camera colour interpretation id or ocio: and a space of the project's colour configuration",
                     ),
                     Type::Pitch => (PITCHES, "pitch is keep or shift"),
                     Type::Velocity => (&["velocity"], "align is velocity"),
                     Type::On => (&["area", "edge"], "on is area or edge"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
-                if names.contains(&v) {
+                // a space of the project's colour configuration, which only the engine reading the project can
+                // check (docs/decisions/colour.md#input-space)
+                let config_space = spec.ty == Type::LogPreset
+                    && v.strip_prefix("ocio:")
+                        .is_some_and(|n| !n.trim().is_empty());
+                if names.contains(&v) || config_space {
                     return Some(Param::Fixed(Value::Str(v.to_owned())));
                 }
                 let suggestion = closest(v, names).map(|n| format!("did you mean \"{n}\"?"));
@@ -20467,7 +20474,7 @@ export default (
     }
 
     #[test]
-    fn a_camera_cst_source_refuses_a_layer_that_already_decodes_the_camera() {
+    fn a_cst_source_that_decodes_refuses_a_layer_that_already_decodes_the_file() {
         let layer = |attrs: &str| {
             compile(&format!(
                 r#"export default (
@@ -20489,8 +20496,17 @@ export default (
             r#"logPreset={[{at:0,value:"inherit"},{at:2,value:"applelog"}]} cstSource="logc3-awg3""#,
         );
         assert!(keyed.errors() > 0);
+        // a configuration's space decodes the file's codes as a camera's does, as a source or as a preset
+        for twice in [
+            r#"logPreset="applelog" cstSource="ocio:camera log""#,
+            r#"logPreset="ocio:camera log" cstSource="logc3-awg3""#,
+        ] {
+            assert!(layer(twice).errors() > 0, "{twice}");
+        }
         for fine in [
             r#"logPreset="applelog" cstTarget="logc3-awg3""#,
+            r#"logPreset="ocio:camera log" cstTarget="ocio:camera log""#,
+            r#"cstSource="ocio:camera log" cstTarget="logc3-awg3""#,
             r#"logPreset="applelog" logEnabled={false} cstSource="logc3-awg3""#,
             r#"cstSource="logc3-awg3""#,
         ] {

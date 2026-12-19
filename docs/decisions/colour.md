@@ -479,9 +479,9 @@ file’s preset. The Studio’s fixed Log node and the properties panel edit the
 ### A colour space transform on a layer
 
 <a id="layer-cst"></a>
-_Accepted (2026-12-19, #2005); built for the working space and the camera Log spaces (`engine/src/pictures.wgsl`
-`layer_cst`, the encodings written from `camera::encode` by `camera::wgsl`); a configuration's spaces (`ocio:<name>`)
-are chosen, kept and checked, and drawn once the GPU's OpenColorIO programs (#2096) are in._
+_Accepted (2026-12-19, #2005); built (`engine/src/pictures.wgsl` `layer_cst`): the working space, the camera Log
+spaces (the encodings written from `camera::encode` by `camera::wgsl`) and a configuration's spaces (`ocio:<name>`,
+the config's own GPU programs of #2096, found through `engine/src/media/inputs.rs` as the files' input spaces are)._
 
 Two placements of one clip can need different colour: one graded through a creative LUT made for ARRI LogC3, the other
 as the file's preset shows it. A **colour space transform** (CST) is a fixed node of a video or picture layer, after
@@ -506,13 +506,13 @@ its Log node, with four attributes the graph's node and the properties panel bot
 interpretation) says what the file's codes are, and decodes them once into the working space. The CST converts the
 picture that comes out of it, for this placement only. At each step:
 
-| step                   | takes                                                                                         | gives                                                                             |
-| ---------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| decode (the Log node)  | the file's codes                                                                              | linear working light, with an SDR film's highlight roll-off (section 5)           |
-| read as `cstSource`    | `working`: that light; a camera: the Log node decodes the file's codes as that camera instead | linear working light                                                              |
-| convert to `cstTarget` | that light                                                                                    | `working`: the same light; a camera: its gamut and curve, as code values          |
-| back to working        | the target's values                                                                           | `working` as it is; a camera's codes taken as display values, as a LUT takes them |
-| strength               | the picture as it came in, and as converted, both in working light                            | their mix, in linear working light                                                |
+| step                   | takes                                                                                                    | gives                                                                                                                                              |
+| ---------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| decode (the Log node)  | the file's codes                                                                                         | linear working light, with an SDR film's highlight roll-off (section 5)                                                                            |
+| read as `cstSource`    | `working`: that light; a camera or a config's space: the Log node decodes the file's codes in it instead | linear working light                                                                                                                               |
+| convert to `cstTarget` | that light                                                                                               | `working`: the same light; a camera: its gamut and curve, as code values; a config's space: the config's conversion from the working space into it |
+| back to working        | the target's values                                                                                      | `working` as it is; a camera's codes or a config space's values taken as display values, as a LUT takes them                                       |
+| strength               | the picture as it came in, and as converted, both in working light                                       | their mix, in linear working light                                                                                                                 |
 
 So a camera target makes the placement look flat, as the camera's own codes do on a monitor, and a `<Grade>` whose
 LUT expects that camera's Log, laid over it in its group, gets exactly those codes (a LUT takes display values: section
@@ -523,22 +523,30 @@ transform does nothing).
 
 **Never decoded twice.** A camera `cstSource` says the file's codes are that camera's, so the Log node decodes them as
 that camera (from the decoder's own planes, as a preset does), whatever the file's interpretation says, and the
-transform goes on from that light: the codes are decoded once. A layer whose `logPreset` names a camera while its
-`cstSource` names one too says two different things about the same codes, and is refused when it compiles
-(`cst-double-decode`; with `logEnabled={false}` the preset is kept and the source decides). A transform at strength 0,
+transform goes on from that light: the codes are decoded once. A config's space as the source is the same: the Log
+node reads the file in it exactly as `logPreset="ocio:<name>"` would (a camera's codes over 1023, rolled off in an SDR
+film; section 8's input spaces). A layer whose `logPreset` names a camera or a config's space while its `cstSource`
+names one too says two different things about the same codes, and is refused when it compiles (`cst-double-decode`;
+with `logEnabled={false}` the preset is kept and the source decides). A transform at strength 0,
 or switched off, leaves the layer exactly as its Log node draws it.
 
-**A configuration's spaces.** `ocio:<name>` names a space of the project's configuration (section 7). It converts
-with the config's own processor between that space and the working space, as the camera spaces convert with
-MOGA's curves; until the GPU draws configs, a layer that names one draws without its transform. `set_project_colour`
+**A configuration's spaces.** `ocio:<name>` names a space of the project's configuration (section 7) by name, alias
+or role. As a source it is the file's input space for this placement (above); as a target the config's processor from
+the working space into it runs on the GPU (its program kept once in `colour_programs`, `ocio_run`), and its values come
+back as display values. One space as both ends gives the file's own values back for a picture encoding (a camera's
+light is rolled off first in an SDR film, as camera Log is). A space the project's config does not have, or a project
+without one, draws the layer without its transform, and the engine says why once. `set_project_colour`
 first reads every layer's `ocio:` spaces (`ops/registry/cst-uses.ts`) and refuses a config that lacks one, or cannot convert
 it, before anything is written (`ocio/cst-space`, listing each file, layer, attribute and why).
 
 Checked by `engine/format` (`layer_cst_holds_its_spaces_and_switch_but_eases_strength`,
-`a_camera_cst_source_refuses_a_layer_that_already_decodes_the_camera`), the GPU in `engine/src/gpu.rs` (every camera
+`a_cst_source_that_decodes_refuses_a_layer_that_already_decodes_the_file`), the GPU in `engine/src/gpu.rs` (every camera
 encoding within 1.5 of 255 of the CPU's; each placement of one picture on its own: identity, bypass, half strength
 mixed as light, a camera source decoded once by the Log node, LogC3 and back through a grade's LUT, frames drawn the same
-playing forward and back; a clip decoded once for a camera source), `test/layer-cst.test.ts` (the operations,
+playing forward and back; a clip decoded once for a camera source) and `engine/src/gpu/input_tests.rs` (a config's
+target within 0.9 of 255 of the CPU's conversion, at full and half strength, through a log curve, a 1D table and a 3D
+look; a config's source decoded exactly as its preset; a picture encoding there and back to the file's own values; a
+space the config lacks drawn without the transform), `test/layer-cst.test.ts` (the operations,
 keys and the configuration check) and the Studio's `studio/test/layer-log.test.tsx`.
 
 ## 6. Colour configurations (OpenColorIO)
@@ -712,7 +720,7 @@ How each kind of content enters the working space:
 | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | authored colours (CSS, tokens, fills, strokes, gradients, the ground) | sRGB-encoded, linearised as section 1 says, then BT.709 linear → working by the matrix                                                                                                                                                                           |
 | text                                                                  | its fill colour as above; glyph coverage is shaped in display-encoded BT.709, as before, then converted in                                                                                                                                                       |
-| pictures and video                                                    | decoded to BT.709 linear from their own tags or colour interpretation (sections 2 and 5), then → working; a per-media input colour space from the config is #2004                                                                                                |
+| pictures and video                                                    | decoded to BT.709 linear from their own tags or colour interpretation (sections 2 and 5), then → working; or read in an input colour space of the config ([section 9](#input-space))                                                                             |
 | alpha                                                                 | never changed: the matrix is linear, so premultiplied colour converts as it is                                                                                                                                                                                   |
 | grades (section 4)                                                    | work on working values; luminance (saturation, luma masks) is BT.709's weights on the colour converted back to BT.709; a LUT, which is authored for display-encoded BT.709, and a grade's opacity mix in display encoding convert out and back around themselves |
 | blending (section 3)                                                  | linear blends happen on working values; a composition set to blend in sRGB converts to display-encoded BT.709, blends and converts back                                                                                                                          |
@@ -743,7 +751,8 @@ to open a project package that carries a config (its file types were not allowed
 **Selections that depend on the config.** Each of #2004 to #2006 adds its own check that `set_project_colour` runs
 before it replaces a config, so a change that would leave one invalid is refused with the selections it breaks, before
 anything is written. The delivery and monitor views' check is section 8's; a layer's colour space transform
-(`cstSource`, `cstTarget` as `ocio:<name>`) is checked so too ([section 5](#layer-cst)).
+(`cstSource`, `cstTarget` as `ocio:<name>`) is checked so too ([section 5](#layer-cst)); files and layers read in its
+spaces are section 9's ([input space](#input-space)).
 
 ## 8. Displays and views: what a screen shows, apart from what a film delivers
 
@@ -824,6 +833,56 @@ within 2, an H.264 film decoded back within 4 (8-bit 4:2:0 at CRF 18), neutral U
 as a highlight rather than clipped, and the encoder writing the view's codes without a second output transform. A
 cover's name holds the view's fingerprint, so a cover kept for one delivery view is never shown for another or for
 none. The preview's pixels come with the Studio drawing through the monitor view.
+
+## 9. A file's input colour space from the config
+
+<a id="input-space"></a>
+_Accepted (2026-12-18, #2004); built, with the Studio's choices (`studio/features/media-colour.tsx`). `moga_format::ocio::Config::input`
+(`engine/format/src/ocio/input.rs`), `engine/src/media/inputs.rs`, `ops/input-look.ts`._
+
+In a project with a colour configuration, a video or picture can be read in one of the config's colour spaces instead
+of one of the built-in camera interpretations (section 5). It is the same choice, "what was this recorded in", so it
+lives in the same places and the same operations take it:
+
+- **One id, told apart by its prefix.** `ocio:<space>` in library/media.json `colour`, a layer's `logPreset` and
+  `interpret_media`'s `colour`. Built-in ids never contain a colon, so the two can never be confused. A MOGA from before knows no `ocio:` id: it draws
+  such a file by its tags, and its format check refuses a layer whose `logPreset` names one. `interpret_media`
+  accepts the space's name, an alias or a role in any case and keeps the space's own name.
+- **Which spaces.** Any active space that holds colour and converts to the reference: the inspection's `input` flag.
+  A camera's space is often defined one way only (to the reference), which is enough to read files in but not
+  `usable` (both ways); data spaces are refused (`ocio/not-input`).
+- **What the engine does.** `Config::input(space, working)` gives the space → working program (section 6's GPU
+  interpreter), deduped by its texels, and whether it is a camera's: a space whose top code (1,1,1) decodes past 1.5×
+  reference white is scene-referred footage, read as codes (code/1023, like a built-in Log camera, so a limited-range
+  file is not stretched first) and rolled off with the same `tone_map(LOG_PEAK)` in an SDR output. Any other space
+  reads the decoded values as they are. The layer's `logPreset`, `logEnabled` and `logStrength` apply as they do to a
+  built-in interpretation. The native engine reads the config from moga.json and its copy, again when its modification
+  time changes; an engine that reads no project files (web, stage) is sent `{ op: "colourConfig" }` with the bundle's
+  bytes before the interpretations that name its spaces.
+- **Stills.** Thumbnails, covers, filmstrips, `look`, reference frames and placeholders are drawn through a 3D table
+  baked from the same program (`Input::cube`, 37 points, linear sRGB), so they match the engine within the table's
+  interpolation. Their cache key is the config's fingerprint with the space and working space (`ocio-<fingerprint>`),
+  so a stale still is never reused after the config, the working space or the choice changes.
+- **Resolved once.** Layer override, else the file's choice, else its tags; a space the config no longer has draws by
+  the file's tags, never by a guess. `set_project_colour` refuses a config that would leave a file or a TSX layer
+  without its space (`ocio/in-use`, naming them), and `reset_project_colour` refuses while any are chosen.
+- **What the camera said.** On first import, a camera interpretation read from the file's metadata is kept as
+  `detected` beside `colour`, whatever is chosen later, so the library can show both and restore it. When the project
+  has a config, the import reads the file in the config's space that draws that camera's curve and gamut: the one
+  space whose 13³ look matches the built-in table within 3/255 in sRGB at every point (an interpolation error, never
+  the tens of 255ths between two cameras). Matched by what each draws, not by names, which configs write as they like;
+  with no match, or more than one, the built-in interpretation stays, because a guess between two is a choice the
+  person did not make. A reimport keeps whatever was chosen.
+- **In the Studio.** The preview's curve picker and the library's menu list the config's input spaces
+  (`project_colour` `inputs`) before the built-in curves, the camera the file's metadata named marked among them, so
+  going back to it is one choice; a space the config no longer has still shows as what the file names. A layer's
+  `logPreset` field lists the same spaces. The import's notice names both the camera the metadata said and the
+  config space it is read in. "Hold for original" shows the file's own colours in the preview only. The web version's
+  reference preview draws frames itself, so it is handed the look (`media_look`: its key, whether it reads codes, and
+  a config space's table as .cube text) and reads a non-camera space from the decoded picture, as its stills do.
+- **Packages and sync.** A package carries a built-in interpretation, never an `ocio:` one (it means nothing outside
+  this project). media.json syncs as before, so a second device reads the same choice with the config copy it already
+  syncs.
 
 ## Backlog (in order)
 

@@ -179,8 +179,9 @@ export type PendingMedia = Pick<MediaState, 'path' | 'kind' | 'size'>;
 export type FetchedMedia = Pick<MediaState, 'path' | 'kind'> & { name: string };
 
 /** id: what a message, a note or an element names it by (media:<id>), which holds when the file moves (list_media). */
-/** colour: what it was recorded in when its file does not say (a colour interpretation's id, interpret_media). */
-export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number; id?: string; colour?: string };
+/** colour: what it was recorded in when its file does not say (a colour interpretation's id or ocio:<space>,
+ * interpret_media). detected: the camera interpretation its metadata named when it came in, whatever is chosen since. */
+export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number; id?: string; colour?: string; detected?: string };
 
 export type Reference = {
   /** media/ref.mov for a video in the project, an absolute path for a linked one: what marks and compare name it by. */
@@ -193,8 +194,10 @@ export type Reference = {
   bytes: number;
   /** What a message or a note names it by (media:<id>), which holds when the file moves (list_references). */
   id?: string;
-  /** What it was recorded in when its file does not say: a colour interpretation's id (interpret_media). */
+  /** What it was recorded in when its file does not say: a colour interpretation's id or ocio:<space> (interpret_media). */
   colour?: string;
+  /** The camera interpretation its metadata named when it came in, whatever is chosen since. */
+  detected?: string;
 };
 
 export type Verdict = 'good' | 'bad';

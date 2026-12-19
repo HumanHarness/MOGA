@@ -90,6 +90,9 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
+      # The Hub's engine bundles the operations with the web shims (hub/engine/build.ts): a Node import a shim lacks fails
+      # here, not in Deploy UAT
+      - run: pnpm hub:engine
       # The runner image already has Chrome's system libraries, so only Playwright's headless shell is downloaded (no
       # apt step, which took 20 s to 5 min), and it is cached per Playwright version.
       - id: pw

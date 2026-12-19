@@ -2,6 +2,8 @@
 // to draw without the file, and the previews the Hub keeps beside a package: a picture's or a video's cover, a video's
 // strip of frames to scrub on hover, and a short sound to hear before importing. Read by ops/media-read.ts (ffmpeg on
 // the desktop, the browser's own decoders on the web); nothing here is in a package's content hash.
+import { lookOf } from './input-look.ts';
+import { configSpaceOf } from '../core/colour-interpretations.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describedRef, descriptionOf } from './descriptions.ts';
@@ -75,14 +77,16 @@ export async function mediaPreviews(file: string, info: MediaInfo): Promise<Medi
     const audio = await made(soundClip(file, { from, seconds: PREVIEW_SECONDS }));
     return audio ? { audio } : {};
   }
+  // a package carries only a camera interpretation (checkMediaInfo), whose look needs no project
+  const look = await lookOf('', info.colour);
   if (info.type === 'image') {
     if (/\.svg$/i.test(file)) return {};
-    const cover = await made(stillOf({ file }, { width: COVER_WIDTH, format: 'png', colour: info.colour }));
+    const cover = await made(stillOf({ file }, { width: COVER_WIDTH, format: 'png', look }));
     return cover ? { cover } : {};
   }
   const d = info.duration ?? 1;
-  const cover = await made(stillOf({ file }, { at: d / 3, width: COVER_WIDTH, format: 'png', colour: info.colour }));
-  const sprite = await made(stripOf(file, { frames: SPRITE_FRAMES, width: SPRITE_WIDTH, duration: d, colour: info.colour }));
+  const cover = await made(stillOf({ file }, { at: d / 3, width: COVER_WIDTH, format: 'png', look }));
+  const sprite = await made(stripOf(file, { frames: SPRITE_FRAMES, width: SPRITE_WIDTH, duration: d, look }));
   return { ...(cover ? { cover } : {}), ...(sprite ? { sprite } : {}) };
 }
 
@@ -94,7 +98,8 @@ export async function mediaItem(p: Project, name: string): Promise<ManifestItem>
   if (!fs.existsSync(file)) throw new Error(`${rel} is not in this project`);
   const id = idOf(p.dir, rel);
   const given = id ? givenOf(p.dir, id) : {};
-  const colour = colourAt(p.dir, rel);
+  // a package carries a camera interpretation; a space of this project's colour configuration means nothing elsewhere
+  const colour = configSpaceOf(colourAt(p.dir, rel)) === undefined ? colourAt(p.dir, rel) : undefined;
   const media = checkMediaInfo(name, { ...(await measureMedia(file)), ...given, ...(colour ? { colour } : {}) } satisfies MediaInfo);
   const d = id ? descriptionOf(p, describedRef(`media:${id}`, p.dir).ref) : undefined;
   return {
