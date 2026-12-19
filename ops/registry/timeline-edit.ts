@@ -7,8 +7,8 @@ import { MG, type Project } from '../project.ts';
 import * as history from '../history.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
-import { isTrackComposition, trackIssues, onLockedTrack, trackLocked } from '../../core/tracks.ts';
-import { sourceOf, type TimedElement, type TimelineRow } from '../../core/timeline-edit-rpc.ts';
+import { isTrackComposition, newTrackFor, trackIssues, onLockedTrack, trackLocked } from '../../core/tracks.ts';
+import { playsOf, sourceOf, type TimedElement, type TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { animMarks, keyCount } from './anim-keys.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
@@ -178,7 +178,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           type: el.type ?? (el.use ? 'asset' : 'shape'),
           ...(el.label ? { label: el.label } : {}),
           ...(typeof shows === 'string' && !MG.isGroup(el) ? { composition: shows } : {}),
-          ...(el.type === 'video' && typeof el.props?.src === 'string' ? { src: videoPath(ctx.project.dir, el.props.src) } : {}),
+          ...(el.type === 'video' && typeof el.props?.src === 'string' ? { src: videoPath(ctx.project.dir, el.props.src), plays: playsOf(el) } : {}),
           ...(heard(el) ? { sound: true } : {}),
           ...(el.muted ? { muted: true } : {}),
           start: p.from / fps,
@@ -368,6 +368,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const length = raw.meta?.duration !== undefined ? fr(raw.meta.duration) : c.frames;
       const tracks = isTrackComposition(raw);
       const trackOf = new Map((raw.tracks ?? []).map((t) => [t.id, t]));
+      const added = newTrackFor(raw, i); // a new empty track at that place takes them, in the same change
       if (i.track !== undefined && !tracks) throw new Error('track is for track compositions: a layer composition has a row per element');
       if (i.track !== undefined && !trackOf.has(i.track)) throw new Error(`no track "${i.track}" (tracks: ${[...trackOf.keys()].join(', ')})`);
       if (i.track !== undefined && trackOf.get(i.track)!.locked) throw trackLocked(raw.tracks ?? [], i.track);
@@ -400,6 +401,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
             return p ? [p.from, p.to, p.el.track ?? null, !!p.el.locked] : null;
           });
         });
+        if (added !== undefined) (d.tracks ??= []).splice(i.new_track!, 0, { id: added });
         const ps = placeAll(d, fps, bpm, length);
         for (const id of ids) {
           const t = ps.get(id)!;
@@ -407,7 +409,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
             t.el.start = timeOf(t.from + i.by - t.offset, fps);
             if (t.el.end !== undefined) t.el.end = timeOf(t.to + i.by - t.offset, fps);
           }
-          if (i.track !== undefined) t.el.track = i.track;
+          if (i.track !== undefined || added !== undefined) t.el.track = added ?? i.track;
           // the row it takes: where that element is in draw order, which moves one over (removing this one first does that)
           if (row !== null) {
             const at = d.elements!.findIndex((x) => x.id === row);
@@ -457,7 +459,8 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           if (overlap) throw new Error(`${overlap.message}: move them less, onto a free stretch, or overwrite or insert`);
         }
       });
-      return { elements: answer, ...(removed.length ? { removed } : {}), ...(moved.size ? { moved: [...moved.values()] } : {}) };
+      const more = { ...(added !== undefined ? { tracks: [added] } : {}), ...(removed.length ? { removed } : {}) };
+      return { elements: answer, ...more, ...(moved.size ? { moved: [...moved.values()] } : {}) };
     },
   }),
   rpcOperation('delete_elements', {

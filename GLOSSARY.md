@@ -59,6 +59,22 @@ _Avoid_: footage layer, clip
 The sound a video element's file carries, played with it in the Studio and in renders (原声): from where its footage plays, for as long as it shows, at its `volume` (keyframed as a volume curve), silent with `muted`. Never added again as an audio element.
 _Avoid_: original audio, linked audio, embedded track; 视频音频
 
+**Loudness**:
+How loud a mix sounds over its length, in LUFS (ITU-R BS.1770, EBU R128): what platforms normalize to, unlike peak level. A composition is brought to a target with normalize_loudness, which writes a gain and a true-peak ceiling on it ([decision](docs/decisions/media.md#loudness)).
+_Avoid_: volume (that is one sound's level); 音量 for this sense, use 响度
+
+**Master**:
+What is done to a composition's whole mix after its sounds are mixed: the loudness gain, then the true-peak limiter. Heard the same in the preview and the export.
+_Avoid_: master bus, mastering chain
+
+**Sound effect**:
+A node inside an audio element or a video element that changes its sound: noise reduction, a high-pass, an EQ band, a compressor, a gate, a de-esser, de-hum, a limiter or a reverb, run in order before its volume ([decision](docs/decisions/media.md#sound-effects)). Not a sound file of a sound effect (a whoosh), which is an audio element.
+_Avoid_: plugin, insert, filter (for the whole set); 音效 for this sense, use 音频效果
+
+**Ducking**:
+Music lowered while someone speaks, written as keys into the music's own volume by duck_music, its volume from before kept in duckedFrom ([decision](docs/decisions/media.md#ducking)).
+_Avoid_: sidechain (nothing listens while it plays), auto-volume; 闪避
+
 **Audio element**:
 An element that plays music, a voice-over or a sound effect.
 _Avoid_: sound, track
@@ -464,6 +480,10 @@ _Avoid_: property row, sub-row, channel
 **Keyframe chip** (关键帧计数):
 The chip in a layer's timeline row header that counts how many of its values have keyframes; pressed, it opens only those values' keyframe rows (After Effects' U).
 _Avoid_: badge, keyframe count
+
+**Clip stills** (片段缩略帧):
+The stills drawn along a video clip's bar on the timeline, one per slot about as wide as a still at the lane's height, flat colour until they come. Each slot shows a time of its file's ladder: a key frame of the file (a frame its decoder makes alone, not an animation's keyframe) near a point of a grid that doubles per zoom level, else that point, so a zoom or a scroll shows stills already made ([decision](docs/decisions/timeline.md#stills)). Made in the background as `later` work and kept in `out/strips/`.
+_Avoid_: thumbnails, filmstrip, poster frames
 
 ### Motion and look
 

@@ -14,7 +14,9 @@ pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod colr;
+pub mod effects;
 pub mod encode;
+pub mod loudness;
 pub mod mix;
 pub use moga_format::eval;
 pub mod changed;
@@ -44,6 +46,7 @@ pub use moga_format::sounds;
 pub mod shapes;
 pub mod svg;
 pub mod tone;
+pub mod voice;
 pub use moga_format::time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -90,6 +93,9 @@ pub struct Prims {
     pub pictures: Vec<Arc<media::Picture>>,
     /// Pictures and clips it could not draw, and why: their box is drawn without them.
     pub missing: Vec<String>,
+    /// Of those, the videos whose file is there and no decoder draws (`src: why`). A preview shows the frame without
+    /// them; what is written to a file is not written ([`Prims::whole`]).
+    pub undecoded: Vec<String>,
     /// the colour configuration's inputs its pictures are read through, each once (a [`colour::Source::input`]'s
     /// program names one), for the renderer to keep their programs
     pub inputs: Vec<Arc<moga_format::ocio::Input>>,
@@ -109,6 +115,18 @@ pub struct Prims {
     /// the pages its `<Html>` elements show, each asked of the outside renderer before the frame and drawn into a
     /// texture a [`PicturePrim`] then shows (`picture: OUTSIDE_PICTURE | i`)
     pub outside: Vec<OutsideJob>,
+}
+
+impl Prims {
+    /// Err, naming the videos, when a frame to keep (an export's, a still) would go without one no decoder draws.
+    pub fn whole(&self) -> Result<(), String> {
+        if self.undecoded.is_empty() {
+            return Ok(());
+        }
+        // on one line: a caller shows a failed run's last one, and ffprobe answers in several
+        let why = self.undecoded.join("; ").replace('\n', " ");
+        Err(format!("video not decoded: {why}"))
+    }
 }
 
 /// A [`PicturePrim::picture`] with this bit set shows [`Prims::shaders`]' job, not a picture.
@@ -1462,6 +1480,11 @@ impl Painter {
                     let pic = match got {
                         Ok(p) => p,
                         Err(e) => {
+                            if matches!(item, Item::Video { .. })
+                                && self.media.as_ref().is_some_and(|m| m.undecoded(src, &e))
+                            {
+                                out.undecoded.push(format!("{src}: {e}"));
+                            }
                             out.missing.push(format!("{src}: {e}"));
                             if fill.is_some() || stroke.is_some() {
                                 out.ops.push(Op::Box(BoxPrim {

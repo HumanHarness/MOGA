@@ -6,6 +6,7 @@ import { valueOf } from './tsx-values.ts';
 import { refused } from './error-code.ts';
 import type { TsxTree } from './tsx-tree.ts';
 import {
+  addTrack,
   clipOf,
   fpsOf,
   inOrder,
@@ -16,6 +17,7 @@ import {
   onTrack,
   overlapIn,
   shiftAfter,
+  trackId,
   trimClip,
   unlocked,
   type Clip,
@@ -23,7 +25,7 @@ import {
 } from './tsx-tracks.ts';
 
 type Time = string | number;
-type TrackInput = { row?: string; track?: string; insert?: boolean; overwrite?: boolean; to?: Time; by?: Time; ripple?: boolean };
+type TrackInput = { row?: string; track?: string; new_track?: number; insert?: boolean; overwrite?: boolean; to?: Time; by?: Time; ripple?: boolean };
 export const framesOf = (tree: TsxTree, t: Time) => Math.round(toFrames(t, fpsOf(tree)) + 1e-9);
 
 export function picked(tree: TsxTree, names: string[]): { clip: Clip; lane: Lane }[] {
@@ -48,26 +50,46 @@ export function planTrackMove(tree: TsxTree, i: TrackInput & { elements: string[
   const how = i.overwrite ? 'overwrite' : i.insert ? 'insert' : null;
   const els = picked(tree, i.elements);
   if (how && els.length !== 1) throw new Error(`${how} moves one element at a time`);
-  const to = i.track === undefined ? null : laneOf(lanes(tree), i.track);
-  if (to) unlocked(to);
+  if (i.track !== undefined && i.new_track !== undefined) throw new Error('track or new_track, one of them');
   for (const { clip, lane } of els) {
     unlocked(lane, clip.id, 'the move');
     if (clip.from + i.by < 0) throw new Error(`\`${clip.id}\` would start before the composition`);
+  }
+  // a new empty track at that place (counted from the bottom, as add_track's at) takes them, in the same change
+  let added: string | undefined;
+  if (i.new_track !== undefined) {
+    added = trackId(tree, 'v');
+    tree = addTrack(tree, i.new_track, added);
+  }
+  const to = added !== undefined ? laneOf(lanes(tree), added) : i.track === undefined ? null : laneOf(lanes(tree), i.track);
+  if (to) unlocked(to);
+  let removed: string[] = [];
+  let changed: string[] = [];
+  // ripple: a clip leaving its track closes the gap it leaves there (and on the tracks that sync), as a ripple delete
+  // would, worked out where everything is before it moves
+  if (i.ripple) {
+    if (els.length !== 1) throw new Error('a ripple move moves one element at a time');
+    const { clip, lane } = els[0]!;
+    if (to && to.id !== lane.id) {
+      const shifted = shiftAfter(tree, lane.id, clip.to, clip.from - clip.to, new Set([clip.id]));
+      tree = shifted.tree;
+      changed = shifted.changed;
+    }
   }
   for (const { clip } of els) {
     tree = moveClip(tree, clip, i.by);
     if (to) tree = onTrack(tree, clip, to.id);
   }
-  let removed: string[] = [];
-  let changed: string[] = [];
   if (how) {
     const me = els[0]!.clip;
     const l = land(tree, me.id, to?.id ?? me.track, how);
-    ({ tree, removed, changed } = l);
+    tree = l.tree;
+    removed = l.removed;
+    changed = [...changed, ...l.changed];
   }
   tree = checkedOrder(tree, 'move them less, onto a free stretch, or overwrite or insert');
   const ids = new Set(els.map((e) => e.clip.id));
-  return { tree, ids, changed, removed };
+  return { tree, ids, changed, removed, ...(added !== undefined ? { added } : {}) };
 }
 
 export function planTrackTrim(tree: TsxTree, i: TrackInput & { elements: string[]; edge: 'head' | 'tail' }) {

@@ -11,6 +11,8 @@ export async function addNote(
     to?: number;
     scene?: string;
     layer?: string;
+    /** A node of `layer`'s graph it is about too (its id in the layer). */
+    node?: string;
     layers?: string[];
     track?: string;
     region?: Region;
@@ -31,6 +33,7 @@ export async function addNote(
           t: +at.t.toFixed(3),
           ...(at.to !== undefined ? { to: +at.to.toFixed(3) } : {}),
           ...(at.layer ? { element: at.layer } : {}),
+          ...(at.layer && at.node ? { node: at.node } : {}),
           ...(at.layers?.length ? { elements: at.layers } : {}),
           ...(at.track ? { track: at.track } : {}),
           ...(at.region ? { region: at.region } : {}),

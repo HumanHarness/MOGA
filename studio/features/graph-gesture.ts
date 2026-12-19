@@ -8,9 +8,9 @@
 // pointer, and writes nothing. Pure: graph-view.tsx draws and sends.
 import { machine } from '../../core/machine.ts';
 import { layerRef as refOf } from '../../core/tsx-values.ts';
-import { linkNodes, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
+import { chainAfter, graphOf, linkNodes, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
-import { BOX_W, boxHeight, type Box } from './graph-model.ts';
+import { BOX_W, boxHeight, portAt, ROW_H, type Box } from './graph-model.ts';
 
 export type Gesture = 'idle' | 'panning' | 'moving' | 'linking' | 'framing' | 'cutting' | 'selecting';
 
@@ -53,6 +53,18 @@ export function unlinkAsk(layer: TsxEl, w: { from: string; to: string; port: str
   return { edit: { edit: 'unlink', from: w.from, to: w.to } };
 }
 
+/** What letting a held effect's box go over wire `w` writes: the effect moved into the chain there, after the picture
+ * the wire comes from (Blender and Nuke splice a node dropped on a wire the same way). Only a wire of the chain from
+ * Draw to Output takes one, and not a wire into or out of the effect itself; null when this wire takes none. */
+export function insertAsk(layer: TsxEl, node: string, w: { from: string; to: string; port: string }): { edit: NodeEdit } | null {
+  const g = graphOf(layer);
+  if (w.port !== 'in' || w.from === node || w.to === node || !g.effects.some((e) => e.id === node)) return null;
+  const pictures = new Set([g.draw?.id, ...g.effects.map((e) => e.id)]);
+  const takers = new Set([g.output?.id, ...g.effects.map((e) => e.id)]);
+  if (!pictures.has(w.from) || !takers.has(w.to)) return null;
+  return chainAfter(layer, node, w.from).ok ? { edit: { edit: 'order', node, after: w.from } } : null;
+}
+
 /** A box held and moved by (dx, dy) from where it was, kept on the canvas's own grid of whole points. */
 export const movedTo = (at: { x: number; y: number }, dx: number, dy: number) => ({
   x: Math.max(0, Math.round(at.x + dx)),
@@ -79,6 +91,17 @@ export const STARTS: Record<string, Record<string, string>> = {
   Repeat: { count: '{3}', gap: '{40}' },
   Row: { gap: '{16}' },
   Column: { gap: '{16}' },
+  Path: { d: '"M -80 0 C -40 -60 40 60 80 0"', stroke: '"{md.sys.color.primary}"', strokeWidth: '{6}' },
+  Morph: { progress: '{0.5}', fill: '"{md.sys.color.primary-container}"' },
+  Outline: { fill: '"{md.sys.color.primary}"' },
+  Trim: { end: '{0.6}', stroke: '"{md.sys.color.primary}"', strokeWidth: '{6}' },
+  Emitter: { rate: '{20}', speed: '{120}', life: '{2}' },
+  Solver: { gravity: '{200}' },
+  // effects start where a change shows at once and can be tuned down
+  Blur: { radius: '{8}' },
+  Glow: { radius: '{16}', opacity: '{0.6}' },
+  Shadow: { blur: '{16}', y: '{8}', opacity: '{0.4}' },
+  Grade: { contrast: '{0.1}', saturation: '{1.1}' },
 };
 
 /** A new node's id: its kind's name with the next free number (`rect1`, `rect2`), as graph-view.md says. */
@@ -189,4 +212,18 @@ export function wireChoices(layer: TsxEl, boxes: Box[], from: string): { node: s
       }),
     }))
     .filter((c) => c.ports.length > 0);
+}
+
+/** The input a wire held at `at` is over: a port's row of a box (its first input when over the box elsewhere), not the
+ * box it comes from. `hit` is how far left of a box a hand still counts, the reach of an output's dot. */
+export function targetAt(boxes: Box[], from: string, at: { x: number; y: number }, hit: number): Target {
+  for (const b of boxes) {
+    if (b.id === from || at.x < b.x - hit || at.x > b.x + BOX_W || at.y < b.y || at.y > b.y + boxHeight(b)) continue;
+    for (const p of b.ports) {
+      if (p.through) continue;
+      if (Math.abs(portAt(b, p.name).y - at.y) <= ROW_H / 2) return { node: b.id, port: p.name };
+    }
+    return { node: b.id, port: 'in' };
+  }
+  return null;
 }
