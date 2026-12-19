@@ -425,6 +425,17 @@ reaches each engine as text. The note's page shows its pictures under its words.
 same field, kept at the panel's foot where the new note's field is, and its reply keeps its own mentions, so a
 follow-up can ask for a skill or bring a picture as the note did.
 
+<a id="mention-node"></a>
+
+**@ goes down into a layer** (_added 2026-12-19_, VeReach: progressive disclosure). @ lists layers first, never their
+nodes. A layer of the composition in TSX open in front that has nodes says `→ 展开节点` on its card; → lists its nodes,
+→ on a node its values, ← goes back up, and the path shows above the cards. A node or a value picked is a mention of
+its layer that names it: `element:<composition>/<layer>#node/<node>`, or `#node/<node>/<value>`. A reader that does not
+know the suffix still has the layer. In the chat, the same Ref (`node`, `param`) is said on the element the agent is
+handed (`node="…" param="…"`).
+Enforced by: `studio/features/palette-drill.tsx`, `mentionOf` in `studio/features/say-mentions.tsx`, `tsxElementRef` in
+`agent/tsx-pointed.ts`; `studio/test/palette-drill.test.tsx`.
+
 Enforced by: `NoteField` in `studio/features/note-field.tsx` (反馈's new note and follow-up), `mentionEditor` in
 `studio/features/say-mentions.tsx` (those and the selection toolbar's words), `Pictures` in
 `studio/features/thread-message.tsx`, `agent/note-asks.ts` (what the built-in agent is handed), `noteMentions` in

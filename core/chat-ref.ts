@@ -28,4 +28,8 @@ export type Ref = {
   composition?: string;
   label?: string;
   focus?: boolean;
+  /** With kind layer: one node of the layer's graph (its id in the layer), picked by opening the layer in @. */
+  node?: string;
+  /** With node: one of its values (its attribute's name). */
+  param?: string;
 };
