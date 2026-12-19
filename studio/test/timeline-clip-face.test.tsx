@@ -33,9 +33,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:timeline-clip-head-v4/title')).toBe(true);
     expect(app.shows('id:timeline-clip-body-v4/title')).toBe(true);
     expect(app.layout('id:timeline-clip-body-v2/street')!.height).toBeGreaterThanOrEqual(24);
-    await app.screenshot(out(`timeline-clip-face-medium-${colorScheme}`));
     // where the preview cannot draw (a machine with no GPU) its error notice covers the lowest track's header
     if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
+    await app.scroll('id:timeline-scroll', 200);
+    await app.wait(1500);
+    await app.screenshot(out(`timeline-clip-face-medium-${colorScheme}`));
+    await app.scroll('id:timeline-scroll', -400);
 
     // every track large: the text's words and the image's picture under their strips, the video's stills
     for (const t of TRACKS) {
