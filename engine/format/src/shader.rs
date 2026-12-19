@@ -7,7 +7,11 @@
 //!
 //! A filter (a `<Shader in={ref(..)}>`, an effect of its layer) also declares `uniform sampler2D uIn;`, the one picture
 //! it takes: `texture2D(uIn, uv)` gives it as a WebGL texture would (premultiplied sRGB, uv from the bottom left over
-//! `uRes`, the layer's bounds), and what it writes goes back into the layer in linear light. No other texture.
+//! `uRes`, the layer's bounds), and what it writes goes back into the layer in linear light.
+//!
+//! A filter drawn in several steps reads each `<Step>`'s picture as a `sampler2D` of any other `u…` name, exactly as the
+//! step wrote it: half floats, neither clamped nor encoded ([`Role`]). `uPx`, when declared, is how many of the pixels it
+//! draws are one of the layer's, so a size in pixels looks the same at every preview quality.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,10 +37,31 @@ pub struct Prepared {
     pub uniforms: Vec<Uniform>,
     /// the block's size in bytes (a multiple of 16)
     pub size: usize,
-    /// a filter: it reads `uIn` (a texture and a sampler at set 1, bindings 0 and 1), and writes linear premultiplied
-    /// light; the block ends with `moga_box` (the bounds' top left in the layer's texture, px, and that texture's size)
+    /// it reads its layer's picture, `uIn` (a texture and a sampler at set 1, bindings 0 and 1); a filter writes linear
+    /// premultiplied light, and the block ends with `moga_box` (the bounds' top left in the layer's texture, px, and that texture's size)
     pub takes_in: bool,
+    /// the steps' pictures it reads, by the `sampler2D` naming each: textures at the set after `uIn`'s (1 when it reads
+    /// no `uIn`), bindings 0 up, and their one sampler after them; each has its [`PICTURE`] uniform in the block
+    pub pictures: Vec<String>,
 }
+
+/// How a shader's picture is read and what it writes is kept.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Role {
+    /// a filter's last shader: drawn in its layer's bounds and laid back into it, also when only its steps read `uIn`
+    /// (a shader that reads `uIn` and is no step is one whatever this says)
+    pub filter: bool,
+    /// a step of a filter: what it writes is kept as written, for a later step to read
+    pub step: bool,
+    /// `uIn` is read, and a filter's last shader writes, as premultiplied linear light that may pass 1, in place of sRGB
+    pub linear: bool,
+}
+
+/// What names the uniform saying where a step's picture lies in its texture: the share of it used (x, y), and half a
+/// texel (x, y), which a read stays inside.
+pub const PICTURE: &str = "moga_at_";
+/// The most pictures of steps one shader reads.
+pub const MOST_PICTURES: usize = 4;
 
 /// The uniform a filter's block ends with: where its bounds sit in the layer's texture.
 pub const BOX: &str = "moga_box";
@@ -111,13 +136,23 @@ impl std::fmt::Display for ShaderError {
 
 /// GLSL as WebGL writes it, ready for wgpu; or why it is not.
 pub fn prepare(frag: &str) -> Result<Prepared, String> {
-    check(frag).map_err(|e| e.to_string())
+    prepare_as(frag, Role::default())
+}
+
+/// As [`prepare`], for a filter's step or a filter in linear light.
+pub fn prepare_as(frag: &str, role: Role) -> Result<Prepared, String> {
+    check_as(frag, role).map_err(|e| e.to_string())
 }
 
 /// As [`prepare`], with the line of `frag` an error is on: the wrapped source's line found again in `frag` by its
 /// text (the lifted `uniform`s and the wrapper never hold an error of the author's).
 pub fn check(frag: &str) -> Result<Prepared, ShaderError> {
-    prepare_inner(frag).map_err(|(message, at)| {
+    check_as(frag, Role::default())
+}
+
+/// As [`check`], for a filter's step or a filter in linear light.
+pub fn check_as(frag: &str, role: Role) -> Result<Prepared, ShaderError> {
+    prepare_inner(frag, role).map_err(|(message, at)| {
         let line = at.and_then(|text| {
             let text = text.trim();
             (!text.is_empty())
@@ -129,13 +164,14 @@ pub fn check(frag: &str) -> Result<Prepared, ShaderError> {
 }
 
 /// The work of [`check`]: an error with the text of the wrapped source's line it points at, when it points at one.
-fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
+fn prepare_inner(frag: &str, role: Role) -> Result<Prepared, (String, Option<String>)> {
     let mut uniforms: Vec<(String, String, usize)> = vec![
         ("vec2".into(), "uRes".into(), 1),
         ("float".into(), "uT".into(), 1),
     ];
     let mut body = String::new();
     let mut takes_in = false;
+    let mut pictures: Vec<String> = vec![];
     for statement in split_statements(frag) {
         let s = statement.trim();
         if s.starts_with("precision ") || s.starts_with("#version") {
@@ -167,15 +203,29 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
                     None => (name, 1),
                 };
                 if ty == "sampler2D" {
-                    if name != "uIn" {
+                    if name == "uIn" {
+                        takes_in = true;
+                        continue;
+                    }
+                    if count != 1 || !crate::format::is_uniform(name) {
                         return Err((
                             format!(
-                                "uniform `{name}` is a sampler2D; a shader takes one picture, `uniform sampler2D uIn;`, given by in={{ref(\"draw\")}}"
+                                "uniform `{name}` is a sampler2D; a shader reads its layer's picture as `uniform sampler2D uIn;` and a step's as one named `u…`, such as `uBlur`"
                             ),
                             Some(s.to_owned()),
                         ));
                     }
-                    takes_in = true;
+                    if pictures.len() == MOST_PICTURES {
+                        return Err((
+                            format!(
+                                "uniform `{name}` is one picture too many; a shader reads `uIn` and up to {MOST_PICTURES} steps"
+                            ),
+                            Some(s.to_owned()),
+                        ));
+                    }
+                    if !pictures.iter().any(|p| p == name) {
+                        pictures.push(name.to_owned());
+                    }
                     continue;
                 }
                 if !matches!(ty, "float" | "vec2" | "vec3" | "vec4" | "int") {
@@ -195,8 +245,12 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
         }
         body.push_str(&statement);
     }
-    if takes_in {
+    let filter = !role.step && (takes_in || role.filter);
+    if takes_in || filter {
         uniforms.push(("vec4".into(), BOX.into(), 1));
+    }
+    for p in &pictures {
+        uniforms.push(("vec4".into(), format!("{PICTURE}{p}"), 1));
     }
     // std140: a vec3 or vec4 at 16, a vec2 at 8; an array's elements 16 apart
     let mut layout = vec![];
@@ -241,28 +295,85 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
         })
         .collect();
     // a filter's picture: the layer's texture (linear, premultiplied) as WebGL would give it, premultiplied sRGB
-    let input = if takes_in {
+    let mut input = if takes_in {
         "layout(set = 1, binding = 0) uniform texture2D moga_in_t;\n\
          layout(set = 1, binding = 1) uniform sampler moga_in_s;\n\
          vec3 moga_encode(vec3 c) {\n\
            c = clamp(c, 0.0, 1.0);\n\
            return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));\n\
          }\n\
-         vec3 moga_decode(vec3 c) {\n\
-           return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));\n\
-         }\n\
          vec4 moga_texture2D(vec2 uv) {\n\
            vec2 px = moga_box.xy + vec2(uv.x, 1.0 - uv.y) * uRes;\n\
            vec4 c = texture(sampler2D(moga_in_t, moga_in_s), px / moga_box.zw);\n\
-           vec3 s = c.a > 0.0 ? moga_encode(c.rgb / c.a) : vec3(0.0);\n\
-           return vec4(s * c.a, c.a);\n\
-         }\n\
-         #define texture2D(s, uv) moga_texture2D(uv)\n"
+           MOGA_GIVEN\
+         }\n"
+        .replace(
+            "MOGA_GIVEN",
+            if role.linear {
+                "return c;\n"
+            } else {
+                "vec3 s = c.a > 0.0 ? moga_encode(c.rgb / c.a) : vec3(0.0);\n\
+                     return vec4(s * c.a, c.a);\n"
+            },
+        )
     } else {
-        ""
+        String::new()
     };
-    let at = if takes_in { "moga_box.xy" } else { "vec2(0.0)" };
-    let out = if takes_in {
+    if filter {
+        input.push_str(
+            "vec3 moga_decode(vec3 c) {\n\
+               return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));\n\
+             }\n",
+        );
+    }
+    // each call of `texture2D` reads the picture it names. One picture is a macro, its source untouched; with several
+    // the calls are rewritten, each line kept a line so an error is still found in the author's
+    let written = body.clone();
+    if pictures.is_empty() {
+        if takes_in {
+            input.push_str("#define texture2D(s, uv) moga_texture2D(uv)\n");
+        }
+    } else {
+        let set = if takes_in { 2 } else { 1 };
+        let n = pictures.len();
+        for (i, p) in pictures.iter().enumerate() {
+            input.push_str(&format!(
+                "layout(set = {set}, binding = {i}) uniform texture2D moga_{p}_t;\n"
+            ));
+        }
+        input.push_str(&format!(
+            "layout(set = {set}, binding = {n}) uniform sampler moga_step_s;\n"
+        ));
+        for p in &pictures {
+            input.push_str(&format!(
+                "vec4 moga_read_{p}(vec2 uv) {{\n\
+                   vec2 q = vec2(uv.x, 1.0 - uv.y) * {PICTURE}{p}.xy;\n\
+                   q = clamp(q, {PICTURE}{p}.zw, {PICTURE}{p}.xy - {PICTURE}{p}.zw);\n\
+                   return texture(sampler2D(moga_{p}_t, moga_step_s), q);\n\
+                 }}\n"
+            ));
+        }
+        body = read_by_name(&body, takes_in, &pictures).map_err(|(m, at)| (m, Some(at)))?;
+    }
+    let given = |line: String| -> String {
+        body.lines()
+            .position(|l| l == line)
+            .and_then(|i| written.lines().nth(i))
+            .map_or(line, str::to_owned)
+    };
+    // a step draws from the corner of a picture of its own
+    let at = if filter { "moga_box.xy" } else { "vec2(0.0)" };
+    let keep = if role.step || (filter && role.linear) {
+        "vec4 c = moga_FragColor;"
+    } else {
+        "vec4 c = clamp(moga_FragColor, 0.0, 1.0);"
+    };
+    let out = if role.step {
+        "moga_out = c;"
+    } else if filter && role.linear {
+        // linear already, with room above 1; a pixel has no negative light and no more than all of its cover
+        "moga_out = vec4(max(c.rgb, vec3(0.0)), clamp(c.a, 0.0, 1.0));"
+    } else if filter {
         // back into the layer: linear, premultiplied (clamped to 0-1 first, as WebGL clamps what it writes)
         "moga_out = c.a > 0.0 ? vec4(moga_decode(min(c.rgb / c.a, vec3(1.0))) * c.a, c.a) : vec4(0.0);"
     } else {
@@ -289,7 +400,7 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
            moga_FragCoord = vec4(p.x, uRes.y - p.y, gl_FragCoord.z, gl_FragCoord.w);\n\
            moga_FragColor = vec4(0.0);\n\
            moga_main();\n\
-           vec4 c = clamp(moga_FragColor, 0.0, 1.0);\n\
+           {keep}\n\
            {out}\n\
          }}\n"
     );
@@ -308,7 +419,7 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
             let at = e
                 .errors
                 .first()
-                .map(|x| source_line(&src, x.meta.location(&src).line_number));
+                .map(|x| given(source_line(&src, x.meta.location(&src).line_number)));
             (message, at)
         })?;
     let info = naga::valid::Validator::new(
@@ -323,7 +434,9 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
             .next()
             .unwrap_or("the shader is not valid")
             .to_owned();
-        let at = e.location(&src).map(|l| source_line(&src, l.line_number));
+        let at = e
+            .location(&src)
+            .map(|l| given(source_line(&src, l.line_number)));
         (message, at)
     })?;
     let wgsl =
@@ -334,7 +447,63 @@ fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
         uniforms: layout,
         size,
         takes_in,
+        pictures,
     })
+}
+
+/// `body` with each `texture2D(uName, …)` calling the function that reads that picture; an error, with its line, for one
+/// that names no picture the shader declares.
+fn read_by_name(
+    body: &str,
+    takes_in: bool,
+    pictures: &[String],
+) -> Result<String, (String, String)> {
+    const CALL: &str = "texture2D";
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(at) = rest.find(CALL) {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let after = &from[CALL.len()..];
+        if out.ends_with(word) || after.starts_with(word) {
+            out.push_str(CALL);
+            rest = after;
+            continue;
+        }
+        let read = after.trim_start().strip_prefix('(').and_then(|a| {
+            let a = a.trim_start();
+            let end = a.find(|c| !word(c))?;
+            Some((&a[..end], a[end..].trim_start().strip_prefix(',')?))
+        });
+        let to = match read {
+            Some(("uIn", args)) if takes_in => Some(("moga_texture2D(".to_owned(), args)),
+            Some((name, args)) if pictures.iter().any(|p| p == name) => {
+                Some((format!("moga_read_{name}("), args))
+            }
+            _ => None,
+        };
+        let Some((call, args)) = to else {
+            let start = body[..body.len() - from.len()]
+                .rfind('\n')
+                .map_or(0, |i| i + 1);
+            let line = body[start..].lines().next().unwrap_or("").to_owned();
+            let name = read.map_or("", |r| r.0);
+            return Err((
+                format!(
+                    "`texture2D({name}…)` reads no picture this shader declares: write `uniform sampler2D` and the name it is read by"
+                ),
+                line,
+            ));
+        };
+        // a call broken over lines keeps them, so the lines after it stay where they are
+        let cut = &from[..from.len() - args.len()];
+        out.push_str(&call);
+        out.extend(cut.chars().filter(|c| *c == '\n'));
+        rest = args;
+    }
+    out.push_str(rest);
+    Ok(out)
 }
 
 /// The text of line `n` (from 1) of `src`.
@@ -418,15 +587,21 @@ fn strip_comments(s: &str) -> String {
 
 /// Prepared shaders by their source, so a frame does not read the same one again.
 #[derive(Default)]
-pub struct Cache(HashMap<Arc<str>, Result<Arc<Prepared>, String>>);
+pub struct Cache(HashMap<Role, HashMap<Arc<str>, Result<Arc<Prepared>, String>>>);
 
 impl Cache {
     pub fn get(&mut self, frag: &str) -> Result<Arc<Prepared>, String> {
-        if let Some(p) = self.0.get(frag) {
+        self.get_as(frag, Role::default())
+    }
+
+    /// As [`Cache::get`], for a filter's step or a filter in linear light.
+    pub fn get_as(&mut self, frag: &str, role: Role) -> Result<Arc<Prepared>, String> {
+        let of = self.0.entry(role).or_default();
+        if let Some(p) = of.get(frag) {
             return p.clone();
         }
-        let p = prepare(frag).map(Arc::new);
-        self.0.insert(Arc::from(frag), p.clone());
+        let p = prepare_as(frag, role).map(Arc::new);
+        of.insert(Arc::from(frag), p.clone());
         p
     }
 }
@@ -513,5 +688,54 @@ mod tests {
                 .unwrap()
                 .takes_in
         );
+    }
+
+    const TWO: &str = "uniform sampler2D uIn;\nuniform sampler2D uBlur;\nvoid main() {\n  vec2 uv = gl_FragCoord.xy / uRes;\n  vec4 b = texture2D( uBlur , uv);\n  gl_FragColor = texture2D(uIn, uv) + b;\n}";
+
+    #[test]
+    fn a_filter_reads_its_steps_by_name() {
+        let p = prepare(TWO).unwrap();
+        assert!(p.takes_in);
+        assert_eq!(p.pictures, ["uBlur"]);
+        assert_eq!(
+            p.uniforms.last().map(|u| u.name.as_str()),
+            Some("moga_at_uBlur")
+        );
+        assert!(p.wgsl.contains("@group(2) @binding(1)"), "{}", p.wgsl);
+        // one that reads no layer's picture has the steps' in its place
+        let only =
+            "uniform sampler2D uA;\nvoid main() { gl_FragColor = texture2D(uA, vec2(0.5)); }";
+        let step = Role {
+            step: true,
+            ..Role::default()
+        };
+        let p = prepare_as(only, step).unwrap();
+        assert!(!p.takes_in);
+        assert!(p.wgsl.contains("@group(1) @binding(1)"), "{}", p.wgsl);
+    }
+
+    #[test]
+    fn an_error_beside_a_steps_picture_is_found_at_its_own_line() {
+        let wrong = TWO.replace("uv) + b", "uv) + nope");
+        assert_eq!(check(&wrong).unwrap_err().line, Some(6));
+        // on the line that was rewritten too, and for a picture never declared
+        let wrong = TWO.replace("uBlur , uv)", "uBlur , uv) * nope");
+        assert_eq!(check(&wrong).unwrap_err().line, Some(5));
+        let wrong = TWO.replace("texture2D( uBlur", "texture2D( uBlurr");
+        let e = check(&wrong).unwrap_err();
+        assert_eq!(e.line, Some(5));
+        assert!(e.to_string().contains("uBlurr"), "{e}");
+    }
+
+    #[test]
+    fn a_shader_reads_a_bounded_number_of_steps() {
+        let of = |n: usize| {
+            let d: String = (0..n)
+                .map(|i| format!("uniform sampler2D uP{i};\n"))
+                .collect();
+            prepare(&format!("{d}void main() {{ gl_FragColor = vec4(1.0); }}"))
+        };
+        assert!(of(MOST_PICTURES).is_ok());
+        assert!(of(MOST_PICTURES + 1).unwrap_err().contains("too many"));
     }
 }

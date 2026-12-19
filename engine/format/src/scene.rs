@@ -449,6 +449,35 @@ pub struct Filter {
     pub time: f64,
     #[serde(default)]
     pub uniforms: Vec<(String, Vec<f64>)>,
+    /// the step each other picture its source names is, by its place in `steps`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<(String, usize)>,
+    /// drawn in order before it, each into a picture of its own
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<FilterStep>,
+    /// how far it draws outside what its layer drew, px
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub reach: f64,
+    /// it works in linear light, which may pass 1, in place of sRGB
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linear: bool,
+}
+
+/// One step of a filter: a shader drawn into a picture that later steps, and the filter itself, read.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct FilterStep {
+    pub frag: String,
+    #[serde(default)]
+    pub uniforms: Vec<(String, Vec<f64>)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<(String, usize)>,
+    /// its picture's size, as a share of the filter's
+    #[serde(default = "one")]
+    pub resolution: f64,
+}
+
+fn nothing(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// A colour grade, as core/grade.ts defines it: white balance and exposure in linear light, contrast about mid grey,

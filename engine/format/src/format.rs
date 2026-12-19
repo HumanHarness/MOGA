@@ -4252,7 +4252,20 @@ const SHADER: &[Spec] = &[
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("frag", Type::String, false, None),
     p("resolution", Type::Number, false, Some((0.05, 1.0))),
+    // a filter's: how far it draws outside what its layer drew (px), and whether it works in linear light
+    p("reach", Type::Number, true, Some((0.0, 1e4))),
+    p("linear", Type::Bool, false, None),
 ];
+/// a filter's `<Step>`: its shader and its picture's share of the filter's size; each `u…` attribute gives a uniform, or
+/// names an earlier step whose picture it reads (`uBlur={ref("blur")}`)
+const STEP: &[Spec] = &[
+    p("frag", Type::String, false, None),
+    p("resolution", Type::Number, false, Some((0.05, 1.0))),
+];
+/// The most steps a filter has.
+const MOST_STEPS: usize = 12;
+/// Before a uniform's name in a shader's props: the step whose picture it reads, by its place among the steps.
+const READS: &str = "moga:read:";
 /// a video is an image whose picture follows time: from its `start`, `offset` seconds into the clip, at `speed` (keyed,
 /// integrated over time; 0 holds a frame), or showing `time` seconds of it (a time remap)
 const VIDEO: &[Spec] = &[
@@ -4650,6 +4663,19 @@ fn makes_path(kind: Kind) -> bool {
 
 /// Query the exact attributes checked by this compiler. Wiring is described separately by the graph editor.
 pub fn node_attributes(tag: &str) -> String {
+    if tag == "Step" {
+        let params: serde_json::Map<_, _> = STEP
+            .iter()
+            .map(|s| {
+                let mut v = serde_json::json!({"type": s.ty, "keyable": s.keys});
+                if let Some(range) = s.range {
+                    v["range"] = serde_json::json!(range);
+                }
+                (s.name.to_owned(), v)
+            })
+            .collect();
+        return serde_json::Value::Object(params).to_string();
+    }
     let Some(kind) = tag_kind(tag) else {
         return "null".into();
     };
@@ -5713,9 +5739,13 @@ impl Compiler<'_, '_> {
         };
         self.shader_root = tag_name(root) == "Shader";
         let body: Vec<Node> = self.element(root, "component").into_iter().collect();
+        // it reads its layer's picture itself, or in one of its steps
+        let reads = |n: &Node| {
+            matches!(n.props.get("frag"), Some(Param::Fixed(Value::Str(f)))
+                if crate::shader::prepare(f).is_ok_and(|p| p.takes_in))
+        };
         let filter = matches!(body.as_slice(), [n] if n.kind == Kind::Shader
-            && matches!(n.props.get("frag"), Some(Param::Fixed(Value::Str(f)))
-                if crate::shader::prepare(f).is_ok_and(|p| p.takes_in)));
+            && (reads(n) || n.children.iter().any(reads)));
         self.out.params = self.scope.clone();
         self.out.component = Some(Component {
             params: self.scope.clone(),
@@ -6657,6 +6687,17 @@ impl Compiler<'_, '_> {
             self.note(el, &tag, parent);
             return None;
         }
+        if tag == "Step" {
+            self.error(
+                "node-stage",
+                "a <Step> is a step of a shader filter: it goes inside its <Shader>",
+                el.opening_element.name.span(),
+                Some(parent),
+                None,
+                Some("put it in the <Shader in={ref(\"draw\")}> that reads its picture".into()),
+            );
+            return None;
+        }
         let Some(kind) = tag_kind(&tag) else {
             let mut names: Vec<_> = TAGS.iter().map(|(name, _)| *name).collect();
             names.extend(["Composition", "Track", "Note", "Section", "Marker"]);
@@ -6899,6 +6940,8 @@ impl Compiler<'_, '_> {
             held.into_iter()
                 .filter(|c| c.kind == Kind::SoundEffect)
                 .collect()
+        } else if kind == Kind::Shader {
+            self.steps(el, &id, &mut props)
         } else {
             if el
                 .children
@@ -6935,21 +6978,13 @@ impl Compiler<'_, '_> {
         {
             // a shader file's one <Shader> takes its picture from each instance's `in`
             let in_file = self.in_component && self.shader_root;
-            match crate::shader::check(frag) {
-                Err(e) => {
-                    let span = e
-                        .line
-                        .and_then(|l| frag_line(el, l))
-                        .unwrap_or(el.opening_element.span);
-                    self.error(
-                        "bad-shader",
-                        &format!("the shader does not compile: {e}"),
-                        span,
-                        Some(&id),
-                        Some("frag"),
-                        Some("a fragment shader as WebGL writes it: `uniform float uSpeed;` and `void main() { gl_FragColor = …; }`, with `uRes` and `uT` given".into()),
-                    )
-                }
+            let role = crate::shader::Role {
+                filter: has_attr(el, "in"),
+                step: false,
+                linear: on(&props, "linear"),
+            };
+            match crate::shader::check_as(frag, role) {
+                Err(e) => self.bad_shader(el, &id, &e),
                 Ok(p) if p.takes_in && !has_attr(el, "in") && !in_file => self.error(
                     "bad-shader",
                     &format!("<Shader> `{id}` reads `uIn`, a picture, but takes none"),
@@ -6961,7 +6996,26 @@ impl Compiler<'_, '_> {
                             .into(),
                     ),
                 ),
-                Ok(p) => self.uniforms_given(el, &id, &p),
+                Ok(p) => {
+                    self.uniforms_given(el, &id, &p);
+                    self.pictures_given(el, &id, &p);
+                }
+            }
+            // a box has no layer's picture to work on, and nothing outside it to reach
+            if !has_attr(el, "in") && !in_file {
+                for k in ["reach", "linear"].iter().filter(|k| has_attr(el, k)) {
+                    self.error(
+                        "unknown-prop",
+                        &format!("`{k}` is a filter's; <Shader> `{id}` is a box of its own"),
+                        el.opening_element.span,
+                        Some(&id),
+                        Some(k),
+                        Some(
+                            "make it a filter of its layer: in={ref(\"draw\")}, after its <Draw>"
+                                .into(),
+                        ),
+                    );
+                }
             }
         }
         if props.contains_key("mask") && children.len() < 2 {
@@ -7072,6 +7126,212 @@ impl Compiler<'_, '_> {
         Some(node)
     }
 
+    fn bad_shader(&mut self, el: &JSXElement, id: &str, e: &crate::shader::ShaderError) {
+        let span = e
+            .line
+            .and_then(|l| frag_line(el, l))
+            .unwrap_or(el.opening_element.span);
+        self.error(
+            "bad-shader",
+            &format!("the shader does not compile: {e}"),
+            span,
+            Some(id),
+            Some("frag"),
+            Some("a fragment shader as WebGL writes it: `uniform float uSpeed;` and `void main() { gl_FragColor = …; }`, with `uRes` and `uT` given".into()),
+        )
+    }
+
+    /// The `<Step>`s of a filter, in order, each read and checked, and the steps whose pictures they and the filter
+    /// itself read written into their props ([`READS`]). Each reads only those above it.
+    fn steps(&mut self, el: &JSXElement, id: &str, props: &mut Props) -> Vec<Node> {
+        let mut steps: Vec<Node> = vec![];
+        let mut spans = vec![];
+        let mut used = HashSet::new();
+        let filter = has_attr(el, "in") || (self.in_component && self.shader_root);
+        for c in &el.children {
+            let step = match c {
+                JSXChild::Text(t) if t.value.trim().is_empty() => continue,
+                JSXChild::ExpressionContainer(c)
+                    if matches!(c.expression, JSXExpression::EmptyExpression(_)) =>
+                {
+                    continue;
+                }
+                JSXChild::Element(e) if tag_name(e) == "Step" && filter => e,
+                other => {
+                    self.error(
+                        "unexpected-children",
+                        &if filter {
+                            format!("<Shader> `{id}` holds only its <Step>s")
+                        } else {
+                            format!("<Shader> `{id}` is a box of its own, which takes no children; only a filter is drawn in steps")
+                        },
+                        other.span(),
+                        Some(id),
+                        None,
+                        Some("make it a filter of its layer, with in={ref(\"draw\")}, and write each step as a <Step> in it".into()),
+                    );
+                    continue;
+                }
+            };
+            if steps.len() == MOST_STEPS {
+                self.error(
+                    "node-arity",
+                    &format!("<Shader> `{id}` has more than {MOST_STEPS} steps"),
+                    step.opening_element.span,
+                    Some(id),
+                    None,
+                    Some("do more in each step, or put a second filter after it".into()),
+                );
+                break;
+            }
+            let (sid, mut own) =
+                self.read_attrs(step, Some(Kind::Shader), &[], STEP.iter().collect());
+            let sid = sid.unwrap_or_default();
+            self.reads(step, &sid, &steps, &mut own, &mut used);
+            match own.get("frag") {
+                Some(Param::Fixed(Value::Str(frag))) => {
+                    let role = crate::shader::Role {
+                        filter: false,
+                        step: true,
+                        linear: on(props, "linear"),
+                    };
+                    match crate::shader::check_as(frag, role) {
+                        Err(e) => self.bad_shader(step, &sid, &e),
+                        Ok(p) => {
+                            self.uniforms_given(step, &sid, &p);
+                            self.pictures_given(step, &sid, &p);
+                        }
+                    }
+                }
+                _ => self.error(
+                    "bad-shader",
+                    &format!("<Step> `{sid}` has no shader"),
+                    step.opening_element.span,
+                    Some(&sid),
+                    Some("frag"),
+                    Some("write it as frag={`void main() { gl_FragColor = …; }`}".into()),
+                ),
+            }
+            spans.push(step.opening_element.span);
+            steps.push(made(sid, Kind::Shader, own, vec![]));
+        }
+        self.reads(el, id, &steps, props, &mut used);
+        for (i, s) in steps.iter().enumerate().filter(|(i, _)| !used.contains(i)) {
+            let mut d = self.diag(
+                Severity::Warning,
+                "unused",
+                format!(
+                    "no step after `{}` reads its picture, so it draws nothing",
+                    s.id
+                ),
+                spans[i],
+            );
+            d.element = Some(s.id.clone());
+            d.suggestion = Some(format!("read it by name: uBlur={{ref(\"{}\")}}", s.id));
+            self.out.diagnostics.push(d);
+        }
+        steps
+    }
+
+    /// Each `uBlur={ref("blur")}` of a step or a filter, into its props as the place of the step it names among those
+    /// above it.
+    fn reads(
+        &mut self,
+        el: &JSXElement,
+        id: &str,
+        above: &[Node],
+        props: &mut Props,
+        used: &mut HashSet<usize>,
+    ) {
+        for a in &el.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else {
+                continue;
+            };
+            let name = attr_name(a);
+            let Some((of, span)) = Self::step_ref(a).filter(|_| is_uniform(&name)) else {
+                continue;
+            };
+            if let Some(i) = above.iter().position(|s| s.id == of) {
+                used.insert(i);
+                props.insert(
+                    intern(&format!("{READS}{name}")),
+                    Param::Fixed(Value::Num(i as f64)),
+                );
+                continue;
+            }
+            let names: Vec<&str> = above.iter().map(|s| s.id.as_str()).collect();
+            self.error(
+                "node-missing",
+                &format!("`{id}` reads `{of}`, which is no <Step> above it"),
+                span,
+                Some(id),
+                Some(&name),
+                Some(match closest(&of, &names) {
+                    Some(n) => format!("did you mean ref(\"{n}\")?"),
+                    None => {
+                        "a step reads the picture of one written before it, in the same <Shader>"
+                            .into()
+                    }
+                }),
+            );
+        }
+    }
+
+    /// The step an attribute names, written `uBlur={ref("blur")}`.
+    fn step_ref(a: &JSXAttribute) -> Option<(String, Span)> {
+        match &a.value {
+            Some(JSXAttributeValue::ExpressionContainer(c)) => {
+                Self::one_ref(unparen(c.expression.as_expression()?))
+            }
+            _ => None,
+        }
+    }
+
+    /// The pictures a shader's source names against the steps its attributes give: every one needs a step, and a step
+    /// given to a name the source does not read is said.
+    fn pictures_given(&mut self, el: &JSXElement, id: &str, p: &crate::shader::Prepared) {
+        let given: Vec<(String, Span)> = el
+            .opening_element
+            .attributes
+            .iter()
+            .filter_map(|a| match a {
+                JSXAttributeItem::Attribute(a) => {
+                    let name = attr_name(a);
+                    (is_uniform(&name) && Self::step_ref(a).is_some()).then_some((name, a.span))
+                }
+                _ => None,
+            })
+            .collect();
+        for name in p
+            .pictures
+            .iter()
+            .filter(|n| !given.iter().any(|g| g.0 == **n))
+        {
+            self.error(
+                "bad-shader",
+                &format!("`{id}` reads `{name}`, a step's picture, but names no step for it"),
+                el.opening_element.span,
+                Some(id),
+                Some(name),
+                Some(format!(
+                    "name the <Step> it reads: {name}={{ref(\"blur\")}}"
+                )),
+            );
+        }
+        for (name, span) in given.iter().filter(|g| !p.pictures.contains(&g.0)) {
+            let mut d = self.diag(
+                Severity::Warning,
+                "shader-uniform-unknown",
+                format!("`{id}` declares no `uniform sampler2D {name};`, so the step it names is not read"),
+                *span,
+            );
+            d.element = Some(id.to_owned());
+            d.param = Some(name.clone());
+            d.suggestion = Some(format!("declare it in `frag`: `uniform sampler2D {name};`"));
+            self.out.diagnostics.push(d);
+        }
+    }
+
     /// A `<Shader>`'s uniforms against its attributes: one it declares that no attribute gives reads 0
     /// (`shader-uniform-unset`), and an attribute naming no uniform it declares changes nothing
     /// (`shader-uniform-unknown`). Both draw; each is most often a typo on one side.
@@ -7079,7 +7339,10 @@ impl Compiler<'_, '_> {
         let declared: Vec<(&str, bool)> = p
             .uniforms
             .iter()
-            .filter(|u| !matches!(u.name.as_str(), "uRes" | "uT" | crate::shader::BOX))
+            .filter(|u| {
+                !matches!(u.name.as_str(), "uRes" | "uT" | "uPx" | crate::shader::BOX)
+                    && !u.name.starts_with(crate::shader::PICTURE)
+            })
             .map(|u| (u.name.as_str(), u.count > 1))
             .collect();
         // `uC_0` gives element 0 of the array `uC`
@@ -7099,7 +7362,10 @@ impl Compiler<'_, '_> {
                 continue;
             };
             let name = attr_name(a);
-            if !is_uniform(&name) || name == "uRes" || name == "uT" {
+            if !is_uniform(&name)
+                || matches!(name.as_str(), "uRes" | "uT" | "uPx")
+                || Self::step_ref(a).is_some()
+            {
                 continue;
             }
             match names(&name) {
@@ -7403,6 +7669,10 @@ impl Compiler<'_, '_> {
                             )
                     }))
             {
+                continue;
+            }
+            // a step's picture, read by `reads`
+            if kind == Some(Kind::Shader) && is_uniform(&name) && Self::step_ref(a).is_some() {
                 continue;
             }
             // a shader's uniform: a colour when written as one (or as a colour parameter), else a number
@@ -13663,6 +13933,22 @@ impl Node {
         Some(names.map(|k| self.num(k, t, r)))
     }
 
+    /// The steps whose pictures a filter or one of its steps reads, each by the name its source gives it.
+    fn reads(&self) -> Vec<(String, usize)> {
+        let mut out: Vec<(String, usize)> = self
+            .props
+            .iter()
+            .filter_map(|(k, v)| match v {
+                Param::Fixed(Value::Num(i)) => {
+                    Some((k.strip_prefix(READS)?.to_owned(), *i as usize))
+                }
+                _ => None,
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
     /// A shader's uniforms at `t`, each by the name it declares (a vector's parts in order; a colour as sRGB 0–1).
     fn uniforms(&self, t: At) -> Vec<(String, Vec<f64>)> {
         let mut vectors: std::collections::BTreeMap<&str, Vec<(usize, f64)>> = Default::default();
@@ -15313,6 +15599,19 @@ fn contents(
                 frag: g.str("frag").unwrap_or_default(),
                 time: inner.t,
                 uniforms: g.uniforms(inner),
+                reads: g.reads(),
+                steps: g
+                    .children
+                    .iter()
+                    .map(|s| crate::scene::FilterStep {
+                        frag: s.str("frag").unwrap_or_default(),
+                        uniforms: s.uniforms(inner),
+                        reads: s.reads(),
+                        resolution: s.num("resolution", inner, 1.0).clamp(0.05, 1.0),
+                    })
+                    .collect(),
+                reach: g.num("reach", inner, 0.0).clamp(0.0, 1e4),
+                linear: on(&g.props, "linear"),
             }),
             displace: None,
         });
@@ -15820,10 +16119,15 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
 
 /// A `<Shader>` attribute naming one of its uniforms: `u` and a capital, digit or underscore after it (`uSpeed`,
 /// `uC_0`).
+/// Whether a switch is written on, the same at every time.
+fn on(props: &Props, k: &str) -> bool {
+    matches!(props.get(k), Some(Param::Fixed(Value::Bool(true))))
+}
+
 /// Between a shader vector's name and each number's place in its props (`uOrigin` 0 and 1).
 const VECTOR_SEP: char = '\u{2}';
 
-fn is_uniform(name: &str) -> bool {
+pub(crate) fn is_uniform(name: &str) -> bool {
     let mut c = name.chars();
     c.next() == Some('u')
         && c.next()
@@ -16950,12 +17254,16 @@ void main() {
     }
 
     fn with_tint(effects: &str, out: &str) -> Output {
+        with_file(TINT_FILE, effects, out)
+    }
+
+    fn with_file(file: &str, effects: &str, out: &str) -> Output {
         let main = format!(
             "import Tint from \"./shaders/tint.tsx\";\n{}",
             layer_through(effects, out)
         );
         let files: HashMap<&str, &str> =
-            HashMap::from([("shaders/tint.tsx", TINT_FILE), ("main.tsx", main.as_str())]);
+            HashMap::from([("shaders/tint.tsx", file), ("main.tsx", main.as_str())]);
         compile_files("main.tsx", &|p: &str| files.get(p).map(|s| s.to_string()))
     }
 
@@ -16988,6 +17296,121 @@ void main() {
             panic!("{items:?}")
         };
         assert_eq!(f.uniforms, [("uAmount".to_string(), vec![0.5])]);
+    }
+
+    /// A filter in two steps, `more` written on it and `steps` in it.
+    fn stepped(more: &str, steps: &str) -> Output {
+        compile(&format!(
+            "export default (\n  <Composition id=\"c\" width={{100}} height={{100}} fps={{30}} duration={{2}}>\n    <Layer id=\"l\">\n      <Rect id=\"r\" w={{10}} h={{10}} fill=\"#ffffff\" />\n      <Draw id=\"draw\" in={{[ref(\"r\")]}} />\n      <Shader id=\"s\" in={{ref(\"draw\")}} {more} frag=\"uniform sampler2D uIn; uniform sampler2D uSoft; void main() {{ vec2 uv = gl_FragCoord.xy / uRes; gl_FragColor = texture2D(uIn, uv) + texture2D(uSoft, uv); }}\">\n{steps}\n      </Shader>\n      <Output id=\"o\" in={{ref(\"s\")}} />\n    </Layer>\n  </Composition>\n);\n"
+        ))
+    }
+    const BRIGHT: &str = "<Step id=\"bright\" resolution={0.5} uOver={[{ at: 0, value: 0 }, { at: 1, value: 1 }]} frag=\"uniform sampler2D uIn; uniform float uOver; void main() { gl_FragColor = texture2D(uIn, gl_FragCoord.xy / uRes) * uOver; }\" />";
+    const SOFT: &str = "<Step id=\"soft\" uFrom={ref(\"bright\")} frag=\"uniform sampler2D uFrom; uniform float uPx; void main() { gl_FragColor = texture2D(uFrom, gl_FragCoord.xy / uRes) * uPx; }\" />";
+
+    #[test]
+    fn a_filter_is_drawn_in_steps_that_read_those_above_them() {
+        let c = stepped(
+            "uSoft={ref(\"soft\")} reach={40} linear",
+            &format!("{BRIGHT}\n{{/* then softer */}}\n{SOFT}"),
+        );
+        assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+        let items = c.comp.unwrap().frame(0.5).items;
+        let f = items
+            .iter()
+            .find_map(|i| match i {
+                Item::Push {
+                    filter: Some(f), ..
+                } => Some(f),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(f.reads, [("uSoft".to_string(), 1)]);
+        assert_eq!((f.reach, f.linear, f.steps.len()), (40.0, true, 2));
+        assert_eq!(f.steps[0].uniforms, [("uOver".to_string(), vec![0.5])]);
+        assert_eq!((f.steps[0].resolution, f.steps[1].resolution), (0.5, 1.0));
+        assert_eq!(f.steps[1].reads, [("uFrom".to_string(), 0)]);
+    }
+
+    #[test]
+    fn a_step_that_cannot_be_drawn_is_said_where_it_is_written() {
+        let has = |c: &Output, code: &str, el: &str| {
+            assert!(
+                c.diagnostics
+                    .iter()
+                    .any(|d| d.code == code && d.element.as_deref() == Some(el)),
+                "{code} {el}: {:?}",
+                c.diagnostics
+            )
+        };
+        // a step below, itself, or none at all
+        has(
+            &stepped("uSoft={ref(\"soft\")}", &format!("{SOFT}\n{BRIGHT}")),
+            "node-missing",
+            "soft",
+        );
+        has(
+            &stepped("uSoft={ref(\"sofft\")}", &format!("{BRIGHT}\n{SOFT}")),
+            "node-missing",
+            "s",
+        );
+        // a picture its source reads and no step gives
+        has(&stepped("", BRIGHT), "bad-shader", "s");
+        // a step nothing reads
+        has(
+            &stepped("uSoft={ref(\"bright\")}", &format!("{BRIGHT}\n{SOFT}")),
+            "unused",
+            "soft",
+        );
+        // a step's own source, its attributes, and two of one name (which reading the file refuses, parse.rs)
+        let bad = SOFT.replace("* uPx", "* nope");
+        has(
+            &stepped("uSoft={ref(\"soft\")}", &format!("{BRIGHT}\n{bad}")),
+            "bad-shader",
+            "soft",
+        );
+        let placed = SOFT.replace("<Step id=\"soft\"", "<Step id=\"soft\" x={4}");
+        has(
+            &stepped("uSoft={ref(\"soft\")}", &format!("{BRIGHT}\n{placed}")),
+            "unknown-prop",
+            "soft",
+        );
+        has(
+            &stepped("uSoft={ref(\"bright\")}", &format!("{BRIGHT}\n{BRIGHT}")),
+            "unused",
+            "bright",
+        );
+        // only a filter is drawn in steps, and it holds nothing else
+        let c = stepped(
+            "uSoft={ref(\"soft\")}",
+            &format!("{BRIGHT}\n{SOFT}\n<Rect id=\"in\" w={{1}} h={{1}} />"),
+        );
+        has(&c, "unexpected-children", "s");
+        let c = compile(&group_of(&format!("      {BRIGHT}")));
+        assert!(codes(&c).contains(&"node-stage"), "{:?}", c.diagnostics);
+    }
+
+    #[test]
+    fn a_shader_file_in_steps_takes_its_parameters_in_each() {
+        // the step alone reads the layer's picture
+        let file = "export const params = { amount: { type: 'number', default: 0.5 } };\nexport default () => (\n  <Shader id=\"t\" uA={ref(\"a\")} reach={amount * 10} frag={`uniform sampler2D uA; void main() { gl_FragColor = texture2D(uA, gl_FragCoord.xy / uRes); }`}>\n    <Step id=\"a\" uAmount={amount} frag={`uniform sampler2D uIn; uniform float uAmount; void main() { gl_FragColor = texture2D(uIn, gl_FragCoord.xy / uRes) * uAmount; }`} />\n  </Shader>\n);\n";
+        let c = with_file(
+            file,
+            "      <Tint id=\"t\" in={ref(\"draw\")} amount={2} />",
+            "t",
+        );
+        assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+        let items = c.comp.unwrap().frame(0.5).items;
+        let Some(Item::Push {
+            filter: Some(f), ..
+        }) = items.get(1)
+        else {
+            panic!("{items:?}")
+        };
+        assert_eq!(f.steps[0].uniforms, [("uAmount".to_string(), vec![2.0])]);
+        assert_eq!(
+            (f.reach, &f.reads[..]),
+            (20.0, &[("uA".to_string(), 0)][..])
+        );
     }
 
     #[test]
