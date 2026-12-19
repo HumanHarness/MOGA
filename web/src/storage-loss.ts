@@ -10,7 +10,9 @@
 // One that writes its memory over another tab's fresh start writes a new generation too, so the tabs that still had the
 // old one merge onto it rather than write their own files over it.
 // A tab with no generation (storage was full when it started, so the file was never written) looks instead for a file
-// it knows storage held (the start project's moga.json): gone, storage was emptied.
+// it knows storage held (the start project's moga.json): gone, storage was emptied. Told of a repair: generation, it
+// writes its memory back as any tab does; told of a start: one, it takes it, as the first tab to write one once storage
+// had room writes a start: generation too, over storage that lost nothing.
 
 /** The mirror's own file at the top of the tab's folder in browser storage. */
 export const SENTINEL = '.moga-kept';
@@ -51,10 +53,12 @@ export class Sentinel {
   private heard = false;
 
   /** Whether storage was emptied under this tab since it last looked. `known`: files this tab knows storage holds, by
-   * their path in the tab's folder, for a tab with no generation yet. A tab with none that was told of a new one reads
-   * it as any tab would: another tab wrote its memory back (repaired) or started afresh (restarted) on storage emptied,
-   * and the files this tab knows of may be back already, so without it this tab would never write back the projects
-   * only it holds. Not taken for emptied: that would let go of the projects it has not read, which storage still has. */
+   * their path in the tab's folder, for a tab with no generation yet. A tab with none that was told of a repair:
+   * generation writes its memory back (repaired): the files this tab knows of may be back already, so without it this
+   * tab would never write back the projects only it holds. Not taken for emptied: that would let go of the projects it
+   * has not read, which storage still has. Told of a start: generation, it takes it (kept): written by another tab
+   * without one once storage had room, nothing was emptied, and its memory written over storage as a fresh start would
+   * be, with nothing agreed, would put its older copies over that tab's edits (formal/opfs/StorageTabs.tla, Full). */
   async look(root: Dir, known: string[] = []): Promise<Seen> {
     const told = this.heard;
     this.heard = false;
@@ -65,6 +69,10 @@ export class Sentinel {
     const now = await text(root, SENTINEL);
     if (now === undefined || now === this.gen) return 'kept';
     if (now === null) return 'emptied';
+    if (this.gen === null && now.startsWith('start:')) {
+      this.gen = now;
+      return 'kept';
+    }
     return now.startsWith('start:') ? 'restarted' : 'repaired';
   }
 

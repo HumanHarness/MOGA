@@ -33,9 +33,19 @@
 \* (then the next start says what went: StorageLoss.tla). An edit made since
 \* storage was emptied is overwritten when it is in neither storage nor an
 \* open tab though no tab closed with it (NoOverwrite).
+\* NoGen: "none": both tabs read the generation at their start. Otherwise
+\* storage was full when both started, so neither has one (0), and storage
+\* holds none: such a tab takes p, the start project it read, gone for
+\* storage emptied, and its first write, once storage has room, writes a
+\* start generation and tells. Told of a new generation, "restart" (the
+\* code before, b140cb82f) reads it as a tab with one does: a start one is a
+\* fresh start, its files win, and the other tab's edit is lost (NoOverwrite).
+\* "keep" (the code now, storage-loss.ts look): a start one is taken, a
+\* repair one merged onto. NoOverwrite counts edits from the start, until
+\* storage is emptied (then from there on, as with a generation).
 \* Not modelled: refused writes and the first start (StorageLoss.tla).
 EXTENDS Integers
-CONSTANT Code, Tells, Restart
+CONSTANT Code, Tells, Restart, NoGen
 Tabs == {"a", "b"}
 Files == {"p", "q"}
 Held == [t \in Tabs |-> IF t = "a" THEN {"p"} ELSE {"p", "q"}]
@@ -50,7 +60,9 @@ Init ==
   /\ mem = [t \in Tabs |-> [f \in Files |-> IF f \in Held[t] THEN {} ELSE Gone]]
   /\ touched = [t \in Tabs |-> {}]
   \* the generation written at the first start, read by both tabs
-  /\ sent = 1 /\ seen = [t \in Tabs |-> 1] /\ gens = 1 /\ starts = {1}
+  \* (none when storage was full at both starts)
+  /\ LET g == IF NoGen = "none" THEN 1 ELSE 0
+     IN sent = g /\ seen = [t \in Tabs |-> g] /\ gens = g /\ starts = IF g = 1 THEN {1} ELSE {}
   /\ heard = [t \in Tabs |-> FALSE]
   /\ open = [t \in Tabs |-> TRUE]
   /\ silent = FALSE /\ evicted = FALSE /\ restarted = FALSE
@@ -65,12 +77,17 @@ Edit(t, f) ==
   /\ open[t] /\ f \in Held[t] /\ t \notin mem[t][f]
   /\ mem' = [mem EXCEPT ![t][f] = mem[t][f] \cup {t}]
   /\ touched' = [touched EXCEPT ![t] = touched[t] \cup {f}]
-  /\ late' = IF evicted THEN [late EXCEPT ![f] = late[f] \cup {t}] ELSE late
+  /\ late' = IF evicted \/ NoGen # "none" THEN [late EXCEPT ![f] = late[f] \cup {t}] ELSE late
   /\ UNCHANGED <<disk, sent, seen, gens, starts, heard, open, silent, evicted, restarted, left>>
 
 Mirror(t) ==
   /\ open[t] /\ (touched[t] # {} \/ heard[t])
-  /\ LET stale == IF Code = "exists" THEN sent = 0 ELSE sent # seen[t]
+  /\ LET none == Code = "generation" /\ seen[t] = 0
+         \* a tab with no generation: p gone, or told of a new one
+         stale == IF Code = "exists" THEN sent = 0
+                  ELSE IF none THEN disk["p"] = Gone \/
+                         (heard[t] /\ sent # 0 /\ (NoGen = "restart" \/ sent \notin starts))
+                  ELSE sent # seen[t]
          \* written over another tab's fresh start (store.ts 'restarted')
          over == Code = "generation" /\ stale /\ sent \in starts
          \* nothing agreed with storage is left: this tab's files win
@@ -80,11 +97,14 @@ Mirror(t) ==
                    ELSE IF f \in touched[t] THEN disk[f] \cup mem[t][f]
                    ELSE disk[f]
          d2 == [f \in Files |-> IF f \in go THEN val(f) ELSE disk[f]]
-         fresh == stale /\ (sent = 0 \/ (over /\ Restart = "renew"))
+         \* a write-back's generation, or a first one (start) once storage has
+         \* room (store.ts flush)
+         first == none /\ ~stale /\ sent = 0 /\ touched[t] # {}
+         fresh == (stale /\ (sent = 0 \/ (over /\ Restart = "renew"))) \/ first
      IN /\ disk' = d2
         /\ mem' = [u \in Tabs |-> [f \in Files |->
               IF f \in go /\ f \in Held[u] /\ (u = t \/ f \notin touched[u]) THEN d2[f] ELSE mem[u][f]]]
-        /\ starts' = starts
+        /\ starts' = IF first THEN starts \cup {gens + 1} ELSE starts
         /\ IF Code = "exists"
              THEN /\ sent' = IF stale THEN 1 ELSE sent
                   /\ UNCHANGED <<seen, gens>>
@@ -100,7 +120,9 @@ Mirror(t) ==
 Evict ==
   /\ ~evicted /\ \E t \in Tabs : open[t]
   /\ disk' = [f \in Files |-> Gone] /\ sent' = 0 /\ evicted' = TRUE
-  /\ UNCHANGED <<mem, touched, seen, gens, starts, heard, open, silent, restarted, late, left>>
+  \* counted from here on, as with a generation (NoGen)
+  /\ late' = [f \in Files |-> {}]
+  /\ UNCHANGED <<mem, touched, seen, gens, starts, heard, open, silent, restarted, left>>
 
 \* a third tab starts on storage with no generation: its empty start project
 \* and a start generation, told to the others (store.ts boot, keepSentinel)

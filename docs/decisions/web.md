@@ -227,8 +227,11 @@ tab's fresh start on the emptied storage (a `start:` generation) writes a `repai
 taking the start one, a second tab with the same old generation would also find a fresh start, with nothing agreed to
 merge from, and write its files over the first's (`StorageTabsAdopt`). A tab whose generation was never written
 (storage full at its start) takes the start project's `moga.json` gone, which it read or wrote there, for storage
-emptied, and, told of a new generation, reads it as a tab with one does (another tab may already have written that
-file back), so it writes back the projects only it holds. A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
+emptied. Told of a `repair:` generation, it writes its memory back as a tab with one does (another tab may already have
+written that file back), so it writes back the projects only it holds. Told of a `start:` generation, it takes it: the
+first tab to write one once storage has room writes a `start:` generation too, with nothing emptied, and taken for a
+fresh start, the other tab's older copies would win over that tab's edits (`StorageTabsFull`; the code before in
+`StorageTabsFullRestart`). A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
 this site, which writes it back (this tab cannot know which; the notice says so, and the project leaves the list of
 lost ones if one does). A media file whose bytes the tab read from storage is read again where another tab wrote it
 back, left in the cloud where its live-synced project's room has its very bytes (as the storage budget leaves one), and
@@ -241,7 +244,9 @@ code before in `StorageSilent`, `StorageNoStart`, `StorageEvict`, `StorageQuiet`
 against a fake OPFS with a quota, and in Chromium with a real quota by `test/web-storage-full.test.ts`. Not covered:
 Safari (by hand), which of two tabs' edits of one value wins when one tab's write was refused and lands later, a tab
 started afresh on storage emptied under another open tab (its empty start project and project list lose to the other
-tab's files, which it writes over them), and a dropped media file of a live-synced project whose bytes the cloud does
+tab's files, which it writes over them), a tab with no generation on storage emptied and then started afresh by
+another tab (it cannot tell that start from a first generation written once storage had room, takes it, and never
+writes back the projects only it holds: `StorageTabsFullFresh`), and a dropped media file of a live-synced project whose bytes the cloud does
 not have (changed here and not uploaded yet): its removal reaches the room as any removal does.
 
 The engine worker reads what it draws straight from OPFS through its own synchronous handles, opened read-only
