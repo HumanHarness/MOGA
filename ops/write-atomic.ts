@@ -44,7 +44,9 @@ function write(file: string, data: string | Buffer, options: { mode?: number }) 
       }
       keep(file, data);
     }
-    // Windows refuses the rename for a moment while another process has the file open: try again, then write in place
+    // Windows refuses the rename for a moment while another process has the file open: try again. Inside an operation
+    // the refusal stops it with the file as it was (around puts back what it wrote before); a file of the MOGA home is
+    // then written in place, and put back as it was when that write fails
     for (let k = 0; ; k++) {
       try {
         return fs.renameSync(tmp, file);
@@ -52,8 +54,9 @@ function write(file: string, data: string | Buffer, options: { mode?: number }) 
         const code = (e as NodeJS.ErrnoException).code;
         if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') throw e;
         if (k >= 5) {
+          if (keep) throw e;
           fs.rmSync(tmp, { force: true });
-          return fs.writeFileSync(file, data, options);
+          return inPlace(file, data, options);
         }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (k + 1));
       }
@@ -62,6 +65,26 @@ function write(file: string, data: string | Buffer, options: { mode?: number }) 
     // whatever failed (a full disk part way through the body, the body's keeper, the rename), nothing is left beside
     // the file: a temporary file per failed write would fill a disk that is already full
     fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+/** Writes a file in place, putting back what it held when the write fails part way (a full disk). */
+function inPlace(file: string, data: string | Buffer, options: { mode?: number }) {
+  let was: Buffer | null = null;
+  try {
+    was = fs.readFileSync(file);
+  } catch {
+    // none yet, or unreadable: nothing to put back
+  }
+  try {
+    fs.writeFileSync(file, data, options);
+  } catch (e) {
+    try {
+      if (was) fs.writeFileSync(file, was, options);
+      else fs.rmSync(file, { force: true });
+    } catch {
+      // the disk refuses that too: the error below still says the write failed
+    }
     throw e;
   }
 }

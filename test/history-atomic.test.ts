@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
@@ -368,4 +369,70 @@ test('a commit naming a file in new folders flushes each folder up to the projec
   }
   for (const d of ['components/fresh/parts', 'components/fresh', 'components', '.'])
     assert.ok(flushed.includes(path.join(dir, d)), `${d} flushed: ${flushed.map((f) => path.relative(dir, f)).join(', ')}`);
+});
+
+/** Windows refusing every rename over a file another process holds open (EPERM), as an editor or a scanner does. */
+function refuseRenames() {
+  const rename = fs.renameSync;
+  fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+    // a project's or the MOGA home's file; history's store is its own folder, which nothing else opens
+    if (String(from).endsWith('.tmp') && !String(to).includes(`${path.sep}history${path.sep}`))
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    return rename(from, to);
+  }) as typeof fs.renameSync;
+  return () => (fs.renameSync = rename);
+}
+
+test('an operation whose rename Windows keeps refusing fails with the file as it was, never written in place', async () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const file = path.join(dir, 'assets', 'cardLabel.json');
+  const was = fs.readFileSync(file, 'utf8');
+  const inPlace: string[] = [];
+  const write = fs.writeFileSync;
+  fs.writeFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (f === file) inPlace.push(String(f));
+    return (write as (...a: unknown[]) => void)(f, ...rest);
+  }) as typeof fs.writeFileSync;
+  const restore = refuseRenames();
+  try {
+    await assert.rejects(
+      history.exclusive(p, () => history.around(p, who('put_asset'), () => writeFileAtomic(file, '{"label":"new"}\n'))),
+      /EPERM/,
+    );
+  } finally {
+    restore();
+    fs.writeFileSync = write;
+  }
+  assert.deepEqual(inPlace, [], 'not written in place');
+  assert.equal(fs.readFileSync(file, 'utf8'), was);
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(file)).filter((n) => n.endsWith('.tmp')),
+    [],
+  );
+});
+
+test('a settings file whose rename Windows keeps refusing, written in place and cut by a full disk, is put back as it was', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  const file = path.join(dir, 'settings.json');
+  fs.writeFileSync(file, '{"theme":"dark"}\n');
+  const write = fs.writeFileSync;
+  let cut = false;
+  fs.writeFileSync = ((f: fs.PathOrFileDescriptor, d: string, ...rest: unknown[]) => {
+    if (f === file && !cut) {
+      cut = true;
+      (write as (...a: unknown[]) => void)(f, d.slice(0, 5), ...rest);
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    }
+    return (write as (...a: unknown[]) => void)(f, d, ...rest);
+  }) as typeof fs.writeFileSync;
+  const restore = refuseRenames();
+  try {
+    assert.throws(() => writeFileAtomic(file, '{"theme":"light","more":true}\n'), /ENOSPC/);
+  } finally {
+    restore();
+    fs.writeFileSync = write;
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"theme":"dark"}\n');
 });
