@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ColourConfigInfo } from '../colour-config.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { tsxFiles } from './tsx-read.ts';
+import { tsxFiles } from '../tsx-files.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 
 /** One layer's use of a configuration's space: the file, the element's ids from the root, the attribute, the space. */

@@ -17,7 +17,13 @@ export const fileImportInputs = {
     required: ['media', 'colour'],
     properties: {
       media: { type: 'string', description: "The file: media:<id>, its path under media/, or a linked video's path" },
-      colour: { type: ['string', 'null'], enum: [...INTERPRETATION_IDS, null], description: 'A colour interpretation, or null for its own tags' },
+      colour: {
+        anyOf: [
+          { type: ['string', 'null'], enum: [...INTERPRETATION_IDS, null] },
+          { type: 'string', pattern: '^ocio:\\S', description: "A space of the project's colour configuration: ocio:<its name, an alias or a role>" },
+        ],
+        description: "A built-in colour interpretation, ocio:<space> of the project's colour configuration, or null for its own tags",
+      },
     },
   },
 

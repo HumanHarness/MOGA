@@ -14,7 +14,7 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
-import { identifyMedia, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
+import { takeIn, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1234,7 +1234,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     mutates: true,
     input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
     positional: ['path'],
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       if (!path.isAbsolute(i.path)) throw new Error('link a video by its absolute path; videos inside the project need no link');
       const r = probeReference(ctx.project.dir, i.path);
       const f = path.join(ctx.project.dir, 'moga.json');
@@ -1242,7 +1242,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       cfg.references = [...new Set([...(cfg.references ?? []), r.path])];
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
-      const identified = identifyMedia(ctx.project.dir, r.path, { original: i.path })!;
+      const identified = (await takeIn(ctx.project.dir, r.path, { original: i.path }))!;
       prepareProxy(ctx.project.dir, r.path);
       return { ...withColour(ctx.project.dir, r), ...identified, src: `media:${identified.id}` };
     },
@@ -1335,8 +1335,8 @@ export const OPERATIONS: Operation[] = tsxRouted([
       // what MOGA reads itself is taken in by kind below; anything else is kept as it is, a file a code layer loads
       const read = ext === '.json' || DOCUMENT_EXTS.includes(ext) || ext === '.mogapkg' || base.toLowerCase().endsWith('.moga.zip');
       const media = mediaKind(base) ?? (read ? null : 'file');
-      const named = (kind: MediaKind, p: string, linked?: { id: string; autoColour?: true }) => {
-        const identified = linked ?? identifyMedia(ctx.project.dir, p, kind === 'video' ? { original: i.data || i.upload ? undefined : i.path } : undefined)!;
+      const named = async (kind: MediaKind, p: string, linked?: { id: string; autoColour?: true }) => {
+        const identified = linked ?? (await takeIn(ctx.project.dir, p, kind === 'video' ? { original: i.data || i.upload ? undefined : i.path } : undefined))!;
         if (kind === 'video' && !path.isAbsolute(p)) prepareProxy(ctx.project.dir, p);
         const r = withColour(ctx.project.dir, {
           kind,
