@@ -333,7 +333,9 @@ pub fn mix<'a>(
             };
             (dur, last, Box::new(move |k| read(first + k)))
         };
-        let (begin, end) = (start.max(0), (start + last).min(frames as i64));
+        // a room in its effects rings on past its last frame, at the gain the sound ended with
+        let ring = (crate::effects::ring(&s.effects) * rate).ceil() as i64;
+        let (begin, end) = (start.max(0), (start + last + ring).min(frames as i64));
         if begin >= end {
             continue;
         }
@@ -359,7 +361,7 @@ pub fn mix<'a>(
                 }
                 y
             };
-            let t = k as f64 / rate;
+            let t = k.min(last) as f64 / rate;
             let g = (s.level(t) * s.fade(t, len)) as f32;
             let o = n as usize * CHANNELS;
             out[o] += x[0] * g;
@@ -668,6 +670,31 @@ mod tests {
             .zip(&whole[o..])
             .fold(0f32, |a, (p, w)| a.max((p - w).abs()));
         assert!(worst < 1e-4, "{worst}");
+    }
+
+    #[test]
+    fn a_rooms_tail_rings_on_past_the_end_of_its_sound() {
+        let pcm = wave(440.0, 0.5, 1.0);
+        let s = Sound {
+            src: "a".into(),
+            effects: vec![with("reverb", &[("size", 80.0), ("mix", 50.0)])],
+            ..Default::default()
+        };
+        let m = mix(std::slice::from_ref(&s), |_| Some(&pcm), 0.0, 8.0)
+            .unwrap()
+            .unwrap();
+        // the file ends at 1 s; its room is still heard after, and has faded by the end of its ring
+        assert!(peak(&m, 1.05, 1.5) > 0.01, "{}", peak(&m, 1.05, 1.5));
+        let ring = crate::effects::ring(&s.effects);
+        assert!(ring > 1.0 && ring < 6.0, "{ring}");
+        assert!(peak(&m, 1.0 + ring - 0.1, 8.0) < 1e-3);
+        // with no room nothing is heard past its end
+        let dry = Sound {
+            effects: vec![],
+            ..s
+        };
+        let m = mix(&[dry], |_| Some(&pcm), 0.0, 2.0).unwrap().unwrap();
+        assert_eq!(peak(&m, 1.0, 2.0), 0.0);
     }
 
     #[test]

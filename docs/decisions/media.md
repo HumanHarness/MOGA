@@ -456,7 +456,11 @@ The limiter is the master's true-peak limiter, so a sound with one is late by it
 ahead for: nothing moves later. The reverb is Freeverb's design (Jezar at Dreampoint, public domain: eight damped
 feedback combs into four all-passes per side, the right side's delays a little longer), its lengths taken to 48 kHz;
 `size` sets the combs' feedback, `damping` their low-pass, `width` how much each side hears the other, `mix` the share
-of the room, and `predelay` how long before the room answers. Its tail ends where the sound does.
+of the room, and `predelay` how long before the room answers. Its tail rings on past the end of its sound, as a
+channel's reverb insert does in a mixer: the sound is heard for as long again as its largest room takes to fall 80 dB
+after its pre-delay (`ring` in engine/format sound_effects.rs, which the track writes on the sound as `tail`), at the
+level it ended with, so a fade-out fades the room with it. The export's mix, the native preview and the browser's all
+play that long.
 
 A preview starts in the middle of a sound: a window in the browser, a seek natively. Each runs the sound's effects from
 a second before (`PREROLL`), or, with a reverb, as long before as its room takes to fall 80 dB (`preroll`: some 9 s for

@@ -91,13 +91,15 @@ export function voices(list: Sound[], from: number, url: (src: string) => string
     for (const [t, v] of x.gain ?? []) if (t > off) gain.push([start + t - off, v]);
     const mixed = !!(x.map || x.effects?.length);
     const stream = mixed ? null : streamOf?.(x.src);
+    // a room in its effects rings on past its end (the engine mixes the tail)
+    const len = dur + (mixed ? (x.tail ?? 0) : 0);
     out.push({
       url: url(x.src),
       ...(stream ? { stream } : {}),
       ...(mixed ? { mixed: x } : {}),
       start,
       skip: mixed ? off : (x.in ?? 0) + off,
-      ...(Number.isFinite(dur) ? { len: dur } : {}),
+      ...(Number.isFinite(len) ? { len } : {}),
       fade,
       gain,
     });

@@ -61,6 +61,10 @@ pub struct Sound {
     /// seconds (duck_music) takes away
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clock: Option<f64>,
+    /// seconds its effects go on sounding once it ends (a room's tail, [`crate::sound_effects::ring`]): it is heard
+    /// that much past its end
+    #[serde(skip_serializing_if = "is_zero")]
+    pub tail: f64,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -276,10 +280,12 @@ fn sound(n: &Node, clock: &Clock) -> Option<Sound> {
             Time::Shift(zero) if zero != 0.0 => Some(zero),
             _ => None,
         },
+        tail: 0.0,
     };
     // each effect's values as its keys are read: on the clock its sound is placed on (keys written from the sound's
     // start are moved there with it, as its volume's are)
     s.effects = effects(n, |t| clock.parent(at + t), dur);
+    s.tail = crate::sound_effects::ring(&s.effects);
     if !n.same_speed() || matches!(clock.time, Time::Map(_)) {
         s.map = time_map(n, clock, at, dur);
         s.skip = s.map.first()?.1;
@@ -455,6 +461,26 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_with_a_room_says_how_long_it_rings_past_its_end() {
+        let t = track_of(
+            r#"<Audio id="dry" src="v.wav"><Compressor id="c" /></Audio>
+<Audio id="small" src="v.wav"><Reverb id="r1" size={20} /></Audio>
+<Audio id="large" src="v.wav"><Reverb id="r2" size={[{ at: 0, value: 20 }, { at: 1, value: 95 }]} predelay={50} /></Audio>"#,
+        );
+        let tail = |id: &str| t.sounds.iter().find(|s| s.id == id).unwrap().tail;
+        assert_eq!(tail("dry"), 0.0);
+        // a keyed size counts at its largest, and the room answers after its pre-delay
+        assert!(
+            tail("small") > 0.5 && tail("small") < tail("large"),
+            "{} {}",
+            tail("small"),
+            tail("large")
+        );
+        let json = serde_json::to_value(t.sounds.iter().find(|s| s.id == "dry").unwrap()).unwrap();
+        assert!(json.get("tail").is_none());
+    }
+
+    #[test]
     fn a_sound_effect_takes_only_its_own_values_in_their_range_and_only_inside_a_sound() {
         let codes = |body: &str| errors_of(body).into_iter().map(|e| e.0).collect::<Vec<_>>();
         assert_eq!(
@@ -523,6 +549,7 @@ mod tests {
                 pitch: None,
                 effects: vec![],
                 clock: None,
+                tail: 0.0,
             }]
         );
         let json = serde_json::to_value(&t).unwrap();

@@ -569,9 +569,11 @@ fn mix_through<'a>(
         }
     };
     let frames = (len * RATE as f64).round() as i64;
+    // a room in its effects rings on past its end, at the gain the sound ended with
+    let ring = moga_gpu::effects::ring(&s.effects);
     for (n, lr) in out.chunks_mut(CHANNELS).enumerate() {
         let t = from + n as f64 / rate - s.at;
-        if t < 0.0 || t >= len {
+        if t < 0.0 || t >= len + ring {
             continue;
         }
         let x = t * RATE as f64;
@@ -579,7 +581,7 @@ fn mix_through<'a>(
         let f = (x - i as f64) as f32;
         let [a, b] = fx.get(i, frames, &mut source);
         let [c, d] = fx.get(i + 1, frames, &mut source);
-        let g = (s.level(t) * s.fade(t, len)) as f32;
+        let g = (s.level(t.min(len)) * s.fade(t.min(len), len)) as f32;
         lr[0] += (a + (c - a) * f) * g;
         lr[1] += (b + (d - b) * f) * g;
     }
@@ -891,6 +893,60 @@ mod tests {
                 },
             );
         }
+        let worst = whole
+            .iter()
+            .zip(&out)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        assert!(worst < 1e-4, "worst {worst}");
+    }
+
+    /// A room's tail rings on past the end of its sound, played from a seek into it as the export mixes it there.
+    #[test]
+    fn a_rooms_tail_past_the_sound_is_heard_as_the_export_mixes_it() {
+        use moga_gpu::effects::{Effect, Level};
+        let have = PER_WIN;
+        let pcm: Vec<f32> = (0..have)
+            .flat_map(|i| {
+                let v =
+                    (0.5 * (std::f64::consts::TAU * 330.0 * i as f64 / RATE as f64).sin()) as f32;
+                [v, v]
+            })
+            .collect();
+        let mut s = sound(0.5, 0.0, None);
+        s.effects = vec![Effect {
+            kind: "reverb".into(),
+            values: [("size", 70.0), ("mix", 50.0)]
+                .iter()
+                .map(|(k, v)| (k.to_string(), Level::Still(*v)))
+                .collect(),
+            choice: None,
+        }];
+        // just after the file ends
+        let (from, len) = (0.5 + have as f64 / RATE as f64 + 0.1, 0.5);
+        let whole = moga_gpu::mix::mix(std::slice::from_ref(&s), |_| Some(&pcm), from, len)
+            .expect("mixes")
+            .expect("its room is heard there");
+        let mut out = vec![0f32; whole.len()];
+        let mut fx = Fx::new(&s);
+        for (k, chunk) in out.chunks_mut(512 * CHANNELS).enumerate() {
+            let at = from + (k * 512) as f64 / RATE as f64;
+            mix_through(
+                &s,
+                have,
+                at,
+                RATE as f64,
+                chunk,
+                &mut Stretch::default(),
+                &mut fx,
+                |win| {
+                    let a = win * PER_WIN * CHANNELS;
+                    pcm.get(a..(a + PER_WIN * CHANNELS).min(pcm.len()))
+                },
+            );
+        }
+        let loudest = out.iter().fold(0f32, |a, v| a.max(v.abs()));
+        assert!(loudest > 0.01, "{loudest}");
         let worst = whole
             .iter()
             .zip(&out)

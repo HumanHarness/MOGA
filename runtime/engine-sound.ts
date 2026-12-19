@@ -46,7 +46,8 @@ export function engineMixer(
       if (!(dur > 0 && Number.isFinite(dur))) return null;
       const one = { src, video: s.video, in: s.in, dur: s.dur, map: s.map, pitch: s.pitch, effects: s.effects };
       return {
-        meta: { frames: Math.round(dur * RATE), rate: RATE, channels: CHANNELS },
+        // and as long again as its effects ring once it ends
+        meta: { frames: Math.round((dur + (s.tail ?? 0)) * RATE), rate: RATE, channels: CHANNELS },
         read: async (a: number, b: number) => {
           const got = await e.ask<{ frames: number }>({ op: 'mix', sounds: [one], from: a / RATE, len: (b - a) / RATE });
           // no frames: silent there (held, or past its file)

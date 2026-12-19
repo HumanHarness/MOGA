@@ -538,6 +538,8 @@ export type Sound = {
   /** At another speed: [seconds from its start, its file's second] points joined by straight lines, in place of `in + t`. */
   map?: [number, number][];
   /** Its own effects, in order, before its volume (engine/src/effects.rs). */ effects?: import('./sound-effect.ts').SoundEffect[];
+  /** Seconds its effects go on sounding once it ends (a `<Reverb>`'s tail, engine/format sound_effects.rs `ring`). */
+  tail?: number;
   /** At another speed, whether its pitch moves with it; kept when not said (engine/src/mix.rs `Pitch`). */
   pitch?: 'keep' | 'shift';
 };

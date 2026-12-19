@@ -58,6 +58,33 @@ pub struct Effect {
     pub choice: Option<String>,
 }
 
+/// Freeverb's comb lengths at 44.1 kHz (Jezar at Dreampoint, 2000, public domain) and how much longer the right
+/// side's are: the engine's reverb runs them (engine/src/effects.rs), and how long a room rings is read from them here.
+pub const REVERB_COMBS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+pub const REVERB_SPREAD: usize = 23;
+
+/// Seconds a sound's `effects` go on sounding once it stops: as long as its largest room (`<Reverb>`) takes to fall
+/// 80 dB, after its pre-delay; 0 with no room. A keyed size counts at its largest.
+pub fn ring(effects: &[Effect]) -> f64 {
+    effects
+        .iter()
+        .filter(|e| e.kind == "reverb")
+        .map(|e| {
+            let most = |name: &str, default: f64| {
+                e.values.get(name).map_or(default, |l| match l {
+                    Level::Still(v) => *v,
+                    Level::Curve(p) => p.iter().map(|q| q.1).fold(f64::MIN, f64::max),
+                })
+            };
+            let size = most("size", 50.0) / 100.0;
+            let feedback = (0.7 + 0.28 * size.clamp(0.0, 1.0)).min(0.999);
+            let loops = (1e-4f64).ln() / feedback.ln();
+            let longest = (REVERB_COMBS[REVERB_COMBS.len() - 1] + REVERB_SPREAD) as f64 / 44_100.0;
+            loops * longest + most("predelay", 10.0).max(0.0) * 1e-3
+        })
+        .fold(0.0, f64::max)
+}
+
 /// One value an effect takes, as an agent or a panel reads it: its name, range, unit and default, in the fields of
 /// the Web Audio Modules parameter descriptor (`id`, `label`, `type`, `minValue`, `maxValue`, `defaultValue`, `units`).
 #[derive(Clone, Copy, Debug, Serialize)]

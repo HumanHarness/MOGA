@@ -16,7 +16,8 @@
 
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
-pub use moga_format::sound_effects::{Effect, KINDS, Kind, Level, Param, camel, kind};
+pub use moga_format::sound_effects::{Effect, KINDS, Kind, Level, Param, camel, kind, ring};
+use moga_format::sound_effects::{REVERB_COMBS as COMBS, REVERB_SPREAD as SPREAD};
 
 use crate::loudness::Limiter;
 use crate::mix::RATE;
@@ -460,10 +461,9 @@ impl Chain {
 
 /// Freeverb's tuning (Jezar at Dreampoint, 2000, public domain): eight feedback combs in parallel, each with a one-pole
 /// low-pass in its loop (the damping), into four all-passes in series, per channel, the right channel's delays 23
-/// samples longer so the two sides differ. The lengths are its 44.1 kHz ones taken to 48 kHz.
-const COMBS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+/// samples longer so the two sides differ (the combs' lengths are the format's, which reads how long a room rings from
+/// them). The lengths are its 44.1 kHz ones taken to 48 kHz.
 const PASSES: [usize; 4] = [556, 441, 341, 225];
-const SPREAD: usize = 23;
 const INPUT: f64 = 0.015;
 const WET: f64 = 3.0;
 
@@ -559,21 +559,9 @@ pub fn denoise_param(effects: &[Effect]) -> Option<String> {
 
 /// Seconds a chain of `effects` started from silence is run before the first frame heard, so what it holds then (a
 /// filter's ring, a compressor's release, a room's tail) is as running the whole sound leaves it: [`PREROLL`], or as
-/// long as its largest room takes to fall 80 dB.
+/// long as its largest room rings ([`ring`]).
 pub fn preroll(effects: &[Effect]) -> f64 {
-    effects
-        .iter()
-        .filter(|e| kind(&e.kind).is_some_and(|k| k.tag == "Reverb"))
-        .map(|e| {
-            let size = e.values.get("size").map_or(0.5, |l| match l {
-                Level::Still(v) => v / 100.0,
-                Level::Curve(p) => p.iter().map(|q| q.1).fold(0.0, f64::max) / 100.0,
-            });
-            let feedback = (0.7 + 0.28 * size.clamp(0.0, 1.0)).min(0.999);
-            let loops = (1e-4f64).ln() / feedback.ln();
-            loops * (COMBS[COMBS.len() - 1] + SPREAD) as f64 / 44_100.0
-        })
-        .fold(PREROLL, f64::max)
+    ring(effects).max(PREROLL)
 }
 
 /// An effect's value `name` at `t`, its default when not written, kept in its range.

@@ -86,6 +86,9 @@ test('the browser stage hands a sound with effects to its engine to mix, from wh
   );
   assert.equal(plain!.mixed, undefined);
   assert.equal(plain!.skip, 2);
+  // a room rings on past the sound's end, and the engine's mix of it is played that much longer
+  const [room] = voices([{ src: 'a.wav', at: 2, dur: 4, effects: [{ kind: 'reverb', values: {} }], tail: 2.5 }], 3, (s) => s);
+  assert.equal(room!.len, 3 + 2.5);
 });
 
 test(
