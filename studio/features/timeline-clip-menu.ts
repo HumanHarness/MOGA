@@ -1,7 +1,7 @@
 // A clip's right-click menu on the timeline (docs/decisions/timeline.md §7): its own sound off or on (set_layers muted),
 // a video's sound split off onto an audio clip under it, the video muted (separate_audio), and the frame a video in a
-// TSX composition shows at the playhead held for two seconds (freeze_frame, docs/decisions/media.md#freeze). One
-// change, one undo each.
+// TSX composition shows at the playhead held for two seconds (freeze_frame, docs/decisions/media.md#freeze), and an
+// effect or a voice changer put on a TSX clip's sound (sound-menu.ts). One change, one undo each.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
@@ -11,6 +11,7 @@ import { playhead, refresh, tell, timelineComposition } from '../store';
 import type { MenuEntries } from '../ui/menu';
 import { rows, type RowEdit } from './timeline-rows';
 import { errorWords } from './error-words';
+import { soundEntries as effectsOf } from './sound-menu';
 
 function write(...[op, input, w = here()]: RowEdit<'freeze_frame' | 'set_layers' | 'separate_audio'>) {
   const name = untracked(timelineComposition);
@@ -30,7 +31,9 @@ const HOLD = 2;
 export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
   if (locked) return [];
   const r = untracked(rows);
-  const tsx = !!r?.rows.some((x) => x.tsx?.tag === 'Video' && x.id === c.element);
+  const tag = r?.rows.find((x) => x.tsx && x.id === c.element)?.tsx?.tag;
+  const tsx = tag === 'Video';
+  const name = untracked(timelineComposition);
   const at = untracked(playhead);
   const fps = r?.fps ?? 30;
   return [
@@ -42,6 +45,8 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
       testID: `menu-clip-freeze-${c.element}`,
     },
     ...(c.sound ? soundEntries(c, w) : []),
+    // its own effects, in a composition written in TSX, where they are nodes inside it
+    ...((tag === 'Audio' || tag === 'Video') && name ? [{ type: 'separator' as const }, ...effectsOf(name, c.element, w)] : []),
   ];
 }
 

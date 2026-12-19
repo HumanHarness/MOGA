@@ -11257,6 +11257,20 @@
       "file": "studio/features/tsx-nodes.tsx"
     },
     {
+      "id": "tsx-effect-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Row",
+      "file": "studio/features/effect-rows.tsx"
+    },
+    {
+      "id": "tsx-effect-values-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/effect-rows.tsx"
+    },
+    {
       "id": "tsx-global",
       "panel": null,
       "panels": ["chat", "graph", "market", "preview", "timeline"],

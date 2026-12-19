@@ -5,10 +5,12 @@
 // away with delete_elements. Part of the operation registry (DP6).
 import { editTree } from '../../core/tsx-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
-import { freeId, type TsxEl } from '../../core/tsx-tree.ts';
+import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
+import { VOICE_PRESETS, type VoicePreset } from '../../core/voice-presets.ts';
 import { coded } from '../../core/error-code.ts';
+import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
-import { soundEffectKinds } from '../tsx-compile.ts';
+import { soundEffectKinds, type SoundEffectKind } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
@@ -34,6 +36,68 @@ const TAGS = [
 ];
 
 const ids = (els: TsxEl[]): string[] => els.flatMap((e) => [e.id, ...ids(e.children)]);
+
+/** The TSX file a composition is written in: sound effects are nodes of a TSX <Audio> or <Video>. */
+function soundFile(ctx: Context, composition: string): string {
+  const rel = tsxOf(ctx, { composition });
+  if (!rel) throw new Error(`${composition} is not a TSX composition: sound effects are nodes of a TSX <Audio> or <Video>`);
+  return rel;
+}
+
+type Put = { effect: string; values?: Record<string, number>; choice?: string; at?: number; id?: string };
+
+/** The tree with these effects put in the sound `element`, in order, after the ones it holds (or from `at`); a
+ * Denoise always first, as it is worked out on the whole file before the others run. Refused, the tree as it was, on
+ * a value the effect does not take or a choice it does not have. */
+function putEffects(tree: TsxTree, element: string, kinds: SoundEffectKind[], puts: Put[]) {
+  const found = findElement(tree, element);
+  if ('why' in found) throw new Error(found.why);
+  if (found.el.tag !== 'Audio' && found.el.tag !== 'Video') throw new Error(`${element} is a <${found.el.tag}>: an effect goes in an <Audio> or a <Video>`);
+  const taken = new Set(ids(tree.root));
+  let at = puts[0]?.at;
+  const effects: { id: string; tag: string; attrs: Record<string, string> }[] = [];
+  for (const i of puts) {
+    const kind = kinds.find((k) => k.tag === i.effect)!;
+    for (const name of Object.keys(i.values ?? {}))
+      if (!kind.params.some((p) => p.id === name)) throw new Error(`<${kind.tag}> takes ${kind.params.map((p) => p.id).join(', ')}; not ${name}`);
+    if (i.choice && !kind.choice) throw new Error(`<${kind.tag}> takes no choice: only <Eq> (shape) and <Denoise> (model) do`);
+    if (i.choice && !kind.choice!.values.includes(i.choice))
+      throw new Error(`<${kind.tag}> ${kind.choice!.id} is one of ${kind.choice!.values.join(', ')}; not ${i.choice}`);
+    if (i.id && taken.has(i.id)) throw coded('element/taken', { id: i.id }, `there is already an element "${i.id}"`);
+    const id =
+      i.id ??
+      freeId(
+        kind.tag.replace(/^./, (c) => c.toLowerCase()),
+        taken,
+      );
+    taken.add(id);
+    const attrs: Record<string, string> = {};
+    if (i.choice) attrs[kind.choice!.id] = `"${i.choice}"`;
+    for (const [k, v] of Object.entries(i.values ?? {})) attrs[k] = attrSource(v);
+    const parent = found.path.join('/');
+    const n = (findElement(tree, parent) as { el: TsxEl }).el.children.length;
+    const place = kind.tag === 'Denoise' ? 0 : Math.min(at ?? n, n);
+    tree = ok(editTree(tree, { edit: 'add', parent, element: { tag: kind.tag, id, attrs }, at: place }));
+    if (at !== undefined && kind.tag !== 'Denoise') at = place + 1;
+    effects.push({ id, tag: kind.tag, attrs });
+  }
+  return { tree, element: found.el.id, effects };
+}
+
+/** A preset as an agent reads it: `telephone: HighPass frequency 400, slope 24 + LowPass …`. */
+const recipe = (p: VoicePreset) =>
+  `${p.id}: ${p.effects
+    .map((e) =>
+      [
+        e.effect,
+        Object.entries(e.values ?? {})
+          .map(([k, v]) => `${k} ${v}`)
+          .join(', '),
+      ]
+        .join(' ')
+        .trim(),
+    )
+    .join(' + ')}`;
 
 export const SOUND_EFFECT_OPERATIONS: Operation[] = [
   {
@@ -70,36 +134,36 @@ export const SOUND_EFFECT_OPERATIONS: Operation[] = [
     },
     positional: ['composition', 'element', 'effect'],
     run: async (ctx, i) => {
-      const rel = tsxOf(ctx, { composition: i.composition });
-      if (!rel) throw new Error(`${i.composition} is not a TSX composition: sound effects are nodes of a TSX <Audio> or <Video>`);
-      const kind = (await soundEffectKinds()).find((k) => k.tag === i.effect)!;
-      for (const name of Object.keys(i.values ?? {}))
-        if (!kind.params.some((p) => p.id === name)) throw new Error(`<${kind.tag}> takes ${kind.params.map((p) => p.id).join(', ')}; not ${name}`);
-      if (i.choice && !kind.choice) throw new Error(`<${kind.tag}> takes no choice: only <Eq> (shape) and <Denoise> (model) do`);
-      if (i.choice && !kind.choice!.values.includes(i.choice))
-        throw new Error(`<${kind.tag}> ${kind.choice!.id} is one of ${kind.choice!.values.join(', ')}; not ${i.choice}`);
+      const rel = soundFile(ctx, i.composition);
+      const kinds = await soundEffectKinds();
       return checked(ctx, rel, () => {
-        let tree = readTsx(ctx.project.dir, rel).tree;
-        const found = findElement(tree, i.element);
-        if ('why' in found) throw new Error(found.why);
-        if (found.el.tag !== 'Audio' && found.el.tag !== 'Video')
-          throw new Error(`${i.element} is a <${found.el.tag}>: an effect goes in an <Audio> or a <Video>`);
-        const taken = new Set(ids(tree.root));
-        if (i.id && taken.has(i.id)) throw coded('element/taken', { id: i.id }, `there is already an element "${i.id}"`);
-        const id =
-          i.id ??
-          freeId(
-            kind.tag.replace(/^./, (c) => c.toLowerCase()),
-            taken,
-          );
-        const attrs: Record<string, string> = {};
-        if (i.choice) attrs[kind.choice!.id] = `"${i.choice}"`;
-        for (const [k, v] of Object.entries(i.values ?? {})) attrs[k] = attrSource(v as number);
-        // worked out on the whole file before the others run: always first
-        const at = kind.tag === 'Denoise' ? 0 : Math.min(i.at ?? found.el.children.length, found.el.children.length);
-        tree = ok(editTree(tree, { edit: 'add', parent: found.path.join('/'), element: { tag: kind.tag, id, attrs }, at }));
-        writeTsxTree(ctx.project.dir, rel, tree);
-        return { composition: i.composition, element: found.el.id, effect: { id, tag: kind.tag, attrs } };
+        const { tree, element, effects } = putEffects(readTsx(ctx.project.dir, rel).tree, i.element, kinds, [i as Put]);
+        return { ...writeTsxTree(ctx.project.dir, rel, tree), composition: i.composition, element, effect: effects[0]! };
+      });
+    },
+  },
+  {
+    name: 'add_voice_preset',
+    fr: 'FR1',
+    mutates: true,
+    description: `Change how a sound's voice sounds by name, in one edit (one undo): the effects that make it put inside its <Audio> or <Video>, after the ones it holds, each then tuned and keyframed as any effect is (set_param on its id). ${VOICE_PRESETS.map(recipe).join('; ')}. Put it on just one line: split the sound there first (split_element).`,
+    input: {
+      type: 'object',
+      required: ['composition', 'element', 'preset'],
+      properties: {
+        composition: S.composition,
+        element: { type: 'string', minLength: 1, description: 'The <Audio> or <Video> whose sound it changes, by id or path' },
+        preset: { enum: VOICE_PRESETS.map((p) => p.id) },
+      },
+    },
+    positional: ['composition', 'element', 'preset'],
+    run: async (ctx, i) => {
+      const rel = soundFile(ctx, i.composition);
+      const kinds = await soundEffectKinds();
+      const preset = VOICE_PRESETS.find((p) => p.id === i.preset)!;
+      return checked(ctx, rel, () => {
+        const { tree, element, effects } = putEffects(readTsx(ctx.project.dir, rel).tree, i.element, kinds, preset.effects);
+        return { ...writeTsxTree(ctx.project.dir, rel, tree), composition: i.composition, element, preset: preset.id, effects };
       });
     },
   },

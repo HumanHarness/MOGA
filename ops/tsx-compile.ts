@@ -8,6 +8,7 @@ import { isTsxPath } from '../core/tsx-tree.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { coded, isErrorCode } from '../core/error-code.ts';
 import { load, type Full } from './format-full.ts';
+import type { SoundEffectKind } from '../core/sound-effect.ts';
 
 /** One element of a compiled composition. start and duration are seconds, as written (absent when an expression). */
 /** composition: the file of the composition it places (`<Intro id="intro" />`). */
@@ -152,15 +153,10 @@ export async function tsxCameras(dir: string, rel: string, frame = 0): Promise<i
 
 /** The effects a sound may hold (engine/format/src/sound_effects.rs `KINDS`): each tag with its values' names,
  * ranges, units and defaults, as a Web Audio Modules parameter descriptor writes them. */
+export type { SoundEffectKind };
 export async function soundEffectKinds(): Promise<SoundEffectKind[]> {
   return JSON.parse((await load()).sound_effects()) as SoundEffectKind[];
 }
-export type SoundEffectKind = {
-  tag: string;
-  label: string;
-  params: { id: string; label: string; type: 'float' | 'int'; minValue: number; maxValue: number; defaultValue: number; units: string; keys: boolean }[];
-  choice?: { id: string; label: string; values: string[] };
-};
 
 export async function nodeAttributes(tag: string) {
   return JSON.parse((await load()).node_attributes(tag)) as Record<string, { type: string; keyable: boolean; range?: [number, number] }> | null;

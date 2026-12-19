@@ -241,7 +241,7 @@ export const reviewed = {
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',
       'add_elements delete_composition apply_preset apply_tool_console',
       'apply_tool_gesture place_nodes nest_composition use_template bake_expression expression_bake_target',
-      'normalize_loudness measure_loudness add_sound_effect list_sound_effects duck_music',
+      'normalize_loudness measure_loudness add_sound_effect add_voice_preset list_sound_effects duck_music',
     ].join(' '),
   },
   keyframes: {

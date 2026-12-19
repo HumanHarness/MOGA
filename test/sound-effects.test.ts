@@ -151,3 +151,52 @@ test('a voice changer is put on a sound as any effect and heard in the mix', { s
   assert.ok(horn.truePeak < plain.truePeak - 3, JSON.stringify({ plain, horn }));
   await assert.rejects(run('add_sound_effect', { composition: 'film', element: 'voice', effect: 'PitchShift', values: { semitones: 30 } }), /semitones/);
 });
+
+test('a voice changer is put on by name in one edit, its effects in order, each tuned and keyed afterwards as any effect', async () => {
+  await run('put_composition', {
+    name: 'film',
+    tsx: film('<HighPass id="clean" frequency={80} />'),
+  });
+  const put = await run('add_voice_preset', {
+    composition: 'film',
+    element: 'voice',
+    preset: 'telephone',
+  });
+  assert.deepEqual(
+    put.effects.map((e: any) => [e.tag, e.attrs]),
+    [
+      ['HighPass', { frequency: '{400}', slope: '{24}' }],
+      ['LowPass', { frequency: '{3200}', slope: '{24}' }],
+      ['Distortion', { drive: '{8}' }],
+    ],
+  );
+  // after what the sound held, under ids of their own, and the file's new text answered as read_tsx answers it
+  assert.deepEqual(
+    put.tree.root[0].children.find((c: any) => c.id === 'voice').children.map((c: any) => c.id),
+    ['clean', 'highPass', 'lowPass', 'distortion'],
+  );
+  assert.match(put.text, /<Distortion id="distortion" drive=\{8\} \/>/);
+  await run('set_param', {
+    composition: 'film',
+    element: 'distortion',
+    name: 'drive',
+    t: 0,
+    value: 0,
+  });
+  await run('set_param', {
+    composition: 'film',
+    element: 'distortion',
+    name: 'drive',
+    t: 2,
+    value: 20,
+  });
+  assert.match(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), /drive=\{\[/);
+  await assert.rejects(
+    run('add_voice_preset', {
+      composition: 'film',
+      element: 'voice',
+      preset: 'alien',
+    }),
+    /preset/,
+  );
+});
