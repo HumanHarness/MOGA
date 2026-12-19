@@ -19,6 +19,7 @@ import { isBytes, type Applied, type Bytes, type Change, type Files } from '../c
 import type { Agreed } from '../ops/live-options.ts';
 import { LiveSync, hubMedia, type Socket } from '../ops/live-sync.ts';
 import { FetchStamps, KeyWait } from '../ops/live-sealed.ts';
+import { Unread } from '../ops/live-unread.ts';
 import { entryAt, setUpload } from '../ops/media-ids.ts';
 import { mediaStateOf } from '../ops/media-state.ts';
 import { addSink, type Entry } from '../core/log.ts';
@@ -42,6 +43,7 @@ const made = await fetch(`${url}/v1/projects`, {
 });
 const ROOM = ((await made.json()) as { id: string }).id;
 KeyWait.RETRY = 50;
+Unread.RETRY = 50;
 
 const log: Entry[] = [];
 after(addSink((e) => log.push(e), 'debug'));
@@ -492,14 +494,83 @@ function onWay(was: Buffer) {
   return { dir, fetching, stamps, abs: path.join(dir, 'media/f.bin') };
 }
 
-test('a file on its way that cannot be read when looked at is changed here: its fetch ends, nothing throws', () => {
+/** Makes reading `abs` fail as a file another app holds exclusively does (EBUSY; EACCES and EPERM alike) while
+ * writing it stays possible; answers what lets it be read again. */
+function busy(abs: string) {
+  const { openSync, readFileSync } = fs;
+  const reads = (p: unknown, flag: unknown) => typeof p === 'string' && path.resolve(p) === abs && (flag === undefined || flag === 'r');
+  const no = () => Object.assign(new Error(`EBUSY: resource busy or locked, open '${abs}'`), { code: 'EBUSY' });
+  fs.openSync = ((p: fs.PathLike, flag?: fs.OpenMode, mode?: fs.Mode) => {
+    if (reads(p, flag)) throw no();
+    return openSync(p, flag ?? 'r', mode);
+  }) as typeof fs.openSync;
+  fs.readFileSync = ((p: fs.PathOrFileDescriptor, o?: unknown) => {
+    if (reads(p, (o as { flag?: string } | undefined)?.flag)) throw no();
+    return readFileSync(p, o as never);
+  }) as typeof fs.readFileSync;
+  return () => {
+    fs.openSync = openSync;
+    fs.readFileSync = readFileSync;
+  };
+}
+
+test('a file on its way that cannot be read when looked at stays on its way until it can be, and nothing throws', () => {
   const { dir, fetching, stamps, abs } = onWay(crypto.randomBytes(1000));
-  // in its place now something that cannot be read as a file (EISDIR; EBUSY, EACCES and a removal meanwhile alike)
-  fs.rmSync(abs);
-  fs.mkdirSync(abs);
-  // before, the read's error came out of the look: a timer's look stopped the app, a fetch's never finished
+  // another app writes a new version and holds it while it does: the stamp changed, the bytes cannot be read
+  const free = busy(abs);
+  try {
+    fs.writeFileSync(abs, crypto.randomBytes(1200));
+    // before, an unreadable file was taken as written over: the fetch ended and the next read sent it as removed
+    assert.deepEqual(stamps.ended(dir, fetching, new Map(), {}), []);
+    assert.equal(fetching.size, 1, 'still on its way');
+    assert.ok(stamps.unsure.has('media/f.bin'), 'not put in place over it while it cannot be read');
+    // something in its place that is no file is no answer either
+    fs.rmSync(abs);
+    fs.mkdirSync(abs);
+    assert.deepEqual(stamps.ended(dir, fetching, new Map(), {}), []);
+    fs.rmSync(abs, { recursive: true });
+    fs.writeFileSync(abs, crypto.randomBytes(1300));
+  } finally {
+    free();
+  }
+  // readable again, other bytes: written here, the fetch ends
   assert.deepEqual(stamps.ended(dir, fetching, new Map(), {}), ['media/f.bin']);
-  assert.equal(fetching.size, 0);
+  assert.equal(stamps.unsure.size, 0);
+});
+
+test('a file here that cannot be read is never sent as removed, and goes as a change once it can be read', async () => {
+  const [X, D] = ['media/busy.bin', 'locales/busy.json'];
+  const one = copy(oneDir, 'one');
+  await live(one, 'one');
+  const a = crypto.randomBytes(40_000);
+  write(one, X, a);
+  write(one, D, '{ "a": "1" }\n');
+  await until(() => roomSha(X) === sha(a) && JSON.stringify(saved.files[D] ?? '').includes('"1"'), 'both in the room');
+  await one.idle();
+  const from = applied.length;
+  // another app writes both and holds them while it does: the copy sees new stamps and cannot read them
+  const b = crypto.randomBytes(45_000);
+  const freeX = busy(path.join(oneDir, X));
+  const freeD = busy(path.join(oneDir, D));
+  try {
+    write(one, X, b);
+    write(one, D, '{ "a": "2" }\n');
+    await settle();
+    await one.idle();
+    assert.ok(!landed(X, undefined, from) && !landed(D, undefined, from), 'never sent as removed');
+    assert.equal(roomSha(X), sha(a), 'the room keeps its x');
+    assert.ok(JSON.stringify(saved.files[D]).includes('"1"'), 'and its document');
+  } finally {
+    freeD(); // the last stub first: each puts back what was there before it
+    freeX();
+  }
+  assert.equal(shaHere(oneDir, X), sha(b), 'the bytes here stay');
+  // nothing touches them again: once they can be read they go, as any change here
+  await until(() => roomSha(X) === sha(b), 'the new x reaches the room');
+  await until(() => JSON.stringify(saved.files[D] ?? '').includes('"2"'), 'the new document reaches the room');
+  assert.ok(!landed(X, undefined, from) && !landed(D, undefined, from));
+  await one.idle();
+  one.stop();
 });
 
 test('a file on its way replaced by other bytes of the same size and time is changed here, whatever the hash cache says', () => {

@@ -145,6 +145,9 @@ export class KeyWait {
  * fetch waits as long as the key is away, so the person may well write the file meanwhile. */
 export class FetchStamps {
   private readonly at: Map<string, string>;
+  /** Files on their way with a new stamp that cannot be read now (ops/live-unread.ts): neither written over nor the same
+   * yet, so their fetch stays and what arrives is not put over them until they can be read. */
+  readonly unsure = new Set<string>();
   constructor(kept?: Record<string, string>) {
     this.at = new Map(Object.entries(kept ?? {}));
   }
@@ -163,9 +166,16 @@ export class FetchStamps {
       if (!fetching.has(f)) continue;
       const [was, sha] = kept.split(' ');
       const now = stampOf(dir, f);
+      this.unsure.delete(f);
       // absent: not here by design (still to come, or left in the cloud), never a removal here
       if (now === was || now === '-') continue;
-      if (sha && plainSha(path.join(dir, f), f, cache, was.split(':')[2] === now.split(':')[2]) === sha) {
+      const is = sha ? plainSha(path.join(dir, f), f, cache, was.split(':')[2] === now.split(':')[2]) : null;
+      // there and not readable now (another app may be writing it): looked at again by its old stamp until it can be
+      if (is === undefined) {
+        this.unsure.add(f);
+        continue;
+      }
+      if (is === sha) {
         this.at.set(f, `${now} ${sha}`); // touched: the same bytes, looked at by their new stamp from now on
         continue;
       }
@@ -188,9 +198,9 @@ const stampOf = (dir: string, rel: string) => {
 };
 /** A file's plain sha256 (needs no key): the cache's when it has the file as it is and the file is the one it was (`same`
  * inode: a file moved into place keeping the size and time is another), else read here (the cache is left as it is: an
- * entry there may be sealed). Undefined when it cannot be read (busy, not allowed, a folder, gone meanwhile): bytes
- * written over a fetch are then taken as changed, as any write is, and a look never throws for it (a timer's look
- * would stop the app, a fetch's would never finish). */
+ * entry there may be sealed). Undefined when it cannot be read (busy, not allowed, a folder, gone meanwhile): neither a
+ * write over a fetch nor the same bytes until it can be read (taken for a write, the fetch ended and the next read sent
+ * the file as removed), and a look never throws for it (a timer's look would stop the app, a fetch's never finish). */
 function plainSha(abs: string, rel: string, cache: Record<string, Cached>, same: boolean): string | undefined {
   try {
     const st = fs.statSync(abs);

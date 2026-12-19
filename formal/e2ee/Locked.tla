@@ -24,6 +24,8 @@
 \* Not modelled: a version is its bytes, so the same bytes named by other chunks (encryption turned on or off: sealed
 \* against plain, writeLocal's sameOnDisk) and a lazy copy's file left in the cloud (away) are outside this model;
 \* test/e2ee-live.test.ts checks that only bytes on disk, never a pointer on its way or away, count as those bytes.
+\* Nor is a file that is there but cannot be read now (sync.md#unreadable): it is never a removal or a write until it
+\* can be read, so it only delays an Edit; test/e2ee-locked.test.ts checks it with a read that answers EBUSY.
 EXTENDS Naturals
 
 CONSTANTS Fixed, EditEnds, StateLooks, MaxV
