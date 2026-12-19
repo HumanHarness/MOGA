@@ -465,8 +465,7 @@ export function setSpan(from: number, to: number, at = from) {
     const n = { ...s, ...next };
     selection.set(n);
     carryNodePick(s, n);
-  }
-  else if (ranged) selection.set({ scope: 'range', ...next, label: tr('pick.range') });
+  } else if (ranged) selection.set({ scope: 'range', ...next, label: tr('pick.range') });
   else selection.set({ scope: 'frame', t: next.from, label: tr('scope.frame') });
   seek(at0(at));
 }
