@@ -142,8 +142,8 @@ test('a ready proxy is decoded in place of the file, exactly at the asked time',
   const ctx = createContext(dir);
   t.after(() => ctx.renderer.close());
   const f = path.join(dir, 'media', 'clip.mp4');
-  // H.264 stays in software everywhere; only HEVC on macOS goes to VideoToolbox
-  assert.deepEqual(stillSource(dir, 'media/clip.mp4', f), { file: f, hw: false });
+  // H.264 stays in software everywhere; only HEVC goes to a hardware decoder
+  assert.deepEqual(stillSource(dir, 'media/clip.mp4', f), { file: f });
   const proxy = await makeProxy(dir, 'media/clip.mp4');
   assert.ok(proxy);
   const from = stillSource(dir, 'media/clip.mp4', f);

@@ -6,10 +6,11 @@
 // - From the H.264 proxy where one is made (ops/proxy.ts anyProxy): a 720p H.264 file with a key frame every half
 //   second, decoded exactly at the asked time in 40-55 ms, against 170-360 ms for a key frame of a 4K source (Mac mini,
 //   M2 Pro, #2164). Its colour is read through the same look as the source's.
-// - Otherwise, on macOS, an HEVC source's key frame is decoded by VideoToolbox (`-hwaccel videotoolbox`, frames back
-//   in memory, scaled on the CPU): half the time and about 60 % less CPU with the system's decoder service counted. Other
-//   codecs stay in software, where the hardware path costs as much or more (H.264 the same time, ProRes 34 % slower),
-//   and VideoToolbox's own scaler is slower than scaling the decoded frame on the CPU.
+// - Otherwise an HEVC source's key frame is decoded in hardware, its frame back in memory and scaled on the CPU:
+//   VideoToolbox on macOS (half the time, about 60 % less CPU with the system's decoder service counted), Direct3D 11
+//   on Windows (a third less time; BEAR-PC, i5-12600KF, RTX 3090). Other codecs stay in software, where opening a
+//   hardware decoder per still costs as much as or more than the frame (H.264 the same or 50 % slower, ProRes slower or
+//   not decoded in hardware at all), and VideoToolbox's own scaler is slower than scaling the decoded frame on the CPU.
 // - Decoded small: scaled to the lane's height in the decoder's process and handed back as raw pixels, so no full-size
 //   picture is written or read.
 // - Kept on disk as small WebPs in out/strips/ within its share of the cache disk (ops/disk-budget.ts stripBudget),
@@ -111,13 +112,19 @@ function rgba(rgb: Uint8Array, n: number): Uint8ClampedArray {
 
 /** Where a still is decoded from: the file, whether its time is decoded exactly (a proxy, whose key frames are not
  * the source's), and whether the platform's hardware decoder reads it. */
-export type StillSource = { file: string; exact?: boolean; hw?: boolean };
+export type StillSource = { file: string; exact?: boolean; hw?: string };
 
-/** Where `src`'s stills come from: its ready proxy, else the file itself, through VideoToolbox when it is HEVC on macOS. */
+/** The hardware decoder an HEVC file's still is read by, where it measured faster than software (#2164): VideoToolbox
+ * on macOS, Direct3D 11 on Windows (any GPU's; NVIDIA's CUDA is faster still but only there). None on Linux, not yet
+ * measured. */
+const HEVC_HW: Partial<Record<NodeJS.Platform, string>> = { darwin: 'videotoolbox', win32: 'd3d11va' };
+
+/** Where `src`'s stills come from: its proxy, else the file itself, through the hardware decoder when it is HEVC. */
 export function stillSource(dir: string, src: string, f: string): StillSource {
   const proxy = anyProxy(dir, src);
   if (proxy && fs.existsSync(proxy)) return { file: proxy, exact: true };
-  return { file: f, hw: process.platform === 'darwin' && probeMedia(f).video?.codec === 'hevc' };
+  const hw = HEVC_HW[process.platform];
+  return hw && probeMedia(f).video?.codec === 'hevc' ? { file: f, hw } : { file: f };
 }
 
 /** The ffmpeg arguments that decode one still of `s` at `a`, `w`×`h`, as raw RGB. */
@@ -133,7 +140,7 @@ export function stillArgs(s: StillSource | string, a: Asked, w: number, h: numbe
     '-skip_loop_filter',
     'all',
     // decoded in hardware, handed back in memory; a decoder that cannot open falls back to software
-    ...(hw ? ['-hwaccel', 'videotoolbox'] : []),
+    ...(hw ? ['-hwaccel', hw] : []),
     ...(a.key && !exact
       ? // the key frame at or before t (named by its own time), nothing else decoded
         ['-skip_frame', 'nokey', '-noaccurate_seek', '-ss', String(a.t + 5e-4)]

@@ -29,9 +29,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-v4/title', { timeout: 10000 });
     await app.wait(600);
-    // at the lane's own (medium) height: a strip and a thin body under it
+    // at a track's own (medium) height: a strip, and under it a body tall enough for a still to read
     expect(app.shows('id:timeline-clip-head-v4/title')).toBe(true);
     expect(app.shows('id:timeline-clip-body-v4/title')).toBe(true);
+    expect(app.layout('id:timeline-clip-body-v2/street')!.height).toBeGreaterThanOrEqual(24);
+    await app.screenshot(out(`timeline-clip-face-medium-${colorScheme}`));
+    // where the preview cannot draw (a machine with no GPU) its error notice covers the lowest track's header
+    if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
 
     // every track large: the text's words and the image's picture under their strips, the video's stills
     for (const t of TRACKS) {

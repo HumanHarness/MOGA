@@ -11,8 +11,9 @@ import { ClipStills } from './timeline-stills';
 
 /** The strip along a clip's top (px), when the clip is tall enough for something under it. */
 export const CLIP_HEAD = 16;
-/** A clip lower than this (px) is all strip: under it nothing would read. */
-const BODY_MIN = 10;
+/** Under the strip, less than this (px) is left empty, the clip all strip: a still or a line of words lower than it
+ * cannot be read (10 px of stills, what a 32 px track left, showed only smudges). */
+const BODY_MIN = 20;
 
 /** How a track's clip of a lane `lane` px tall is split: its strip's height and what is left under it (0: none). */
 export function faceOf(lane: number): { head: number; body: number } {

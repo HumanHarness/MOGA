@@ -50,8 +50,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:timeline-name-v1');
     await app.wait(500);
 
-    // a track's height from its menu: large is two lanes
+    // a track's height from its menu: medium (56 px, a track's own) to large (96 px)
     const lane = app.layout('id:timeline-head-row-v2')!.height;
+    expect(Math.abs(lane - 56)).toBeLessThan(2);
     await app.rightClick('id:timeline-head-row-v2');
     await app.waitFor('id:menu-timeline-height-v2', { timeout: 5000 });
     await app.hover('id:menu-timeline-height-v2');
@@ -59,7 +60,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:menu-timeline-height-large-v2', { timeout: 5000 });
     await app.press('id:menu-timeline-height-large-v2');
     await app.wait(800);
-    expect(Math.abs(app.layout('id:timeline-head-row-v2')!.height - lane * 2)).toBeLessThan(2);
+    expect(Math.abs(app.layout('id:timeline-head-row-v2')!.height - 96)).toBeLessThan(2);
     expect(Math.abs(app.layout('id:timeline-clip-v2/title')!.height - app.layout('id:timeline-head-row-v2')!.height)).toBeLessThan(lane / 2);
     await app.screenshot(out(`timeline-track-tools-picked-${colorScheme}`));
 
