@@ -33,6 +33,7 @@
     "find_silence": "Finding where a clip's sound is quiet needs its audio analysed, which no file edit can do; it gives cut its ranges (PR 1891, agreed by Vain).",
     "studio_map": "Answering what MOGA can do, and where, needs the Studio's own map of panels, features and controls (studio/onboarding/features.yml with the controls parsed from the Studio); no file in the project holds it (PR 2019 and 2116, agreed by VeReach).",
     "show_in_studio": "Showing the person a guided tour of the Studio, or a composition or asset in it, happens in their open Studio window; no file edit can do it (PR 2019 and 2116, agreed by VeReach).",
+    "add_captions": "Captions of a cut recording need every word's time worked out through each clip's offset, speed and place, which an agent writing them by hand gets wrong (issue 1871, agreed by VeReach).",
     "transcribe": "Writing down what is said in a video or sound needs a speech model run over its sound, which no file edit can do; an agent cuts speech and captions it by the words (issue 1871, agreed by VeReach).",
     "transcript": "Reading what transcribe wrote a stretch at a time: the whole file of a long recording is more than a turn can hold (issue 1871, agreed by VeReach)."
   }

@@ -103,7 +103,8 @@ export const editInputs = {
         type: 'array',
         minItems: 1,
         items: { type: 'string' },
-        description: 'The elements to move, by id or name; in a track composition, its clips (id or <track>/<clip>), from one track or several',
+        description:
+          'The elements to move, by id or name; in a track composition, its clips (id or <track>/<clip>), from one track or several, or a track id for all of its clips',
       },
       name: { ...formatFields.name, description: 'The new composition' },
       id: {
