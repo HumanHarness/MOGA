@@ -560,6 +560,40 @@ seconds; a vertical line shows where.
   (`turn-stretches`, `change-ranges`) and keep a small dot that opens that change, to undo it. A diff view along time
   (added, removed, changed, before and after) comes later.
 
+### 7.4.1 A video clip's stills
+
+<a id="stills"></a>
+
+_Accepted (#2164)._
+
+- **Slots.** A video clip's bar is cut into slots about as wide as a still at the lane's height, counted from the bar's
+  left (`core/clip-stills.ts`), so a scroll moves them with the bar. Each shows a still of its file, drawn over the
+  bar's colour behind its icon and name; until it comes the bar is its flat colour.
+- **A ladder of times per file.** A slot's middle goes to the nearest point of a grid of the file's time that doubles
+  per zoom level (1/8 s × 2^level, the smallest step at least as long as the slot shows), then to the key frame of the
+  file nearest that point when one lies within half a slot. A grid point of one level is one of every finer level and
+  slots lie closer together than the grid, so zooming in asks again for every time zooming out made; a scroll asks for
+  the same times. The key frames come from the container's index (the probe cache stills and proxies share,
+  `ops/references.ts keyFramesAsync`): nothing is decoded to find them. Every frame of an intra-only file is one.
+- **Fast frames first.** A key frame is decoded alone: the decoder skips every frame that is not one and its loop
+  filter, the demuxer seeks straight to it, and the frame is scaled to the lane's height (twice, for a Retina screen)
+  in the decoder's process and handed back as pixels, nothing full size written. The Studio asks for the key frames on
+  screen first, nearest the playhead, then the grid points that had none near (long-GOP camera files), decoded exactly;
+  meanwhile such a slot shows the nearest still made within its span.
+- **Kept.** Each still is a small WebP in `out/strips/` named by the file's fingerprint (size, first and last MiB), its
+  colour interpretation, the height and the time (`ops/clip-stills.ts`): never stale, and one still serves every clip of
+  the file at any in-point, every composition and every window. The folder keeps to its share of the cache disk (1 %,
+  256 MiB–2 GiB, `MOGA_STRIP_CACHE_MB`) and is the first to give back when the caches' total runs short
+  ([resources](resources.md#disk)).
+- **Never ahead of playing.** The stills are `later` work ([classes](resources.md#classes)): one ask at a time for the
+  whole Studio (`clip_stills`, a batch of at most 12 stills of one file), and on the server one place in the heavy-job
+  queue (`holdPlace { class: 'later' }`) that starts only with no other heavy work running, not while a window plays
+  late, and borrows its memory as `later`, giving it back (the batch stops) when something more pressing needs it. A
+  slot scrolled away before its turn is never asked for. Its decoder runs one thread, below the drawing thread.
+- **Not yet.** Hardware scaling in the decoder (VideoToolbox, D3D11, VA-API), stills from a proxy when one exists, and
+  shrinking frames the preview already decoded (#2094) into the strip come next; a software decoder of one thread
+  already makes a 4K key frame in well under a second.
+
 ### 7.5 Moving around
 
 <a id="moving-around"></a>
@@ -758,6 +792,11 @@ track cannot be deleted.
 - **What they are.** Under an open layer, one row per value it can animate (position, scale, rotation, opacity, its
   params…), in the order of its tab; values with keyframes first when opened by the keyframe chip. The lane draws the
   value's keyframes, and a faint line between two keyframes.
+- **On a track.** A track opens the clip picked on it (its chevron and keyframe chip appear with the clip's name once
+  one is), keyed by the clip's element, so another clip picked there shows its own rows and none picked shows none.
+  The rows' lanes move with the clip while it is dragged. Closed, a keyed clip draws its keyframes as small diamonds
+  along its foot (`RowClip.marks`, the first value with a keyframe at a moment shaping it), faded where they fall
+  outside a trimmed clip. Everything else here works on them as on a layer's.
 - **Their shape.** As in After Effects, a keyframe is drawn in two halves: the left one for how the value moves into
   it, the right one for how it moves out of it (`core/key-shape.ts`). Each half is a point where the curve meets it at
   speed (linear), a notch where the curve comes to rest there (eased: an ease-in, an ease-out at that end, a spring, the

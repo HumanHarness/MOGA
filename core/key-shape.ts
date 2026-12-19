@@ -41,3 +41,16 @@ export function keyShape(stops: readonly { ease?: unknown }[], i: number): KeySh
   const out = i + 1 < stops.length ? easeEnds(stops[i + 1]?.ease).start : null;
   return { in: into ?? out ?? 'linear', out: out ?? into ?? 'linear' };
 }
+
+/** A clip's keyframes as one row of marks along its foot (a track composition's clip, closed, docs/decisions/timeline.md
+ * §7.4): every value's keyframes, each moment once (to the frame), shaped as the first value with a keyframe there
+ * draws it. `t` is in seconds from the element's start, as each value's stops are. */
+export function keyMarks(values: readonly (readonly { t: number; ease?: unknown }[])[], fps: number): { t: number; shape: KeyShape }[] {
+  const at = new Map<number, KeyShape>();
+  for (const stops of values)
+    stops.forEach((s, i) => {
+      const f = Math.round(s.t * fps);
+      if (!at.has(f)) at.set(f, keyShape(stops, i));
+    });
+  return [...at.entries()].sort((a, b) => a[0] - b[0]).map(([f, shape]) => ({ t: f / fps, shape }));
+}

@@ -32,6 +32,7 @@ import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
 import type { LayerSwitches, RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
+import { keyMarks } from '../../core/key-shape.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
 import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 import { refused } from '../../core/error-code.ts';
@@ -467,6 +468,15 @@ function holdsOf(el: TsxEl, at: number, clip: { start: number; end: number }, le
   return from < clip.end - 1e-6 ? [{ start: +from.toFixed(6), end: clip.end }] : [];
 }
 
+/** Which second of its file a video shows at its start, and its speed (RowClip.plays): none when its time is an
+ * expression or a keyframed value. */
+function playsOf(el: TsxEl): { from: number; speed: number } | undefined {
+  if (el.tag !== 'Video' || el.attrs.time !== undefined) return;
+  const speed = numberOf(el, 'speed') ?? 1;
+  const offset = numberOf(el, 'offset') ?? 0;
+  return speed === null || offset === null ? undefined : { from: offset, speed };
+}
+
 /** What a sound or a video plays, to draw its waveform (RowClip.wave): its file, offset and speed, and its volume. None
  * when its speed or time is keyed (its source time is then not a straight line), or it names no file. */
 function waveOf(dir: string, el: TsxEl): RowClip['wave'] | undefined {
@@ -495,6 +505,17 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
   const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
+  // a track's clip's keyframes: its keyframe chip's counts and the marks along its foot (RowClip keys, marks)
+  const clipKeys = new Map<string, Pick<RowClip, 'keys' | 'marks'>>();
+  const keysOf = (el: TsxEl): Pick<RowClip, 'keys' | 'marks'> => {
+    const lists = Object.values(el.attrs).flatMap((src) => {
+      const v = valueOf(src);
+      return v.kind === 'keys' ? [v.stops.map((k) => ({ t: k.at, ease: k.ease }))] : [];
+    });
+    if (!lists.length) return {};
+    const frames = lists.reduce((n, l) => n + new Set(l.map((k) => Math.round(k.t * c.fps))).size, 0);
+    return { keys: { values: lists.length, frames }, marks: keyMarks(lists, c.fps) };
+  };
   // the layer row switches and label, as set_layers writes them (docs/decisions/tsx-format.md#switches)
   const switches = (el: TsxEl): LayerSwitches => {
     const out: LayerSwitches = {};
@@ -531,6 +552,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const span = { start, end: Math.max(start, end) };
       // a video has a time of its own (format 2.0): its file starts where its row does
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
+      const plays = file ? playsOf(el) : undefined;
       const wave = waveOf(ctx.project.dir, el);
       const clip = {
         element: id,
@@ -539,6 +561,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
         ...(switches(el).muted ? { muted: true } : {}),
         ...span,
         ...(holds.length ? { holds } : {}),
+        ...(plays ? { plays } : {}),
         ...(wave ? { wave } : {}),
       };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
@@ -554,6 +577,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
               own: camera ? camera.local.shutter > 0 : !!angle && Number(angle.slice(1, -1)) !== 0,
             }
           : null;
+      if (up.length === 2 && tracked) clipKeys.set(id, keysOf(el));
       rows.push({
         id,
         label: el.id,
@@ -608,7 +632,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           ...(on('sync') === false ? { sync: false } : {}),
           clips: rows
             .filter((r) => r.layer?.group === t.id)
-            .flatMap((r) => r.clips)
+            .flatMap((r) => r.clips.map((clip) => ({ ...clip, ...clipKeys.get(r.id), ...(r.tsx ? { tsx: r.tsx } : {}) })))
             .sort((a, b) => a.start - b.start),
         };
       })

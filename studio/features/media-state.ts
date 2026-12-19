@@ -44,6 +44,21 @@ async function read(input: RpcInput<'media_state'>, w = here()) {
 
 /** The media the composition or asset on the stage uses, by path. */
 const used = scoped<string[]>([]);
+/** The media the native stage's composition names as compiled (stage.rs `loaded`), imports, constants and component
+ * inputs followed, which `media_state` reads from the source alone; null when the stage cannot tell them all. */
+const staged = scoped<string[] | null>([]);
+
+/** The native stage drew a composition that names `names` (null: it cannot tell them all). */
+export function stageNames(names: string[] | null) {
+  staged.set(names && names.map((n) => n.slice(Math.max(0, n.indexOf('media/')))));
+}
+
+/** Whether the stage's composition may show `p`: named, under a pattern of its folder ({}, %, *), or not all told. */
+function staging(p: string): boolean {
+  const names = staged();
+  if (!names) return true;
+  return names.some((n) => n === p || (/[{%*]/.test(n) && p.startsWith(n.slice(0, n.lastIndexOf('/') + 1))));
+}
 
 /** One file's state (media/… or /media/…, as elements and tabs name it); undefined when not asked about yet. A file on
  * its way has got as far as its bar in the library (its job, imports.tsx) says, which hears it before anything else. */
@@ -148,7 +163,7 @@ function arrived(p: string) {
 }
 function redrawIfShown(p: string) {
   const shown = [reference(), mediaFile()].map((x) => x.replace(/^\//, ''));
-  if (used().includes(p) || shown.includes(p)) reviseProject();
+  if (used().includes(p) || shown.includes(p) || staging(p)) reviseProject();
 }
 
 // A project opened from the web (a sample, a public project) opens before its large media are in: they come now, each

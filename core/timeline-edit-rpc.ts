@@ -6,6 +6,7 @@ import { isGroup } from './core.ts';
 import { MAX_HOLD } from './tsx-freeze.ts';
 import { LABELS } from './labels.ts';
 import type { Compiled, Layer } from './types.ts';
+import type { KeyShape } from './key-shape.ts';
 import { timeFields } from './timeline-rpc.ts';
 
 /** A signed amount of time: seconds (-0.5), frames ("-12f") or beats ("2b"). */
@@ -54,6 +55,26 @@ export const timelineEditInputs = {
     type: 'object',
     required: ['composition'],
     properties: { composition: timeFields.composition },
+  },
+  clip_stills: {
+    type: 'object',
+    required: ['src'],
+    properties: {
+      src: { type: 'string', minLength: 1, description: "A video under media/ or linked, as timeline_rows names a clip's file (src)" },
+      height: { type: 'integer', minimum: 16, maximum: 256, default: 72, description: 'How high each still is, in pixels' },
+      stills: {
+        type: 'array',
+        maxItems: 64,
+        description:
+          "Times of the file to make, from its ladder (core/clip-stills.ts): key: true for a key frame's own time (decoded alone), else a grid point decoded exactly. Left out: only the ladder (its key frames) and the picture's size.",
+        items: {
+          type: 'object',
+          required: ['t'],
+          additionalProperties: false,
+          properties: { t: { type: 'number', minimum: 0 }, key: { type: 'boolean', default: false } },
+        },
+      },
+    },
   },
   trim_elements: {
     type: 'object',
@@ -458,7 +479,14 @@ export type TimedElement = {
 /** A clip on a track: its kind and label colour, the composition it shows, whether it can be heard (its own sound) and
  * is muted, and its window. */
 export type RowClip = {
+  /** A track composition's clip: how many of its values have keyframes, and how many there are (its keyframe chip). */
   keys?: LayerSwitches['keys'];
+  /** A track composition's clip: its keyframes as the small diamonds along its foot (core/key-shape.ts keyMarks), in
+   * seconds from its start. */
+  marks?: { t: number; shape: KeyShape }[];
+  /** A track composition in TSX: the clip's element as its layer row would carry it (TimelineRow.tsx), for the
+   * keyframe rows it opens under its track. */
+  tsx?: TimelineRow['tsx'];
   src?: string;
   element: string;
   name?: string;
@@ -475,6 +503,9 @@ export type RowClip = {
   /** Where a video holds one frame, in seconds of this composition: all of a clip at speed 0, and past the end of its
    * file, where its last frame stays (docs/decisions/media.md#freeze). Drawn hatched and marked as a still frame. */
   holds?: { start: number; end: number }[];
+  /** A video's file under it: the second of its file shown at the clip's start and how many of them play a second
+   * (its speed), for the stills drawn along it (docs/decisions/timeline.md#stills). Not when a time expression drives it. */
+  plays?: { from: number; speed: number };
   /** A sound's or a video's own sound, to draw its waveform (docs/decisions/timeline.md#clips): its file (`waveform`
    * reads its peaks), the second of the file the clip's start plays, the speed it plays at, and its volume (a gain, 1
    * as recorded), keyed or not, keys at seconds from the clip's start. Not when its speed or time is keyed. */
@@ -488,6 +519,8 @@ export const sourceOf = (el: Layer, at: number, nested: Compiled['nested']): Pic
   const start = at - Number(el.props?.in ?? 0) / rate;
   return { source: { start, end: start + n.frames / n.meta.fps / rate } };
 };
+/** A JSON video element's RowClip.plays: its file from `in` s at `rate`. */
+export const playsOf = (el: Layer): NonNullable<RowClip['plays']> => ({ from: Number(el.props?.in ?? 0) || 0, speed: Number(el.props?.rate ?? 1) || 1 });
 /** A layer's switches and colour as the timeline row header draws them (docs/decisions/timeline.md#row-header). */
 export type LayerSwitches = {
   off?: boolean;
@@ -547,8 +580,23 @@ export type TimelineRows = {
   markers?: { id: string; at: number; text: string }[];
 };
 
+/** A video's stills along a timeline clip (clip_stills): its ladder and picture size, or the stills made. */
+export type ClipStillsResult = {
+  src: string;
+  duration: number;
+  width: number;
+  height: number;
+  /** its key frames' times, seconds from its first frame (with no stills asked) */
+  keys?: number[];
+  /** its frame rate when every frame is a key frame (with no stills asked) */
+  intra?: number;
+  /** the stills there are of those asked, each a WebP under out/strips/: a time not among them is asked again later */
+  stills: { t: number; file: string }[];
+};
+
 export type TimelineEditResults = {
   timeline_rows: TimelineRows;
+  clip_stills: ClipStillsResult;
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
   set_track: { tracks: string[] };

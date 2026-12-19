@@ -12,6 +12,7 @@ import type { RpcResults } from '../../core/operation-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
 import type { Look } from '../ui/labels';
+import { rows } from './timeline-rows';
 import { lanesRoom, scrollPx } from './timeline-view';
 import { gainAt, levelFor } from './timeline-wave-math';
 
@@ -136,9 +137,14 @@ function draw(
 }
 
 /** A clip's waveform, under its name and icons. `x` places a time on the lanes, `per` is seconds a point. */
-export function ClipWave(props: { clip: RowClip; x: (t: number) => number; per: () => number; look: Look; picked: boolean; muted: boolean }) {
+export function ClipWave(props: { clip: RowClip; x: (t: number) => number; per: () => number; look: Look; picked: boolean; row: string }) {
   const w = here();
   const c = () => props.clip;
+  // its sound not heard: its own switch, or its track's or its layer row's
+  const muted = () => {
+    const r = rows()?.rows.find((x) => x.id === props.row);
+    return !!(c().muted || r?.muted || r?.layer?.muted);
+  };
   const left = () => props.x(c().start);
   const width = () => props.x(c().end) - left();
   // only what the lanes show: from the window's left edge (or the clip's), to its right edge (or the clip's)
@@ -157,7 +163,7 @@ export function ClipWave(props: { clip: RowClip; x: (t: number) => number; per: 
       <View
         class="absolute top-0 bottom-0"
         style={{ left: from(), width: to() - from(), pointerEvents: 'none' }}
-        accessibilityLabel={props.muted ? tr('timeline.clip_wave_muted') : tr('timeline.clip_wave')}
+        accessibilityLabel={muted() ? tr('timeline.clip_wave_muted') : tr('timeline.clip_wave')}
         testID={`timeline-wave-${c().element}${state() === 'ready' ? '' : '-waiting'}`}
       >
         <Canvas
@@ -173,7 +179,7 @@ export function ClipWave(props: { clip: RowClip; x: (t: number) => number; per: 
                 per: props.per(),
                 foot: c().type === 'video' || c().type === 'Video',
                 ink: token(props.picked ? 'background' : props.look.ink) as string,
-                alpha: props.muted ? 0.25 : 0.7,
+                alpha: muted() ? 0.25 : 0.7,
               },
               w,
             );

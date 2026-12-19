@@ -14,6 +14,7 @@ import type { PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
 import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base } from '../api';
+import { stageNames } from './media-state';
 import { bind, here } from '../scope';
 
 type Rate = { num: number; den: number };
@@ -25,6 +26,8 @@ type Loaded = {
   duration: number;
   pickable: Record<string, string>;
   tracks: boolean;
+  /** The media files it names, as compiled; null when they cannot all be told. */
+  media: string[] | null;
 };
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it (engine/format/src/boxes.rs). */
 type EngineBox = PreviewBox;
@@ -447,6 +450,7 @@ export function EngineView(props: {
       viewpoint={props.viewpoint?.() ?? null}
       onLoaded={bind(async (d: Loaded) => {
         meta = d;
+        stageNames(d.media ?? null);
         say({
           type: 'loaded',
           engine: true,

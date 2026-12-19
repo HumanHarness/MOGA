@@ -7,7 +7,7 @@
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
-import { composition, playhead, refresh, tell } from '../store';
+import { playhead, refresh, tell, timelineComposition } from '../store';
 import { here, scoped } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
@@ -127,7 +127,7 @@ export function easePicked(ease: string | number[], w = here(), picked: Readonly
   const r = rows();
   if (!picked.size || !r) return;
   const base = r.version ? { base: r.version } : {};
-  void rpc('ease_keyframes', { composition: composition(), keys: keysInput(picked, r.fps), ease, ...base }, w).then(
+  void rpc('ease_keyframes', { composition: timelineComposition(), keys: keysInput(picked, r.fps), ease, ...base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );
@@ -139,7 +139,7 @@ export function deletePickedKeys(w = here(), picked: ReadonlySet<string> = keyPi
   if (!picked.size || !r) return false;
   keyPicked.set(new Set([...keyPicked()].filter((id) => !picked.has(id))));
   const base = r.version ? { base: r.version } : {};
-  void rpc('delete_keyframes', { composition: composition(), keys: keysInput(picked, r.fps), ...base }, w).then(
+  void rpc('delete_keyframes', { composition: timelineComposition(), keys: keysInput(picked, r.fps), ...base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );
@@ -178,7 +178,7 @@ export function pasteKeys(w = here()): boolean {
   void rpc(
     'paste_keyframes',
     {
-      composition: composition(),
+      composition: timelineComposition(),
       at: Math.round(playhead() * fps) / fps,
       keys: copied.map((k) => ({ element: k.element, value: k.name, t: k.at / fps, v: k.v, ...(k.ease !== undefined ? { ease: k.ease } : {}) })),
       ...base,

@@ -342,6 +342,10 @@ _Avoid_: point of interest, aim, look-at
 The layer a camera keeps in focus (`focusOn`): its distance along that camera's own view axis, every frame, as it moves; it never turns or moves the camera. A camera has a focus target or a focus distance (`focusDistance`, px), never both. While it follows a target, a distance it had (keyed or worked out too) is parked whole in the file and comes back when the target is cleared ([decision](docs/decisions/camera.md#4b-picking-a-focus-target-issue-2001)).
 _Avoid_: camera target (where it looks), focus point, link focus
 
+**Camera follow** (跟随):
+A camera's eye carried after a layer by a spring the engine works out at every frame (`follow`, `followSpring` by bounce and duration), its own place then an offset from that layer. Not where it looks (its target) and not where it is sharp (its focus); never a path baked into keys ([decision](docs/decisions/camera.md#4c-following-a-layer-with-a-spring-issue-627)).
+_Avoid_: tracking, chase cam, baked follow, parent (a parent carries without lag)
+
 **Null**:
 A layer that is never drawn: a transform for others to be parented to, and controls for others to read. The usual camera rig is a camera parented to a null that turns.
 _Avoid_: dummy, empty, controller
@@ -460,6 +464,10 @@ _Avoid_: property row, sub-row, channel
 **Keyframe chip** (关键帧计数):
 The chip in a layer's timeline row header that counts how many of its values have keyframes; pressed, it opens only those values' keyframe rows (After Effects' U).
 _Avoid_: badge, keyframe count
+
+**Clip stills** (片段缩略帧):
+The stills drawn along a video clip's bar on the timeline, one per slot about as wide as a still at the lane's height, flat colour until they come. Each slot shows a time of its file's ladder: a key frame of the file (a frame its decoder makes alone, not an animation's keyframe) near a point of a grid that doubles per zoom level, else that point, so a zoom or a scroll shows stills already made ([decision](docs/decisions/timeline.md#stills)). Made in the background as `later` work and kept in `out/strips/`.
+_Avoid_: thumbnails, filmstrip, poster frames
 
 ### Motion and look
 
