@@ -335,8 +335,9 @@ curve and one camera gamut, kept with the file. What a clip is drawn as: its int
   interpretation against the CPU's conversion within 1.5 of 255. A conversion to RGB before the engine (swscale,
   a browser's RGBA) would expand the range and cut it off, so a Log clip reaches the renderer as its decoder's own
   planes: each backend is told the interpretation when it opens the clip (`Backend::open_clip`). The ffmpeg process
-  and libav hand its planes at 16 bits a sample in the file's range and sampling (`p016le`, `p216le`, `p416le`, range
-  kept), Media Foundation its P010 or NV12 (a Log clip it gives none of goes to ffmpeg), AVFoundation its Y′CbCr
+  and libav hand its planes in the file's range and sampling, at 16 bits a sample when it is deeper than 8 (`p016le`,
+  `p216le`, `p416le`) and at 8 when it is not (`nv12`, `nv16`, `nv24`: swscale widens 8-bit 4:2:0 by repeating its
+  bits, v·257, which read in steps of 256 put chroma half a code off centre and tinted every grey), Media Foundation its P010 or NV12 (a Log clip it gives none of goes to ffmpeg), AVFoundation its Y′CbCr
   (BT.709 when untagged), and the web driver copies the `VideoFrame`'s planes at their own depth, range and sampling
   (`runtime/engine-media.ts`, the protocol's `frame` with `ycbcr`). An H.264 proxy keeps a full-range source's range
   (ffmpeg squeezed it into limited range, code 1000 back as 923), so a proxy reads the same codes as its source;

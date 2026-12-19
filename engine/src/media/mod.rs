@@ -674,6 +674,41 @@ pub fn still_frames(timing: &Timing, rate: Rate) -> Vec<usize> {
 
 /// The frame times and end of a clip from its samples' presentation times and durations, in any order: sorted, the
 /// last one lasting as long as its own duration, or as the gap before it when it has none.
+/// The planes a camera Log clip decoded by FFmpeg (the `ffmpeg` and `libav` backends) is handed on in, from its pixel
+/// format's name: Y′CbCr as recorded, its own range and sampling, which the renderer reads as code values
+/// (yuv::Planes::reading). 16 bits for a clip deeper than 8, whose samples swscale shifts into the top bits; an 8-bit
+/// clip stays 8-bit (NV12, NV16 or NV24), because swscale widens 8-bit 4:2:0 to 16 bits by repeating its bits
+/// (v·257, 4:2:2 and 4:4:4 by a shift), which read in 8-bit steps of 256 put chroma half a code off its centre: a
+/// tint on every neutral grey, grown by the Log curve.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn log_planes(
+    pix: &str,
+    even: bool,
+    matrix: YuvMatrix,
+    full_range: bool,
+) -> crate::yuv::Packed {
+    use crate::yuv::{Chroma, Packed, Planes, Sampling};
+    let sampling = if pix.contains("444") {
+        Sampling::S444
+    } else if pix.contains("422") && even {
+        Sampling::S422
+    } else {
+        Sampling::S420
+    };
+    Packed {
+        planes: Planes {
+            matrix,
+            // deeper formats are named for their byte order (yuv420p10le, p010le); 8-bit ones are not
+            sixteen: pix.ends_with("le") || pix.ends_with("be"),
+            full_range,
+            chroma: Chroma::Linear,
+            codes: false,
+        },
+        sampling,
+        alpha: false,
+    }
+}
+
 /// What a backend read from a file once without decoding it (its frames' times, a sample table), kept for the process
 /// and shared by every clip that opens the file again while it is unchanged (the same length and modification time).
 /// A preview opens a file once per element that shows it: eight tracks cutting between four 4K files opened them 104
