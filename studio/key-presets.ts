@@ -48,11 +48,14 @@ export type Preset = {
   sections: Partial<Record<Scope, Record<string, PresetKeys>>>;
 };
 
-/** The presets a scope can choose from, MOGA's first. Scopes not listed keep MOGA's. */
+/** The presets a scope can choose from, its default first. Scopes not listed keep MOGA's. */
 export const CHOICES: Partial<Record<Scope, readonly string[]>> = {
-  tracks: ['moga', 'resolve', 'premiere', 'finalcut', 'jianying'],
+  tracks: ['jianying', 'moga', 'premiere', 'resolve', 'finalcut'],
   layers: ['moga', 'aftereffects'],
 };
+/** The preset a scope has until one is chosen: 剪映's on track compositions, the editor most people come from, so no
+ * key there is one MOGA made up; MOGA's elsewhere. */
+export const presetOf = (scope: Scope, chosen: Partial<Record<Scope, string>>) => chosen[scope] ?? CHOICES[scope]?.[0] ?? 'moga';
 
 /** Where the person is, for which scope's key wins. */
 export type Where = { graph: boolean; tracks: boolean };
@@ -94,7 +97,7 @@ export function keysIn(
 
 /** The keys the chosen preset gives `action` in `scope` (what "reset" goes back to). */
 export function presetKeys(scope: Scope, action: string, presets: Record<string, Preset>, chosen: Partial<Record<Scope, string>>, os: Os) {
-  const id = chosen[scope] ?? 'moga';
+  const id = presetOf(scope, chosen);
   const p = presets[id]?.sections[scope] ? presets[id] : presets.moga;
   return keysOn(p?.sections[scope]?.[action], os) ?? null;
 }
@@ -107,7 +110,7 @@ export function takes(
   chosen: Partial<Record<Scope, string>>,
   same: (a: string, b: string) => boolean,
 ) {
-  const p = presets[chosen[scope] ?? 'moga'];
+  const p = presets[presetOf(scope, chosen)];
   return !!p?.sections[scope] && !!p.over?.some((k) => same(k, keys));
 }
 

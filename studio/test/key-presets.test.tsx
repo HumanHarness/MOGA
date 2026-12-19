@@ -35,7 +35,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:key-tracks-split')).toBe(true);
     expect(app.shows('id:key-layers-split')).toBe(true);
     expect(app.shows('id:key-graph-graph-cut')).toBe(true);
-    await app.screenshot(out(`key-presets-moga-${colorScheme}`));
+    // nothing chosen yet: 剪映's keys on tracks, MOGA's on layers
+    expect(app.accessibility('id:keys-preset-tracks-jianying')?.selected).toBe(true);
+    expect(keyOf(app, 'tracks-trim-head')).toBe('Q');
+    expect(keyOf(app, 'layers-split')).toBe('B');
+    await app.screenshot(out(`key-presets-default-${colorScheme}`));
 
     // Premiere Pro's keys on tracks: split is Ctrl/⌘+K there, and the palette's row says what the key does on tracks
     await app.press('id:keys-preset-tracks-premiere');

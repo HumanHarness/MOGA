@@ -125,6 +125,14 @@ test('the products match their own documented keys for what MOGA has', () => {
   assert.equal(k('aftereffects', 'layers', 'shuttle-back'), null);
 });
 
+test("剪映's keys are the track compositions' until a preset is chosen, MOGA's elsewhere", () => {
+  const os = PLATFORMS[1]!;
+  assert.equal(presetKeys('tracks', 'split', PRESETS, {}, os), 'mod+b');
+  assert.equal(presetKeys('tracks', 'tool-select', PRESETS, {}, os), 'a');
+  assert.equal(presetKeys('tracks', 'tool-select', PRESETS, { tracks: 'moga' }, os), 'e');
+  assert.equal(presetKeys('layers', 'split', PRESETS, {}, os), 'b');
+});
+
 test("a person's own keys sit on the chosen preset and survive switching it", () => {
   const os = PLATFORMS[1]!;
   const own = { [slot('tracks', 'split')]: 'x' };

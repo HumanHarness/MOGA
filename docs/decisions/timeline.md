@@ -678,7 +678,8 @@ _Accepted (#2164)._
 | ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)                |
 | E / X / T             | Select, Blade, Ripple trim tool (tracks, [§7.8](#tools)) |
 
-Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset.
+Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset; on track
+compositions 剪映's is the default ([below](#key-scopes)).
 
 <a id="key-scopes"></a>
 
@@ -707,6 +708,9 @@ everywhere. J goes backward a frame each frame's time while paused (the stage pl
   Resolve, Q / W in Premiere). MOGA's preset keeps both on Resolve's and After Effects' keys, so no key a person knows
   from one of them closes a gap they expected to stay. Final Cut Pro trims on Option+[ / ] and 剪映 on Q / W (向左 /
   向右裁剪), both plain.
+- 轨道合成 starts on 剪映's preset until a person picks one (the editor most of them come from, so no key they press
+  there is one MOGA made up); 图层合成 starts on MOGA's. An action 剪映 has no key for (J K L, I / O, ripple delete,
+  nudge) is unbound there until set in Settings or another preset is picked. Choosing the default again stores nothing.
 - 剪映's preset is its own default panel (A select, B blade, ⌘/Ctrl+B split, Q / W trim, N snapping, P main track
   magnet), not a key MOGA made up. Setup's 「沿用你熟悉的剪辑软件的快捷键」 offers MOGA, 剪映, Premiere Pro, DaVinci Resolve,
   Final Cut Pro and After Effects, sets both scopes from it, and sends the answer as `editor_chosen` only when the

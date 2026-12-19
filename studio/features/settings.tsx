@@ -31,7 +31,7 @@ import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { section, settingsOpen, type Section } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
-import { actionsOf, choosePreset, chosen, custom, keyLabel, keysAt, PRESETS, resetScope, setKeys, shown, takenFrom, type Action } from '../shortcuts';
+import { actionsOf, choosePreset, custom, presetNow, keyLabel, keysAt, PRESETS, resetScope, setKeys, shown, takenFrom, type Action } from '../shortcuts';
 import { CHOICES, SCOPES, slot, type Scope } from '../key-presets';
 import { UpdateRow } from './update';
 import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
@@ -145,7 +145,7 @@ function KeysPage() {
             {CHOICES[scope] ? (
               <View class="flex-row flex-wrap items-center gap-(--space-3)">
                 <Segmented
-                  value={chosen()[scope] ?? 'moga'}
+                  value={presetNow(scope)}
                   onChange={(v) => choosePreset(scope, v)}
                   items={CHOICES[scope]!.map((p) => ({ value: p, label: PRESETS[p]!.name }))}
                   testID={`keys-preset-${scope}`}
