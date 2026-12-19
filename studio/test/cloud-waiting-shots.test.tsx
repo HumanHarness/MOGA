@@ -106,12 +106,14 @@ test('cloud waiting said only after it lasted', async () => {
     let looked = 0;
     for (const at of [0, 600, 1200]) {
       await app.wait(Math.max(0, askedAt + at - Date.now()));
-      const word = rail('云端');
-      // a look that came late proves nothing either way
+      const plain = rail('云端');
+      const said = rail('待上传');
+      const synced = app.shows('text:已同步');
+      // a look that ended late proves nothing either way; timed after all three, so a stall between them can't fail it
       if (Date.now() - askedAt >= WAIT_SAY_MS) break;
-      expect(word).toBe(true);
-      expect(rail('待上传')).toBe(false);
-      expect(app.shows('text:已同步')).toBe(false);
+      expect(plain).toBe(true);
+      expect(said).toBe(false);
+      expect(synced).toBe(false);
       looked++;
     }
     expect(looked).toBeGreaterThan(0);
