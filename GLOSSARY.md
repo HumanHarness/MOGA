@@ -441,6 +441,10 @@ _Avoid_: magnetic timeline, primary storyline
 The two kinds of composition the timeline shows ([decision](docs/decisions/timeline.md#kinds)): a layer composition (the default) has one row per element in element order, as After Effects; a track composition (`timeline: "tracks"`) puts elements on numbered tracks, as Premiere and CapCut.
 _Avoid_: AE mode, NLE mode
 
+**Clip** (片段):
+One item on a track of a track composition: a video, picture, sound, text or nested composition placed on a numbered track for a stretch of time. It is what a layer is in a layer composition, called by the word the timeline shows it as; search, @ and the Studio say 片段 for it there and 图层 elsewhere, and 图层/片段 where both can come up.
+_Avoid_: element (the TSX word, nodes included), 素材 (imported media), segment
+
 **Layer row** (图层行):
 The row a layer has to itself in a layer composition's timeline. Folding its layer group hides the row while the layer keeps its place in the composition.
 _Avoid_: track, clip

@@ -12,7 +12,8 @@ import { noteAsks } from './note-asks.ts';
 export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library } from '../ops/library.ts';
-import { elementsAbout, keysTags, mentionAttrs, noteOnTag, notesOf, type Keys } from '../ops/feedback.ts';
+import { elementsAbout, keysTags, nodePaths, nodesAttr, noteOnTag, notesOf, type Keys } from '../ops/feedback.ts';
+import { noteAttrs } from './note-attrs.ts';
 import { elementTimeAttrs, whereAttrs, whereOf } from '../ops/where.ts';
 import { tsxElementRef, tsxPointed, tsxShown, POINT_STYLE, type Shown } from './tsx-pointed.ts';
 import { tsxWhere } from '../ops/tsx-where.ts';
@@ -58,7 +59,7 @@ export type Region = { x: number; y: number; w: number; h: number };
 /** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string; keys?: Keys[] }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; nodes?: string[]; track?: string; keys?: Keys[] }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; on?: string /* a library item's comment: composition '' */; id: string };
 /** Where an orchestrator passed a message of the person's: an assignment it started for it, or one it sent it on to. */
@@ -366,8 +367,8 @@ export class Chats {
     if (q.kind === 'message') return `<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`;
     if (q.kind === 'moment') {
       const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
-      const about = { t: q.t, to: q.to, layers: q.layers, track: q.track, region: q.region };
-      const short = `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${q.track ? ` track="${q.track}"` : ''}/>`;
+      const about = { t: q.t, to: q.to, layers: q.layers, nodes: q.nodes, track: q.track, region: q.region };
+      const short = `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}${nodesAttr(q.nodes)}${q.track ? ` track="${q.track}"` : ''}/>`;
       return (brief ? short : this.pointed('moment', attrs, q.composition, about, '', undefined, shown)) + keysTags(q.keys);
     }
     if (q.kind === 'note') {
@@ -397,7 +398,7 @@ export class Chats {
     tag: string,
     attrs: string,
     composition: string,
-    about: { t: number; to?: number; layer?: string; layers?: string[]; track?: string; region?: Region },
+    about: { t: number; to?: number; layer?: string; layers?: string[]; nodes?: string[]; track?: string; region?: Region },
     text = '',
     self?: string,
     inPrompt?: Shown,
@@ -466,9 +467,8 @@ export class Chats {
   }
 
   private noteRef(tag: 'note' | 'mention' | 'looking-at', composition: string, n: ReturnType<typeof notesOf>[number], brief = false, shown?: Shown): string {
-    const attrs = `id="${n.id}" composition="${composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''}${n.layers?.length ? ` elements="${n.layers.join(', ')}"` : ''}${n.track ? ` track="${n.track}"` : ''}${n.region ? ` region="x ${Math.round(n.region.x)}, y ${Math.round(n.region.y)}, w ${Math.round(n.region.w)}, h ${Math.round(n.region.h)} (composition pixels)"` : ''}${mentionAttrs(n.mentions)}${n.frames?.length ? ` picture="${n.frames.join(', ')}"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
-    const head = tag === 'note' ? attrs : `kind="note" ${attrs}`;
-    return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, n, n.text, n.id, shown)) + keysTags(n.targets);
+    const [head, about] = [(tag === 'note' ? '' : 'kind="note" ') + noteAttrs(n, composition), { ...n, nodes: nodePaths(n.targets, composition) }];
+    return (brief ? `<${tag} ${head}>${n.text}</${tag}>` : this.pointed(tag, head, composition, about, n.text, n.id, shown)) + keysTags(n.targets);
   }
 
   /** One @-mention as the agent reads it (compose, and its chip's hover): what it is, and what is known about it (its

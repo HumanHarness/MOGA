@@ -136,6 +136,11 @@ export const noteInputs = {
         type: 'string',
         description: "With element: one node of that layer's graph the note is about (its id in the layer), kept as a node target after the element's",
       },
+      nodes: {
+        type: 'array',
+        items: { type: 'string' },
+        description: "With element: several nodes of that layer's graph the note is about together (their ids in the layer), as node does for one",
+      },
       track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
       keys: {
         type: 'array',
