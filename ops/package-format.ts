@@ -239,6 +239,8 @@ export type SourceManifest = {
   engine: string;
   /** Its components, each the file <name>.tsx at the package's top. */
   components: string[];
+  /** A layer's video and sound kept outside the zip by the Hub, as a bundle's media are. */
+  remote?: Remote;
   /** What the Marketplace finds it by (tags.ts). Outside the hash. */
   tags?: string[];
   /** Each file by its path in the package's folder, with the sha256 of its bytes. */
@@ -372,7 +374,9 @@ export function readAny(bytes: Uint8Array): {
     entries = unzipSync(bytes, {
       filter: (f) => {
         // a bundle's or a project's video and sound have a budget of their own; everything else, the package's
-        const media = [BUNDLE_PREFIX, PROJECT_PREFIX, MEDIA_PACKAGE_PREFIX].some((x) => f.name.startsWith(`${x}media/`)) && MEDIA_TYPES.includes(extOf(f.name));
+        const media =
+          [BUNDLE_PREFIX, PROJECT_PREFIX, MEDIA_PACKAGE_PREFIX, SOURCE_PREFIX].some((x) => f.name.startsWith(`${x}media/`)) &&
+          MEDIA_TYPES.includes(extOf(f.name));
         if (media) declaredMedia += f.originalSize;
         else declared += f.originalSize;
         count++;
@@ -432,7 +436,7 @@ export function readAny(bytes: Uint8Array): {
   const remote: Remote = {};
   for (const rel of Object.keys(m.files)) {
     if (files[rel]) continue;
-    const r = m.kind !== 'component' && m.kind !== 'source' ? m.remote?.[rel] : undefined;
+    const r = m.kind !== 'component' ? m.remote?.[rel] : undefined;
     if (!r) throw new Error(`the package lists ${rel} but does not hold it`);
     checkFileType(rel, rel.startsWith('media/'));
     if (!rel.startsWith('media/') || !Number.isSafeInteger(r.size) || r.size <= 0 || !Array.isArray(r.chunks))
@@ -501,7 +505,7 @@ export function zipPackage(
  * its zip, comes back as it was. */
 export function splitMedia(bytes: Uint8Array): { bytes: Uint8Array; media: Record<string, Uint8Array> } {
   const { manifest: m, files, previews, remote } = readAny(bytes);
-  if (m.kind === 'component' || m.kind === 'source') return { bytes, media: {} };
+  if (m.kind === 'component') return { bytes, media: {} };
   const media = Object.fromEntries(Object.entries(files).filter(([rel]) => rel.startsWith('media/') && MEDIA_TYPES.includes(extOf(rel))));
   if (!Object.keys(media).length) return { bytes, media };
   const kept = Object.fromEntries(Object.entries(files).filter(([rel]) => !media[rel]));
@@ -512,7 +516,7 @@ export function splitMedia(bytes: Uint8Array): { bytes: Uint8Array; media: Recor
 /** A bundle or project package whose remote media were fetched, whole again: each piece and each file checked against its hash. */
 export function joinMedia(bytes: Uint8Array, pieces: (rel: string, i: number, hash: string) => Uint8Array): Uint8Array {
   const { manifest: m, files, previews, remote } = readAny(bytes);
-  if (m.kind === 'component' || m.kind === 'source' || !Object.keys(remote).length) return bytes;
+  if (m.kind === 'component' || !Object.keys(remote).length) return bytes;
   const all = { ...files };
   for (const [rel, r] of Object.entries(remote)) {
     const parts = r.chunks.map((h, i) => {
@@ -540,7 +544,9 @@ function checkSource(m: SourceManifest, files: Record<string, Uint8Array>, remot
       throw new Error(`invalid component name ${JSON.stringify(c)}: lowercase letters, digits and hyphens`);
     if (!files[`${c}.tsx`]) throw new Error(`the package lists the component ${c} but holds no ${c}.tsx`);
   }
-  if (Object.keys(remote).length) throw new Error('a source package holds its files itself');
+  // A layer's video and sound sit under media/, kept apart on the Hub as a bundle's are.
+  for (const rel of Object.keys(remote))
+    if (!files[rel] && !MEDIA_TYPES.includes(extOf(rel))) throw new Error(`${rel}: only video and sound are kept outside a source package`);
 }
 
 function checkProject(m: ProjectManifest, files: Record<string, Uint8Array>): void {

@@ -82,7 +82,7 @@ export function packSource(
   if (!meta.name.startsWith('@')) throw new Error(`a source package is named @scope/name, as a composition imports it: ${meta.name}`);
   const skip = new Set(o.skip ?? []);
   const files = Object.fromEntries(Object.entries(folderFiles(dir)).filter(([rel]) => !skip.has(rel.split('/')[0]!)));
-  for (const rel of Object.keys(files)) checkFileType(rel);
+  for (const rel of Object.keys(files)) checkFileType(rel, rel.startsWith('media/'));
   const components = Object.keys(files)
     .filter((rel) => !rel.includes('/') && rel.endsWith('.tsx'))
     .map((rel) => rel.slice(0, -4))

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
@@ -166,4 +167,52 @@ test('Hub can retrieve identical placements under two package names and versions
     assert.ok(fs.existsSync(path.join(user.project.dir, 'packages', sent.name, 'badge.tsx')));
   }
   assert.equal(new Set([a.hash, b.hash, patch.hash]).size, 3);
+});
+test('a shared layer goes into the open composition at the playhead, for its own length, drawn where it was', async () => {
+  const ctx = project(graph);
+  const pkg = await run(ctx, 'pack_layer', spec);
+  const user = project('<Rect id="bg" w={1920} h={1080} x={960} y={540} duration={7}/>');
+  await assert.rejects(run(user, 'add_elements', { composition: 'shot', items: [{ package: spec.name }], start: 2 }), /hub_import/);
+  await run(user, 'import_package', { data: fs.readFileSync(pkg.file).toString('base64') });
+  const added = await run(user, 'add_elements', { composition: 'shot', items: [{ package: spec.name }], start: 2 });
+  assert.deepEqual(added.elements, [{ element: 'badge', start: 2, end: 6 }]);
+  const again = await run(user, 'add_elements', { composition: 'shot', items: [{ package: spec.name + '/badge' }], start: 0 });
+  assert.equal(again.elements[0].element, 'badge-2');
+  const text = fs.readFileSync(path.join(user.project.dir, 'compositions/shot.tsx'), 'utf8');
+  assert.equal(text.match(/import Badge from "@demo\/badge\/badge.tsx"/g)?.length, 1);
+  const times = [0.5, 1.5, 3.5];
+  const original = await tsxBoxesAt(
+    ctx.project.dir,
+    'compositions/shot.tsx',
+    times.map((t) => t + 1),
+  );
+  const placed = await tsxBoxesAt(
+    user.project.dir,
+    'compositions/shot.tsx',
+    times.map((t) => t + 2),
+  );
+  assert.ok('frames' in original && 'frames' in placed);
+  for (const [k, frame] of original.frames.entries()) {
+    const a = frame.find((n) => n.id === 'circle')!;
+    const b: TsxBox = placed.frames[k]!.find((n) => n.id.startsWith('badge/') && n.id.endsWith('/circle'))!;
+    assert.ok(b, JSON.stringify(placed.frames[k]!.map((n) => n.id)));
+    for (const [i, v] of a.quad.flat().entries()) assert.ok(Math.abs(v - b.quad.flat()[i]!) < 1e-6, `${times[k]}: ${a.quad} vs ${b.quad}`);
+  }
+});
+test('a layer with its video travels to the Hub in pieces and comes back whole', async () => {
+  const ctx = project('<Video id="badge" src="media/clip.mp4" x={960} y={540} w={640} h={360} duration={2}/>');
+  const clip = path.join(ctx.project.dir, 'media/clip.mp4');
+  fs.mkdirSync(path.dirname(clip), { recursive: true });
+  fs.writeFileSync(clip, crypto.randomBytes(3 * 1024 * 1024));
+  const plan = await run(ctx, 'layer_dependencies', pick);
+  assert.deepEqual(plan.dependencies, ['media/clip.mp4']);
+  const args = { ...spec, name: '@demo/clip', expected: plan.revision };
+  const pkg = await run(ctx, 'pack_layer', args);
+  assert.ok(pkg.files.includes('media/clip.mp4'));
+  await run(ctx, 'hub_publish', args);
+  const user = createContext(tmpProject());
+  await run(user, 'hub_import', { name: '@demo/clip' });
+  const rel = 'packages/@demo/clip/media/clip.mp4';
+  assert.deepEqual(fs.readFileSync(path.join(user.project.dir, rel)), fs.readFileSync(clip));
+  assert.ok(fs.readFileSync(path.join(user.project.dir, 'packages/@demo/clip/badge.tsx'), 'utf8').includes(rel));
 });
