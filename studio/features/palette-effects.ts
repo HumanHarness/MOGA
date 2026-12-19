@@ -5,6 +5,7 @@
 // that cannot take a picture effect (a picture, a video, a layer with no Draw and Output) is skipped, and one notice
 // says how many were added and which were not. Each add is the node search's (graph-search.tsx addKind): the effect
 // goes at the end of the chain before Output; with one layer its row opens in the tab column, its values under it.
+// The sound effects' cards (palette-sounds.ts) sit under the same chip and go on sound clips the same way.
 import { t as tr } from 'nsh/i18n';
 import { EFFECT_PRESETS, presetFits } from '../../core/effect-presets.ts';
 import { tell } from '../store';
@@ -18,19 +19,30 @@ import { findLayer } from './tsx-pick';
 import { tsxPick } from './tsx-picked';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { EFFECT_PREVIEWS } from '../presets/effects/index';
+import { applySound, isSoundEffect, soundEffectEntries, soundName, takesSound } from './palette-sounds';
 
 /** A preset's words (studio/locales/effects.yml has one name and one hint per preset of core/effect-presets.ts). */
 const said = (key: string) => tr(key as Parameters<typeof tr>[0]);
 
-/** The layer whose wand opened the palette, which takes the effect over the pick; null when opened otherwise. */
+/** The layer or clip whose wand opened the palette, which takes the effect over the pick; null when opened otherwise. */
 export const effectFor = scoped<string | null>(null);
+/** Which cards a wand opened the palette on: a layer's picture effects, a clip's sound effects; null for both. */
+export const effectSort = scoped<'picture' | 'sound' | null>(null);
 /** How the palette opens on its 效果 chip, its field empty (palette.tsx sets it; this module cannot import it). */
 const opening = scoped<() => void>(() => {});
 export const onEffectsOpen = (open: () => void) => opening.set(open);
-/** Opens the palette on the effects, for this layer (a layer's wand). */
-export function openEffects(layer: string) {
+/** Opens the palette on the effects, for this layer (a layer's wand) or this sound clip (a clip's wand). */
+export function openEffects(layer: string, sort: 'picture' | 'sound' = 'picture') {
   effectFor.set(layer);
+  effectSort.set(sort);
   opening()();
+}
+
+/** Whether an element takes the card's effect: a sound card a clip that makes sound, a picture card a layer that draws. */
+export function effectFits(id: string, el: TsxEl): boolean {
+  if (isSoundEffect(id)) return takesSound(el);
+  const preset = EFFECT_PRESETS.find((p) => p.id === id);
+  return !!preset && presetFits(el, preset).ok;
 }
 
 /** The layers an effect chosen now goes on: the wand's, else what is picked (a node or wire picks its layer). */
@@ -46,7 +58,10 @@ export function effectEntries(): Entry[] {
   if (!tsxOpen()) return [];
   const to = effectTargets();
   const where = to.length ? tr('effects.to', { layers: to.join('、') }) : tr('effects.pick_first');
-  return EFFECT_PRESETS.map((p) => {
+  const sort = effectSort();
+  const sounds = sort === 'picture' ? [] : soundEffectEntries(where);
+  if (sort === 'sound') return sounds;
+  const pictures = EFFECT_PRESETS.map((p) => {
     const name = said(`effects.${p.id}`);
     const hint = said(`effects.${p.id}_hint`);
     const kind = KIND_WORDS[p.tag]?.() ?? p.tag;
@@ -63,6 +78,7 @@ export function effectEntries(): Entry[] {
       ...(EFFECT_PREVIEWS[p.id] ? { preview: EFFECT_PREVIEWS[p.id] } : {}),
     };
   });
+  return [...pictures, ...sounds];
 }
 
 /** Adds the preset to each target layer that can take it (the wand's or the picked ones, else the one it was dropped
@@ -73,6 +89,17 @@ export type Show = (layer: string, node: string) => void;
 export async function applyEffect(id: string, targets: string[] = effectTargets(), show: Show = () => {}): Promise<void> {
   const preset = EFFECT_PRESETS.find((p) => p.id === id);
   effectFor.set(null);
+  effectSort.set(null);
+  if (isSoundEffect(id)) {
+    const name = soundName(id);
+    if (!targets.length) return tell(tr('effects.nothing_picked_sound', { name }));
+    const r = await applySound(id, targets);
+    return tell(
+      r.skipped.length
+        ? tr('effects.sound_added_some', { ok: String(r.ok), no: String(r.skipped.length), skipped: r.skipped.join('、') })
+        : tr('effects.sound_added', { name, n: String(r.ok) }),
+    );
+  }
   if (!preset) return;
   const name = said(`effects.${id}`);
   if (!targets.length) return tell(tr('effects.nothing_picked', { name }));
@@ -108,7 +135,7 @@ export async function applyEffect(id: string, targets: string[] = effectTargets(
 }
 
 // ---- dragging an effect card onto a layer (VeReach, 2026-12-20): the card carries its preset, a layer's row in the tab
-// column takes it and the effect goes on that layer alone, whatever is picked.
+// column takes it and the effect goes on that layer alone, whatever is picked; a sound card goes on a sound clip's row.
 type EffectDrag = { effect: string };
 const isEffectDrag = (v: unknown): v is EffectDrag => typeof v === 'object' && v !== null && typeof (v as EffectDrag).effect === 'string';
 /** What a card is dragged with. */
@@ -116,11 +143,12 @@ export const effectDrag = (id: string): EffectDrag => ({ effect: id });
 /** The palette's close, which a drop calls before it writes (palette.tsx sets it). */
 const closing = scoped<() => void>(() => {});
 export const onEffectDropped = (close: () => void) => closing.set(close);
-/** A layer's row as a place to drop an effect on: lit while a card is over it. Only a `<Layer>` takes one. */
+/** A row as a place to drop an effect on: lit while a card is over it. A `<Layer>` takes a picture effect, a clip that
+ * makes sound a sound effect. */
 export function effectDrop(layer: TsxEl, show: Show) {
-  if (layer.tag !== 'Layer') return {};
+  if (layer.tag !== 'Layer' && !takesSound(layer)) return {};
   return {
-    canDrop: isEffectDrag,
+    canDrop: (v: unknown) => isEffectDrag(v) && isSoundEffect(v.effect) === takesSound(layer),
     onDrop: (e: { value: unknown }) => {
       if (!isEffectDrag(e.value)) return;
       closing()();

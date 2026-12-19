@@ -22,6 +22,7 @@ import { Picture } from '../ui/surface';
 import type { Ref } from '../api';
 import { Cover, frameKey, Thumb, wantSoon } from './library-cover';
 import { ElementCover, elementFrameKey, ElementThumb } from './element-cover';
+import { SoundCover } from './palette-sound-cover';
 
 /** An element as the search operation finds it (search kind element). */
 export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group'> & { at?: number };
@@ -45,6 +46,8 @@ export type Entry = {
   effect?: string;
   /** A picture shipped with the Studio for its cover (an effect's before and after). */
   preview?: ImageAsset;
+  /** Sounds shipped with the Studio for its cover (a sound effect's test sound as it is and with it): their addresses. */
+  sound?: { effect: string; original: string };
 };
 export type Group = ChipKind | 'open' | 'recent' | 'now';
 export type Item = { entry: Entry; group: Group };
@@ -191,6 +194,7 @@ const sameEntry = (a: Entry, b: Entry) =>
   a.row === b.row &&
   a.thumb === b.thumb &&
   a.preview === b.preview &&
+  a.sound?.effect === b.sound?.effect &&
   (a.el === b.el || (!!a.el && !!b.el && a.el.type === b.el.type && a.el.in === b.el.in && a.el.time === b.el.time && a.el.text === b.el.text));
 
 /** One thing found: a card in the grid, a row in the list. Its picture is drawn once it has come near the screen, and
@@ -283,6 +287,8 @@ function Found(props: {
                 <View class="overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
                   <Image src={e().preview!} class="absolute inset-0 h-full w-full object-cover" testID={`palette-preview-${e().key}`} />
                 </View>
+              ) : e().sound ? (
+                <SoundCover id={e().key} sound={e().sound!} icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
               ) : e().thumb ? (
                 <View class="overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
                   <Picture src={e().thumb!} class="absolute inset-0 h-full w-full object-cover" />

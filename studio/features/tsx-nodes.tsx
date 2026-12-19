@@ -515,7 +515,7 @@ function LayerRow(props: { layer: TsxEl }) {
           tools={
             <>
               <If when={sound() && composition() && !viewOnlyNow() && !keys()}>
-                <EffectAdd composition={composition()!} element={clipName()} id={props.layer.id} />
+                <EffectAdd id={props.layer.id} />
               </If>
               <If when={props.layer.tag === 'Layer' && !viewOnlyNow() && !keys()}>
                 <LayerEffectAdd layer={props.layer} />

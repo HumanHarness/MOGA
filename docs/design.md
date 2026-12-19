@@ -26,6 +26,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/sound-track.ts`
   - `core/sound-effect.ts`
   - `core/voice-presets.ts`
+  - `core/sound-presets.ts`
   - `core/sound-clip.ts`
   - `core/pointer-path.ts`
   - `core/performance-keys.ts`

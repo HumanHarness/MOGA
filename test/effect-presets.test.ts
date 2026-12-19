@@ -11,6 +11,8 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { EFFECT_PRESETS, presetFits } from '../core/effect-presets.ts';
 import { addNode } from '../core/node-edits.ts';
 import { drawnWith } from '../scripts/effect-previews.ts';
+import { mixedWith, soundPreviews } from '../scripts/sound-previews.ts';
+import { soundEffectKinds } from '../ops/tsx-compile.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const LANGS = ['en', 'zh', 'zh-Hant', 'ja', 'ko', 'es', 'de', 'fr', 'pt'];
@@ -43,5 +45,18 @@ test('each preset has its picture, drawn with its values as they are now', () =>
   for (const p of EFFECT_PRESETS) {
     assert.ok(fs.existsSync(path.join(dir, `${p.id}.webp`)), `${p.id}.webp`);
     assert.equal(drawn[p.id], drawnWith(p), `${p.id} changed since its picture was drawn: run node scripts/effect-previews.ts`);
+  }
+});
+
+test('each sound card has its sound, mixed with its values as they are now, and its name in every language', async () => {
+  const dir = path.join(root, 'studio/presets/sounds');
+  const mixed = JSON.parse(fs.readFileSync(path.join(dir, 'previews.json'), 'utf8')) as Record<string, string>;
+  const timeline = parse(fs.readFileSync(path.join(root, 'studio/locales/timeline.yml'), 'utf8')) as Record<string, Record<string, string>>;
+  assert.ok(fs.existsSync(path.join(dir, 'original.m4a')), 'the test sound as it is');
+  for (const p of soundPreviews(await soundEffectKinds())) {
+    assert.ok(fs.existsSync(path.join(dir, `${p.id}.m4a`)), `${p.id} has its sound`);
+    assert.equal(mixed[p.id], mixedWith(p), `${p.id} changed since its sound was mixed: run node scripts/sound-previews.ts`);
+    const key = p.id.startsWith('voice-') ? `timeline.voice_${p.id.slice(6)}` : `timeline.effect_${p.id.slice(7)}`;
+    for (const lang of LANGS) assert.ok(timeline[key]?.[lang], `${key} ${lang}`);
   }
 });

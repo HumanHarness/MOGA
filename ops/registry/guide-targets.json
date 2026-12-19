@@ -689,13 +689,13 @@
       "panel": null,
       "en": {
         "title": "Search MOGA",
-        "what": "Search everything in the project and MOGA (⌘K), and find effects to add to a layer."
+        "what": "Search everything in the project and MOGA (⌘K), and find effects to add to a layer or a sound, a sound effect heard before it is added."
       },
       "zh": {
         "title": "全局搜索",
-        "what": "搜索工程和 MOGA 里的一切（⌘K），也能找效果加到图层上。"
+        "what": "搜索工程和 MOGA 里的一切（⌘K），也能找效果加到图层或声音上，声音效果可以先试听原声和加效果。"
       },
-      "controls": ["palette-input", "palette-effect-target-*"]
+      "controls": ["palette-input", "palette-effect-target-*", "palette-play-original-*", "palette-play-effect-*"]
     },
     {
       "id": "settings",
@@ -7768,6 +7768,30 @@
       "file": "studio/features/palette-results.tsx"
     },
     {
+      "id": "palette-play-effect-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Play",
+      "label": {
+        "en": "With effect",
+        "zh": "加效果"
+      },
+      "file": "studio/features/palette-sound-cover.tsx",
+      "features": ["search"]
+    },
+    {
+      "id": "palette-play-original-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "Play",
+      "label": {
+        "en": "Original",
+        "zh": "原声"
+      },
+      "file": "studio/features/palette-sound-cover.tsx",
+      "features": ["search"]
+    },
+    {
       "id": "palette-preview-*",
       "panel": null,
       "panels": ["chat", "graph", "market", "preview", "timeline"],
@@ -7798,6 +7822,13 @@
       "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "TileCard",
       "file": "studio/features/palette-results.tsx"
+    },
+    {
+      "id": "palette-sound-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/palette-sound-cover.tsx"
     },
     {
       "id": "palette-touch-hint",

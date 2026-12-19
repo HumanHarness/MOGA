@@ -1,6 +1,7 @@
 // A clip that makes sound shows a quick-add on its row in the tab column (studio/features/effect-add.tsx,
-// docs/decisions/media.md#sound-effects): the wand opens the same entries as the clip's right-click menu, and an effect
-// picked there is written inside the clip in one edit, its row under the clip. Against `moga serve --project <a project
+// docs/decisions/media.md#sound-effects): the wand opens the palette on the sound effect cards, each playing a test
+// sound as it is and with the effect (palette-sounds.ts), and the one chosen with Enter is written inside the clip in one
+// edit, its row under the clip. Against `moga serve --project <a project
 // whose compositions/voice.tsx holds <Audio id="voice" src="/media/voice.wav" /> and nothing else, its id the
 // composition's own too>` on its default port: nsh test --target web test/clip-effect-add.test.tsx. Pictures land in
 // out/studio-nsh/clip-effect-add-*.png.
@@ -34,13 +35,20 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`clip-effect-add-row-${colorScheme}`));
 
     await app.press('id:effect-add-voice');
-    await app.waitFor('id:menu-effects-voice', { timeout: 3000 });
-    await app.hover('id:menu-effects-voice');
-    await app.keyboard.press('arrowright');
-    await app.waitFor('id:menu-effect-voice-Reverb', { timeout: 3000 });
-    await app.wait(400);
+    // only the sound cards: six voices and seven effects, each with its two sounds
+    await app.waitFor('id:palette-sound-effect:sound:voice-robot', { timeout: 5000 });
+    expect(app.shows('id:palette-preview-effect:glow-neon')).toBe(false);
+    expect(app.shows('id:palette-play-original-effect:sound:effect-Reverb')).toBe(true);
+    await app.press('id:palette-play-effect-effect:sound:voice-robot');
+    await app.wait(600);
     await app.screenshot(out(`clip-effect-add-menu-${colorScheme}`));
-    await app.press('id:menu-effect-voice-Reverb');
+    await app.press('id:palette-play-effect-effect:sound:voice-robot');
+    await app.type('id:palette-input', '混响');
+    await app.waitFor('id:palette-effect-target-voice', { timeout: 3000 });
+    await app.wait(400);
+    await app.screenshot(out(`clip-effect-add-search-${colorScheme}`));
+    await app.keyboard.press('enter');
+    await app.waitUntil(() => app.texts().some((t: string) => t.includes('已给 1 个声音片段加上「混响」')), { timeout: 5000 });
 
     await app.waitFor('id:tsx-layer-voice-tree', { timeout: 10000 });
     await app.press('id:tsx-layer-voice-tree');
