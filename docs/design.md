@@ -542,6 +542,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-copy.ts`
   - `ops/live-asks.ts`
   - `ops/live-fence.ts`
+  - `ops/live-dropped.ts`
   - `ops/ask-words.ts`
   - `ops/live-tsx.ts`
   - `ops/tsx-parse.ts`
