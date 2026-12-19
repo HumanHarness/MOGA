@@ -497,6 +497,8 @@ const atLimit = () => {
 function waitingLines(x: Exclude<LiveStatus, { state: 'off' }>): string[] {
   const u = x.unconfirmed ?? [];
   const p = x.pending ?? [];
+  // refused: they stay here and go nowhere until the person can sync again
+  if (x.state === 'error') return p.length ? [tr('cloud.refused_body', { n: p.length, files: named(p) })] : [];
   return [
     ...(u.length ? [tr('cloud.unconfirmed_body', { n: u.length, files: named(u) })] : []),
     ...(p.length ? [tr('cloud.pending_body', { n: p.length, files: named(p) })] : []),

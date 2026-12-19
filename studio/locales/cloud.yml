@@ -1471,3 +1471,13 @@ cloud.unconfirmed_body:
   de: 'Gesendet, die Cloud bestätigt noch (%{n}): %{files}. Es wird geprüft, sobald die Cloud antwortet, und nie doppelt gesendet; es bleibt hier gespeichert.'
   fr: 'Envoyé, en attente de confirmation du cloud (%{n}) : %{files}. C’est vérifié dès que le cloud répond, jamais envoyé deux fois ; cela reste enregistré ici.'
   pt: 'Enviado e aguardando a confirmação da nuvem (%{n}): %{files}. É conferido quando a nuvem responde e nunca é enviado duas vezes; continua salvo aqui.'
+cloud.refused_body:
+  en: 'Saved on this device, not synced (%{n}): %{files}'
+  zh: '已保存在本机，未同步（%{n} 个）：%{files}'
+  zh-Hant: '已儲存在本機，未同步（%{n} 個）：%{files}'
+  ja: 'この端末に保存済み、未同期（%{n} 件）：%{files}'
+  ko: '이 기기에 저장됨, 동기화되지 않음(%{n}개): %{files}'
+  es: 'Guardado en este dispositivo, sin sincronizar (%{n}): %{files}'
+  de: 'Auf diesem Gerät gespeichert, nicht synchronisiert (%{n}): %{files}'
+  fr: 'Enregistré sur cet appareil, non synchronisé (%{n}) : %{files}'
+  pt: 'Salvo neste dispositivo, não sincronizado (%{n}): %{files}'
