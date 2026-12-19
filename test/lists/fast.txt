@@ -44,6 +44,7 @@ test/chat-store-rpc.test.ts
 test/chat-tsx.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
+test/clip-stills.test.ts
 test/cloud-cover.test.ts
 test/cloud-parallel.test.ts
 test/cloud-projects-rpc.test.ts

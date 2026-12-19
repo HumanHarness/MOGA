@@ -8,7 +8,7 @@ import * as history from '../history.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { isTrackComposition, trackIssues, onLockedTrack, trackLocked } from '../../core/tracks.ts';
-import { sourceOf, type TimedElement, type TimelineRow } from '../../core/timeline-edit-rpc.ts';
+import { playsOf, sourceOf, type TimedElement, type TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { animMarks, keyCount } from './anim-keys.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
@@ -178,7 +178,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           type: el.type ?? (el.use ? 'asset' : 'shape'),
           ...(el.label ? { label: el.label } : {}),
           ...(typeof shows === 'string' && !MG.isGroup(el) ? { composition: shows } : {}),
-          ...(el.type === 'video' && typeof el.props?.src === 'string' ? { src: videoPath(ctx.project.dir, el.props.src) } : {}),
+          ...(el.type === 'video' && typeof el.props?.src === 'string' ? { src: videoPath(ctx.project.dir, el.props.src), plays: playsOf(el) } : {}),
           ...(heard(el) ? { sound: true } : {}),
           ...(el.muted ? { muted: true } : {}),
           start: p.from / fps,
