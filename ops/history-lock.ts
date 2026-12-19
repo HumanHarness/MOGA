@@ -51,8 +51,7 @@ export function running(pid: number): boolean {
   }
 }
 /** Breaks a lock left behind: at once when its process, on this computer, is not running; with no beat for staleMs
- * when its process is gone and it named no computer, or named another machine id with this host name (a MOGA home that
- * could not save its id gave each process its own); or with no beat for hardMs whatever (a process that stopped
+ * when its process is gone and it named no computer; or with no beat for hardMs whatever (a process that stopped
  * answering, or one of another computer's syncing the folder, whose pid means nothing here). A process that is still
  * running but whose beat stalled (a long synchronous step, a long GC pause) keeps its lock until hardMs. The lock is renamed aside before it
  * is removed, so of two waiters that both found it left only one breaks it, and one that lost the race finds a new
@@ -68,11 +67,9 @@ export function breakIfLeft(lock: string) {
     const here = owner?.machine ? owner.machine === machineId() : !!owner?.host && owner.host === hostName();
     const gone = here && idle > 2 * lockTiming.beatMs && owner!.pid !== process.pid && !running(owner!.pid);
     if (!gone && idle <= lockTiming.staleMs) return;
-    // another machine id waits hardMs only on another host too, or while a process of its pid runs here: one of this
-    // host name whose pid is gone may be this computer under an id it could not keep (a full disk), whose crashed
-    // lock must not hold every change for ten minutes
-    const sameHost = !!owner?.host && owner.host === hostName();
-    const elsewhere = owner?.machine ? !here && !(sameHost && !running(owner.pid)) : !!owner?.host && !sameHost;
+    // another machine id is another computer whatever its host name (two Macs of one name on a shared folder): a MOGA
+    // home that could not save its id names none (machineId), so its locks are judged by host and pid above
+    const elsewhere = owner?.machine ? !here : !!owner?.host && owner.host !== hostName();
     if (!gone && idle <= lockTiming.hardMs && owner && (elsewhere || (owner.pid !== process.pid && running(owner.pid)))) return;
     const aside = `${lock}.left-${crypto.randomBytes(4).toString('hex')}`;
     fs.renameSync(lock, aside);
