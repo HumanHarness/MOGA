@@ -50,10 +50,10 @@ function moving(s: SyncStatus | null): number | null {
   return total ? all.reduce((n, x) => n + x.done, 0) / total : 0;
 }
 
-/** The word under the rail's cloud: short, as the other switches' names are. */
 /** The rail's word read as one line (it may break in two to fit the rail): Chinese, Japanese and Korean join without
  * a space, other languages with one. */
 const spoken = (label: string) => label.replace('\n', /^(zh|ja|ko)\b/.test(uiLocale()) ? '' : ' ');
+/** The word under the rail's cloud: short, as the other switches' names are. */
 function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: boolean; warn?: boolean } {
   if (!s || !s.signedIn) return { label: tr('cloud.rail_cloud'), icon: 'cloud' };
   const l = s.liveSync;
