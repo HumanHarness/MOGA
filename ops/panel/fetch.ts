@@ -1,13 +1,14 @@
-// What a view's `fetch` does. A view has no network of its own: this computer's own servers ask nobody who they are, and
-// MOGA's runs any operation posted to it, so a view let reach 127.0.0.1 for another program would hold every operation.
-// Each request goes out from here instead: to a host the person accepted, never on to where an answer redirects, with a
-// header that MOGA's own servers refuse (ops/stage-server.ts listen), and never to this computer under another name.
+// What a view's `fetch` does. A view has no network of its own: this computer's own servers rarely ask who calls, and
+// MOGA's runs any operation a native client posts (ops/local-guard.ts), so a view let reach 127.0.0.1 for another
+// program would hold every operation. Each request goes out from here instead: to a host the person accepted, never on
+// to where an answer redirects, with a header that MOGA's own servers refuse, and never to this computer under another
+// name.
 import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import net, { BlockList } from 'node:net';
 import { reachesHost } from '../../core/extension-manifest.ts';
-import { FROM_EXTENSION } from '../stage-server.ts';
+import { FROM_EXTENSION } from '../local-guard.ts';
 
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
 /** The connection's own, and ours. */

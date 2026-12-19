@@ -120,6 +120,8 @@ function tabModules(): Plugin {
     [path.join(repo, 'ops/sheet.ts')]: path.join(web, 'src/sheet.ts'),
     [path.join(repo, 'ops/panel/fetch.ts')]: path.join(web, 'src/panel-fetch.ts'),
     [path.join(repo, 'ops/speech-job.ts')]: path.join(web, 'src/speech-job.ts'),
+    [path.join(repo, 'ops/sound-decode.ts')]: path.join(web, 'src/sound-decode.ts'),
+    [path.join(repo, 'ops/denoise-job.ts')]: path.join(web, 'src/denoise-job.ts'),
     [path.join(repo, 'ops/speech/files.ts')]: path.join(web, 'src/speech-files.ts'),
     [path.join(repo, 'ops/speech/runtime.ts')]: path.join(web, 'src/speech-runtime.ts'),
   };
@@ -134,41 +136,68 @@ function tabModules(): Plugin {
   };
 }
 
-/** Where the engine's Wasm build is imported from (runtime/engine-serve.ts), as the desktop's stage server serves it. */
-const ENGINE_IMPORT = '/engine/pkg/moga_gpu.js';
-const ENGINE_PKG = path.join(repo, 'engine/pkg');
-const ENGINE_FILES = ['moga_gpu.js', 'moga_gpu_bg.wasm'];
-/** The engine's build in the site under a folder named by its bytes (engine/<hash>/), cached for good like assets/:
- * the glue finds its .wasm beside it (import.meta.url), so the two always come from the same build. Null without
- * engine/pkg (CI jobs that build no Rust): the import then fails in the tab with a clear error. */
-function enginePath(): string | null {
-  if (!ENGINE_FILES.every((f) => fs.existsSync(path.join(ENGINE_PKG, f)))) return null;
+/** A Rust crate's Wasm build (wasm-bindgen --target web) the tab imports by URL, never bundled: its glue loads its .wasm
+ * itself, beside it (import.meta.url). */
+type WasmPkg = {
+  /** what the tab's code imports, as the desktop's stage server serves it */
+  url: string;
+  /** the build's folder in the repository, relative, and where the dev server serves it */
+  dir: string;
+  /** its glue, then its .wasm */
+  files: [string, string];
+  /** the site's folder it is copied to, under a name of its bytes (<site>/<hash>/), cached for good like assets/ */
+  site: string;
+  /** what the tab cannot do without it, and how to build it */
+  missing: string;
+};
+/** MOGA's engine (engine/pkg): what draws TSX in the tab (web/src/engine-draw.ts, runtime/engine-serve.ts). */
+const ENGINE_PKG: WasmPkg = {
+  url: '/engine/pkg/moga_gpu.js',
+  dir: 'engine/pkg',
+  files: ['moga_gpu.js', 'moga_gpu_bg.wasm'],
+  site: 'engine',
+  missing: 'draws no TSX in the tab (build it: node scripts/engine-wasm.ts)',
+};
+/** The denoiser (engine/denoise/pkg): what takes a sound's noise out in the tab (web/src/denoise-job.ts), loaded the
+ * first time one is, so a visit that takes none out never fetches it. */
+const DENOISE_PKG: WasmPkg = {
+  url: '/engine/denoise/pkg/moga_denoise.js',
+  dir: 'engine/denoise/pkg',
+  files: ['moga_denoise.js', 'moga_denoise_bg.wasm'],
+  site: 'denoise',
+  missing: 'takes no noise out in the tab (build it: node scripts/engine-wasm.ts denoise)',
+};
+
+/** Where `pkg` is in the site, or null when it is not built (CI jobs that build no Rust): the import then fails in the
+ * tab with a clear error. */
+function pkgPath(pkg: WasmPkg): string | null {
+  const abs = path.join(repo, pkg.dir);
+  if (!pkg.files.every((f) => fs.existsSync(path.join(abs, f)))) return null;
   const h = createHash('sha256');
-  for (const f of ENGINE_FILES) h.update(fs.readFileSync(path.join(ENGINE_PKG, f)));
-  return `engine/${h.digest('hex').slice(0, 12)}`;
+  for (const f of pkg.files) h.update(fs.readFileSync(path.join(abs, f)));
+  return `${pkg.site}/${h.digest('hex').slice(0, 12)}`;
 }
 
-/** MOGA's engine (engine/pkg, its Wasm build) in the site, for what draws in the tab with it (web/src/engine-draw.ts):
- * the dev server serves engine/pkg where the desktop does; a build copies it to engine/<hash>/. The import stays a URL
- * the browser fetches, never bundled: the glue loads its 9 MB .wasm itself. */
-function enginePkg({ emit }: { emit: boolean }): Plugin {
+/** A Wasm build in the site: the dev server serves it where the desktop does; a build copies it to <site>/<hash>/. */
+function wasmPkg(pkg: WasmPkg, { emit }: { emit: boolean }): Plugin {
+  const abs = path.join(repo, pkg.dir);
   let dir: string | null = null;
   let serving = false;
   return {
-    name: 'moga-engine-pkg',
+    name: `moga-wasm-pkg:${pkg.site}`,
     enforce: 'pre',
     configResolved(c) {
       serving = c.command === 'serve';
-      dir = serving ? 'engine/pkg' : enginePath();
-      if (!dir) c.logger.warn('moga: engine/pkg is not built, so this build draws no TSX in the tab (build it: node scripts/engine-wasm.ts)');
+      dir = serving ? pkg.dir : pkgPath(pkg);
+      if (!dir) c.logger.warn(`moga: ${pkg.dir} is not built, so this build ${pkg.missing}`);
     },
     resolveId(source) {
-      if (source !== ENGINE_IMPORT) return null;
-      return { id: `/${dir ?? 'engine/pkg'}/moga_gpu.js`, external: true };
+      if (source !== pkg.url) return null;
+      return { id: `/${dir ?? pkg.dir}/${pkg.files[0]}`, external: true };
     },
     configureServer(s) {
-      s.middlewares.use('/engine/pkg', (req, res, next) => {
-        const f = path.join(ENGINE_PKG, path.basename((req.url ?? '').split('?')[0]!));
+      s.middlewares.use(`/${pkg.dir}`, (req, res, next) => {
+        const f = path.join(abs, path.basename((req.url ?? '').split('?')[0]!));
         if (!fs.existsSync(f)) return next();
         res.setHeader('content-type', f.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
         fs.createReadStream(f).pipe(res);
@@ -176,7 +205,7 @@ function enginePkg({ emit }: { emit: boolean }): Plugin {
     },
     generateBundle() {
       if (!emit || serving || !dir) return;
-      for (const f of ENGINE_FILES) this.emitFile({ type: 'asset', fileName: `${dir}/${f}`, source: fs.readFileSync(path.join(ENGINE_PKG, f)) });
+      for (const f of pkg.files) this.emitFile({ type: 'asset', fileName: `${dir}/${f}`, source: fs.readFileSync(path.join(abs, f)) });
     },
   };
 }
@@ -515,7 +544,8 @@ export default defineConfig({
     prebuiltComponents(),
     prebuiltDeckStage(),
     relayDev(),
-    enginePkg({ emit: true }),
+    wasmPkg(ENGINE_PKG, { emit: true }),
+    wasmPkg(DENOISE_PKG, { emit: true }),
     tabModules(),
     nodePolyfills({
       // zlib: pngjs's sync read and write (ops/ink.ts trimStills, thumbs, placeholders) need it in the tab too
@@ -541,7 +571,8 @@ export default defineConfig({
       uatHubGuard(),
       prebuiltComponents(),
       prebuiltDeckStage(),
-      enginePkg({ emit: false }),
+      wasmPkg(ENGINE_PKG, { emit: false }),
+      wasmPkg(DENOISE_PKG, { emit: false }),
       tabModules(),
       nodePolyfills({
         include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'],

@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import type { Under } from '../core/pick-under.ts';
 import type { PreviewBox } from '../core/preview-boxes.ts';
+import type { CameraPoses, EngineViewpoint } from '../core/viewpoint.ts';
 import { sourceFiles } from '../ops/engine-preview.ts';
 import { engineBinary } from '../ops/engine-render.ts';
 
@@ -50,6 +51,13 @@ export function serveEngine(dir: string) {
     hit: (t: number, [x, y]: [number, number]) => ask<Under[]>({ op: 'hit', at: { frame: Math.round((t * rate.num) / rate.den), rate }, x, y }),
     /** Where the elements named are drawn at `t` (core/preview-boxes.ts PreviewBox, with `depth` for one in depth). */
     boxes: (t: number, ids: string[]) => ask<PreviewBox[]>({ op: 'boxes', at: { frame: Math.round((t * rate.num) / rate.den), rate }, ids }),
+    /** Drawn, measured and hit from a viewpoint of the Studio's in place of the composition's cameras, or from them
+     * again (null), until the next load (#1769). */
+    viewpoint: (viewpoint: EngineViewpoint | null) => ask<Record<string, never>>({ op: 'viewpoint', viewpoint }),
+    /** Where each camera stands at the frames asked (core/viewpoint.ts CameraPoses). */
+    poses: (frames: number[]) => ask<CameraPoses>({ op: 'cameraPoses', frames }),
+    /** The composition's frame rate, as the last load said. */
+    rate: () => rate,
     close: () => p.stdin.end(),
   };
 }

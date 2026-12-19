@@ -21,6 +21,8 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
     refs: [
       { kind: 'layer', id: 'url', composition: 'teaser' },
       { kind: 'composition', id: 'teaser' },
+      // a node of a layer, and one of its values, picked by opening the layer in @ (palette-drill.tsx)
+      { kind: 'layer', id: 'url', composition: 'teaser', node: 'glow', param: 'radius' },
     ],
   });
   const [picked, stretch, note] = shown.quotes;
@@ -42,6 +44,7 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
     shown.refs[1],
     /^<mention kind="composition" name="teaser" file="compositions\/teaser\.tsx" title="Tobs teaser" size="1920x1080" duration="10\.666667" elements="\d+" open-notes="1">\nexport const meta = [^\n]*\n[\s\S]*\n… \(cut: read compositions\/teaser\.tsx by line or element\)\n<\/mention>$/,
   );
+  assert.match(shown.refs[2], /^<mention kind="element" composition="teaser" file="compositions\/teaser\.tsx" id="url" node="glow" param="radius" tag="Text"/);
   const { POINT_STYLE } = await import('../agent/tsx-pointed.ts');
   const c = tsx.chats.create('deepseek', 'teaser');
   const prompt = tsx.chats.compose(c, {

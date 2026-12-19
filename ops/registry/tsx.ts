@@ -85,7 +85,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'write_tsx_nodes',
     fr: 'FR4',
     description:
-      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list), drawn (put in or take out of Draw). A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Section id title of={[ref(..)]}> (the graph view's titled area around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
+      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list; for an effect, after: the picture it comes after, Draw or another effect, moving it in the chain to Output), drawn (put in or take out of Draw). A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Section id title of={[ref(..)]}> (the graph view's titled area around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
     mutates: true,
     input: {
       type: 'object',
@@ -110,6 +110,7 @@ export const TSX_OPERATIONS: Operation[] = [
             to: { type: 'string', description: 'rename: the new id; link, unlink: the node taking' },
             from: { type: 'string', description: 'link, unlink: the node taken' },
             at: { type: 'integer', minimum: 0, description: "order: its place in Draw's list" },
+            after: { type: 'string', description: 'order, for an effect: the picture it comes after (the <Draw> or another effect)' },
             drawn: { type: 'boolean', description: 'drawn: in Draw or not' },
           },
         },

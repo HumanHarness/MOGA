@@ -24,6 +24,8 @@ import { PreviewToolOptions, PreviewTools } from './preview-tools';
 import { others, PresenceStack } from './presence';
 import { followedNow, FollowChip } from './follow';
 import { hasCamera } from './camera-tool';
+import { seeing, viewable } from './viewpoint';
+import { ViewpointChip } from './viewpoint-view';
 import { t as tr } from 'nsh/i18n';
 import { MediaChip } from './preview-media';
 import { tsxShown } from './stage-page';
@@ -90,6 +92,7 @@ export function Toolbar(props: { still: () => boolean }) {
           menu: () => <PreviewToolOptions on={picking()} folded />,
           compact: { width: 142, render: () => <PreviewTools on={picking()} compact /> },
         },
+        { leading: true, pinned: true, priority: 19, when: () => viewable() && seeing() !== 'camera', render: () => <ViewpointChip /> },
         { leading: true, priority: 2, when: () => !!composition() && uses().length > 0, render: () => <UsedIn /> },
         { leading: true, priority: 12, when: () => ready() && (failed() || refreshSlow()), render: () => <StageRefresh /> },
         {

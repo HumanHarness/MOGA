@@ -3262,12 +3262,25 @@ mod tests {
     }
 
     /// ProRes 4444's planes (`media::craft`): 4:4:4 would hide the spread, so 4:2:2 with an alpha plane and chroma that
-    /// jumps between columns, spread bicubic. Turned into RGB on the GPU as the CPU turns it (`yuv::rgba16`), alpha
-    /// and all, the frames drawn over black agree.
+    /// jumps between columns, spread bicubic; and 4:2:0 as AVFoundation's clips site it, on a pair's first pixel and
+    /// on its first row too. Turned into RGB on the GPU as the CPU turns it (`yuv::rgba16`), alpha and all, the frames
+    /// drawn over black agree.
     #[test]
-    fn planes_of_422_with_alpha_draw_as_their_cpu_conversion() {
+    fn planes_spread_bicubic_draw_as_their_cpu_conversion() {
+        use crate::yuv::Sampling::{S420, S422};
+        for (sampling, left, top) in [
+            (S422, false, false),
+            (S420, true, false),
+            (S420, true, true),
+        ] {
+            bicubic_planes_draw_as_on_the_cpu(sampling, left, top);
+        }
+    }
+
+    fn bicubic_planes_draw_as_on_the_cpu(sampling: crate::yuv::Sampling, left: bool, top: bool) {
         let (w, h) = (64usize, 32usize);
-        let cw = w / 2;
+        let (_, ch) = sampling.chroma(w as u32, h as u32);
+        let (cw, ch) = (w / 2, ch as usize);
         let mut packed = Vec::new();
         let mut push = |v: u16| packed.extend_from_slice(&v.to_le_bytes());
         for y in 0..h {
@@ -3275,11 +3288,11 @@ mod tests {
                 push((64 + (x * 876 / (w - 1)) as u16 + (y as u16 & 1)) << 6);
             }
         }
-        for y in 0..h {
+        for y in 0..ch {
             for x in 0..cw {
                 // a hard edge every fourth sample, where the bicubic filter rings
                 let cb = if (x / 4) % 2 == 0 { 200 } else { 820 };
-                let cr = 160 + (y * 700 / (h - 1)) as u16;
+                let cr = 160 + (y * 700 / (ch - 1)) as u16;
                 push(cb << 6);
                 push(cr << 6);
             }
@@ -3294,10 +3307,10 @@ mod tests {
                 matrix: crate::media::YuvMatrix::Bt709,
                 sixteen: true,
                 full_range: false,
-                chroma: crate::yuv::Chroma::Bicubic,
+                chroma: crate::yuv::Chroma::Bicubic { left, top },
                 codes: false,
             },
-            sampling: crate::yuv::Sampling::S422,
+            sampling,
             alpha: true,
         });
         assert_eq!(packed.len(), layout.bytes(w as u32, h as u32));
@@ -3317,7 +3330,7 @@ mod tests {
             .unwrap();
         assert!(
             worst <= 1,
-            "the GPU's planes differ from the CPU's by {worst}"
+            "{sampling:?}, left {left}, top {top}: the GPU's planes differ from the CPU's by {worst}"
         );
         // transparent at the left, so black there; colour at the right
         assert!(gpu[..4].iter().take(3).all(|&c| c == 0), "{:?}", &gpu[..4]);
@@ -3338,7 +3351,10 @@ mod tests {
                 matrix: YuvMatrix::Bt709,
                 sixteen: true,
                 full_range: false,
-                chroma: Chroma::Bicubic,
+                chroma: Chroma::Bicubic {
+                    left: false,
+                    top: false,
+                },
                 codes: false,
             },
             sampling: Sampling::S422,

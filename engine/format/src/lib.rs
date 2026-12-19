@@ -8,6 +8,7 @@
 
 pub mod light;
 pub mod parse;
+pub mod sound_effects;
 pub mod tree;
 
 #[cfg(feature = "compile")]
@@ -333,6 +334,12 @@ mod web {
     #[wasm_bindgen]
     pub fn node_attributes(tag: &str) -> String {
         super::format::node_attributes(tag)
+    }
+
+    /// The effects a sound may hold, each with its values' names, ranges, units and defaults.
+    #[wasm_bindgen]
+    pub fn sound_effects() -> String {
+        serde_json::to_string(super::sound_effects::KINDS).unwrap_or_default()
     }
 
     #[cfg(feature = "compile")]

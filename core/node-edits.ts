@@ -257,7 +257,8 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
     }
   } else if (inputs.length) return refuse(`<${node.tag}> takes no inputs`);
   const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, ...(takes ? { in: refList(inputs) } : {}) }, children: [] };
-  const drawn = [...g.drawn.filter((d) => !inputs.includes(d)), node.id];
+  // particles are drawn only by an <Instances> naming them: Draw stacks what is drawn, so they stay out of its list
+  const drawn = [...g.drawn.filter((d) => !inputs.includes(d)), ...(isPoints(node.tag) ? [] : [node.id])];
   return { ok: true, layer: rebuild(layer, [...g.nodes, el], drawn) };
 }
 
@@ -281,6 +282,18 @@ function addEffect(layer: TsxEl, node: { id: string; tag: string; attrs?: Record
   );
   children.splice(children.findIndex((c) => c.id === after) + 1, 0, el);
   return { ok: true, layer: { ...layer, children } };
+}
+
+/** order_nodes for an effect: taken out of the chain from Draw to Output (what took it takes what it took) and put
+ * back right after `after`, Draw or another effect, which then feeds it. Its values, and a Displace's map, stay. */
+export function chainAfter(layer: TsxEl, id: string, after: string): Written {
+  const g = graphOf(layer);
+  const e = g.effects.find((x) => x.id === id);
+  if (!e) return refuse(`\`${id}\` is not an effect of layer \`${layer.id}\``);
+  if (after === id) return refuse('an effect does not come after itself');
+  if (refsOf(e.attrs.in)?.[0] === after) return refuse(`\`${id}\` already comes after \`${after}\``);
+  const { in: _in, ...attrs } = e.attrs;
+  return addEffect(dropEffects(layer, new Set([id])), { id, tag: e.tag, attrs }, [after]);
 }
 
 /** delete_nodes: the nodes and every reference to them. Refused when a port that takes one would be left short; a node
@@ -395,6 +408,7 @@ export type NodeEdit =
   | { edit: 'rename'; node: string; to: string }
   | { edit: 'link' | 'unlink'; from: string; to: string }
   | { edit: 'order'; node: string; at: number }
+  | { edit: 'order'; node: string; after: string }
   | { edit: 'drawn'; node: string; drawn: boolean };
 
 /** rename_node: the id, and every reference to it in the layer, in the same write. */

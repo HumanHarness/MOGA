@@ -76,4 +76,5 @@ export const deleteOrg = (id: string) => send<{ id: string; deleted: true }>(at(
 export const invite = (id: string, email: string) => send<Org>(`${at(id)}/invitations`, 'POST', { email });
 export const revokeInvitation = (id: string, invitation: string) => send<Org>(`${at(id)}/invitations/${encodeURIComponent(invitation)}`, 'DELETE');
 export const setRole = (id: string, user: string, role: OrgRole) => send<Org>(`${at(id)}/members/${encodeURIComponent(user)}`, 'PUT', { role });
-export const removeMember = (id: string, user: string) => send<Org | { left: string }>(`${at(id)}/members/${encodeURIComponent(user)}`, 'DELETE');
+export const removeMember = (id: string, user: string) =>
+  send<Org | { left: string } | { id: string; removed: string }>(`${at(id)}/members/${encodeURIComponent(user)}`, 'DELETE');

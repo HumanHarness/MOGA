@@ -85,6 +85,43 @@ export function checkAxisWrites(list: AxisWrite[]) {
   console.log('axis drags written:', JSON.stringify(list.map((s) => s.input)));
 }
 
+/** What the viewpoints pass wrote (#1769, studio/test/kiko-views.tsx): the card's Z arrow dragged in the top view at
+ * 1.5 s, one transform_elements { shift: { z } } and nothing else; no move_camera (the orbit tool turned the free
+ * viewpoint, not a camera). Read back by the Agent and an MCP client, undone and redone as the handles' drags are; one
+ * undo leaves the composition byte for byte as it was opened, so no viewpoint was ever written into it. */
+export async function checkViewWrites(
+  ctx: Context,
+  dir: string,
+  file: string,
+  entryFile: string,
+  writes: { list: AxisWrite[] },
+  cameraMoves: unknown[],
+  original: string,
+) {
+  assert.deepEqual(cameraMoves, [], 'navigating a viewpoint writes no move_camera');
+  assert.equal(writes.list.length, 1, JSON.stringify(writes.list.map((w) => w.input)));
+  const { input, ok, was, now } = writes.list[0]!;
+  assert.equal(ok, true, JSON.stringify(input));
+  assert.deepEqual(input.elements, ['card']);
+  assert.ok(Math.abs(Number(input.at) - 1.5) < 0.02, JSON.stringify(input));
+  assert.deepEqual(Object.keys(input.shift as object), ['z'], 'the top view drags the card along z: ' + JSON.stringify(input));
+  assert.equal(typeof input.base, 'string');
+  for (const k of OWN) assert.ok(Math.abs(now![k] - was![k] - (k === 'z' ? Number((input.shift as { z: number }).z) : 0)) < 1e-3, k);
+  console.log('viewpoint drag written:', JSON.stringify(input));
+  const moved = fs.readFileSync(entryFile, 'utf8');
+  const t = Number(input.at);
+  const expected = ownOf((await tsxElementParams(ctx, file, { element: 'card', t })).now as Record<string, unknown>);
+  const [agent] = await agentReads(ctx, 'acceptance', 'card', [t]);
+  const [mcp] = await mcpReads(dir, 'acceptance', 'card', [t]);
+  for (const said of [agent!, mcp!]) for (const k of OWN) assert.ok(Math.abs(said[k] - expected[k]) < 1e-3, JSON.stringify({ k, said, expected }));
+  console.log('read back:', JSON.stringify({ expected, agent, mcp }));
+  assert.equal(fs.readFileSync(entryFile, 'utf8'), moved, 'reading changes nothing');
+  await registry.run('undo', {}, ctx);
+  assert.equal(fs.readFileSync(entryFile, 'utf8'), original, 'one undo: the composition as opened, byte for byte');
+  await registry.run('redo', {}, ctx);
+  assert.equal(fs.readFileSync(entryFile, 'utf8'), moved, 'and redo puts the drag back');
+}
+
 /** What the drags wrote, read back by the Agent and an MCP client: the same values as the file says at each moment,
  * the rest of the card and the caption untouched. Then six undos take the six drags back, one each, to the card as it
  * was before the first, and six redos put them back, for the project reopened. */

@@ -1,5 +1,6 @@
 // Rendering a composition to a video and following its job, as the Studio's export queue does: the inputs the operation
 // registry and the Studio's Hono client share for pin, render, jobs and cancel, and what each answers.
+import type { SoundReport } from './sound-track.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { CODECS, COLOURS, PRESETS } from '../ops/encode.ts';
 import type { DeliveredView } from './project-colour.ts';
@@ -145,6 +146,9 @@ export type VideoResult = {
   rendered: number;
   cached: number;
   seconds: number;
+  /** The sound's loudness as written, after the composition's master (docs/decisions/media.md#loudness); a warning when
+   * its true peak passes 0 dBTP (it clips once decoded). Left out of a video with no sound. */
+  sound?: SoundReport;
 };
 /** What the written file holds, as ffprobe reads it back. */
 export type FileCheck =
