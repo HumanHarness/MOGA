@@ -35,6 +35,7 @@ import { stageFrame } from './preview-stage';
 import { frame, MAX_ZOOM, MIN_ZOOM, panBy, previewWheel, stepZoom, WHOLE, zoomAt, zoomText, type Size, type View as ZoomView } from './preview-view.ts';
 import { nativeStageShown } from './stage-page';
 import { pickTool } from './preview-pick';
+import { setParamsView, snapping } from './params';
 
 /** What the canvas hands to the zoom: a wheel (true when taken, before time takes it), a pinch, the mouse moving (true
  * when its middle button is held: a drag that moves the canvas), and a drag with the hand (`hand`: by how far the
@@ -339,7 +340,7 @@ function HandLayer(props: { move: (dx: number, dy: number) => void }) {
   );
 }
 
-/** Over the canvas's bottom right corner: how far in, a step either way, and back to the frame fitted. */
+/** Over the canvas's bottom right corner: how far in, a step either way, back to the frame fitted, and the magnet. */
 export function ZoomChip(props: { zoom: number; step: (dir: 1 | -1) => void; whole: () => void }) {
   return (
     <View
@@ -358,6 +359,16 @@ export function ZoomChip(props: { zoom: number; step: (dir: 1 | -1) => void; who
       <ZoomMenu />
       <IconButton icon="zoom-in" label={tr('preview.zoom_in')} size="sm" disabled={props.zoom >= MAX_ZOOM} onPress={() => props.step(1)} testID="zoom-in" />
       <IconButton icon="scan" label={tr('preview.zoom_fit')} size="sm" onPress={props.whole} testID="zoom-fit" />
+      {/* the magnet, the same as the play bar's and the timeline's (S): an element dragged on the frame lines up with
+          the frame's and the other elements' edges and centres */}
+      <IconButton
+        icon="magnet"
+        size="sm"
+        selected={snapping()}
+        label={snapping() ? tr('preview.snap_on') : tr('preview.snap_off')}
+        onPress={() => setParamsView({ snap: !snapping() })}
+        testID="canvas-snap"
+      />
     </View>
   );
 }
