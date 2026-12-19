@@ -86,8 +86,8 @@ test('a change the room refuses on its way stays named as waiting here, never dr
   const s = mine.status();
   assert.equal(s.state, 'error');
   assert.equal(s.code, 'sync/access_ended');
-  assert.deepEqual(s.pending, ['TASTE.md'], 'the refused change is still on this device, waiting');
-  assert.equal(s.unconfirmed, undefined);
+  assert.deepEqual(s.unconfirmed, ['TASTE.md'], 'the refused change is still on this device, unsure whether it landed');
+  assert.equal(s.pending, undefined);
   mine.stop();
 });
 

@@ -152,10 +152,20 @@ const STATUS = {
   StatusReadBefore: 'Honest violated', // Before: a send cleared every write seen up to it, so an edit between its read and the send was not said.
 };
 
+// #2042. A member let go of an organization while their copy is open, then added back: the copy turned away says hello
+// again, and a change on its way when it was turned away stays unsure, so it lands once.
+const REJOIN = {
+  Rejoin: 'pass', // The code: a refused copy asks again (backoff, 重新连接), its change on its way kept unsure.
+  RejoinBefore: 'temporal violated', // Before: nothing moved the link out of error; only a restart reconnected.
+  RejoinForget: 'NoReplay violated', // Before: the refusal forgot the change on its way, sent again over a later edit.
+  RejoinWitness: 'NoUnsureRefused violated', // Reachability: turned away holding a change the room had applied.
+};
+
 const models = [
   { module: 'Room', expect: EXPECT },
   { module: 'LongAway', expect: LONG_AWAY },
   { module: 'Status', expect: STATUS },
+  { module: 'Rejoin', expect: REJOIN },
   { module: 'MultiFile', expect: MULTI_FILE },
   { module: 'CrashWrite', expect: CRASH_WRITE },
   { module: 'Undo', expect: UNDO },
