@@ -231,7 +231,12 @@ export async function boot(kept?: string | null): Promise<{ fresh: boolean }> {
     return { fresh: true };
   }
   // read, and the generation written, alone among the origin's tabs, as each mirror is (storage-loss.ts startAlone)
-  const any = await startAlone(alone, sentinel, () => readStart(root, kept), () => keepSentinel(root, 'start'));
+  const any = await startAlone(
+    alone,
+    sentinel,
+    () => readStart(root, kept),
+    () => keepSentinel(root, 'start'),
+  );
   local.writing(false);
   // the start is done once moga.ts start has made its own writes (local.started)
   return { fresh: !any };

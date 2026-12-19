@@ -90,7 +90,12 @@ export class Sentinel {
 /** A tab's start: reads the tab's folder (`read`, which takes the generation storage holds into the sentinel) and,
  * with none there, writes one (`keep`), alone among the origin's tabs (`alone`, tabs.ts), as each mirror runs: two tabs
  * starting at once would otherwise both read none and write two, and each would take the other's for storage emptied. */
-export function startAlone<T>(alone: <R>(fn: () => Promise<R>) => Promise<R>, sentinel: Sentinel, read: () => Promise<T>, keep: () => Promise<void>): Promise<T> {
+export function startAlone<T>(
+  alone: <R>(fn: () => Promise<R>) => Promise<R>,
+  sentinel: Sentinel,
+  read: () => Promise<T>,
+  keep: () => Promise<void>,
+): Promise<T> {
   return alone(async () => {
     const out = await read();
     if (!sentinel.gen) await keep();
