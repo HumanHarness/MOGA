@@ -1411,3 +1411,63 @@ cloud.local_lost_open:
   de: 'Dieser Browser hat die Projekte gelöscht, die diese Website gespeichert hatte: %{names}. Ein anderer Tab dieser Website, in dem eines noch offen ist, speichert womöglich erneut, was er davon hat; ist es nirgends offen, lässt es sich nicht zurückholen.'
   fr: 'Ce navigateur a effacé les projets que ce site gardait : %{names}. Un autre onglet de ce site où l’un d’eux est encore ouvert peut enregistrer à nouveau ce qu’il en a ; s’il n’est ouvert nulle part, il ne peut pas être récupéré.'
   pt: 'Este navegador apagou os projetos que este site guardava: %{names}. Outra aba deste site que ainda tenha um aberto pode salvar de novo o que tem dele; sem nenhuma aberta, não pode ser recuperado.'
+cloud.rail_pending:
+  en: "To\nupload"
+  zh: '待上传'
+  zh-Hant: '待上傳'
+  ja: "送信\n待ち"
+  ko: "업로드\n대기"
+  es: "Por\nsubir"
+  de: "Upload\nfolgt"
+  fr: "À\nenvoyer"
+  pt: "A\nenviar"
+cloud.rail_unconfirmed:
+  en: 'Confirming'
+  zh: '待确认'
+  zh-Hant: '待確認'
+  ja: '確認中'
+  ko: '확인 중'
+  es: 'Confirmando'
+  de: "Wird\nbestätigt"
+  fr: 'Confirmation'
+  pt: 'Confirmando'
+cloud.pending_title:
+  en: 'Saved here, uploading next'
+  zh: '已存在本机，待上传'
+  zh-Hant: '已存在本機，待上傳'
+  ja: 'この端末に保存済み、次に送信'
+  ko: '이 기기에 저장됨, 곧 업로드'
+  es: 'Guardado aquí, se sube a continuación'
+  de: 'Hier gespeichert, wird gleich hochgeladen'
+  fr: 'Enregistré ici, envoi ensuite'
+  pt: 'Salvo aqui, envio em seguida'
+cloud.pending_body:
+  en: 'Saved on this device and sent to the cloud next (%{n}): %{files}'
+  zh: '已保存在本机，接下来会上传到云端（%{n} 个）：%{files}'
+  zh-Hant: '已儲存在本機，接下來會上傳到雲端（%{n} 個）：%{files}'
+  ja: 'この端末に保存済みで、次にクラウドへ送られます（%{n} 件）：%{files}'
+  ko: '이 기기에 저장되어 다음에 클라우드로 올라갑니다(%{n}개): %{files}'
+  es: 'Guardado en este dispositivo y se envía a la nube a continuación (%{n}): %{files}'
+  de: 'Auf diesem Gerät gespeichert, geht als Nächstes in die Cloud (%{n}): %{files}'
+  fr: 'Enregistré sur cet appareil et envoyé au cloud ensuite (%{n}) : %{files}'
+  pt: 'Salvo neste dispositivo e enviado à nuvem em seguida (%{n}): %{files}'
+cloud.unconfirmed_title:
+  en: 'Sent, waiting for the cloud'
+  zh: '已发出，等待云端确认'
+  zh-Hant: '已送出，等待雲端確認'
+  ja: '送信済み、クラウドの確認待ち'
+  ko: '보냄, 클라우드 확인 대기'
+  es: 'Enviado, esperando a la nube'
+  de: 'Gesendet, wartet auf die Cloud'
+  fr: 'Envoyé, en attente du cloud'
+  pt: 'Enviado, aguardando a nuvem'
+cloud.unconfirmed_body:
+  en: 'Sent and waiting for the cloud to confirm (%{n}): %{files}. It is checked when the cloud answers and never sent twice; it stays saved here.'
+  zh: '已发出，等待云端确认（%{n} 个）：%{files}。云端回应后会核对，不会重复发送；改动一直保存在本机。'
+  zh-Hant: '已送出，等待雲端確認（%{n} 個）：%{files}。雲端回應後會核對，不會重複送出；改動一直儲存在本機。'
+  ja: '送信済みでクラウドの確認待ちです（%{n} 件）：%{files}。クラウドの応答で照合され、二重に送られることはありません。この端末にも保存されています。'
+  ko: '보냈고 클라우드의 확인을 기다립니다(%{n}개): %{files}. 클라우드가 응답하면 확인하며 두 번 보내지 않습니다. 이 기기에도 저장되어 있습니다.'
+  es: 'Enviado y esperando a que la nube lo confirme (%{n}): %{files}. Se comprueba cuando la nube responde y nunca se envía dos veces; sigue guardado aquí.'
+  de: 'Gesendet, die Cloud bestätigt noch (%{n}): %{files}. Es wird geprüft, sobald die Cloud antwortet, und nie doppelt gesendet; es bleibt hier gespeichert.'
+  fr: 'Envoyé, en attente de confirmation du cloud (%{n}) : %{files}. C’est vérifié dès que le cloud répond, jamais envoyé deux fois ; cela reste enregistré ici.'
+  pt: 'Enviado e aguardando a confirmação da nuvem (%{n}): %{files}. É conferido quando a nuvem responde e nunca é enviado duas vezes; continua salvo aqui.'

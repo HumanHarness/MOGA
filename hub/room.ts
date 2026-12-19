@@ -43,7 +43,7 @@ import { relocate } from '../core/tsx-refactor.ts';
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
-import { RoomAccess, hereIn, type Socket, type Attachment, type Viewer } from './room-access.ts';
+import { ACCESS_ENDED, RoomAccess, hereIn, type Socket, type Attachment, type Viewer } from './room-access.ts';
 import { DELETED } from './project-life.ts';
 import { alive, devicesOf } from './plans.ts';
 import { keepRoomBytes } from './space.ts';
@@ -182,7 +182,7 @@ export class RoomCore {
       // a deleted project's room lets nobody in: without this the first to come would own what is left of it
       if (known === false) return back({ t: 'error', error: DELETED.error, code: 'deleted' });
       const owner = known ?? this.owner;
-      if (owner && !may(who, owner)) return back({ t: 'error', error: 'this project is not yours' });
+      if (owner && !may(who, owner)) return back(ACCESS_ENDED);
       if (requiresUpgrade(this.files, m)) return back(UPGRADE);
       if (this.owner !== (owner ?? who.id)) {
         this.owner = owner ?? who.id;
@@ -328,7 +328,7 @@ export class RoomCore {
       this.rev = rev;
       // the space counted the chunks but the room did not keep the change: counted back, as well as it can be
       if (counted) await this.store.bytes?.(counted[1], counted[0]).catch(() => {});
-      if (e instanceof AccessEnded) return [{ to: copy, msg: { t: 'error', error: 'this project is not yours' } }];
+      if (e instanceof AccessEnded) return [{ to: copy, msg: ACCESS_ENDED }];
       console.error(`room: a change from ${copy} was not applied: ${(e as Error).message}`);
       return [{ to: copy, msg: { t: 'error', error: 'the room could not keep this change; sending it again', code: 'retry' } }];
     }
@@ -517,7 +517,7 @@ export class Room {
   private async apply(a: Applying): Promise<Applies> {
     const m = await this.meta.get();
     if (!m || m.life !== 'live') return { error: DELETED.error };
-    if (!(await this.access.allowed(a.who))) return { error: 'this project is not yours' };
+    if (!(await this.access.allowed(a.who))) return { error: ACCESS_ENDED.error };
     const { out, said } = await applyFor(this.core, a, this.here);
     this.access.begin();
     await this.fanOut(out);

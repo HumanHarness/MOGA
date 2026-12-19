@@ -5,6 +5,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import * as cloud from '../cloud.ts';
 import { RENDER_ANYWHERE, RENDER_OPERATIONS } from './cloud-renders.ts';
 import * as sync from '../cloud-sync.ts';
+import { syncOverview } from '../sync-state.ts';
 import * as live from '../live-sync.ts';
 import { reportTo } from '../download.ts';
 import { ORG_OPERATIONS } from './orgs.ts';
@@ -107,6 +108,14 @@ export const CLOUD_OPERATIONS: Operation[] = [
       "Whether auto sync is on for this computer (auto) and you are signed in (signedIn), this project's cloud project and the snapshot it last matched, and its last sync (last: state current, saved, pulled, conflict or error, at, theirs: the other computer's newer save when both changed, error), and whether a sync of it is running now (syncing). With auto on, MOGA saves each project it works on to the cloud when it changes and takes in another computer's saves when nothing changed here; when both changed it stops and records a conflict, settled by cloud_pull (opens the cloud's beside this one) or cloud_save force (keeps this one). In the web version only, local says what of the project is kept in the browser's storage: state stored (all of it), unsaved (storage, full, refused some writes, so they are only in this tab: files, this project's, relative to it; elsewhere, how many in other projects or the MOGA home) or memory (the tab could not open browser storage at its start and stores nothing this visit; why: the error's name); lost lists the projects the browser cleared, since the last visit or under the open tab, each {name, room?: its cloud project, which still has it; maybeOpen?: cleared while this tab was open, so another tab of this site may still have it open and save it again}.",
     run: (ctx) => sync.syncStatus(ctx.project.dir),
   }),
+  {
+    name: 'sync_state',
+    fr: 'FR1',
+    description:
+      "Whether this project's changes reached the cloud, for an agent to read before it says so (#2051): state, one word (local, signed-out, conflict, deleted, elsewhere, error, read-only, offline, paused, joining, moving, full, held, unconfirmed, pending, synced); pending: files saved here and not sent yet; unconfirmed: files of a change sent whose answer is not heard yet (checked with the room on reconnect, never sent twice); held: files not whole here, with why; moving: media going up or down; error: a code, or other; overwritten and dropped: what a reconnect replaced or could not place; next: what the person can do, or that nothing is needed. Relative project paths only, no device names or error text. It only reads: every action it names is the person's.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => syncOverview(sync.syncStatus(ctx.project.dir)),
+  },
   rpcOperation('set_cloud_sync', {
     writes: true,
     idempotent: true,

@@ -1,6 +1,7 @@
 // What live sync's copy (ops/live-copy.ts) is given and what it tells: its socket, options and status.
 import type { Bytes, Change as Patch, Device, Files, Origin, ProjectSupport, RoomPresence } from '../core/sync-patch.ts';
 import type { Commit } from '../core/history.ts';
+import type { ErrorCode } from '../core/error-code.ts';
 import type { UndoState } from './live-undo.ts';
 import type { KeptInfo } from './live-over.ts';
 import type { ManifestFile } from './cloud.ts';
@@ -47,6 +48,11 @@ export type SyncStatus = {
   held?: string[];
   /** why each held file is held: parse (it does not parse) or empty */
   heldWhy?: Record<string, 'parse' | 'empty'>;
+  /** files written here since the room last agreed, not sent yet (live-report.ts): offline, a reader's, held by a turn */
+  pending?: string[];
+  /** files of the change sent that the room has not answered yet, or on its way when the socket dropped: the next
+   * hello's answer says whether it landed, and it is never sent again blindly */
+  unconfirmed?: string[];
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;
@@ -54,6 +60,8 @@ export type SyncStatus = {
   away?: Record<string, number>;
   full?: string;
   error?: string;
+  /** the room's refusal as a code the Studio words with a next step (core/error-code.ts); error keeps its English */
+  code?: ErrorCode;
   /** past the plan's limit: this copy only views the project and changes nothing, notes included (readOnly) */
   read?: string;
   /** the room runs chat asks without leases (a Hub from before): a home that crashes mid-turn may run one again */

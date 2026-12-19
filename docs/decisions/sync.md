@@ -230,6 +230,16 @@ Now:
 
 Checked for every order in a small model (`formal/sync/Room.tla`): `Quit.cfg` and `QuitTwice.cfg` let a copy's process end at any moment and start again from what it kept (what it agreed with the room maybe some revisions older) and keep every rule; `Forget.cfg`, a new id each start, breaks `Once`. `Reconnect.cfg`, the code before, breaks `Once` (and `Kept`, checked alone). `Room.cfg`, the code, keeps `Agree`, `Kept`, `Once` and `Knows`, and the room's memory is its storage (`InStorage`). `Fails.cfg` lets the room fail once while handling a change and keeps every rule, with no copy waiting for good (`Answered`); `Ghost.cfg`, the room before, breaks `InStorage`; `NoWatchdog.cfg` breaks `Answered`. `TwoDrops.cfg` (two drops in a row) keeps `Kept`; `FencedLast.cfg`, the answer saying the fence, breaks it. The real code is tested in `test/live-sync-restart.test.ts` (killed before the answer came, killed with the change still on the wire, a record left behind) and in `test/live-sync-order.test.ts`: a drop before the room applied the change, a drop after it applied it but before the answer arrived (with an undo, a later change from another copy, and a room restart), and a resend; and in `test/live-sync-fail.test.ts`: a failed count of media or write, a room that never answers, and a hello said twice.
 
+<a id="status"></a>
+
+### What a copy says of its own changes, and of a refusal
+
+_Decided 2026-12-19 (#2051)._ The rail said 已同步 whenever the link was live and no media moved, even with a change sent and not answered or a change saved and not sent. Now a copy's status (`ops/live-report.ts`) names both: `unconfirmed`, the files of the change sent that the room has not answered, kept across a dropped socket until the next hello's answer says whether it landed (it is never sent again blindly, above); and `pending`, the files written here since they were last sent (offline, a reader's, held by a running turn, waiting for media to upload). A file written again after its change was sent is both. Only a write the copy saw counts (an operation's, or a stamp that moved): measuring every file against the room's after a restart is not a change. The rail says 待确认 or 待上传 before 已同步, and the panel lists the files; offline, it lists them under 离线.
+
+The room's refusals a person reads carry a code beside their English (`FromRoom` error `code`): `access` (the project is no longer theirs: removed from its organization, or someone else's; `ACCESS_ENDED`) and `upgrade` (this version cannot read every file the room has; `UPGRADE`). The copy says it in its status as `sync/access_ended` or `sync/upgrade` (core/error-code.ts), which the Studio words with the next step: the files stay on this device, keep working here or ask the owner; update MOGA. A copy from before ignores the code and shows the English as it did.
+
+An agent reads the same through `sync_state` (built-in Chat and outside MCP): one word, the relative paths it names, an error's code and the next step, never device names, error text, absolute paths or the room's id. It only reads; every action it names stays the person's.
+
 <a id="keyframes"></a>
 
 ## Keyframes: each value's keyframes are a property of their own

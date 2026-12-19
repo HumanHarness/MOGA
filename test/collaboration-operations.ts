@@ -68,7 +68,7 @@ export const other = {
 // Check names explicitly rather than treating every new read as local by default.
 export const remaining = {
   'Live participants': 'presence presence_set',
-  'Current connection': 'cloud_sync_status live_sync_status e2ee_status',
+  'Current connection': 'cloud_sync_status live_sync_status sync_state e2ee_status',
   'Cloud projects, spaces and links': 'cloud_projects hub_orgs hub_org cloud_share_info cloud_renders cloud_render_link',
   'Account and session': 'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_users hub_billing_portal hub_test_portal',
   Marketplace: [
@@ -133,6 +133,8 @@ const errors = {
   read: 'Write refused. See Access and System.ReaderNoEffect.',
   deleted: 'Project gone. See Delete and System.Delete.',
   retry: 'Storage failed. Reconnect to resolve the pending write. See Room.TakeFail and HearRetry.',
+  access: 'Access ended or was never held: the copy stops and keeps its files. See Access and access/InFlight.',
+  upgrade: 'The client cannot read every file the room has: it stops until updated. See sync/Save client support.',
 } satisfies Record<NonNullable<Extract<FromRoom, { t: 'error' }>['code']>, string>;
 
 function table(label: string, rows: Record<string, string>) {

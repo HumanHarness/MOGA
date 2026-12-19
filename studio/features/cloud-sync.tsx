@@ -219,7 +219,8 @@ export function lastLine(s: Status): string {
   const tab = localLine(s);
   if (tab) return tab;
   if (!s.signedIn) return tr('cloud.sync_signed_out');
-  if (s.liveSync.state === 'error') return tr('cloud.sync_error', { error: s.liveSync.error ?? '' });
+  if (s.liveSync.state === 'error')
+    return tr('cloud.sync_error', { error: s.liveSync.code ? errorWords({ code: s.liveSync.code, args: {} }) : (s.liveSync.error ?? '') });
   if (s.liveSync.state !== 'off' && s.liveSync.full) return tr('cloud.live_full', { file: s.liveSync.full });
   if (s.liveSync.state !== 'off' && s.liveSync.held?.length) {
     const held = s.liveSync.held;
@@ -230,6 +231,10 @@ export function lastLine(s: Status): string {
   }
   // saved here, not in the cloud yet: what offline edits wait for
   if (s.liveSync.state === 'offline') return tr('cloud.local_waiting');
+  if (s.liveSync.state !== 'off' && s.liveSync.unconfirmed?.length)
+    return tr('cloud.unconfirmed_body', { n: s.liveSync.unconfirmed.length, files: s.liveSync.unconfirmed.slice(0, 3).join(', ') });
+  if (s.liveSync.state !== 'off' && s.liveSync.pending?.length)
+    return tr('cloud.pending_body', { n: s.liveSync.pending.length, files: s.liveSync.pending.slice(0, 3).join(', ') });
   if (s.liveSync.state !== 'off') return tr('cloud.live_on');
   if (!l) return s.project ? tr('cloud.sync_never') : tr('cloud.sync_not_yet');
   if (l.state === 'conflict') return tr('cloud.sync_conflict');

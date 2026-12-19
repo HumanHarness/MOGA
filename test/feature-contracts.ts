@@ -273,6 +273,8 @@ export const reviewed = {
   },
   reconnect: {
     person: 'live_sync live_sync_reconnect live_sync_restore live_sync_seen',
+    // what reached the room, redacted, so an agent never says synced while a change waits or is unconfirmed (#2051)
+    both: 'sync_state',
   },
   session: {
     person: 'set_cloud_sync',

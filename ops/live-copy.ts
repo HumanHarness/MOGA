@@ -4,26 +4,8 @@ import { LiveAsks } from './live-asks.ts';
 import { Fences } from './live-fence.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  applyAll,
-  diffFiles,
-  formatFile,
-  isBytes,
-  readOnly,
-  same,
-  type Applied,
-  type Ask,
-  type Bytes,
-  type Change,
-  type Device,
-  type Files,
-  type FromRoom,
-  type Kept,
-  type Origin,
-  type Over,
-  type RoomPresence,
-  type ToRoom,
-} from '../core/sync-patch.ts';
+import { applyAll, diffFiles, formatFile, isBytes, readOnly, same } from '../core/sync-patch.ts';
+import type { Applied, Ask, Bytes, Change, Device, Files, FromRoom, Kept, Origin, Over, RoomPresence, ToRoom } from '../core/sync-patch.ts';
 import { tsxIntent, followMove, projectMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
 import { keepView, needsProjectFiles, syncedBytes, syncedNow } from './sync-kinds.ts';
 import { keepLegacy, skipLegacyWrite } from './sync-source-kinds.ts';
@@ -45,6 +27,7 @@ import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './li
 import { checkedPath, publish } from './branch-migrate.ts';
 import { FileStamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
+import { roomErrorCode, waiting } from './live-report.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
 
@@ -66,6 +49,7 @@ export class LiveSync {
   /** This copy's name in the room. */ private you = '';
   /** The room takes keyframes per prop (`@<prop>`, sync.md#keyframes), as its hello's answer said. */ private keys = false;
   /** Files written here since the room last agreed with them. */ private dirty = new Set<string>();
+  /** Of those, the ones a write was seen in, not only measured again (live-report.ts) */ private wrote = new Set<string>();
   /** True while this copy writes what the room sent, so those writes are not sent back. */ private writing = false;
   /** Everything this copy does with the files, one after another: what the room says, what is sent. */
   private chain: Promise<void> = Promise.resolve();
@@ -105,6 +89,7 @@ export class LiveSync {
   private fences: Fences;
   private turns = new TurnStream();
   error?: string;
+  /** the room's refusal as a code the Studio words (live-report.ts) */ private code: ReturnType<typeof roomErrorCode>;
 
   get state(): SyncState {
     return stateOf(this.link);
@@ -131,7 +116,7 @@ export class LiveSync {
     this.fences = new Fences(dir, {
       queue: (fn) => this.queue(fn),
       lock: (fn) => this.lock(fn),
-      changed: () => (this.stamps.changed(this.byDesign).forEach((f) => this.dirty.add(f)), this.dirty),
+      changed: () => (this.touch(this.stamps.changed(this.byDesign)), this.dirty),
       shadow: () => this.shadow ?? undefined,
       read: (files) => this.read(files, false),
       write: (files, values) => this.writeLocal(new Set(files), values, false, undefined, []),
@@ -185,6 +170,7 @@ export class LiveSync {
       ...(this.shadow ? {} : { joining: true }),
       ...this.dropped.status(),
       ...(this.tsx.held().length ? { held: this.tsx.held(), heldWhy: this.tsx.heldWhy() } : {}),
+      ...waiting(this.link, this.dirty, this.wrote, this.tsx.held()),
       ...(this.overs.status(this.o.device) ? { over: this.overs.status(this.o.device) } : {}),
       ...(this.overs.list().length ? { kept: this.overs.list() } : {}),
       ...(this.uploading ? { uploading: this.uploading } : {}),
@@ -195,6 +181,7 @@ export class LiveSync {
       ...(this.away.size ? { away: Object.fromEntries([...this.away].map(([f, b]) => [f, b.$bytes.size])) } : {}),
       ...(this.full ? { full: this.full } : {}),
       ...(this.error || this.branches.error ? { error: this.error ?? this.branches.error } : {}),
+      ...(this.error && this.code ? { code: this.code } : {}),
       ...(this.reading !== null ? { read: readOnly(this.reading.limit, this.reading.moved) } : {}),
       ...(this.asks.legacy ? { asks: 'unleased' as const } : {}),
       ...(this.fences.aside.length ? { fenced: [...this.fences.aside] } : {}),
@@ -220,7 +207,7 @@ export class LiveSync {
     this.schedule(); // anything heard (a lock, a commit): every file's stamp is looked at again before the next send
     // a folder written or removed whole stands for every file known under it
     const under = [...this.localPaths(), ...Object.keys(this.shadow ?? {})].filter((p) => rel === '' || p.startsWith(rel + '/'));
-    for (const f of [rel, ...under]) if (this.carries(f)) this.dirty.add(f);
+    this.touch([rel, ...under].filter(this.carries));
     // a conversation whose turn runs here: the turn so far goes to the other copies as it grows (live-turn.ts)
     const chat = /^chats\/([^/]+)\.json$/.exec(rel)?.[1];
     const held = () => !!this.o.holds?.(rel);
@@ -267,7 +254,7 @@ export class LiveSync {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      if (!this.writing && !this.o.share) for (const f of this.stamps.changed(this.byDesign)) this.dirty.add(f);
+      if (!this.writing && !this.o.share) this.touch(this.stamps.changed(this.byDesign));
       this.queue(() => this.flush());
     }, this.o.gather ?? 30);
   }
@@ -298,7 +285,7 @@ export class LiveSync {
     const out = await this.lock(() => {
       const local = this.read(ready);
       const all = diffFiles(shadow, local, ready, { keys: this.keys });
-      for (const f of ready) if (same(shadow[f], local[f])) this.dirty.delete(f);
+      for (const f of ready) if (same(shadow[f], local[f])) this.agreeOn(f);
       this.undo.observe(this.rev);
       const { changes, from: current } = this.kept.batch(all, this.o, this.snapshot.pending, run === undefined ? undefined : ready);
       const from = current?.commits.length ? current : (retryMove(shadow, changes, retry)?.from ?? current);
@@ -316,6 +303,7 @@ export class LiveSync {
       const s = this.socket!;
       const still = () => this.link === sending && this.socket === s;
       this.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => this.lost(s, true));
+      for (const c of out.changes) this.wrote.delete(c.file); // pending again only once written again
       const over = this.overs.take(out.changes, this.shadow!);
       const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
       this.send({ t: 'change', seq: flight.seq, ...out, ...seed, over: over.length ? over : undefined, settle: this.overs.settle(), lease: flight.lease });
@@ -400,6 +388,8 @@ export class LiveSync {
   sayPresence(list: RoomPresence[], fresh = false) {
     if (!this.o.share) this.send({ t: 'presence', list, ...(this.o.device ? { device: this.o.device.name } : {}), ...(fresh ? { fresh: true } : {}) });
   }
+  private touch = (files: string[]) => files.forEach((f) => (this.dirty.add(f), this.wrote.add(f)));
+  private agreeOn = (f: string) => void (this.dirty.delete(f), this.wrote.delete(f));
   private send(m: ToRoom) {
     if (m.t === 'change' || m.t === 'resync') Object.assign(m, support(this.o));
     if (m.t === 'change' && this.snapshot.pending.size) m.recover = [...this.snapshot.pending];
@@ -442,6 +432,7 @@ export class LiveSync {
     if (m.t === 'error') {
       this.link = move(this.link, { s: 'error' });
       this.error = m.error;
+      this.code = roomErrorCode(m.code);
       this.emit();
       this.socket?.close();
       return;
@@ -476,8 +467,8 @@ export class LiveSync {
         } else {
           // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now; a change
           // on its way the room never applied is measured again from disk, so its files are changed here
-          if (flight && !inState && !onWay) for (const c of flight.changes) this.dirty.add(c.file);
-          for (const f of this.stamps.changed(this.byDesign)) this.dirty.add(f); // a write no operation said it made is a change here
+          if (flight && !inState && !onWay) this.touch(flight.changes.map((c) => c.file));
+          this.touch(this.stamps.changed(this.byDesign)); // a write no operation said it made is a change here
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
           const files = new Set([...here, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
           const base = pickFiles(this.shadow!, here, sent);
@@ -519,7 +510,7 @@ export class LiveSync {
       const l = this.link;
       const flight = flightOf(l);
       if (l.s === 'sending' && flight?.seq === m.seq) {
-        for (const c of flight.changes) this.dirty.add(c.file);
+        this.touch(flight.changes.map((c) => c.file));
         this.link = move(this.link, { s: 'idle' });
         await this.kept.settle(this.link);
       }
@@ -548,7 +539,7 @@ export class LiveSync {
       this.you = m.you;
       // the change on its way when the socket dropped, applied, is answered among these; else measured again from disk
       const applied = !!l.unsure && typeof m.last === 'number' && m.last >= l.unsure.seq;
-      if (!applied) for (const c of l.unsure?.changes ?? []) this.dirty.add(c.file);
+      if (!applied) this.touch((l.unsure?.changes ?? []).map((c) => c.file));
       this.link = move(this.link, { s: 'catching', ...(applied ? { flight: l.unsure } : {}) });
       this.kept.heard(m.last);
       await this.kept.settle(this.link);
@@ -601,7 +592,7 @@ export class LiveSync {
       took = true;
       const sent = (flight && this.overlays.get(flight.changes)) || flight?.changes || [];
       const reversed = this.undo.observe(this.rev, answered ? sent : []);
-      for (const f of this.stamps.changed(this.byDesign)) this.dirty.add(f); // else a write no operation said it made is overwritten
+      this.touch(this.stamps.changed(this.byDesign)); // else a write no operation said it made is overwritten
       const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
       const files = new Set([...here, ...m.changes.map((c) => c.file)]);
       // what changed here since this copy's change on its way was sent: an undo of it right after is a change too
@@ -632,7 +623,7 @@ export class LiveSync {
       const peer = m.by !== this.you;
       this.writeLocal(files, next, peer || (reversed && !!m.dropped), peer ? m.from : undefined, peer ? m.changes : []);
       // changed here again since its change on its way: still changed, that change may yet land over it (Room.tla Noticed)
-      for (const f of this.dirty) if (same(shadow[f], next[f]) && !mine.some((c) => c.file === f)) this.dirty.delete(f);
+      for (const f of this.dirty) if (same(shadow[f], next[f]) && !mine.some((c) => c.file === f)) this.agreeOn(f);
     });
     return took;
   }

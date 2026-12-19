@@ -76,6 +76,10 @@ function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: bool
   if (l.full || waiting().some((w) => w.only?.why === 'over-quota')) return { label: tr('cloud.rail_full'), icon: 'cloud-alert', warn: true };
   // a file on this copy that is not whole is not sent: the rail says so, its tooltip which and why (lastLine)
   if (l.held?.length) return { label: tr('cloud.rail_held'), icon: 'cloud-alert', warn: true };
+  // synced only once the room has every change made here (#2051, formal/sync/Status.tla): one sent and not answered
+  // yet, or one saved here and not sent yet, says so
+  if (l.unconfirmed?.length) return { label: tr('cloud.rail_unconfirmed'), icon: 'cloud' };
+  if (l.pending?.length) return { label: tr('cloud.rail_pending'), icon: 'cloud-upload' };
   return { label: tr('cloud.rail_live'), icon: 'cloud-check' };
 }
 
@@ -480,17 +484,33 @@ const atLimit = () => {
   return !!sp && !sp.org && sp.max != null && (sp.counted ?? 0) >= sp.max;
 };
 
+/** The files named in a line: the first three, the rest counted in n. */
+const named = (files: string[]) => files.slice(0, 3).join(', ') + (files.length > 3 ? ', …' : '');
+/** What of this copy's changes the room has not confirmed: sent with no answer yet, then saved here and not sent. */
+function waitingLines(x: Exclude<LiveStatus, { state: 'off' }>): string[] {
+  const u = x.unconfirmed ?? [];
+  const p = x.pending ?? [];
+  return [
+    ...(u.length ? [tr('cloud.unconfirmed_body', { n: u.length, files: named(u) })] : []),
+    ...(p.length ? [tr('cloud.pending_body', { n: p.length, files: named(p) })] : []),
+  ];
+}
+/** A sync error in the person's language with its next step when the room gave it a code; its English otherwise. */
+export const syncError = (x: { error?: string; code?: string }) => (x.code ? errorWords({ code: x.code, args: {} }) : (x.error ?? ''));
+
 function LivePanel() {
   // the window this panel is drawn in, whichever has the focus when 重新连接 is pressed
   const w = here();
   const l = () => syncStatus()?.liveSync as Exclude<LiveStatus, { state: 'off' }>;
   const head = (): { icon: IconName; title: string; body: string; tone?: 'bad' | 'good' } => {
     const x = l();
-    if (x.state === 'error') return { icon: 'cloud-alert', title: tr('cloud.status_error'), body: x.error ?? '', tone: 'bad' };
+    if (x.state === 'error') return { icon: 'cloud-alert', title: tr('cloud.status_error'), body: syncError(x), tone: 'bad' };
     if (x.state === 'offline') return { icon: 'cloud-off', title: tr('cloud.status_offline'), body: tr(x.paused ? 'sync.paused_body' : 'cloud.offline_body') };
     if (x.state === 'connecting' || x.joining) return { icon: 'cloud', title: tr('cloud.status_syncing'), body: tr('cloud.joining_body') };
     if (x.full) return { icon: 'cloud-alert', title: tr('cloud.status_full'), body: tr('cloud.full_body'), tone: 'bad' };
     if (x.read) return { icon: 'eye', title: tr('cloud.read_title'), body: readReason() };
+    if (x.unconfirmed?.length) return { icon: 'cloud', title: tr('cloud.unconfirmed_title'), body: waitingLines(x)[0]! };
+    if (x.pending?.length) return { icon: 'cloud-upload', title: tr('cloud.pending_title'), body: waitingLines(x)[0]! };
     return { icon: 'cloud-check', title: tr('cloud.live_title'), body: tr('cloud.live_body'), tone: 'good' };
   };
   // the files on their way, as one string: the list is made again only when a file joins or leaves it
@@ -509,6 +529,14 @@ function LivePanel() {
   return (
     <View class="gap-(--space-4)">
       <Head icon={head().icon} title={head().title} body={head().body} tone={head().tone} />
+      {/* offline or joining: what of this copy's changes waits, under the head that says why */}
+      <If when={l().state !== 'live' && l().state !== 'error' && waitingLines(l()).length}>
+        <View class="gap-(--space-2)" testID="cloud-waiting">
+          <Each of={waitingLines(l())} key={(t: string) => t}>
+            {(t: () => string) => <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{t()}</Text>}
+          </Each>
+        </View>
+      </If>
       <If when={l().state === 'offline' && l().paused}>
         <View class="flex-row">
           <Button
