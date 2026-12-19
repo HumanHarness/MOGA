@@ -35,6 +35,14 @@ const MAX_PAGES = 100;
 /** Every item of a WorkOS list, page after page. A page that fails fails the whole list: a part of it would say a
  * person left an organization they are still in, or that an organization has fewer invitations than it has. */
 export async function workosList<T>(env: Env, path: string): Promise<T[]> {
+  const r = await workosPages<T>(env, path);
+  if (!r.whole) throw new WorkosError(502, `WorkOS: the list ${path.split('?')[0]} is longer than ${MAX_PAGES * PAGE}`);
+  return r.data;
+}
+
+/** A WorkOS list up to MAX_PAGES pages, newest first, and whether that was all of it (a page that fails still fails
+ * it): for a list that only grows, where what was read is worth more than nothing (an organization's invitations). */
+export async function workosPages<T>(env: Env, path: string): Promise<{ data: T[]; whole: boolean }> {
   const out: T[] = [];
   const seen = new Set<string>();
   let after: string | null = null;
@@ -44,11 +52,11 @@ export async function workosList<T>(env: Env, path: string): Promise<T[]> {
     const r: { data: T[]; list_metadata?: { after?: string | null } } = await workos(env, `${path}${sep}limit=${PAGE}${cursor}`);
     out.push(...r.data);
     after = r.list_metadata?.after ?? null;
-    if (!after) return out;
+    if (!after) return { data: out, whole: true };
     if (seen.has(after)) throw new WorkosError(502, `WorkOS: the list ${path.split('?')[0]} gave the same page twice`);
     seen.add(after);
   }
-  throw new WorkosError(502, `WorkOS: the list ${path.split('?')[0]} is longer than ${MAX_PAGES * PAGE}`);
+  return { data: out, whole: false };
 }
 
 /** A refusal from WorkOS, with its status: a 404 on a DELETE means it is gone already. */
@@ -102,11 +110,13 @@ export async function fresh(env: Env, user: string, kept: Fresh, at: string | nu
  * it answers is what the person's space keeps after it. */
 export const refreshOrgs = (env: Env, user: string) => refresh(env, user).then((r) => r.orgs);
 
-async function refresh(env: Env, user: string): Promise<Fresh> {
+async function refresh(env: Env, user: string, again = true): Promise<Fresh> {
   const { ticket } = await orgAsk(env, user, { op: 'orgs', begin: true });
   const data = await workosList<Membership>(env, `/user_management/organization_memberships?user_id=${encodeURIComponent(user)}`);
   const staff = data.some((m) => runsHub(env, m));
   const out: Record<string, Role> = {};
+  // the membership each role was read for: a role the Hub changed meanwhile for another one is not this one's
+  const found: Record<string, string> = {};
   for (const m of data) {
     if (m.organization_id === env.HUB_ADMIN_ORG || m.status !== 'active') continue;
     const view = await orgAsk(env, m.organization_id, { op: 'org' });
@@ -119,9 +129,15 @@ async function refresh(env: Env, user: string): Promise<Fresh> {
       const joined = await orgAsk(env, m.organization_id, { op: 'member', user, role: 'member', membership: m.id, join: true });
       me = joined.members?.find((x) => x.user === user);
     }
-    if (me) out[m.organization_id] = me.role;
+    // a roster with a newer membership than this read listed has no role for this one: the read did not find it
+    if (me && (!me.membership || me.membership === m.id)) {
+      out[m.organization_id] = me.role;
+      found[m.organization_id] = m.id;
+    }
   }
-  const kept = await orgAsk(env, user, { op: 'orgs', set: out, staff, ticket });
+  const kept = await orgAsk(env, user, { op: 'orgs', set: out, found, staff, ticket });
+  // the Hub changed an organization this read did not list while it was under way: a read that begins now settles it
+  if (!kept.orgsAt && again) return refresh(env, user, false);
   return { orgs: kept.orgs ?? {}, staff: !!kept.staff };
 }
 

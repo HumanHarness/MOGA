@@ -67,7 +67,7 @@ async function orgsOf(count: number, founder = 'user_founder') {
         sub: null,
       },
     });
-    await orgAsk(env, id, { op: 'member', user: founder, role: 'owner' });
+    await orgAsk(env, id, { op: 'member', user: founder, role: 'owner', add: true });
     out.push(id);
   }
   return out;
@@ -304,6 +304,136 @@ test('WorkOS down part way through the pages: nothing half read is kept, a room 
   fake.hold(() => undefined);
   assert.equal(await remainsMember(env, list[0]!, user), true);
   assert.equal(await remainsMember(env, list[149]!, user), false);
+});
+
+test('a role changed after WorkOS ended the membership does not give the organization back', async () => {
+  const own = await person('user_boss');
+  const org = (await own('/v1/orgs', { body: { name: 'Ended' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 5 });
+  fake.join('user_ended', org);
+  const ended = await person('user_ended');
+  await ended('/v1/me/orgs');
+  // ended in WorkOS's dashboard and its event read: the record drops it, the roster still has the row
+  fake.drop('user_ended', org);
+  await refreshOrgs(env, 'user_ended');
+  assert.equal((await cached('user_ended'))[org], undefined);
+  await own(`/v1/orgs/${org}/members/user_ended`, { method: 'PUT', body: { role: 'admin' } });
+  assert.equal((await cached('user_ended'))[org], undefined, 'not put back in their record by the role change');
+  assert.equal(await remainsMember(env, org, 'user_ended'), false);
+});
+
+/** Runs fn while a read of user's memberships has its first page in hand and has not yet sent it. */
+async function midRead(user: string, fn: () => Promise<unknown>) {
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let first = true;
+  fake.hold(async (call, phase) => {
+    if (call.kind === 'memberships' && call.path.endsWith(user) && phase === 'send' && first) {
+      first = false;
+      await held;
+    }
+  });
+  const reading = refreshOrgs(env, user);
+  await new Promise((r) => setTimeout(r, 20));
+  await fn();
+  release();
+  await reading;
+  fake.hold(() => undefined);
+}
+
+test('a role changed while a read that found the membership gone is under way: the read drops it', async () => {
+  const own = await person('user_chief');
+  const org = (await own('/v1/orgs', { body: { name: 'Racing' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 5 });
+  fake.join('user_racing', org);
+  await (
+    await person('user_racing')
+  )('/v1/me/orgs');
+  fake.drop('user_racing', org);
+  // the drop's event read lists no membership; the admin promotes them before it writes
+  await midRead('user_racing', () => own(`/v1/orgs/${org}/members/user_racing`, { method: 'PUT', body: { role: 'admin' } }));
+  assert.equal((await cached('user_racing'))[org], undefined);
+});
+
+test('a role changed on a membership WorkOS has since renewed: the renewed one is a member', async () => {
+  const own = await person('user_rehost');
+  const org = (await own('/v1/orgs', { body: { name: 'Renewing' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 5 });
+  fake.join('user_renewed', org);
+  await (
+    await person('user_renewed')
+  )('/v1/me/orgs');
+  // ended and invited again at WorkOS; its event read has the new membership in hand when the admin promotes the old
+  fake.drop('user_renewed', org);
+  fake.join('user_renewed', org);
+  await midRead('user_renewed', () => own(`/v1/orgs/${org}/members/user_renewed`, { method: 'PUT', body: { role: 'admin' } }));
+  assert.equal((await own(`/v1/orgs/${org}`)).body.members.find((m: any) => m.id === 'user_renewed').role, 'member');
+  assert.equal((await cached('user_renewed'))[org], 'member', 'the record agrees with the roster');
+});
+
+test('a slow read that listed the old membership does not undo a role given to the renewed one', async () => {
+  const own = await person('user_keeper');
+  const org = (await own('/v1/orgs', { body: { name: 'Slow' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 5 });
+  fake.join('user_slow', org);
+  await (
+    await person('user_slow')
+  )('/v1/me/orgs');
+  // a read with the old membership in hand; meanwhile it ends and is renewed, a newer read puts the new one on the
+  // roster, and the admin promotes them
+  await midRead('user_slow', async () => {
+    fake.drop('user_slow', org);
+    const renewed = fake.join('user_slow', org);
+    await refreshOrgs(env, 'user_slow');
+    await own(`/v1/orgs/${org}/members/user_slow`, { method: 'PUT', body: { role: 'admin' } });
+    assert.equal((await orgAsk(env, org, { op: 'org' })).members!.find((m) => m.user === 'user_slow')!.membership, renewed.id);
+  });
+  const row = (await orgAsk(env, org, { op: 'org' })).members!.find((m) => m.user === 'user_slow')!;
+  assert.deepEqual([row.role, row.membership], ['admin', fake.memberships.find((m) => m.user_id === 'user_slow')!.id], 'the newer membership stays');
+  assert.equal((await cached('user_slow'))[org], 'admin');
+});
+
+test('a role change that comes after a removal does not put the person back on the roster', async () => {
+  const own = await person('user_ruler');
+  const org = (await own('/v1/orgs', { body: { name: 'Ghost' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 5 });
+  const m = fake.join('user_ghost', org);
+  await (
+    await person('user_ghost')
+  )('/v1/me/orgs');
+  assert.equal((await own(`/v1/orgs/${org}/members/user_ghost`, { method: 'DELETE' })).status, 200);
+  // what setRole sends once it has found them on the roster, landing after the removal
+  const late = await orgAsk(env, org, { op: 'member', user: 'user_ghost', role: 'admin' });
+  assert.equal(late.ok, false, 'nothing changed');
+  assert.ok(!(await roster(org)).includes('user_ghost'), 'no row without a membership');
+  assert.equal((await own(`/v1/orgs/${org}`)).body.taken, 1, 'no seat kept');
+  // invited again later: a member, not the admin the late change asked for
+  assert.equal(
+    fake.memberships.some((x) => x.id === m.id),
+    false,
+  );
+  fake.join('user_ghost', org);
+  await refreshOrgs(env, 'user_ghost');
+  assert.equal((await cached('user_ghost'))[org], 'member');
+});
+
+test('more invitations than the Hub reads: the organization still opens, inviting says why it cannot', async () => {
+  const own = await person('user_inviter');
+  const org = (await own('/v1/orgs', { body: { name: 'Crowded' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 20 });
+  const first = fake.invite('first@example.com', org);
+  // WorkOS keeps every invitation ever sent, taken back or accepted too
+  for (let i = 0; i < 10_000; i++) fake.invite(`old${i}@example.com`, org).state = 'revoked';
+  const seen = await own(`/v1/orgs/${org}`);
+  assert.equal(seen.status, 200);
+  assert.equal(seen.body.invitations_complete, false);
+  const asked = await own(`/v1/orgs/${org}/invitations`, { body: { email: 'new@example.com' } });
+  assert.equal(asked.status, 409);
+  assert.match(asked.body.error, /invitations/);
+  // taking one back needs no list: the oldest is past the pages read
+  assert.equal((await own(`/v1/orgs/${org}/invitations/${first.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal(first.state, 'revoked');
+  assert.equal((await own(`/v1/orgs/${org}/invitations/${first.id}`, { method: 'DELETE' })).status, 404);
 });
 
 // ---- the seeded run -------------------------------------------------------------------------------------------------

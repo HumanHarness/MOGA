@@ -9,10 +9,14 @@
 //                               run the Hub
 //   meta orgs_n, orgs_floor,    a person's: the numbers that order what changes that record (formal/access/Roster.tla).
 //        orgs_stamps            Each read of WorkOS takes a number before its first page (begin) and each change the
-//                               Hub makes (put, remove) takes one too. A read is kept only when no read that began later
-//                               was kept already (orgs_floor), and it leaves alone each organization the Hub changed
-//                               after it began (orgs_stamps), so a slow read never brings back what a newer read or the
-//                               Hub took away, nor takes away what they added.
+//                               Hub makes (add, put, remove) takes one too. A read is kept only when no read that began
+//                               later was kept already (orgs_floor). For an organization the Hub changed after the read
+//                               began (orgs_stamps) the read keeps what the Hub said, unless it listed a newer
+//                               membership than the change was for (ended and invited again: the roster starts it as a
+//                               member); when it listed none there, the Hub's stays and the record is read again before
+//                               it is trusted (orgs_at emptied). So a slow read never brings back what a newer read or
+//                               the Hub took away, nor takes away what they added, and a role change never gives back an
+//                               organization WorkOS ended (put changes only one the record has).
 import type { Role } from './base.ts';
 import type { OrgProfile } from './org-pay.ts';
 
@@ -24,36 +28,49 @@ export type Member = { user: string; role: Role; membership: string | null };
 export type OrgsAsk =
   /** an organization: make or change its profile (set), and read it with its members */
   | { op: 'org'; set?: Partial<OrgProfile> }
-  /** an organization's member: omit role to check, give a role to set it or null to remove. join: a read of WorkOS
-   * adds a membership it found, as a member, unless the Hub removed that membership; one that is new for a person
-   * already here starts them again as a member;
+  /** an organization's member: omit role to check, give a role to change the one they have (ok: whether they were
+   * there; membership: the one it changed) or null to remove. add: put them on the roster with that role (a new
+   * organization's owner). join: a read of WorkOS adds a membership it found, as a member, unless the Hub removed that
+   * membership; one that is new for a person already here starts them again as a member;
    * ended: on a removal, the WorkOS memberships the Hub ended with it */
   | {
       op: 'member';
       user: string;
       role?: Role | null;
       membership?: string;
+      add?: boolean;
       join?: boolean;
       ended?: string[];
     }
-  /** an organization's members as WorkOS has them: new ones join as members, ones gone leave, roles stay */
-  | { op: 'members'; list: { user: string; membership: string }[] }
   /** a person's organizations and roles. begin: a number for a read of WorkOS about to start; set with that ticket:
-   * what it read (set without one replaces the record outright); put and remove: the Hub's own change of one */
+   * what it read (set without one replaces the record outright), with the membership it found in each (found); the
+   * Hub's own change of one: add (a new organization), put (a role, of the membership given, in an organization the
+   * record has), remove */
   | {
       op: 'orgs';
       begin?: boolean;
       set?: Record<string, Role>;
+      found?: Record<string, string>;
       staff?: boolean;
       ticket?: number;
-      put?: { org: string; role: Role };
+      add?: Change;
+      put?: Change;
       remove?: string;
     };
+
+/** The Hub's change of a person's role in one organization: membership is the WorkOS membership it was for (null:
+ * the roster knew none). */
+type Change = { org: string; role: Role; membership: string | null };
+/** The Hub's last change of one organization in a person's record: its number, the role it left (null: removed), the
+ * membership it was for, and the number of the Hub adding it, if it did since the last read kept. */
+type Stamp = { at: number; role: Role | null; membership: string | null; added?: number };
 
 export type OrgsAnswer = {
   org?: OrgProfile | null;
   members?: Member[];
   ok?: boolean;
+  /** the membership a role change was made for */
+  membership?: string | null;
   orgs?: Record<string, Role>;
   /** when orgs was last read from WorkOS */
   orgsAt?: string | null;
@@ -112,13 +129,17 @@ export class OrgRecords {
   private orgs(a: Extract<OrgsAsk, { op: 'orgs' }>): OrgsAnswer {
     return this.sql.tx(() => {
       if (a.begin) return { ...this.mine(), ticket: this.next() };
-      const stamps = this.json<Record<string, number>>('orgs_stamps', {});
-      if (a.put || a.remove) {
-        const org = a.put?.org ?? a.remove!;
+      const stamps = this.json<Record<string, Stamp>>('orgs_stamps', {});
+      const change = a.add ?? a.put;
+      if (change || a.remove) {
+        const org = change?.org ?? a.remove!;
         const orgs = this.mine().orgs!;
-        if (a.put) orgs[org] = a.put.role;
-        else delete orgs[org];
-        stamps[org] = this.next();
+        const at = this.next();
+        // a role change never adds an organization: the record may have dropped it because WorkOS ended the membership
+        if (change && (a.add || orgs[org])) orgs[org] = change.role;
+        else if (!change) delete orgs[org];
+        const added = a.add ? at : stamps[org]?.added;
+        stamps[org] = { at, role: change?.role ?? null, membership: change?.membership ?? null, ...(added ? { added } : {}) };
         this.setMeta('orgs', JSON.stringify(orgs));
         this.setMeta('orgs_stamps', JSON.stringify(stamps));
       }
@@ -127,18 +148,29 @@ export class OrgRecords {
         if (ticket < Number(this.meta('orgs_floor') ?? 0)) return this.mine();
         const had = this.mine().orgs!;
         const orgs = { ...a.set };
-        for (const [org, at] of Object.entries(stamps)) {
-          if (at <= ticket) continue;
-          // the Hub changed it after this read began: keep what the Hub said
-          if (had[org]) orgs[org] = had[org];
-          else delete orgs[org];
+        // an organization this read cannot settle: the record is read again before it is trusted
+        let doubt = false;
+        for (const [org, s] of Object.entries(stamps)) {
+          if (s.at <= ticket) continue;
+          // the Hub changed it after this read began
+          const found = a.found?.[org];
+          if (s.role === null || (found === undefined && !had[org])) delete orgs[org];
+          else if (found === undefined) {
+            // not listed: gone at WorkOS, or not there yet when this read's page was listed while an older read listed
+            // it later (reads list in any order). The Hub's stays until a read that began after it says which
+            orgs[org] = had[org]!;
+            if ((s.added ?? 0) <= ticket) doubt = true;
+          }
+          // listed with the membership the change was for, or an older one: what the Hub said; with a newer one
+          // (renewed since; WorkOS's ids are ULIDs, a later one sorts after), what the read said
+          else if (s.membership === null || s.membership >= found) orgs[org] = s.role;
         }
         // every change at or before this read is in it: the stamps it passed are no longer needed
-        const left = Object.fromEntries(Object.entries(stamps).filter(([, at]) => at > ticket));
+        const left = Object.fromEntries(Object.entries(stamps).filter(([, s]) => s.at > ticket));
         this.setMeta('orgs', JSON.stringify(orgs));
         this.setMeta('orgs_stamps', JSON.stringify(left));
         this.setMeta('orgs_floor', ticket);
-        this.setMeta('orgs_at', new Date().toISOString());
+        this.setMeta('orgs_at', doubt ? null : new Date().toISOString());
         if (a.staff !== undefined) this.setMeta('staff', a.staff ? '1' : '0');
       }
       return this.mine();
@@ -151,51 +183,46 @@ export class OrgRecords {
       if (a.set) this.setMeta('org', JSON.stringify({ ...this.org().org, ...a.set }));
       return this.org();
     }
-    if (a.op === 'member') {
-      // A live room checks one person. Do not return the organization's entire roster on every edit.
-      if (a.role === undefined)
-        return {
-          ok: this.sql.all('SELECT 1 FROM members WHERE user = ?', a.user).length > 0,
-        };
-      if (a.join) {
-        const gone = this.json<string[]>('gone_memberships', []);
-        if (a.membership && gone.includes(a.membership)) return this.org();
-        // a membership other than the one the roster has is a new one (ended at WorkOS, then invited again): it starts
-        // as a member, as any invitation does; the owner's stays the owner's
-        this.sql.all(
-          `INSERT INTO members (user, role, membership) VALUES (?, ?, ?) ON CONFLICT (user) DO UPDATE SET
-             role = CASE WHEN members.role = 'owner' OR members.membership IS NULL THEN members.role ELSE excluded.role END,
-             membership = coalesce(excluded.membership, members.membership)`,
-          a.user,
-          a.role,
-          a.membership ?? null,
-        );
-        return this.org();
-      }
-      if (a.role === null) {
-        const was = this.sql.all(`DELETE FROM members WHERE user = ? RETURNING membership`, a.user)[0]?.membership;
-        const ended = [...(typeof was === 'string' ? [was] : []), ...(a.ended ?? [])];
-        if (ended.length)
-          this.setMeta('gone_memberships', JSON.stringify([...new Set([...this.json<string[]>('gone_memberships', []), ...ended])].slice(-GONE_KEPT)));
-      } else
-        this.sql.all(
-          `INSERT INTO members (user, role, membership) VALUES (?, ?, ?) ON CONFLICT (user) DO UPDATE SET role = excluded.role, membership = coalesce(excluded.membership, membership)`,
-          a.user,
-          a.role,
-          a.membership ?? null,
-        );
+    // a member. A live room checks one person. Do not return the organization's entire roster on every edit.
+    if (a.role === undefined)
+      return {
+        ok: this.sql.all('SELECT 1 FROM members WHERE user = ?', a.user).length > 0,
+      };
+    if (a.join) {
+      const gone = this.json<string[]>('gone_memberships', []);
+      if (a.membership && gone.includes(a.membership)) return this.org();
+      // a membership other than the one the roster has is a new one (ended at WorkOS, then invited again): it starts
+      // as a member, as any invitation does; the owner's stays the owner's
+      // nor does an older one replace a newer one another read put here first (WorkOS's ids are ULIDs, in time order)
+      this.sql.all(
+        `INSERT INTO members (user, role, membership) VALUES (?, ?, ?) ON CONFLICT (user) DO UPDATE SET
+           role = CASE WHEN members.role = 'owner' OR members.membership IS NULL THEN members.role ELSE excluded.role END,
+           membership = coalesce(excluded.membership, members.membership)
+         WHERE members.membership IS NULL OR excluded.membership IS NULL OR excluded.membership >= members.membership`,
+        a.user,
+        a.role,
+        a.membership ?? null,
+      );
       return this.org();
     }
-    this.sql.tx(() => {
-      const now = new Set(a.list.map((m) => m.user));
-      for (const m of this.org().members ?? []) if (!now.has(m.user) && m.role !== 'owner') this.sql.all(`DELETE FROM members WHERE user = ?`, m.user);
-      for (const m of a.list)
-        this.sql.all(
-          `INSERT INTO members (user, role, membership) VALUES (?, 'member', ?) ON CONFLICT (user) DO UPDATE SET membership = excluded.membership`,
-          m.user,
-          m.membership,
-        );
-    });
+    if (a.role === null) {
+      const was = this.sql.all(`DELETE FROM members WHERE user = ? RETURNING membership`, a.user)[0]?.membership;
+      const ended = [...(typeof was === 'string' ? [was] : []), ...(a.ended ?? [])];
+      if (ended.length)
+        this.setMeta('gone_memberships', JSON.stringify([...new Set([...this.json<string[]>('gone_memberships', []), ...ended])].slice(-GONE_KEPT)));
+    } else if (a.add)
+      this.sql.all(
+        `INSERT INTO members (user, role, membership) VALUES (?, ?, ?) ON CONFLICT (user) DO UPDATE SET role = excluded.role, membership = coalesce(excluded.membership, membership)`,
+        a.user,
+        a.role,
+        a.membership ?? null,
+      );
+    else {
+      // a role change of someone on the roster, never a new row: one removed since it was asked for stays removed
+      // (an upsert made them a member with no membership, holding a seat and keeping the role past a new invitation)
+      const changed = this.sql.all(`UPDATE members SET role = ? WHERE user = ? RETURNING membership`, a.role, a.user)[0];
+      return { ...this.org(), ok: !!changed, membership: changed ? ((changed.membership as string | null) ?? null) : null };
+    }
     return this.org();
   }
 }

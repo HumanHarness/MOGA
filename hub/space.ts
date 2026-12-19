@@ -278,7 +278,7 @@ export class SpaceCore {
     if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
     if (a.op === 'projects' || a.op === 'project' || a.op === 'project_add' || a.op === 'project_set' || a.op === 'project_drop')
       return { used: this.used(), ...this.list.answer(a) };
-    if (a.op === 'org' || a.op === 'member' || a.op === 'members' || a.op === 'orgs') return { used: this.used(), ...this.records.answer(a) };
+    if (a.op === 'org' || a.op === 'member' || a.op === 'orgs') return { used: this.used(), ...this.records.answer(a) };
     if (a.op === 'audit_add' || a.op === 'audit_sent') return { used: this.used(), ...this.audit.answer(a) };
     if (PERSONAL.has(a.op) || a.op === 'fans_sent' || a.op === 'index_sent') return { used: this.used(), ...this.personal.answer(a as PersonalAsk) };
     if (a.op === 'plan') {

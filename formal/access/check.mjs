@@ -61,6 +61,12 @@ check(here, 'Access', EXPECT, [
       OldMembership: 'Consistent violated',
       // a renewed membership keeps the role the roster had for the old one
       KeepRole: 'Consistent violated',
+      // a role change writing the record whatever it has, and a read keeping it: a membership WorkOS ended comes back
+      RoleBack: 'Consistent violated',
+      // an older membership a slow read listed put back on a roster that has a newer one
+      OldRead: 'Consistent violated',
+      // a read that listed none dropping an organization the Hub changed: an older read listed it later, and it is lost
+      DropUnlisted: 'Consistent violated',
     },
   },
   {

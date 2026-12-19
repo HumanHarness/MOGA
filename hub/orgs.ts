@@ -37,7 +37,7 @@ import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './spac
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
-import { memberLeft, refreshOrgs, workos, workosEvents, workosGone, workosList } from './workos.ts';
+import { memberLeft, refreshOrgs, workos, workosEvents, workosGone, workosList, workosPages, WorkosError } from './workos.ts';
 import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, orgStateOf, type OrgAct } from './org-life.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
@@ -45,9 +45,12 @@ export { orgQuota, planOf };
 
 type Invitation = { id: string; email: string; state: string; expires_at?: string; created_at?: string };
 
-async function pendingInvitations(env: Env, org: string): Promise<Invitation[]> {
-  const data = await workosList<Invitation>(env, `/user_management/invitations?organization_id=${encodeURIComponent(org)}`);
-  return data.filter((i) => i.state === 'pending');
+/** An organization's open invitations, and whether they are all of them. WorkOS lists every invitation the
+ * organization ever sent (accepted, expired and taken back too) and filters them by no state, so the list only grows:
+ * past workosPages's pages the newest are read and the rest left (docs/decisions/hub.md#org-records). */
+async function pendingInvitations(env: Env, org: string): Promise<{ list: Invitation[]; whole: boolean }> {
+  const r = await workosPages<Invitation>(env, `/user_management/invitations?organization_id=${encodeURIComponent(org)}`);
+  return { list: r.data.filter((i) => i.state === 'pending'), whole: r.whole };
 }
 
 /** An organization as its members see it: profile, members (with the names they show on the Hub), invitations, use. */
@@ -67,7 +70,7 @@ async function view(env: Env, id: string, u: URL) {
           avatar: r.avatar && /^https?:/.test(r.avatar) ? r.avatar : r.avatar ? `${u.origin}/v1/avatars/${id}` : null,
         });
   }
-  const invitations = await pendingInvitations(env, id);
+  const { list: invitations, whole } = await pendingInvitations(env, id);
   const state = orgStateOf(o);
   const sub = o.sub ?? null;
   return {
@@ -82,6 +85,7 @@ async function view(env: Env, id: string, u: URL) {
       : null,
     ...(state === 'pending' ? { expires: new Date(Date.parse(o.created) + PENDING_DAYS * 86_400_000).toISOString() } : {}),
     ...(state === 'past_due' && sub?.periodEnd ? { suspends: new Date(Date.parse(sub.periodEnd) + GRACE_DAYS * 86_400_000).toISOString() } : {}),
+    // the open invitations read: all of them unless invitations_complete is false
     taken: members.length + invitations.length,
     used: await spaceUsed(env, id),
     // what it may keep now: nothing while it is unpaid, suspended or deleted
@@ -89,6 +93,7 @@ async function view(env: Env, id: string, u: URL) {
     created: o.created,
     members: members.map((m: Member) => ({ id: m.user, role: m.role, ...(people.get(m.user) ?? { name: m.user, email: null, avatar: null }) })),
     invitations: invitations.map((i) => ({ id: i.id, email: i.email, expires: i.expires_at ?? null, created: i.created_at ?? null })),
+    invitations_complete: whole,
   };
 }
 
@@ -123,8 +128,8 @@ async function create(env: Env, who: Who, req: Request, u: URL): Promise<Respons
   });
   const profile: OrgProfile = { name, owner: who.id, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
   await orgAsk(env, org.id, { op: 'org', set: profile });
-  await orgAsk(env, org.id, { op: 'member', user: who.id, role: 'owner', membership: m.id });
-  await orgAsk(env, who.id, { op: 'orgs', put: { org: org.id, role: 'owner' } });
+  await orgAsk(env, org.id, { op: 'member', user: who.id, role: 'owner', membership: m.id, add: true });
+  await orgAsk(env, who.id, { op: 'orgs', add: { org: org.id, role: 'owner', membership: m.id } });
   await audit(env, who, 'org_create', org.id, { name });
   // with a way to pay, the checkout that opens it comes back with it; without one it waits (a checkout later)
   let checkout: unknown = null;
@@ -175,6 +180,8 @@ async function invite(env: Env, who: Who, id: string, req: Request, u: URL): Pro
   const v = await view(env, id, u);
   if (!allowed(v.state, 'admin', 'invite'))
     return fail(402, v.state === 'pending' ? 'pay for its seats first: an organization opens once paid' : `it is ${v.state}: pay for it again before inviting`);
+  if (!v.invitations_complete)
+    return fail(409, 'this organization has sent more invitations than the Hub reads at once, so its free seats cannot be counted; ask MOGA');
   if (v.taken >= v.seats) return fail(409, `all ${v.seats} seats are taken (members and open invitations); remove someone or take an invitation back`);
   if (v.invitations.some((i) => i.email === email) || v.members.some((m) => m.email?.toLowerCase() === email))
     return fail(409, `${email} is already here or invited`);
@@ -189,17 +196,23 @@ async function setRole(env: Env, who: Who, id: string, user: string, req: Reques
   const v = await orgAsk(env, id, { op: 'org' });
   const them = v.members?.find((m) => m.user === user);
   if (!them) return fail(404, 'they are not in this organization');
-  if (role === 'owner' || them.role === 'owner') {
+  const handing = role === 'owner' || them.role === 'owner';
+  if (handing) {
     // the organization is handed on by its owner, who stays as an admin
     if (!may(who, id, 'owner')) return fail(403, 'only the owner hands the organization on');
     if (role !== 'owner') return fail(409, 'hand the organization on to someone else first');
-    await orgAsk(env, id, { op: 'member', user: v.org!.owner, role: 'admin' });
-    await orgAsk(env, id, { op: 'org', set: { owner: user } });
-    await orgAsk(env, v.org!.owner, { op: 'orgs', put: { org: id, role: 'admin' } });
   }
-  await orgAsk(env, id, { op: 'member', user, role });
-  // the person's own record changes with the roster, not on WorkOS's next read: a lowered role holds while WorkOS is down
-  await orgAsk(env, user, { op: 'orgs', put: { org: id, role } });
+  // a change of the row they have: removed since it was read, they stay removed
+  const set = await orgAsk(env, id, { op: 'member', user, role });
+  if (!set.ok) return fail(404, 'they are not in this organization');
+  if (handing) {
+    const old = await orgAsk(env, id, { op: 'member', user: v.org!.owner, role: 'admin' });
+    await orgAsk(env, id, { op: 'org', set: { owner: user } });
+    if (old.ok) await orgAsk(env, v.org!.owner, { op: 'orgs', put: { org: id, role: 'admin', membership: old.membership ?? null } });
+  }
+  // the person's own record changes with the roster, not on WorkOS's next read: a lowered role holds while WorkOS is
+  // down. Only an organization the record still has: one WorkOS ended is not given back by a role change
+  await orgAsk(env, user, { op: 'orgs', put: { org: id, role, membership: set.membership ?? null } });
   return json(await view(env, id, u), 200, 'no-store');
 }
 
@@ -244,7 +257,11 @@ async function teardown(env: Env, who: Who, id: string, why: 'deleted' | 'expire
     if (!r.ok && r.status !== 503) return fail(502, `its subscription could not be canceled (${r.message}); try again`);
   }
   const members = v.members ?? [];
-  const invitations = await pendingInvitations(env, id).catch(() => [] as Invitation[]);
+  // what can be read of them: the organization goes at WorkOS below, and its invitations with it
+  const invitations = await pendingInvitations(env, id).then(
+    (r) => r.list,
+    () => [] as Invitation[],
+  );
   for (const i of invitations) await workos(env, `/user_management/invitations/${encodeURIComponent(i.id)}/revoke`, { method: 'POST' }).catch(() => undefined);
   for (const m of members) if (m.membership) await workosGone(env, `/user_management/organization_memberships/${m.membership}`);
   await workosGone(env, `/organizations/${id}`);
@@ -321,14 +338,25 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
       return r.ok ? json({ id, canceling: true, until: s.periodEnd }, 200, 'no-store') : fail(r.status, r.message);
     }
     const body = (await req.json().catch(() => ({}))) as OrgBuy;
-    const taken = (v.members?.length ?? 0) + (await pendingInvitations(env, id).catch(() => [] as Invitation[])).length;
+    const open = await pendingInvitations(env, id).then(
+      (r) => r.list.length,
+      () => 0,
+    );
+    const taken = (v.members?.length ?? 0) + open;
     return openOrgCheckout(env, who, { id, profile: v.org, taken }, body);
   }
   if (part === 'invitations') {
     if (!may(who, id, 'admin')) return fail(403, 'only an admin invites');
     if (!sub && req.method === 'POST') return invite(env, who, id, req, u);
     if (sub && req.method === 'DELETE') {
-      if (!(await pendingInvitations(env, id)).some((i) => i.id === sub)) return fail(404, 'no such invitation');
+      // this one alone, not the list: an organization's invitations only grow
+      const one = await workos<Invitation & { organization_id?: string }>(env, `/user_management/invitations/${encodeURIComponent(sub)}`).catch(
+        (e: unknown) => {
+          if (e instanceof WorkosError && e.status === 404) return null;
+          throw e;
+        },
+      );
+      if (!one || one.organization_id !== id || one.state !== 'pending') return fail(404, 'no such invitation');
       await workos(env, `/user_management/invitations/${encodeURIComponent(sub)}/revoke`, { method: 'POST' });
       return json(await view(env, id, u), 200, 'no-store');
     }

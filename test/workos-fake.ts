@@ -126,6 +126,11 @@ export async function fakeWorkos(key = 'sk_test') {
     }
     if (p === '/user_management/invitations')
       return list(res, u, 'invitations', () => invitations.filter((i) => i.organization_id === u.searchParams.get('organization_id')));
+    const inv = /^\/user_management\/invitations\/(inv_\w+)$/.exec(p);
+    if (inv && req.method === 'GET') {
+      const i = invitations.find((x) => x.id === inv[1]);
+      return i ? send(res, i) : send(res, { message: 'Invitation not found' }, 404);
+    }
     const revoke = /^\/user_management\/invitations\/(inv_\w+)\/revoke$/.exec(p);
     if (revoke) {
       const i = invitations.find((x) => x.id === revoke[1]);
