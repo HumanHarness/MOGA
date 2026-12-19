@@ -33,7 +33,7 @@ editor.run(() => {
 mount(() => (
   <View class="flex-1 flex-row bg-background">
     <ScopeContext.Provider value={editor}>
-      <View class="w-20 items-center bg-surface-container pt-(--space-12)">
+      <View class="w-(--rail-width) items-center bg-surface-container pt-(--space-12)">
         <RailCloud />
       </View>
     </ScopeContext.Provider>

@@ -135,7 +135,7 @@ export function RailCloud() {
             ref={spot('rail-cloud', () => () => toggle(true))}
             // the popover toggles itself on a press of its trigger (onOpenChange)
             selected={open()}
-            accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${now().label}` : tr('cloud.panel_title')}
+            accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${now().label.replace('\n', ' ')}` : tr('cloud.panel_title')}
             tooltip={
               open() ? undefined : (
                 <Tooltip placement="right" delay={600} class="max-w-md rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
@@ -165,8 +165,9 @@ export function RailCloud() {
                 <View class="absolute right-(--space-3) top-(--space-1) h-2 w-2 rounded-(--radius-full) bg-destructive" testID="rail-cloud-alert" />
               </If>
             </View>
+            {/* a longer word (有文件暂不同步, Some files paused) wraps centred within the rail rather than past it */}
             <Text
-              class={`text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${now().bad ? 'text-destructive' : 'text-muted-foreground group-selected:text-foreground'}`}
+              class={`max-w-16 text-center text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${now().bad ? 'text-destructive' : 'text-muted-foreground group-selected:text-foreground'}`}
               testID="rail-cloud-word"
             >
               {now().label}

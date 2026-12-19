@@ -762,15 +762,15 @@ cloud.rail_offline:
   fr: 'Hors ligne'
   pt: 'Offline'
 cloud.rail_held:
-  en: 'Paused'
-  zh: '暂不同步'
-  zh-Hant: '暫不同步'
-  ja: '一時停止'
-  ko: '일시 중지'
-  es: 'En pausa'
-  de: 'Pausiert'
-  fr: 'En pause'
-  pt: 'Pausado'
+  en: "Some files\npaused"
+  zh: "有文件\n暂不同步"
+  zh-Hant: "有檔案\n暫不同步"
+  ja: "ファイル\n一部停止"
+  ko: "일부 파일\n일시 중지"
+  es: "Archivos\nen pausa"
+  de: "Dateien\npausiert"
+  fr: "Fichiers\nen pause"
+  pt: "Arquivos\npausados"
 cloud.rail_full:
   en: 'Space full'
   zh: '空间不足'
