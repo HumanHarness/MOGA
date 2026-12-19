@@ -238,7 +238,7 @@ function Crumbs(props: { tracing: boolean; trace: () => void; layer: TsxEl | nul
                 variant="text"
                 icon="plus"
                 label={tr('graph.add')}
-                onPress={() => openFind({ layer: props.layer!.id, at: null, from: null, taking: node()?.id ?? null })}
+                onPress={() => openFind({ layer: props.layer!.id, at: null, from: null, taking: selected(props.layer!.id, node()?.id) })}
                 testID="graph-add"
               />
               <IconButton
@@ -384,7 +384,7 @@ function toolsFor(layer: TsxEl, ctl: ViewCtl): GraphHere {
     fit: () => fitView(ctl, g(), pickedNode(tsxPick()) ? [pickedNode(tsxPick())!] : undefined),
     layout: () => relayout(layer, g(), frame() ? { frame: frame()! } : null),
     note: () => void addNote(layer, pickedNode(tsxPick())),
-    find: () => openFind({ layer: layer.id, at: null, from: null, taking: pickedNode(tsxPick()) ?? null }),
+    find: () => openFind({ layer: layer.id, at: null, from: null, taking: selected(layer.id, pickedNode(tsxPick())) }),
   };
 }
 
@@ -494,7 +494,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
             },
           }}
           select={sel}
-          menu={(at) => boxAt(graph().boxes, at) ?? openFind({ layer: id(), at, from: null, taking: pickedNode(pick()) ?? null })}
+          menu={(at) => boxAt(graph().boxes, at) ?? openFind({ layer: id(), at, from: null, taking: selected(id(), pickedNode(pick())) })}
           onPress={(at) => {
             const w = nearestWire(curves(), at.x, at.y);
             graphSaid.set(null);
@@ -672,7 +672,7 @@ function NodeBox(props: {
       const l = linkDraft();
       linkDraft.set(null);
       if (l?.ask && 'edit' in l.ask) void editTsx({ layer: layer(), edit: l.ask.edit });
-      else if (l && !l.target) openFind({ layer: layer(), at: l.at, from: l.from, taking: null });
+      else if (l && !l.target) openFind({ layer: layer(), at: l.at, from: l.from, taking: [] });
     },
     cancel: () => linkDraft.set(null),
   });

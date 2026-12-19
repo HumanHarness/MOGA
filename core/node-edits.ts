@@ -257,7 +257,8 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
     }
   } else if (inputs.length) return refuse(`<${node.tag}> takes no inputs`);
   const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, ...(takes ? { in: refList(inputs) } : {}) }, children: [] };
-  const drawn = [...g.drawn.filter((d) => !inputs.includes(d)), node.id];
+  // particles are drawn only by an <Instances> naming them: Draw stacks what is drawn, so they stay out of its list
+  const drawn = [...g.drawn.filter((d) => !inputs.includes(d)), ...(isPoints(node.tag) ? [] : [node.id])];
   return { ok: true, layer: rebuild(layer, [...g.nodes, el], drawn) };
 }
 
