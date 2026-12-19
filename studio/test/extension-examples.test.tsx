@@ -57,6 +57,31 @@ for (const colorScheme of ['dark', 'light'] as const)
         await app.wait(1500);
         await screenshot('aurora-adjusted');
         await ask('f4');
+
+        await app.keyboard.press('f5');
+        await app.wait(3500);
+        await screenshot('ease');
+        // a ready curve on every segment
+        await press(260, 310);
+        await press(200, 474);
+        await app.wait(1500);
+        await ask('f10');
+        // then one of its own on the last segment alone
+        await press(88, 432);
+        await app.wait(600);
+        await press(172, 472);
+        await app.wait(600);
+        await press(100, 200);
+        await app.wait(300);
+        await press(52, 384); // keeps it, which moves the rest down a row
+        await app.wait(600);
+        await screenshot('ease-dragged');
+        await press(200, 586);
+        await app.wait(1500);
+        await ask('f11');
+        await screenshot('ease-kept');
+        await press(52, 456); // and forgets it, for the next theme
+        await app.wait(600);
       } catch (error) {
         await screenshot('failure');
         throw error;

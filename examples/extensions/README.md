@@ -5,7 +5,8 @@ Extensions are an experiment: turn them on in Settings → General. What an auth
 An extension is a folder with an `extension.json` and the TSX of its panels and views. A **panel** describes controls and
 MOGA draws them. A **view** draws itself, with anything NSH has (macOS so far). `wind` steers particles with one hand and writes
 two keyframe tracks. `place` moves a layer to one of nine places and writes two numbers. `handheld` is a view that makes a
-camera or a layer sway as if a person held it, as ordinary keyframes. `aurora` is a view that adds a render node.
+camera or a layer sway as if a person held it, as ordinary keyframes. `aurora` is a view that adds a render node. `ease` is a view
+that draws a speed curve and puts it on keyframes that are there.
 
 ## What a panel is
 

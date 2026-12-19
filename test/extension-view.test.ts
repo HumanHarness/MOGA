@@ -12,6 +12,8 @@ import { onPanelChanged } from '../ops/panel/live.ts';
 import { closeViews } from '../ops/panel/view.ts';
 import { home } from '../ops/projects.ts';
 import '../ops/registry.ts';
+import { compileTsxSources } from '../ops/tsx-compile.ts';
+import { curveOf, eased, segments, stops } from '../examples/extensions/ease/curves.ts';
 import { closer, keys, read as readKeys, source as asSource, sway } from '../examples/extensions/handheld/shake.ts';
 import { extension, FILE, manifest, move, project, source } from './extensions-fixture.ts';
 
@@ -206,4 +208,29 @@ test('the handheld example starts where the element is, and its camera never sho
       }
     }
   assert.equal(readKeys('{[{ at: 0, value: 1, ease: "out" }]}', 0), null, 'the person’s own animation is left alone');
+});
+
+test('the ease example changes only the ease of the keyframes it may, and what it writes is a composition', async () => {
+  const soft: [number, number, number, number] = [0.42, 0, 0.58, 1];
+  const keys = '{[{ at: 0, value: 0 }, { at: 1, value: 9, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]}';
+  assert.equal(eased(keys, soft, 2), '{[{ at: 0, value: 0 }, { at: 1, value: 9, ease: "out" }, { at: 2, value: 3, ease: [0.42, 0, 0.58, 1] }]}');
+  const all = eased(keys, soft)!;
+  assert.deepEqual(curveOf(stops(all)![1]), soft, 'it reads its own back');
+  const { diagnostics } = await compileTsxSources('compositions/a.tsx', {
+    'compositions/a.tsx': `export default (
+  <Composition id="a" width={96} height={54} fps={30} duration={3}>
+    <Rect id="r" w={9} h={9} x=${all} fill=${eased('{[{ at: 0, value: "#ffffff" }, { at: 1, value: "#000000" }]}', soft)} />
+  </Composition>
+);
+`,
+  });
+  assert.deepEqual(
+    diagnostics.filter((d) => d.severity === 'error'),
+    [],
+  );
+  // a held segment and one timed with handles are the person's; the one after a held one is not
+  assert.deepEqual(segments(stops('{[{ at: 0, value: 0 }, { at: 1, value: 5, ease: "hold" }, { at: 2, value: 9 }]}')!), [2]);
+  assert.deepEqual(segments(stops('{[{ at: 0, value: 0, out: [0.3, 0] }, { at: 1, value: 1, ease: "bezier", in: [-0.3, 0] }]}')!), []);
+  for (const other of ['{320}', '{Math.sin(3)}', '{[{ at: 0, value: "a, {b" }, { at: 1, value: "b" }]}', '{[{ at: 0, value: true }, { at: 1, value: false }]}'])
+    assert.equal(eased(other, soft), null, other);
 });
