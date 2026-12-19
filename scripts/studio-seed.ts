@@ -5,8 +5,8 @@
 // `--nested` adds compositions nested in others (badge used once, stamp three times; studio/test/used-in.test.tsx), and
 // a reel of two shots stacked in one place that play one after the other (studio/test/nested-pick.test.tsx).
 // `--comparison` includes the two versions of the press in the saved reply (studio/test/reply-comparison.test.tsx).
-// `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx), `street` and
-// `voice` (a video with its own sound and music under it: studio/test/timeline-clip-wave.test.tsx).
+// `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx), `street`, `mix`
+// and `voice` (a video with its own sound and music under it: studio/test/timeline-clip-wave.test.tsx).
 // `--units` adds `type`, a text with a text animator and one without (studio/test/timeline-units.test.tsx).
 //   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks] [--units]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
@@ -17,7 +17,7 @@ import { clipsSettled, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { showcase } from './showcase.ts';
-import { cut, street, voice } from './studio-seed-cut.ts';
+import { cut, mix, street, voice } from './studio-seed-cut.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const flag = process.argv.indexOf('--reference');
@@ -336,6 +336,7 @@ if (process.argv.includes('--tracks')) {
     '-filter_complex', "[1:a]volume='if(between(t,1.5,2.2)+between(t,3.6,4),0,4+3*sin(t*5))':eval=frame[a]", '-map', '0:v', '-map', '[a]', '-shortest',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', path.join(dir, 'media', 'talk.mp4')]);
   await run('put_composition', { name: 'voice', composition: voice(L) });
+  await run('put_composition', { name: 'mix', composition: mix(L) });
 }
 if (process.argv.includes('--units')) {
   const tsx = `export default (

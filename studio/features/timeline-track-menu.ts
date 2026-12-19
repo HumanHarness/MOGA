@@ -1,11 +1,13 @@
 // A track's right-click menu on the timeline panel (timeline-panel.tsx, track compositions): a track added above or below
-// it, moved up or down with what is on it, its gaps closed, or deleted (docs/decisions/timeline.md#row-header).
+// it, moved up or down with what is on it, its height (small, medium, large), its gaps closed, or deleted
+// (docs/decisions/timeline.md#row-header).
 import { t as tr } from 'nsh/i18n';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { afterYes } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
 import { rows, type RowEdit } from './timeline-rows';
 import { closeGaps, gapAt } from './timeline-gaps';
+import { setTrackHeight, TRACK_HEIGHTS, trackSize, type TrackSize } from './timeline-track-height';
 
 /** A track's right-click menu: add a track above or below it, move it up or down, close its gaps, delete it. Its place is counted from
  * the bottom as the document keeps them (the rows list the top first). */
@@ -39,6 +41,18 @@ export function trackMenu(r: TimelineRow, write: (...args: RowEdit<'add_track' |
       disabled: at <= 0,
       onSelect: () => void write('move_track', { track: r.id, to: at - 1 }),
       testID: `menu-timeline-move-down-${r.id}`,
+    },
+    {
+      label: tr('timeline.track_height'),
+      icon: 'rows-3',
+      submenu: (Object.keys(TRACK_HEIGHTS) as TrackSize[]).map((k) => ({
+        label: tr(`timeline.track_height_${k}`),
+        icon: 'circle' as const,
+        checked: trackSize(r) === k,
+        onSelect: () => setTrackHeight(r.id, TRACK_HEIGHTS[k]),
+        testID: `menu-timeline-height-${k}-${r.id}`,
+      })),
+      testID: `menu-timeline-height-${r.id}`,
     },
     {
       label: tr('timeline.close_gaps'),

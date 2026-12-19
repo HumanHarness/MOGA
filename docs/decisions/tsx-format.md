@@ -255,6 +255,11 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
   clips are neither drawn nor heard, while a track is `solo` only the solo tracks are, and a `muted` track's clips are
   silent, a video's own sound too. `locked` and `sync` are for the operations and change nothing drawn.
 - Ripple, insert and overwrite are arguments of the operations; the file keeps only the times they give.
+- A clip's time may sit inside it: a group with no time of its own whose groups with none lead to the one element that
+  has one is on its track for that element's time, and the operations move, trim and cut it there (`clockPath` in
+  `core/tsx-tracks.ts`, `clock` in `engine/format`; [#2182](https://github.com/HumanHarness/MOGA/issues/2182)). A nested
+  composition put on a track is written so, its box and fit around the clock that plays it; a cut copies the wrapping
+  for the part after it.
 - Checks: `track/overlap` (error: two clips of one track overlap, counted in whole frames, so a clip may start on the
   frame the one before it ends), `track/order` (warning: clips not written in time order; its fix writes them in
   order), `film/gap` (warning: a stretch of track 1 with no clip shows the ground; a gap may be meant), and

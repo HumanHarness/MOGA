@@ -26,6 +26,7 @@ import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 import { editTsx } from './tsx-open';
 import { sourceOf, valueOf } from '../../core/tsx-values.ts';
 import { attributes, keyEdit, tsxParams, type KeyAsk } from './tsx-keys';
+import { soundKinds } from './sound-menu';
 
 import type { Params, Param, Stop } from '../param-data';
 import { errorWords } from './error-words';
@@ -135,7 +136,7 @@ export const params = scopedComputed<Params | null>(() => {
  * `params` reads it, which keeps it until the tree changes. */
 const tsxFront = (): Params | null => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
-  return o ? tsxParams(o.path, o.tree, true, attrLabel) : null;
+  return o ? tsxParams(o.path, o.tree, true, attrLabel, soundKinds()) : null;
 };
 
 /** What the keyframe row's values belong to and its changes are made on: the element in front (valueFocus), or a

@@ -3,7 +3,7 @@
 import { mutateComposition } from './editing.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
-import { isTrackComposition, trackLocked } from '../../core/tracks.ts';
+import { freeTrackId, isTrackComposition, trackLocked } from '../../core/tracks.ts';
 import { checkBase } from './timeline-edit.ts';
 import type { Doc } from '../../core/types.ts';
 
@@ -66,10 +66,7 @@ export const TIMELINE_TRACK_OPERATIONS: Operation[] = [
       const n = (raw.tracks ?? []).length;
       const at = i.at ?? n;
       if (at > n) throw new Error(`at ${at} is past the top: the composition has ${n} tracks (0 to ${n})`);
-      const taken = new Set(ids(raw));
-      let k = n + 1;
-      while (taken.has(`v${k}`)) k++;
-      const id = `v${k}`;
+      const id = freeTrackId(raw);
       const name = i.name?.replace(/\s+/g, ' ').trim();
       mutateComposition(ctx, i.composition, (d) => {
         checkBase(ctx.project, i.composition, i.base, ids);

@@ -58,3 +58,46 @@ fn a_frame_reads_back_as_bt709_limited_nv12() {
         "blue: {blue_y} {blue_cb} {blue_cr}"
     );
 }
+
+/// A frame read back to be kept fails when no decoder draws a video it shows; painted for the preview, it goes without.
+#[test]
+fn a_video_no_decoder_reads_fails_a_frame_read_back_and_not_the_preview() {
+    let dir = std::env::temp_dir().join(format!("moga-planes-undecoded-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("broken.mp4"), b"not a video").unwrap();
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+    let mut gpu = Renderer::new(device, queue);
+    let mut session = Session::new(false);
+    session.painter.media = Some(moga_gpu::media::Media::new(
+        moga_gpu::media::native(),
+        dir.clone(),
+    ));
+    let film = r##"export default (
+  <Composition id="film" width={64} height={32} fps={30} duration={1}>
+    <Video id="clip" src="broken.mp4" x={32} y={16} w={64} h={32} />
+  </Composition>
+);"##;
+    let load = json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": film } });
+    let Ok(Step::Done(_)) = session.answer(serde_json::from_value(load).unwrap(), None) else {
+        panic!("load")
+    };
+    let at = json!({ "frame": 0, "rate": { "num": 30, "den": 1 } });
+    let mut ask = |op: &str| {
+        let req = serde_json::from_value(json!({ "op": op, "at": at })).unwrap();
+        match session.answer(req, None) {
+            Ok(Step::Read(f, _) | Step::Planes(f)) => f,
+            _ => panic!("{op}"),
+        }
+    };
+    let (pixels, planes) = (ask("pixels"), ask("planes"));
+    let painter = &mut session.painter;
+    let read = pollster::block_on(protocol::read(painter, &mut gpu, &pixels, None));
+    let made = pollster::block_on(protocol::planes(painter, &mut gpu, &mut None, &planes));
+    for e in [read.unwrap_err(), made.unwrap_err()] {
+        assert!(e.contains("broken.mp4"), "{e}");
+    }
+    assert_eq!(painter.paint(&pixels).0.missing.len(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

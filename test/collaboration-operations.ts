@@ -17,7 +17,7 @@ export const outputs = {
     'delete_keyframes ease_keyframes set_track add_track move_track delete_track close_gaps group_elements ungroup_elements set_group paste_elements slip_elements',
     'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx convert_text convert_path apply_preset apply_take',
     'apply_tool_console apply_tool_gesture bake_control bake_expression edit_change review_change restore undo redo revert adopt_branch use_template',
-    'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut',
+    'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut normalize_loudness add_sound_effect add_voice_preset duck_music',
   ].join(' '),
   'compositions/main.graph.json': 'place_nodes',
   'pages/card.html pages/card/style.css pages/card/data.json pages/card/icon.png': 'add_code convert_project',
@@ -90,7 +90,7 @@ export const remaining = {
     'find_silence',
     'control_bake_target expression_bake_target tool_console_target tool_panel tool_gesture_target browse list_templates get_template list_skills list_strings camera_rig studio_map',
   ].join(' '),
-  'Inspect and render': 'lint motion elements_at still look profile sheet preview compare',
+  'Inspect and render': 'lint motion elements_at still look profile sheet preview compare measure_loudness list_sound_effects',
   'Device and settings': 'list_engines list_providers memory usage activity logs analytics list_prices list_projects working_projects indexed_folders',
 };
 

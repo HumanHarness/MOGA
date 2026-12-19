@@ -8,7 +8,8 @@
 // `locked` track changes (I7). A refusal throws with why, in words the Studio shows as they are. Pure:
 // ops/registry/tsx-tracks.ts reads the file and writes the tree this answers.
 import { editTree } from './tsx-edits.ts';
-import { numberOf, timeEdit, type TimeEdit } from './tsx-time.ts';
+import { isFolder, numberOf, timeEdit, type TimeEdit } from './tsx-time.ts';
+import { swapAt } from './tsx-attr.ts';
 import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
 import type { AttrWritten } from './tsx-attr.ts';
@@ -38,6 +39,28 @@ export function switchOf(el: TsxEl, name: string): boolean | undefined {
 
 export const fpsOf = (tree: TsxTree) => numberOf(tree.root[0]!, 'fps') ?? 30;
 
+/** The ids from a clip down to what carries its time, the clip's own first. A clip mostly carries its own; a nested
+ * composition put on a track is a wrapping (engine/convert-core.ts `composition`: its box, its fit, a crop, then the
+ * clock that plays it) of groups with no time of their own around the one element that has one. That element's start
+ * and duration are the clip's, as a folder's span is what it holds (core/tsx-time.ts windowOf), and the timeline moves,
+ * trims and cuts it there. What else the wrapping holds (a mask's shape, a shadow) has no time and stays as it is. */
+function clockPath(clip: TsxEl): TsxEl[] {
+  if (clip.tag !== 'Group' || !isFolder(clip)) return [clip];
+  const timed: TsxEl[][] = [];
+  const walk = (e: TsxEl, at: TsxEl[]) => {
+    for (const c of e.children) {
+      if (UNTIMED.has(c.tag)) continue;
+      if (c.attrs.start !== undefined || c.attrs.duration !== undefined) timed.push([...at, c]);
+      else if (c.tag === 'Group') walk(c, [...at, c]);
+    }
+  };
+  walk(clip, [clip]);
+  return timed.length === 1 ? timed[0]! : [clip];
+}
+
+/** What carries a clip's time (`clockPath`). */
+const clockOf = (clip: TsxEl) => clockPath(clip).at(-1)!;
+
 /** The track composition's tracks, bottom first, with their clips in frames. */
 export function lanes(tree: TsxTree): Lane[] {
   const root = tree.root[0]!;
@@ -55,8 +78,9 @@ export function lanes(tree: TsxTree): Lane[] {
       clips: t.children
         .filter((c) => !UNTIMED.has(c.tag))
         .map((c) => {
-          const s = numberOf(c, 'start');
-          const d = numberOf(c, 'duration');
+          const clock = clockOf(c);
+          const s = numberOf(clock, 'start');
+          const d = numberOf(clock, 'duration');
           if (s === null || d === null) throw new Error(`\`${c.id}\`'s start or duration is not a number: change it in the file`);
           const from = fr(s ?? 0);
           return { id: c.id, track: t.id, from, to: d === undefined ? end : fr((s ?? 0) + d) };
@@ -118,26 +142,65 @@ export function partId(id: string, taken: Set<string>): string {
 }
 
 const pathOf = (tree: TsxTree, c: Pick<Clip, 'id' | 'track'>) => `${tree.root[0]!.id}/${c.track}/${c.id}`;
+const elOf = (tree: TsxTree, c: Pick<Clip, 'id' | 'track'>) =>
+  tree.root[0]!.children.find((t) => t.tag === 'Track' && t.id === c.track)?.children.find((x) => x.id === c.id);
+/** The path of what carries a clip's time (`clockPath`). */
+const clockAt = (tree: TsxTree, c: Pick<Clip, 'id' | 'track'>) => {
+  const el = elOf(tree, c);
+  return [
+    pathOf(tree, c),
+    ...(el
+      ? clockPath(el)
+          .slice(1)
+          .map((e) => e.id)
+      : []),
+  ].join('/');
+};
+/** A timeline edit of a clip made at its clock; a refusal names the clip, as a person knows it. */
+function stepAt(tree: TsxTree, c: Pick<Clip, 'id' | 'track'>, e: (at: string) => TimeEdit): TsxTree {
+  const at = clockAt(tree, c);
+  const w = timeEdit(tree, e(at));
+  if (w.ok || at === pathOf(tree, c)) return done(w);
+  throw new Error(w.why.replaceAll(`\`${at.split('/').at(-1)}\``, `\`${c.id}\``));
+}
 const done = (w: AttrWritten): TsxTree => {
   if (!w.ok) throw new Error(w.why);
   return w.tree;
 };
-const step = (tree: TsxTree, e: TimeEdit) => done(timeEdit(tree, e));
 
 /** A clip moved along time by `by` frames, its keyframes with it. */
 export function moveClip(tree: TsxTree, c: Pick<Clip, 'id' | 'track'>, by: number): TsxTree {
-  return by ? step(tree, { edit: 'move', elements: [pathOf(tree, c)], by: by / fpsOf(tree) }) : tree;
+  return by ? stepAt(tree, c, (at) => ({ edit: 'move', elements: [at], by: by / fpsOf(tree) })) : tree;
 }
 
 /** A clip's edge moved by `by` frames, as a trim does: a head trim keeps what it shows at its time. */
 export function trimClip(tree: TsxTree, c: Pick<Clip, 'id' | 'track'>, edge: 'head' | 'tail', by: number): TsxTree {
-  return by ? step(tree, { edit: 'trim', elements: [pathOf(tree, c)], edge, by: by / fpsOf(tree) }) : tree;
+  return by ? stepAt(tree, c, (at) => ({ edit: 'trim', elements: [at], edge, by: by / fpsOf(tree) })) : tree;
 }
 
-/** A clip cut in two at frame `at`, the part after it a new clip (id partId) right after it on its track. */
+/** A clip cut in two at frame `at`, the part after it a new clip (id partId) right after it on its track. A wrapped
+ * clip (`clockPath`) is cut at its clock, and the part after it is a copy of the wrapping that holds the clock's second
+ * part, under the clock's own id, as the first holds the first. */
 export function cutClip(tree: TsxTree, c: Pick<Clip, 'id' | 'track'>, at: number): { tree: TsxTree; part: string } {
   const part = partId(c.id, idsIn(tree));
-  return { tree: step(tree, { edit: 'split', element: pathOf(tree, c), at: at / fpsOf(tree), id: part }), part };
+  const inner = clockAt(tree, c);
+  const cut = stepAt(tree, c, (el) => ({ edit: 'split', element: el, at: at / fpsOf(tree), id: part }));
+  if (inner === pathOf(tree, c)) return { tree: cut, part };
+  const ids = inner.split('/').slice(3);
+  const clock = ids.at(-1)!;
+  // down the wrapping to the clock's group, which keeps the first part (`tail` false) or the second, named as the clock
+  const keep = (e: TsxEl, rest: string[], tail: boolean): TsxEl =>
+    rest.length === 1
+      ? {
+          ...e,
+          children: e.children.flatMap((x) => (x.id === part ? (tail ? [{ ...x, id: clock }] : []) : x.id === clock ? (tail ? [] : [x]) : [x])),
+        }
+      : { ...e, children: e.children.map((x) => (x.id === rest[0] ? keep(x, rest.slice(1), tail) : x)) };
+  const root = swapAt(cut.root, [cut.root[0]!.id, c.track], (t) => ({
+    ...t,
+    children: t.children.flatMap((x) => (x.id === c.id ? [keep(x, ids, false), { ...keep(x, ids, true), id: part }] : [x])),
+  }));
+  return { tree: { ...cut, root }, part };
 }
 
 /** A clip put on another track, at the end of what it holds (`inOrder` puts it in its place). */
@@ -150,7 +213,7 @@ export function onTrack(tree: TsxTree, c: Pick<Clip, 'id' | 'track'>, track: str
  * keeps them (`track/order`). */
 export function inOrder(tree: TsxTree): TsxTree {
   const start = (c: TsxEl) => {
-    const s = numberOf(c, 'start');
+    const s = numberOf(clockOf(c), 'start');
     return typeof s === 'number' ? s : 0;
   };
   const root = tree.root[0]!;

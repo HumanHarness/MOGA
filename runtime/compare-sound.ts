@@ -1,6 +1,7 @@
 // The grid advances each picture by "frame", which pauses normal playback. Its sound follows the Studio's
 // wall clock separately, always from the exact document that finished loading in this stage.
 import type { Sound } from '../core/types.ts';
+import type { SoundMaster } from '../core/sound-track.ts';
 import { Sounds, voices, type Mixer } from './sound.ts';
 
 type Sync = { t?: number; at?: number; request?: number; hand?: boolean };
@@ -13,8 +14,11 @@ const absolute = (url: string) => (url.startsWith('data:') ? url : new URL(url, 
 export function comparisonSound(reply: (m: object) => void, mixer?: Mixer) {
   const player = new Sounds(path, stream, mixer);
   let mix: Sound[] = [];
+  let master: SoundMaster = {};
   return {
-    load(sounds: Sound[] = [], pinned = false) {
+    /** What plays, and what its composition does to its mix as a whole (docs/decisions/media.md#loudness). */
+    load(sounds: Sound[] = [], pinned = false, m: SoundMaster = {}) {
+      master = m;
       player.stop();
       player.clear();
       // JSON's nested files are resolved in the open project even for history. Their contributions
@@ -36,7 +40,7 @@ export function comparisonSound(reply: (m: object) => void, mixer?: Mixer) {
           },
         );
         reply({ type: 'compare-sound', request, voices: plan, at });
-      } else await player.start(mix, t, at);
+      } else await player.start(mix, t, at, master);
     },
   };
 }
