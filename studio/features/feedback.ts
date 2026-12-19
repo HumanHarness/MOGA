@@ -687,6 +687,8 @@ export function quoteSelection(s: Selection | null) {
     ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
     ...(s?.region ? { region: s.region } : {}),
     ...(layers.length ? { layers } : {}),
+    // a node picked in the graph view: the quote is about it, in its layer
+    ...(s?.layer && pickedNode() ? { nodes: [`${s.layer}/${pickedNode()}`] } : {}),
     ...(s?.scope === 'track' && s.track ? { track: s.track } : {}),
     ...(keys.size ? { keys: [...keys.values()] } : {}),
   });

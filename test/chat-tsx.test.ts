@@ -75,6 +75,40 @@ test('on a composition written in TSX, a moment, a note and a mention cite the f
   }
 });
 
+test('a note or a quote about a node of a layer names the node, with its own lines, on the layer it cites', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { createContext } = await import('../ops/context.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  await registry.run('convert_project', {}, ctx);
+  // layers with graphs: title is plate and words drawn, then a shadow (engine/fixture/source/layers.tsx)
+  fs.copyFileSync(new URL('../engine/fixture/source/layers.tsx', import.meta.url), path.join(dir, 'compositions', 'layers.tsx'));
+  const go = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const n = await go('add_note', { composition: 'layers', t: 1, element: 'title', node: 'title-shadow', text: '影子再淡一点' });
+  const shown = await go('prompt_preview', {
+    composition: 'layers',
+    quotes: [
+      { kind: 'note', composition: 'layers', id: n.id },
+      { kind: 'moment', composition: 'layers', t: 1, layers: ['title'], nodes: ['title/title-shadow'] },
+    ],
+  });
+  const [note, moment] = shown.quotes;
+  const cited = /\n {2}<element id="title" tag="Layer" nodes="title-shadow \(line 25\)" lines="\d+-\d+"/;
+  assert.match(note, /^<note id="[^"]+" composition="layers" t="1" element="title" nodes="title\/title-shadow"[^>]*>影子再淡一点/);
+  assert.match(note, cited);
+  assert.match(moment, /^<moment composition="layers" t="1\.000"/);
+  assert.match(moment, cited);
+  // the layer's own nodes are in its lines: not named again among the others on screen
+  assert.ok(!/^ {4}plate /m.test(moment) && /^ {4}badge Layer/m.test(moment));
+  // brief, as an earlier turn carries it: the node is still named
+  assert.match(
+    ctx.chats.quotePart([], { kind: 'moment', composition: 'layers', t: 1, layers: ['title'], nodes: ['title/title-shadow'] }, true),
+    /elements="title" nodes="title\/title-shadow"/,
+  );
+});
+
 test('the first message, mentions and selections fold large keyframe lists', async () => {
   const { createContext } = await import('../ops/context.ts');
   const { registry } = await import('../ops/registry.ts');

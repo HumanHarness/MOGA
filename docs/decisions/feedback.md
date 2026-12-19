@@ -287,6 +287,22 @@ Enforced by: `ops/tsx-where.ts`, `agent/tsx-pointed.ts`, `agent/composition-inde
 `seen` index in `agent/chat.ts`. `test/note-where.test.ts`, `test/chat.test.ts`; measured with
 `scripts/agent-pointed-ab.ts` and `scripts/agent-context-ab.ts` (issue #1749).
 
+<a id="agent-nodes"></a>
+
+A note or a quote about a node of a layer's graph names the node beside the layer (`nodes="title/title-shadow"`), and
+the layer's cited block says which of its lines write it (`nodes="title-shadow (line 25)"`), so the agent edits that
+node and not the layer around it (_added 2026-12-19_, VeReach). A picked layer's own nodes are in its lines already and
+are not listed again among the others on screen.
+
+<a id="agent-words-complete"></a>
+
+Whatever a person can point at reaches the agent: every field `add_note`, a quote or an @-mention takes is either said
+in the words the agent reads, brief and in full, or named with what carries it instead, and the chips show the same
+words on hover (prompt_preview). A field added without either fails the check (_added 2026-12-19_, VeReach).
+
+Enforced by: `nodePaths` and `nodesAttr` in `core/feedback-targets.ts`, `tsxPointed` in `agent/tsx-pointed.ts`,
+`quoteSelection` in `studio/features/feedback.ts`; `test/pointing-words.test.ts`, `test/chat-tsx.test.ts`.
+
 ## 12. Every piece of feedback belongs to one composition, on that composition's own clock
 
 <a id="home-composition"></a>

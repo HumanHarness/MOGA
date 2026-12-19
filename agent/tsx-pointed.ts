@@ -111,7 +111,7 @@ function valuesAt(w: TsxWhere, e: TsxPlace, t: number): string {
  * file's first lines the same message already carries, which no element repeats (source="above"). */
 export function tsxPointed(
   w: TsxWhere,
-  about: { t: number; to?: number; layer?: string; layers?: string[] },
+  about: { t: number; to?: number; layer?: string; layers?: string[]; nodes?: string[] },
   style: PointStyle = POINT_STYLE,
   shown = 0,
 ): { attrs: string; body: string; els: TsxPlace[] } {
@@ -119,14 +119,27 @@ export function tsxPointed(
   const named = [...new Set([...(about.layer ? [about.layer] : []), ...(about.layers ?? [])])];
   const picked = named.flatMap((n) => tsxPlaceOf(w, n) ?? []);
   const gone = named.filter((n) => !tsxPlaceOf(w, n));
-  const live = tsxLive(w, about.t, to).filter((e) => !picked.includes(e));
   const wanted = (isPicked: boolean) => style.source === 'all' || (style.source === 'picked' && isPicked);
+  // what a picked element holds (a layer's nodes) is in its lines already when those are cited, so it is not named again
+  const inside = (e: TsxPlace) => wanted(true) && picked.some((p) => e.path.length > p.path.length && p.path.every((x, i) => e.path[i] === x));
+  const live = tsxLive(w, about.t, to).filter((e) => !picked.includes(e) && !inside(e));
   const now = (e: TsxPlace) => {
     const got = style.values && valuesAt(w, e, about.t);
     return got ? `\n    <now t="${about.t}">${got}</now>` : '';
   };
+  // the nodes of a picked layer the person pointed at, each with its own lines in the layer's
+  const nodesIn = (e: TsxPlace) => {
+    const own = (about.nodes ?? []).flatMap((n) => {
+      const cut = n.lastIndexOf('/');
+      const layer = n.slice(0, cut);
+      if (layer !== e.name && layer !== e.ref && layer !== e.path.slice(1).join('/')) return [];
+      const place = w.elements.find((x) => x.path.join('/') === [...e.path, n.slice(cut + 1)].join('/'));
+      return [`${n.slice(cut + 1)}${place ? ` (line${place.to > place.from ? 's' : ''} ${linesAttr(place)})` : ''}`];
+    });
+    return own.length ? ` nodes="${own.join(', ')}"` : '';
+  };
   const block = (e: TsxPlace, isPicked: boolean) =>
-    `<element id="${e.name}" tag="${e.tag}"${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}"${timeAttrs(e, about.t, to)}${wanted(isPicked) && e.to <= shown ? ' source="above"' : ''}>` +
+    `<element id="${e.name}" tag="${e.tag}"${isPicked ? nodesIn(e) : ''}${e.src ? ` from="${e.src}"` : ''} lines="${linesAttr(e)}"${timeAttrs(e, about.t, to)}${wanted(isPicked) && e.to <= shown ? ' source="above"' : ''}>` +
     (isPicked ? now(e) : '') +
     (wanted(isPicked) && e.to > shown ? `\n${sourceOf(w, e, style)}\n  </element>` : isPicked && style.values ? '\n  </element>' : '</element>');
   let body = picked.map((e) => '\n  ' + block(e, true)).join('');

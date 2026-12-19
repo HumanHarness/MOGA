@@ -54,6 +54,13 @@ export const span = (from?: number, to?: number) => {
   return `${clock(from, tenth)}–${clock(to, tenth)}`;
 };
 const named = (name: string, time?: string) => (time ? `${name} · ${time}` : name);
+/** A node in its layer as a chip says it: layer › node (a node path is the layer's path, then the node's id). */
+const nodeWords = (path: string) => `${layerName(path.slice(0, path.lastIndexOf('/')))} › ${path.slice(path.lastIndexOf('/') + 1)}`;
+/** The node a note is about in its layer, as the chip says it; none when it is about the layer itself. */
+const nodeOf = (n: Note, composition: string) => {
+  const g = n.targets?.find((x): x is { node: string } => 'node' in x && x.node.startsWith(`${composition}/`));
+  return g ? nodeWords(g.node.slice(composition.length + 1)) : undefined;
+};
 
 /** A reference's icon: an element's as its composition has it (labels.ts elementLook), a composition's own, else its kind's. */
 export const refIcon = (r: Pick<Ref, 'kind' | 'id' | 'composition'>): IconName =>
@@ -79,10 +86,10 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
   if (q.kind === 'moment')
     return {
       label: named(
-        `${q.layers?.length === 1 ? q.layers[0]! : q.composition}${q.keys?.length ? ` · ${q.keys.map((k) => k.value).join(tr('common.list_sep'))}` : ''}`,
+        `${q.nodes?.length === 1 ? nodeWords(q.nodes[0]!) : q.layers?.length === 1 ? q.layers[0]! : q.composition}${q.keys?.length ? ` · ${q.keys.map((k) => k.value).join(tr('common.list_sep'))}` : ''}`,
         span(q.t, q.to),
       ),
-      icon: q.keys?.length ? 'diamond' : 'scan',
+      icon: q.keys?.length ? 'diamond' : q.nodes?.length ? 'workflow' : 'scan',
       tone: 'neutral',
     };
   if (q.kind === 'example') {
@@ -105,7 +112,10 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
           .pop() ?? q.on)
       : '';
     return {
-      label: named((n.layer && layerName(n.layer)) ?? (on || q.composition), n.on && !n.t && n.to === undefined ? '' : span(n.t, n.to)),
+      label: named(
+        (n.layer && nodeOf(n, q.composition)) ?? (n.layer && layerName(n.layer)) ?? (on || q.composition),
+        n.on && !n.t && n.to === undefined ? '' : span(n.t, n.to),
+      ),
       icon: 'message-square',
       tone: n.verdict ?? 'neutral',
     };
