@@ -14,6 +14,13 @@ import { liveFile } from './live-files.ts';
 /** A copy's files set aside at one revision: where (relative, with /) and which. */
 export type Aside = { rev: number; dir: string; files: string[] };
 
+/** The files fewer of `made` are left in `left` in than were made there. */
+function short(made: Change[], left: Change[]): string[] {
+  const count = (cs: Change[]) => cs.reduce((m, c) => m.set(c.file, (m.get(c.file) ?? 0) + 1), new Map<string, number>());
+  const took = count(left);
+  return [...count(made)].filter(([f, n]) => (took.get(f) ?? 0) < n).map(([f]) => f);
+}
+
 export class Dropped {
   /** How many edits made here could not be applied. */
   n = 0;
@@ -35,10 +42,7 @@ export class Dropped {
     const applied = applyAll(next, mine);
     if (applied.length === mine.length) return;
     this.n += mine.length - applied.length;
-    const count = (cs: Change[]) => cs.reduce((m, c) => m.set(c.file, (m.get(c.file) ?? 0) + 1), new Map<string, number>());
-    const took = count(applied);
-    const files = [...count(mine)].filter(([f, n]) => (took.get(f) ?? 0) < n).map(([f]) => f);
-    this.keep(files, rev);
+    this.keep(short(mine, applied), rev);
   }
 
   /** This copy's edits (a send the room refused, measured again) at the place a move it retries puts them (retryMove);
@@ -47,7 +51,8 @@ export class Dropped {
     const intent = retryMove(base, edits, retry);
     if (!intent || undo.ordinary(edits).length !== edits.length) return edits;
     const projected = projectMove(next, edits, intent).changes;
-    this.count(edits.length - projected.length, [...new Set(edits.filter((c) => !projected.includes(c)).map((c) => c.file))], rev);
+    // by file, not by the edit itself: the move puts a new edit in place of the one it moves, which is kept
+    this.count(edits.length - projected.length, short(edits, projected), rev);
     return projected;
   }
 
