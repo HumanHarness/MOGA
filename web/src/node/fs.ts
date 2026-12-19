@@ -27,6 +27,8 @@ const wrap = <K extends keyof typeof fs>(name: K, paths: (args: unknown[]) => un
 };
 wrap('writeFileSync', (a) => [a[0]]);
 wrap('appendFileSync', (a) => [a[0]]);
+// a commit history takes back is cut off the log by name (ops/history.ts write)
+wrap('truncateSync', (a) => [a[0]]);
 wrap('copyFileSync', (a) => [a[1]]);
 wrap('cpSync', (a) => [a[1]]);
 wrap('renameSync', (a) => [a[0], a[1]]);
