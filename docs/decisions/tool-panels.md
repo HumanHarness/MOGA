@@ -485,3 +485,221 @@ to agents over MCP (`agent/tools.json`, `OUTSIDE_OPS`).
 
 Enforced by `test/tool-bindings.test.ts`, the compiler test in
 `engine/format/src/format/controls.rs` and `scripts/test-bake-expression.ts`.
+
+## 11. Extensions: manifest, grants and the panel SDK
+
+<a id="extensions"></a>
+_Proposed in #1407 and #1408, part of #1405. Nothing in this section is built. Sections 1–10 describe what is._
+
+A creator asks an agent for a wind controller, drags it to set direction and strength, keeps it for
+other projects and can remove it without losing the work. Section 1 rules out callbacks and
+operations in tool code until a separate decision. This is that decision. `put_tool_panel` stays
+as it is until the SDK covers it.
+
+### Where things stand
+
+| Piece                                                                 | State                                                                                                           |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| One data-only `GesturePad` per project, bindings, recording, consoles | Merged (#1517, #1535), sections 1–10                                                                            |
+| `performance_keys`, `set_tsx_attrs`                                   | Merged. `set_tsx_attrs` has no check for a file changed since it was read                                       |
+| HTML plugins (`plugins/<id>/plugin.json`)                             | Removed with no migration (#1597, [decision](studio.md#no-plugins)). There is no reader to extend               |
+| Replacing a tool while its native host keeps its state                | Shown only by the #1406 prototype, one button on macOS. Its branch `codex/nsh-panel-prototype` was never pushed |
+| Manifest, installation, grants, tool code that keeps running          | Not started                                                                                                     |
+
+### The manifest
+
+An extension is a folder with `extension.json` and its source:
+
+```json
+{
+  "manifest": 1,
+  "id": "@acme/wind",
+  "version": "1.0.0",
+  "title": "Wind controller",
+  "moga": ">=1.0.0 <2.0.0",
+  "sdk": 1,
+  "contributes": {
+    "panels": [{ "id": "wind", "title": "Wind", "entry": "panel.tsx" }]
+  },
+  "grants": { "operations": ["read_tsx", "performance_keys", "set_tsx_attrs"] }
+}
+```
+
+- `id` is a package name and never changes. A copy on this computer that has not been published uses
+  `@local/<name>`. `@moga/` is reserved: only an installation the Hub says MOGA published may use it.
+  Two sources with the same id never merge. The second is refused with the first one's source named.
+- `version` is semver. An installation is kept by the content hash of its folder, so one version
+  cannot have two contents.
+- `moga` is the range of MOGA versions and `sdk` the major version of the API. Outside either, the
+  extension stays installed and disabled, and says why.
+- `contributes` has five optional lists: `panels`, `operations`, `components`, `nodes` and `skills`.
+  Every id is local to the extension; its full name is `<extension id>/<local id>`, so a contribution
+  can never take the name of a built-in operation or panel. The first version accepts `panels` only
+  and refuses the others as unsupported. Components and node shaders keep their present package format.
+- An unknown field, a path outside the folder or a symbolic link refuses the whole manifest before
+  any code runs.
+
+Extensions are installed on the computer, in the MOGA home, not in the project. A project may record
+which extension it was made with, as a name to suggest. Opening a project never installs, enables or
+runs one.
+
+### Grants
+
+A grant belongs to one extension id, one project and the list the person accepted. It is kept on this
+computer, is never synced and never travels in a package.
+
+| Access                                            | First version                                                            |
+| ------------------------------------------------- | ------------------------------------------------------------------------ |
+| The current selection, playhead and theme         | Given to an enabled panel, for its own project only                      |
+| Operations named in the manifest                  | Asked for on enabling. Each must be on the host's list of grantable ones |
+| Network, processes, files by path, other projects | None. A manifest that asks is refused                                    |
+| Granting, installing, settings, sign-in, the Hub  | Never grantable                                                          |
+
+The grantable list starts as `read_tsx`, `performance_keys` and `set_tsx_attrs`. It is an allow-list
+because the flags on an operation (`mutates`, `writes`, `openWorld`) describe its effects, not its
+reach: an operation that reads a path from its input can read any file. A wider list needs a rule
+for each operation's input.
+
+**One check.** The context of a call gains `extension: { id, installation, project, lease }`, set by
+the host. Guest code never sees the server's address, a token or this object. `registry.run` checks
+the grant before it reads the project, converts it, validates or logs the input. The Studio, CLI, HTTP
+and MCP therefore meet the same check when they act for an extension. A person or agent calling an
+operation as themselves is unchanged.
+
+**Nested calls** keep the context, and each is checked again, so a granted operation cannot reach one that is
+not. Two kinds of code go around `registry.run` today: eleven calls run another operation's `.run()`
+directly (nine in `ops/registry.ts`, one each in `elements.ts` and `note-frames.ts`). Before any such operation
+becomes grantable, its call moves to `runOperation`, and a lint rule keeps new ones out.
+
+**The end of access.** Enabling makes a lease. Disabling, uninstalling, switching project or an incompatible
+update ends it: the host drops the guest, its listeners and its preview, and aborts what is running.
+The lease is checked again under the project's lock, just before a write, so an answer that arrives
+after a switch is rejected and cannot land in the next project. A write already committed stays, with its undo.
+
+**Updates.** An update that asks for the same grants or fewer keeps them. One that asks for more waits,
+disabled, with the old version still working, until the person accepts the difference.
+
+A refusal has a code, `extension/denied`, `extension/stale` or `extension/incompatible`. Its log line has the
+extension, the operation and the code, never the input.
+
+### Tool code and composition code
+
+Both are TSX, and nothing else is shared:
+
+|              | Composition TSX                       | Tool TSX                                    |
+| ------------ | ------------------------------------- | ------------------------------------------- |
+| Lives in     | `compositions/`, `components/`        | An installed extension's folder             |
+| Read by      | The engine's compiler, as a document  | esbuild, then QuickJS                       |
+| Runs         | Never; it is evaluated as data        | While its panel is open and its lease holds |
+| Imports      | Compositions, components and packages | `@moga/panel` and the extension's own files |
+| When drawing | Every frame                           | Never: no preview or render waits for it    |
+
+A composition that imports an extension, or an extension that imports a composition, does not compile.
+
+Each extension gets its own QuickJS runtime in a process apart from the Studio. Section 1's
+limits on source, heap and stack stay. Code gets 200 ms to load and 4 ms for an input event, with input events
+joined to one a displayed frame. A handler that overruns is stopped and the take is dropped; three in a row
+disable the panel until it is opened again. Memory and CPU come from the host's [accounts](resources.md).
+A separate process contains a crash; it is not a system sandbox on its own, which must be reviewed before
+the Hub distributes extensions.
+
+### The panel SDK
+
+`@moga/panel` version 1 is what the wind controller needs. Panel code returns a description, the
+host checks it and draws its own NSH controls, so focus, layout, theme and accessibility stay the Studio's.
+
+```tsx
+import { definePanel, Pad, useTarget } from '@moga/panel';
+
+export default definePanel(() => {
+  const wind = useTarget({ params: ['direction', 'strength'] });
+  return (
+    <Pad
+      label="Wind"
+      disabled={!wind.ready}
+      onInput={({ x, y, shift, start }) => {
+        const dx = x - 0.5;
+        const dy = 0.5 - y;
+        const strength = Math.min(1, 2 * Math.hypot(dx, dy));
+        const held = shift || strength < 0.02;
+        const direction = held ? (wind.last.direction ?? start.direction) : wind.unwrap('direction', (Math.atan2(dy, dx) * 180) / Math.PI);
+        wind.preview({ direction, strength });
+      }}
+      onEnd={() => wind.commit()}
+      onCancel={() => wind.cancel()}
+    />
+  );
+});
+```
+
+| The SDK gives | What it is                                                                                                                                                     |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Selection     | `useTarget` names the parameters it needs. The person binds each to a number on the selected element. The panel sees those values and ranges, not the document |
+| Parameters    | Numbers and numeric keys that sections 5 and 10 can already bind. An expression, a wire or a retimed ancestor leaves the panel disabled with the reason        |
+| Playhead      | Composition and element time, as events. Reading only: the host plays and seeks                                                                                |
+| Theme         | Light or dark, for choosing between descriptions. Colours are the host's                                                                                       |
+| Input         | Pointer, trackpad, keys and modifiers now, MIDI later, through the sources of section 7. The host owns the devices                                             |
+| Cancellation  | Escape, lost capture or focus, a changed selection or file, and the end of the lease all call `onCancel`. The host has already dropped the preview by then     |
+
+`unwrap` keeps an angle continuous, so a turn past 180° does not spin back. Holding Shift keeps the direction
+while the strength changes. On release the host re-centres the direction on the held one, so steering
+goes on without a jump.
+
+**Preview.** `preview` hands the host numbers for the bound parameters. The host clamps them and draws them
+as the Studio's pads are previewed now, in memory. No file, history entry or sync message is made.
+
+**Commit.** The host, not the guest, keeps the timed values of the take and the fingerprint of the file at its start. On
+`commit` it scales each parameter to 0–1 over the take's own range, calls `performance_keys` once for each with that range
+as `low` and `high`, and passes all results to one `set_tsx_attrs`. That is one edit and one undo. It replaces
+the whole animation of both parameters. Replacing only part of it is #1421 and is not in this design.
+`set_tsx_attrs` gains an optional `expected`, the fingerprint `apply_take` already takes, checked under the same lock as
+the write. The result must compile, or nothing is written. An agent makes the same edit with the same operations and no panel.
+
+**Replacing on save.** In development, saving the source builds a new guest beside the running one. If it loads and its
+description passes, the host swaps them between gestures. Selection, bindings, focus, playhead and the panel's place
+belong to the host and stay. The guest's own variables start again. If the new one fails, the last good version keeps
+working and the panel shows the error. The old guest's subscriptions end before the new one's begin.
+
+**Uninstalling** ends the lease, then removes the folder and its grants. The composition holds only numbers and
+keys, so it opens, plays and renders as before on a computer that never had the extension.
+
+### The tracer bullet
+
+The fixture is a composition with a particle layer, or a two-axis position if the solver has no second parameter, with `direction` and
+`strength` as plain numbers. It is done when one person can install the wind controller from a folder in the real
+Studio, drag for three seconds, undo once, save a broken and then a fixed version, uninstall and render.
+
+| Check                                                                   | Headless | macOS, native GPU | Windows | Trackpad, by hand | MIDI device |
+| ----------------------------------------------------------------------- | -------- | ----------------- | ------- | ----------------- | ----------- |
+| Malformed manifest, taken id, reserved id, wrong host version           | 1st      |                   |         |                   |             |
+| Two projects: a granted read, a denied write, a denied nested call      | 1st      |                   |         |                   |             |
+| A stale request after switching project; more grants on an update       | 1st      | 1st               | 2nd     |                   |             |
+| A denied call changes no file and logs no input                         | 1st      |                   |         |                   |             |
+| A guest that loops, fills its memory or crashes                         | 1st      | 1st               | 2nd     |                   |             |
+| Drag previews; cancel, lost capture and a changed file leave no edit    | 1st      | 1st               | 2nd     | 3rd               | 4th         |
+| Shift holds and releases the direction without a jump                   | 1st      | 1st               | 2nd     | 3rd               |             |
+| One commit, one undo, the file byte for byte as before                  | 1st      | 1st               | 2nd     |                   |             |
+| Replacement keeps host state; a broken save keeps the last good version | 1st      | 1st               | 2nd     |                   |             |
+| Renders the same pixels before and after uninstalling                   | 1st      | 1st               | 2nd     |                   |             |
+| Keyboard focus, light and dark                                          |          | 1st               | 2nd     |                   |             |
+
+Headless tests drive the host with a recorded input script and a fake clock. They cannot show that a drag feels right, that
+focus is visible or that the native preview keeps its frame rate. The order is the order of work: macOS on its default native GPU,
+Windows, a physical trackpad, then MIDI. Linux follows Windows. The web version cannot preview a TSX composition
+yet, so it can run the headless checks only.
+
+Build it in three reviews: the manifest and grants with no guest code, the guest and SDK, then the wind controller in the Studio.
+
+### Left out
+
+Partial retakes (#1421), contributed operations, components, nodes and skills, agent discovery, distribution and rollback through the Hub, and
+a panel that draws its own pixels. Each needs the grants above first.
+
+### To decide
+
+1. Should grants be per project, as proposed, or may a person accept "all my projects" for one extension?
+2. Should `@local/` extensions keep their grants while the source changes on save? This proposes yes while the list of
+   grants stays the same, since otherwise each save would ask.
+3. Is a fixed set of host-drawn controls enough for the first version? It keeps focus and theme right, and means an author
+   waits for MOGA to add a control.
+4. May the original take be dropped once it is applied? #1408 wants it kept for remapping. This keeps it only while the panel is open.

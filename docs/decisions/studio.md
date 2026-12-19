@@ -518,4 +518,4 @@ served at `/plugins/<id>/`), shown in a web view. The owner decided on 2026-12-1
 experiment and are dropped with no migration (#1504): the 1.0 desktop keeps no web view, and a plugin page would be the
 only reason to keep one for code nobody ships. `plugins.tsx`, `list_plugins` and the server's `/plugins/` route are
 gone; a `plugins/` folder left in a project is ignored. Plugins, if they come back, are native panels: TSX run by NSH's
-QuickJS with the Studio's operations, not web pages.
+QuickJS with the Studio's operations, not web pages. A [proposal](tool-panels.md#extensions) describes them.
