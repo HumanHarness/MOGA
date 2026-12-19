@@ -6,6 +6,7 @@ import { fpsOf, isTrackTree } from '../core/tsx-tracks.ts';
 import { timeEdit, SAME } from '../core/tsx-time.ts';
 import { valueOf, sourceOf, keyAt } from '../core/tsx-values.ts';
 import { mapSource, type Mapping } from '../core/mapping-input.ts';
+import { tsxReader } from '../core/tsx-reader.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
@@ -33,11 +34,48 @@ export function sourceFiles(file: string, at?: { root: string; read: (rel: strin
   const config = path.join(root, 'moga.json');
   const read = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
   if (at || fs.existsSync(config)) files[key(config)] = read(config);
+  // The preview compiles from this map alone. Include each referenced local page as a leaf:
+  // imports in its scripts are not TSX imports. A pinned preview must use only its own reader.
+  const includePage = (src: string) => {
+    const v = valueOf(src);
+    if (v.kind !== 'text' || !/\.html$/i.test(v.text) || /[\\:\0]/.test(v.text)) return;
+    const rel = v.text.replace(/^\.\//, '');
+    const parts = rel.split('/');
+    if (parts.some((p) => !p || p.startsWith('.') || p === 'node_modules')) return;
+    const k = key(path.join(root, rel));
+    if (k in files) return;
+    let page = root;
+    try {
+      if (!at) {
+        for (const part of parts) {
+          page = path.join(page, part);
+          if (fs.lstatSync(page).isSymbolicLink()) return;
+        }
+        if (!fs.statSync(page).isFile()) return;
+      }
+      files[k] = read(k);
+    } catch {
+      // A missing page has no declarations. The renderer reports the missing dependency.
+    }
+  };
+  const pages = (nodes: TsxEl[]) => {
+    for (const el of nodes) {
+      if (el.tag === 'Html' && el.attrs.src) includePage(el.attrs.src);
+      pages(el.children);
+    }
+  };
   const walk = (f: string) => {
     const k = key(f);
     if (k in files || (!at && !fs.existsSync(f))) return;
     const text = read(f);
     files[k] = text;
+    if (text.includes('<Html') && key(config) in files) {
+      try {
+        pages(tsxReader().tree(text).root);
+      } catch {
+        // Keep compilation diagnostics for incomplete TSX while the source is being edited.
+      }
+    }
     for (const m of text.matchAll(IMPORT))
       if (m[1]!.startsWith('.')) walk(path.resolve(path.dirname(f), m[1]!));
       else if (m[1]!.startsWith('@')) walk(path.join(root, 'packages', ...m[1]!.split('/')));

@@ -48,7 +48,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     writes: true,
     description:
-      'Export a TSX layer with its node graph, timing, keys and dependencies to a reusable source .mogapkg. Review layer_dependencies first. Open the file using open_pack or install it with import_package.',
+      'Export a TSX layer with its node graph, timing, keys and dependencies to a reusable source .mogapkg. Review layer_dependencies first. Open the file using open_pack or install it with import_package. By default, render covers and a short MP4 beside the archive for the Marketplace. Set preview=false to skip both.',
     positional: ['composition', 'element'],
     run: packLayer,
   }),
@@ -320,6 +320,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           ctx,
         )) as {
           file: string;
+          clip?: string;
           items?: { kind: string; name: string }[];
           warnings?: string[];
           skipped?: unknown[];
@@ -327,6 +328,20 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         const r = await publishWithThumbs(new Uint8Array(fs.readFileSync(packed.file)), { request: i.request_public, private: i.private, space: i.space });
         const cover = i.cover || i.cover_data ? (await setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
         const warnings = [...(packed.warnings ?? [])];
+        let clip: string | undefined;
+        if (i.element && packed.clip) {
+          try {
+            const endpoint = '/v1/previews/' + r.hash + '/clip.mp4';
+            await hub.call(endpoint, {
+              method: 'PUT',
+              headers: { ...hub.authed(), 'content-type': 'video/mp4' },
+              body: new Uint8Array(fs.readFileSync(packed.clip)),
+            });
+            clip = hub.hubUrl() + endpoint;
+          } catch (e) {
+            warnings.push('Published without a video preview: ' + (e as Error).message);
+          }
+        }
         let covered = 0;
         if (bundle && i.item_covers !== false && i.preview !== false) {
           covered += await setItemCovers(r.hash, await itemCovers(ctx, packed.items ?? [], warnings));
@@ -337,6 +352,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           ...r,
           file: packed.file,
           ...(cover ? { cover } : {}),
+          ...(clip ? { clip } : {}),
           ...(bundle ? { item_covers: covered } : {}),
           ...(warnings.length ? { warnings } : {}),
           ...(packed.skipped ? { skipped: packed.skipped } : {}),

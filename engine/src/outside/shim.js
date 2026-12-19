@@ -121,7 +121,7 @@
   };
   const apply = (s) => {
     const root = document.documentElement;
-    for (const [k, v] of Object.entries(s.css || {})) root.style.setProperty('--' + k, v);
+    if (root) for (const [k, v] of Object.entries(s.css || {})) root.style.setProperty('--' + k, v);
     moga.params = s.params || {};
     moga.fps = 1000 / step;
     moga.duration = +s.duration || 0;
@@ -277,6 +277,19 @@
     for (let i = 0; i < 16; i++) cells[i].style.background = (v >> (15 - i)) & 1 ? '#fff' : '#000';
   };
   window.__moga = {
+    // On CEF the first context can precede even the document element.
+    init(s) {
+      if (s.fps > 0) step = 1000 / s.fps;
+      apply(s);
+      if (!document.documentElement) {
+        const observer = new MutationObserver(() => {
+          if (!document.documentElement) return;
+          observer.disconnect();
+          apply(s);
+        });
+        observer.observe(document, { childList: true });
+      }
+    },
     goto(n, fps, s) {
       if (fps > 0) step = 1000 / fps;
       target = n;

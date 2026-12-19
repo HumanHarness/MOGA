@@ -49,11 +49,13 @@
     <canvas id="c" width="160" height="180"></canvas>
     <script>
       // moga exists from the first script: its parameters can be read while the page sets itself up
+      const initialLabel = moga.params.label;
       const ok = typeof moga === 'object' && typeof moga.onFrame === 'function';
       const g = document.getElementById('c').getContext('2d');
       moga.onFrame((t, p) => {
         g.clearRect(0, 0, 160, 180);
         g.fillStyle = ok ? p.color : '#00ff00';
+        if (initialLabel === 'Hello') g.fillRect(0, 10, 20, 20);
         g.fillRect(0, 40, Math.round(p.size), 100);
       });
     </script>

@@ -125,6 +125,26 @@ fn near(got: [u8; 3], want: [u8; 3], name: &str) {
 
 #[test]
 #[ignore = "needs CEF"]
+fn omitted_page_parameters_reach_setup_css_and_on_frame() {
+    let frames = export_of("defaults.tsx", &scratch("defaults"), 1);
+    let first = pixels(&frames[0].1);
+    let purple = [0x67, 0x50, 0xa4];
+    near(at(&first, 80, 120), purple, "CSS default colour");
+    near(
+        at(&first, 199, 90),
+        purple,
+        "default width and colour in onFrame",
+    );
+    near(at(&first, 200, 90), [0, 0, 0], "outside the 40 px bar");
+    near(
+        at(&first, 170, 20),
+        purple,
+        "default label available during setup",
+    );
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn the_page_contract_draws_each_frame_exactly() {
     let (a, b) = (scratch("pages-a"), scratch("pages-b"));
     let first = export_of("pages.tsx", &a, 1);

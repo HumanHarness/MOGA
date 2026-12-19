@@ -3,7 +3,7 @@
 // publisher's MOGA makes the thumbnails and sends them after the cover; the Hub only checks and keeps them
 // (docs/decisions/hub.md#thumbnails). The routes are listed in worker.ts.
 import { MAX_THUMB } from '../ops/thumb-file.ts';
-import { cors, fail, hexBytes, imageType, json, type Env, type Who } from './base.ts';
+import { serveImmutable, cors, fail, hexBytes, imageType, json, type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
 
 /** A ThumbHash in base64 (about 25 bytes; ops/placeholder.ts): the publisher's MOGA works it out from the picture. */
@@ -86,11 +86,43 @@ async function setCoverThumb(env: Env, req: Request, who: Who, key: string): Pro
   return json({ name: p.name, thumb: key }, 200, 'no-store');
 }
 
+// Serve a layer's rendered preview independently of its source archive and download counter.
+async function layerClip(env: Env, req: Request, hash: string): Promise<Response> {
+  if (!/^sha256-[0-9a-f]{64}$/.test(hash)) return fail(400, 'invalid hash');
+  const key = 'previews/' + hash + '/clip.mp4';
+  if (req.method !== 'GET' && req.method !== 'PUT') return fail(405, 'method not allowed');
+  const v = await env.DB.prepare(
+    "SELECT p.owner,v.name FROM versions v JOIN packages p ON p.name=v.name WHERE v.hash=? AND p.kind='source' AND v.state IN ('listed','pending') LIMIT 1",
+  )
+    .bind(hash)
+    .first<{ name: string; owner: string | null }>();
+  if (!v) return fail(404, 'no source package');
+  if (req.method === 'GET') return serveImmutable(env, req, key, '"' + hash + '-clip"', 'video/mp4');
+  const who = await whoIs(req, env);
+  if (!who) return fail(401, 'sign in first');
+  if (!may(who, String(v.owner))) return fail(403, 'not the publisher');
+  const length = Number(req.headers.get('content-length'));
+  if (!length || length > 4 * 1024 * 1024 || req.headers.get('content-type') !== 'video/mp4') return fail(400, 'expected MP4 up to 4 MiB');
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (bytes.length !== length || bytes.length < 24 || String.fromCharCode(...bytes.slice(4, 8)) !== 'ftyp') return fail(400, 'invalid MP4');
+  const previous = await env.BLOBS.get(key);
+  if (previous) {
+    if ((await hexBytes(new Uint8Array(await previous.arrayBuffer()))) !== (await hexBytes(bytes))) return fail(409, 'preview already exists');
+  } else await env.BLOBS.put(key, bytes, { httpMetadata: { contentType: 'video/mp4' } });
+  await env.DB.prepare(
+    "UPDATE versions SET previews=json_insert(coalesce(previews,'[]'),'$[#]','clip.mp4') WHERE hash=? AND NOT EXISTS (SELECT 1 FROM json_each(versions.previews) WHERE value='clip.mp4')",
+  )
+    .bind(hash)
+    .run();
+  return json({ hash }, 200, 'no-store');
+}
+
 /** The covers' routes: GET a packed cover, a chosen one or a thumbnail of either; PUT a thumbnail. Null for anything else. */
 export async function coverRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
   const pv = /^\/v1\/previews\/([^/]+)\/([^/]+)$/.exec(u.pathname);
   const cv = u.pathname.startsWith('/v1/covers/') ? u.pathname.slice('/v1/'.length) : null;
   if (!pv && !cv) return null;
+  if (pv?.[2] === 'clip.mp4') return layerClip(env, req, pv[1]!);
   if (req.method === 'GET') return pv ? preview(env, pv[1]!, pv[2]!) : cover(env, cv!);
   if (req.method !== 'PUT') return fail(405, 'method not allowed');
   const who = await whoIs(req, env);

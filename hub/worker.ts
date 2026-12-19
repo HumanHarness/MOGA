@@ -19,6 +19,7 @@
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day, unless ?preview=1; a version taken down is gone)
+//   GET|PUT /v1/previews/<hash>/clip.mp4   the published layer preview, with byte range playback
 //   GET  /v1/previews/<hash>/<light|dark>.png
 //   GET  /v1/previews/<hash>/<light|dark>.640.webp   the same cover 640 pixels wide, as a card shows it (cached for good:
 //                                            the listing's thumbs URL names its content, ?v=)

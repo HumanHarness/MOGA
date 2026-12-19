@@ -173,12 +173,22 @@ export type Published = { name: string; version: string; hash: string; latest?: 
 export type LayerPlan = { tag: string; start: number; duration: number; fps: number; layers: string[]; dependencies: string[]; revision: string };
 export type PublishResults = {
   layer_dependencies: LayerPlan;
-  pack_layer: LayerPlan & { file: string; bytes: number; name: string; version: string; hash: string; files: string[]; previews: string[]; warnings: string[] };
+  pack_layer: LayerPlan & {
+    clip?: string;
+    file: string;
+    bytes: number;
+    name: string;
+    version: string;
+    hash: string;
+    files: string[];
+    previews: string[];
+    warnings: string[];
+  };
   hub_import: ImportResult | BundleImport | ProjectOpened | SourceImport;
   hub_outdated: Outdated[];
   folder_bundle: { items: { kind: BundleKind; name: string }[]; skipped: Skipped[]; brought?: string[] };
   package_tags: { tags: string[]; description?: string };
   hub_publish:
     | (Published & { file: string; items: number; previews: number; warnings?: string[] })
-    | (Published & { file: string; cover?: string; item_covers?: number; warnings?: string[]; skipped?: unknown[] });
+    | (Published & { clip?: string; file: string; cover?: string; item_covers?: number; warnings?: string[]; skipped?: unknown[] });
 };

@@ -56,6 +56,52 @@ test('pack, publish, try in isolation, import and open a timed graph', async () 
   assert.equal(fs.readFileSync(path.join(opened.dir, rel), 'utf8'), text);
   assert.match(fs.readFileSync(path.join(opened.dir, 'compositions/badge.tsx'), 'utf8'), /duration=\{4\} fps=\{24\}/);
 });
+test('a layer clip is separate from its cover, publisher-only, immutable and seekable', async () => {
+  const ctx = project(graph);
+  const input = { ...spec, name: '@demo/clip' };
+  const p = await run(ctx, 'hub_publish', input);
+  const endpoint = url + '/v1/previews/' + p.hash + '/clip.mp4';
+  const header = Buffer.alloc(32);
+  header.writeUInt32BE(32);
+  header.write('ftypisom', 4);
+  const put = (body: Buffer, token = 'secret') =>
+    fetch(endpoint, {
+      method: 'PUT',
+      body: new Uint8Array(body),
+      headers: { 'content-type': 'video/mp4', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+    });
+  assert.equal((await fetch(endpoint)).status, 404);
+  assert.equal((await put(header, '')).status, 401);
+  assert.equal((await put(Buffer.alloc(32))).status, 400);
+  assert.equal((await put(header)).status, 200);
+  assert.equal((await put(header)).status, 200);
+  assert.equal((await put(Buffer.concat([header, Buffer.from([1])]))).status, 409);
+  const result = await run(ctx, 'hub_search', { kind: 'all', query: 'clip' });
+  const row = result.packages.find((item: { name: string }) => item.name === input.name);
+  assert.equal(row.clip, endpoint);
+  assert.deepEqual(row.previews, {});
+  const part = await fetch(endpoint, { headers: { range: 'bytes=4-7' } });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('content-type'), 'video/mp4');
+  assert.equal(part.headers.get('content-range'), 'bytes 4-7/32');
+  assert.equal(await part.text(), 'ftyp');
+  assert.equal((await fetch(endpoint, { headers: { range: 'bytes=32-' } })).status, 416);
+});
+test('a local HTML layer carries the reviewed page and refuses to silently drop supporting files', async () => {
+  const ctx = project('<Html id="badge" src="pages/card.html" x={960} y={540} w={1920} h={1080} />');
+  const page = path.join(ctx.project.dir, 'pages/card.html');
+  fs.mkdirSync(path.dirname(page), { recursive: true });
+  fs.writeFileSync(page, '<b>Card</b>');
+  const plan = await run(ctx, 'layer_dependencies', pick);
+  assert.deepEqual(plan.dependencies, ['pages/card.html']);
+  const p = await run(ctx, 'pack_layer', { ...spec, name: '@demo/page', expected: plan.revision });
+  const opened = await run(ctx, 'open_pack', { data: fs.readFileSync(p.file).toString('base64') });
+  assert.equal(fs.readFileSync(path.join(opened.dir, 'packages/@demo/page/deps/pages/card.html'), 'utf8'), '<b>Card</b>');
+  assert.match(fs.readFileSync(path.join(opened.dir, 'packages/@demo/page/badge.tsx'), 'utf8'), /<Html[^>]+duration=\{7\}/);
+  fs.writeFileSync(page, '<img src="card.png">');
+  await assert.rejects(run(ctx, 'layer_dependencies', pick), /self-contained/);
+});
+
 test('a linked layer brings only the reviewed dependencies, including component files', async () => {
   const ctx = project(
     `<Group id="cards" start={1}><Null id="rig" x={4}/><Card id="badge" parent="rig" duration={2}/></Group>`,
