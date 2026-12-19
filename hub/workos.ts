@@ -41,8 +41,9 @@ export async function workosList<T>(env: Env, path: string): Promise<T[]> {
 }
 
 /** A WorkOS list up to MAX_PAGES pages, newest first, and whether that was all of it (a page that fails still fails
- * it): for a list that only grows, where what was read is worth more than nothing (an organization's invitations). */
-export async function workosPages<T>(env: Env, path: string): Promise<{ data: T[]; whole: boolean }> {
+ * it): for a list that only grows, where what was read is worth more than nothing (an organization's invitations).
+ * done: a page after which nothing older can matter to the caller; the read stops there and counts as whole. */
+export async function workosPages<T>(env: Env, path: string, done?: (page: T[]) => boolean): Promise<{ data: T[]; whole: boolean }> {
   const out: T[] = [];
   const seen = new Set<string>();
   let after: string | null = null;
@@ -52,7 +53,7 @@ export async function workosPages<T>(env: Env, path: string): Promise<{ data: T[
     const r: { data: T[]; list_metadata?: { after?: string | null } } = await workos(env, `${path}${sep}limit=${PAGE}${cursor}`);
     out.push(...r.data);
     after = r.list_metadata?.after ?? null;
-    if (!after) return { data: out, whole: true };
+    if (!after || done?.(r.data)) return { data: out, whole: true };
     if (seen.has(after)) throw new WorkosError(502, `WorkOS: the list ${path.split('?')[0]} gave the same page twice`);
     seen.add(after);
   }

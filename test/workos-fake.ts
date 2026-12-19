@@ -15,6 +15,7 @@ export type FakeInvitation = {
   email: string;
   organization_id: string;
   state: string;
+  created_at: string;
 };
 export type FakeSession = { id: string; user_id: string; status: string };
 /** A list asked for: which (memberships, invitations, sessions), its page (0 the first), and the cursor it came with. */
@@ -120,6 +121,7 @@ export async function fakeWorkos(key = 'sk_test') {
         email: b.email,
         organization_id: b.organization_id,
         state: 'pending',
+        created_at: new Date().toISOString(),
       };
       invitations.push(i);
       return send(res, i, 201);
@@ -179,12 +181,14 @@ export async function fakeWorkos(key = 'sk_test') {
       const at = memberships.findIndex((m) => m.user_id === user && m.organization_id === org);
       if (at >= 0) memberships.splice(at, 1);
     },
-    invite: (email: string, org: string) => {
+    /** An invitation sent `at` (now unless given): newest first holds only while each is sent after the one before. */
+    invite: (email: string, org: string, at = new Date()) => {
       const i = {
         id: id('inv'),
         email,
         organization_id: org,
         state: 'pending',
+        created_at: at.toISOString(),
       };
       invitations.push(i);
       return i;

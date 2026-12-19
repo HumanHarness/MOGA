@@ -45,11 +45,19 @@ export { orgQuota, planOf };
 
 type Invitation = { id: string; email: string; state: string; expires_at?: string; created_at?: string };
 
+/** The longest an invitation stays open: WorkOS's expires_in_days is 1 to 30 (default 7), and a day more for clocks. */
+const OPEN_DAYS = 31;
+
 /** An organization's open invitations, and whether they are all of them. WorkOS lists every invitation the
- * organization ever sent (accepted, expired and taken back too) and filters them by no state, so the list only grows:
- * past workosPages's pages the newest are read and the rest left (docs/decisions/hub.md#org-records). */
+ * organization ever sent (accepted, expired and taken back too) and filters them by no state, so the list only grows.
+ * It lists newest first by created_at, so once a page reaches one sent longer ago than an invitation stays open, none
+ * after it can be open and the read stops; otherwise past workosPages's pages the newest are read and the rest left
+ * (docs/decisions/hub.md#org-records). */
 async function pendingInvitations(env: Env, org: string): Promise<{ list: Invitation[]; whole: boolean }> {
-  const r = await workosPages<Invitation>(env, `/user_management/invitations?organization_id=${encodeURIComponent(org)}`);
+  const before = Date.now() - OPEN_DAYS * 86_400_000;
+  const r = await workosPages<Invitation>(env, `/user_management/invitations?organization_id=${encodeURIComponent(org)}`, (page) =>
+    page.some((i) => !!i.created_at && Date.parse(i.created_at) < before),
+  );
   return { list: r.data.filter((i) => i.state === 'pending'), whole: r.whole };
 }
 
@@ -201,15 +209,18 @@ async function setRole(env: Env, who: Who, id: string, user: string, req: Reques
     // the organization is handed on by its owner, who stays as an admin
     if (!may(who, id, 'owner')) return fail(403, 'only the owner hands the organization on');
     if (role !== 'owner') return fail(409, 'hand the organization on to someone else first');
+    // the new owner's row, the old owner's and the profile in one step of its space: a failure part way leaves it as
+    // it was, never with two owners or none; to themselves it changes nothing
+    const h = await orgAsk(env, id, { op: 'hand', from: who.id, to: user });
+    if (!h.ok) return fail(409, 'they are no longer in this organization, or it is no longer yours to hand on');
+    // then each person's own record, with the roster (only an organization the record still has, as below)
+    if (h.was) await orgAsk(env, h.was.user, { op: 'orgs', put: { org: id, role: 'admin', membership: h.was.membership } });
+    if (user !== who.id) await orgAsk(env, user, { op: 'orgs', put: { org: id, role: 'owner', membership: h.membership ?? null } });
+    return json(await view(env, id, u), 200, 'no-store');
   }
   // a change of the row they have: removed since it was read, they stay removed
   const set = await orgAsk(env, id, { op: 'member', user, role });
   if (!set.ok) return fail(404, 'they are not in this organization');
-  if (handing) {
-    const old = await orgAsk(env, id, { op: 'member', user: v.org!.owner, role: 'admin' });
-    await orgAsk(env, id, { op: 'org', set: { owner: user } });
-    if (old.ok) await orgAsk(env, v.org!.owner, { op: 'orgs', put: { org: id, role: 'admin', membership: old.membership ?? null } });
-  }
   // the person's own record changes with the roster, not on WorkOS's next read: a lowered role holds while WorkOS is
   // down. Only an organization the record still has: one WorkOS ended is not given back by a role change
   await orgAsk(env, user, { op: 'orgs', put: { org: id, role, membership: set.membership ?? null } });
@@ -338,11 +349,12 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
       return r.ok ? json({ id, canceling: true, until: s.periodEnd }, 200, 'no-store') : fail(r.status, r.message);
     }
     const body = (await req.json().catch(() => ({}))) as OrgBuy;
-    const open = await pendingInvitations(env, id).then(
-      (r) => r.list.length,
-      () => 0,
-    );
-    const taken = (v.members?.length ?? 0) + open;
+    // the least seats it may pay for counts every open invitation: a count from part of them, or none while WorkOS
+    // is down, would let it pay for fewer seats than are taken
+    const open = await pendingInvitations(env, id).catch(() => null);
+    if (!open) return fail(503, 'its open invitations cannot be read from WorkOS now, so its seats cannot be counted; try again');
+    if (!open.whole) return fail(409, 'this organization has sent more invitations than the Hub reads at once, so its seats cannot be counted; ask MOGA');
+    const taken = (v.members?.length ?? 0) + open.list.length;
     return openOrgCheckout(env, who, { id, profile: v.org, taken }, body);
   }
   if (part === 'invitations') {

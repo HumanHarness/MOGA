@@ -7,8 +7,8 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
-import { d1, r2, serve } from '../hub/local.ts';
-import { orgAsk, session } from '../hub/space.ts';
+import { d1, memorySql, r2, serve } from '../hub/local.ts';
+import { orgAsk, session, SpaceCore } from '../hub/space.ts';
 import { seedPerson } from '../hub/people.ts';
 import { refreshOrgs, remainsMember } from '../hub/workos.ts';
 import { RoomAccess, type Attachment, type Socket } from '../hub/room-access.ts';
@@ -434,6 +434,110 @@ test('more invitations than the Hub reads: the organization still opens, invitin
   assert.equal((await own(`/v1/orgs/${org}/invitations/${first.id}`, { method: 'DELETE' })).status, 200);
   assert.equal(first.state, 'revoked');
   assert.equal((await own(`/v1/orgs/${org}/invitations/${first.id}`, { method: 'DELETE' })).status, 404);
+  // nor is a checkout's least number of seats counted from part of them
+  const pay = await own(`/v1/orgs/${org}/checkout`, { body: { seats: 1 } });
+  assert.equal(pay.status, 409);
+  assert.match(pay.body.error, /invitations/);
+  fake.down(503);
+  assert.equal((await own(`/v1/orgs/${org}/checkout`, { body: { seats: 1 } })).status, 503, 'nor from none when WorkOS is down');
+  fake.down(0);
+});
+
+test('an owner handing the organization to themselves keeps it theirs; handing it on moves both records', async () => {
+  const own = await person('user_selfhand');
+  const org = (await own('/v1/orgs', { body: { name: 'Mine' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 5 });
+  const self = await own(`/v1/orgs/${org}/members/user_selfhand`, { method: 'PUT', body: { role: 'owner' } });
+  assert.equal(self.status, 200, 'a no-op, not a refusal');
+  await refreshOrgs(env, 'user_selfhand');
+  const after = (await own(`/v1/orgs/${org}`)).body;
+  assert.equal(after.owner, 'user_selfhand');
+  assert.deepEqual(
+    after.members.map((m: any) => [m.id, m.role]),
+    [['user_selfhand', 'owner']],
+  );
+  assert.equal((await cached('user_selfhand'))[org], 'owner');
+  assert.equal((await own(`/v1/orgs/${org}`, { method: 'PATCH', body: { name: 'Still mine' } })).status, 200, 'still acts as owner');
+
+  fake.join('user_heir', org);
+  const heir = await person('user_heir');
+  await heir('/v1/me/orgs');
+  assert.equal((await own(`/v1/orgs/${org}/members/user_heir`, { method: 'PUT', body: { role: 'owner' } })).status, 200);
+  const handed = (await own(`/v1/orgs/${org}`)).body;
+  assert.equal(handed.owner, 'user_heir');
+  assert.deepEqual(
+    handed.members.map((m: any) => [m.id, m.role]),
+    [
+      ['user_selfhand', 'admin'],
+      ['user_heir', 'owner'],
+    ],
+  );
+  assert.deepEqual([(await cached('user_selfhand'))[org], (await cached('user_heir'))[org]], ['admin', 'owner']);
+  assert.equal((await own(`/v1/orgs/${org}/members/user_heir`, { method: 'PUT', body: { role: 'owner' } })).status, 403, 'no longer theirs to hand on');
+});
+
+test('a hand-on that fails part way leaves one owner: the roster and the profile change in one transaction', () => {
+  const sql = memorySql();
+  let fail = false;
+  const s = new SpaceCore({
+    all: (q, ...a) => {
+      // the profile's new owner, written after both roster rows changed
+      if (fail && /INSERT INTO meta/.test(q) && a[0] === 'org') throw new Error('storage failed');
+      return sql.all(q, ...a);
+    },
+    tx: sql.tx,
+  });
+  s.answer({ op: 'org', set: { name: 'Org', owner: 'user_a', seats: 2, quota: null, plan: 'team', created: '', state: 'active', sub: null } });
+  s.answer({ op: 'member', user: 'user_a', role: 'owner', membership: 'om_a', add: true });
+  s.answer({ op: 'member', user: 'user_b', role: 'member', membership: 'om_b', add: true });
+  fail = true;
+  assert.throws(() => s.answer({ op: 'hand', from: 'user_a', to: 'user_b' }));
+  fail = false;
+  const v = s.answer({ op: 'org' });
+  assert.equal(v.org!.owner, 'user_a');
+  assert.deepEqual(
+    v.members!.map((m) => [m.user, m.role]),
+    [
+      ['user_a', 'owner'],
+      ['user_b', 'member'],
+    ],
+    'nothing of it kept',
+  );
+  const done = s.answer({ op: 'hand', from: 'user_a', to: 'user_b' });
+  assert.deepEqual([done.ok, done.membership, done.was], [true, 'om_b', { user: 'user_a', membership: 'om_a' }]);
+  assert.deepEqual(
+    s.answer({ op: 'org' }).members!.map((m) => [m.user, m.role]),
+    [
+      ['user_a', 'admin'],
+      ['user_b', 'owner'],
+    ],
+  );
+  assert.equal(s.answer({ op: 'hand', from: 'user_a', to: 'user_b' }).ok, false, 'only the owner hands it on');
+  const same = s.answer({ op: 'hand', from: 'user_b', to: 'user_b' });
+  assert.deepEqual([same.ok, same.was], [true, null], 'to themselves: nothing changes');
+  assert.equal(s.answer({ op: 'org' }).org!.owner, 'user_b');
+});
+
+test('invitations older than the longest an invitation stays open end the read: the rest is not read', async () => {
+  const own = await person('user_oldinv');
+  const org = (await own('/v1/orgs', { body: { name: 'Long lived' } })).body.id as string;
+  await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 20 });
+  // more than the Hub reads, all sent 40 days ago: none can still be open
+  const old = new Date(Date.now() - 40 * 86_400_000);
+  for (let i = 0; i < 10_050; i++) fake.invite(`aged${i}@example.com`, org, old).state = i % 2 ? 'expired' : 'accepted';
+  for (let i = 0; i < 150; i++) fake.invite(`recent${i}@example.com`, org).state = 'revoked';
+  fake.invite('open@example.com', org);
+  const pages = () => fake.calls.filter((c) => c.kind === 'invitations' && c.path.includes(org)).length;
+  const before = pages();
+  const seen = (await own(`/v1/orgs/${org}`)).body;
+  assert.equal(seen.invitations_complete, true);
+  assert.deepEqual(
+    seen.invitations.map((i: any) => i.email),
+    ['open@example.com'],
+  );
+  assert.equal(seen.taken, 2);
+  assert.equal(pages() - before, 2, 'two pages: the recent ones, then the first page of old ones');
+  assert.equal((await own(`/v1/orgs/${org}/invitations`, { body: { email: 'new@example.com' } })).status, 201);
 });
 
 // ---- the seeded run -------------------------------------------------------------------------------------------------

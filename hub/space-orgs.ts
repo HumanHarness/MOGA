@@ -42,6 +42,11 @@ export type OrgsAsk =
       join?: boolean;
       ended?: string[];
     }
+  /** an organization handed on by its owner (from) to someone on its roster (to), in one transaction: their row
+   * becomes the owner's, the owner's an admin's, and the profile names them, so no failure part way leaves it with two
+   * owners or none. ok: handed, or to is from (nothing changes); not ok when from is not its owner or to is not on the
+   * roster. membership: to's; was: the former owner's row, when it changed */
+  | { op: 'hand'; from: string; to: string }
   /** a person's organizations and roles. begin: a number for a read of WorkOS about to start; set with that ticket:
    * what it read (set without one replaces the record outright), with the membership it found in each (found); the
    * Hub's own change of one: add (a new organization), put (a role, of the membership given, in an organization the
@@ -78,6 +83,8 @@ export type OrgsAnswer = {
   staff?: boolean;
   /** begin's number for the read */
   ticket?: number;
+  /** hand: the former owner and their membership, null when nobody's row changed */
+  was?: { user: string; membership: string | null } | null;
 };
 
 /** How many removed memberships an organization remembers: enough for any read still under way. */
@@ -162,7 +169,8 @@ export class OrgRecords {
             if ((s.added ?? 0) <= ticket) doubt = true;
           }
           // listed with the membership the change was for, or an older one: what the Hub said; with a newer one
-          // (renewed since; WorkOS's ids are ULIDs, a later one sorts after), what the read said
+          // (renewed since; WorkOS's ids are ULIDs, a later one sorts after: observed, not documented, hub.md#org-records),
+          // what the read said
           else if (s.membership === null || s.membership >= found) orgs[org] = s.role;
         }
         // every change at or before this read is in it: the stamps it passed are no longer needed
@@ -177,8 +185,25 @@ export class OrgRecords {
     });
   }
 
+  private hand(from: string, to: string): OrgsAnswer {
+    return this.sql.tx(() => {
+      const org = this.json<OrgProfile | null>('org', null);
+      if (!org || org.owner !== from) return { ok: false, was: null };
+      const row = this.sql.all(`SELECT membership FROM members WHERE user = ?`, to)[0];
+      if (!row) return { ok: false, was: null };
+      const membership = (row.membership as string | null) ?? null;
+      // to themselves: still the owner, nothing to hand on
+      if (to === from) return { ok: true, membership, was: null };
+      this.sql.all(`UPDATE members SET role = 'owner' WHERE user = ?`, to);
+      const old = this.sql.all(`UPDATE members SET role = 'admin' WHERE user = ? RETURNING membership`, from)[0];
+      this.setMeta('org', JSON.stringify({ ...org, owner: to }));
+      return { ok: true, membership, was: old ? { user: from, membership: (old.membership as string | null) ?? null } : null };
+    });
+  }
+
   answer(a: OrgsAsk): OrgsAnswer {
     if (a.op === 'orgs') return this.orgs(a);
+    if (a.op === 'hand') return this.hand(a.from, a.to);
     if (a.op === 'org') {
       if (a.set) this.setMeta('org', JSON.stringify({ ...this.org().org, ...a.set }));
       return this.org();
@@ -193,7 +218,8 @@ export class OrgRecords {
       if (a.membership && gone.includes(a.membership)) return this.org();
       // a membership other than the one the roster has is a new one (ended at WorkOS, then invited again): it starts
       // as a member, as any invitation does; the owner's stays the owner's
-      // nor does an older one replace a newer one another read put here first (WorkOS's ids are ULIDs, in time order)
+      // nor does an older one replace a newer one another read put here first (WorkOS's ids are ULIDs in time
+      // order: observed, not documented, docs/decisions/hub.md#org-records)
       this.sql.all(
         `INSERT INTO members (user, role, membership) VALUES (?, ?, ?) ON CONFLICT (user) DO UPDATE SET
            role = CASE WHEN members.role = 'owner' OR members.membership IS NULL THEN members.role ELSE excluded.role END,
