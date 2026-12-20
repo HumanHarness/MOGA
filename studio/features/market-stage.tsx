@@ -50,12 +50,25 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   const layer = page === 'engine-stage';
   const content = layer ? signal('') : html;
   const own = ownTime({ fps: props.i.layer?.fps });
+  let disposed = false;
+  let drawing: number | undefined;
+  let pending: number | undefined;
+  let request = 0;
+  const reset = () => {
+    drawing = pending = undefined;
+    ready.set(false);
+  };
   cleanup(() => {
+    disposed = true;
+    drawing = pending = undefined;
     web = null;
   });
 
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const w = here();
+  const deliver = (fn: () => void) => {
+    if (!disposed) w.run(fn);
+  };
   /** the size the engine answered it at (natively, there is no document to read it from) */
   const size = signal<{ width: number; height: number } | null>(null);
   let seq = 0;
@@ -66,33 +79,36 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
         return r.text();
       })
       .then(
-        (text) => w.run(() => content.set(text)),
-        (e: Error) => w.run(() => failed.set(e.message)),
+        (text) => deliver(() => content.set(text)),
+        (e: Error) => deliver(() => failed.set(e.message)),
       );
   } else if (!engine)
     void rpc('market_preview', { name: target.package, item: target.item }, w).then(
-      (r) => w.run(() => doc.set(r)),
-      (e: Error) => w.run(() => failed.set(e.message)),
+      (r) => deliver(() => doc.set(r)),
+      (e: Error) => deliver(() => failed.set(e.message)),
     );
-  const listening = signal(false);
+  const listening = signal(0);
+  let retryTheme: ReturnType<typeof mode> | undefined;
   effect(() => {
-    if (!listening()) return;
     const theme = mode();
+    if (retryTheme !== undefined && theme !== retryTheme) {
+      retryTheme = undefined;
+      failed.set('');
+    }
+    if (!listening()) return;
     if (engine) {
-      ready.set(false);
+      reset();
       post({ type: 'load', seq: ++seq, ...target, theme });
     } else if (doc()) post({ type: 'load', doc: doc()!.doc, tokens: doc()!.tokens, theme });
   });
   // A slow device only owes the latest frame when the previous draw finishes.
-  let drawing = false;
-  let pending: number | undefined;
   const frame = (t: number) => {
     if (drawing) {
       pending = t;
       return;
     }
-    drawing = layer;
-    post({ type: 'frame', t });
+    if (layer) drawing = ++request;
+    post(layer ? { type: 'frame', t, seq, request: drawing } : { type: 'frame', t });
   };
   effect(() => {
     if (ready()) frame(own.at());
@@ -105,25 +121,51 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
     return () => clearInterval(timer);
   });
   const message = (data: string) => {
-    let m: { type: string; id?: number; url?: string; range?: string; seq?: number; duration?: number; width?: number; height?: number; message?: string };
+    if (disposed) return;
+    let m: {
+      type: string;
+      id?: number;
+      url?: string;
+      range?: string;
+      seq?: number;
+      request?: number;
+      duration?: number;
+      width?: number;
+      height?: number;
+      message?: string;
+    };
     try {
       m = JSON.parse(data);
     } catch {
       return;
     }
-    if ((m.type === 'loaded' || m.type === 'error') && engine && m.seq !== undefined && m.seq !== seq) return;
+    const completion = m.type === 'loaded' || m.type === 'error' || m.type === 'shown';
+    if (completion && (!listening() || (engine && m.seq !== undefined && m.seq !== seq))) return;
+    if (layer && completion) {
+      if (m.type === 'shown' || m.request !== undefined) {
+        if (drawing === undefined || m.request !== drawing) return;
+      } else if (ready() || m.seq !== seq) return;
+    }
     if (m.type === 'fetch' && layer) answerAsk(m, post);
     else if (m.type === 'shown' && layer) {
-      drawing = false;
+      drawing = undefined;
       const next = pending;
       pending = undefined;
       if (next !== undefined && ready()) frame(next);
-    } else if (m.type === 'hello') listening.set(true);
-    else if (m.type === 'loaded') {
+    } else if (m.type === 'hello') {
+      if (retryTheme !== undefined) return;
+      listening.set(listening() + 1);
+    } else if (m.type === 'loaded') {
       if (m.width && m.height) size.set({ width: m.width, height: m.height });
       own.length.set(m.duration && m.duration > 0 ? m.duration : (doc()?.duration ?? 0));
       ready.set(true);
-    } else if (m.type === 'error') failed.set(m.message ?? '');
+    } else if (m.type === 'error') {
+      reset();
+      // The failure view removes the WebView. Wait for a new hello after a theme change.
+      retryTheme = mode();
+      listening.set(0);
+      failed.set(m.message || tr('market.preview.failed'));
+    }
   };
   const meta = () => size() ?? (doc()?.doc as { meta?: { width?: number; height?: number } } | undefined)?.meta;
   const aspect = () => (meta()?.width && meta()?.height ? meta()!.width! / meta()!.height! : 16 / 9);

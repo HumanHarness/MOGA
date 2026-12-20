@@ -499,11 +499,13 @@ async function handle(m: Msg) {
   if (m.type === 'load') return load(m);
   if (m.type === 'proxy-settings') return ready?.ask({ op: 'proxy-settings' });
   if (m.type === 'frame' && typeof m.t === 'number') {
+    const gen = loadGen;
     await stop(ready);
+    if (m.seq !== undefined && gen !== loadGen) return;
     t = m.t;
     if (ready) await draw(ready);
     if (follow.length) reply({ type: 'boxes', t, boxes: await followed() });
-    return reply({ type: 'shown', t, request: m.request });
+    return reply({ type: 'shown', t, request: m.request, seq: m.seq });
   }
   if (m.type === 'follow') {
     follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
@@ -628,6 +630,7 @@ addEventListener('message', (e) => {
       type: 'error',
       message: String(err?.message ?? err),
       ...(m.type === 'load' ? { seq: m.seq } : {}),
+      ...(m.type === 'frame' ? { seq: m.seq, request: m.request } : {}),
     }),
   );
 });

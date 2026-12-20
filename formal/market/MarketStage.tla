@@ -1,31 +1,37 @@
 --------------------------- MODULE MarketStage ---------------------------
 EXTENDS Naturals
 CONSTANT Guard
-VARIABLES gen, phase, draw, timer, stale
-vars == <<gen, phase, draw, timer, stale>>
-Init == /\ gen = 1 /\ phase = "loading" /\ draw = 0
-        /\ timer = FALSE /\ stale = FALSE
+VARIABLES gen, phase, draws, timer, stale, html
+vars == <<gen, phase, draws, timer, stale, html>>
+Init == /\ gen = 1 /\ phase = "loading" /\ draws = {}
+        /\ timer = FALSE /\ stale = FALSE /\ html = "pending"
 Loaded == /\ phase = "loading" /\ phase' = "ready" /\ timer' = TRUE
-          /\ draw' = IF draw = 0 THEN gen ELSE draw
-          /\ UNCHANGED <<gen, stale>>
-Theme == /\ phase \in {"ready", "loading"} /\ gen < 3
+          /\ draws' = draws \cup {gen}
+          /\ UNCHANGED <<gen, stale, html>>
+Theme == /\ phase # "closed" /\ gen < 3
          /\ gen' = gen + 1 /\ phase' = "loading" /\ timer' = FALSE
-         /\ UNCHANGED <<draw, stale>>
-Shown == /\ draw # 0 /\ draw' = 0
-         /\ UNCHANGED <<gen, phase, timer, stale>>
-Tick == /\ phase = "ready" /\ draw = 0 /\ draw' = gen
-        /\ UNCHANGED <<gen, phase, timer, stale>>
-Error == /\ draw # 0 /\ draw' = 0
-         /\ IF Guard /\ draw # gen
-            THEN UNCHANGED <<phase, timer, stale>>
-            ELSE /\ phase' = "failed" /\ timer' = IF Guard THEN FALSE ELSE timer
-                 /\ stale' = (draw # gen)
-         /\ UNCHANGED gen
-Dispose == /\ phase' = "closed" /\ timer' = FALSE /\ draw' = 0
-           /\ UNCHANGED <<gen, stale>>
-Next == Loaded \/ Theme \/ Shown \/ Tick \/ Error \/ Dispose
+         /\ UNCHANGED <<draws, stale, html>>
+Tick == /\ phase = "ready" /\ gen \notin draws /\ draws' = draws \cup {gen}
+        /\ UNCHANGED <<gen, phase, timer, stale, html>>
+\* Transport may still deliver a previous load's draw while the new one runs.
+Reply(g, error) ==
+    /\ g \in draws /\ draws' = draws \ {g}
+    /\ IF Guard /\ g # gen
+       THEN UNCHANGED <<phase, timer, stale>>
+       ELSE /\ phase' = IF error THEN "failed" ELSE phase
+            /\ timer' = IF Guard /\ error THEN FALSE ELSE timer
+            /\ stale' = (g # gen)
+    /\ UNCHANGED <<gen, html>>
+Dispose == /\ phase' = "closed" /\ timer' = FALSE /\ draws' = {}
+           /\ UNCHANGED <<gen, stale, html>>
+Html == /\ html = "pending"
+        /\ html' = IF phase # "closed" THEN "set" ELSE IF Guard THEN "ignored" ELSE "late"
+        /\ UNCHANGED <<gen, phase, draws, timer, stale>>
+Next == Loaded \/ Theme \/ Tick \/ Dispose \/ Html
+        \/ \E g \in draws : Reply(g, TRUE) \/ Reply(g, FALSE)
 Spec == Init /\ [][Next]_vars
-Released == phase = "closed" => (~timer /\ draw = 0)
+Released == phase = "closed" => (~timer /\ draws = {})
 Stopped == phase = "failed" => ~timer
 Current == ~stale
+NoLateWrite == html # "late"
 =========================================================================

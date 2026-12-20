@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
@@ -18,7 +17,7 @@ function fragment(file, start, end) {
 }
 const body = fragment('studio/features/market-stage.tsx', '  let web: WebViewRef', '  const meta =');
 const item = { package: { name: '@moga/backgrounds' }, kind: 'layer', name: 'dot-field' };
-function mount() {
+function mount(i = item, native = false) {
   const cleanup = [],
     posts = [],
     timers = new Set(),
@@ -56,7 +55,7 @@ function mount() {
       body +
       `
     web = view;
-    return { ready, failed, content, message, own };
+    return { ready, failed, content, message, own, doc, idle: () => drawing === undefined && pending === undefined };
   })()`,
     {
       view: { postMessage: (data) => posts.push(JSON.parse(data)) },
@@ -65,12 +64,14 @@ function mount() {
       mode,
       cleanup: (fn) => cleanup.push(fn),
       marketStageTarget,
-      WEB: true,
-      native: () => false,
-      props: { i: item },
+      WEB: !native,
+      native: () => native,
+      html: signal('stage'),
+      rpc: () => new Promise((resolve, reject) => asks.push((error) => (error ? reject(error) : resolve({ doc: {}, tokens: {} })))),
+      props: { i },
       base: () => '',
       here: () => ({ run: (fn) => fn() }),
-      fetch: () => new Promise((resolve) => asks.push(() => resolve({ ok: true, text: () => 'html' }))),
+      fetch: () => new Promise((resolve, reject) => asks.push((error) => (error ? reject(error) : resolve({ ok: true, text: () => 'html' })))),
       answerAsk: (m, post) => asks.push(() => post({ type: 'fetched', id: m.id })),
       ownTime: () => ({ at: signal(0), playing: signal(true), length: signal(0), time: { fps: () => 30 } }),
       setInterval: (fn) => timers.add(fn) && fn,
@@ -106,7 +107,7 @@ test('legacy web, phone and native routing', () => {
     }
   }
 });
-const ops = ['theme', 'loaded', 'lateLoaded', 'lateError', 'shown', 'tick', 'fetch', 'switch'];
+const ops = ['theme', 'loaded', 'lateLoaded', 'lateError', 'shown', 'tick', 'fetch', 'switch', 'fail', 'lateShown', 'reload', 'seek'];
 test('seeded market operations, release timers and drop answers after switching', () => {
   const seed = Number(process.env.SEED ?? 2296);
   let random = seed,
@@ -120,6 +121,7 @@ test('seeded market operations, release timers and drop answers after switching'
   function close() {
     const count = stage.posts.length;
     stage.dispose();
+    assert.ok(stage.idle());
     assert.equal(stage.timers.size, 0);
     for (const reply of stage.asks) reply();
     assert.equal(stage.posts.length, count);
@@ -127,12 +129,16 @@ test('seeded market operations, release timers and drop answers after switching'
   open();
   for (let i = 0; i < 512; i++) {
     random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
-    const op = ops[random >>> 29];
+    const op = ops[Math.floor((random / 2 ** 32) * ops.length)];
     const label = 'SEED=' + seed + ' step=' + i + ' ' + op;
     const ready = stage.ready();
+    const failed = stage.failed();
+    const frame = stage.posts.findLast((m) => m.type === 'frame');
     switch (op) {
       case 'theme':
-        stage.mode.set(++seq % 2 ? 'light' : 'dark');
+        seq++;
+        stage.mode.set(stage.mode() === 'light' ? 'dark' : 'light');
+        if (failed) stage.send({ type: 'hello' });
         assert.equal(stage.posts.at(-1).seq, seq, label);
         assert.equal(stage.ready(), false, label);
         break;
@@ -143,10 +149,26 @@ test('seeded market operations, release timers and drop answers after switching'
       case 'lateError':
         stage.send({ type: op === 'lateLoaded' ? 'loaded' : 'error', seq: seq - 1, message: 'old' });
         assert.equal(stage.ready(), ready, label);
-        assert.equal(stage.failed(), '', label);
+        assert.equal(stage.failed(), failed, label);
         break;
       case 'shown':
-        stage.send({ type: 'shown' });
+        if (frame) stage.send({ ...frame, type: 'shown' });
+        break;
+      case 'lateShown':
+        stage.send({ type: 'shown', seq: seq - 1, request: frame?.request });
+        break;
+      case 'reload':
+        if (!failed) {
+          stage.send({ type: 'hello' });
+          seq++;
+        }
+        break;
+      case 'seek':
+        stage.own.at.set(i / 30);
+        break;
+      case 'fail':
+        if (ready && frame) stage.send({ ...frame, type: 'error', message: 'failed' });
+        else stage.send({ type: 'error', seq, message: 'load failed' });
         break;
       case 'tick':
         for (const tick of stage.timers) tick();
@@ -160,6 +182,8 @@ test('seeded market operations, release timers and drop answers after switching'
         break;
     }
     assert.equal(stage.timers.size, Number(stage.ready()), label);
+    if (!stage.ready()) assert.ok(stage.idle(), label);
+    if (stage.failed()) assert.equal(stage.ready(), false, label);
   }
   close();
 });
@@ -170,32 +194,54 @@ function playing() {
   assert.equal(s.posts.at(-1).type, 'frame');
   return s;
 }
-test('failed frame releases playback timer', { todo: 'afb68bf35 leaves ready true' }, () => {
+test('failed frame releases playback timer', () => {
   const s = playing();
-  s.send({ type: 'error', message: 'draw failed' });
+  s.send({ ...s.posts.at(-1), type: 'error', message: 'draw failed' });
   assert.equal(s.failed(), 'draw failed');
   assert.equal(s.timers.size, 0);
 });
-test('late frame failure cannot replace the next theme', { todo: 'frame errors have no generation' }, async () => {
+test('late frame failure cannot replace the next theme', async () => {
   const draw = Promise.withResolvers();
-  let deliver;
+  let deliver, answer;
   const listener = fragment('runtime/engine-stage.ts', "addEventListener('message'", "reply({ type: 'hello'");
   runInNewContext(listener, {
     addEventListener: (_, fn) => {
       deliver = fn;
     },
     handle: () => draw.promise,
-    reply: (m) => s.send(m),
+    reply: (m) => {
+      answer = m;
+      s.send(m);
+    },
   });
   const s = playing();
-  deliver({ data: JSON.stringify(s.posts.at(-1)) });
+  const sent = s.posts.at(-1);
+  deliver({ data: JSON.stringify(sent) });
   s.mode.set('dark');
   s.send({ type: 'loaded', seq: 2 });
   draw.reject(new Error('old draw'));
   await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(answer.seq, sent.seq);
+  assert.equal(answer.request, sent.request);
+  assert.equal(answer.message, 'old draw');
   assert.equal(s.failed(), '');
+  s.dispose();
 });
-test('disposed stage ignores delayed HTML', { todo: 'fetch completion still mutates content' }, async () => {
+test('engine echoes the frame request and load sequence on success', async () => {
+  const body = fragment('runtime/engine-stage.ts', 'async function handle(', "addEventListener('message'");
+  const handle = runInNewContext(body + 'handle', {
+    loadGen: 3,
+    stop: async () => {},
+    ready: {},
+    draw: async () => {},
+    follow: [],
+    t: 0,
+    reply: (m) => m,
+  });
+  const shown = await handle({ type: 'frame', t: 1, seq: 3, request: 19 });
+  assert.deepEqual({ ...shown }, { type: 'shown', t: 1, seq: 3, request: 19 });
+});
+test('disposed stage ignores delayed HTML', async () => {
   const s = mount();
   s.dispose();
   s.asks[0]();
@@ -203,20 +249,88 @@ test('disposed stage ignores delayed HTML', { todo: 'fetch completion still muta
   assert.equal(s.content(), '');
 });
 
+test('only the outstanding draw releases the latest seek, including after recovery', () => {
+  const s = playing();
+  const first = s.posts.at(-1);
+  s.own.at.set(0.5);
+  s.mode.set('dark');
+  s.send({ type: 'loaded', seq: 2 });
+  const current = s.posts.at(-1);
+  assert.equal(current.seq, 2);
+  s.own.at.set(1);
+  s.own.at.set(1.5);
+  s.send({ ...first, type: 'shown' });
+  assert.equal(s.posts.at(-1), current);
+  s.send({ type: 'shown', request: current.request });
+  const next = s.posts.at(-1);
+  assert.equal(next.t, 1.5);
+  s.send({ ...current, type: 'error', message: 'duplicate' });
+  assert.equal(s.failed(), '');
+  s.own.at.set(1.75);
+  s.send({ ...next, type: 'error', message: 'failed' });
+  s.send({ type: 'loaded', seq: 2 });
+  assert.ok(s.idle());
+  assert.equal(s.ready(), false);
+  s.mode.set('light');
+  s.send({ type: 'hello' });
+  s.send({ type: 'loaded', seq: 3 });
+  s.send({ ...next, type: 'error', message: 'late' });
+  assert.equal(s.failed(), '');
+  assert.equal(s.posts.at(-1).seq, 3);
+  assert.equal(s.timers.size, 1);
+  s.dispose();
+});
+
+test('same name in another package has independent replies and disposal', async () => {
+  const a = playing();
+  const b = mount({ ...item, package: { name: '@other/backgrounds' } });
+  b.send({ type: 'hello' });
+  assert.equal(b.posts[0].package, '@other/backgrounds');
+  b.send({ type: 'loaded', seq: 1 });
+  a.dispose();
+  a.send({ ...a.posts.at(-1), type: 'error', message: 'late' });
+  a.asks[0](new Error('gone'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(a.failed(), '');
+  assert.equal(b.timers.size, 1);
+  b.dispose();
+});
+
+test('desktop and legacy documents keep untagged frames', async () => {
+  for (const native of [true, false]) {
+    const s = mount({ ...item, kind: 'component' }, native);
+    s.send({ type: 'hello' });
+    if (!native) {
+      s.asks[0]();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    s.send({ type: 'loaded', seq: native ? 1 : undefined });
+    assert.deepEqual(s.posts.at(-1), { type: 'frame', t: 0 });
+    s.send({ type: 'error', message: 'failed' });
+    s.send({ type: 'loaded' });
+    assert.equal(s.timers.size, 0);
+    s.dispose();
+    assert.equal(s.timers.size, 0);
+  }
+  const old = mount({ ...item, kind: 'component' });
+  old.dispose();
+  old.asks[0]();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(old.doc(), null);
+});
+
 const stage = 'runtime/engine-stage.ts';
 const sourceFiles = runInNewContext(fragment('ops/engine-preview.ts', 'const IMPORT', '/** A tune').replace('export function', 'function') + 'sourceFiles', {
   fs,
   path,
 });
-test('the m3e-ui package includes the icon imported by its button', () => {
+test('source files follow a relative icon import inside a package', () => {
   const files = new Map([
     ['moga.json', '{}'],
     ['compositions/demo.tsx', "import Button from '@moga/m3e-ui/icon-button.tsx';"],
   ]);
-  for (const name of ['icon-button.tsx', 'icon.tsx']) {
-    const file = 'engine/library/m3e-ui/' + name;
-    files.set('packages/@moga/m3e-ui/' + name, execFileSync('git', ['show', 'c4602a14:' + file], { encoding: 'utf8' }));
-  }
+  files.set('packages/@moga/m3e-ui/icon-button.tsx', "import Icon from './icon.tsx';");
+  files.set('packages/@moga/m3e-ui/icon.tsx', "export default 'heart';");
   const root = path.resolve('preview');
   const got = sourceFiles(path.join(root, 'compositions/demo.tsx'), { root, read: (key) => files.get(key) });
   assert.ok(Object.entries(got.files).some(([k, v]) => k.endsWith('/m3e-ui/icon.tsx') && v.includes('heart')));
