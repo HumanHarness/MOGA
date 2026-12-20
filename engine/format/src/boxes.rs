@@ -350,12 +350,11 @@ pub fn boxes(
         if !ids.contains(&m.id.as_str()) {
             continue;
         }
-        // A Glow or Shadow draws its input through multiple inner groups. Only the outermost owner
-        // distinguishes two copies of a layer, even when each also draws its nodes repeatedly.
+        // through() paints Glow and Shadow copies before the picture. Only the picture supplies
+        // editable boxes. Keep repeated draws once per containing path, including nested layers.
         let within = holding(every, m);
-        if out
-            .iter()
-            .any(|b| b.id == m.id && b.within.last() == within.last())
+        if within.iter().any(|id| id.ends_with(":shape"))
+            || out.iter().any(|b| b.id == m.id && b.within == within)
         {
             continue;
         }

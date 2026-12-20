@@ -16,6 +16,7 @@ import { findElement } from '../core/tsx-attr.ts';
 import { literalKeys, valueOf } from '../core/tsx-values.ts';
 import { printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import type { PlacedFrame, PlacedStretch } from '../core/timeline-rpc.ts';
 import type { ElementParams } from '../core/params.ts';
 import { tsxBoxesAt, tsxProps } from '../ops/tsx-compile.ts';
 
@@ -437,15 +438,27 @@ for (const glow of [false, true])
       result.frames[0]!.filter((b) => b.id === 'r').map((b) => b.w),
       [190, 90],
     );
-    const frame = (await registry.run('elements_at', { composition: 'layers', t: 1.5 }, ctx)) as {
-      elements: { element: string; in?: string; box: { w: number } }[];
-    };
+    const frame = (await registry.run('elements_at', { composition: 'layers', t: 1.5 }, ctx)) as PlacedFrame;
     assert.deepEqual(
       frame.elements.filter((e) => e.element === 'r').map((e) => [e.in, e.box.w]),
       [
         ['card', 190],
         ['card-2', 90],
       ],
+    );
+    await registry.run('group_elements', { composition: 'layers', elements: ['card', 'card-2'], name: 'g' }, ctx);
+    const at = (await registry.run('timeline', { composition: 'layers', t: 1.5 }, ctx)) as PlacedFrame;
+    assert.deepEqual(
+      at.elements.filter((e) => e.element === 'r').map((e) => [e.in, e.box.w]),
+      [
+        ['card', 190],
+        ['card-2', 90],
+      ],
+    );
+    const span = (await registry.run('timeline', { composition: 'layers', t: 1.2, to: 1.8 }, ctx)) as PlacedStretch;
+    assert.deepEqual(
+      span.elements.filter((e) => e.element === 'r').map((e) => e.in),
+      ['card', 'card-2'],
     );
   });
 
@@ -469,3 +482,43 @@ test('a child on its group’s clock keeps the expression time after a split', a
   await registry.run('split_element', { composition: 'film', element: 'card', at: 1 }, ctx);
   assert.deepEqual(await read(), before);
 });
+
+for (const effects of ['plain', 'glow', 'shadow', 'both']) {
+  test(`nested copies keep one editable box per node path (${effects})`, async () => {
+    const dir = tmpProject(),
+      rel = 'compositions/film.tsx';
+    fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+    const shadow = effects === 'shadow' || effects === 'both';
+    const glow = effects === 'glow' || effects === 'both';
+    const layer = (id: string, start: number) => `<Layer id="${id}" start={${start}} duration={3}>
+      <Rect id="r" w={[{at:0,value:40},{at:2,value:240}]} x={(t)=>100+50*t} h={40} y={100} fill="#ffddee"/>
+      <Draw id="draw" in={[ref("r")]} />
+      ${shadow ? '<Shadow id="shade" in={ref("draw")} x={70} y={40} blur={6}/>' : ''}
+      ${glow ? '<Glow id="glow" in={ref("' + (shadow ? 'shade' : 'draw') + '")} radius={4}/>' : ''}
+      <Output id="out" in={ref("${glow ? 'glow' : shadow ? 'shade' : 'draw'}")} />
+    </Layer>`;
+    fs.writeFileSync(
+      path.join(dir, rel),
+      `export default <Composition id="film" width={640} height={480} duration={6} fps={30}>
+      <Group id="g" duration={5}>${layer('card', 0)}${layer('card-2', 1)}</Group>
+    </Composition>`,
+    );
+    const ctx = createContext(dir);
+    const read = async () => {
+      const frame = (await registry.run('elements_at', { composition: 'film', t: 1.5 }, ctx)) as PlacedFrame;
+      return frame.elements.filter((e) => e.element === 'r').map(({ in: owner, box: { x, y, w } }) => [owner, x, y, w]);
+    };
+    assert.deepEqual(await read(), [
+      ['card', 80, 80, 190],
+      ['card-2', 80, 80, 90],
+    ]);
+    await registry.run('paste_elements', { composition: 'film', elements: ['g'], at: 1 }, ctx);
+    assert.deepEqual(await read(), [
+      ['g/card', 80, 80, 190],
+      ['g/card-2', 80, 80, 90],
+      ['g-2/card', 80, 80, 90],
+    ]);
+    const params = (await registry.run('element_params', { composition: 'film', element: 'g-2/card/r', t: 0.5 }, ctx)) as ElementParams;
+    assert.equal(params.now!.w, 90);
+  });
+}

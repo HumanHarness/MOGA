@@ -79,31 +79,39 @@ async function compiled(ctx: Context, rel: string) {
  * one with no length of its own ends with its parent. */
 function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
-  // Bare ids stay stable unless the same node occurs under different top-level owners.
-  const owner = new Map<string, string>();
+  // The compiler draws an effect's source twice. Index the picture under the original layer,
+  // without its synthetic wrapper. Only shared ids need their full path.
+  const entries: { id: string; parent: string; el: TsxElement; start: number; end: number | undefined }[] = [];
+  const ids = new Set<string>();
   const shared = new Set<string>();
-  const collect = (e: TsxElement, root: string) => {
-    if (owner.has(e.id) && owner.get(e.id) !== root) shared.add(e.id);
-    owner.set(e.id, root);
-    for (const c of e.children ?? []) collect(c, root);
-  };
-  for (const e of els) collect(e, e.id);
-  const walk = (list: TsxElement[], parent: string | undefined, at: number | undefined, until: number | undefined, root?: string) => {
-    for (const e of list) {
-      const start = at === undefined ? undefined : at + (e.start ?? 0);
-      const end = start !== undefined && e.duration !== undefined ? start + e.duration : e.start === undefined ? until : undefined;
-      const layer = root && shared.has(e.id) ? root : undefined;
-      by.set(layer ? layer + '/' + e.id : e.id, {
-        kind: e.kind,
-        ...(parent ? { in: layer ?? parent } : {}),
-        ...(start !== undefined ? { start } : {}),
-        ...(end !== undefined ? { end } : {}),
-        ...(e.composition ? { composition: e.composition } : {}),
-      });
-      walk(e.children ?? [], e.id, start, end, root ?? e.id);
+  const walk = (list: TsxElement[], parent: string, at: number, until: number | undefined) => {
+    for (const el of list) {
+      const id = el.id;
+      if (id.endsWith(':shape')) continue;
+      if (id.endsWith(':picture')) {
+        walk(el.children ?? [], parent, at, until);
+        continue;
+      }
+      const start = at + (el.start ?? 0);
+      const end = el.duration !== undefined ? start + el.duration : el.start === undefined ? until : undefined;
+      if (ids.has(id)) shared.add(id);
+      ids.add(id);
+      entries.push({ id, parent, el, start, end });
+      walk(el.children ?? [], parent ? parent + '/' + id : id, start, end);
     }
   };
-  walk(els, undefined, 0, duration);
+  walk(els, '', 0, duration);
+  for (const { id, parent, el, start, end } of entries) {
+    const name = parent && shared.has(id) ? parent + '/' + id : id;
+    const direct = parent.split('/').at(-1)!;
+    by.set(name, {
+      kind: el.kind,
+      start,
+      ...(end !== undefined ? { end } : {}),
+      ...(parent ? { in: shared.has(direct) ? parent : direct } : {}),
+      ...(el.composition ? { composition: el.composition } : {}),
+    });
+  }
   return by;
 }
 
@@ -129,8 +137,8 @@ async function drawn(ctx: Context, rel: string, c: Compiled, by: ReturnType<type
     frame
       .filter((b) => b.visible)
       .map((b) => {
-        const owner = b.within.at(-1);
-        const parent = (owner && by.get(owner + '/' + b.id)?.in) || by.get(b.id)?.in;
+        const path = [...b.within].reverse().filter((id) => !id.endsWith(':picture'));
+        const parent = (by.get([...path, b.id].join('/')) ?? by.get(b.id))?.in;
         return { element: b.id, ...(parent ? { in: parent } : {}), box: boxOf(b), asset: null, good: [], bad: [] };
       })
       .filter((e) => !i.region || overlaps(e.box, i.region));
