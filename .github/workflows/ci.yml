@@ -75,6 +75,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
+      - if: matrix.group == 'monkey'
+        run: node formal/noise/monkey.mjs "$(find ~/.cache/ms-playwright -type f -name chrome-headless-shell -print -quit)"
+        env:
+          MOGA_FILE_MANAGER: 'off'
       - run: pnpm ${{ matrix.group == 'monkey' && 'test' || 'check:fast' }}
         env:
           MOGA_FAST_GROUP: ${{ matrix.group }}

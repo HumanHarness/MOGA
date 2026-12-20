@@ -1,5 +1,12 @@
 # Noise seeds
 
+The Rust format tests cover engine/format/src/eval/keys.rs and engine/format/src/format.rs.
+At the representable time midpoint of a linear segment with opposite, equal-magnitude
+values, the sample is zero. No tolerance applies to neighbouring times or authored values.
+The tests inspect the uniforms of engine/library/shaders/film-grain.tsx and
+engine/library/shaders/glitch.tsx before conversion to float32. The WebGL monkey also
+exercises engine/library/shaders/dissolve.tsx.
+
 From the repository root, run `node formal/noise/check.mjs` with Java and the cached TLC jar.
 Set `JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=1 -Xmx128m` for a single processor.
 Normalise checks the ten shifts for all nonzero binary32 exponents. Noise assumes the

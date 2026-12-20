@@ -116,6 +116,9 @@ function run(src) {
   }
   const seeds = [
     0,
+    2 ** -54,
+    1 - 2 ** -24,
+    1 + 2 ** -23,
     -0.75,
     0.25,
     0.5,
@@ -144,6 +147,11 @@ function run(src) {
   }
   for (const p of [0, 1]) {
     const zero = r.draw({ ...s, p });
+    for (const sign of [-1, 1]) {
+      const integer = r.draw({ ...s, p, Seed: sign });
+      for (const Seed of [sign * (1 - 2 ** -24), sign * (1 + 2 ** -23)])
+        if (eq(integer, r.draw({ ...s, p, Seed }))) throw Error('rounded seed ' + p + ' ' + Seed);
+    }
     for (const Seed of boundaries) if (Seed !== 0 && eq(zero, r.draw({ ...s, p, Seed }))) throw Error('seed ignored ' + p + ' ' + Seed);
     const ramp = [-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75].map((Seed) => r.draw({ ...s, p, Seed }));
     if (ramp.some((a, i) => ramp.slice(0, i).some((b) => eq(a, b)))) throw Error('fractional keyframes collapsed ' + p);
