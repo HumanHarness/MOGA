@@ -94,6 +94,10 @@ type Answer = { ok: boolean; result?: any; error?: string };
 
 test("the engine's page in a frame of no origin loads a composition through the Studio's asks and draws it", { timeout: 240_000 }, async () => {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  const builds: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/moga_gpu_bg.wasm')) builds.push(request.frame() === page.mainFrame() ? new URL(request.url()).pathname : 'sandbox');
+  });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -105,6 +109,9 @@ test("the engine's page in a frame of no origin loads a composition through the 
   assert.deepEqual(got.result.compositions, ['compositions/card.tsx']);
   assert.equal(got.result.stage.type, 'loaded', `${got.result.stage.message ?? ''}\nheard: ${heard.join(', ')}\nerrors: ${errors.join('\n')}`);
   assert.equal(got.result.stage.width, 640);
+  // Only the tab can reuse the HTTP cache when the Studio replaces its sandbox.
+  assert.equal(builds.length, 1);
+  assert.match(builds[0]!, /^\/engine\/[a-f0-9]{12}\/moga_gpu_bg\.wasm$/);
   // the source came through the Studio, not from the frame itself
   assert.ok(
     heard.some((h) => h.startsWith('fetch api/engine-source')),

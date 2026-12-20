@@ -10,7 +10,7 @@
 // In the web version the page is a sandboxed frame of no origin (NSH's web view), which the tab's service worker never
 // sees: every project file it reads (the source, the faces, clips and sounds) is asked of the Studio instead
 // (runtime/app-fetch.ts, answered by studio/features/stage-asks.ts `answerAsk`), and the engine runs on this page, which
-// cannot start a module worker. The site's own files (the engine's Wasm, the shipped faces) are fetched as they are.
+// cannot start a module worker. The tab also fetches the hashed engine build so new frames share its HTTP cache.
 import type { Sound } from '../core/types.ts';
 import type { SoundMaster } from '../core/sound-track.ts';
 import { handSoundTo, setVolume } from './sound.ts';
@@ -24,6 +24,7 @@ import { colourChanges, configChange, workingChange, type ColourBundle } from '.
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 import { answered, askApp, askVia } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
+import { stageEngine } from './stage-engine-wasm.ts';
 import { served } from './footage.ts';
 
 type Pick = { scene: string; layer: string };
@@ -98,6 +99,7 @@ if (!served()) {
   const own = globalThis.fetch.bind(globalThis);
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
+    if (input instanceof URL && !init && url.pathname.endsWith('/moga_gpu_bg.wasm')) return stageEngine(url, own);
     if (!ofProject(url)) return own(input, init);
     const range = new Headers(input instanceof Request ? input.headers : init?.headers).get('range');
     return askApp(url.href.slice(projectRoot.length), range ? { headers: { range } } : undefined);

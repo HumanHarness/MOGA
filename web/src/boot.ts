@@ -5,6 +5,7 @@ import { log, setSource } from '../../core/log.ts';
 import { keepAlive } from './alive.ts';
 import { engineInWorker, startEngineWorker, type EngineAsk as Ask } from './engine-host.ts';
 import { steadyComposition } from './ime.ts';
+import { answerEngine } from '../../runtime/stage-engine-wasm.ts';
 import { quietMenu } from '../../runtime/quiet-menu.ts';
 import type { BootStep } from './boot-tile.ts';
 import theme from '../../studio/theme.json';
@@ -205,6 +206,7 @@ async function startInPage() {
 
 // from the loading tile on: a right click shows the Studio's menus, a field's or a selection's, never the browser's own
 quietMenu(window);
+window.addEventListener('message', answerEngine);
 
 run().catch((e: Error) => {
   progress?.fail(e.message);
