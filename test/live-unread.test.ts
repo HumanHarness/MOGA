@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isBytes, type Ask, type Files } from '../core/sync-patch.ts';
 import { Fences } from '../ops/live-fence.ts';
-import { LiveSync, type MediaMover } from '../ops/live-sync.ts';
+import { LiveSync, type LiveSyncOptions, type MediaMover } from '../ops/live-sync.ts';
 import { Unread } from '../ops/live-unread.ts';
 import { busy, memoryRoom, project, tick } from './live-room.ts';
 
@@ -38,18 +38,18 @@ function setup(keep?: number) {
   const room = memoryRoom('u1', keep);
   const data = new Map<string, Uint8Array>();
   const fetches = new Map<string, number>();
-  const hooks: { onFetch?: (rel: string) => void | Promise<void> } = {};
+  const hooks: { onFetch?: (rel: string, into: string, progress?: (done: number) => void, halted?: () => boolean) => void | Promise<void> } = {};
   const media: MediaMover = {
     upload: async (abs, _rel, f) => void data.set(f.sha256, fs.readFileSync(abs)),
-    fetch: async (rel, f, into) => {
+    fetch: async (rel, f, into, progress, halted) => {
       fetches.set(f.sha256, (fetches.get(f.sha256) ?? 0) + 1);
-      await hooks.onFetch?.(rel);
+      await hooks.onFetch?.(rel, into, progress, halted);
       fs.writeFileSync(into, data.get(f.sha256)!);
       return 'fetched';
     },
   };
-  const copy = (dir: string) => {
-    const s = new LiveSync(dir, 'p', { token: () => 'good', connect: () => room.connect('good'), gather: 0, media }).start();
+  const copy = (dir: string, callbacks: Pick<LiveSyncOptions, 'onRemote' | 'onState' | 'lock'> = {}) => {
+    const s = new LiveSync(dir, 'p', { token: () => 'good', connect: () => room.connect('good'), gather: 0, media, ...callbacks }).start();
     copies.add(s);
     return s;
   };
@@ -189,6 +189,76 @@ test('bytes that arrive after the copy stopped are dropped: nothing kept aside o
   await wait(200);
   assert.deepEqual(kept(two.dir), [], 'no temporary file left that no sweep takes while this process lives');
   assert.equal(shaHere(two.dir, X), sha(a), 'nothing written by a stopped copy');
+});
+
+test('an old download finishing after restart cannot publish or block its replacement when cleanup fails once', { timeout: 15000 }, async (t) => {
+  const { hooks, copy, roomSha } = setup();
+  const one = copy(project({ 'moga.json': '{"name":"P"}\n' }));
+  const a = crypto.randomBytes(50000);
+  const b = crypto.randomBytes(51000);
+  write(one, X, a);
+  await until(() => roomSha(X) === sha(a), 'first clip saved');
+  let remote = 0;
+  let stale = 0;
+  const two = copy(project({}), {
+    onRemote: (files) => {
+      if (files.includes(X)) remote++;
+    },
+    onState: (s) => {
+      if (s.fetching?.[X]?.done === 41999) stale++;
+    },
+  });
+  await until(() => shaHere(two.dir, X) === sha(a), 'first clip received');
+  await two.idle();
+  const old = Promise.withResolvers<void>();
+  const fresh = Promise.withResolvers<void>();
+  let first = '';
+  let second = '';
+  let stopped = false;
+  hooks.onFetch = async (rel, into, progress, halted) => {
+    if (rel !== X) return;
+    if (first) {
+      second = into;
+      await fresh.promise;
+      return;
+    }
+    first = into;
+    await old.promise;
+    stopped = !!halted?.();
+    progress?.(41999);
+  };
+  let faults = 0;
+  const remove = fs.rmSync;
+  t.mock.method(fs, 'rmSync', (file: fs.PathLike, options?: fs.RmOptions) => {
+    if (file === first && !faults) {
+      faults++;
+      throw Object.assign(new Error('held'), { code: 'EBUSY' });
+    }
+    remove(file, options);
+  });
+  try {
+    write(one, X, b);
+    await until(() => !!first, 'first session waiting');
+    two.stop();
+    two.start();
+    await until(() => !!second && two.state === 'live', 'new session waiting');
+    const before = remote;
+    old.resolve();
+    await until(() => faults === 1, 'cleanup retried');
+    assert.equal(stopped, true);
+    assert.equal(stale, 0);
+    assert.equal(remote, before);
+    assert.equal(shaHere(two.dir, X), sha(a));
+    assert.ok(!fs.existsSync(first));
+    fresh.resolve();
+    await two.idle();
+    assert.equal(shaHere(two.dir, X), sha(b));
+    assert.deepEqual(kept(two.dir), []);
+    assert.equal(two.status().fetching, undefined);
+  } finally {
+    old.resolve();
+    fresh.resolve();
+  }
 });
 
 test('bytes kept for a file that cannot be read go when the room names newer ones', async () => {

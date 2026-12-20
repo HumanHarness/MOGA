@@ -7,6 +7,7 @@
 // once it can be read (a document held as live-tsx.ts holds one, bytes fetched as live-sealed.ts FetchStamps begins one).
 // One the room removed meanwhile is removed here once it can be read, unless it changed here since (`each`).
 import fs from 'node:fs';
+import { logError } from '../core/log.ts';
 import path from 'node:path';
 import { isBytes, same, type Bytes, type Files } from '../core/sync-patch.ts';
 import { renameWhenFree, tempBeside } from './write-atomic.ts';
@@ -148,7 +149,17 @@ export class Arrived {
 
   /** Removes a file fetched (fetch) that was neither put in place nor kept: no longer wanted, or the copy stopped. */
   release(file: string | undefined | null) {
-    if (file && file !== 'here' && fs.existsSync(file) && ![...this.kept.values()].some((k) => k.file === file)) fs.rmSync(file, { force: true });
+    if (!file || file === 'here' || [...this.kept.values()].some((k) => k.file === file)) return;
+    try {
+      fs.rmSync(file, { force: true });
+    } catch {
+      // A scanner can briefly hold the closed download on Windows.
+      try {
+        fs.rmSync(file, { force: true });
+      } catch (e) {
+        logError('sync.release', e);
+      }
+    }
   }
 
   /** Keeps the bytes fetched into `file` for f as `want` (none: the ones kept already; 'here': the file in place held

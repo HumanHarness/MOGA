@@ -179,6 +179,7 @@ export class LiveSync {
     this.session = undefined;
     this.unread.stop();
     this.active.clear();
+    this.received.clear();
     this.release?.();
     this.release = undefined;
     this.stamps.stop();
@@ -270,6 +271,7 @@ export class LiveSync {
       .then(fn)
       .then(() => this.asks.advance())
       .catch((e) => (e instanceof KeepFailed ? this.receive({ t: 'error', error: e.message }) : undefined));
+    return this.chain;
   }
   private lock<T>(fn: () => T): Promise<T> {
     return this.o.lock ? this.o.lock(fn) : Promise.resolve(fn());
@@ -688,40 +690,37 @@ export class LiveSync {
       if (!to) return;
       const bytes = await this.arrived.fetch(f, want, to, (into) => this.o.media!.fetch(f, want.$bytes, into, progress, () => this.session !== session));
       if (bytes === null) return void later(10_000);
-      await new Promise<void>((done) =>
-        this.queue(async () => {
-          try {
-            const placed = await this.lock(() => {
-              if (this.session !== session) return false; // the bytes go: kept, they could lie beside the file while this process runs
-              this.writes.touch(this.arriving.ended(this.dir, this.fetching, this.received, this.hashes)); // the person's bytes stay
-              if (this.dirty.size) this.schedule(); // and go as any change here
-              this.arrived.sweep(this.fetching);
-              if (!same(this.fetching.get(f), want) || !same(this.shadow?.[f], want)) return;
-              // unreadable now (being written?): nothing put over it; only this step is tried again, with the bytes kept
-              if (this.arriving.unsure.has(f)) return void later(this.arrived.keep(f, want, bytes));
-              const p = liveFile(this.dir, f);
-              if (!p) return;
-              this.writing = true;
-              try {
-                if (!this.arrived.put(f, want, p, bytes)) return void later(0); // the kept bytes went: fetched again
-                // a file brought on demand changes nothing in the project: no commit
-                if (from !== null) this.o.commit?.(from);
-              } finally {
-                this.writing = false;
-              }
-              this.fetching.delete(f);
-              this.received.delete(f);
-            });
-            if (placed !== false) this.o.onRemote?.([f]);
-            this.emit();
-          } catch {
-            // not put in place (Windows refuses to replace a file another app holds): kept, tried again, the job settled
-            if (this.session === session) later(this.arrived.keep(f, want, bytes));
-          }
-          this.arrived.release(bytes);
-          done();
-        }),
-      );
+      await this.queue(async () => {
+        try {
+          const placed = await this.lock(() => {
+            if (this.session !== session) return false; // the bytes go: kept, they could lie beside the file while this process runs
+            this.writes.touch(this.arriving.ended(this.dir, this.fetching, this.received, this.hashes)); // the person's bytes stay
+            if (this.dirty.size) this.schedule(); // and go as any change here
+            this.arrived.sweep(this.fetching);
+            if (!same(this.fetching.get(f), want) || !same(this.shadow?.[f], want)) return;
+            // unreadable now (being written?): nothing put over it; only this step is tried again, with the bytes kept
+            if (this.arriving.unsure.has(f)) return void later(this.arrived.keep(f, want, bytes));
+            const p = liveFile(this.dir, f);
+            if (!p) return;
+            this.writing = true;
+            try {
+              if (!this.arrived.put(f, want, p, bytes)) return void later(0); // the kept bytes went: fetched again
+              // a file brought on demand changes nothing in the project: no commit
+              if (from !== null) this.o.commit?.(from);
+            } finally {
+              this.writing = false;
+            }
+            this.fetching.delete(f);
+            this.received.delete(f);
+          });
+          if (this.session !== session || placed === false) return;
+          this.o.onRemote?.([f]);
+          this.emit();
+        } catch {
+          // not put in place (Windows refuses to replace a file another app holds): kept, tried again, the job settled
+          if (this.session === session) later(this.arrived.keep(f, want, bytes));
+        }
+      }).finally(() => this.arrived.release(bytes));
     })();
     this.fetches.add(job);
     this.active.set(key, job);
