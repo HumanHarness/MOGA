@@ -367,7 +367,7 @@ const apply = (f: Following, d: Download) => {
   if (d.status === 'cancelled') patch(f.w, f.id, { state: 'cancelled' });
   else if (d.status !== 'failed')
     patch(f.w, f.id, {
-      state: d.status === 'retrying' ? 'retrying' : d.status === 'checking' || d.status === 'done' ? 'saving' : 'downloading',
+      state: d.status === 'retrying' || d.status === 'queued' ? d.status : d.status === 'checking' || d.status === 'done' ? 'saving' : 'downloading',
       attempt: d.attempt,
       done: d.received,
       bytes: d.total ?? 0,
@@ -566,11 +566,17 @@ export async function importLater(all: PendingMedia[], retry: boolean) {
   for (const { id, file } of files) {
     if (!current()) break;
     try {
+      // follow reuses this callback when a person retries from the job.
+      let background = !retry;
       const received = await follow(
         w,
         id,
         `later:${file.path}`,
-        () => rpc('fetch_media', { path: file.path }, w),
+        () => {
+          const input = { path: file.path, background };
+          background = false;
+          return rpc('fetch_media', input, w);
+        },
         () => file.kind,
         current,
       );
@@ -610,7 +616,7 @@ export const fraction = (j: Job): number | null =>
     ? 1
     : j.state === 'waiting'
       ? 0
-      : (j.state === 'sending' || j.state === 'downloading' || j.state === 'retrying') && j.bytes
+      : (j.state === 'queued' || j.state === 'sending' || j.state === 'downloading' || j.state === 'retrying') && j.bytes
         ? Math.min(1, j.done / j.bytes)
         : null;
 const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
@@ -662,6 +668,8 @@ export function status(j: Job) {
       return tr('imports.saving');
     case 'retrying':
       return tr('imports.retrying', { n: j.attempt ?? 1 });
+    case 'queued':
+      return j.done ? tr('imports.queued_kept', { done: size(j.done) }) : tr('imports.queued');
     case 'downloading':
       return j.bytes ? tr('imports.downloading', { done: size(j.done), size: size(j.bytes), pct }) : j.done ? size(j.done) : tr('imports.starting');
     default:

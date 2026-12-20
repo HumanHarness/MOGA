@@ -301,6 +301,16 @@ error.hub_offline:
   de: 'MOGA online ist nicht erreichbar: prüfe die Verbindung'
   fr: 'Impossible de joindre MOGA en ligne : vérifiez la connexion'
   pt: 'Não foi possível conectar ao MOGA online: verifique a conexão'
+error.download_cancelled:
+  en: 'Stopped'
+  zh: '已停止'
+  zh-Hant: '已停止'
+  ja: '停止しました'
+  ko: '중지됨'
+  es: 'Detenido'
+  de: 'Gestoppt'
+  fr: 'Arrêté'
+  pt: 'Parado'
 error.download_gave_up:
   en: 'Tried %{tries} times and the connection kept failing. Try again when the network is back'
   zh: '试了 %{tries} 次都连不上，已停止下载。网络恢复后可以重试'

@@ -44,7 +44,7 @@ test('switching project during a fetch drops the remaining files and the readbac
   await app.keyboard.press('f7');
   await app.wait(850);
   const calls = app.requests().filter((r) => /fetch_media|media_state/.test(r.url));
-  expect(calls.map((r) => [r.url, JSON.parse(r.body!)])).toEqual([[base('editor') + 'fetch_media', { path }]]);
+  expect(calls.map((r) => [r.url, JSON.parse(r.body!)])).toEqual([[base('editor') + 'fetch_media', { path, background: true }]]);
   expect(app.shows('text:editor/file/unknown')).toBe(true);
 });
 
@@ -156,6 +156,7 @@ test('stop keeps the first live download id in the window that started it', asyn
 test('the preview retries two failed files once when pressed twice during an automatic fetch', async () => {
   const next = 'media/next.webp';
   const files = [path, next].map((path) => ({ ...file, path, phase: 'failed', preview: 'none', error: 'offline' }));
+  const background: boolean[] = [];
   const requests: string[] = [];
   const app = await open('./media-state-entry.tsx', {
     platform: 'macos',
@@ -165,7 +166,8 @@ test('the preview retries two failed files once when pressed twice during an aut
         return ok(files.filter((f) => !input.path || input.path === f.path));
       },
       ['POST ' + base('editor') + 'fetch_media']: (r) => {
-        const { path } = JSON.parse(r.body!);
+        const { path, background: later } = JSON.parse(r.body!);
+        background.push(later);
         requests.push(path);
         if (requests.length <= 2) return { body: { ok: false, error: 'offline', ref: 'E-1234' } };
         return ok([{ path, kind: 'image', name: path.split('/').pop() }], 600);
@@ -185,4 +187,5 @@ test('the preview retries two failed files once when pressed twice during an aut
   await app.waitUntil(() => requests.length >= 4);
   await app.wait(700);
   expect(requests).toEqual([path, next, path, next]);
+  expect(background).toEqual([true, true, false, false]);
 });
