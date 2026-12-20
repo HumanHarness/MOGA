@@ -1,8 +1,6 @@
 import { effect, lifecycle, View, type ViewRef } from 'nsh';
 import { focusedWindow } from 'nsh/desktop';
-import { t as tr } from 'nsh/i18n';
-import { IconButton } from '../ui/button';
-import { keysAt, keysHere } from '../key-store';
+import { keysAt } from '../key-store';
 import { here, perScope, scoped } from '../scope';
 import { playhead } from '../store';
 import { edgeFollowController } from './edge-follow-state';
@@ -44,33 +42,5 @@ export function EdgeFollowKey(props: { window: string }) {
         }}
       />
     </If>
-  );
-}
-
-export function EdgeFollowButton() {
-  const preview = edgePreview();
-  const label = () => tr('timeline.edge_follow');
-  const hint = () => {
-    const keys = keysHere('edge-follow');
-    return keys ? label() + '\n' + tr('timeline.edge_follow_key', { keys }) : label();
-  };
-  // PressUp also fires on pointer cancellation. Only a completed press can save the switch.
-  let tap = true;
-  return (
-    <IconButton
-      icon="scan-eye"
-      label={label()}
-      hint={hint()}
-      size="sm"
-      selected={followingEdge()}
-      onPressDown={() => preview.down(null, Date.now())}
-      onPressUp={() => {
-        tap = preview.buttonUp(Date.now());
-      }}
-      onPress={() => {
-        if (tap) preview.toggle();
-      }}
-      testID="timeline-edge-follow"
-    />
   );
 }

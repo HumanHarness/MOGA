@@ -13,7 +13,8 @@ import { Icon } from '../ui/icon';
 import type { IconName } from '../ui/icons';
 import { scoped } from '../scope';
 import { magnetic, setParamsView, snapping } from './params';
-import { EdgeFollowButton } from './timeline-edge-follow';
+import { keysHere } from '../key-store';
+import { edgePreview, followingEdge } from './timeline-edge-follow';
 import { AddButton } from './timeline-add';
 import { CutButtons } from './timeline-depth';
 import { rows } from './timeline-rows';
@@ -68,6 +69,34 @@ function SearchButton() {
     >
       <TimelineSearch focus />
     </Popover>
+  );
+}
+
+function EdgeFollowButton() {
+  const preview = edgePreview();
+  const label = () => tr('timeline.edge_follow');
+  const hint = () => {
+    const keys = keysHere('edge-follow');
+    return keys ? label() + '\n' + tr('timeline.edge_follow_key', { keys }) : label();
+  };
+  // PressUp also fires on pointer cancellation. Only a completed press can save the switch.
+  let tap = true;
+  return (
+    <IconButton
+      icon="scan-eye"
+      label={tr('timeline.edge_follow')}
+      hint={hint()}
+      size="sm"
+      selected={followingEdge()}
+      onPressDown={() => preview.down(null, Date.now())}
+      onPressUp={() => {
+        tap = preview.buttonUp(Date.now());
+      }}
+      onPress={() => {
+        if (tap) preview.toggle();
+      }}
+      testID="timeline-edge-follow"
+    />
   );
 }
 
