@@ -14717,7 +14717,7 @@
       "id": "copy-note",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview-copy-note.tsx"
     },
     {
       "id": "doc-json",
@@ -15995,7 +15995,7 @@
         "en": "Change the original too",
         "zh": "也改原件"
       },
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview-copy-note.tsx"
     },
     {
       "id": "update-original-cancel",
@@ -16005,7 +16005,7 @@
         "en": "Cancel",
         "zh": "取消"
       },
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview-copy-note.tsx"
     },
     {
       "id": "update-original-confirm",
@@ -16015,7 +16015,7 @@
         "en": "Write back",
         "zh": "写回原件"
       },
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview-copy-note.tsx"
     },
     {
       "id": "viewpoint",

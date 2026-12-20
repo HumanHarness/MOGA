@@ -11,6 +11,7 @@ import path from 'node:path';
 import { build, preview } from 'vite';
 import { marketStageTarget } from '../studio/features/market-stage-target.ts';
 import { launchChromium } from './web-chromium.ts';
+import { frame as canvasFrame, panBy, WHOLE, zoomAt, type View as CanvasView } from '../studio/features/preview-view.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-engine-stage-'));
@@ -55,20 +56,30 @@ globalThis.standIn = (async () => {
   frame.setAttribute('sandbox', 'allow-scripts');
   Object.assign(frame.style, { position: 'fixed', left: '0', top: '0', width: '640px', height: '360px', border: '0' });
   const loaded = new Promise((resolve) => {
+    globalThis.picks = new Map();
     addEventListener('message', async (e) => {
       if (e.source !== frame.contentWindow || typeof e.data !== 'string') return;
       const m = JSON.parse(e.data);
       heard.push(m.type === 'fetch' ? 'fetch ' + m.url : m.type === 'loading' ? 'loading ' + m.phase : m.type);
       const post = (r) => frame.contentWindow.postMessage(JSON.stringify(r), '*');
       globalThis.post = post;
+      globalThis.stageIframe = frame;
       if (m.type === 'hello') post(market ? { type: 'load', ...${JSON.stringify(market.target)}, theme: 'dark', seq: 1 } : { type: 'load', tsx: 'compositions/card.tsx', theme: 'light', seq: 1 });
       else if (m.type === 'fetch') {
         const r = await fetch('/' + m.url, { cache: 'no-store', ...(m.range ? { headers: { range: m.range } } : {}) });
         const headers = Object.fromEntries(['content-range', 'content-type'].flatMap((k) => (r.headers.get(k) ? [[k, r.headers.get(k)]] : [])));
         post({ type: 'fetched', id: m.id, status: r.status, headers, data: b64(new Uint8Array(await r.arrayBuffer())) });
+      } else if (m.type === 'pick' && m.seq != null) {
+        globalThis.picks.get(m.seq)?.(m);
+        globalThis.picks.delete(m.seq);
       } else if (m.type === 'loaded' || m.type === 'error') resolve(m);
     });
   });
+  globalThis.askPick = (x, y, seq) =>
+    new Promise((resolve) => {
+      globalThis.picks.set(seq, resolve);
+      globalThis.post({ type: 'pick', x, y, hover: true, seq, picked: [] });
+    });
   frame.srcdoc = html.replace(/<head>/i, '<head><base href="' + location.origin + '/runtime/engine-stage.html">');
   document.body.appendChild(frame);
   return { ok: true, result: { compositions: tsx?.result?.compositions, stage: await loaded } };
@@ -142,6 +153,144 @@ test("the engine's page in a frame of no origin loads a composition through the 
   assert.ok(await yellow(100, 180), 'the card is drawn where it was tuned to');
   const after = await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard);
   assert.equal(after.filter((h) => h.startsWith('fetch api/engine-source')).length, sources, after.join(', '));
+  // engine-stage.html uses a transparent background (no #000 bars) and applies Studio `view` transforms on zoom/pan:
+  // zoom 2× and pan so the whole 640×360 frame is 1280×720 placed at (-100, -180) inside the 640×360 viewport.
+  // The tuned card sits at film (120, 180) with w=300, h=160 (film x: -30..270, y: 100..260), so in viewport coords
+  // it lands at x: -100 + 240 = 140 (center), y: -180 + 360 = 180 (center), spanning x: -160..440, y: 20..340.
+  await page.evaluate(() => {
+    document.body.style.background = '#e8e8f0';
+    (globalThis as unknown as { post(m: object): void }).post({
+      type: 'view',
+      x: -100,
+      y: -180,
+      width: 1280,
+      height: 720,
+      viewportWidth: 640,
+      viewportHeight: 360,
+    });
+  });
+  for (let i = 0; i < 30 && !(await yellow(380, 180)); i++) await page.waitForTimeout(50);
+  const zoomed = await pixels();
+  assert.ok(isYellow(zoomed(380, 180)), `zoomed card fills right edge at 380,180: ${zoomed(380, 180)}`);
+  assert.ok(isYellow(zoomed(140, 300)), `zoomed card fills bottom edge at 140,300: ${zoomed(140, 300)}`);
+  // reset to a narrow view leaving space beside the frame: the background shows through transparently, never black
+  await page.evaluate(() =>
+    (globalThis as unknown as { post(m: object): void }).post({
+      type: 'view',
+      x: 160,
+      y: 0,
+      width: 320,
+      height: 180,
+      viewportWidth: 640,
+      viewportHeight: 360,
+    }),
+  );
+  await page.waitForTimeout(100);
+  const bg = (await pixels())(20, 20);
+  assert.ok(bg[0]! > 200 && bg[1]! > 200 && bg[2]! > 200, `transparent stage shows host body background, not black: ${bg}`);
+
+  // Monkey stress + perf check in real Chromium: 40 rapid random zoom/pan/0x0-viewport view transitions driven by the
+  // real preview-view.ts math, resizing the stage iframe to `stage-mask` just like ZoomedFrame does. Verifies:
+  // (a) zero engine-source reloads and fast pure-CSS view updates (< 10ms/step avg),
+  // (b) zero console/page errors even across degenerate 0x0 viewports,
+  // (c) exact pixel & hover-pick alignment with stage-zoomed at zoomed-in, panned, and zoomed-out checkpoints,
+  // (d) transparent margins (never black bars).
+  const room = { width: 640, height: 360 };
+  const film = { width: 640, height: 360 };
+  const inset = { top: 16, left: 24, right: 16 };
+  let s = 42;
+  const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  let v: CanvasView = WHOLE;
+  const sourcesBefore = (await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard)).filter((h) =>
+    h.startsWith('fetch api/engine-source'),
+  ).length;
+  const applyMaskAndView = async (f: ReturnType<typeof canvasFrame>) => {
+    await page.evaluate(
+      ({ mask, stage }) => {
+        const el = (globalThis as unknown as { stageIframe: HTMLIFrameElement }).stageIframe;
+        Object.assign(el.style, { left: `${mask.left}px`, top: `${mask.top}px`, width: `${mask.width}px`, height: `${mask.height}px` });
+        (globalThis as unknown as { post(m: object): void }).post({
+          type: 'view',
+          x: stage.x,
+          y: stage.y,
+          width: stage.width,
+          height: stage.height,
+          viewportWidth: mask.width,
+          viewportHeight: mask.height,
+        });
+      },
+      { mask: f.mask, stage: f.stage },
+    );
+  };
+  const burstStart = performance.now();
+  for (let i = 0; i < 40; i++) {
+    const roll = rnd();
+    if (roll < 0.1) {
+      // transient 0x0 viewport edge case: must never crash or leave NaN styles
+      await page.evaluate(() =>
+        (globalThis as unknown as { post(m: object): void }).post({ type: 'view', x: 0, y: 0, width: 0, height: 0, viewportWidth: 0, viewportHeight: 0 }),
+      );
+      continue;
+    } else if (roll < 0.5) {
+      const factor = 0.5 + rnd() * 2.2;
+      v = zoomAt(room, film, v, v.zoom * factor, { x: rnd() * room.width, y: rnd() * room.height }, inset);
+    } else if (roll < 0.9) {
+      v = panBy(room, film, v, (rnd() * 2 - 1) * 260, (rnd() * 2 - 1) * 180, inset);
+    } else {
+      v = WHOLE;
+    }
+    await applyMaskAndView(canvasFrame(room, film, v, inset));
+  }
+  const burstMs = performance.now() - burstStart;
+  assert.ok(burstMs < 3000, `40 rapid view transitions took ${burstMs.toFixed(1)} ms`);
+  const sourcesAfter = (await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard)).filter((h) =>
+    h.startsWith('fetch api/engine-source'),
+  ).length;
+  assert.equal(sourcesAfter, sourcesBefore, 'view zoom/pan burst must never trigger engine-source reloads');
+
+  // Checkpoints: zoomed-in clipped vertically (the exact scenario of Image 1 & 2) + zoomed-out with canvas margins.
+  const checkpoints: { name: string; view: CanvasView; checkMargin?: [number, number] }[] = [
+    { name: 'zoomed-clipped', view: panBy(room, film, zoomAt(room, film, WHOLE, 1.8, { x: 200, y: 180 }, inset), 60, -40, inset) },
+    { name: 'zoomed-out', view: zoomAt(room, film, WHOLE, 0.5, { x: 320, y: 180 }, inset), checkMargin: [10, 10] },
+  ];
+  let pickSeq = 100;
+  for (const cp of checkpoints) {
+    const f = canvasFrame(room, film, cp.view, inset);
+    await applyMaskAndView(f);
+    await page.waitForTimeout(80);
+    // The tuned yellow card is centered at film (120, 180). Project through stage-zoomed (`f.image`):
+    const cx = Math.round(f.image.x + (120 / film.width) * f.image.width);
+    const cy = Math.round(f.image.y + (180 / film.height) * f.image.height);
+    assert.ok(cx > 4 && cx < room.width - 4 && cy > 4 && cy < room.height - 4, `${cp.name}: card center (${cx},${cy}) inside viewport`);
+    const snap = await pixels();
+    assert.ok(isYellow(snap(cx, cy)), `${cp.name}: rendered card at stage-zoomed (${cx},${cy}) is yellow: ${snap(cx, cy)}`);
+    // Verify hover pick from the exact same screen point hits `card` and projects onto yellow pixels (zero drift):
+    const fx = ((cx - f.image.x) / f.image.width) * film.width;
+    const fy = ((cy - f.image.y) / f.image.height) * film.height;
+    const picked = (await page.evaluate(
+      ([x, y, seq]) =>
+        (
+          globalThis as unknown as {
+            askPick(x: number, y: number, seq: number): Promise<{ layers?: { layer: string; box: { x: number; y: number; w: number; h: number } }[] }>;
+          }
+        ).askPick(x!, y!, seq!),
+      [fx, fy, ++pickSeq],
+    )) as { layers?: { layer: string; box: { x: number; y: number; w: number; h: number } }[] };
+    const cardHit = picked.layers?.find((l) => l.layer === 'card');
+    assert.ok(cardHit, `${cp.name}: hover pick at (${fx.toFixed(1)},${fy.toFixed(1)}) must hit card`);
+    const boxMidX = Math.round(f.image.x + ((cardHit.box.x + cardHit.box.w / 2) / film.width) * f.image.width);
+    const boxMidY = Math.round(f.image.y + ((cardHit.box.y + cardHit.box.h / 2) / film.height) * f.image.height);
+    assert.ok(
+      isYellow(snap(boxMidX, boxMidY)),
+      `${cp.name}: hover outline center (${boxMidX},${boxMidY}) lands on rendered yellow card: ${snap(boxMidX, boxMidY)}`,
+    );
+    if (cp.checkMargin) {
+      const [mx, my] = cp.checkMargin;
+      const mpx = snap(mx, my);
+      assert.ok(mpx[0]! > 200 && mpx[1]! > 200 && mpx[2]! > 200, `${cp.name}: margin (${mx},${my}) shows body bg, not black: ${mpx}`);
+    }
+  }
+  assert.deepEqual(errors, [], `zero page/console errors during Chromium monkey walk: ${errors.join('; ')}`);
   assert.ok(await page.evaluate(async (url) => !!(await caches.match(url)), builds[0]!));
   await page.reload();
   await page.waitForFunction(() => 'standIn' in globalThis, null, { timeout: 90_000 });

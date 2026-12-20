@@ -331,6 +331,7 @@ test/presence.test.ts
 test/presentation-deck-media.test.ts
 test/presentation-deck.test.ts
 test/presets.test.ts
+test/preview-canvas-monkey.test.ts
 test/preview-framing.test.ts
 test/preview-layout.test.ts
 test/preview-steady-lint.test.ts

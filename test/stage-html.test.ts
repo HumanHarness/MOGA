@@ -60,6 +60,7 @@ function windowStage() {
       tick = undefined;
     },
     note: noop,
+    noteStageFormat: noop,
     proxyFeedback: noop,
     stopStageSound: noop,
     composition: noop,

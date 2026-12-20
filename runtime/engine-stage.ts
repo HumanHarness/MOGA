@@ -16,7 +16,7 @@ import type { SoundMaster } from '../core/sound-track.ts';
 import { handSoundTo, setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
 import { engineMixer } from './engine-sound.ts';
-import { onFrame, picks, type Box, type Outline } from './region.ts';
+import { picks, type Box, type Outline } from './region.ts';
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
@@ -59,10 +59,15 @@ type Msg = {
   max?: number;
   tune?: Tune | null;
   wants?: { id: string; attr: string }[];
+  /** a "view" message's frame, in a viewport of the size given (runtime/protocol.ts `PreviewFrame`) */
+  width?: number;
+  height?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
 };
 type Tune = Record<string, Record<string, unknown>>;
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean; within?: string[]; units?: [number, number][][] };
+type EngineBox = { id: string; quad: [number, number][]; visible: boolean; drawn?: boolean; within?: string[]; units?: [number, number][][] };
 type PackageFonts = { css: string; files: Record<string, string> };
 type Face = {
   family: string;
@@ -82,6 +87,30 @@ const reply = (m: unknown) => {
 };
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
+
+/** Places the whole frame in this viewport (the Studio's canvas, preview-view.ts), or fits and centres it when not told. */
+function applyView(m: Msg) {
+  const { x = 0, y = 0, width: w = 0, height: h = 0, viewportWidth: vw = 0, viewportHeight: vh = 0 } = m;
+  if (w > 0 && h > 0 && vw > 0 && vh > 0) {
+    canvas.style.inset = 'auto';
+    canvas.style.margin = '0';
+    canvas.style.maxWidth = 'none';
+    canvas.style.maxHeight = 'none';
+    canvas.style.left = `${(x / vw) * 100}%`;
+    canvas.style.top = `${(y / vh) * 100}%`;
+    canvas.style.width = `${(w / vw) * 100}%`;
+    canvas.style.height = `${(h / vh) * 100}%`;
+  } else {
+    canvas.style.inset = '0';
+    canvas.style.margin = 'auto';
+    canvas.style.maxWidth = '100%';
+    canvas.style.maxHeight = '100%';
+    canvas.style.left = '';
+    canvas.style.top = '';
+    canvas.style.width = '';
+    canvas.style.height = '';
+  }
+}
 
 /** The project's root, where the page's ../ paths lead (the page is <root>/runtime/engine-stage.html). */
 const projectRoot = new URL('../', document.baseURI).href;
@@ -137,7 +166,8 @@ const at = (seconds: number): At => ({ frame: frameOf(seconds, rate), rate });
 /** Boxes as the engine answers them, each as the box around its corners. */
 const toBoxes = (got: EngineBox[]) =>
   got
-    .filter((b) => b.visible)
+    // drawn, on the frame or on the canvas around it (preview-view.ts)
+    .filter((b) => b.drawn ?? b.visible)
     .map((b) => {
       const xs = b.quad.map((q) => q[0]),
         ys = b.quad.map((q) => q[1]);
@@ -554,6 +584,7 @@ async function tune(tuned: Tune | null) {
 async function handle(m: Msg) {
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string; headers?: Record<string, string> });
   if (m.type === 'compare-sound') return comparison.sync(m);
+  if (m.type === 'view') return applyView(m);
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'load') return load(m);
   if (m.type === 'proxy-settings') return ready?.ask({ op: 'proxy-settings' });
@@ -599,11 +630,8 @@ async function handle(m: Msg) {
   if (m.type === 'hit' && m.region) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;
-    const inRegion = async (seconds: number) =>
-      (await drawnAt(seconds)).filter(({ box }) => {
-        const seen = onFrame(box, width, height);
-        return !!seen && picks(seen, r, path);
-      });
+    // the whole box, outside the frame too: a region drawn on the canvas around it picks what lies there
+    const inRegion = async (seconds: number) => (await drawnAt(seconds)).filter(({ box }) => picks(box, r, path));
     if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
       // a stretch: every frame of it
       const seen = new Set<string>();
