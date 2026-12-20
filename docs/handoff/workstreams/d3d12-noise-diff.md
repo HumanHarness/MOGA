@@ -29,7 +29,9 @@ wrap. All pixels off by >2 were in those three cards. See the cause comment on #
     0.8 peak; mod-289 had 0.6). A BEAR-PC re-run (D3D12 vs Vulkan table + repeat check + side-by-side crops into
     `D:\code\moga-2280-out\fix2\`) was started via Remote Control and may or may not have finished; check that folder.
 
-## Next steps
+## Update 2: BEAR-PC passed (max diff 1 on all frames, no repeats). Draft PR https://github.com/HumanHarness/MOGA/pull/2295 opened. Remaining: light/dark before-after artifact (crops in D:\code\moga-2280-out\fix2\), CI, merge.
+
+## Next steps (original)
 
 1. On BEAR-PC (worktree `D:\code\moga-2280`, build at c4496496): if `D:\code\moga-2280-out\fix2\` is missing, check out
    `engine/library/shaders` from `origin/claude/project-thread-r9town`, render shaders.tsx frames 0,10,20,30 with

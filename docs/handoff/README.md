@@ -54,7 +54,7 @@
 | 5   | 拖效果卡的落点提示                      | [add-effects.md](workstreams/add-effects.md)                   | MOGA `claude/project-thread-3xrgh2-drop-cues`                                                                                                              | #2292                                                      | 待测（Mac 录屏）             | Mac mini                            |
 | 6   | 片段上下半区（Avid Smart Tool）         | [clip-halves.md](workstreams/clip-halves.md)                   | MOGA `claude/clip-past-end-1797744748`                                                                                                                     | 未开                                                       | 进行中（4 个测试失败待查）   | BEAR-PC（实体鼠标）                 |
 | 7   | 时间线片段缩略图                        | [clip-thumbnails.md](workstreams/clip-thumbnails.md)           | MOGA `claude/project-thread-hzkjoy`                                                                                                                        | 未开                                                       | 进行中（末帧 bug）           | BEAR-PC、Mac mini                   |
-| 8   | 快捷键预设和首启设置                    | [shortcut-presets.md](workstreams/shortcut-presets.md)         | MOGA `claude/project-thread-biyz2w`                                                                                                                        | 未开                                                       | 进行中                       | 云端即可                            |
+| 8   | 快捷键预设和首启设置                    | [shortcut-presets.md](workstreams/shortcut-presets.md)         | MOGA `claude/project-thread-biyz2w`                                                                                                                        | 未开                                                       | 已推送，差截图和 PR          | 云端即可                            |
 | 9   | 网页版引擎预览打开速度                  | [web-engine-preview.md](workstreams/web-engine-preview.md)     | MOGA `claude/project-thread-kbxh2p`                                                                                                                        | #2293                                                      | 差证据图 + Mac 测量          | Mac mini                            |
 | 10  | Studio 状态更新审计                     | [state-updates-audit.md](workstreams/state-updates-audit.md)   | nsh / MOGA `claude/project-thread-dvf7ze`（仅调查，不要合）                                                                                                | 无                                                         | 调查完，未修                 | 云端 + Mac mini                     |
 | 11  | D3D12 与 Vulkan 噪声像素差（#2280）     | [d3d12-noise-diff.md](workstreams/d3d12-noise-diff.md)         | MOGA `claude/project-thread-r9town`                                                                                                                        | 未开                                                       | 待测                         | BEAR-PC                             |
@@ -130,8 +130,9 @@
 
 ### 8. 快捷键预设和首启设置 — [shortcut-presets.md](workstreams/shortcut-presets.md)
 
-- 分支 `claude/project-thread-biyz2w`：两个提交都已在远端（`fd42bb7d`、`f539019a` 草图）。**不需要** `shortcut-presets-sketch.patch` 了。
-- 下一步：草图那个提交（`f539019a`）的 `studio/features/setup.tsx` 里**还有** lint 不允许的 Tailwind 任意值（`gap-[3px]`、`h-[6px]`、`p-[5px]` 等十几处），先换成主题 token 和刻度类；让草图更清楚；亮/暗截图；更新 artifact https://claude.ai/artifact/WuKrrCb6t9oBRqdHLbtf7N ；开 PR（risk:low、area:studio），CI 绿就合（用户已同意）。
+- 分支 `claude/project-thread-biyz2w` 已完整推送，并通过了推送前的 `pnpm check`：`fd42bb7d`（布局 + 编辑器图标）、`f539019a`（草图）、`6e22449b`（草图改用主题间距和圆角）。补丁文件已删除，不再需要。
+- 下一步：让草图更清楚；亮/暗截图；更新 artifact https://claude.ai/artifact/WuKrrCb6t9oBRqdHLbtf7N ；开 PR（risk:low、area:studio），CI 绿就合（用户已同意）。
+- **用户决定（2026-12-20）**：快捷键默认用剪映方案时，片段上下半区拖拽也默认打开（具体改动在第 6 条的分支上）。
 - 机器：云端即可。
 
 ### 9. 网页版引擎预览打开速度 — [web-engine-preview.md](workstreams/web-engine-preview.md)

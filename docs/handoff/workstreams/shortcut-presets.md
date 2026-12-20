@@ -23,10 +23,14 @@ Local commits (check `git log origin/feature/wgpu..origin/claude/project-thread-
 
 ## Next steps
 
-1. Commit 1 (fd42bb7d) is on the remote branch. Commit 2 (the sketch) was NOT pushed: the pre-push lint refuses its arbitrary Tailwind values (`gap-[3px]`, `p-[5px]`, `w-[14px]`, `rounded-[4px]`, …, rule style/arbitrary). Replace them with theme tokens (`gap-(--space-1)`, `p-(--space-1)`, `rounded-(--radius-sm)`, `w-4`/`h-1.5` scale classes) before pushing. Commit 2 may not be: if `git log` lacks it, apply `/mnt/project-files/handoff/shortcut-presets-sketch.patch` with `git am`.
+1. Remote branch `claude/project-thread-biyz2w` is complete and passed the pre-push `pnpm check`: fd42bb7d (layouts + icons), f539019a (sketch), 6e22449b (sketch on theme spacing/radius). Nothing is left only in a patch; ignore `shortcut-presets-sketch.patch`.
 2. Polish the sketch, take light/dark screenshots: seed `node scripts/studio-seed.ts --tracks`, `node cli/moga.ts serve --project <dir> --port 8790`, then from `studio/`: `nsh test --target web test/new-project.test.tsx` (screenshots `out/studio-nsh/new-project-editor-*.png`; the test's tail fails without a GPU, the screenshot is taken before) and `test/layout-pick.test.tsx` (passes).
 3. Update the artifact https://claude.ai/artifact/WuKrrCb6t9oBRqdHLbtf7N (source `/mnt/project-files/keys-tools/index.html`, entry `setup2`; replace the `layout-pro` shot idea with the sketch).
 4. Open the PR to `feature/wgpu` (title `setup: …`, body headings Issue/Why/Risk/Special things/Design record/Change outline, before/after via `pnpm evidence:publish --file <png> --source-sha <sha> --reviewed`, labels risk:low area:studio, assignee DoodleBears), mark ready, merge on green. The user approved merging when CI is green and things are tested.
+
+## Decision recorded (user, 2026-12-20 16:00 JST)
+
+- When the keys default to 剪映's preset, dragging on a clip's top/bottom halves (the 剪映-style half-zone drag on timeline clips) is also on by default. Wire this default where the half-zone drag setting lives, tied to 剪映 being the track preset in use.
 
 ## Gotchas
 

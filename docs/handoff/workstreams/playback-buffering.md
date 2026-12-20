@@ -96,6 +96,33 @@ Cut waits:
 
 Next on BEAR-PC after PR 2285's test finishes (about 1 to 1.5 h): on 25a814cff, close and reopen, replace a video, and a 60 s film that does not fit in memory.
 
+## BEAR-PC retest of 25a814cff (passed for what it fixes)
+
+- A play after a reopen wrote 5 new frames (was 363). 0 leftover `.part` files (was 58).
+- 50,000 stars + 1 video after a reopen: 43 ms per frame (was 119 ms).
+- 60 s film of 15,000 stars, first pass: 34 ms (was 60 ms).
+- Replacing a video after a reopen: no old frames were read from disk.
+- The 3 engine tests written on BEAR-PC (stale-stamp read, ask again after write, write again after prune) failed before the change and pass on it. Their code is on BEAR-PC and is not in the PR yet (step 2).
+- A plain 4K film of cuts still plays at 30 fps.
+- Not covered yet:
+  - Reading back after memory overflows was not reached in the Studio, because the 60 s film still fit in memory.
+  - Whether sound is muted while exact playing slows is still unverified.
+  - Occasional 1 to 2 s stalls at random places, both before and after the change. The draw time at those moments was normal, and the cause is not known.
+
+10. **(New) Disk writes slow down as the folder grows.**
+    - `putBakedFrame` → `pruneBakedFrames` lists and stats the whole folder on every PUT: 32 ms at 1,200 files and 130 ms at 5,000, and it blocks the server meanwhile.
+    - In the 60 s film's first pass, writes fell behind after about 40 s: 411 skipped, and about 230 frames were still not on disk after two passes.
+    - Fix: keep the folder's total in memory (add on put, subtract on remove), and scan only when the total is over budget. Fill skipped frames while paused.
+11. Before a video first appears there is a stall of about 0.5 s, about 1.4 s ahead of it, before and after the change. This is `preroll_from`'s bisection sampling the whole composition, and is the same fix as item 9.
+
+12. Details for items 9 and 10, and for step 1:
+    - Item 10: cost per prune at 100 / 600 / 1,200 / 1,800 / 5,000 files is 4 / 17 / 32 / 47 / 130 ms. Model the fix on `disk::Folder`: scan the folder once, keep a running total, and when a write replaces a file of the same name, count the difference in size.
+    - Item 9 (starclip): the video appears at frame 180. The read-ahead at frame 138 takes 461 to 478 ms even with every frame cached; this is the bisection that runs when a cut is first seen 1.5 s ahead.
+    - Step 1: after a reopen, frame 0 of a play took 103 ms: 34 ms of read-ahead and about 69 ms more. While paused that frame is kept under its `content_key`, so playing cannot find it by its place key, and it is sampled and hashed again. Fix: after a paused draw, also register the frame under its place key, or look up by place first.
+    - To test reading back after memory runs out in the Studio, BEAR-PC needs a way to set a small ledger limit (for example an environment variable). None exists yet; one could be added for tests.
+
+Merge state: do not merge PR 2284 yet. The person's rule needs no gaps, and the model's WantPaused rule (step 1, reading ahead while paused) is not in stage.rs. Suggested order: step 1, item 9, item 10, then retest and merge.
+
 ## New asks from the person (not started)
 
 7. **The Preview Panel's progress bar jumps back during playback**, while the timeline panel's playhead does not. The person doesn't want to see this jump in the UI.
