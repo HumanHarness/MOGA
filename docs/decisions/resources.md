@@ -121,6 +121,22 @@ person's hand waits on (an extension panel opening), is granted from a small res
 speech process): their memory is its holding in the device ledger, so no child writes one of its own. Another process
 is never asked to give back directly: it sees the budget it has left shrink, and its lower classes shed (§5, `later`).
 
+### Cores by share
+
+<a id="cores"></a>
+_Accepted (#2103)._
+
+Priority keeps heavy work off the drawing thread, but cannot settle two jobs of one class: the system splits the cores
+by runnable threads. On BEAR-PC (16 threads) an export's libx264, on 1.5 threads a core, took about 6.5 cores and left a
+transcription beside it 2.4 of its 3.7, twice as slow, whether the encoder ran at normal priority or below normal with
+the transcription. So the threads are counted (`ops/cores.ts`): an eighth of the cores, at least two, stays with the
+drawing thread, the Studio and the system; the rest is split over the two places heavy work runs in at once, and a job
+takes at most its share and what is free (always one). Each process says the threads its heavy work runs on in its
+device holding (`cores`, §5), so a job in another process sizes to what is left. An export's software encoder takes its
+share (`moga-gpu --threads`), a transcription four within its share for each reader. A job's threads are set as it
+starts, so nothing moves a running job's threads; a share left for the second place means a job started later finds its
+threads free whichever starts first.
+
 ## 6. What is left
 
 <a id="plan"></a>

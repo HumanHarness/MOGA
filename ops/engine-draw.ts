@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
+import { holdCores, shareOf } from './cores.ts';
 import { audioCodecOf, audioCodecRefusal, ENCODE_DEFAULTS } from './encode.ts';
 import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
 import { projectWorking } from './project-working.ts';
@@ -202,6 +203,8 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
   // A film asked for without sound (audioCodec none) gets no track.
   const sounds = audioCodecOf(codec, e) === 'none' ? [] : await heard(dir, f.sounds);
   const mix = sounds.length ? await mixFilm(dir, sounds, range.fromFrame / f.fps, total / f.fps, kbps, f.master) : undefined;
+  // a software encoder runs on the export's share of the cores, not libx264's 1.5 a core (ops/cores.ts)
+  const cores = holdCores(shareOf());
   // Media Foundation's AAC encoder takes 96, 128, 160 or 192 kbps only: any other rate is not snapped to one of them
   // but encoded by ffmpeg beside the hardware's picture (its video copied, not encoded again)
   const after = mix && process.platform === 'win32' && !MF_AAC_KBPS.includes(kbps);
@@ -220,6 +223,8 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
         partial,
         '--encoder',
         'auto',
+        '--threads',
+        String(cores.n),
         ...(scale === 1 ? [] : ['--size', `${size.w}x${size.h}`]),
         ...(mix && !after ? ['--sound', mix.file, '--audio-bitrate', String(kbps)] : []),
         ...engineEncodeArgs(e, o.fast),
@@ -250,6 +255,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
       ...(sound && { sound }),
     };
   } finally {
+    cores.release();
     mix?.dispose();
     fs.rmSync(partial, { force: true });
   }

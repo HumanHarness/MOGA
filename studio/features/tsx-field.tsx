@@ -132,6 +132,7 @@ export function Field(props: {
           max={props.control().declared?.max ?? 1e6}
           step={precision().step}
           decimals={precision().decimals}
+          fits={props.control().slider ?? undefined}
           onChange={(n) => {
             focus();
             holdTsx(held, n);

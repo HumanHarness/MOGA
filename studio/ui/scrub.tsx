@@ -9,7 +9,7 @@ import { computed, signal, Text, View, type GestureResponderEvent, type KeyEvent
 import { Input, Slider as BaseSlider } from 'nsh/base';
 import { LOOK, type Label } from './labels';
 import { Dashed } from './dashed';
-import { shownNumber, typedNumber } from '../../core/number-precision.ts';
+import { longestNumber, shownNumber, typedNumber } from '../../core/number-precision.ts';
 
 /** A value a drag changes: where it is, what it may be, and how it moves under the finger. */
 export type Scrub = {
@@ -41,15 +41,31 @@ export function snap(v: number, s: Pick<Scrub, 'min' | 'max' | 'step'>) {
 export const fmt = (v: number, step: number) => (Number.isFinite(v) ? v.toFixed(decimals(step)) : '');
 /** Shift takes ten steps at a time, Alt a tenth of one. */
 const factor = (m?: { shift?: boolean; alt?: boolean }) => (m?.shift ? 10 : m?.alt ? 0.1 : 1);
+/** How far above or below its press a drag changes speed, in points, and how far back towards it ends that: apart, so a
+ * pointer resting on the line does not flicker between two speeds. */
+const FAST_SLOW = { enter: 32, leave: 24 };
+/** The speed of a drag `up` points above its press (below: negative): ten times above, a tenth below. `now` is the
+ * speed it has. */
+export function speedAt(up: number, now: number) {
+  const past = (by: number, held: boolean) => by > (held ? FAST_SLOW.leave : FAST_SLOW.enter);
+  return past(up, now > 1) ? 10 : past(-up, now < 1) ? 0.1 : 1;
+}
 
 /**
  * The responder of a view a sideways drag changes a value on: from the value it had when the finger went down, a step
  * every `px` points. A press that does not move is a tap. `held` is true from the press to the release.
+ * `o.zones`: carried above its press the drag goes ten times as fast, below it a tenth (speedAt), as the halves of a
+ * timeline clip do different things; Shift and Alt go first. `speed` is what a step is taken times now.
  */
-export function scrubbing(s: () => Scrub, onTap?: () => void) {
+export function scrubbing(s: () => Scrub, onTap?: () => void, o: { zones?: boolean } = {}) {
   const held = signal(false);
+  const speed = signal(1);
   let x0 = 0,
-    from = 0,
+    y0 = 0,
+    zone = 1,
+    // where the drag has brought the value, before it is held to its steps: travel adds to it at the speed of the
+    // moment, so a change of speed never moves the value by itself
+    at = 0,
     moved = false,
     last = 0,
     dragged = 0,
@@ -62,6 +78,7 @@ export function scrubbing(s: () => Scrub, onTap?: () => void) {
   };
   const end = (released: boolean) => {
     held.set(false);
+    speed.set(1);
     if (!moved) return released ? tap() : undefined;
     moved = false;
     dragged = Date.now();
@@ -69,21 +86,33 @@ export function scrubbing(s: () => Scrub, onTap?: () => void) {
   };
   return {
     held,
+    speed,
     props: {
       onStartShouldSetResponder: () => true,
+      // a drag under way keeps the finger: carried up or down for its speed, it must not turn into a list's scroll
+      onResponderTerminationRequest: () => !(o.zones && moved),
       onResponderGrant: (e: GestureResponderEvent) => {
-        x0 = inContent(e).pageX;
-        from = s().value;
-        last = from;
+        const p = inContent(e);
+        x0 = p.pageX;
+        y0 = p.pageY;
+        zone = 1;
+        at = s().value;
+        last = at;
         moved = false;
         held.set(true);
       },
       onResponderMove: (e: GestureResponderEvent) => {
-        const dx = inContent(e).pageX - x0;
+        const p = inContent(e);
+        const dx = p.pageX - x0;
         if (!moved && Math.abs(dx) < 3) return;
         moved = true;
+        x0 = p.pageX;
+        if (o.zones) zone = speedAt(y0 - p.pageY, zone);
+        const by = e.modifiers?.shift || e.modifiers?.alt ? factor(e.modifiers) : zone;
+        speed.set(by);
         const x = s();
-        last = snap(from + (dx / (x.px ?? 1)) * x.step * factor(e.modifiers), { ...x, step: x.step * Math.min(1, factor(e.modifiers)) });
+        at = Math.max(Math.min(x.min, x.max), Math.min(Math.max(x.min, x.max), at + (dx / (x.px ?? 1)) * x.step * by));
+        last = snap(at, { ...x, step: x.step * Math.min(1, by) });
         if (last !== x.value) x.onChange(last);
       },
       onResponderRelease: () => end(true),
@@ -153,7 +182,10 @@ export function Slider(
   const gap = () => (handleVisible() ? (lg ? 8 : 4) : 0);
   const span = () => props.max - props.min || 1;
   const x = (v: number) => ((Math.max(props.min, Math.min(props.max, v)) - props.min) / span()) * width();
-  const valueAt = (px: number) => snap(props.min + (px / Math.max(1, width())) * span(), { ...props, step: props.step });
+  // the track's width when the press went down: what a drag's travel is measured against until it ends. Read live, a
+  // row laid out again by the value it shows would change the value under a finger that is not moving
+  let w0 = 0;
+  const valueAt = (px: number) => snap(props.min + (px / Math.max(1, w0)) * span(), { ...props, step: props.step });
   let x0 = 0,
     at = 0,
     v0 = 0,
@@ -216,6 +248,7 @@ export function Slider(
         x0 = inContent(e).pageX;
         at = e.locationX;
         v0 = props.value;
+        w0 = width();
         last = v0;
         moved = false;
         pos = x(v0);
@@ -227,7 +260,7 @@ export function Slider(
         const p = inContent(e).pageX;
         if (!moved && Math.abs(p - x0) < 3) return;
         moved = true;
-        pos = Math.max(0, Math.min(width(), pos + (p - px0) * (props.speed?.(e.modifiers) ?? 1)));
+        pos = Math.max(0, Math.min(w0, pos + (p - px0) * (props.speed?.(e.modifiers) ?? 1)));
         px0 = p;
         last = valueAt(pos);
         if (last !== props.value) props.onChange(last);
@@ -264,7 +297,7 @@ export function Slider(
 
 /**
  * A number to set by hand: a tap types into it (the caret at its end, so 490 is a backspace and a 5 from 495), a drag
- * across it steps it, as the scrub fields of video editors do. Return keeps what was typed, Escape puts the value back.
+ * across it steps it, as the scrub fields of video editors do, faster above the field and finer below it. Return keeps what was typed, Escape puts the value back.
  */
 export function NumberField(
   props: Scrub & {
@@ -274,6 +307,9 @@ export function NumberField(
     /** At most this many decimals shown, trailing zeros dropped (core/number-precision.ts: an attribute's precision);
      * typed in, the field shows the value as written. */
     decimals?: number;
+    /** The range of the slider beside it in its row: the field keeps room for the longest number in it, so the slider
+     * holds still as the number changes. */
+    fits?: { min: number; max: number };
     /** Words shown in place of the number while it is not held or typed in (混合 for values that differ). */
     shown?: string;
     /** A number typed in, as it is kept: given, typing draws nothing as it goes and the drag's onChange/onEnd are
@@ -295,12 +331,29 @@ export function NumberField(
   // what the field opened with: left as it was, nothing is written (a value finer than the step stays as written)
   let opened = '';
   const s = (): Scrub => props;
-  const drag = scrubbing(s, () => {
-    before = props.value;
-    opened = props.shown !== undefined ? '' : props.decimals !== undefined ? typedNumber(props.value) : number();
-    draft.set(opened);
-    editing.set(true);
-  });
+  const drag = scrubbing(
+    s,
+    () => {
+      before = props.value;
+      opened = props.shown !== undefined ? '' : props.decimals !== undefined ? typedNumber(props.value) : number();
+      draft.set(opened);
+      editing.set(true);
+    },
+    { zones: true },
+  );
+  // held, its colour says the speed: the primary colour a step a point, and the timeline halves' Avid colours
+  // (features/timeline-halves.tsx) past it, red ten times that and amber a tenth, as the Marketplace's site has them
+  const look = () =>
+    !drag.held()
+      ? {
+          box: 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest',
+          text: props.changed ? 'text-primary' : 'text-foreground',
+        }
+      : drag.speed() > 1
+        ? { box: 'bg-label-red-container', text: 'text-on-label-red-container' }
+        : drag.speed() < 1
+          ? { box: 'bg-label-amber-container', text: 'text-on-label-amber-container' }
+          : { box: 'bg-primary', text: 'text-primary-foreground' };
   const typed = (t: string) => {
     draft.set(t);
     const n = Number(t.trim());
@@ -323,9 +376,17 @@ export function NumberField(
       props.onEnd?.(n);
     } else props.onChange(before);
   };
-  // as wide as its number, from 64 to 160 points, never wrapping: past that it ends in an ellipsis. Typed in, it widens
-  // with what is typed, so the whole value shows however narrow the column (issue #1875).
-  const box = 'h-7 min-w-16 rounded-(--radius-xs) px-(--space-2)';
+  // as wide as its number, from 64 to 160 points, never wrapping: past that it ends in an ellipsis. Beside a slider it
+  // is at least as wide as the longest number of the slider's range. Typed in, it widens with what is typed, so the
+  // whole value shows however narrow the column (issue #1875).
+  const room = () => {
+    if (!props.fits) return 64;
+    const d = props.decimals ?? props.displayDecimals ?? decimals(props.step);
+    // a tabular digit is under 8.8 points wide, a decimal point about 3
+    return Math.min(160, Math.max(64, 16 + 8.8 * longestNumber(props.fits.min, props.fits.max, d) - (d > 0 ? 6 : 0)));
+  };
+  const typedWidth = () => Math.max(room(), Math.min(200, 18 + 9 * draft().length));
+  const box = 'h-7 rounded-(--radius-xs) px-(--space-2)';
   const words = `tabular-nums text-right text-(length:--type-label-large) leading-(--type-label-large-line) font-medium`;
   const field = (
     <View
@@ -335,14 +396,12 @@ export function NumberField(
       {...adjustable(s)}
       accessibilityLabel={props.label}
       accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: display() }}
-      class={`${box} max-w-40 justify-center select-none ${drag.held() ? 'bg-primary' : 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest'}`}
+      class={`${box} max-w-40 justify-center select-none ${look().box}`}
       // dragged across, it steps: the sideways arrows, as a scrubby field's
-      style={{ cursor: VALUE_DRAG }}
+      style={{ cursor: VALUE_DRAG, minWidth: room() }}
       testID={props.testID}
     >
-      <Text class={`truncate tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>
-        {display()}
-      </Text>
+      <Text class={`truncate tabular-nums ${words} ${look().text}`}>{display()}</Text>
     </View>
   );
   return (
@@ -361,15 +420,11 @@ export function NumberField(
         accessibilityLabel={props.label}
         testID={props.testID ? `${props.testID}-input` : undefined}
         class={`${box} ${words} bg-surface-container-highest text-foreground`}
-        style={{ width: typedWidth(draft()) }}
+        style={{ width: typedWidth() }}
       />
     </If>
   );
 }
-
-/** The width of a number field being typed in: its text at label-large's tabular digits, with its padding, from 64 to
- * 200 points (a field's text scrolls past that). */
-const typedWidth = (text: string) => Math.min(200, Math.max(64, 18 + 9 * text.length));
 
 /** A scroll bar under a strip wider than its room (the timeline zoomed in): a pill that is the part shown. */
 export function ScrollBar(props: { value: number; max: number; onChange: (v: number) => void; label: string; testID?: string }) {

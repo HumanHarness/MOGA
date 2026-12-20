@@ -35,6 +35,7 @@ export const ACCOUNT_MODULES = new Set([
   'ops/memory.ts',
   'ops/memory-lease.ts',
   'ops/memory-ledger.ts',
+  'ops/cores.ts',
   'ops/disk-budget.ts',
   'ops/proxy-jobs.ts',
   'engine/src/parallel.rs',

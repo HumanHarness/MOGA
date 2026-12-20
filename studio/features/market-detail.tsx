@@ -131,12 +131,19 @@ function PackageStage(props: { c: () => HubCard; items: () => HubItem[] | null }
   );
 }
 
-export function MarketDetail(props: { o: Online; open: Signal<HubCard | null>; onItem: (i: HubItem) => void; onTag: (tag: string) => void; page?: boolean }) {
+export function MarketDetail(props: {
+  o: Online;
+  open: Signal<HubCard | null>;
+  onItem: (i: HubItem) => void;
+  onTag: (tag: string) => void;
+  onBack?: () => void;
+  page?: boolean;
+}) {
   // the list's newest answer for it (an import or update just made changes what it offers), else the card as pressed
   const c = () => props.o.found()?.find((x) => x.name === props.open()?.name) ?? props.open()!;
   const favorites = signal<number | null>(null);
   const card = () => ({ ...c(), ...(favorites() === null ? {} : { favorites: favorites()! }) });
-  const back = () => props.open.set(null);
+  const back = props.onBack ?? (() => props.open.set(null));
   // what it holds, one by one: a bundle's, a project's or a media package's items (hub_info)
   const items = signal<HubItem[] | null>(null);
   const importing = signal('');
@@ -154,7 +161,7 @@ export function MarketDetail(props: { o: Online; open: Signal<HubCard | null>; o
       if (known) items.set((known.items ?? []).map((i) => ({ ...i, package: c() }) as HubItem));
       void cachedAsk(['hub_info', name], () => rpc('hub_info', { name }, w)).then(
         (r) => w.run(() => props.open()?.name === name && items.set((r.items ?? []).map((i) => ({ ...i, package: c() }) as HubItem))),
-        () => w.run(() => known || items.set([])),
+        () => w.run(() => !known && props.open()?.name === name && items.set([])),
       );
     });
   });
@@ -180,7 +187,7 @@ export function MarketDetail(props: { o: Online; open: Signal<HubCard | null>; o
           {c().tags?.length ? (
             <View class="flex-row flex-wrap gap-(--space-1)" testID="market-detail-tags">
               {c().tags!.map((t) => (
-                <Chip label={'#' + t} size="sm" onPress={() => (props.onTag(t), back())} testID={`market-detail-tag-${t}`} />
+                <Chip label={'#' + t} size="sm" onPress={() => props.onTag(t)} testID={`market-detail-tag-${t}`} />
               ))}
             </View>
           ) : null}

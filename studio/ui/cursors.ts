@@ -1,7 +1,7 @@
 // The pointer's shape over the Studio, one rule per kind of thing under it, so the same gesture always looks the same.
 // Views set it with `style={{ cursor: … }}` from these, never a string of their own.
 //
-// - Time moved by a sideways drag (a play bar, a range's ends, the space around the preview's frame): the hand, open
+// - Time moved by a sideways drag (a play bar, a range's ends, the space around compare mode's frames): the hand, open
 //   on hover and closed while held (scrubCursor).
 // - Something picked up and moved somewhere else (a panel by its header, tab or rail switch; a preview tab; the
 //   selection toolbar and a comment's card by their empty surface; a curve's point): the same hand (dragCursor).

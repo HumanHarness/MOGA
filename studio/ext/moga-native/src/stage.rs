@@ -757,6 +757,9 @@ pub struct Stage {
     ticker: Option<Ticker>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
+    /// why the device would not make the renderer for that format (a shader its backend refused): said as each load's
+    /// error, so the preview shows the reason instead of an empty frame
+    refused: Option<(wgpu::TextureFormat, String)>,
     shown: Option<Loaded>,
     /// the load last taken (`load`)
     source: Option<String>,
@@ -1125,6 +1128,11 @@ impl Stage {
         let Some(loaded) = &self.shown else {
             return;
         };
+        // a load the renderer cannot draw failed, whatever it compiled to
+        if let Some((_, message)) = &self.refused {
+            events.push(("error", json!({ "message": message })));
+            return;
+        }
         let c = loaded.session.comp.as_ref().expect("set by open");
         events.push((
             "loaded",
@@ -1271,6 +1279,8 @@ impl GpuRenderer for Stage {
             // remake the preview after 16 s
             "load" => match value.and_then(JsonValue::as_str) {
                 Some(load) if self.source.as_deref() != Some(load) => {
+                    // each load (a retry too) tries the renderer again: what the device refused may be gone
+                    self.refused = None;
                     let url = load.split_once(' ').map_or(load, |(_, url)| url);
                     let tuned = url
                         .split_once('?')
@@ -1423,31 +1433,34 @@ impl GpuRenderer for Stage {
         let Some((device, queue)) = &self.device else {
             return;
         };
-        if self.gpu.as_ref().is_none_or(|(f, _)| *f != format) {
-            self.gpu = Some((
-                format,
-                Renderer::with_output(device.clone(), queue.clone(), format),
-            ));
+        if self.gpu.as_ref().is_none_or(|(f, _)| *f != format)
+            && self.refused.as_ref().is_none_or(|(f, _)| *f != format)
+        {
+            self.gpu = None;
+            // native wgpu answers its error scopes as they pop: nothing here waits on the GPU
+            match pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)) {
+                Ok(renderer) => {
+                    self.gpu = Some((format, renderer));
+                    self.refused = None;
+                }
+                Err(refused) => {
+                    log::error!("moga-stage: the device refused the renderer: {refused}");
+                    let message = format!("the GPU could not set up the preview: {refused}");
+                    events.push(("error", json!({ "message": message })));
+                    self.refused = Some((format, message));
+                }
+            }
         }
-        let gpu = &mut self.gpu.as_mut().expect("made above").1;
+        let Some((_, gpu)) = self.gpu.as_mut() else {
+            clear(frame);
+            for (name, data) in events {
+                frame.emit(name, data);
+            }
+            return;
+        };
         let Some(shown) = &mut self.shown else {
             // nothing loaded yet: the view's background shows through
-            let target = frame.target().clone();
-            frame
-                .encoder()
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("moga-stage clear"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &target,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    ..Default::default()
-                });
+            clear(frame);
             for (name, data) in events {
                 frame.emit(name, data);
             }
@@ -1803,6 +1816,26 @@ impl GpuRenderer for Stage {
             frame.emit(name, data);
         }
     }
+}
+
+/// The view left clear, its background showing through: nothing to draw, or no renderer to draw it with.
+fn clear(frame: &mut GpuFrame<'_>) {
+    let target = frame.target().clone();
+    frame
+        .encoder()
+        .begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("moga-stage clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
 }
 
 #[cfg(test)]
