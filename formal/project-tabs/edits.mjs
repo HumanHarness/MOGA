@@ -88,7 +88,7 @@ const baseline = resources();
 const timeout = setTimeout(() => {
   throw Error('Unsettled request or edit promise');
 }, 20000);
-for (const mode of ['missing', 'rejoin', 'collision', 'window', 'refused', 'old-host', 'cached-info', 'mismatch', 'blank', 'pins']) {
+for (const mode of ['missing', 'rejoin', 'collision', 'window', 'last', 'quit', 'timeout', 'refused', 'old-host', 'cached-info', 'mismatch', 'blank', 'pins']) {
   const dir = tmpProject();
   const ctx = { ...createContext(dir), surface: 'http' };
   const run = (name, input = {}) => registry.run(name, input, ctx);
@@ -142,7 +142,7 @@ for (const mode of ['missing', 'rejoin', 'collision', 'window', 'refused', 'old-
   const a = scope.newScope('one');
   const open = (n) => a.run(() => store.openTab(tab(n)));
   const close = () => a.run(() => store.closeTab(store.active()));
-  const edit = (x) => a.run(() => tsx.editTsx({ set: { element: 'ground', attr: 'x', value: '{' + x + '}' } }));
+  const edit = (x, attr = 'x') => a.run(() => tsx.editTsx({ set: { element: 'ground', attr, value: '{' + x + '}' } }));
   const release = (n) => {
     gates.get(path(n)).resolve();
     gates.delete(path(n));
@@ -197,9 +197,36 @@ for (const mode of ['missing', 'rejoin', 'collision', 'window', 'refused', 'old-
       assert.equal(writes.length, 0);
     } else {
       await ready();
-      const first = [edit(10), edit(11)];
+      const exiting = ['last', 'quit', 'timeout'].includes(mode);
+      const first = [edit(10), edit(11, exiting ? 'y' : 'x')];
       await wait(() => gates.size === 1);
-      if (mode === 'rejoin') {
+      if (exiting) {
+        const decisions = [];
+        const target = mode === 'quit' ? null : a;
+        if (mode === 'quit') scope.closeScope(a);
+        if (mode === 'timeout') {
+          scope.finishSaves(target, (r) => decisions.push(r), 5);
+          await wait(() => decisions.length);
+          assert.deepEqual(decisions.splice(0), ['timeout']);
+          assert.equal(a.closed, false);
+        }
+        const decide = (r) => {
+          decisions.push(r);
+          if (!a.closed) scope.closeScope(a);
+        };
+        scope.finishSaves(target, decide);
+        scope.finishSaves(target, decide);
+        assert.deepEqual(decisions, []);
+        assert.equal(writes.length, 1);
+        release('A');
+        assert.deepEqual(await Promise.all(first), [true, true]);
+        assert.deepEqual(decisions, ['saved']);
+        assert.deepEqual(
+          writes.map((w) => w.attr),
+          ['x', 'y'],
+        );
+        assert.match(read('A'), /x=\{10\} y=\{11\}/);
+      } else if (mode === 'rejoin') {
         close();
         a.run(() => store.info.set(null));
         open('A');
@@ -237,7 +264,9 @@ for (const mode of ['missing', 'rejoin', 'collision', 'window', 'refused', 'old-
         assert.ok((await run('history', { limit: 20 })).some((c) => c.op === 'rename'));
       } else {
         close();
+        const decisions = [];
         if (mode === 'window') scope.closeScope(a);
+        else scope.finishSaves(a, (r) => decisions.push(r));
         release('A');
         assert.deepEqual(await Promise.all(first), [true, mode === 'window']);
         if (mode === 'window') {
@@ -246,6 +275,8 @@ for (const mode of ['missing', 'rejoin', 'collision', 'window', 'refused', 'old-
         } else {
           open('A');
           await ready();
+          assert.deepEqual(decisions, ['failed']);
+          assert.equal(a.closed, false);
           assert.equal(a.run(tsx.tsxState).refused, 'disk full');
         }
       }

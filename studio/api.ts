@@ -14,7 +14,7 @@ import { operationBody, requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
-import { here, scoped, scopedComputed, type Win } from './scope';
+import { here, retainForSave, scoped, scopedComputed, type Win } from './scope';
 import { outPath, urlPath } from './file-url';
 import { enginePage, IN_APP_ORIGIN, inApp, inAppFetch } from './in-app';
 export { inApp, inAppStage, viewable } from './in-app';
@@ -86,14 +86,23 @@ export async function projectForOpen(s: Win, current = stillInProject(s)) {
 
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
 export async function op<T>(name: string, input: object = {}, s: Win = here(), signal?: AbortSignal): Promise<T> {
-  return observeOp<T>(name, s, signal, (at) =>
-    fetch(`${at}/api/ops/${name}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(operationBody(name, input)),
-      signal,
-    }),
-  );
+  // Some guarded edits (graph positions, the timeline) bypass the tab's queue.
+  const release = !s.closed && name !== 'read_tsx' && 'ifOrigin' in input ? retainForSave(s) : undefined;
+  let written = false;
+  try {
+    const result = await observeOp<T>(name, s, signal, (at) =>
+      fetch(`${at}/api/ops/${name}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(operationBody(name, input)),
+        signal,
+      }),
+    );
+    written = true;
+    return result;
+  } finally {
+    release?.(written);
+  }
 }
 
 export function rpc(name: 'fetch_media', input: RpcInput<'fetch_media'> & { list: true }, s?: Win, signal?: AbortSignal): Promise<PendingMedia[]>;

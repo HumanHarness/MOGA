@@ -102,13 +102,37 @@ export function settle() {
   for (const own of slots.values()) own.scope.run(() => fill(own));
 }
 
+type SaveResult = 'saved' | 'failed' | 'timeout';
+const closing = new Map<Win | null, (owner: Win, written: boolean) => void>();
+
+/** NSH decides whether to exit at native close time. Keep that decision pending
+ * while accepted edits (including those still behind an acknowledgement) drain.
+ * Quit and the last window also own saves retained by already closed scopes. */
+export function finishSaves(window: Win | null, decide: (result: SaveResult) => void, limit = 8000) {
+  if (closing.has(window)) return;
+  const includes = (owner: Win) => !window || owner === window || untracked(scopes).length <= 1;
+  const pending = () => [...slots.values()].some((slot) => slot.saves && includes(slot.scope));
+  if (!pending()) return decide('saved');
+  const finish = (result: SaveResult) => {
+    clearTimeout(timer);
+    closing.delete(window);
+    decide(result);
+  };
+  const timer = setTimeout(() => finish('timeout'), limit);
+  closing.set(window, (owner, written) => {
+    if (!written && includes(owner)) finish('failed');
+    else if (!pending()) finish('saved');
+  });
+}
+
 // Accepted saves still need the original project address and queue after window close.
 export function retainForSave(s: Win) {
   const own = slots.get(s.key);
   if (!own || s.closed) throw new Error('The window has closed');
   own.saves++;
-  return () => {
+  return (written: boolean) => {
     if (--own.saves === 0 && s.closed) slots.delete(s.key);
+    for (const check of closing.values()) check(s, written);
   };
 }
 

@@ -248,7 +248,16 @@ export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
       edits.set(id, queue);
     }
     tsxEvent({ type: 'edit', edit }, s);
-  }).finally(release);
+  }).then(
+    (written) => {
+      release(written);
+      return written;
+    },
+    (error) => {
+      release(false);
+      throw error;
+    },
+  );
 }
 
 /** Boxes put where they were let go, and a frame drawn, moved, resized, renamed or deleted, in the graph view of the
