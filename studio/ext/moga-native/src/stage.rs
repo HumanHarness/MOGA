@@ -1866,8 +1866,8 @@ mod tests {
                 .collect()
         };
         let before = at(&comp);
-        // b's anchorX is no prop of a <Rect>: a is given back too, and the loader compiles the tune
-        let bad = serde_json::json!({ "a": { "x": 150 }, "b": { "anchorX": 20 } });
+        // An unknown property on b rolls back the change to a before the loader compiles the tune.
+        let bad = serde_json::json!({ "a": { "x": 150 }, "b": { "unknownProperty": 20 } });
         assert!(tune_in_place(&mut comp, &bad).is_none());
         assert_eq!(at(&comp), before);
         let good =
