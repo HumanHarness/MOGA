@@ -27,7 +27,7 @@ import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
 import { soundReport, type SoundReport } from '../core/sound-track.ts';
-import { audioCodecOf, ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
+import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, imagePipeArgs, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium, letGo } from './chromium.ts';
 import { drained, JobRunner, leasePages, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
@@ -308,9 +308,7 @@ export class Renderer extends JobRunner {
   }
   // An ffmpeg encoder fed JPEG frames on stdin (PNG with alpha); killed if the scope ends before it finishes.
   encoderR(out: string, fps: number, fast: boolean, e?: Encode, o: { alpha?: boolean; crop?: Crop } = {}): Effect.Effect<Encoder, RenderError, Scope.Scope> {
-    const alpha = !!o.alpha;
-    const enc = encodeArgs(fps, fast, e, alpha);
-    const crop = o.crop ? ['-vf', `crop=${o.crop.w}:${o.crop.h}:${o.crop.x}:${o.crop.y}`] : [];
+    const args = imagePipeArgs(out, fps, fast, e, o);
     return Effect.acquireRelease(
       Effect.try({
         try: () => {
@@ -319,28 +317,7 @@ export class Renderer extends JobRunner {
             'ffmpeg',
             () =>
               // sched: asked via memory
-              spawn(
-                ffmpeg(),
-                [
-                  '-y',
-                  '-v',
-                  'error',
-                  '-f',
-                  'image2pipe',
-                  '-framerate',
-                  rateArg(fps),
-                  '-c:v',
-                  alpha ? 'png' : 'mjpeg',
-                  '-i',
-                  '-',
-                  ...crop,
-                  ...enc,
-                  '-pix_fmt',
-                  pixelFormat(e?.codec, alpha),
-                  out,
-                ],
-                { windowsHide: true },
-              ) as Encoder,
+              spawn(ffmpeg(), args, { windowsHide: true }) as Encoder,
           );
           let stderr = '';
           ff.on('error', (e) => (stderr += e.message));
