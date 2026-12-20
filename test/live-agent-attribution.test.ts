@@ -156,6 +156,36 @@ for (const clock of ['stable', 'rollback', 'forward'])
       assert.equal(aside.run, 'casks2', "the run's result is kept aside");
     });
 
+test('a scan during a cancelled turn cannot turn an unrecorded tool write into a personal edit', async (t) => {
+  const room = memoryRoom();
+  const browser = sender(t, room);
+  await until(() => browser.state === 'live', 'joined');
+  const home = homeDevice(t, room, ['took', 'executed', 'rollback']).start();
+  await until(() => home.state === 'live', 'home joined');
+  const f = 'compositions/shared.json';
+  home.edit(f, { title: 'original' });
+  await until(() => !!room.saved.files[f], 'base landed');
+  const chat = 'cscan';
+  const ask = browser.ask(chat, mac, { text: 'edit' });
+  await until(() => home.ran(chat) === 1, 'took');
+  home.go();
+  await until(() => home.ran(chat, 'executed') === 1 && runs(room, chat) === 1, 'first tool landed');
+  assert.ok(browser.asks.abandon(ask.id));
+  await until(() => !waits(room, ask.id), 'cancelled');
+  home.partition();
+  fs.writeFileSync(path.join(home.dir, f), JSON.stringify({ title: 'original', forbidden: true }));
+  home.edit(f, { personal: 1 }, { merge: true });
+  await until(() => home.ran(f, 'edited') === 2, 'personal edit discovered the tool write');
+  home.heal();
+  home.go();
+  await until(() => home.fenced.some((x) => x.ask === ask.id), 'fenced');
+  await until(() => JSON.stringify(room.saved.files[f]).includes('"personal"'), 'personal field sent');
+  assert.deepEqual(room.saved.files[f], { title: 'original', personal: 1 });
+  assert.doesNotMatch(JSON.stringify(room.applied), /forbidden/);
+  assert.ok(home.fenced.some((x) => x.review?.includes(f)));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home.dir, '.moga', 'fenced', ask.id, f), 'utf8')).forbidden, true);
+});
+
 // Op set after cancellation: roll the child's clock back, tool write,
 // personal edit, partition, heal, finish. Every seed includes both writers
 // twice, with a randomized middle and a final personal edit before flush.

@@ -157,10 +157,9 @@ export class Fences {
       for (const f of later) this.later.add(f);
       const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
       const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
-      const review =
-        run.historyHead !== undefined && !afterMarker(this.dir, run.historyHead)
-          ? kept.files.filter((f) => f in local && local[f] !== undefined && !f.startsWith('chats/'))
-          : [];
+      const commits = afterMarker(this.dir, run.historyHead);
+      const scanned = new Set(commits?.filter(unattributed).flatMap((c) => c.changes.map((x) => x.path)));
+      const review = kept.files.filter((f) => !f.startsWith('chats/') && local[f] !== undefined && (!commits || scanned.has(f)));
       markReview(this.dir, ask.id, ask.chat, review);
       c.write(kept.files, kept.back);
       // A restored file can still carry the person's edits. Keep those pending even after recording the write's stamp.
@@ -350,12 +349,14 @@ export function noteFenced(
 
 const isScan = (c: history.Commit) => ['outside', 'files', 'start'].includes(c.op);
 
-/** Whether a commit is the run's: made by a turn that answered the run's message in its conversation. Any other is
- * someone else's: the person in the Studio or an editor (`outside`), another conversation (its operations, or its own
- * file tools: `files`), an outside agent, or a turn of the person's own in the same conversation. */
+// A scan without a turn can collect an uncommitted tool write just before a personal operation.
+// After a crash even a different turn's scan may have collected the interrupted tool's files.
+const unattributed = (c: history.Commit) => isScan(c) && !c.author.by;
+
+/** Whether a commit is the run's, or cannot be separated from it. */
 function runsOwn(dir: string, run: Attribution): (c: history.Commit) => boolean {
   const turns = turnsOf(dir, run);
-  return (c) => (run.recovery && isScan(c)) || (c.author.by?.chat === run.chat && (turns === null || turns.has(c.author.by.message)));
+  return (c) => (run.recovery ? isScan(c) : unattributed(c)) || (c.author.by?.chat === run.chat && (turns === null || turns.has(c.author.by.message)));
 }
 
 /** The turns that answered the run's message: the conversation's replies after it, up to the person's next message.
@@ -393,7 +394,7 @@ export function theirEdits(project: { dir: string }, run: Attribution, files: st
   return new Set(
     files.filter((f) => {
       const c = by.get(f);
-      return !!c && !c.synced && !own(c) && !touched.has(f);
+      return !!c && !c.synced && !touched.has(f);
     }),
   );
 }

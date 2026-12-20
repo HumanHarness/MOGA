@@ -53,9 +53,11 @@ export function homeDevice(t: TestContext, room: Room, gates: string[], token = 
       return fenced;
     },
     start() {
+      fenced = [];
       const me = fork(CHILD, [JSON.stringify({ dir, state, device: mac, gates })], { execArgv: process.execArgv, stdio: 'inherit' });
       child = me;
       me.on('message', (m: { t: string; id: string; text: string; state: string; fenced?: SyncStatus['fenced'] } & Stage) => {
+        if (child !== me) return;
         if (m.t === 'stage')
           stages.push({
             stage: m.stage,
