@@ -2,6 +2,7 @@
 // lives in memory while the tab is open and is mirrored to the origin private file system (OPFS), where it survives a
 // reload and where the service worker (sw.ts) serves media/ to the stage. First visit: an empty project; the sample is
 // opened from the Marketplace like any project there (its components' builds come with the page: web/vite.config.ts).
+import { workerWrite } from './worker-write.ts';
 import { Buffer } from 'buffer';
 import fs, { touched, vol, written } from './node/fs.ts';
 import { backCold, backed, backWith, forget, type ByteSource, type ColdSource } from './node/handles.ts';
@@ -74,35 +75,7 @@ async function opfs(): Promise<FileSystemDirectoryHandle> {
 // (iOS 18 and earlier) has getFileHandle but no createWritable, so the write goes to a worker with a sync access handle
 // (opfs-writer.ts). If neither works the project stays in memory for this visit: the tab still starts.
 const canCreateWritable = typeof FileSystemFileHandle !== 'undefined' && 'createWritable' in FileSystemFileHandle.prototype;
-let writer: Worker | null = null;
-let writerBroken = false;
-let nextWrite = 0;
-const pendingWrites = new Map<number, { resolve: () => void; reject: (e: Error) => void }>();
-function opfsWriter(): Worker {
-  if (writer) return writer;
-  const w = new Worker(new URL('./opfs-writer.ts', import.meta.url), {
-    type: 'module',
-  });
-  w.onmessage = (e: MessageEvent<import('./opfs-writer.ts').WriteReply>) => {
-    const p = pendingWrites.get(e.data.id);
-    pendingWrites.delete(e.data.id);
-    if (e.data.quota) p?.reject(new DOMException(e.data.error, 'QuotaExceededError'));
-    else if (e.data.error) p?.reject(new Error(e.data.error));
-    else p?.resolve();
-  };
-  w.onerror = (e) => {
-    for (const p of pendingWrites.values()) p.reject(new Error(e.message || 'OPFS writer failed'));
-    pendingWrites.clear();
-  };
-  return (writer = w);
-}
-function writeInWorker(path: string, data: Uint8Array): Promise<void> {
-  const id = ++nextWrite;
-  return new Promise((resolve, reject) => {
-    pendingWrites.set(id, { resolve, reject });
-    opfsWriter().postMessage({ id, path, data });
-  });
-}
+const writeInWorker = workerWrite(() => new Worker(new URL('./opfs-writer.ts', import.meta.url), { type: 'module' }));
 // Every file is replaced whole or not at all, so a tab ended mid-write (jetsam on an iPad, a crash, a reload) leaves the
 // old file, never a cut one. createWritable writes to a swap file the browser puts in place on close (the standard);
 // the worker writes beside the file and moves it in (opfs-writer.ts).
@@ -120,15 +93,7 @@ async function writeOpfs(root: FileSystemDirectoryHandle, rel: string, data: Uin
     await w.close();
     return;
   }
-  if (writerBroken) return;
-  try {
-    await writeInWorker(`${OPFS_DIR}/${rel}`, data);
-  } catch (err) {
-    // A full disk is temporary and affects only this write, not the worker.
-    if ((err as Error)?.name === 'QuotaExceededError') throw err;
-    writerBroken = true;
-    console.warn('[moga] this browser cannot write to OPFS; the project is kept in memory for this visit', err);
-  }
+  await writeInWorker(`${OPFS_DIR}/${rel}`, data);
 }
 /** Writes a small file and resolves once it is in browser storage to stay, not at the next mirror: what live sync keeps
  * of who this copy is before a change goes out (ops/live-sync.ts host.keep, the phone app's engine). Rejects when the
@@ -137,10 +102,9 @@ export async function keepThrough(abs: string, text: string): Promise<void> {
   const data = new TextEncoder().encode(text);
   fs.writeFileSync(abs, data);
   await alone(async () => {
-    if (local.memory || (!canCreateWritable && writerBroken)) throw new Error('this browser cannot write to OPFS');
+    if (local.memory) throw new Error('this browser cannot write to OPFS');
     const root = await opfs();
     await writeOpfs(root, abs.slice(ROOT.length + 1), data);
-    if (!canCreateWritable && writerBroken) throw new Error('this browser cannot write to OPFS');
     remember(abs, data);
   });
 }
@@ -278,7 +242,7 @@ export async function boot(kept?: string | null): Promise<{ fresh: boolean }> {
     () => readStart(root, kept),
     ({ empty }) => keepSentinel(root, empty ? 'start' : 'first'),
   );
-  local.writing(false);
+  local.writing(waiting());
   // the start is done once moga.ts start has made its own writes (local.started)
   return { fresh: !any };
 }
@@ -334,8 +298,7 @@ async function readStart(root: FileSystemDirectoryHandle, kept: string | null | 
 async function keepSentinel(root: FileSystemDirectoryHandle, why: Why) {
   try {
     const wrote = await sentinel.keep(root, why, (data) => writeOpfs(root, SENTINEL, data));
-    if (writerBroken) sentinel.lost(why);
-    else if (wrote) tell([`${ROOT}/${SENTINEL}`]);
+    if (wrote) tell([`${ROOT}/${SENTINEL}`]);
   } catch {
     // keep let go of the generation (storage-loss.ts lost)
   }
@@ -441,7 +404,6 @@ async function seed(root: FileSystemDirectoryHandle | null) {
       remember(f, data);
       touched.delete(f);
     } catch (err) {
-      if ((err as Error)?.name !== 'QuotaExceededError') throw err;
       failed(f, err);
     }
   }
@@ -527,7 +489,10 @@ async function mirrorSession(root: FileSystemDirectoryHandle, abs: string) {
 
 function flushOnce(): Promise<void> {
   // one tab's mirror at a time, so another tab's never lands in the middle of this one's (tabs.ts)
-  return alone(mirror).finally(() => local.writing(waiting()));
+  return Promise.resolve()
+    .then(() => alone(mirror))
+    .catch((err) => console.warn('[moga] mirror unavailable', err))
+    .finally(() => local.writing(waiting()));
 }
 async function mirror(): Promise<void> {
   // a tab that started in memory stores nothing this visit (boot)
@@ -537,18 +502,19 @@ async function mirror(): Promise<void> {
   // files but no moga.json (formal/opfs/OpfsMirror.tla, DirFirst)
   const gone = (p: string) => !fs.existsSync(p);
   const order = (ps: string[]) => ps.sort((a, b) => (gone(a) === gone(b) ? (gone(a) ? a.length - b.length : 0) : gone(a) ? -1 : 1));
-  let paths = order([...touched].filter((p) => p.startsWith(ROOT + '/')));
-  for (const p of paths) touched.delete(p);
+  const claimed = order([...touched].filter((p) => p.startsWith(ROOT + '/')));
+  for (const p of claimed) touched.delete(p);
+  try {
+    await mirrorPaths(claimed, order);
+  } catch (err) {
+    for (const p of claimed) failed(p, err);
+  }
+}
+async function mirrorPaths(paths: string[], order: (paths: string[]) => string[]) {
   // an idle tab still looks every few seconds (storage-loss.ts LOOK_EVERY)
   if (!paths.length && !look && !sentinel.idle()) return;
   look = false;
-  let root: FileSystemDirectoryHandle;
-  try {
-    root = await opfs();
-  } catch (err) {
-    for (const p of paths) failed(p, err);
-    return;
-  }
+  const root = await opfs();
   // the browser emptied storage under the open tab (or another tab found it so and wrote its memory back): the whole of
   // memory is written again, not only what changed (StorageLoss.tla, StorageTabs.tla); then the mirror's own file, so
   // the next mirror does not take it for emptied again

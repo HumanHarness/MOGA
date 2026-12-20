@@ -7,7 +7,8 @@ import { Project } from '../../ops/project.ts';
 // web/src/engine-draw.ts in the bundle (vite.config.ts tabModules)
 import { stageCss } from './engine-draw.ts';
 import { EngineRenderer } from '../../ops/engine-draw.ts';
-import { registry } from '../../ops/registry.ts';
+import { acknowledgement, outerRun } from './acknowledge.ts';
+import { registry as kernel, UIStream } from '../../ops/registry.ts';
 import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts';
 import type { Context } from '../../ops/context.ts';
 import { openChats } from '../../ops/open-chats.ts';
@@ -95,7 +96,7 @@ export async function start(
   // listed with the others the person makes, so the Studio's project list switches back to it (as `moga serve` does);
   // once only: marked opened on every load, it went to the top of 最近 over the project the person was really in
   if (!listProjects().some((p) => p.id === idOf(PROJECT))) openProject(PROJECT);
-  bindEngine({ registry, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
+  bindEngine({ registry, confirm, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
   // the start's own writes are made: from now on a write in a tab in memory is a change to lose, and the page keeps
   // the mark of the stored projects (local-copy.ts)
   local.started();
@@ -188,8 +189,6 @@ export async function op<T>(name: string, input: object = {}): Promise<T> {
   return (await registry.run(name, input, context())) as T;
 }
 
-export { registry };
-
 /** Reads from browser storage the projects an operation works on before it runs: the one it runs in, and any it names
  * (duplicate_project's id, open_project's dir), so it never sees a project with only its moga.json. */
 export async function projectsFor(name: string, input: unknown, c?: Context): Promise<void> {
@@ -203,8 +202,8 @@ export async function projectsFor(name: string, input: unknown, c?: Context): Pr
   // read, then its media's facts read ahead, as a request to it does (serve.ts)
   await Promise.all([...dirs].map((d) => ensureProject(d).then(() => ready(d))));
 }
-const runOp = registry.runOp.bind(registry);
-registry.runOp = async (name: string, input: unknown, c: Context) => {
+const runOp = kernel.runOp.bind(kernel);
+kernel.runOp = async (name: string, input: unknown, c: Context) => {
   await projectsFor(name, input, c);
   // a project deleted while the tab still serves it (the start project's context stays): an operation in it would
   // write its folder again without moga.json, and the tab would fail to start (formal/opfs/OpfsMirror.tla, GuardGone)
@@ -214,4 +213,10 @@ registry.runOp = async (name: string, input: unknown, c: Context) => {
   // (each project in JSON is converted when it opens), and every operation on one reads or writes it
   if (!formatReady() && !HOME_OPS.has(name)) await loadFormat();
   return runOp(name, input, c);
+};
+
+const confirm = acknowledgement(flush, () => !local.memory && !local.unsaved());
+export const registry = {
+  ...kernel,
+  run: outerRun(kernel.operations, kernel.run.bind(kernel), (result) => (result instanceof UIStream ? Promise.resolve(result) : confirm(result))),
 };

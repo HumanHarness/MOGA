@@ -1,16 +1,18 @@
-# Web edit acknowledgement at dfec94acf
+# Web edit acknowledgement
 
 Run with Node 26 from the checkout root. No install or build is needed.
 
     node formal/opfs/ack-research.mjs
 
-The script extracts the actual changed, flush, mirror, failed, resumeMirror, alone and writeOpfs functions and imports Local and leaveGuard. It models the operation, history commit, outer reply and forced close (a snapshot of completed writes). Lock scheduling, memfs, OPFS and worker messages are fakes. Gates stop close without sleeps. No real TSX merge, independent browser processes, timing benchmark, UI observation or crash recovery is claimed. The first and fourth tests characterize bugs in this revision. The candidate acknowledgement exists only in the harness. A read adds no wait or lock in that wrapper. The existing transport still requests an asynchronous flush after every response.
+The deterministic suite imports web/src/acknowledge.ts, web/src/worker-write.ts, web/src/opfs-writer.ts and the complete web/src/store.ts module. ack-module.mjs substitutes Vite asset lookup, peers, the generation sentinel, memfs and unused application services. The operation, history lock, OPFS and worker messages are simulated. Gates stop close without sleeps. Seeds 7814 and 9917 mix edits, nested changes, overlapping edits, reads, removal, quota refusal, resume and mirror passes. The browser regression in test/web-storage-full.test.ts immediately closes and reopens after each confirmed edit.
+
+The web registry waits after the outer call resolves. A reply with ok false and applied true carries the original result, including its commit when present. Never resubmit it to recover storage. The Studio keeps that result and reads cloud_sync_status.local. The 15-second acknowledgement deadline bounds the caller's wait while a slow close retains the lock. A fallback worker with no reply is terminated after 30 seconds to release its pending writes for retry. Neither deadline measures browser performance. The check covers the whole tab, so an unrelated pending or refused file can also withhold confirmation. A stream starts before its work completes and does not acknowledge an edit.
 
 ## Replay operations
 
 Use ack-ops.json as individual POST /api/ops/<name> inputs in a disposable fresh web project. Allow the first operation to reach storage and reopen before the second. Pause writable.close for ack.tsx or the history record during set_format. While paused, run the two reads separately. Compare the in-memory fps and local state with a fresh page after force-close at the edit response. A confirmed edit must reopen at 24 fps with matching history. Repeat with another tab holding moga-opfs, a quota refusal, and release followed by resume. Run new_project separately and check its main composition after reopening via list_projects. It has writes and calls new_composition internally. These are browser replay instructions, not operations executed here.
 
-## Findings and smallest change to try
+## Original observations and proposal at dfec94acf
 
 - ops/registry.ts 3003–3067 and ops/history.ts 318–357 finish the normal history change in memory and release its project lock before onChange. web/src/moga.ts 171 starts flush without waiting. The moga-opfs Web Lock serializes mirrors, not the reply. server/http.ts 530–537 sends ok, and web/src/engine-worker.ts 82–86, boot.ts 194–198 and engine.ts 83–87 finish the response before another flush. Either the lock or a file can still be pending. There is no atomic OPFS transaction across history and composition.
 - Local.copy ignores pending while Local.unsaved includes it. This contradicts the documented stored meaning in ops/registry/cloud.ts 105–109. beforeunload can warn only on a normal close after notification. No evidence of an explicit Studio saved toast. Separately, store.ts 123–130 swallows non-quota worker errors and skips subsequent writes. This clears even the guard and wrongly advances the baseline and peer notifications. It does not explain Chromium using createWritable.

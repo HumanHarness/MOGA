@@ -52,6 +52,7 @@ import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, 
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { followExtensions } from '../ops/extensions.ts';
 import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
+import { Unconfirmed } from '../core/unconfirmed.ts';
 import { errorCode } from '../core/error-code.ts';
 import { halfCopy } from '../ops/rel.ts';
 
@@ -536,6 +537,7 @@ export function createHandler(
             });
           return json(res, 200, { ok: true, result });
         } catch (e) {
+          if (e instanceof Unconfirmed) return json(res, 200, { ok: false, applied: true, result: e.result, error: e.message, ref: logError(`op.${name}`, e) });
           // the reference the person sees beside the message, which finds the error in the log (logs <ref>)
           return failed(res, 400, e, logError(`op.${name}`, e));
         }

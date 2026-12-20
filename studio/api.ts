@@ -157,7 +157,8 @@ async function observeOp<T>(
   const at = base.of(s)();
   try {
     const body = await (await request(at)).json();
-    if (!body.ok) throw failure(body);
+    // The edit already took effect. Keep its result and let cloud_sync_status report local storage.
+    if (!body.ok && !('applied' in body)) throw failure(body);
     // the export carries the Studio's own log: it would only repeat itself
     if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
     afterOp(name);
@@ -176,7 +177,7 @@ async function observeOp<T>(
  * is the caller's to note. */
 export async function rpcIn<N extends RpcName>(id: string, name: N, input: RpcInput<N>, signal?: AbortSignal): Promise<RpcResults[N]> {
   const body = await (await requestOperation(`${server()}/p/${id}`, name, input, signal)).json();
-  if (!body.ok) throw failure(body);
+  if (!body.ok && !('applied' in body)) throw failure(body);
   return body.result;
 }
 

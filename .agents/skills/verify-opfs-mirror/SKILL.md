@@ -66,6 +66,10 @@ The original 24 configs do not split a lazy read at the await in `store.ts take`
 
 `test/web-tabs.test.ts` runs the mirror directly in blank tabs when built with its test entry. Replay the two sequences with seeds 7814 and 9917 in `web/test/mirror-exercise.ts`. They use distinct paths in one project. The deterministic cases inject a recursive deletion during a read, a refused removal, interrupted startup files and a merge queued behind an operation through a full retry budget.
 
+## Web edit acknowledgement
+
+Run `node formal/opfs/ack-research.mjs` with Node 26. See `formal/opfs/ack-research.md` for the module fixtures and the forced-close browser replay. `Acknowledgement.tla` checks two successive edits, each with a composition and history. Every confirmed generation must be present or superseded in both files at any possible close. `EarlyReply` and `SilentWriter` must violate `Durable`. This assumes whole-file writes and a single tab. It does not prove lock progress, merge semantics or recovery from a close before acknowledgement.
+
 ## Full or emptied storage
 
 `StorageLoss.tla` models one tab whose storage may be full at the first start, refuse a write, or be emptied under the

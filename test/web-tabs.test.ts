@@ -257,9 +257,9 @@ for (const fallback of [false, true])
         },
         fallback ? 'createSyncAccessHandle' : 'createWritable',
       );
-      assert.ok((await say(page, 'one', 'unsaved')).ok);
+      assert.equal((await say(page, 'one', 'unsaved')).ok, false);
       const failures = () => worker.evaluate(() => (globalThis as { quota?: { failures: number } }).quota!.failures);
-      for (let i = 0; i < 20 && (await failures()) < 3; i++) await source(page);
+      for (let i = 0; i < 50 && (await failures()) < 3; i++) await page.waitForTimeout(100);
       assert.equal(await failures(), 3);
       assert.match((await source(page))!, /unsaved/);
       assert.doesNotMatch(await stored(), /unsaved/);

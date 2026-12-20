@@ -109,10 +109,10 @@ test('a write storage refused: the project says which files are only in this tab
   assert.equal(local.unsaved(), false);
 });
 
-test('a write still on its way to storage is not said in the status, but the page asks before the tab closes', () => {
+test('a write still on its way to storage is pending in the status, but the page asks before the tab closes', () => {
   const local = new Local();
   local.writing(true);
-  assert.deepEqual(local.copy('/moga/project'), { state: 'stored' });
+  assert.deepEqual(local.copy('/moga/project'), { state: 'pending' });
   assert.equal(local.unsaved(), true);
   local.writing(false);
   assert.equal(local.unsaved(), false);

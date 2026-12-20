@@ -22,6 +22,10 @@ const EXPECT = {
 
 check(here, 'OpfsMirror', EXPECT, [
   {
+    module: 'Acknowledgement',
+    expect: { Acknowledgement: 'pass', EarlyReply: 'Durable violated', SilentWriter: 'Durable violated' },
+  },
+  {
     module: 'LazyRead',
     expect: {
       LazyRead: 'pass',
