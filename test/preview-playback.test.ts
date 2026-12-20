@@ -10,6 +10,7 @@ function bridge(file: string) {
   return transformSync(source, { loader: file.endsWith('tsx') ? 'tsx' : 'ts', format: 'cjs', jsxFactory: 'jsx' }).code;
 }
 const preview = bridge('preview-stage.ts');
+const feedbackCode = bridge('feedback.ts');
 const native = bridge('native-stage.tsx');
 const signal = <T>(value: T) => Object.assign(() => value, { set: (next: T) => (value = next) });
 type Ref = { postMessage(data: string): void };
@@ -29,6 +30,8 @@ function studio() {
   const identity = (x: unknown) => x;
   const imports = {
     scoped: signal,
+    scopedLinked: identity,
+    batch: (f: () => void) => f(),
     signal,
     scopedComputed: identity,
     untracked: (f: () => unknown) => f(),
@@ -40,6 +43,7 @@ function studio() {
     geometryQueries: () => ({ reset: noop }),
     holdWhile: noop,
     frameGate: noop,
+    shown: noop,
     here: () => ({ run: (f: () => void) => f() }),
     bind: identity,
     cleanup: (f: () => void) => (close = f),
@@ -87,10 +91,12 @@ function studio() {
     });
     return module.exports;
   }
+  const feedback = run(feedbackCode) as { seek(t: number): void };
+  Object.assign(imports, feedback, { workArea: noop });
   const p = run(preview) as {
     attachStage(ref: Ref): void;
     releaseStage(ref: Ref): void;
-    onMessage(data: string): void;
+    onMessage(data: string, source?: Ref): void;
     load(): void;
     ready(): boolean;
   };
@@ -121,7 +127,25 @@ function studio() {
     renderer.onTime({ t: frame / 30 });
   };
   const last = () => sent.at(-1);
-  return { p, play, playing, playhead, composition, span, ready, time, last, sent, renderer, close: () => close() };
+  return {
+    p,
+    mount,
+    seek(t: number) {
+      feedback.seek(t);
+      effects.at(-1)!();
+    },
+    play,
+    playing,
+    playhead,
+    composition,
+    span,
+    ready,
+    time,
+    last,
+    sent,
+    renderer,
+    close: () => close(),
+  };
 }
 
 test('one play, a refresh between UI samples resumes on the last reported frame', () => {
@@ -197,7 +221,7 @@ test('an explicit move, a layer loop and the end of the film each supersede the 
 });
 
 test('monkey: each refresh holds the model frame across playback commands and delayed replies', () => {
-  const ops = ['tick', 'burst', 'load', 'loaded', 'stale', 'pause', 'play', 'seek', 'rewind'] as const;
+  const ops = ['same', 'tick', 'burst', 'load', 'loaded', 'stale', 'pause', 'play', 'seek', 'rewind'] as const;
   for (let seed = 1; seed <= 12; seed++) {
     const s = studio();
     let state = seed;
@@ -206,12 +230,12 @@ test('monkey: each refresh holds the model frame across playback commands and de
     let pending = 0;
     for (let i = 0; i < 300; i++) {
       state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-      const op = ops[state % ops.length]!;
+      const op = ops[(state >>> 8) % ops.length]!;
       const why: string = JSON.stringify({ seed, i, op, frame, playing, pending });
       switch (op) {
         case 'tick':
         case 'burst':
-          if (playing && !pending) s.time(++frame, op === 'tick' ? 90 : 5);
+          if (playing) s.time(++frame, op === 'tick' ? 90 : 5);
           break;
         case 'load':
           s.p.load();
@@ -229,6 +253,12 @@ test('monkey: each refresh holds the model frame across playback commands and de
           s.ready();
           pending = 0;
           assert.deepEqual(s.last(), { type: playing ? 'play' : 'frame', t: frame / 30 }, why);
+          break;
+        case 'same':
+          frame = Math.round(s.playhead() * 30);
+          s.seek(frame / 30);
+          playing = false;
+          assert.equal(s.playhead(), frame / 30, why);
           break;
         case 'pause':
         case 'seek':
@@ -254,5 +284,143 @@ test('monkey: each refresh holds the model frame across playback commands and de
       }
     }
     s.close();
+    const before = [s.playhead(), s.playing(), s.sent.length];
+    s.time(200, 100);
+    s.ready();
+    s.renderer.onEnded();
+    assert.equal(s.p.ready(), false);
+    assert.deepEqual([s.playhead(), s.playing(), s.sent.length], before);
   }
+});
+
+test('a batched seek to the displayed sample overrides a newer stage report', () => {
+  const s = studio();
+  s.play();
+  s.time(56);
+  s.time(57);
+  s.p.load();
+  s.seek(56 / 30);
+  s.ready();
+  assert.deepEqual(s.last(), { type: 'frame', t: 56 / 30 });
+});
+
+test('a queued end cannot move a paused playhead', () => {
+  const s = studio();
+  s.play();
+  s.time(56);
+  s.play(false);
+  s.renderer.onEnded();
+  assert.equal(s.playhead(), 56 / 30);
+});
+
+test('queued reports from the previous composition cannot advance or end the next one', () => {
+  const s = studio();
+  s.play();
+  s.time(56);
+  s.composition.set('other');
+  s.p.load();
+  s.time(57, 90);
+  s.renderer.onEnded();
+  s.ready();
+  assert.deepEqual(s.last(), { type: 'play', t: 56 / 30 });
+});
+
+test('released renderer callbacks are inert even after replacement', () => {
+  const s = studio();
+  s.play();
+  s.time(56);
+  s.close();
+  const next = s.mount();
+  const count = s.sent.length;
+  s.ready();
+  s.time(57, 90);
+  s.renderer.onEnded();
+  assert.equal(s.p.ready(), false);
+  assert.equal(s.sent.length, count);
+  next.onLoaded({ fps: 30, duration: 10 });
+  assert.deepEqual(s.last(), { type: 'play', t: 56 / 30 });
+  s.close();
+});
+
+test('Web engine messages resume at 57 after overlapping loads and ignore a retired port', async () => {
+  const s = studio();
+  s.close();
+  const frames: number[] = [];
+  const replies: Command[] = [];
+  let receive: (e: { data: string }) => void;
+  let report!: (event: object) => void;
+  const port = { postMessage: (data: string) => receive({ data }) };
+  s.p.attachStage(port);
+  const send = (data: string) => {
+    replies.push(JSON.parse(data));
+    s.p.onMessage(data, port);
+  };
+  const imports = {
+    served: () => true,
+    comparisonSound: () => ({ load() {} }),
+    engineMixer: () => null,
+    configChange: () => null,
+    colourChanges: () => [],
+    workingChange: () => null,
+    secondsOf: (n: number) => n / 30,
+    frameOf: (t: number) => Math.round(t * 30),
+    openEngine: async (_canvas: unknown, callback: typeof report) => {
+      report = callback;
+      return {
+        ask: async () => ({ answer: { diagnostics: [], rate: { num: 30, den: 1 }, duration: 10 } }),
+        play: (frame: number) => frames.push(frame),
+        pause: async () => 57,
+      };
+    },
+  };
+  runInNewContext(bridge('../../runtime/engine-stage.ts'), {
+    module: {},
+    require: () => imports,
+    URL,
+    URLSearchParams,
+    window: { origin: 'null', nsh: { postMessage: send } },
+    document: { baseURI: 'https://example.test/runtime/engine-stage.html', getElementById: () => ({}) },
+    fetch: async () => ({ text: async () => '', json: async () => ({ entry: 'cards', files: {} }) }),
+    addEventListener: (_event: string, cb: typeof receive) => (receive = cb),
+  });
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+  await flush();
+  assert.equal(s.p.ready(), true, JSON.stringify(replies));
+  assert.ok(!replies.some((r) => r.type === 'error'), JSON.stringify(replies));
+  s.play();
+  report({ moga: 'time', frame: 56 });
+  report({ moga: 'time', frame: 57 });
+  assert.equal(s.playhead(), 56 / 30);
+  s.p.load();
+  s.p.load();
+  await flush();
+  assert.equal(replies.filter((r) => r.type === 'loaded').length, 2);
+  assert.deepEqual(frames, [0, 57]);
+  s.p.releaseStage(port);
+  const replacement = s.mount();
+  replacement.onLoaded({ fps: 30, duration: 10 });
+  report({ moga: 'time', frame: 88 });
+  report({ moga: 'ended', frame: 300 });
+  assert.equal(s.playing(), true);
+  s.play(false);
+  assert.equal(s.playhead(), 57 / 30);
+  s.close();
+});
+
+test('native load already compiling when replaced keeps its own sequence', () => {
+  const s = studio();
+  s.play();
+  s.time(56);
+  s.time(57);
+  s.p.load();
+  const first = s.last()!.seq!;
+  s.p.load();
+  const second = s.last()!.seq!;
+  assert.ok(second > first);
+  const count = s.sent.length;
+  s.renderer.onLoaded({ seq: first, fps: 30, duration: 10 });
+  assert.equal(s.sent.length, count);
+  s.renderer.onLoaded({ seq: second, fps: 30, duration: 10 });
+  assert.deepEqual(s.last(), { type: 'play', t: 57 / 30 });
+  s.close();
 });

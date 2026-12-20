@@ -22,6 +22,7 @@ import { bind, here } from '../scope';
 
 type Rate = { num: number; den: number };
 type Loaded = {
+  seq?: number;
   width: number;
   height: number;
   fps: number;
@@ -66,7 +67,7 @@ const makeStage = () =>
     },
     {
       loaded: Loaded;
-      error: { message: string };
+      error: { message: string; seq?: number };
       time: { t: number; boxes?: EngineBox[]; viewpoint?: number };
       ended: Record<string, never>;
       shown: { request: number; t: number };
@@ -224,7 +225,10 @@ export function EngineView(props: {
   let hidden: string[] = [];
   const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
   // in the window's scope, after an await too
-  const say = (m: object) => w.run(() => props.onMessage(JSON.stringify(m)));
+  let closed = false;
+  const say = (m: object) => {
+    if (!closed) w.run(() => props.onMessage(JSON.stringify(m)));
+  };
 
   // requests of the renderer's protocol session, each answered once by its id
   let nextAsk = 0;
@@ -443,6 +447,7 @@ export function EngineView(props: {
   queueMicrotask(() => say({ type: 'hello', engine: true }));
   cleanup(() =>
     w.run(() => {
+      closed = true;
       props.release?.(ref);
       for (const [, p] of waiting) p.fail(new Error('stage closed'));
       waiting.clear();
@@ -464,6 +469,7 @@ export function EngineView(props: {
       view={view()}
       viewpoint={props.viewpoint?.() ?? null}
       onLoaded={bind(async (d: Loaded) => {
+        if (closed || (d.seq !== undefined && d.seq !== (seq ?? 0))) return;
         meta = d;
         stageNames(d.media ?? null);
         say({
@@ -483,7 +489,9 @@ export function EngineView(props: {
         // drawn after it asks no answer (`frame` without `request`), so nothing else would tell
         if (follow.length) await sayFollowed();
       })}
-      onError={bind((d: { message: string }) => say({ type: 'error', seq, message: d.message }))}
+      onError={bind((d: { message: string; seq?: number }) => {
+        if (d.seq === undefined || d.seq === (seq ?? 0)) say({ type: 'error', seq, message: d.message });
+      })}
       onShown={bind(async (d: { request: number; t: number }) => {
         if (follow.length) await sayFollowed();
         say({ type: 'shown', ...d });

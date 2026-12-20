@@ -223,13 +223,13 @@ enum Fetched {
 /// as the composition many times over: two at once held 65 MB more at their peak).
 struct Loader {
     asks: Sender<Ask>,
-    answers: Receiver<Fetched>,
+    answers: Receiver<(u64, Fetched)>,
 }
 
 /// What the loader is asked.
 enum Ask {
     /// a load's URL; `tuned` when it carries values tuned and not yet written, so its source is no base for a tune
-    Load { url: String, tuned: bool },
+    Load { seq: u64, url: String, tuned: bool },
     /// values tuned on what was loaded last (`tune`), with the tune's number (`Stage::tunes`)
     Tune(Tune, u64),
 }
@@ -277,15 +277,17 @@ impl Loader {
                     let (mut load, mut tune) = (None, None);
                     for ask in std::iter::once(first).chain(asked.try_iter()) {
                         match ask {
-                            Ask::Load { url, tuned } => {
-                                load = Some((url, tuned));
+                            Ask::Load { seq, url, tuned } => {
+                                load = Some((seq, url, tuned));
                                 tune = None;
                             }
                             Ask::Tune(t, seq) => tune = Some((t, seq)),
                         }
                     }
                     let mut answered = vec![];
-                    if let Some((url, tuned)) = load {
+                    // A load already compiling can finish after the next one was requested.
+                    let load_seq = load.as_ref().map_or(0, |(seq, _, _)| *seq);
+                    if let Some((_, url, tuned)) = load {
                         let origin = url
                             .split_once("/api/engine-source")
                             .map(|(o, _)| o.to_owned());
@@ -334,7 +336,7 @@ impl Loader {
                         answered.push(retune(&t, seq, untuned.as_ref()));
                     }
                     for fetched in answered {
-                        if answer.send(fetched).is_err() {
+                        if answer.send((load_seq, fetched)).is_err() {
                             return;
                         }
                     }
@@ -897,7 +899,7 @@ impl Stage {
             let Some(loader) = &self.loader else {
                 return;
             };
-            let fetched = match loader.answers.try_recv() {
+            let (load_seq, fetched) = match loader.answers.try_recv() {
                 Ok(fetched) => fetched,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
@@ -965,25 +967,25 @@ impl Stage {
                             self.last = None;
                             self.edited();
                             self.drawn = hash;
-                            self.loaded(events);
+                            self.loaded(load_seq, events);
                         }
                         Err(message) => {
                             self.drawn = 0;
                             self.opened = Some(message.clone());
-                            events.push(("error", json!({ "message": message })));
+                            events.push(("error", json!({ "seq": load_seq, "message": message })));
                         }
                     }
                 }
                 Fetched::Unchanged(hash) if self.shown.is_some() && self.drawn == hash => {
                     self.last = None;
-                    self.loaded(events);
+                    self.loaded(load_seq, events);
                 }
                 // the same source as one that did not open: answered as it was
                 Fetched::Unchanged(_) => events.push((
                     "error",
-                    json!({ "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
+                    json!({ "seq": load_seq, "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
                 )),
-                Fetched::Failed(message) => events.push(("error", json!({ "message": message }))),
+                Fetched::Failed(message) => events.push(("error", json!({ "seq": load_seq, "message": message }))),
                 // a newer tune was taken meanwhile: it is drawn, or the loader answers it next
                 Fetched::Tuned { seq, .. } | Fetched::Untuned(_, seq) if seq != self.tunes => {}
                 Fetched::Tuned {
@@ -1058,7 +1060,7 @@ impl Stage {
     }
 
     /// Answers a load with what is drawn.
-    fn loaded(&self, events: &mut Vec<(&'static str, JsonValue)>) {
+    fn loaded(&self, seq: u64, events: &mut Vec<(&'static str, JsonValue)>) {
         let Some(loaded) = &self.shown else {
             return;
         };
@@ -1066,6 +1068,7 @@ impl Stage {
         events.push((
             "loaded",
             json!({
+                "seq": seq,
                 // the media files it names, as compiled (imports, constants and component inputs followed); null when
                 // they cannot all be told: the Studio draws it again when one of them changes
                 "media": files_named(c),
@@ -1263,7 +1266,9 @@ impl GpuRenderer for Stage {
             // remake the preview after 16 s
             "load" => match value.and_then(JsonValue::as_str) {
                 Some(load) if self.source.as_deref() != Some(load) => {
-                    let url = load.split_once(' ').map_or(load, |(_, url)| url);
+                    let (seq, url) = load
+                        .split_once(' ')
+                        .map_or((0, load), |(n, url)| (n.parse().unwrap_or(0), url));
                     if let Some((origin, _)) = url.split_once("/api/engine-source") {
                         self.origin = origin.to_owned();
                     }
@@ -1271,6 +1276,7 @@ impl GpuRenderer for Stage {
                         .split_once('?')
                         .is_some_and(|(_, q)| q.split('&').any(|p| p.starts_with("tune=")));
                     self.ask(Ask::Load {
+                        seq,
                         url: url.to_owned(),
                         tuned,
                     });
@@ -1986,5 +1992,24 @@ mod tests {
         ));
         assert!(!tracks(r#"<Video id="a" src="a.mp4" w={100} h={100} />"#));
         assert!(!tracks(r#"<Rect id="r" w={10} h={10} />"#));
+    }
+
+    #[test]
+    fn a_late_load_answers_with_its_own_number() {
+        let (asks, requests) = channel();
+        let (reply, answers) = channel();
+        let mut stage = Stage {
+            loader: Some(Loader { asks, answers }),
+            ..Stage::default()
+        };
+        stage.set_prop("load", Some(&json!("41 same-url")));
+        let Ask::Load { seq, .. } = requests.try_recv().unwrap() else {
+            panic!("expected load")
+        };
+        stage.set_prop("load", Some(&json!("42 same-url")));
+        reply.send((seq, Fetched::Failed("old".into()))).unwrap();
+        let mut events = vec![];
+        stage.take_loaded(&mut events);
+        assert_eq!(events, [("error", json!({ "seq": 41, "message": "old" }))]);
     }
 }

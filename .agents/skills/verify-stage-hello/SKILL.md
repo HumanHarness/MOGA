@@ -25,6 +25,19 @@ The same runner checks `formal/stage/StagePageKind.tla`: the web view ends on th
 
 The same runner checks `formal/stage/PreviewReload.tla` after the first paint. Selection, disclosure, hover, playhead and layout can update overlays or the viewport. The stage loads its document for a changed content input or recovery. The model bounds outstanding generations so TLC can explore replies arriving out of order and a layout change during a load. Four fault configurations restore a layout- or same-document tab-triggered load, accept an obsolete reply, or reapply a stale bake tier. Replay selection, disclosure, viewport resize and inline navigation in a running Studio with `URL=<origin> node formal/stage/replay-reload.mjs <composition> <inline-composition> <child>`. It checks the stage messages and document requests.
 
+### Playback during a refresh
+
+`formal/stage/PreviewPlayback.tla` starts at frame 56. It splits elapsed time since the last playhead sample at 1000/15 ms. A report of 57 before the next sample must survive a refresh or pause. A batched seek to 56, rewind, loop or end takes precedence. Run `node --test test/preview-playback.test.ts` for the Studio bridges, the Web engine page with a controlled engine, and seeded playback commands.
+
+| Config | Expected |
+| --- | --- |
+| PreviewPlayback | HoldsFrame and IgnoresLate hold |
+| SampledResume | HoldsFrame fails when loaded resumes at the sample (5fc552475) |
+| EqualSeek | HoldsFrame fails when a seek to the sample counts as following |
+| OldLoaded, ReleasedPort, InactiveReport | IgnoresLate fails for a superseded load, retired view, or report outside active playback |
+
+Web engine loadGen drops superseded work and loaded echoes seq. Native coalesces waiting loads but a compile already started can answer. Its loader carries seq back to EngineView. Both can report time before a same-target refresh completes. The model collapses older pending loads into one obsolete reply. It checks late time and ended after pause, during a target change and from released views. Neither sender identifies individual plays in these messages. Once the same view is playing again, a queued report from an earlier play is indistinguishable. The model assumes current reports there. It covers Studio commands only. Display timing and the last image belong to the native renderer.
+
 ## Run
 
 ```

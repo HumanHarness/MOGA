@@ -64,6 +64,9 @@ const tlc = jar();
 const java = process.env.JAVA ?? 'java';
 let wrong = 0;
 const cases = [
+  { model: 'PreviewPlayback', cfg: 'PreviewPlayback', want: 'pass' },
+  ...['SampledResume', 'EqualSeek'].map((cfg) => ({ model: 'PreviewPlayback', cfg, want: 'HoldsFrame violated' })),
+  ...['ReleasedPort', 'InactiveReport', 'OldLoaded'].map((cfg) => ({ model: 'PreviewPlayback', cfg, want: 'IgnoresLate violated' })),
   { model: 'PreviewReload', cfg: 'PreviewReload', want: 'pass' },
   { model: 'PreviewReload', cfg: 'ReloadOnTab', want: 'OnlyContentReloads violated' },
   { model: 'PreviewReload', cfg: 'ReloadOnLayout', want: 'OnlyContentReloads violated' },

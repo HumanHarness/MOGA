@@ -11,7 +11,7 @@ import { previewMotion, previewScale } from './preview-quality';
 import { previewMapping } from './held-mapping';
 import { asksItself, loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
-import { looking, playFrom, workArea } from './feedback';
+import { looking, playFrom, seekCount, workArea } from './feedback';
 import { drawnId, followed, followList, onBoxes, picksKey, type FollowedBox } from './stage-follow';
 import { comparing } from './compare';
 import { compareClock } from './compare-clock';
@@ -68,6 +68,7 @@ export const st = perScope(() => ({
   /** Frames reported by the stage during the current playback run, and when the first landed (ms). */
   playFrames: 0,
   playAt: 0,
+  seeksAtPlay: 0,
   /** When the Studio's playhead last followed the playing stage (ms), the time it was set to, and the stage's last time. */
   headAt: 0,
   headT: -1,
@@ -90,10 +91,11 @@ export const post = (m: object) => {
 function heldTime() {
   const own = st();
   const t = untracked(playhead);
-  return own.lastT >= 0 && t === own.headT ? own.lastT : t;
+  return own.lastT >= 0 && t === own.headT && own.seeksAtPlay === untracked(seekCount) ? own.lastT : t;
 }
 function playAt(t: number) {
   const own = st();
+  own.seeksAtPlay = untracked(seekCount);
   own.headT = t;
   own.lastT = -1;
   playhead.set(t);
@@ -478,13 +480,15 @@ scopeEffect(() => {
     .catch(() => w.run(() => set('')));
 });
 
-export function onMessage(data: string) {
+export function onMessage(data: string, source?: WebViewRef | null) {
+  if (source !== undefined && (!source || source !== st().web)) return;
   let m: { type: string; engine?: boolean; componentTags?: string[]; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
   try {
     m = JSON.parse(data);
   } catch {
     return;
   }
+  if ((m.type === 'time' || m.type === 'ended') && (!playing() || !st().web || !st().drawnKey || st().drawnKey !== st().loadKey)) return;
   st().heardAt = now();
   if (m.seq === undefined || m.seq === st().loadSeq) proxyFeedback(m);
   if (unplayable(m)) return;
@@ -536,7 +540,7 @@ export function onMessage(data: string) {
     if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
   } else if (m.type === 'error' && m.seq !== undefined) {
     if (m.seq === st().loadSeq && !refusedByEngine(m.message ?? '')) fail(m.seq, 'stage', m.message ?? '');
-  } else if (m.type === 'time' && playing()) {
+  } else if (m.type === 'time') {
     const own = st();
     const at = performance.now();
     if (!own.playAt) {
