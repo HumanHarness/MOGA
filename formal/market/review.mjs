@@ -50,6 +50,7 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
     cleanup.push(() => stop?.());
   }
   const mode = signal('light');
+  const splashDone = signal(true);
   const api = runInNewContext(
     '(function(){' +
       body +
@@ -65,6 +66,7 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
       cleanup: (fn) => cleanup.push(fn),
       marketStageTarget,
       readLayer,
+      splashDone,
       ...frames,
       WEB: !native,
       native: () => native,
@@ -82,6 +84,7 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
   );
   return {
     ...api,
+    splashDone,
     mode,
     timers,
     posts,
@@ -583,8 +586,23 @@ test('the package load brackets its first engine draw so Back can release withou
   s.cleanup();
 });
 
-test('fresh and cached opens present frame zero before ticking, and cancel both pending paints', () => {
-  for (const closeAt of [0, 1, 2]) {
+test('a layer loaded behind the launch animation stays at zero until the Studio is visible', () => {
+  for (const close of [false, true]) {
+    let closing = false;
+    const s = mount(item, false, { closing: () => closing });
+    s.splashDone.set(false);
+    s.send({ type: 'hello' });
+    s.send({ type: 'loaded', seq: 1, t: 0, duration: 4.5 });
+    assert.equal(s.timers.size, 0);
+    closing = close;
+    s.splashDone.set(true);
+    assert.equal(s.timers.size, close ? 0 : 1);
+    s.dispose();
+  }
+});
+
+test('fresh and cached opens present frame zero before ticking, and cancel pending paints', () => {
+  for (const closeAt of [0, 1, 2, 3]) {
     const paints = new Set();
     const s = mount(
       item,
@@ -602,9 +620,9 @@ test('fresh and cached opens present frame zero before ticking, and cancel both 
       assert.equal(s.timers.size, 0);
       const [paint] = paints;
       paints.delete(paint);
-      paint();
+      paint(i * 17);
     }
-    if (closeAt === 2) {
+    if (closeAt === 3) {
       assert.equal(s.posts.length, 1);
       [...s.timers][0]();
       assert.equal(s.posts.at(-1).t, 1 / 30);
