@@ -139,7 +139,7 @@ ${js}
 </body>
 `;
 const html = path.join(OUT, 'pages/device-3d.html');
-fs.writeFileSync(html, page);
+fs.writeFileSync(html, page.replace(/[ \t]+$/gm, ''));
 
 const tsx = `// <device-3d> (examples/product-ui/components/device-3d), written by generate/device-3d.ts: a phone or a laptop in
 // real 3D (three.js), turning in on its own as the laptop's lid opens, floating gently, its screen scrolling a
