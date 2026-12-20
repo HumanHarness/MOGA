@@ -12,7 +12,7 @@ import { noteAsks } from './note-asks.ts';
 export type { Skill } from './skills.ts';
 import type { Project } from '../ops/project.ts';
 import { Library } from '../ops/library.ts';
-import { elementsAbout, keysTags, nodePaths, nodesAttr, noteOnTag, notesOf, type Keys } from '../ops/feedback.ts';
+import { elementsAbout, keysTags, nodePaths, nodesAttr, noteOnTag, notesOf } from '../ops/feedback.ts';
 import { noteAttrs } from './note-attrs.ts';
 import { elementTimeAttrs, whereAttrs, whereOf } from '../ops/where.ts';
 import { tsxElementRef, tsxPointed, tsxShown, POINT_STYLE, type Shown } from './tsx-pointed.ts';
@@ -41,75 +41,22 @@ import type { Doc, Layer } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { turnWrites } from './files.ts';
-import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
-import type { Answers, Question, Thinking, Transcript, WriteChecks } from './turn.ts';
+import { ENGINES, type EngineId, type TurnEvent, type TurnResult } from './engines.ts';
+import type { Answers, Thinking, Transcript, WriteChecks } from './turn.ts';
 import { designSystem } from './design-system.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
 import { orchestratorSystem } from './orchestrate.ts';
 import { Assignments } from './assignments.ts';
-import { Held, type Later } from './held.ts';
+import { Held } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
 import { compositionNow, isPointed, pickLists, tsxMention, tsxShownLines } from './composition-index.ts';
-import { failure, type Failure } from './limits.ts';
+import { failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
 import { answered, askGate, userMessage } from './ask-turn.ts';
-export type Region = { x: number; y: number; w: number; h: number };
-/** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
-export type Quote =
-  | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; nodes?: string[]; track?: string; keys?: Keys[] }
-  | { kind: 'example'; id: string }
-  | { kind: 'note'; composition: string; on?: string /* a library item's comment: composition '' */; id: string };
-/** Where an orchestrator passed a message of the person's: an assignment it started for it, or one it sent it on to. */
-export type Routed = { chat: string; title: string; how: 'started' | 'sent' };
-/** A question or permission a turn waits on the person for. */
-type Asking = Omit<NonNullable<Message['asks']>[number], 'answers'>;
-export type Message = Failure & {
-  id: string;
-  role: 'user' | 'agent';
-  text: string;
-  at: string;
-  refs?: Ref[];
-  quotes?: Quote[];
-  skill?: string;
-  engine?: EngineId;
-  model?: string;
-  /** The api engine's model service that answered (OpenRouter, OpenCode Go …). */
-  provider?: string;
-  tools?: ToolCall[];
-  /** What the model thought, each at the length of the text and the number of tools that came before it. */
-  thinking?: { text: string; at: number; tools: number }[];
-  /** Once done: tokens in and out, how long the reply took (ms), and what it cost in US dollars (`costSource`: what the
-   * service reported, else at the models' official prices; none when a call had no price). */
-  usage?: { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
-  /** What the model read on the reply's latest request, and its window when the engine says (chat_context). */
-  context?: { tokens: number; window?: number };
-  /** What the agent asked the person before doing something their settings do not allow by themselves; `allow` once answered. */
-  asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Answers }[];
-  status?: 'running' | 'done' | 'error';
-  error?: string;
-  /** The error's reference in the log (logs <ref>), shown beside it. */
-  ref?: string;
-  /** The version the project was at when this reply started: going back to before the reply restores it. */
-  checkpoint?: string;
-  /** Who sent a user message that the person did not write: an orchestrator (to its assignment), or the reports of
-   * its assignments (to the orchestrator). */
-  from?: 'orchestrator' | 'report';
-  /** A message of the person's to an orchestrator: the assignments it was handed to (started, or sent on). */
-  to?: Routed[];
-  /** A report message: the assignments it reports on. */
-  reports?: { chat: string; title: string; status: 'done' | 'error' }[];
-  /** An assignment's reply its orchestrator has had as a report. */
-  reported?: boolean;
-  /** What the person said to an assignment directly, once its orchestrator has been told on its next turn. */
-  relayed?: boolean;
-  /** A report answered without a turn (assignments.ts): the orchestrator reads it on its next one. */
-  quick?: boolean;
-  /** Sent while a turn ran (held.ts): waiting to steer it (pending), read by it (steered), or waiting for its own turn (queued). */
-  later?: Later;
-};
+import type { Asking, Message, Quote, Region } from './chat-message.ts';
+export type { Message, Quote, Region, Routed } from './chat-message.ts';
 /** A conversation, and who answers in it: an engine, the model it answers with (the engine's default without one), and
  * for the api engine the model service (the one Settings made active without one). */
 export type Chat = {

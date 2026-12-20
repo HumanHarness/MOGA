@@ -2,7 +2,8 @@
 // lives in memory while the tab is open and is mirrored to the origin private file system (OPFS), where it survives a
 // reload and where the service worker (sw.ts) serves media/ to the stage. First visit: an empty project; the sample is
 // opened from the Marketplace like any project there (its components' builds come with the page: web/vite.config.ts).
-import type { Mirror } from './acknowledge.ts';
+import { trackMirror } from './mirror-progress.ts';
+export { TRIES } from './mirror-progress.ts';
 import { mirrorQueue } from './mirror-queue.ts';
 import { workerWrite } from './worker-write.ts';
 import { Buffer } from 'buffer';
@@ -423,65 +424,9 @@ function listFiles(dir: string): string[] {
 // Home records have their own queue. A cross-project edit waits for every queue it touched.
 const owner = (p: string) => projectFolder(p.slice(ROOT.length + 1) + '/-') ?? p.split('/')[2]!;
 const queue = mirrorQueue(alone, prepare, (active) => local.writing(waiting() || active));
-const revisions = new Map<string, { latest: number; through: number }>();
-let revision = 0;
-let capturing: Changes | undefined;
-export const mirror: Mirror = {
-  capture(changes) {
-    const previous = capturing;
-    capturing = changes;
-    const note = (p: string) => {
-      if (capturing !== changes || local.memory || !p.startsWith(ROOT + '/')) return;
-      const progress = revisions.get(p) ?? { latest: 0, through: 0 };
-      progress.latest = ++revision;
-      revisions.set(p, progress);
-      changes.set(p, { revision, progress });
-    };
-    written.add(note);
-    return () => {
-      capturing = previous;
-      written.delete(note);
-    };
-  },
-  async confirm(changes, signal) {
-    if (local.memory) return false;
-    // Join the pass scheduled by changed(), then allow one follow-up for
-    // a transient failure or an edit superseded during close.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const projects = new Set<string>();
-      for (const [p, v] of changes) if (v.progress.through < v.revision) projects.add(owner(p));
-      if (!projects.size || signal.aborted) break;
-      await Promise.all([...projects].map((project) => queue.enqueue(project, signal)));
-    }
-    return [...changes.values()].every((v) => v.progress.through >= v.revision);
-  },
-};
-
-export async function flush(wait = true): Promise<void> {
-  if (local.memory) {
-    touched.clear();
-    revisions.clear();
-    local.writing(false);
-    return;
-  }
-  const projects = new Set([...touched].filter((p) => p.startsWith(ROOT + '/')).map(owner));
-  if (wait) for (const project of queue.active.keys()) projects.add(project);
-  if (!projects.size && (look || sentinel.idle())) projects.add('');
-  await Promise.all([...projects].map((project) => queue.enqueue(project, wait ? undefined : false)));
-}
-/** How many mirrors in a row may fail to write one file before it is left as it is in OPFS. */
-export const TRIES = 3;
-/** Each file whose last write failed, with the failures in a row. */
-const failures = new Map<string, number>();
-const parked = new Set<string>();
-
-function pendingChange(abs: string) {
-  // Recursive removal and rename only mark the directory.
-  for (let p = abs; p.length > ROOT.length; p = p.slice(0, p.lastIndexOf('/'))) {
-    if (touched.has(p) || parked.has(p)) return true;
-  }
-  return false;
-}
+const progress = trackMirror(ROOT, local, written, touched, owner, queue, () => look || sentinel.idle());
+const { failed, failures, parked, pendingChange } = progress;
+export const { mirror, flush } = progress;
 
 /** A return to the foreground gives failed writes a fresh, bounded retry budget. Read
  * the current contents, so a new edit or deletion while full wins over the old one. */
@@ -546,17 +491,11 @@ async function prepare() {
   let keeping: Promise<void> | undefined;
   return async (project: string) => {
     const paths = [...touched].filter((p) => p.startsWith(ROOT + '/') && owner(p) === project);
-    const version = revision;
+    const version = progress.version();
     for (const p of paths) touched.delete(p);
     try {
       const { wrote, completed } = await mirrorPaths(root, paths);
-      for (const p of completed) {
-        const progress = revisions.get(p);
-        if (!progress || progress.latest > version || pendingChange(p) || local.refusedIn(p)) continue;
-        if ([...touched].some((f) => f.startsWith(p + '/'))) continue;
-        progress.through = progress.latest;
-        revisions.delete(p);
-      }
+      progress.complete(completed, version);
       const why = sentinel.due(seen, wrote);
       if (why) await (keeping ??= keepSentinel(root, why));
     } catch (err) {
@@ -606,7 +545,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
       remember(p, null);
       failures.delete(p);
       for (const f of parked) if (f.startsWith(p + '/')) parked.delete(f);
-      for (const f of revisions.keys()) if (f.startsWith(p + '/') && !touched.has(f)) revisions.delete(f);
+      progress.forgetChildren(p);
       completed.add(p);
       told.push(p);
       continue;
@@ -814,22 +753,6 @@ hear((paths) => {
     return want;
   }).then((want) => (want.size ? intoMemory(want) : undefined));
 });
-
-function failed(p: string, err: unknown) {
-  const n = (failures.get(p) ?? 0) + 1;
-  // only in this tab now (the Studio's 未保存到本机): at once for a full storage; another error once it is parked, as a
-  // handle another tab held for a moment is not worth saying
-  if ((err as Error)?.name === 'QuotaExceededError' || n >= TRIES) local.refuse(p, err);
-  if (n >= TRIES) {
-    failures.delete(p);
-    parked.add(p);
-    console.warn(`[moga] could not save ${p.slice(ROOT.length + 1)} to browser storage; retrying on resume or change`, err);
-    return;
-  }
-  failures.set(p, n);
-  touched.add(p);
-  if (n === 1) console.warn(`[moga] could not save ${p.slice(ROOT.length + 1)} to browser storage; trying again`, err);
-}
 
 /** Starts over from the sample project. */
 export async function reset(): Promise<void> {
