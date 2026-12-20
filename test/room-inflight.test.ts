@@ -376,6 +376,9 @@ for (const first of ['legacy', 'locked'])
     x.drop(back);
     const next = await join(second, 1);
     assert.equal(next.messages.at(-1)?.t, 'state');
+    const previous = await join(first, 1);
+    assert.equal(previous.messages.at(-1)?.t, 'error', 'the disconnected process cannot reclaim a live copy');
     await x.say(next, change('y', 2));
+    assert.ok(!previous.messages.some((m) => m.t === 'applied'));
     assert.partialDeepStrictEqual(next.messages.at(-1), { t: 'applied', seq: 2 });
   });
