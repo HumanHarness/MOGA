@@ -1,7 +1,9 @@
 //! How evenly a play's film frames reached the screen (#2226), logged when it stops: the gaps between new film frames
 //! on screen, how far each frame lands from an even cadence, the film frames real time skipped, and the times the
 //! sound was moved to the picture (#2227). A frame's time is when NSH says it is shown (`GpuFrame::shown_at`), else
-//! when it was drawn. Logged at info under `moga_native`, which a host shows with `RUST_LOG=moga_native=info`.
+//! when it was drawn. Logged at info under `moga_native`: the runners' logger shows it with
+//! `RUST_LOG=moga_native=info`; the macOS development host (`nsh run`, `nsh test`) passes only `nsh` and `js` at
+//! info, so it is not shown there.
 //!
 //! `stage play: 1800 frames over 60.0 s at 30.000 fps (33.3 ms): on screen every 27.8/34.7/34.7 ms (p50/p95/max),
 //! off an even cadence by 6.9 ms (p5 to p95) and 6.9 ms (all), 0 skipped, sound moved 0 times`
