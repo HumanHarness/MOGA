@@ -1184,6 +1184,8 @@ impl GpuRenderer for Stage {
             // remake the preview after 16 s
             "load" => match value.and_then(JsonValue::as_str) {
                 Some(load) if self.source.as_deref() != Some(load) => {
+                    // each load (a retry too) tries the renderer again: what the device refused may be gone
+                    self.refused = None;
                     let url = load.split_once(' ').map_or(load, |(_, url)| url);
                     if let Some((origin, _)) = url.split_once("/api/engine-source") {
                         self.origin = origin.to_owned();
