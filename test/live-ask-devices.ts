@@ -6,7 +6,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
-import { LiveSync, type Socket } from '../ops/live-copy.ts';
+import { LiveSync, type Socket, type SyncStatus } from '../ops/live-copy.ts';
 import { killDuringSave } from './live-save-fault.ts';
 import { readCopy } from '../ops/live-owner.ts';
 import { memoryRoom, project, tick, write } from './live-room.ts';
@@ -44,14 +44,18 @@ export function homeDevice(t: TestContext, room: Room, gates: string[], token = 
   let offline = false;
   const parked: (() => void)[] = [];
   const live = new Map<string, Socket>();
+  let fenced: NonNullable<SyncStatus['fenced']> = [];
   const device = {
     dir,
     stages,
     state: '',
+    get fenced() {
+      return fenced;
+    },
     start() {
       const me = fork(CHILD, [JSON.stringify({ dir, state, device: mac, gates })], { execArgv: process.execArgv, stdio: 'inherit' });
       child = me;
-      me.on('message', (m: { t: string; id: string; text: string; state: string } & Stage) => {
+      me.on('message', (m: { t: string; id: string; text: string; state: string; fenced?: SyncStatus['fenced'] } & Stage) => {
         if (m.t === 'stage')
           stages.push({
             stage: m.stage,
@@ -59,7 +63,10 @@ export function homeDevice(t: TestContext, room: Room, gates: string[], token = 
             text: m.text,
             pid: m.pid,
           });
-        if (m.t === 'state') device.state = m.state;
+        if (m.t === 'state') {
+          device.state = m.state;
+          fenced = m.fenced ?? [];
+        }
         if (m.t === 'connect') {
           const wire = () => {
             if (child !== me) return;

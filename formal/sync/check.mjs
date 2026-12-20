@@ -178,7 +178,14 @@ const models = [
   { module: 'CrashWrite', expect: CRASH_WRITE },
   {
     module: 'Ownership',
-    expect: { Ownership: 'pass', OwnershipTruncate: 'NoStaleWrite violated', OwnershipIgnore: 'NoStaleWrite violated', OwnershipAside: 'Personal violated' },
+    expect: {
+      Ownership: 'pass',
+      OwnershipOutside: 'NoStaleWrite violated',
+      OwnershipSilent: 'Review violated',
+      OwnershipTruncate: 'NoStaleWrite violated',
+      OwnershipIgnore: 'NoStaleWrite violated',
+      OwnershipAside: 'Personal violated',
+    },
   },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },

@@ -31,10 +31,12 @@ export type SyncWord =
   | 'locked'
   | 'unconfirmed'
   | 'pending'
+  | 'review'
   | 'synced';
 
 export type SyncOverview = {
   state: SyncWord;
+  review?: string[];
   signedIn: boolean;
   /** the project is in the cloud and its copies are kept one (live sync) */
   live: boolean;
@@ -86,6 +88,7 @@ const NEXT: Record<SyncWord, string> = {
     'The project is end-to-end encrypted and this device has no key to it: its new media stays saved here, unsent, until the person unlocks this device with their recovery key (e2ee_unlock); then it goes by itself.',
   unconfirmed: 'Sent; waiting for the room to confirm. Nothing to do: it is never sent twice.',
   pending: 'Saved here; sent as soon as it can be. Nothing to do.',
+  review: 'The writer of some files could not be verified after an interrupted request. Review the local copies listed in review before restoring any edits.',
   synced: 'The room has every change made here.',
 };
 /** Said after the next step when an undo or redo did not take (undoSkipped). */
@@ -118,6 +121,7 @@ function wordOf(s: CloudSyncStatus, l: On | null): SyncWord {
   if (l.locked?.length) return 'locked';
   if (l.unconfirmed?.length) return 'unconfirmed';
   if (l.pending?.length) return 'pending';
+  if (l.fenced?.some((entry) => entry.review?.length)) return 'review';
   return 'synced';
 }
 
@@ -130,8 +134,10 @@ export function syncOverview(s: CloudSyncStatus): SyncOverview {
   const error = l?.state === 'error' ? (isErrorCode(l.code) ? l.code : 'other') : undefined;
   const unsaved = s.local?.state === 'unsaved' ? (s.local.files ?? []) : undefined;
   const locked = l?.locked ?? [];
+  const review = l?.fenced?.flatMap((entry) => entry.review?.map((file) => entry.dir + '/' + file) ?? []);
   return {
     state,
+    ...(review?.length && { review }),
     signedIn: s.signedIn,
     live: !!l,
     pending: (l?.pending ?? []).filter((f) => !locked.includes(f)),

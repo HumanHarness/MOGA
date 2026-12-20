@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { applyAll, same, touches, type Ask, type Change as Patch, type Files, type Landed, type LeaseWhy } from '../core/sync-patch.ts';
 import * as history from './history.ts';
-import type { Persons, Run } from './live-options.ts';
+import type { Persons, Run, SyncStatus } from './live-options.ts';
 import type { CopyKeep } from './live-keep.ts';
 import { syncedBytes } from './sync-kinds.ts';
 import { Unread } from './live-unread.ts';
@@ -31,7 +31,7 @@ export type FenceCopy = {
 
 /** The runs of chat asks a copy set aside (SyncStatus.fenced), and setting one aside. */
 export class Fences {
-  readonly aside: { ask: string; chat: string; files: string[]; dir: string }[] = [];
+  readonly aside: NonNullable<SyncStatus['fenced']> = [];
   private dir: string;
   private copy: FenceCopy;
   /** Files a run whose lease ended changed that could not be read when it was set aside: what they hold is not known,
@@ -90,11 +90,23 @@ export class Fences {
       const local = c.read(dirty);
       if (dirty.some(c.unread)) return false;
       const theirs = c.theirs?.(run, dirty) ?? new Set<string>();
-      // A file absent when the tools finished and present now was created
-      // independently. Never infer this from clocks or missing history.
-      if (run.filesAtEnd) {
-        const before = new Set(run.filesAtEnd);
-        for (const f of dirty) if (f !== chat && !before.has(f) && !(f in shadow) && f in local) theirs.add(f);
+      const before = run.filesAtEnd && new Set(run.filesAtEnd);
+      const created = dirty.filter((f) => f !== chat && !(f in shadow) && f in local);
+      const review = new Set<string>();
+      // Absence in the completed inventory proves creation after the tools.
+      // Otherwise require a recorded creation, even if an outside scan
+      // attributed the current bytes to the person.
+      const proven = independentCreations(
+        this.dir,
+        run,
+        created.filter((f) => !before || before.has(f)),
+      );
+      for (const f of created) {
+        if ((before && !before.has(f)) || proven.has(f)) theirs.add(f);
+        else {
+          theirs.delete(f);
+          review.add(f);
+        }
       }
       const turns = turnsOf(this.dir, run);
       if (turns) theirs.delete(chat);
@@ -102,11 +114,21 @@ export class Fences {
       const aside = dirty.filter((f) => !theirs.has(f) && !same(local[f], shadow[f]));
       // Include deletions: a missing local file has no entry in read().
       for (const f of aside) if (!(f in local)) local[f] = undefined;
-      const kept = setAside(this.dir, { id: run.ask }, shadow, local, theirs, c.persons?.(run, aside));
+      const kept = setAside(
+        this.dir,
+        { id: run.ask },
+        shadow,
+        local,
+        theirs,
+        c.persons?.(
+          run,
+          aside.filter((f) => !review.has(f)),
+        ),
+      );
       if (turns && kept.files.includes(chat)) kept.back[chat] = personalConversation(local[chat], shadow[chat], run, turns);
       c.write(kept.files, kept.back);
       c.agree(kept.files.filter((f) => same(kept.back[f], shadow[f])));
-      if (kept.files.length) this.aside.push({ ask: run.ask, chat: run.chat, files: kept.files, dir: kept.dir });
+      if (kept.files.length) this.aside.push({ ask: run.ask, chat: run.chat, files: kept.files, dir: kept.dir, ...(review.size && { review: [...review] }) });
       return true;
     });
     if (restored) await record.endRun(run.ask);
@@ -147,6 +169,32 @@ export class Fences {
     if (out?.chat) c.wrote(out.chat, out.files);
     if (out?.later.length) this.retry(() => c.queue(() => this.fence(ask, why, landed, run, out.later)));
   }
+}
+
+// Walk backwards from a commit matching the disk bytes to a recorded
+// creation. A scan (outside/files/start), a missing link or the interrupted turn
+// anywhere in that chain cannot establish an independent writer.
+function independentCreations(dir: string, run: Run, files: string[]) {
+  const proven = new Set<string>();
+  if (!files.length) return proven;
+  const own = runsOwn(dir, run);
+  const current = history.madeBy({ dir }, files);
+  const commits = history.latest({ dir }).reverse();
+  for (const [file, last] of current) {
+    if (!last) continue;
+    let expected = last.tree[file];
+    for (const commit of commits) {
+      const change = commit.changes.find((c) => c.path === file);
+      if (!change) continue;
+      if (change.after !== expected || commit.synced || own(commit) || ['outside', 'files', 'start'].includes(commit.op)) break;
+      if (change.before === null) {
+        proven.add(file);
+        break;
+      }
+      expected = change.before;
+    }
+  }
+  return proven;
 }
 
 // Restore the room's reply if it landed. Keep independent turns from this

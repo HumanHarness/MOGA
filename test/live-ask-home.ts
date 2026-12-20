@@ -142,7 +142,7 @@ const sync: LiveSync = new LiveSync(args.dir, 'agents', {
     kept.copy = c;
     keep();
   },
-  onState: (s) => send({ t: 'state', state: s.state }),
+  onState: (s) => send({ t: 'state', state: s.state, fenced: s.fenced }),
   // as the app tells a person's own edits from the run's (live-sync.ts begin)
   theirs: (run, files) => theirEdits({ dir: args.dir }, run, files),
   persons: (run, files) => personsEdits({ dir: args.dir }, run, files),

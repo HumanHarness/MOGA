@@ -306,7 +306,10 @@ export class LiveSync {
   /** Sends what changed here since the room last agreed: read under the project's lock, so only whole operations. */
   private async flush(retry?: Retry) {
     if (!this.shadow || this.link.s !== 'idle' || this.o.share) return;
-    if (this.kept.interrupted && !(await this.fences.recover(this.kept))) return;
+    if (this.kept.interrupted) {
+      if (!(await this.fences.recover(this.kept))) return;
+      this.emit();
+    }
     if (!this.dirty.size || this.link.s !== 'idle') return;
     const shadow = this.shadow;
     if (this.reading !== null) return; // a reader's changes wait until it edits again

@@ -107,6 +107,8 @@ export type LiveSyncStatus = {
   pending?: string[];
   /** files of the change sent with no answer from the room yet */
   unconfirmed?: string[];
+  /** Interrupted ask files kept locally. Review names files with no proven writer. */
+  fenced?: { ask: string; chat: string; files: string[]; dir: string; review?: string[] }[];
   /** media changed here in an end-to-end encrypted project, waiting unsent for this device to hold its key */
   locked?: string[];
   uploading?: { file: string; done: number; total: number };

@@ -1,5 +1,6 @@
 // What live sync's copy (ops/live-copy.ts) is given and what it tells: its socket, options and status.
 import type { Bytes, Change as Patch, Device, Files, Lease, Origin, ProjectSupport, RoomPresence } from '../core/sync-patch.ts';
+import type { LiveSyncStatus } from '../core/cloud-rpc.ts';
 import type { Commit } from '../core/history.ts';
 import type { ErrorCode } from '../core/error-code.ts';
 import type { UndoState } from './live-undo.ts';
@@ -72,7 +73,7 @@ export type SyncStatus = {
   /** the room runs chat asks without leases (a Hub from before): a home that crashes mid-turn may run one again */
   asks?: 'unleased';
   /** what a chat ask's run wrote here after its lease ended: kept aside in dir (under .moga/, not synced), not sent */
-  fenced?: { ask: string; chat: string; files: string[]; dir: string }[];
+  fenced?: LiveSyncStatus['fenced'];
   /** values overwritten (sync.md#offline): n of them, whose device names; mine: this device's values another copy
    * overwrote (else this copy's edits overwrote another's newer ones). Either may be put back (overBack). ids: the
    * room's kept values these are, which live_sync_restore with no id puts back (a value said but not kept has none). */
