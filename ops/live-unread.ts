@@ -114,62 +114,61 @@ const alike = (a: unknown, b: unknown) => (isBytes(a) && isBytes(b) ? a.$bytes.s
 
 /** Bytes fetched for a file on its way that cannot be read when they arrive (FetchStamps `unsure`, live-sealed.ts): not
  * put over it, and not fetched again either (a download deletes its finished chunks, so each try fetched the whole
- * file: a 2 GB video another app holds, 2 GB every few seconds). They are kept, in memory when small and otherwise in a
- * temporary file in the project's `.moga/arriving/` (named as ops/write-atomic.ts tempBeside, so one a killed process
- * left is swept, ops/history-files.ts sweepTemps), and only putting them in place is tried again, each wait twice the
+ * file: a 2 GB video another app holds, 2 GB every few seconds). They are kept in the temporary file they were fetched
+ * into beside the file's place (named as ops/write-atomic.ts tempBeside, so one a killed process left is swept,
+ * ops/history-files.ts sweepTemps; never synced), and only putting them in place is tried again, each wait twice the
  * one before up to `CAP`, so a file that stays unreadable (not allowed) costs a look every few minutes. They go once
  * put in place, once the file is no longer on its way for them, and when the copy stops. */
 export class Arrived {
-  /** Bytes up to this size are kept in memory. */
-  static MEMORY = 32 << 20;
   /** The longest wait between two tries. */
   static CAP = 300_000;
-  private readonly kept = new Map<string, { want: Bytes; bytes?: Uint8Array; file?: string; wait: number }>();
-  private readonly dir: () => string;
-  constructor(dir: () => string) {
-    this.dir = dir;
-  }
+  private readonly kept = new Map<string, { want: Bytes; file: string; wait: number }>();
 
   /** Whether bytes for f as `want` are kept. */
   has(f: string, want: Bytes): boolean {
     return same(this.kept.get(f)?.want, want);
   }
 
-  /** Keeps `bytes` for f as `want` (none: the ones kept already); answers how long to wait before trying again. */
-  keep(f: string, want: Bytes, bytes?: Uint8Array): number {
+  /** Fetches f's bytes into a new file beside `to` (sync.md#large) unless they are kept already: the file they are in,
+   * 'here' when the file in place holds them, none when kept, null when the fetch failed (tried again soon). */
+  async fetch(f: string, want: Bytes, to: string, fetch: (into: string) => Promise<'fetched' | 'here'>): Promise<string | undefined | null> {
+    if (this.has(f, want)) return undefined;
+    const into = tempBeside(to);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    return fetch(into).then(
+      (r) => (r === 'here' ? r : into),
+      () => null,
+    );
+  }
+
+  /** Removes a file fetched (fetch) that was neither put in place nor kept: no longer wanted, or the copy stopped. */
+  release(file: string | undefined | null) {
+    if (file && file !== 'here' && fs.existsSync(file) && ![...this.kept.values()].some((k) => k.file === file)) fs.rmSync(file, { force: true });
+  }
+
+  /** Keeps the bytes fetched into `file` for f as `want` (none: the ones kept already; 'here': the file in place held
+   * them, nothing to keep); answers how long to wait before trying again. */
+  keep(f: string, want: Bytes, file?: string | 'here'): number {
     const was = this.kept.get(f);
     if (was && same(was.want, want)) {
+      if (file && file !== 'here' && file !== was.file) fs.rmSync(file, { force: true });
       was.wait = Math.min(was.wait * 2, Arrived.CAP);
       return was.wait;
     }
     this.drop(f);
-    const k: { want: Bytes; bytes?: Uint8Array; file?: string; wait: number } = { want, wait: Unread.RETRY };
-    if (bytes && bytes.length > Arrived.MEMORY) {
-      const file = tempBeside(path.join(this.dir(), '.moga', 'arriving', path.basename(f)));
-      try {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, bytes);
-        k.file = file;
-      } catch {
-        // no room for them on disk (or no folder): kept in memory, as they already are, rather than fetched again
-        fs.rmSync(file, { force: true });
-        k.bytes = bytes;
-      }
-    } else k.bytes = bytes;
-    this.kept.set(f, k);
-    return k.wait;
+    if (file && file !== 'here') this.kept.set(f, { want, file, wait: Unread.RETRY });
+    return Unread.RETRY;
   }
 
-  /** Puts `bytes` that just arrived for f, or else the ones kept for f as `want`, at `to`, whole (a rename, or a body
-   * beside it renamed over it); false when none came and none are kept (or their file went). */
-  put(f: string, want: Bytes, to: string, publish: (to: string, bytes: Uint8Array) => void, bytes?: Uint8Array): boolean {
+  /** Puts the bytes that just arrived in `file` for f, or else the ones kept for f as `want`, at `to`, whole (a rename);
+   * 'here': the file in place holds them already. False when none came and none are kept (or their file went). */
+  put(f: string, want: Bytes, to: string, file?: string | 'here'): boolean {
+    if (file === 'here') return true;
     fs.mkdirSync(path.dirname(to), { recursive: true });
-    if (bytes) return (publish(to, bytes), true);
+    if (file) return (renameWhenFree(file, to), true);
     const k = this.kept.get(f);
-    if (!k || !same(k.want, want)) return false;
-    if (k.bytes) publish(to, k.bytes);
-    else if (!k.file || !fs.existsSync(k.file)) return false;
-    else renameWhenFree(k.file, to);
+    if (!k || !same(k.want, want) || !fs.existsSync(k.file)) return false;
+    renameWhenFree(k.file, to);
     this.kept.delete(f);
     return true;
   }
@@ -178,7 +177,7 @@ export class Arrived {
   drop(f: string) {
     const k = this.kept.get(f);
     this.kept.delete(f);
-    if (k?.file) fs.rmSync(k.file, { force: true });
+    if (k) fs.rmSync(k.file, { force: true });
   }
 
   /** Lets go of what is kept for files no longer on their way for those bytes. */

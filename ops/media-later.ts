@@ -20,7 +20,9 @@ import path from 'node:path';
 import { inflateSync } from 'fflate';
 import { download, downloadGroup, type Download, type Priority } from './download.ts';
 import { authed } from './hub-session.ts';
-import { openFile, trySealOf } from './seal.ts';
+import { trySealOf } from './seal.ts';
+import { fetchTo } from './chunk-fetch.ts';
+import { renameWhenFree, tempBeside } from './write-atomic.ts';
 
 /** Files under media/ this size or larger come after the project. */
 export const LATER_MIN = 256 * 1024;
@@ -120,17 +122,17 @@ export async function fetchLater(
     if (!path.resolve(f).startsWith(path.resolve(dir) + path.sep) || x.path.split('/').includes('..')) throw new Error(`${x.path} is outside the project`);
     const name = x.path.split('/').pop()!;
     const group = downloadGroup(laterKey(x.path), name, x.size, { project: path.resolve(dir), signal: o.signal, onProgress: o.onProgress });
+    // written beside its place a chunk at a time (cloud-fetch.ts), never held whole, and moved in once whole
+    const tmp = tempBeside(f);
     try {
-      // Studio also fetches automatic files one path at a time.
-      const bytes = await bytesOf(x, name, path.resolve(dir), group, o.only && !o.background ? 'now' : 'later');
+      await fetchInto(tmp, x, name, path.resolve(dir), group, o.only && !o.background ? 'now' : 'later');
+      group.signal.throwIfAborted();
       if (!listed(x)) {
+        fs.rmSync(tmp, { force: true });
         group.end();
         continue;
       }
-      fs.mkdirSync(path.dirname(f), { recursive: true });
-      const tmp = `${f}.partial`;
-      fs.writeFileSync(tmp, bytes);
-      fs.renameSync(tmp, f);
+      renameWhenFree(tmp, f);
       save(
         dir,
         mediaLater(dir).filter((y) => y.path !== x.path),
@@ -138,6 +140,7 @@ export async function fetchLater(
       group.end();
       got.push({ kind: kindOf(x.path), name, path: x.path });
     } catch (e) {
+      fs.rmSync(tmp, { force: true });
       group.end(e);
       throw e;
     }
@@ -145,9 +148,12 @@ export async function fetchLater(
   return got;
 }
 
-async function bytesOf(x: Later, label: string, project: string, group: ReturnType<typeof downloadGroup>, priority: Priority): Promise<Uint8Array> {
+/** Fetches x into tmp, a new file beside its place: a zip entry (at most a package's size) whole, cloud chunks one at a
+ * time. */
+async function fetchInto(tmp: string, x: Later, label: string, project: string, group: ReturnType<typeof downloadGroup>, priority: Priority): Promise<void> {
   const { signal, add, childStatus } = group;
   const s = x.from;
+  fs.mkdirSync(path.dirname(tmp), { recursive: true });
   if ('zip' in s) {
     let seen = 0;
     const heard = (d: Download) => {
@@ -165,37 +171,27 @@ async function bytesOf(x: Later, label: string, project: string, group: ReturnTy
       signal,
       priority,
     });
-    return zipEntry(raw, s, x.size);
+    return fs.writeFileSync(tmp, zipEntry(raw, s, x.size), { flag: 'wx' });
   }
-  const parts: Uint8Array[] = [];
   const query =
     'cloud' in s
       ? `project=${encodeURIComponent(s.cloud)}`
       : 'share' in s
         ? `share=${encodeURIComponent(s.share)}`
         : `package=${encodeURIComponent(s.package)}`;
-  for (const c of s.chunks) {
-    let seen = 0;
-    parts.push(
-      await download(`${s.hub}/v1/chunks/${c}?${query}`, {
-        label,
-        project,
-        sha256: c,
-        key: `${'package' in s ? 'hub' : 'cloud'}-${c.slice(7, 39)}`,
-        // one's own cloud project is read as oneself
-        ...('cloud' in s ? { headers: authed() } : {}),
-        onProgress: (d) => {
-          childStatus(d.status);
-          if (d.received > seen) add(d.received - seen);
-          seen = Math.max(seen, d.received);
-        },
-        signal,
-        priority,
-      }),
-    );
-  }
-  // one's own end-to-end encrypted project's chunks come sealed (seal.ts); openFile takes plain ones as they are
-  return openFile(parts, { size: x.size, sha256: `sha256-${s.sha256.replace(/^sha256-/, '')}` }, 'cloud' in s ? trySealOf(project) : null, x.path);
+  await fetchTo(
+    tmp,
+    x.path,
+    { size: x.size, sha256: `sha256-${s.sha256.replace(/^sha256-/, '')}`, chunks: s.chunks },
+    {
+      url: (c) => `${s.hub}/v1/chunks/${c}?${query}`,
+      key: (c) => `${'package' in s ? 'hub' : 'cloud'}-${c.slice(7, 39)}`,
+      // one's own cloud project is read as oneself
+      ...('cloud' in s ? { headers: authed() } : {}),
+    },
+    // one's own end-to-end encrypted project's chunks come sealed (seal.ts); plain ones are taken as they are
+    { label, project, signal, priority, onProgress: (d) => childStatus(d.status), onBytes: add, seal: 'cloud' in s ? trySealOf(project) : null },
+  );
 }
 
 /** A zip entry's bytes from its local header and data: unpacked and checked against its size and CRC. */
