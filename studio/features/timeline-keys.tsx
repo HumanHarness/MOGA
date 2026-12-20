@@ -241,7 +241,7 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
           testID={`timeline-key-before-${id}`}
         />
         <IconButton
-          icon={here_() ? 'diamond-filled' : 'diamond'}
+          icon={here_() ? 'diamond-filled' : 'diamond-plus'}
           label={here_() ? tr('timeline.key_remove') : tr('timeline.key_add')}
           size="sm"
           selected={!!here_()}

@@ -61,6 +61,7 @@ import { error, info, launching, loadChats, loadProject, uiLangTag } from './sto
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
 import { rpc, projectId, WEB } from './api';
+import { EdgeFollowKey, edgePreview } from './features/timeline-edge-follow';
 import { bindShortcuts } from './shortcuts';
 import { unzoom, Zoomed } from './ui/zoom';
 import { FormatDialog } from './features/format';
@@ -593,6 +594,11 @@ const windowTitle = () => {
   return aiWorking() ? `● ${tr('launcher.working')} · ${title}` : title;
 };
 
+function releasePreviews() {
+  edgePreview().blur();
+  previewOriginal(false);
+}
+
 /** A panel popped out of the layout: a window of its own that the project's window owns (above it, closed with it),
  * the panel filling it as it would a place. Closing the window puts the panel back where it was; the project's window
  * closing keeps it popped out for the next launch. */
@@ -612,12 +618,13 @@ function FloatingPanel(props: { id: string; s: Win }) {
       defaultSize={{ width: 480, height: 640 }}
       defaultPosition="parentCenter"
       restoreBounds
-      onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(() => previewOriginal(false)))}
+      onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(releasePreviews))}
       onOpenChange={(e) => {
         if (!e.open && e.reason !== 'parentClose') s.run(() => dockBack(props.id));
       }}
     >
       <Zoomed>
+        <EdgeFollowKey window={windowId(props.id, s)} />
         <View class="flex-1 bg-surface-container-highest p-(--panel-gap)" testID={`window-${props.id}`}>
           {!p ? null : p.chrome === false ? (
             p.render()
@@ -659,13 +666,14 @@ function ProjectWindow(props: { s: Win }) {
         defaultSize={{ width: 1440, height: 900 }}
         // the first window opens where the system puts it; a project's own where it was last
         restoreBounds={s.win !== 'main'}
-        onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(() => previewOriginal(false)))}
+        onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(releasePreviews))}
         onOpenChange={(e) => !e.open && e.reason !== 'parentClose' && closed(s)}
       >
         {/* on the web the window is the browser tab: its title */}
         <Head title={s.run(windowTitle)} lang={uiLangTag()} />
         {/* Ctrl/⌘ + and − (the desktop): the whole window, zoomed */}
         <Zoomed>
+          <EdgeFollowKey window={s.win} />
           <App />
         </Zoomed>
       </Window>

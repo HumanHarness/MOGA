@@ -60,6 +60,11 @@ export const compositionInputs = {
     properties: {
       name,
       title: { type: 'string' },
+      timeline: {
+        enum: ['layers', 'tracks'],
+        default: 'layers',
+        description: 'A layer composition (layers), or a track composition (tracks) with one empty track, v1.',
+      },
       format,
       orientation,
       width: side,

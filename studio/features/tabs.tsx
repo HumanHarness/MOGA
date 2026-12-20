@@ -19,7 +19,7 @@ import { active, closeOtherTabs, closeTab, closeTabsRight, info, mention, openTa
 import { dragAt, draggingTab, dropAt } from '../panels';
 import { clearHover } from './element-hover';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
-import { openFormat } from './format';
+import { openFormat, openNewComposition } from './format';
 import { TabPeek } from './tab-card';
 import { startPublishItems } from './publish';
 import { tabItem } from './publish-pick';
@@ -294,7 +294,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
         value={null}
         icon="plus"
         onChange={(v) => {
-          if (v === 'new:composition') return openFormat('new');
+          if (v === 'new:composition') return openNewComposition();
           const [kind, ...rest] = v.split(':');
           openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
         }}

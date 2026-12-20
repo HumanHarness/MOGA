@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { anchor, defaultPen, inLayer, pathAttrs } from '../core/pen.ts';
+import { anchor, defaultPen, inLayer, paintAttrs, pathAttrs } from '../core/pen.ts';
 import { editTop, graphOf } from '../core/node-edits.ts';
 import { convertPath } from '../core/path-convert.ts';
 import { printTree } from '../core/tsx-tree.ts';
@@ -63,6 +63,32 @@ for (const closed of [false, true])
     assert.equal(layer.attrs.start, '{1}');
     assert.deepEqual(graphOf(layer).drawn, ['outline']);
     await check(printTree({ ...tree, root: [r.layer] }));
+  });
+
+for (const [tag, geometry] of Object.entries<Record<string, string>>({
+  Rect: { w: '{40}', h: '{50}' },
+  Ellipse: { w: '{80}', h: '{80}' },
+  Polygon: { radius: '{25}', sides: '{6}' },
+  Star: { radius: '{25}', points: '{5}', inner: '{0.5}' },
+}))
+  test(`preview adds a drawn ${tag} in a layer at the playhead`, async () => {
+    const tree = composition();
+    const attrs = { x: '{130}', y: '{80}', ...geometry, ...paintAttrs(true, defaultPen) };
+    const r = editTop(tree.root[0]!, { edit: 'add', node: { tag, id: 'first', attrs: { ...attrs, start: '{1}' } } });
+    assert.ok(r.ok, r.ok ? '' : r.why);
+    const text = printTree({ ...tree, root: [r.layer] });
+    const layers = parseTsx(text).root[0]!.children;
+    assert.equal(layers.length, 1);
+    const layer = layers[0]!;
+    assert.equal(layer.tag, 'Layer');
+    assert.equal(layer.id, 'first');
+    assert.deepEqual(layer.attrs, { start: '{1}' });
+    const graph = graphOf(layer);
+    assert.equal(graph.nodes.length, 1);
+    assert.equal(graph.nodes[0]!.tag, tag);
+    assert.deepEqual(graph.nodes[0]!.attrs, attrs);
+    assert.deepEqual(graph.drawn, [graph.nodes[0]!.id]);
+    await check(text);
   });
 
 for (const tag of ['Star', 'Polygon', 'Ellipse', 'Rect'])
