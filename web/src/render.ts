@@ -1,6 +1,7 @@
 // ops/render.ts in the browser (DP9): stills come from the stage page in the tab instead of headless Chromium, and
 // videos from the exporter (export.ts: WebCodecs and Web Audio, no ffmpeg). Where the desktop's programs are Effects, here a
 // program is a task that runs when given an abort signal, so `render` runs in the foreground or as a job the same way.
+import { saveBackground } from './background-save.ts';
 import type { Look } from '../../ops/input-look.ts';
 import { EventEmitter } from 'events';
 import fs from 'node:fs';
@@ -35,6 +36,7 @@ export type Job = {
   kind: string;
   input: unknown;
   status: JobStatus;
+  saved?: false;
   done: number;
   total: number;
   started: string;
@@ -213,22 +215,26 @@ export class Renderer extends EventEmitter {
     const job: Job = { id, kind, input, status: 'running', done: 0, total: 0, started: new Date().toISOString() };
     const emit = () => this.emit('job', { ...job });
     const task = make((done, total, stage, reason) => {
+      if (job.status !== 'running') return;
       Object.assign(job, { done, total, ...(stage ? { stage } : {}), reason });
       emit();
     });
-    const finishedP = task(stop.signal)
-      .then(
-        (result) => void Object.assign(job, { status: 'done', result: o.shape ? o.shape(result) : result }),
-        (e: unknown) =>
-          void Object.assign(job, stop.signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: (e as Error)?.message ?? String(e) }),
-      )
-      .then(() => {
-        try {
-          o.end?.();
-        } catch {}
-        job.finished = new Date().toISOString();
-        emit();
-      });
+    const finishedP = (async () => {
+      let outcome: Pick<Job, 'status' | 'result' | 'error'>;
+      try {
+        const result = await task(stop.signal);
+        outcome = { status: 'done', result: o.shape ? o.shape(result) : result };
+      } catch (e) {
+        outcome = stop.signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: (e as Error)?.message ?? String(e) };
+      }
+      // A second request for this output follows the same job while the mirror closes.
+      if (!(await saveBackground())) job.saved = false;
+      Object.assign(job, outcome, { finished: new Date().toISOString() });
+      try {
+        o.end?.();
+      } catch {}
+      emit();
+    })();
     this.jobs.set(id, Object.assign(job, { stop, finishedP }));
     emit();
     return this.describe(id);

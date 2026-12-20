@@ -419,7 +419,7 @@ function CloudPanel() {
         <Button label={tr('cloud.all_projects')} variant="text" size="sm" onPress={() => (open.set(false), showLauncher())} testID="cloud-all-projects" />
       </View>
       <If when={localLine(s())}>
-        <Head icon="cloud-alert" tone="bad" title={tr('cloud.local_title')} body={localLine(s()) ?? ''} />
+        <Head icon="cloud-alert" tone={localWord(s())?.bad ? 'bad' : 'plain'} title={tr('cloud.local_title')} body={localLine(s()) ?? ''} />
       </If>
       {mode() === 'signed-out' ? (
         // signed out: what the cloud is for, and the way in

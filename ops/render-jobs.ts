@@ -20,6 +20,7 @@ export type Job = {
   kind: string;
   input: unknown;
   status: JobStatus;
+  saved?: false;
   done: number;
   total: number;
   stage?: JobStage;

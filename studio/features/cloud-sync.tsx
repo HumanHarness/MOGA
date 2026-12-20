@@ -7,11 +7,11 @@ import { signal, Storage, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Switch } from '../ui/switch';
-import { base, rpc } from '../api';
+import { base, localStatus, rpc } from '../api';
 import type { RpcInput, RpcName, RpcResults } from '../../core/operation-rpc.ts';
 import type { CloudSyncStatus, LiveState } from '../../core/cloud-rpc.ts';
 import { info, launching, tell, tellError } from '../store';
-import { here, onScope, scoped, scopedComputed, type Win } from '../scope';
+import { here, onScope, scopes, scoped, scopedComputed, type Win } from '../scope';
 import { account } from './account';
 import { when } from './history';
 import { cancelHeld } from './held-value';
@@ -67,11 +67,17 @@ export const cloudStatusNow = () => {
   if (again) again();
   else void load();
 };
+localStatus.refresh = (at) => {
+  for (const w of scopes()) if (!w.closed && base.of(w)() === at) w.run(cloudStatusNow);
+};
+const latest = new WeakMap<Win, object>();
 const load = (w = here()) => {
+  const request = {};
+  latest.set(w, request);
   // an answer about the project that was in front: kept only if it still is
   const id = w.run(() => info()?.id);
   return rpc('cloud_sync_status', {}, w).then(
-    (s) => w.run(() => info()?.id === id && (status.set(s), heard(w, s))),
+    (s) => w.run(() => latest.get(w) === request && info()?.id === id && (status.set(s), heard(w, s))),
     () => {},
   );
 };
@@ -169,7 +175,8 @@ onScope((s) => {
         const l = status()?.liveSync;
         // sooner while live sync moves a file, up or down, so its percentage moves
         const moving = l && l.state !== 'off' && (l.uploading || Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length);
-        if (asked) asked.wait = status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY;
+        if (asked)
+          asked.wait = status()?.local?.state === 'pending' || status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY;
         clearTimeout(timer);
         timer = setTimeout(look, SOON);
         // this copy became a reader (past the plan's limit, the organization unpaid): a value held now is let go, not

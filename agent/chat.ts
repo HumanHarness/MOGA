@@ -168,8 +168,10 @@ export class Chats {
   readonly held = new Held<Message, Chat>();
   /** What the agent asked and waits on: question id → its chat and the answer to give. */
   private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean, answers?: Answers) => void }>();
+  /** The tab starts saving even when nobody is listening. Only the stream waits, outside the turn. */
+  saveTurn?: () => Promise<boolean>;
   // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
-  private live = new Map<string, { reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
+  private live = new Map<string, { saved?: Promise<boolean>; reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
   /** What the agent's file writes are checked against (files.ts turnWrites); none in a test that opens them alone. */
   private checks?: WriteChecks;
   constructor(project: Project, repo: string, checks?: WriteChecks) {
@@ -705,7 +707,13 @@ export class Chats {
     const abort = new AbortController();
     this.running.set(c.id, abort);
     const here = startWorking(this.project.dir, () => this.stop(c.id));
-    const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
+    const live = {
+      saved: undefined as Promise<boolean> | undefined,
+      reply: reply.id,
+      events: [] as TurnEvent[],
+      end: undefined as Message | undefined,
+      listeners: new Set<() => void>(),
+    };
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
     // what the turn's model calls used; `read`: how much the model read on its last request, how big the conversation has grown
@@ -815,6 +823,7 @@ export class Chats {
           this.held.end(c);
           stopWorking(here);
           flush(true);
+          live.saved = this.saveTurn?.();
           live.end = reply;
           tell();
           if (this.live.get(c.id) === live) this.live.delete(c.id);
@@ -861,7 +870,10 @@ export class Chats {
     const live = this.live.get(id);
     return createUIMessageStream({
       execute: async ({ writer }) => {
-        if (!live) return;
+        const report = async (saved?: Promise<boolean>) => {
+          if (saved && !(await saved)) writer.write({ type: 'data-unconfirmed', data: { applied: true, saved: false }, transient: true });
+        };
+        if (!live) return report(this.saveTurn?.());
         writer.write({ type: 'start', messageId: live.reply });
         let sent = 0;
         let n = 0;
@@ -906,6 +918,7 @@ export class Chats {
             live.listeners.add(f);
           });
         }
+        await report(live.saved);
         if (live.end?.status === 'error') writer.write({ type: 'error', errorText: live.end.error ?? 'error' });
         else writer.write({ type: 'finish' });
       },

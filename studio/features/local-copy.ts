@@ -19,6 +19,7 @@ export function localWord(s: CloudSyncStatus | null | undefined): { label: strin
 /** What the rail's tooltip and the panel say of it: why, and what keeps the changes. */
 export function localLine(s: CloudSyncStatus | null | undefined): string | null {
   const l = s?.local;
+  if (l?.state === 'pending') return tr('cloud.local_pending');
   if (l?.state === 'memory') return tr('cloud.local_memory');
   if (l?.state === 'unsaved') return tr('cloud.local_unsaved', { n: (l.files?.length ?? 0) + (l.elsewhere ?? 0) });
   return null;
