@@ -93,8 +93,8 @@ Motion blur (#1942). In a 640 × 360 composition at 30 fps on black, use the rot
 ### Picture effects on text
 
 Use a copy with a centred `<Text id="title" text="Sunrise" x={480} y={270} size={104} />` in a 960 × 540
-`compositions/layers.tsx`. Run `nsh test --target web test/text-effects.test.tsx` in `studio/` with `MOGA_SERVER`
-pointing at the isolated Host. Add Blur with the wand and key its radius. Undo twice and try the target in
+`compositions/layers.tsx`. Run `nsh test --target web test/text-effects.test.tsx` in `studio/` with the isolated Host on port 8790.
+Add Blur with the wand and key its radius. Undo twice and try the target in
 the palette, a drop on the row, the timeline lane and the glyphs in the preview. Drop a second card on the same
 glyphs. Check one layer still draws one editable text through both effects. Compare `export_frame` with the
 preview at zero and positive radius. Run `node formal/text-effects/check.mjs` and

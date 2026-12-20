@@ -1,5 +1,5 @@
 // Against a project whose compositions/layers.tsx has a single centred <Text id="title" ... />.
-// MOGA_SERVER=http://127.0.0.1:<port> nsh test --target web test/text-effects.test.tsx
+// Serve the project on port 8790. Run nsh test --target web test/text-effects.test.tsx
 import { expect, open, test } from 'nsh/test';
 
 for (const colorScheme of ['light', 'dark'] as const)
@@ -25,6 +25,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:rail-chat', { timeout: 60000 });
     await app.keyboard.press('f6');
     await app.waitFor('id:tsx-phase-ready', { timeout: 20000 });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
     if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
     const wand = 'id:layer-effect-add-title';
     const words = 'id:tsx-node-title-text';
@@ -65,6 +66,17 @@ for (const colorScheme of ['light', 'dark'] as const)
       await shot(route);
       await app.waitFor('id:tsx-node-glow1', { timeout: 10000 });
       expect(app.shows(words)).toBe(true);
+      if (route === 'frame') {
+        await app.press('id:rail-search');
+        await app.type('id:palette-input', '金色');
+        await app.waitFor(card);
+        await app.drag(card, 'id:inspector');
+        await app.waitFor('id:tsx-node-glow2', { timeout: 10000 });
+        expect(app.shows('id:tsx-node-glow1')).toBe(true);
+        await app.keyboard.press('mod+z');
+        await app.waitUntil(() => !app.shows('id:tsx-node-glow2'), { timeout: 10000 });
+        expect(app.shows(words)).toBe(true);
+      }
       await undo();
     }
   }, 120000);
