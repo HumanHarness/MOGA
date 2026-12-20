@@ -482,7 +482,7 @@ export class Room {
   private inTurn<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.turn.then(async () => {
       if (this.restored.length) {
-        await recoverSenders(this.restored, this.core);
+        await recoverSenders(this.restored, (copy, who) => this.core.separate(copy, who));
         this.restored = [];
       }
       this.access.begin();

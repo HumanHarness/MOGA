@@ -1,4 +1,4 @@
-import type { FromRoom, RoomCore } from './room.ts';
+import type { FromRoom } from '../core/sync-patch.ts';
 import { sameSender, type Attachment, type RoomAccess, type Socket } from './room-access.ts';
 import { alive } from './plans.ts';
 import { fits } from './room-seat.ts';
@@ -23,7 +23,7 @@ export type DOState = {
   };
 };
 
-export async function recoverSenders(restored: Socket[], core: RoomCore) {
+export async function recoverSenders(restored: Socket[], separate: (copy: string, who: string) => Promise<void>) {
   const groups = new Map<string, { ws: Socket; a: Attachment }[]>();
   for (const ws of restored) {
     const a = ws.deserializeAttachment() as Attachment | null;
@@ -36,7 +36,7 @@ export async function recoverSenders(restored: Socket[], core: RoomCore) {
   for (const group of groups.values()) {
     const first = group[0]!.a;
     if (group.every(({ a }) => a === first || sameSender(first, a))) continue;
-    await core.separate(first.copy!, first.who!.id);
+    await separate(first.copy!, first.who!.id);
     for (const { ws, a } of group) {
       ws.serializeAttachment({ ...a, who: null, departed: true });
       try {
