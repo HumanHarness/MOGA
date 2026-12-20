@@ -20,6 +20,7 @@ import { findLayer } from './tsx-pick';
 import { tsxPick } from './tsx-picked';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { EFFECT_PREVIEWS } from '../presets/effects/index';
+import { carrying } from '../ui/carrying';
 import { aim, carriedEffect, type Aim, type AimSurface } from './effect-aim';
 import { applySound, isSoundEffect, soundEffectEntries, soundName, takesSound } from './palette-sounds';
 
@@ -175,6 +176,7 @@ export const onEffectShown = (show: Show) => void (showing().fn = show);
 const ended = (w: Win) =>
   w.run(() => {
     effectDragging.set(false);
+    carrying.set(false);
     carriedEffect.set(null);
     aim.set(null);
   });
@@ -188,6 +190,7 @@ function carried(w: Win, me: object, enter?: () => Omit<Aim, 'by'> | null) {
       if (!isEffectDrag(v)) return false;
       w.run(() => {
         effectDragging.set(true);
+        carrying.set(true);
         carriedEffect.set(v.effect);
       });
       look();
