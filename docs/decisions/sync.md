@@ -398,11 +398,11 @@ Checked: the space never keeps more than its quota (reservations included), the 
 
 Added 2026-12-19 (#2049). A large project is made from a seed (`test/large-project.ts`: TSX compositions nested several deep, components, keyframes, pictures, sounds and clips with a few large clips of several chunks, an exact copy of one clip and a cut sharing another's first chunk, fonts, translations, notes, chats and four branches with pins), so any machine makes the same files. `test/large-project-sync.test.ts` runs the checks of #1622 and #1625 on it: a cold open and a cold live join (one losing its connection half way, one stopped and started again, one whose process is killed) end with every file, the four pins resolve to their versions, every composition compiles as on the saving folder and draws the same boxes, no chunk is downloaded twice, no more downloads run at once than an open's setting, a missing component, nested composition or branch object is an error, a damaged chunk fails an open whole and never lands in a live copy, and a save one byte past its space refuses with `cloud/full` and no snapshot. `pnpm bench:sync-open [small|medium|large]` (`scripts/bench-sync-open.ts`) measures the same steps against the Hub's Worker in this process and writes `bench/sync-open.json`.
 
-| Scale  | Files | Bytes        | Compositions (depth) | Elements / keyframes | Media (largest)        | Chunks (distinct) | Branch versions, notes, chats | Where                           |
-| ------ | ----- | ------------ | -------------------- | -------------------- | ---------------------- | ----------------- | ----------------------------- | ------------------------------- |
-| small  | 82    | 3.8 MB       | 6 (3)                | 120 / 438            | 16 (2 MB)              | 82 (61)           | 12, 6, 3                      | fast list                       |
-| medium | 485   | 543 MB       | 40 (5)               | 3,200 / 16,020       | 234 (80 MB, 3 chunks)  | 490 (382)         | 16, 40, 12                    | `LARGE_SCALE=medium`, the bench |
-| large  | 1,509 | 3.4 GB       | 120 (6)              | 14,400 / 90,020      | 846 (200 MB, 7 chunks) | 1,535 (1,235)     | 20, 120, 40                   | the bench, by hand              |
+| Scale  | Files | Bytes  | Compositions (depth) | Elements / keyframes | Media (largest)        | Chunks (distinct) | Branch versions, notes, chats | Where                           |
+| ------ | ----- | ------ | -------------------- | -------------------- | ---------------------- | ----------------- | ----------------------------- | ------------------------------- |
+| small  | 82    | 3.8 MB | 6 (3)                | 120 / 438            | 16 (2 MB)              | 82 (61)           | 12, 6, 3                      | fast list                       |
+| medium | 485   | 543 MB | 40 (5)               | 3,200 / 16,020       | 234 (80 MB, 3 chunks)  | 490 (382)         | 16, 40, 12                    | `LARGE_SCALE=medium`, the bench |
+| large  | 1,509 | 3.4 GB | 120 (6)              | 14,400 / 90,020      | 846 (200 MB, 7 chunks) | 1,535 (1,235)     | 20, 120, 40                   | the bench, by hand              |
 
 Found and fixed by measuring the medium scale (before → after, ms on a shared 4-core Xeon, transfers over loopback):
 
