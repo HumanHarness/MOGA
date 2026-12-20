@@ -166,10 +166,13 @@ export function runHere(c: LiveSync, chat: string) {
 
 // Run the native save fault against the actual record the child left,
 // then let its next process read only what survived that save.
-export function interruptSave(dir: string) {
+export function interruptSave(dir: string, marker: 'skew' | 'legacy' | 'gap') {
   const file = dir + '.kept.json';
   const state = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.ok(state.copy.active);
+  if (marker === 'legacy') delete state.copy.active.historyHead;
+  else if (marker === 'gap') state.copy.active.historyHead = 'missing';
+  else state.copy.active.since = '2099-01-01T00:00:00.000Z';
   const target = path.join(dir, '.moga', 'room.copy.json');
   fs.writeFileSync(target, JSON.stringify(state.copy));
   killDuringSave(target);

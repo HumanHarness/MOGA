@@ -14,6 +14,8 @@ export type { SyncState };
 /** A chat ask's run here: its conversation, the message it runs under there (the ask's id, or `<id>-r<n>` for a run a
  * person confirmed), and when it started (ISO): commits of that message's turns are the run's, any other is not. */
 export type Run = { chat: string; message: string; since: string };
+/** After a crash a scan may have picked up an interrupted tool's writes under another author. */
+export type Attribution = Run & { recovery?: Commit[] };
 /** The person's edits to files a run also changed (live-fence.ts personsEdits): those written back over the room's
  * version (edits), and, for a file where the person set a whole value (a text or media file, a list without ids) that
  * already held the run's edit, where the person's version of it is (whole: an absolute path), kept aside instead. */
@@ -114,7 +116,13 @@ export type Agreed = ProjectSupport & {
  * a change, and the change on its way (`unsure`) when it was sent. A copy that starts again with it says hello as the
  * same copy, so the room's answer says whether that change landed, as after a dropped socket. ran: the chat asks this
  * device ran to their end as their home (the last RAN_KEPT, live-keep.ts), never run again after a restart. */
-export type CopyRecord = { id: string; seq: number; unsure?: Flight; ran?: string[]; active?: Run & Lease & { filesAtEnd?: string[] } };
+export type CopyRecord = {
+  id: string;
+  seq: number;
+  unsure?: Flight;
+  ran?: string[];
+  active?: Run & Lease & { filesAtEnd?: string[]; historyHead?: string | null };
+};
 
 export type LiveSyncOptions = {
   token: () => string | undefined;
@@ -131,12 +139,12 @@ export type LiveSyncOptions = {
    * changed with an operation of their own and the run did not touch since (history says whose each file's last
    * change is). They go to the room as theirs, outside the run's lease, and stay when the run's result is set aside
    * (sync.md#chats); anything else that changed meanwhile is the run's. */
-  theirs?: (run: Run, files: string[]) => Set<string>;
+  theirs?: (run: Attribution, files: string[]) => Set<string>;
   /** While a chat ask's run is set aside here: for each of these files, the changes a person (or another conversation)
    * made to it since the run started, oldest first, written back over the room's version so their edit stays where
    * the run also changed the file, and the person's whole versions to keep aside where a whole value they set held the
    * run's edit (live-fence.ts). */
-  persons?: (run: Run, files: string[]) => Persons;
+  persons?: (run: Attribution, files: string[]) => Persons;
   /** Records another copy's change in this project's history, inside the lock: `from` is where it came from, absent
    * for the room's own project taken in whole. */
   commit?: (from: Origin | undefined, superseded?: Commit['superseded']) => void;

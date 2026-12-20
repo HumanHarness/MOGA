@@ -180,6 +180,7 @@ const models = [
     module: 'Ownership',
     expect: {
       Ownership: 'pass',
+      OwnershipClock: 'NoStaleWrite violated',
       OwnershipOutside: 'NoStaleWrite violated',
       OwnershipSilent: 'Review violated',
       OwnershipTruncate: 'NoStaleWrite violated',

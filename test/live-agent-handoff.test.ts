@@ -710,15 +710,18 @@ test('a first turn set aside keeps the conversation settings for a retry without
 
 for (const at of ['executed', 'written'] as const) test('unknown ask after crash at ' + at, (t) => crashCreate(t, at, false));
 
+for (const marker of ['legacy', 'gap'] as const)
+  test('shared edits stay recoverable without a history boundary: ' + marker, (t) => crashCreate(t, 'written', false, marker));
+
 schedules('crash, create and restart with a new process', async (_, random, t) => {
   const interrupt = random() < 0.8;
   const scanMine = random() < 0.5;
   const at = (['executed', 'late', 'written'] as const)[Math.floor(random() * 3)]!;
   t.diagnostic(JSON.stringify({ at, scanMine, interrupt }));
-  await crashCreate(t, at, scanMine, interrupt);
+  await crashCreate(t, at, scanMine, interrupt ? 'skew' : 'normal');
 });
 
-async function crashCreate(t: TestContext, at: 'executed' | 'late' | 'written', scanMine: boolean, interrupt = true) {
+async function crashCreate(t: TestContext, at: 'executed' | 'late' | 'written', scanMine: boolean, marker: 'skew' | 'normal' | 'legacy' | 'gap' = 'skew') {
   const room = memoryRoom();
   const browser = sender(t, room);
   await until(() => browser.state === 'live', 'sender joins');
@@ -755,9 +758,10 @@ async function crashCreate(t: TestContext, at: 'executed' | 'late' | 'written', 
     home.go();
     await until(() => home.ran('caskg', 'late') === 1, 'cut after the last tool');
   }
+  if (at === 'executed') fs.writeFileSync(path.join(home.dir, shared), '{"title":"original","stale":true}');
   if (at !== 'written') fs.writeFileSync(path.join(home.dir, stale), '{"stale":true}');
   await home.kill();
-  if (interrupt) interruptSave(home.dir);
+  if (marker !== 'normal') interruptSave(home.dir, marker);
   const mine = 'compositions/mine.json';
   const recorded = 'compositions/recorded.json';
   // This operation also discovers the tool's uncommitted write as 'outside'.
@@ -780,6 +784,10 @@ async function crashCreate(t: TestContext, at: 'executed' | 'late' | 'written', 
   await until(() => !!room.saved.files['compositions/offline.json'], 'offline personal edit lands');
   await until(() => !!room.saved.files[recorded], 'an independently committed creation lands');
   assert.deepEqual(room.saved.files[recorded], { independent: true });
+  if (at === 'executed') {
+    assert.deepEqual(room.saved.files[shared], { title: 'original' });
+    assert.doesNotMatch(JSON.stringify(room.applied), /stale/);
+  }
   if (at !== 'written') {
     for (const f of [stale, mine]) {
       assert.equal(room.saved.files[f], undefined);
@@ -791,8 +799,16 @@ async function crashCreate(t: TestContext, at: 'executed' | 'late' | 'written', 
     assert.doesNotMatch(JSON.stringify(room.applied), /unrecorded.json|mine.json/);
   }
   if (at === 'written') {
-    await until(() => JSON.stringify(room.saved.files[shared]).includes('"person"'), 'the personal part arrived');
-    assert.deepEqual(room.saved.files[shared], { title: 'original', person: 1 });
+    if (marker === 'legacy' || marker === 'gap') {
+      assert.deepEqual(room.saved.files[shared], { title: 'original' });
+      const entry = home.fenced.find((x) => x.ask === ask.id);
+      assert.ok(entry);
+      assert.ok(entry.review?.includes(shared));
+      assert.partialDeepStrictEqual(JSON.parse(fs.readFileSync(path.join(home.dir, entry.dir, shared), 'utf8')), { person: 1, run: 'caskg' });
+    } else {
+      await until(() => JSON.stringify(room.saved.files[shared]).includes('"person"'), 'the personal part arrived');
+      assert.deepEqual(room.saved.files[shared], { title: 'original', person: 1 });
+    }
     assert.equal(room.saved.files['compositions/late.json'], undefined);
     assert.ok(fs.existsSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'compositions/late.json')));
     assert.ok(fs.existsSync(path.join(home.dir, mine)));

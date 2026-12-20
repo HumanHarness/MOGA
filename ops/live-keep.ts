@@ -9,6 +9,7 @@ import { hasTsxParser, isBytes, type Bytes, type Change, type Lease, type Origin
 import { needsProjectFiles, projectFont, unsupported } from './sync-kinds.ts';
 import { flightOf, unsureOf, type Flight, type Link } from './live-link.ts';
 import type { Agreed, CopyRecord, LiveSyncOptions } from './live-options.ts';
+import { head } from './history.ts';
 import { namedByRoom } from './live-sealed.ts';
 
 /** How many asks run here a copy record keeps (the newest). */
@@ -93,7 +94,7 @@ export class CopyKeep {
     return this.put({ id: this.id, seq: this.seq, ...(this.unsure ? { unsure: this.last } : {}) });
   }
   async beginRun(run: NonNullable<CopyRecord['active']>) {
-    this.active = run;
+    this.active = { ...run, historyHead: head({ dir: this.dir })?.id ?? null };
     if (await this.checkpoint()) return true;
     this.active = undefined;
     return false;
@@ -128,7 +129,9 @@ export class CopyKeep {
   /** The last change numbered, kept again with the record while it is unsure. */
   private last?: Flight;
 
-  constructor(copy: CopyRecord | null | undefined, keep: ((c: CopyRecord) => Promise<void>) | undefined) {
+  private readonly dir: string;
+  constructor(dir: string, copy: CopyRecord | null | undefined, keep: ((c: CopyRecord) => Promise<void>) | undefined) {
+    this.dir = dir;
     this.id = copy?.id ?? crypto.randomUUID();
     this.seq = copy?.seq ?? 0;
     this.ran = copy?.ran ?? [];

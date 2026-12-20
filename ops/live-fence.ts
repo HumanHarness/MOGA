@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { applyAll, same, touches, type Ask, type Change as Patch, type Files, type Landed, type LeaseWhy } from '../core/sync-patch.ts';
 import * as history from './history.ts';
-import type { Persons, Run, SyncStatus } from './live-options.ts';
+import type { Attribution, Persons, Run, SyncStatus } from './live-options.ts';
 import type { CopyKeep } from './live-keep.ts';
 import { syncedBytes } from './sync-kinds.ts';
 import { Unread } from './live-unread.ts';
@@ -25,8 +25,8 @@ export type FenceCopy = {
   write: (files: string[], values: Files) => void;
   agree: (files: string[]) => void;
   wrote: (rel: string, files: string[]) => void;
-  theirs?: (run: Run, files: string[]) => Set<string>;
-  persons?: (run: Run, files: string[]) => Persons;
+  theirs?: (run: Attribution, files: string[]) => Set<string>;
+  persons?: (run: Attribution, files: string[]) => Persons;
 };
 
 /** The runs of chat asks a copy set aside (SyncStatus.fenced), and setting one aside. */
@@ -89,7 +89,9 @@ export class Fences {
       const dirty = [...c.changed()].filter((f) => !f.startsWith('chats/') || f === chat);
       const local = c.read(dirty);
       if (dirty.some(c.unread)) return false;
-      const theirs = c.theirs?.(run, dirty) ?? new Set<string>();
+      const commits = afterMarker(this.dir, run.historyHead);
+      const recovery: Attribution = { ...run, recovery: commits ?? [] };
+      const theirs = (commits && c.theirs?.(recovery, dirty)) ?? new Set<string>();
       const before = run.filesAtEnd && new Set(run.filesAtEnd);
       const created = dirty.filter((f) => f !== chat && !(f in shadow) && f in local);
       const review = new Set<string>();
@@ -112,19 +114,14 @@ export class Fences {
       if (turns) theirs.delete(chat);
       else theirs.add(chat); // the request never wrote a message here
       const aside = dirty.filter((f) => !theirs.has(f) && !same(local[f], shadow[f]));
+      const restore = aside.filter((f) => !review.has(f));
+      // For existing files replay the person's recorded patches only. Keep
+      // the whole local version available even if a scan mixed both writers.
+      const scanned = new Set((commits ?? []).filter(isScan).flatMap((c) => c.changes.map((x) => x.path)));
+      for (const f of restore) if (f !== chat && f in local && (!commits || scanned.has(f))) review.add(f);
       // Include deletions: a missing local file has no entry in read().
       for (const f of aside) if (!(f in local)) local[f] = undefined;
-      const kept = setAside(
-        this.dir,
-        { id: run.ask },
-        shadow,
-        local,
-        theirs,
-        c.persons?.(
-          run,
-          aside.filter((f) => !review.has(f)),
-        ),
-      );
+      const kept = setAside(this.dir, { id: run.ask }, shadow, local, theirs, c.persons?.(recovery, restore));
       if (turns && kept.files.includes(chat)) kept.back[chat] = personalConversation(local[chat], shadow[chat], run, turns);
       c.write(kept.files, kept.back);
       c.agree(kept.files.filter((f) => same(kept.back[f], shadow[f])));
@@ -171,6 +168,21 @@ export class Fences {
   }
 }
 
+// A clock adjustment cannot move an edit across the start of a turn.
+// If the record predates the marker or history has a gap, do not infer
+// ownership of a shared edit from whichever commits happened to survive.
+function afterMarker(dir: string, head: string | null | undefined) {
+  if (head === undefined) return;
+  const commits = history.commitsAfter({ dir }, head);
+  let parent = head;
+  for (const commit of commits) {
+    if (commit.parent !== parent) return;
+    parent = commit.id;
+  }
+  if (!commits.length && head !== null && history.head({ dir })?.id !== head) return;
+  return commits.filter((c) => !c.synced);
+}
+
 // Walk backwards from a commit matching the disk bytes to a recorded
 // creation. A scan (outside/files/start), a missing link or the interrupted turn
 // anywhere in that chain cannot establish an independent writer.
@@ -186,7 +198,7 @@ function independentCreations(dir: string, run: Run, files: string[]) {
     for (const commit of commits) {
       const change = commit.changes.find((c) => c.path === file);
       if (!change) continue;
-      if (change.after !== expected || commit.synced || own(commit) || ['outside', 'files', 'start'].includes(commit.op)) break;
+      if (change.after !== expected || commit.synced || own(commit) || isScan(commit)) break;
       if (change.before === null) {
         proven.add(file);
         break;
@@ -328,12 +340,14 @@ export function noteFenced(
   return rel;
 }
 
+const isScan = (c: history.Commit) => ['outside', 'files', 'start'].includes(c.op);
+
 /** Whether a commit is the run's: made by a turn that answered the run's message in its conversation. Any other is
  * someone else's: the person in the Studio or an editor (`outside`), another conversation (its operations, or its own
  * file tools: `files`), an outside agent, or a turn of the person's own in the same conversation. */
-function runsOwn(dir: string, run: Run): (c: history.Commit) => boolean {
+function runsOwn(dir: string, run: Attribution): (c: history.Commit) => boolean {
   const turns = turnsOf(dir, run);
-  return (c) => c.author.by?.chat === run.chat && (turns === null || turns.has(c.author.by.message));
+  return (c) => (run.recovery && isScan(c)) || (c.author.by?.chat === run.chat && (turns === null || turns.has(c.author.by.message)));
 }
 
 /** The turns that answered the run's message: the conversation's replies after it, up to the person's next message.
@@ -356,13 +370,13 @@ function turnsOf(dir: string, run: Run): Set<string> | null {
 }
 
 /** The commits made here since the run started that are not from another copy, oldest first. */
-const since = (project: { dir: string }, run: Run) => history.latest(project).filter((c) => !c.synced && c.at >= run.since);
+const since = (project: { dir: string }, run: Attribution) => run.recovery ?? history.latest(project).filter((c) => !c.synced && c.at >= run.since);
 
 /** Of these files changed while a chat ask runs here: those whose last change is someone else's (runsOwn), that
  * nothing changed since, and that the run itself did not change since it started (LiveSyncOptions.theirs). An edit no
  * commit recorded yet (an agent's own file tools before its turn records them) is the run's, and so is a file both
  * changed: kept aside if its lease ends, the person's part written back over it (personsEdits), never sent as theirs. */
-export function theirEdits(project: { dir: string }, run: Run, files: string[]): Set<string> {
+export function theirEdits(project: { dir: string }, run: Attribution, files: string[]): Set<string> {
   const own = runsOwn(project.dir, run);
   const by = history.madeBy(project, files);
   const touched = new Set(
@@ -384,7 +398,7 @@ export function theirEdits(project: { dir: string }, run: Run, files: string[]):
  * edit: that edit, and any later one of the person's in the same place, is left out, and the file's version after the
  * person's last commit to it is answered in whole, to keep aside (none when that commit deleted it). A field set over
  * the run's is the person's alone. */
-export function personsEdits(project: { dir: string }, run: Run, files: string[]): Persons {
+export function personsEdits(project: { dir: string }, run: Attribution, files: string[]): Persons {
   const own = runsOwn(project.dir, run);
   const edits = new Map<string, Patch[]>();
   const whole = new Map<string, string>();

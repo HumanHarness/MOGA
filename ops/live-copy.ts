@@ -155,7 +155,7 @@ export class LiveSync {
       theirs: o.theirs,
       persons: o.persons,
     });
-    this.kept = new CopyKeep(o.copy, o.keep);
+    this.kept = new CopyKeep(dir, o.copy, o.keep);
     this.undo = new LiveUndo(dir, o.agreed?.undo);
     if (!o.share) this.branches.migrate(dir);
     if (o.agreed && !o.agreed.rev && !Object.keys(o.agreed.files).length) this.base = o.agreed.base ?? null;
