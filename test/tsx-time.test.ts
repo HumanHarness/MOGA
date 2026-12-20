@@ -16,6 +16,7 @@ import { findElement } from '../core/tsx-attr.ts';
 import { literalKeys, valueOf } from '../core/tsx-values.ts';
 import { printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { tsxProps } from '../ops/tsx-compile.ts';
 
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={4}>
@@ -300,4 +301,36 @@ test('splitting a frame after a nonzero start keeps the exact boundary and one k
   ]);
   const frame = ok(timeEdit(tree, { edit: 'split', element: 'bar', at: 20 / 30 }));
   assert.equal(win(frame, 'bar-2').start, 20 / 30);
+});
+
+test('the TSX evaluator draws the same motion before, at and after a split inside an ease', async () => {
+  const dir = tmpProject();
+  const rel = 'compositions/film.tsx';
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, rel),
+    `export default <Composition id="film" width={640} height={480} duration={4} fps={30}>
+    <Rect id="bar" start={1} duration={2}
+      x={[{at:0,value:0},{at:2,value:160,ease:[0.4,0,0.2,1]}]}
+      y={[{at:0,value:10},{at:2,value:40,ease:'out'}]}
+      w={[{at:0,value:10},{at:2,value:80,ease:'inOutSine'}]}
+      h={[{at:0,value:10},{at:2,value:40,spring:{bounce:0.2,duration:1}}]}/>
+    </Composition>`,
+  );
+  const sample = async (id: string, f: number) => {
+    const props = await tsxProps(dir, rel, id, f / 30);
+    assert.ok(Array.isArray(props), JSON.stringify(props));
+    return ['x', 'y', 'w', 'h'].map((name) => {
+      const value = props.find((p) => p.name === name)?.value;
+      assert.ok(typeof value === 'number');
+      return value;
+    });
+  };
+  const frames = [30, 31, 40, 46, 47, 48, 60, 80, 89];
+  const before = await Promise.all(frames.map((f) => sample('bar', f)));
+  await registry.run('split_element', { composition: 'film', element: 'bar', at: '47f' }, createContext(dir));
+  for (const [i, f] of frames.entries()) {
+    const after = await sample(f < 47 ? 'bar' : 'bar-2', f);
+    for (const [k, value] of after.entries()) assert.ok(Math.abs(value - before[i]![k]!) < 0.002, `frame ${f}: ${after} vs ${before[i]}`);
+  }
 });
