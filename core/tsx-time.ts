@@ -280,19 +280,31 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
   if (!v || v.kind !== 'keys') return refuse(`\`${f.path.join('/')}\`'s ${e.attr} has no keyframes`);
   const discrete = isDiscrete(trackKind(tree, f.el, e.attr, src!) ?? '');
   if (discrete && e.ease !== undefined && e.ease !== 'hold') return refuse('a discrete track holds its value');
-  const picked = (s: Stop) => e.at.some((t) => Math.abs(s.at - t) < SAME);
-  const missing = e.at.find((t) => !v.stops.some((s) => Math.abs(s.at - t) < SAME));
+  const fps = fpsOf(tree);
+  const matches = (s: Stop, t: number) => (e.remove ? Math.round(s.at * fps) === Math.round(t * fps) : Math.abs(s.at - t) < SAME);
+  const picked = (s: Stop) => e.at.some((t) => matches(s, t));
+  const missing = e.at.find((t) => !v.stops.some((s) => matches(s, t)));
   if (missing !== undefined) return refuse(`${e.attr} has no keyframe at ${missing}s`);
   const asks = [e.move !== undefined, e.remove === true, e.ease !== undefined].filter(Boolean).length;
   if (asks !== 1) return refuse('a keyframe edit moves, removes or eases them: one of move, remove and ease');
   let stops: Stop[];
   if (e.remove) {
-    stops = v.stops.filter((s) => !picked(s));
-    if (!stops.length && !v.numeric && v.stops.length === 1) {
-      const value = v.stops[0]!.value;
-      return setAttr(tree, e.element, e.attr, typeof value === 'boolean' ? sourceOf({ kind: 'switch', on: value }) : textSource(String(value)));
+    let children = tree.root;
+    for (const id of f.path) {
+      const el = children.find((x) => x.id === id)!;
+      const lock = valueOf(el.attrs.locked ?? '{false}');
+      if (lock.kind === 'switch' && lock.on) return refuse({ code: 'element/locked', args: { id }, why: `"${id}" is locked: unlock it first` });
+      children = el.children;
     }
-    if (!stops.length) return refuse(`${e.attr} keeps at least one keyframe: set it to one value instead`);
+    stops = v.stops.filter((s) => !picked(s));
+    if (!stops.length) {
+      // TSX has no separate scalar beside the list. Only a sole value or an explicit local zero is unambiguous.
+      const rest = v.stops.length === 1 ? v.stops : v.stops.filter((s) => s.at === 0);
+      if (rest.length !== 1) return refuse(`${e.attr} has no unambiguous resting value: set it to one value instead`);
+      const value = rest[0]!.value;
+      return setAttr(tree, e.element, e.attr, typeof value === 'string' ? textSource(value) : `{${value}}`);
+    }
+    return setAttr(tree, e.element, e.attr, sourceOf({ ...v, stops }, true));
   } else if (e.move !== undefined) {
     const by = e.move;
     stops = v.stops.map((s) => (picked(s) ? { ...s, at: v.numeric ? round(s.at + by) : s.at + by } : s));

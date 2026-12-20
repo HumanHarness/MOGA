@@ -13,7 +13,9 @@ import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { writeTsxTree, readTsx } from '../tsx-nodes.ts';
-import { refused } from '../../core/error-code.ts';
+import { coded, refused } from '../../core/error-code.ts';
+import { show } from '../history.ts';
+import { parseTsx } from '../tsx-parse.ts';
 
 type Time = number | string;
 const TRACKS = 'is for track compositions: a TSX composition has a row per element';
@@ -165,8 +167,27 @@ export function tsxMoveKeyframes(ctx: Context, rel: string, i: { keys: Key[]; by
   return { keys: i.keys.length };
 }
 
-export function tsxDeleteKeyframes(ctx: Context, rel: string, i: { keys: Key[] }) {
-  apply(ctx, rel, (t) => byValue(t, i.keys, (element, attr, at) => ({ edit: 'keys', element, attr, at, remove: true })));
+export function tsxDeleteKeyframes(ctx: Context, rel: string, i: { keys: Key[]; base?: string }) {
+  apply(ctx, rel, (tree) => {
+    // Resolve aliases before grouping so a node named both ways is edited only once.
+    const resolve = (t: TsxTree) =>
+      i.keys.map((k) => {
+        const { element, attr, el } = nodeAttr(t, k.element, k.value);
+        return { element, value: attr, t: k.t, source: el.attrs[attr], tag: el.tag };
+      });
+    const keys = resolve(tree);
+    if (i.base !== undefined) {
+      let unchanged = false;
+      try {
+        const before = parseTsx(show(ctx.project, i.base, rel) as string);
+        unchanged = fpsOf(before) === fpsOf(tree) && JSON.stringify(resolve(before)) === JSON.stringify(keys);
+      } catch {
+        // The version or a selected node no longer resolves.
+      }
+      if (!unchanged) throw coded('timeline/changed', {}, `The selected keyframes changed since ${i.base}: select them again`);
+    }
+    return byValue(tree, keys, (element, attr, at) => ({ edit: 'keys', element, attr, at, remove: true }));
+  });
   return { keys: i.keys.length };
 }
 
