@@ -45,6 +45,13 @@ const canon = (k: string) => {
   return [...parts.sort(), key].join('+');
 };
 
+test('New composition keeps Shift+N across desktop and web, distinct from New window', () => {
+  for (const os of PLATFORMS) {
+    assert.equal(keysIn('all', 'new-composition', PRESETS, {}, {}, os), 'shift+n');
+    assert.equal(keysIn('all', 'new-window', PRESETS, {}, {}, os), 'mod+shift+n');
+  }
+});
+
 test('every preset file is offered, and every offered preset has a file', () => {
   const offered = new Set(Object.values(CHOICES).flat());
   assert.deepEqual([...offered].sort(), Object.keys(PRESETS).sort());

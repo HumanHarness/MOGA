@@ -1,18 +1,14 @@
 // Keyboard shortcuts: one set for the window that has the focus, each one changeable in Settings. Each key applies
 // everywhere, on a track composition, on a layer composition or over the graph view (key-presets.ts), and a scope's
 // keys come from the preset chosen for it (MOGA's, DaVinci Resolve's, Premiere Pro's or After Effects',
-// presets/keys/*.json) with the person's own on top. The preview here is
-// for watching and commenting, not for moving things, so the keys play, step, jump, pick a stretch and comment on it
-// (an editor's cut, trim and move keys have nothing to do here). Defaults follow common editors: Space plays, the
-// arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, C comments on the frame
-// and Shift+C quotes it. The one edit is Delete (Backspace), which takes what is picked out, as its right-click menu
-// does, undone by ⌘Z.
+// presets/keys/*.json) with the person's own on top.
 import { effect, keymap, signal, Storage } from 'nsh';
 import { actionsIn, normal, slot, type Action, type Scope } from './key-presets';
 import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
 import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
 import { rpc } from './api';
 import { paramWrites } from './timeline-read';
@@ -646,6 +642,15 @@ export const ACTIONS: Action[] = [
         },
       ] satisfies Action[])
     : []),
+  {
+    id: 'new-composition',
+    get label() {
+      return tr('preview.new_composition');
+    },
+    run: () => {
+      if (free()) openNewComposition();
+    },
+  },
   {
     // a start screen in a window of its own: a project to open there, or a new one (not on the web: one window)
     id: 'new-window',
