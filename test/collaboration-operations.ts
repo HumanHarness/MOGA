@@ -127,6 +127,7 @@ const fromRoom = {
   checked: 'The lease and access hold for the next tool. See agent/Takeover.HomeExec.',
   lease: 'Refuse a take or check, or end a lease, with a coded reason. See agent/Takeover.HomeAbandon.',
   fenced: 'A change made under a lease that is not current was not applied; its number is fenced. See agent/Takeover.HomeWrite.',
+  ignored: 'A change numbered at or below the copy fence was not applied; the copy sends it again past the fence. See Room.Take (AnswerStale) and Room.Hear.',
   ...relay,
 } satisfies Record<FromRoom['t'], string>;
 

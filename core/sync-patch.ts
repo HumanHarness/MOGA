@@ -197,6 +197,8 @@ export type FromRoom =
       forgot?: true;
       /** every value the room keeps to put back (sync.md#offline): a room from before says none */
       kept?: Kept[];
+      /** the highest number the room ignores from this copy, when past the copy's own: its next change is numbered after it */
+      fence?: number;
     }
   | {
       t: 'catchup';
@@ -204,6 +206,7 @@ export type FromRoom =
       rev: number;
       applied: Applied[];
       last?: number;
+      fence?: number;
       keys?: true;
       kept?: Kept[];
     }
@@ -231,6 +234,9 @@ export type FromRoom =
   | { t: 'lease'; id: string; why: LeaseWhy }
   /** this copy's change (seq) carried a lease that is not current: the room applied none of it */
   | { t: 'fenced'; seq: number; id: string; why: LeaseWhy }
+  /** The change numbered `seq` is not applied: the room fenced that number already (hub/room.ts). The copy numbers past
+   * `fence` and sends what is still changed there. A room from before answered nothing. */
+  | { t: 'ignored'; seq: number; fence: number }
   /** who is on the project on another copy's device (an empty list: that copy left) */
   | { t: 'presence'; by: string; device?: string; list: RoomPresence[]; fresh?: true }
   // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own.

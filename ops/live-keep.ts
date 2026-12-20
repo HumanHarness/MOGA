@@ -129,10 +129,11 @@ export class CopyKeep {
     return flight;
   }
 
-  /** The hello's answer said the last number the room applied from this id: a kept record older than that (its last
-   * write lost) numbers on from there, so its next change is not fenced as an old one. */
-  heard(last: number | undefined) {
-    if (typeof last === 'number') this.seq = Math.max(this.seq, last);
+  /** The hello's answer said the last number the room applied from this id, and its fence when past this copy's own
+   * (another process as the same copy, a kept record behind: hub/room.ts): numbered on from there, so the next change
+   * is not ignored as an old one. */
+  heard(last: number | undefined, fence?: number) {
+    for (const n of [last, fence]) if (typeof n === 'number' && Number.isSafeInteger(n)) this.seq = Math.max(this.seq, n);
   }
 
   /** The kept change's fate is known (the link has none on its way): kept without it, before anything else the room

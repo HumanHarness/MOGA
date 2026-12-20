@@ -30,6 +30,7 @@ import { Dropped } from './live-dropped.ts';
 import { moving, refused, roomErrorCode, spaceFull, Writes } from './live-report.ts';
 import { Arrived, Unread } from './live-unread.ts';
 import { Rejoin } from './live-rejoin.ts';
+import { SyncSteps } from './live-steps.ts';
 import * as lazy from './live-lazy.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
@@ -64,6 +65,7 @@ export class LiveSync {
   private retry = 0;
   /** the room's `retry` answers in a row */ private refusals = 0;
   /** the wait for the room's answer to the change on its way (live-answer.ts) */ private watch = new AnswerWatch();
+  /** where this copy's time goes, in the log (live-steps.ts) */ private readonly steps: SyncSteps;
   private stopped = false;
   private needState = false;
   private dropped = new Dropped(() => this.dir);
@@ -107,6 +109,7 @@ export class LiveSync {
     this.dir = dir;
     this.room = room;
     this.o = o;
+    this.steps = new SyncSteps(room);
     this.rejoining = new Rejoin(() => this.rejoin(), o.recheck);
     // the files this copy brings in get ids no other copy can give (media-ids.ts)
     if (!o.share) namesWithCopies(dir);
@@ -230,9 +233,7 @@ export class LiveSync {
     return ask;
   }
 
-  stopTurn(chat: string) {
-    this.send({ t: 'stop', chat });
-  }
+  stopTurn = (chat: string) => this.send({ t: 'stop', chat });
 
   /** The values the room keeps to put back (sync.md#offline): those named, or those status says (Overs.pick). */
   keptBack(id?: string | string[]): Kept[] {
@@ -256,9 +257,7 @@ export class LiveSync {
   }
 
   /** Sends what is held back once nothing holds it (a turn ended). */
-  poke() {
-    if (this.dirty.size) this.schedule();
-  }
+  poke = () => void (this.dirty.size && this.schedule());
 
   private schedule() {
     if (this.timer) return;
@@ -313,7 +312,7 @@ export class LiveSync {
       this.link = move(this.link, sending);
       const s = this.socket!;
       const still = () => this.link === sending && this.socket === s;
-      this.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => this.lost(s, true));
+      this.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => (this.steps.timeout(flight.seq), this.lost(s, true)));
       this.writes.sent(seen); // pending again only once written again, a write since the read included
       const over = this.overs.take(out.changes, this.shadow!);
       const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
@@ -364,7 +363,7 @@ export class LiveSync {
         return;
       }
       // what a socket this copy gave up said is not heard: the next hello's answer has it
-      this.queue(() => (this.socket === s ? this.receive(m) : undefined));
+      this.queue(() => (this.socket === s ? (this.steps.in(m), this.receive(m)) : undefined));
     };
     s.onerror = () => {};
     s.onclose = () => this.lost(s);
@@ -408,9 +407,11 @@ export class LiveSync {
   private send(m: ToRoom) {
     if (m.t === 'change' || m.t === 'resync') Object.assign(m, support(this.o));
     if (m.t === 'change' && this.snapshot.pending.size) m.recover = [...this.snapshot.pending];
+    if (this.socket) this.steps.out(m);
     this.socket?.send(JSON.stringify(m));
   }
   private emit() {
+    this.steps.state(this.state);
     this.o.onState?.(this.status());
   }
   private agreed() {
@@ -514,7 +515,7 @@ export class LiveSync {
         if (!onWay) this.link = move(this.link, { s: 'idle' });
       });
       if (!took) return;
-      this.kept.heard(m.last);
+      this.kept.heard(m.last, m.fence);
       await this.kept.settle(this.link);
       this.error = this.code = undefined;
       this.rejoining.joined();
@@ -530,16 +531,19 @@ export class LiveSync {
       if (m.t !== 'turn') this.emit();
       return;
     }
-    if (m.t === 'fenced') {
-      // none of it applied, its lease ended: its files stay changed here, kept aside once the run ends (live-fence.ts)
+    if (m.t === 'fenced' || m.t === 'ignored') {
+      // none of it applied: its files stay changed here. Its lease ended (fenced): kept aside once the run ends
+      // (live-fence.ts). Its number was fenced already (ignored): sent again, numbered past the fence
       const l = this.link;
       const flight = flightOf(l);
+      if (m.t === 'ignored') this.kept.heard(undefined, m.fence);
       if (l.s === 'sending' && flight?.seq === m.seq) {
         this.writes.touch(flight.changes.map((c) => c.file));
         this.link = move(this.link, { s: 'idle' });
         await this.kept.settle(this.link);
+        if (m.t === 'ignored') this.schedule();
       }
-      this.asks.fenced(m.id, m.why);
+      if (m.t === 'fenced') this.asks.fenced(m.id, m.why);
       return this.emit();
     }
     if (m.t === 'stop') {
@@ -566,7 +570,7 @@ export class LiveSync {
       const applied = !!l.unsure && typeof m.last === 'number' && m.last >= l.unsure.seq;
       if (!applied) this.writes.touch((l.unsure?.changes ?? []).map((c) => c.file));
       this.link = move(this.link, { s: 'catching', ...(applied ? { flight: l.unsure } : {}) });
-      this.kept.heard(m.last);
+      this.kept.heard(m.last, m.fence);
       await this.kept.settle(this.link);
       for (const a of m.applied) {
         if (!(await this.applyRemote(a, applied ? undefined : l.unsure))) return;

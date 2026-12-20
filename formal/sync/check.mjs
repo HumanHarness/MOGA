@@ -67,6 +67,12 @@ const EXPECT = {
   DeafSend: 'Kept violated',
   // ...and an edit whose every event was dropped waited for good (nothing else heard, nothing sent)
   DeafLate: 'temporal violated',
+  // #2042: the room's fence for a copy's id passes its own numbers (another process as the same copy, a kept record
+  // behind): the room answers a change at or below it ("ignored") and a hello's answer says it, so the copy numbers
+  // past it and sends again at once; every rule holds, and no copy waits on the watchdog (NoWait)
+  Twin: 'pass',
+  // before: the room answered nothing, and the copy waited ANSWER_MS (a minute) for the watchdog
+  TwinSilent: 'NoWait violated',
 };
 
 // ops/history.ts after delivery. The room's wire protocol is checked separately above.

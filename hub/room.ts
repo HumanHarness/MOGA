@@ -208,7 +208,8 @@ export class RoomCore {
       const proc = typeof m.proc === 'string' ? m.proc.slice(0, 64) : undefined;
       this.asks.joined(name, m.device?.id, proc);
       const pending = await this.asks.pending(this.owner, copy, m.device?.id, online, proc);
-      return pending[0]?.msg.t === 'error' ? pending : [{ to: copy, msg: joined }, ...pending];
+      const fence = id && (joined.t === 'state' || joined.t === 'catchup') ? this.seen.get(id)!.seq : 0;
+      return pending[0]?.msg.t === 'error' ? pending : [{ to: copy, msg: fence > seq ? ({ ...joined, fence } as FromRoom) : joined }, ...pending];
     }
     if (!who || !may(who, this.owner)) return back({ t: 'error', error: 'say hello first' });
     if ((m.t === 'resync' || m.t === 'change') && requiresUpgrade(this.files, m)) return back(UPGRADE);
@@ -229,9 +230,10 @@ export class RoomCore {
     if (m.t === 'change') {
       if (!(await validChanges(m.changes)) || !validUndo(m, this.rev)) return back({ t: 'error', error: 'a change is not one this room takes' });
       if (incompatible(m.changes, m)) return back(UPGRADE);
-      // a copy with an id: a number applied already, or given up at its hello, is not applied (again)
+      // a copy with an id: a number applied or fenced already is not applied (again), and said so: silence held the copy
+      // ANSWER_MS (#2042). It sends again past the fence, which a hello's answer says when past the hello's (Room.tla Twin.cfg)
       const had = this.seen.get(copy);
-      if (had && !(Number.isSafeInteger(m.seq) && m.seq > had.seq)) return [];
+      if (had && !(Number.isSafeInteger(m.seq) && m.seq > had.seq)) return back({ t: 'ignored', seq: m.seq, fence: had.seq });
       // a first upload into a room another copy filled since it was found empty (sync.md#layers): not over that project;
       // the copy gets it instead, and keeps what changed there on top. Its number is fenced, so it never lands later
       if (m.seed === true && (this.rev > 0 || Object.keys(this.files).length)) {
@@ -261,11 +263,9 @@ export class RoomCore {
   }
 
   /** Applies a copy's change, numbers it and keeps it, or, when the Hub's count of its media (bytes: D1 and the owner's
-   * space) or the room's own write fails, applies none of it: the room's files, revision and record of the copy are
-   * put back as they were, so what it holds in memory is what its storage holds, and the copy hears `retry` instead of
-   * nothing (it says hello again, and sends what is still changed there). Before, the files kept the change in memory
-   * with no revision and no answer: copies that joined then saw it and those already in did not, a restart lost it, and
-   * the copy waited on its answer for good (formal/sync Ghost.cfg, NoWatchdog.cfg). */
+   * space) or the room's own write fails, applies none of it: files, revision and record of the copy put back, so memory
+   * is storage, and the copy hears `retry` (it says hello again). Before, the change stayed in memory with no revision
+   * and no answer, and a restart lost it (formal/sync Ghost.cfg, NoWatchdog.cfg). */
   private async take(copy: string, who: Who, m: Extract<ToRoom, { t: 'change' }>, had: Seen | undefined): Promise<Out[]> {
     const rev = this.rev;
     const before = new Map(m.changes.map((c) => [c.file, c.file in this.files ? { v: structuredClone(this.files[c.file]) } : null]));
