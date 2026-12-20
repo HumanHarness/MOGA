@@ -9,6 +9,7 @@
 import { signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Hint, IconButton } from '../ui/button';
+import { LinearProgress } from '../ui/progress';
 import { Slider } from '../ui/scrub';
 import { scrubCursor } from '../ui/cursors';
 import { bind } from '../scope';
@@ -40,6 +41,12 @@ export function ownTime(o: { length?: number; fps?: number; playing?: boolean; o
     fps,
   };
   return { time, at, length, playing };
+}
+
+/** Reserve seven pixels per label-medium character, including tenths even on a long clip. */
+function timeWidth(duration: number) {
+  const total = lengthOf(duration).length;
+  return 7 * (Math.max('9.9 s'.length, total) + ' / '.length + total);
 }
 
 /** ▶/❚❚, the play bar and where it is of how long, as under the preview's frame. `testID` names the row's parts:
@@ -77,9 +84,8 @@ export function MediaBar(props: { time: TimeSource; title: string; disabled?: bo
         />
       </View>
       <Text
-        class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
-        // room for the longest time it counts through, so the bar beside it holds still
-        style={{ minWidth: 7 * (Math.max('9.9 s'.length, lengthOf(time().length()).length) + 3 + lengthOf(time().length()).length) }}
+        class="shrink-0 text-right tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
+        style={{ width: timeWidth(time().length()) }}
         testID={`${props.testID}-time`}
       >{`${lengthOf(time().at())} / ${lengthOf(time().length())}`}</Text>
     </View>
@@ -109,6 +115,7 @@ export function Player(props: {
   aspect: number;
   title: string;
   ready?: boolean;
+  progress?: () => number;
   children: JSX.Element;
   /** In a page that scrolls (an item's or a package's own view): the frame as wide as the page, its height from its
    * aspect, rather than the largest that fits the room. */
@@ -142,7 +149,13 @@ export function Player(props: {
           <View class="absolute inset-0" style={{ cursor: scrubCursor(g.held()) }} onWheel={props.inline ? g.aroundWheel : g.frameWheel} />
         </View>
       </View>
-      <MediaBar time={props.time} title={props.title} disabled={props.ready === false} testID={props.testID} />
+      {props.ready === false ? (
+        <View class="h-10 justify-center">
+          <LinearProgress value={props.progress} testID={`${props.testID}-progress`} />
+        </View>
+      ) : (
+        <MediaBar time={props.time} title={props.title} testID={props.testID} />
+      )}
     </View>
   );
 }
