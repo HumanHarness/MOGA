@@ -81,7 +81,7 @@ const cstChoices = (name: string, now: string) =>
   withCurrent([...choices[name]!, ...(name === 'cstTarget' ? targetSpaces() : inputSpaces()).map((n) => CONFIG_SPACE + n)], now);
 
 export function Field(props: {
-  engineValue: (node: string, name: string) => unknown;
+  engineValue: (name: string) => unknown;
   param?: Param;
   control: () => ReturnType<typeof propertyControl>;
   v: Value;
@@ -202,7 +202,7 @@ export function Field(props: {
   // text, and anything that is no kind of its own (an expression, keyframes of text): edited as written, with what the
   // engine works it out to at the playhead beside it
   const worked = () => {
-    const e = v.kind === 'text' ? null : props.engineValue(props.at.node, name);
+    const e = v.kind === 'text' ? null : props.engineValue(name);
     return e === null || e === undefined ? '' : `= ${typeof e === 'number' ? +e.toFixed(2) : String(e)}`;
   };
   return (
