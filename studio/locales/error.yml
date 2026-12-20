@@ -431,6 +431,16 @@ error.ask_home_read:
   de: 'Diese Anfrage lief, aber dieses Gerät darf das Projekt nicht mehr bearbeiten, daher wurde ihr Ergebnis nicht geschrieben. Es bleibt auf diesem Gerät.'
   fr: 'Cette demande a été exécutée, mais cet appareil ne peut plus modifier le projet : son résultat n’a pas été écrit. Il reste sur cet appareil.'
   pt: 'Esta solicitação foi executada, mas este dispositivo não pode mais editar o projeto, então o resultado não foi gravado. Ele fica neste dispositivo.'
+error.sync_copy_busy:
+  en: 'Another process is syncing this copy. Close it, then reconnect.'
+  zh: '另一个进程正在同步此副本。请关闭那个进程，再点“重新连接”。'
+  zh-Hant: '另一個程序正在同步此副本。請關閉該程序，再按「重新連線」。'
+  ja: '別のプロセスがこのコピーを同期中です。そのプロセスを終了してから再接続してください。'
+  ko: '다른 프로세스가 이 사본을 동기화하고 있습니다. 해당 프로세스를 종료한 후 다시 연결하세요.'
+  es: 'Otro proceso está sincronizando esta copia. Ciérralo y vuelve a conectarte.'
+  de: 'Ein anderer Prozess synchronisiert diese Kopie. Beende ihn und verbinde dich erneut.'
+  fr: 'Un autre processus synchronise cette copie. Fermez-le, puis reconnectez-vous.'
+  pt: 'Outro processo está sincronizando esta cópia. Feche-o e reconecte-se.'
 error.sync_access_ended:
   en: 'You don’t have access to sync this project. Its files stay on this device: keep working on them here, or ask the owner to add you.'
   zh: '你没有这个工程的同步权限。文件仍保留在这台设备上：可以继续在本机使用，或请所有者添加你。'

@@ -20,6 +20,7 @@ export const ERROR_CODES = {
   'hub/offline': [],
   'cloud/full': ['used', 'quota'],
   'sync/access_ended': [],
+  'sync/copy_busy': [],
   'sync/upgrade': [],
   'bake/changed': [],
   'bake/compile': [],

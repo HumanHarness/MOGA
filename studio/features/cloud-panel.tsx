@@ -512,8 +512,8 @@ function waitingLines(x: Exclude<LiveStatus, { state: 'off' }>): string[] {
     ...(p.length ? [tr('cloud.pending_body', { n: p.length, files: named(p) })] : []),
   ];
 }
-/** Whether 重新连接 may let this copy in again: the room turned it away for access (live_sync_reconnect asks at once). */
-const rejoins = (x: { state: string; code?: string }) => x.state === 'error' && x.code === 'sync/access_ended';
+/** Whether 重新连接 may let this copy in again: access ended or another process owns this copy (live_sync_reconnect asks at once). */
+const rejoins = (x: { state: string; code?: string }) => x.state === 'error' && (x.code === 'sync/access_ended' || x.code === 'sync/copy_busy');
 /** A sync error in the person's language with its next step when the room gave it a code; its English otherwise. */
 export const syncError = (x: { error?: string; code?: string }) => (x.code ? errorWords({ code: x.code, args: {} }) : (x.error ?? ''));
 
@@ -529,7 +529,7 @@ function LivePanel() {
       return {
         icon: 'cloud-alert',
         title: tr('cloud.status_error'),
-        body: [syncError(x), ...(rejoins(x) ? [tr('sync.access_again')] : [])].join('\n'),
+        body: [syncError(x), ...(x.code === 'sync/access_ended' ? [tr('sync.access_again')] : [])].join('\n'),
         tone: 'bad',
       };
     if (x.state === 'offline') return { icon: 'cloud-off', title: tr('cloud.status_offline'), body: tr(x.paused ? 'sync.paused_body' : 'cloud.offline_body') };

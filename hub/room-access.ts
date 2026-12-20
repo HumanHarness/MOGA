@@ -1,7 +1,7 @@
 // A connection may stay open longer than a person's membership (DP17). Check both directions,
 // including a passive copy that only ever hears the other members.
 import type { FromRoom, ProjectSupport } from '../core/sync-patch.ts';
-import { ACCESS_ENDED } from '../ops/sync-kinds.ts';
+import { ACCESS_ENDED, COPY_BUSY } from '../ops/sync-kinds.ts';
 export { ACCESS_ENDED };
 import type { SharePart } from '../ops/package-format.ts';
 import type { Env, Who } from './base.ts';
@@ -133,6 +133,6 @@ export function competingSender(ws: Socket, a: Attachment, copy: unknown, socket
   });
   if (!busy) return false;
   ws.serializeAttachment({ ...a, who: null, copy: null });
-  ws.send(JSON.stringify({ t: 'error', error: 'Another process is syncing this copy. Close it and reconnect.' } satisfies FromRoom));
+  ws.send(JSON.stringify(COPY_BUSY satisfies FromRoom));
   return true;
 }

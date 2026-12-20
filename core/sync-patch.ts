@@ -238,7 +238,7 @@ export type FromRoom =
   // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own.
   // retry: the room failed while applying this copy's change and applied none of it; the copy says hello again (its
   // answer says so) and sends what is still changed here. access, upgrade: ops/sync-kinds.ts ACCESS_ENDED, UPGRADE
-  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' | 'retry' | 'access' | 'upgrade' }
+  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' | 'retry' | 'access' | 'upgrade' | 'busy' }
   /** this copy only views now (limit: the plan's devices, all editing; moved: the same sign-in took it over from
    * another network, hub/room-seat.ts takenOver), or edits again (null) */
   | { t: 'read'; limit: number | null; moved?: true };

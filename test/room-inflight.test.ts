@@ -391,6 +391,8 @@ for (const delay of [false, true]) test('stop cancels retry across restart, dela
 
 schedules('stop, reconnect, deliver late answers and take over', async (_, random, t) => restart(t, random, 20));
 
+test('a busy copy waits for manual reconnect and releases every refused socket', (t) => restart(t, () => 0, 0));
+
 async function restart(t: TestContext, random: () => number, rounds: number) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const x = await fixture();
@@ -448,9 +450,38 @@ async function restart(t: TestContext, random: () => number, rounds: number) {
       await sync.idle();
     };
   }
-  await (
-    await start()
-  )();
+  if (!rounds) {
+    const owner = x.attach();
+    await x.say(owner, { t: 'hello', token, copy, proc: 'owner', seq: 0, keys: true });
+    sync.start();
+    for (let i = 0; i <= 20; i++) {
+      if (i === 20) x.drop(owner);
+      if (i) {
+        sync.rejoin();
+        sync.rejoin();
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const { remote, s, sent } = connections.at(-1)!;
+      s.onopen!();
+      await x.say(remote, sent.shift()!);
+      for (const message of remote.messages) {
+        if (!i && message.t === 'error') delete message.code; // old room
+        s.onmessage!({ data: JSON.stringify(message) });
+      }
+      await sync.idle();
+      if (i === 20) {
+        assert.equal(sync.state, 'live');
+        assert.equal(sync.status().code, undefined);
+        break;
+      }
+      assert.equal(sync.status().code, 'sync/copy_busy');
+      t.mock.timers.tick(600_000);
+      await sync.idle();
+      assert.equal(connections.length, i + 1);
+      assert.equal(live.size, 0);
+    }
+    sync.stop();
+  } else await (await start())();
   for (let i = 0; i < rounds; i++) {
     const first = connections.at(-1)!.s;
     first.close();
@@ -483,7 +514,7 @@ async function restart(t: TestContext, random: () => number, rounds: number) {
   await x.say(replacement, { t: 'hello', token, copy, proc: 'replacement', seq: 0, keys: true });
   assert.equal(replacement.messages.at(-1)?.t, 'state');
   assert.equal(sync.state, 'offline');
-  assert.equal(connections.length, 2 * rounds);
+  assert.equal(connections.length, rounds ? 2 * rounds : 21);
   assert.equal(live.size, 0);
   assert.ok(lifetimes.every((signal) => signal.aborted));
   for (const { s } of connections) assert.deepEqual([s.onopen, s.onclose, s.onmessage, s.onerror], [null, null, null, null]);

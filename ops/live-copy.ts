@@ -501,7 +501,7 @@ export class LiveSync {
       // whether it landed once this copy is let in again (formal/sync/Rejoin.tla Refused)
       this.link = move(this.link, refusedOf(this.link));
       this.error = m.error;
-      this.code = roomErrorCode(m.code);
+      this.code = roomErrorCode(m);
       // a member let go may be added back, and nothing tells this copy: it asks again, less and less often
       if (m.code === 'access') this.rejoining.refused(this.socket);
       this.detach(true);
