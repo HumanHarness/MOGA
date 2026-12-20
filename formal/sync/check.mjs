@@ -175,6 +175,10 @@ const models = [
   { module: 'Rejoin', expect: REJOIN },
   { module: 'MultiFile', expect: MULTI_FILE },
   { module: 'CrashWrite', expect: CRASH_WRITE },
+  {
+    module: 'Ownership',
+    expect: { Ownership: 'pass', OwnershipTruncate: 'NoStaleWrite violated', OwnershipIgnore: 'NoStaleWrite violated', OwnershipAside: 'Personal violated' },
+  },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },
   { module: 'Collections', expect: COLLECTIONS },
