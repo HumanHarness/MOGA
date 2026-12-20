@@ -8,10 +8,15 @@ for (const seed of process.env.SEED ? [process.env.SEED] : ['2296', '2293']) {
     stdio: 'inherit',
   });
 }
-check(import.meta.dirname, 'MarketStage', {
-  Released: 'pass',
-  Current: ['Current'],
-  Stopped: ['Stopped'],
-  LateHtml: ['NoLateWrite'],
-  Guarded: 'pass',
-});
+check(
+  import.meta.dirname,
+  'MarketStage',
+  {
+    Released: 'pass',
+    Current: ['Current'],
+    Stopped: ['Stopped'],
+    LateHtml: ['NoLateWrite'],
+    Guarded: 'pass',
+  },
+  [{ module: 'LayerOpen', expect: { Open: 'pass', ZeroVisible: ['ZeroVisible'], SameVersion: ['SameVersion'] } }],
+);

@@ -33,6 +33,8 @@ import { copyMarketLink } from './market-link';
 import { spot } from '../ui/spot';
 
 export type HubCard = {
+  hash?: string;
+  visibility?: 'public' | 'private';
   name: string;
   tag: string;
   title: string;

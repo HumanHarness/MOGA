@@ -15,7 +15,7 @@ import { WEB, rpc, base, inAppStage } from '../api';
 import { mode } from '../store';
 import { bind, here, scoped, scopeEffect } from '../scope';
 import type { HubItem } from './market-items';
-import { marketStageTarget } from './market-stage-target';
+import { marketStageTarget, readLayer } from './market-stage-target';
 import { ownTime, Player } from './market-player';
 
 type BodyWheel = NonNullable<Parameters<typeof Player>[0]['bodyWheel']>;
@@ -131,11 +131,25 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   effect(() => {
     if (props.closing?.() || !own.playing() || !ready()) return;
     const fps = own.time.fps();
-    const timer = setInterval(() => {
-      const next = (Math.round(own.at() * fps) + 1) / fps;
-      own.at.set(own.length() > 0 && next >= own.length() ? 0 : next);
-    }, 1000 / fps);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let paint: number | undefined;
+    const start = () => {
+      timer = setInterval(() => {
+        const next = (Math.round(own.at() * fps) + 1) / fps;
+        own.at.set(own.length() > 0 && next >= own.length() ? 0 : next);
+      }, 1000 / fps);
+    };
+    // The engine painted under the loading cover. Let the host present the uncovered
+    // frame before starting its clock, even if layout stalls on first open.
+    if (layer && typeof requestAnimationFrame === 'function') {
+      paint = requestAnimationFrame(() => {
+        paint = requestAnimationFrame(start);
+      });
+    } else start();
+    return () => {
+      if (paint !== undefined) cancelAnimationFrame(paint);
+      if (timer !== undefined) clearInterval(timer);
+    };
   });
   const message = (data: string) => {
     if (disposed) return;
@@ -177,7 +191,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       props.onDraw?.(false);
       if (disposed || props.closing?.()) return;
     }
-    if (m.type === 'fetch' && layer) answerAsk(m, post);
+    if (m.type === 'fetch' && layer) answerAsk(m, post, (url, init) => readLayer(props.i.package, url, init));
     else if (m.type === 'shown' && layer) {
       drawing = undefined;
       const next = pending;
@@ -244,7 +258,10 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
                 style={{ pointerEvents: 'none' }}
                 testID="market-preview-loading"
               >
-                <Text class="tabular-nums text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="market-preview-phase">
+                <Text
+                  class="tabular-nums text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
+                  testID="market-preview-phase"
+                >
                   {layer ? `${completed() + 1}/${steps.length}  ` : ''}
                   {phase() === 'draw'
                     ? tr('market.preview.drawing')
