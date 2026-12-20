@@ -1,0 +1,262 @@
+// The effects ready to add, in the palette (VeReach, 2026-12-19: a quick add that searches many presets as the node
+// search does, and the global search finding them too): each preset of core/effect-presets.ts is a card under the 效果
+// chip, found by its name, what it does and its effect's kind. Enter adds it to the layers picked (the tab column, the
+// timeline and the graph pick the same, tsx-picked.ts), or to the one layer whose wand opened the palette; a layer
+// that cannot take a picture effect (a picture, a video, a layer with no Draw and Output) is skipped, and one notice
+// says how many were added and which were not. Each add is the node search's (graph-search.tsx addKind): the effect
+// goes at the end of the chain before Output; with one layer its row opens in the tab column, its values under it.
+// The sound effects' cards (palette-sounds.ts) sit under the same chip and go on sound clips the same way.
+import type { ViewRef } from 'nsh';
+import { t as tr } from 'nsh/i18n';
+import { EFFECT_PRESETS, presetFits } from '../../core/effect-presets.ts';
+import { tell } from '../store';
+import { here, perScope, scoped, type Win } from '../scope';
+import { newId } from './graph-gesture';
+import { KIND_WORDS } from './graph-search';
+import { nodeIcon } from './node-look';
+import type { Entry } from './palette-results';
+import { tsxOpen, editTsx } from './tsx-open';
+import { findLayer } from './tsx-pick';
+import { tsxPick } from './tsx-picked';
+import type { TsxEl } from '../../core/tsx-tree.ts';
+import { EFFECT_PREVIEWS } from '../presets/effects/index';
+import { applySound, isSoundEffect, soundEffectEntries, soundName, takesSound } from './palette-sounds';
+
+/** A preset's words (studio/locales/effects.yml has one name and one hint per preset of core/effect-presets.ts). */
+const said = (key: string) => tr(key as Parameters<typeof tr>[0]);
+
+/** The layer or clip whose wand opened the palette, which takes the effect over the pick; null when opened otherwise. */
+export const effectFor = scoped<string | null>(null);
+/** Which cards a wand opened the palette on: a layer's picture effects, a clip's sound effects; null for both. */
+export const effectSort = scoped<'picture' | 'sound' | null>(null);
+/** How the palette opens on its 效果 chip, its field empty (palette.tsx sets it; this module cannot import it). */
+const opening = perScope(() => ({ fn: () => {} }));
+export const onEffectsOpen = (open: () => void) => void (opening().fn = open);
+/** Opens the palette on the effects, for this layer (a layer's wand) or this sound clip (a clip's wand). */
+export function openEffects(layer: string, sort: 'picture' | 'sound' = 'picture') {
+  effectFor.set(layer);
+  effectSort.set(sort);
+  opening().fn();
+}
+
+/** Whether an element takes the card's effect: a sound card a clip that makes sound, a picture card a layer that draws. */
+export function effectFits(id: string, el: TsxEl): boolean {
+  if (isSoundEffect(id)) return takesSound(el);
+  const preset = EFFECT_PRESETS.find((p) => p.id === id);
+  return !!preset && presetFits(el, preset).ok;
+}
+
+/** The layers an effect chosen now goes on: the wand's, else what is picked (a node or wire picks its layer). */
+export function effectTargets(): string[] {
+  if (effectFor()) return [effectFor()!];
+  const p = tsxPick();
+  return p.kind === 'none' ? [] : p.kind === 'layers' ? p.layers : [p.layer];
+}
+
+/** The presets as the palette's cards, while a composition in TSX is open in front (there is nothing to add them to
+ * otherwise). */
+export function effectEntries(): Entry[] {
+  if (!tsxOpen()) return [];
+  const to = effectTargets();
+  const where = to.length ? tr('effects.to', { layers: to.join('、') }) : tr('effects.pick_first');
+  const sort = effectSort();
+  const sounds = sort === 'picture' ? [] : soundEffectEntries(where);
+  if (sort === 'sound') return sounds;
+  const pictures = EFFECT_PRESETS.map((p) => {
+    const name = said(`effects.${p.id}`);
+    const hint = said(`effects.${p.id}_hint`);
+    const kind = KIND_WORDS[p.tag]?.() ?? p.tag;
+    return {
+      key: `effect:${p.id}`,
+      chip: 'effect' as const,
+      title: name,
+      detail: `${hint} · ${where}`,
+      fields: [name, hint, kind, p.tag, p.id],
+      effect: p.id,
+      icon: nodeIcon({ tag: p.tag, attrs: p.attrs }),
+      ink: 'label-green' as const,
+      // the sample picture, its left half as it is and its right half with the effect (scripts/effect-previews.ts)
+      ...(EFFECT_PREVIEWS[p.id] ? { preview: EFFECT_PREVIEWS[p.id] } : {}),
+    };
+  });
+  return [...pictures, ...sounds];
+}
+
+/** Adds the preset to each target layer that can take it (the wand's or the picked ones, else the one it was dropped
+ * on), one write each, and says in one notice what happened. The targets are read before the first wait. */
+/** `show`: how a new node is shown open where it is (the tab column's reveal, which this module cannot import: it
+ * imports this one). */
+export type Show = (layer: string, node: string) => void;
+export async function applyEffect(id: string, targets: string[] = effectTargets(), show: Show = () => {}): Promise<void> {
+  const preset = EFFECT_PRESETS.find((p) => p.id === id);
+  effectFor.set(null);
+  effectSort.set(null);
+  if (isSoundEffect(id)) {
+    const name = soundName(id);
+    if (!targets.length) return tell(tr('effects.nothing_picked_sound', { name }));
+    const r = await applySound(id, targets);
+    return tell(
+      r.skipped.length
+        ? tr('effects.sound_added_some', { ok: String(r.ok), no: String(r.skipped.length), skipped: r.skipped.join('、') })
+        : tr('effects.sound_added', { name, n: String(r.ok) }),
+    );
+  }
+  if (!preset) return;
+  const name = said(`effects.${id}`);
+  if (!targets.length) return tell(tr('effects.nothing_picked', { name }));
+  const skipped: string[] = [];
+  let added: { layer: string; node: string } | null = null;
+  let ok = 0;
+  for (const target of targets) {
+    // read again for each: the write before changed the file
+    const layer = findLayer(tsxOpen()?.tree, target);
+    if (!layer || !presetFits(layer, preset).ok) {
+      skipped.push(target);
+      continue;
+    }
+    const node = newId(
+      preset.tag,
+      layer.children.map((c) => c.id),
+    );
+    const written = await editTsx({ layer: target, edit: { edit: 'add', node: { id: node, tag: preset.tag, attrs: preset.attrs }, inputs: [] } });
+    if (!written) skipped.push(target);
+    else {
+      ok++;
+      added = { layer: target, node };
+    }
+  }
+  // one layer: the new node's row is shown open in the tab column, its values under it. It is not picked: a pick made
+  // here, away from the hand, would put the pick toolbar where the hand last let go
+  if (targets.length === 1 && added) show(added.layer, added.node);
+  tell(
+    skipped.length
+      ? tr('effects.added_some', { ok: String(ok), no: String(skipped.length), skipped: skipped.join('、') })
+      : tr('effects.added', { name, n: String(ok) }),
+  );
+}
+
+// ---- dragging an effect card (VeReach, 2026-12-20): once a card is carried the palette steps aside (palette.tsx), so
+// what is under it takes the card: a layer's row in the tab column, the layer's lane in the timeline, or what is drawn
+// under the hand in the preview (preview-effect-drop.ts). The effect goes there alone, whatever is picked; a sound card
+// goes on a sound clip. Let go over nothing, or Escape, and the palette comes back as it was.
+//
+// nsh tells a drag's source nothing when it starts or ends, but it asks every destination whether it takes the value
+// as the drag starts (`canDrop`), and tells the one under the hand when the hand comes and goes (`onDragEnter`,
+// `onDragLeave`, also when the drag ends there). The palette's backdrop fills the window and takes any card, so while a
+// card is carried the hand is always over some destination: an ask or an enter hides the palette, and an ask or a
+// leave looks again a little later and shows it when no destination has the hand. The ask's look covers a card let go
+// before any destination answered, when nsh sends nothing at all; a look that comes before the first enter shows the
+// palette for a moment, and the enter hides it again. Model-checked in formal/effect-drag (EffectDrag.tla).
+type EffectDrag = { effect: string };
+const isEffectDrag = (v: unknown): v is EffectDrag => typeof v === 'object' && v !== null && typeof (v as EffectDrag).effect === 'string';
+/** What a card is dragged with. */
+export const effectDrag = (id: string): EffectDrag => ({ effect: id });
+/** A card is being carried: the palette is out of the way (palette.tsx). */
+export const effectDragging = scoped(false);
+/** How many destinations have the hand now (an enter and the leave before it can come in either order). */
+let over = 0;
+/** How long after an ask or a leave the palette looks again: the leave of one destination and the enter of the next come
+ * together, and the first enter a frame or two after the asks, so a little is plenty. */
+const ENDED_MS = 80;
+/** The palette's close, which a drop calls before it writes (palette.tsx sets it). */
+const closing = perScope(() => ({ fn: () => {} }));
+export const onEffectDropped = (close: () => void) => void (closing().fn = close);
+/** How a new node is shown open where it is, for drops away from the tab column (palette.tsx sets it to its reveal). */
+const showing = perScope(() => ({ fn: (() => {}) as Show }));
+export const onEffectShown = (show: Show) => void (showing().fn = show);
+
+/** What every destination of a carried card listens to: the drag seen starting, the hand coming and going. */
+function carried(w: Win, takes: (d: EffectDrag) => boolean) {
+  const look = () => setTimeout(() => over || w.run(() => effectDragging.set(false)), ENDED_MS);
+  return {
+    canDrop: (v: unknown) => {
+      if (!isEffectDrag(v)) return false;
+      w.run(() => effectDragging.set(true));
+      look();
+      return takes(v);
+    },
+    onDragEnter: () => {
+      over++;
+      w.run(() => effectDragging.set(true));
+    },
+    onDragLeave: () => {
+      over = Math.max(0, over - 1);
+      look();
+    },
+  };
+}
+
+/** Where the card was pressed, in the window's points (the drag's start is a few points on: nsh's slop). */
+let pressedAt: { x: number; y: number } | null = null;
+/** A card pressed: where, to tell a press that slipped from a drag (palette.tsx puts it on each card). */
+export const effectPressed = (e: { pageX: number; pageY: number }) => void (pressedAt = { x: e.pageX, y: e.pageY });
+/** How far from where it was pressed a card must be let go to count as carried, in points: a press that slips a few
+ * points starts a drag (nsh drags after 4), and with the palette stepped aside it would land on what is behind the
+ * card (the Mac mini run, 2026-12-20, put an effect on a layer under the palette 6 times in 8). */
+const CARRIED_PT = 16;
+
+/** Where in the window a destination was let go on: its place, measured, plus the point in it. */
+async function pageOf(ref: ViewRef | undefined, e: { x: number; y: number }) {
+  const m = await ref?.measure().catch(() => null);
+  return m ? { x: m.pagePosition.x + e.x, y: m.pagePosition.y + e.y } : null;
+}
+
+/** A card let go: the drag is over, and the palette closes before the effect is written; let go near where it was
+ * pressed, it was a press that slipped, and the palette is back with nothing added. */
+function dropped(w: Win, effect: string, target: string | null, show?: Show, at?: { x: number; y: number } | null) {
+  over = 0;
+  const from = pressedAt;
+  if (at && from && Math.hypot(at.x - from.x, at.y - from.y) < CARRIED_PT) return void w.run(() => effectDragging.set(false));
+  w.run(() => {
+    effectDragging.set(false);
+    closing().fn();
+    if (target) void applyEffect(effect, [target], show ?? showing().fn);
+    else tell(tr('effects.drop_nothing'));
+  });
+}
+
+/** The palette's backdrop: it takes any card, so a card let go over nothing ends the drag there and the palette is back. */
+export function effectCatchAll() {
+  const w = here();
+  return {
+    ...carried(w, () => true),
+    onDrop: () => {
+      over = 0;
+      w.run(() => effectDragging.set(false));
+    },
+  };
+}
+
+/** A row as a place to drop an effect on: lit while a card is over it. Any layer, picture, video, text or sound row takes
+ * a card, so one that cannot take it (a picture effect on a picture, a sound effect on a layer) says so as the drop
+ * does elsewhere, rather than the palette coming back with nothing said. */
+export function effectDrop(layer: TsxEl, show: Show) {
+  const w = here();
+  let ref: ViewRef | undefined;
+  return {
+    ...carried(w, () => true),
+    ref: (r: ViewRef) => (ref = r),
+    onDrop: (e: { value: unknown; x: number; y: number }) => {
+      const v = e.value;
+      if (isEffectDrag(v)) void pageOf(ref, e).then((at) => dropped(w, v.effect, layer.id, show, at));
+    },
+    class: 'rounded-(--radius-sm) data-drag-over:bg-primary/20',
+  };
+}
+
+/** A place where what a card goes on is found from where it is let go (the timeline's lanes, the preview's frame):
+ * `at` names the element there, or null; one that cannot take it is skipped with the usual notice. */
+/** `view`: the destination's own view, when it keeps its ref itself (else it is taken here). */
+export function effectDropAt(at: (x: number, y: number) => Promise<string | null> | string | null, view?: () => ViewRef | undefined) {
+  const w = here();
+  let ref: ViewRef | undefined;
+  return {
+    ...carried(w, () => true),
+    ...(view ? {} : { ref: (r: ViewRef) => (ref = r) }),
+    onDrop: (e: { value: unknown; x: number; y: number }) => {
+      const v = e.value;
+      if (!isEffectDrag(v)) return;
+      void Promise.all([at(e.x, e.y), pageOf(view ? view() : ref, e)]).then(([target, page]) => dropped(w, v.effect, target, undefined, page));
+    },
+  };
+}

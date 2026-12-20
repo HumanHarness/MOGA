@@ -651,9 +651,14 @@ spectral model and are left for later.
 **Picked by name, on the clip, without a mixer panel or a wire.** Most people want a voice, not a recipe, so the six
 voices (chipmunk, giant, robot, telephone, megaphone, a hall's echo) are named once, in `core/voice-presets.ts`, and put
 on a sound in one edit, one undo: `add_voice_preset` for an agent, a clip's right-click menu (变声, and 添加音效 for any one
-effect) in the timeline and in the tab column for a person (`studio/features/sound-menu.ts`), and the same entries from a
-wand on the clip's row in the tab column, for a person who does not know the menu is there (`effect-add.tsx`, added
-2026-12-19 for VeReach). What a person then tunes is
+effect) in the timeline and in the tab column for a person (`studio/features/sound-menu.ts`). A wand on the clip's row in
+the tab column, for a person who does not know the menu is there (`effect-add.tsx`), opens the palette on the sound
+cards instead (`palette-sounds.ts`, 2026-12-20 for VeReach: a name alone does not say what an effect sounds like): each
+voice, and each effect with values a person hears (`core/sound-presets.ts`: a low-pass at its 12 kHz default changes
+little), plays one test sound as it is and with the effect, mixed by the engine itself (`scripts/sound-previews.ts`), so
+what is heard is what is added. Enter adds the card to the clip, a card dragged onto a clip adds it there, and the
+effects that mend a sound (gate, de-esser, de-hum, limiter, noise reduction) stay in the menu: on a clean sample they
+have nothing to hear. What a person then tunes is
 the clip's own rows: each effect under its clip, as a layer's nodes are under it, opened on every value it turns at
 its default, with the range and unit of its table as a slider, a keyframe button where it keys, and a menu that takes
 it away. There is no separate mixer: a sound's effects belong to the clip, as its volume does, and a line made funny is
