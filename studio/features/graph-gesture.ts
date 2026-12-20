@@ -65,6 +65,15 @@ export function insertAsk(layer: TsxEl, node: string, w: { from: string; to: str
   return chainAfter(layer, node, w.from).ok ? { edit: { edit: 'order', node, after: w.from } } : null;
 }
 
+/** Whether a new effect let go over wire `w` goes into the chain there, after the picture the wire comes from: a wire
+ * of the chain from Draw to Output (an effect card carried from the palette, graph-effect-drop.ts). */
+export function spliceFits(layer: TsxEl, w: { from: string; to: string; port: string }): boolean {
+  const g = graphOf(layer);
+  const pictures = new Set([g.draw?.id, ...g.effects.map((e) => e.id)]);
+  const takers = new Set([g.output?.id, ...g.effects.map((e) => e.id)]);
+  return w.port === 'in' && pictures.has(w.from) && takers.has(w.to);
+}
+
 /** A box held and moved by (dx, dy) from where it was, kept on the canvas's own grid of whole points. */
 export const movedTo = (at: { x: number; y: number }, dx: number, dy: number) => ({
   x: Math.max(0, Math.round(at.x + dx)),

@@ -46,6 +46,7 @@ import {
   onEffectShown,
   onEffectsOpen,
 } from './palette-effects';
+import { DragChip } from './effect-drop-cue';
 import { iconOfEntry, inkOfEntry, Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
@@ -491,16 +492,6 @@ const chipInk = (k: string) => {
   return l ? LOOK[l].ink : undefined;
 };
 
-/** What follows the pointer while an effect's card is dragged: its picture and name. */
-function DragChip(props: { e: Entry }) {
-  return (
-    <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary-container py-(--space-1) pr-(--space-3) pl-(--space-1) shadow-lg">
-      {props.e.preview ? <Image src={props.e.preview} class="h-6 w-10 rounded-(--radius-full)" /> : null}
-      <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-primary-container">{props.e.title}</Text>
-    </View>
-  );
-}
-
 export function Palette() {
   // an effect dropped on a layer closes the palette first; a layer's wand opens it on the effects (palette-effects.ts)
   onEffectDropped(close);
@@ -723,7 +714,9 @@ export function Palette() {
             menu={menuAt}
             // an effect's card is dragged onto a layer's row in the tab column to add it there
             hold={(e) =>
-              e.effect && !picking() ? { dragValue: effectDrag(e.effect), dragPreview: <DragChip e={e} />, onTouchStart: effectPressed } : undefined
+              e.effect && !picking()
+                ? { dragValue: effectDrag(e.effect), dragPreview: <DragChip title={e.title} preview={e.preview} />, onTouchStart: effectPressed }
+                : undefined
             }
             onColumns={columns.set}
             refs={refs}

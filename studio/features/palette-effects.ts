@@ -6,7 +6,7 @@
 // says how many were added and which were not. Each add is the node search's (graph-search.tsx addKind): the effect
 // goes at the end of the chain before Output; with one layer its row opens in the tab column, its values under it.
 // The sound effects' cards (palette-sounds.ts) sit under the same chip and go on sound clips the same way.
-import type { ViewRef } from 'nsh';
+import { untracked, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { EFFECT_PRESETS, presetFits } from '../../core/effect-presets.ts';
 import { tell } from '../store';
@@ -20,6 +20,7 @@ import { findLayer } from './tsx-pick';
 import { tsxPick } from './tsx-picked';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { EFFECT_PREVIEWS } from '../presets/effects/index';
+import { aim, carriedEffect, type Aim, type AimSurface } from './effect-aim';
 import { applySound, isSoundEffect, soundEffectEntries, soundName, takesSound } from './palette-sounds';
 
 /** A preset's words (studio/locales/effects.yml has one name and one hint per preset of core/effect-presets.ts). */
@@ -87,7 +88,9 @@ export function effectEntries(): Entry[] {
 /** `show`: how a new node is shown open where it is (the tab column's reveal, which this module cannot import: it
  * imports this one). */
 export type Show = (layer: string, node: string) => void;
-export async function applyEffect(id: string, targets: string[] = effectTargets(), show: Show = () => {}): Promise<void> {
+/** `after`: with one target, the picture after which the effect goes into its chain (a wire it was let go on), else the
+ * chain's end. */
+export async function applyEffect(id: string, targets: string[] = effectTargets(), show: Show = () => {}, after?: string): Promise<void> {
   const preset = EFFECT_PRESETS.find((p) => p.id === id);
   effectFor.set(null);
   effectSort.set(null);
@@ -118,7 +121,10 @@ export async function applyEffect(id: string, targets: string[] = effectTargets(
       preset.tag,
       layer.children.map((c) => c.id),
     );
-    const written = await editTsx({ layer: target, edit: { edit: 'add', node: { id: node, tag: preset.tag, attrs: preset.attrs }, inputs: [] } });
+    const written = await editTsx({
+      layer: target,
+      edit: { edit: 'add', node: { id: node, tag: preset.tag, attrs: preset.attrs }, inputs: after ? [after] : [] },
+    });
     if (!written) skipped.push(target);
     else {
       ok++;
@@ -165,22 +171,39 @@ export const onEffectDropped = (close: () => void) => void (closing().fn = close
 const showing = perScope(() => ({ fn: (() => {}) as Show }));
 export const onEffectShown = (show: Show) => void (showing().fn = show);
 
-/** What every destination of a carried card listens to: the drag seen starting, the hand coming and going. */
-function carried(w: Win, takes: (d: EffectDrag) => boolean) {
-  const look = () => setTimeout(() => over || w.run(() => effectDragging.set(false)), ENDED_MS);
+/** Not carried any more: the palette is back, and nothing is aimed at. */
+const ended = (w: Win) =>
+  w.run(() => {
+    effectDragging.set(false);
+    carriedEffect.set(null);
+    aim.set(null);
+  });
+
+/** What every destination of a carried card listens to: the drag seen starting, the hand coming and going. `me` is the
+ * destination, so its leave clears only what it aimed at itself; `enter` aims at what it names when the hand comes. */
+function carried(w: Win, me: object, enter?: () => Omit<Aim, 'by'> | null) {
+  const look = () => setTimeout(() => over || ended(w), ENDED_MS);
   return {
     canDrop: (v: unknown) => {
       if (!isEffectDrag(v)) return false;
-      w.run(() => effectDragging.set(true));
+      w.run(() => {
+        effectDragging.set(true);
+        carriedEffect.set(v.effect);
+      });
       look();
-      return takes(v);
+      return true;
     },
     onDragEnter: () => {
       over++;
-      w.run(() => effectDragging.set(true));
+      const a = enter?.();
+      w.run(() => {
+        effectDragging.set(true);
+        if (a) aim.set({ ...a, by: me });
+      });
     },
     onDragLeave: () => {
       over = Math.max(0, over - 1);
+      w.run(() => untracked(aim)?.by === me && aim.set(null));
       look();
     },
   };
@@ -202,15 +225,16 @@ async function pageOf(ref: ViewRef | undefined, e: { x: number; y: number }) {
 }
 
 /** A card let go: the drag is over, and the palette closes before the effect is written; let go near where it was
- * pressed, it was a press that slipped, and the palette is back with nothing added. */
-function dropped(w: Win, effect: string, target: string | null, show?: Show, at?: { x: number; y: number } | null) {
+ * pressed, it was a press that slipped, and the palette is back with nothing added. `after`: in a graph, the picture
+ * after which it goes into the chain (a lit wire). */
+function dropped(w: Win, effect: string, target: string | null, show?: Show, at?: { x: number; y: number } | null, after?: string) {
   over = 0;
   const from = pressedAt;
-  if (at && from && Math.hypot(at.x - from.x, at.y - from.y) < CARRIED_PT) return void w.run(() => effectDragging.set(false));
+  ended(w);
+  if (at && from && Math.hypot(at.x - from.x, at.y - from.y) < CARRIED_PT) return;
   w.run(() => {
-    effectDragging.set(false);
     closing().fn();
-    if (target) void applyEffect(effect, [target], show ?? showing().fn);
+    if (target) void applyEffect(effect, [target], show ?? showing().fn, after);
     else tell(tr('effects.drop_nothing'));
   });
 }
@@ -219,44 +243,66 @@ function dropped(w: Win, effect: string, target: string | null, show?: Show, at?
 export function effectCatchAll() {
   const w = here();
   return {
-    ...carried(w, () => true),
+    ...carried(w, {}),
     onDrop: () => {
       over = 0;
-      w.run(() => effectDragging.set(false));
+      ended(w);
     },
   };
 }
 
-/** A row as a place to drop an effect on: lit while a card is over it. Any layer, picture, video, text or sound row takes
- * a card, so one that cannot take it (a picture effect on a picture, a sound effect on a layer) says so as the drop
- * does elsewhere, rather than the palette coming back with nothing said. */
+/** A row as a place to drop an effect on: aimed at while a card is over it (effect-drop-cue.tsx draws it). Any layer,
+ * picture, video, text or sound row takes a card, so one that cannot take it (a picture effect on a picture, a sound
+ * effect on a layer) says so while the card is over it and when let go, rather than the palette coming back silent. */
 export function effectDrop(layer: TsxEl, show: Show) {
   const w = here();
   let ref: ViewRef | undefined;
   return {
-    ...carried(w, () => true),
+    ...carried(w, {}, () => ({ surface: 'row', id: layer.id })),
     ref: (r: ViewRef) => (ref = r),
     onDrop: (e: { value: unknown; x: number; y: number }) => {
       const v = e.value;
       if (isEffectDrag(v)) void pageOf(ref, e).then((at) => dropped(w, v.effect, layer.id, show, at));
     },
-    class: 'rounded-(--radius-sm) data-drag-over:bg-primary/20',
   };
 }
 
-/** A place where what a card goes on is found from where it is let go (the timeline's lanes, the preview's frame):
- * `at` names the element there, or null; one that cannot take it is skipped with the usual notice. */
-/** `view`: the destination's own view, when it keeps its ref itself (else it is taken here). */
-export function effectDropAt(at: (x: number, y: number) => Promise<string | null> | string | null, view?: () => ViewRef | undefined) {
+/** A place where what a card goes on is found from where it is let go (the timeline's lanes, the preview's frame, a
+ * layer's graph): `at` names the element there, or null; one that cannot take it is skipped with the usual notice.
+ * `view`: the destination's own view, when it keeps its ref itself (else it is taken here). `aimAt`: what the card is
+ * over as the hand moves, for the cues (null: nothing there); `over`: the destination's own use of the hand's moves. */
+export function effectDropAt(
+  surface: AimSurface,
+  at: (x: number, y: number) => Promise<string | null> | string | null,
+  o: {
+    view?: () => ViewRef | undefined;
+    aimAt?: (x: number, y: number) => Omit<Aim, 'by' | 'surface'> | null;
+    over?: (x: number, y: number) => void;
+  } = {},
+) {
   const w = here();
+  const me = {};
   let ref: ViewRef | undefined;
   return {
-    ...carried(w, () => true),
-    ...(view ? {} : { ref: (r: ViewRef) => (ref = r) }),
+    ...carried(w, me, o.aimAt ? undefined : () => ({ surface, id: null })),
+    ...(o.view ? {} : { ref: (r: ViewRef) => (ref = r) }),
+    onDragOver: (e: { x: number; y: number }) => {
+      o.over?.(e.x, e.y);
+      if (!o.aimAt) return;
+      const a = o.aimAt(e.x, e.y);
+      w.run(() => {
+        const now = untracked(aim);
+        if (!a) return void (now?.by === me && aim.set(null));
+        if (now?.by !== me || now.id !== a.id || now.after !== a.after || now.wire?.to !== a.wire?.to || now.lane?.top !== a.lane?.top)
+          aim.set({ ...a, surface, by: me });
+      });
+    },
     onDrop: (e: { value: unknown; x: number; y: number }) => {
       const v = e.value;
       if (!isEffectDrag(v)) return;
-      void Promise.all([at(e.x, e.y), pageOf(view ? view() : ref, e)]).then(([target, page]) => dropped(w, v.effect, target, undefined, page));
+      // where it is let go, not where the hand was last seen moving
+      const into = o.aimAt ? o.aimAt(e.x, e.y)?.after : undefined;
+      void Promise.all([at(e.x, e.y), pageOf(o.view ? o.view() : ref, e)]).then(([target, page]) => dropped(w, v.effect, target, undefined, page, into));
     },
   };
 }

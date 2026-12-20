@@ -38,6 +38,7 @@ import { RightMenu } from '../ui/menu';
 import { staggered } from '../ui/stagger';
 import { linkAsk, movedTo, newId, targetAt, unlinkAsk } from './graph-gesture';
 import { dropEnd, dropOver, dropWire } from './graph-drop';
+import { graphEffectDrop } from './graph-effect-drop';
 import { NodeFind, openFind } from './graph-search';
 import {
   BOX_W,
@@ -466,6 +467,8 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
         onMouseEnter={() => graphHere.set(toolsFor(props.layer, props.ctl))}
         onMouseLeave={() => graphHere.set(null)}
         onKeyUp={(e: KeyEvent) => e.key === ' ' && spaceUpGraph()}
+        // an effect card from the palette goes on this layer, into the chain at the wire it is let go on
+        {...graphEffectDrop(() => props.layer, props.ctl, curves)}
       >
         <Surface
           ctl={props.ctl}
@@ -522,6 +525,18 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
               />
             )}
           </Each>
+          {/* where a box or a card let go goes into the chain: a + on the lit wire */}
+          <If when={curves().find((c) => dropWire(id()) && keyOf(c.wire) === keyOf(dropWire(id())!))}>
+            {(c) => (
+              <View
+                class="absolute items-center justify-center rounded-(--radius-full) bg-primary shadow-md"
+                style={{ left: mid(c()).x - 11, top: mid(c()).y - 11, width: 22, height: 22, pointerEvents: 'none' }}
+                testID="graph-drop-plus"
+              >
+                <Icon name="plus" size={14} tone="primary-foreground" />
+              </View>
+            )}
+          </If>
           <Each of={boxesComing()} key={(b) => b.id}>
             {(b) => <View class={COMING} style={{ left: b().x, top: b().y, width: BOX_W, height: boxHeight(b()) }} testID={`graph-coming-${b().id}`} />}
           </Each>
