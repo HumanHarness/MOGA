@@ -1,0 +1,8 @@
+[
+  {"name":"new_composition","input":{"name":"ack","fps":30,"duration":5}},
+  {"name":"set_format","input":{"composition":"ack","fps":24}},
+  {"name":"get_composition","input":{"name":"ack"}},
+  {"name":"cloud_sync_status","input":{}},
+  {"name":"new_project","input":{"name":"ack-nested"}},
+  {"name":"list_projects","input":{}}
+]
