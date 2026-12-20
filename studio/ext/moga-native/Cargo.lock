@@ -2087,6 +2087,7 @@ dependencies = [
  "web-time",
  "wgpu",
  "windows 0.62.2",
+ "windows-core 0.62.2",
  "winit",
  "wuff",
  "xxhash-rust",
