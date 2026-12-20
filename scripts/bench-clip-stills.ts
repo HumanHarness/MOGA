@@ -4,7 +4,7 @@
 // how long until its first still and until every still it shows, how many stills it made and how many it found made
 // (a zoom step finds those of the step before), and the CPU it took (this process and the decoders under it, as the
 // machine's busy core-seconds). Then whether the stills hold up drawing: a probe thread wakes 60 times a second while
-// LOAD threads keep the cores busy as playback would, first without stills and then while a fresh view's stills are
+// LOAD threads keep the cores busy as playback would, first without stills and then while successive cold views' stills are
 // made, and counts the wake-ups later than a frame (16.7 ms).
 //
 //   node scripts/bench-clip-stills.ts [--minutes 60] [--files 12] [--media <folder>] [--load <threads>]
@@ -153,7 +153,7 @@ async function runView(dir: string, outDir: string, clips: Clip[], v: View): Pro
 }
 
 /** Load threads spinning as playback would, and a probe counting its wake-ups later than a frame, for `ms`. */
-async function probe(ms: number, during?: () => Promise<unknown>): Promise<{ wakes: number; late: number; worstMs: number }> {
+async function probe(ms: number, during?: (signal: AbortSignal) => Promise<void>): Promise<{ wakes: number; late: number; worstMs: number }> {
   const spin = `const { parentPort } = require('node:worker_threads'); let stop = false; parentPort.on('message', () => (stop = true));
     (function go() { const end = Date.now() + 50; while (Date.now() < end) Math.sqrt(Math.random()); if (!stop) setImmediate(go); else process.exit(0); })();`;
   const tick = `const { parentPort, workerData } = require('node:worker_threads'); const F = ${FRAME_MS};
@@ -164,11 +164,16 @@ async function probe(ms: number, during?: () => Promise<unknown>): Promise<{ wak
       next += F; if (next < now) next = now + F; setTimeout(wait, Math.max(0, next - performance.now())); })();`;
   const spinners = Array.from({ length: load }, () => new Worker(spin, { eval: true }));
   const ticker = new Worker(tick, { eval: true, workerData: { ms } });
-  const result = new Promise<{ wakes: number; late: number; worstMs: number }>((res) => ticker.once('message', res));
-  const work = during?.();
-  const r = await result;
-  for (const s of spinners) s.postMessage('stop');
-  await work;
+  const result = new Promise<{ wakes: number; late: number; worstMs: number }>((res, reject) => {
+    ticker.once('message', res);
+    ticker.once('error', reject);
+  });
+  const stop = new AbortController();
+  const measured = result.finally(() => {
+    stop.abort();
+    for (const s of spinners) s.postMessage('stop');
+  });
+  const [r] = await Promise.all([measured, during?.(stop.signal)]);
   return r;
 }
 
@@ -223,10 +228,28 @@ const mid = views[Math.floor(views.length / 2)]!;
 const fresh: View = { name: 'probe', perPx: mid.perPx, scroll: Math.max(0, (hour * 0.8) / mid.perPx - LANE / 2) };
 const PROBE_MS = 15000;
 const without = await probe(PROBE_MS);
-let during: ViewResult | undefined;
-const withStills = await probe(PROBE_MS, async () => (during = await runView(dir, outDir, clips, fresh)));
+let made = 0;
+let started = 0;
+const withStills = await probe(PROBE_MS, async (signal) => {
+  // Advance one lane at a time. A separate cache per view keeps even a short looping clip cold.
+  const range = Math.max(1, hour / mid.perPx - LANE);
+  while (!signal.aborted) {
+    const scroll = (fresh.scroll + started * LANE) % range;
+    const cold = path.join(dir, 'probe', String(started++));
+    const asked = askedIn(clips, { ...fresh, scroll });
+    if (!asked.size) throw new Error('probe view has no clips');
+    for (const [src, list] of asked) {
+      for (let i = 0; i < list.length; i += BATCH) {
+        const got = await clipStills(dir, cold, src, list.slice(i, i + BATCH), MADE);
+        // Drain the last batch, but count only batches delivered inside the window.
+        if (signal.aborted) return;
+        made += got.length;
+      }
+    }
+  }
+});
 process.stdout.write(
-  `probe at 60 Hz with ${load} busy threads: late ${without.late}/${without.wakes} (worst ${without.worstMs} ms) without stills, ${withStills.late}/${withStills.wakes} (worst ${withStills.worstMs} ms) while ${during?.made ?? 0} stills were made\n`,
+  `probe at 60 Hz with ${load} busy threads: late ${without.late}/${without.wakes} (worst ${without.worstMs} ms) without stills, ${withStills.late}/${withStills.wakes} (worst ${withStills.worstMs} ms) with ${made} stills delivered across ${started} views\n`,
 );
 
 const report = {
@@ -240,7 +263,7 @@ const report = {
   lane: LANE,
   stillHeight: MADE,
   views: results,
-  probe: { load, ms: PROBE_MS, without, with: withStills, made: during?.made ?? 0 },
+  probe: { load, ms: PROBE_MS, without, with: withStills, made, viewsStarted: started },
 };
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
 fs.writeFileSync(outFile, `${JSON.stringify(report, null, 2)}\n`);

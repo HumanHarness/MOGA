@@ -16,7 +16,7 @@ const LADDER_TOP = 15;
 
 /** What the ladder of a file is made from: its key frames' times (seconds from its first frame, ascending), or, for a
  * file whose every frame is a key frame, its frame rate; and its length. */
-export type FileLadder = { keys?: number[]; intra?: number; duration: number };
+export type FileLadder = { keys?: number[]; intra?: number; lastFrame?: number; duration: number };
 
 /** A time asked of a file: `key` when it is a key frame's (decoded alone), else a grid point decoded exactly. */
 export type Asked = { t: number; key: boolean };
@@ -54,13 +54,14 @@ export function nearest(sorted: readonly number[], t: number, within: number): n
 
 /** The time asked for a slot whose middle shows `mid` s of the file and which spans `span` s of it. */
 export function askedFor(f: FileLadder, mid: number, span: number): Asked {
-  const last = Math.max(0, f.duration - 1e-3);
+  // An exact seek after the last presentation timestamp returns no picture.
+  const last = Math.max(0, f.lastFrame ?? f.duration - (f.intra ? 1 / f.intra : 1e-3));
   const t = Math.min(last, Math.max(0, mid));
   if (f.intra) return { t: Math.min(last, Math.floor(t * f.intra + 1e-6) / f.intra), key: true };
   // the grid point first, then the key frame nearest it: both depend on the zoom level only, so the same times come
   // back whichever slot asks, and a coarser level's are among a finer one's
   const g = stepOf(span);
-  const point = Math.min(last, Math.round(t / g) * g);
+  const point = Math.min(last, Math.round(Math.max(0, mid) / g) * g);
   const k = f.keys?.length ? nearest(f.keys, point, span / 2) : undefined;
   return k !== undefined ? { t: k, key: true } : { t: point, key: false };
 }
@@ -100,5 +101,7 @@ export function ladderOf(times: number[], keyed: boolean[], duration: number, fp
   const all = keyed.length > 0 && keyed.every(Boolean);
   if (all && fps) return { intra: fps, duration };
   const keys = times.filter((_, i) => keyed[i]).sort((a, b) => a - b);
-  return { keys, duration };
+  // Packets may arrive in decode order, and the last frame can have a different duration.
+  const lastFrame = times.reduce((latest, t) => Math.max(latest, t), 0);
+  return { keys, duration, ...(times.length ? { lastFrame } : {}) };
 }

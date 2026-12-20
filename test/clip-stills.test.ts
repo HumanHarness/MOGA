@@ -54,8 +54,16 @@ test('a scroll asks again for the same times, and a zoom keeps most of what was 
   assert.ok(Math.abs(near[0]!.left + 25 - 500) <= 25);
 });
 
+test('an exact seek at the end stops at the last presentation timestamp', () => {
+  const last = 8999 / 30;
+  const ladder = ladderOf([0, last, 299.9], [true, false, false], 300, 30);
+  assert.deepEqual(askedFor(ladder, 299.99, 0.1), { t: last, key: false });
+  assert.deepEqual(askedFor(ladderOf([0, 0.8], [true, false], 1, 30), 1, 0.25), { t: 0.8, key: false });
+  assert.deepEqual(askedFor(ladderOf([0], [true], 1 / 30), 1, 0.01), { t: 0, key: true });
+});
+
 test('the ladder reads key frames, or an intra-only file', () => {
-  assert.deepEqual(ladderOf([0, 1, 2, 3], [true, false, true, false], 4, 1), { keys: [0, 2], duration: 4 });
+  assert.deepEqual(ladderOf([0, 1, 2, 3], [true, false, true, false], 4, 1), { keys: [0, 2], duration: 4, lastFrame: 3 });
   assert.deepEqual(ladderOf([0, 1, 2], [true, true, true], 3, 1), { intra: 1, duration: 3 });
 });
 
@@ -84,6 +92,17 @@ function project(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-strips-'))): 
 
 const raw = (args: string[]) => execFileSync('ffmpeg', args);
 const diff = (a: Buffer, b: Buffer) => a.reduce((n, v, i) => n + Math.abs(v - b[i]!), 0) / a.length;
+
+test('the final grid point decodes a picture from a 30 fps clip', async () => {
+  const dir = tmpProject();
+  const f = path.join(dir, 'media', 'end.mp4');
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=128x72:rate=30', '-frames:v', '30', '-c:v', 'libx264', '-threads', '1', f]);
+  const strip = await clipStrip(dir, 'media/end.mp4');
+  const end = askedFor(strip.ladder, 0.99, 0.1);
+  assert.deepEqual(end, { t: 29 / 30, key: false });
+  assert.equal(raw(stillArgs(f, end, 128, 72, undefined)).length, 128 * 72 * 3);
+});
 
 test('stills come from key frames alone, the same frame an exact decode gives, and are kept', async () => {
   const dir = project();

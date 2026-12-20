@@ -58,7 +58,11 @@ function fileOf(src: string, px: number): File {
   const file = f;
   rpc('clip_stills', { src }, file.scope)
     .then((r) =>
-      file.strip.set({ ladder: { duration: r.duration, ...(r.intra ? { intra: r.intra } : { keys: r.keys ?? [] }) }, width: r.width, height: r.height }),
+      file.strip.set({
+        ladder: { duration: r.duration, ...(r.intra ? { intra: r.intra } : { keys: r.keys ?? [], lastFrame: r.lastFrame }) },
+        width: r.width,
+        height: r.height,
+      }),
     )
     .catch((e) => {
       file.strip.set(null);

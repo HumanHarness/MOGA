@@ -66,7 +66,11 @@ export function clipStrip(dir: string, src: string): Promise<ClipStrip> {
     p = keyFramesAsync(dir, src).catch(() => {
       const v = probeMedia(f);
       if (!v.video || !v.duration) throw new Error(`${src} has no video frames`);
-      return { ladder: { duration: v.duration, keys: [] }, width: v.video.width, height: v.video.height };
+      return {
+        ladder: { duration: v.duration, keys: [], ...(v.video.fps ? { lastFrame: Math.max(0, v.duration - 1 / v.video.fps) } : {}) },
+        width: v.video.width,
+        height: v.video.height,
+      };
     });
     p.catch(() => strips.delete(key));
     strips.set(key, p);

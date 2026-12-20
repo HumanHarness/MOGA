@@ -19,7 +19,12 @@ export const CLIP_STILLS = rpcOperation('clip_stills', {
     const dir = ctx.project.dir;
     const strip = await clipStrip(dir, i.src);
     const facts = { src: i.src, duration: strip.ladder.duration, width: strip.width, height: strip.height };
-    if (!i.stills) return { ...facts, ...(strip.ladder.intra ? { intra: strip.ladder.intra } : { keys: strip.ladder.keys ?? [] }), stills: [] };
+    if (!i.stills)
+      return {
+        ...facts,
+        ...(strip.ladder.intra ? { intra: strip.ladder.intra } : { keys: strip.ladder.keys ?? [], lastFrame: strip.ladder.lastFrame }),
+        stills: [],
+      };
     const tab = tabStill(ctx);
     const made = await clipStills(
       dir,
