@@ -19,6 +19,7 @@ export const ERROR_CODES = {
   'tsx/identity': [],
   'account/signed_out': [],
   'hub/offline': [],
+  'download/cancelled': [],
   'cloud/full': ['used', 'quota'],
   'sync/access_ended': [],
   'sync/upgrade': [],

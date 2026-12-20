@@ -102,6 +102,8 @@ test/diagnostics-rpc.test.ts
 test/disk-total.test.ts
 test/doctor.test.ts
 test/documents.test.ts
+test/download-group.test.ts
+test/download-queue.test.ts
 test/download.test.ts
 test/duck.test.ts
 test/e2ee-devices.test.ts
