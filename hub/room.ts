@@ -43,7 +43,7 @@ import { relocate } from '../core/tsx-refactor.ts';
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
-import { ACCESS_ENDED, RoomAccess, hereIn, type Socket, type Attachment, type Viewer } from './room-access.ts';
+import { ACCESS_ENDED, RoomAccess, hereIn, competingSender, type Socket, type Attachment, type Viewer } from './room-access.ts';
 import { DELETED } from './project-life.ts';
 import { alive, devicesOf } from './plans.ts';
 import { keepRoomBytes } from './space.ts';
@@ -600,14 +600,11 @@ export class Room {
       // a hello that names no device is a device of its own: together, such copies would edit as one (formal/access)
       a.device = typeof m.device?.id === 'string' ? m.device.id : `anon:${a.id}`;
       a.proc = typeof m.proc === 'string' ? m.proc.slice(0, 64) : undefined;
-      // the device as the plan counts it (room-seat.ts), and the copies it takes over
+      const others = this.editing().filter((o) => o.ws !== ws);
+      if (competingSender(ws, a, m.copy, others)) return;
       a.fp = typeof m.fp === 'string' ? m.fp.slice(0, 64) : '';
       a.seat = seatFor(a);
-      for (const { ws: other, ...x } of takenOver(
-        this.editing().filter((o) => o.ws !== ws),
-        a,
-      ))
-        this.demote(other, x, (await this.limit()) ?? 0, true);
+      for (const { ws: other, ...x } of takenOver(others, a)) this.demote(other, x, (await this.limit()) ?? 0, true);
       a.moved = false;
       a.keys = m.keys === true;
       a.born = m.born === true;

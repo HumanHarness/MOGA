@@ -119,3 +119,17 @@ export class RoomAccess {
     return false;
   }
 }
+
+// The same proc can reconnect before its old socket closes. A different
+// process could mistake the first one's applied (by, seq) for its own.
+// Check before joining, taking a seat or fencing the current process.
+export function competingSender(ws: Socket, a: Attachment, copy: unknown, sockets: Attachment[]) {
+  if (!a.who || !a.proc || typeof copy !== 'string') return false;
+  const busy = sockets.some((x) => {
+    return x.id !== a.id && !x.departed && x.who?.id === a.who?.id && x.copy === copy && x.proc && x.proc !== a.proc;
+  });
+  if (!busy) return false;
+  ws.serializeAttachment({ ...a, who: null, copy: null });
+  ws.send(JSON.stringify({ t: 'error', error: 'Another process is syncing this copy. Close it and reconnect.' } satisfies FromRoom));
+  return true;
+}
