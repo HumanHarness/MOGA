@@ -113,7 +113,10 @@ export class FfmpegError extends Error {
   }
 }
 
-export class FfmpegMemoryError extends FfmpegError {}
+export class FfmpegMemoryError extends FfmpegError {
+  readonly code = 'media/memory';
+  readonly args = {};
+}
 
 /** Runs `cmd` (ffmpeg's path, or 'ffprobe') with `args`; its stdout once it ends well. Fails with what it said when it
  * ends badly, when it shows no progress for `stallMs`, or with the signal's reason when stopped (it is killed). ffmpeg

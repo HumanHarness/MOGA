@@ -3,7 +3,8 @@
 import { PROXY_OPERATIONS } from './proxy.ts';
 import { WAVEFORM_OPERATIONS } from './waveform.ts';
 import { CUT_STILL_OPERATIONS } from './cut-still.ts';
-import { ffmpegSync } from '../ffmpeg.ts';
+import { errorCode } from '../../core/error-code.ts';
+import { FfmpegMemoryError, ffmpegSync } from '../ffmpeg.ts';
 import path from 'node:path';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
@@ -180,6 +181,16 @@ export const RENDER_OPERATIONS: Operation[] = [
 
 /** What the written file holds, as ffprobe reads it back, so no one probes it again; and how to see its frames. */
 function fileCheck(file: string, shown: string): FileCheck {
+  // The video is already in place. A skipped check says nothing about whether it plays.
+  try {
+    return probeVideo(file, shown);
+  } catch (error) {
+    if (error instanceof FfmpegMemoryError) return { playable: null, error: error.message };
+    throw error;
+  }
+}
+
+function probeVideo(file: string, shown: string): FileCheck {
   const r = ffmpegSync('ffprobe', [
     '-v',
     'error',
@@ -226,7 +237,7 @@ export const MCP_WAIT_MS = Number(process.env.MOGA_MCP_WAIT_MS) || 45_000;
 export async function asJob<R = unknown>(ctx: Context, job: Job, ms = MCP_WAIT_MS): Promise<R | NotedJob> {
   const j = await settle(ctx, job.id, ms);
   if (j.status === 'done') return j.result as R;
-  if (j.status === 'failed') throw new Error(j.error);
+  if (j.status === 'failed') throw Object.assign(new Error(j.error), errorCode(j));
   if (j.status === 'cancelled') return j;
   return {
     ...j,

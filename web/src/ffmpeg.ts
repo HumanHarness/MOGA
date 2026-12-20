@@ -19,7 +19,10 @@ export class FfmpegError extends Error {
     this.cmd = cmd;
   }
 }
-export class FfmpegMemoryError extends FfmpegError {}
+export class FfmpegMemoryError extends FfmpegError {
+  readonly code = 'media/memory';
+  readonly args = {};
+}
 const refused = (cmd: string) => new FfmpegError(cmd, 'a browser tab cannot run it: it needs the MOGA desktop app (or `npx moga-studio`)');
 export function runFfmpeg(cmd: string, _args: string[], _o: { signal?: AbortSignal; stallMs?: number } = {}): Promise<string> {
   return Promise.reject(refused(cmd));

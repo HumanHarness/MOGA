@@ -220,6 +220,7 @@ test('child accounting monkey covers start, probe, prepaid, error, close and rep
 
 test('the Web alias preserves the job and refuses native media work', async () => {
   const web = await import('../web/src/ffmpeg.ts');
+  assert.equal(new web.FfmpegMemoryError('ffprobe', 'refused').code, 'media/memory');
   assert.equal(await web.withFfmpegBudget(async () => 42), 42);
   assert.throws(() => web.ffmpegSync('ffprobe', []), /browser tab/);
   await assert.rejects(web.runFfmpeg('ffmpeg', []), /browser tab/);
@@ -298,4 +299,121 @@ test('a throwing launcher or progress callback leaves no claim or child', async 
     }),
     /reader failed/,
   );
+});
+
+test('budget refusal leaves the existing render intact and gives the Studio a retryable error', async (t) => {
+  const { Renderer } = await import('../ops/render.ts');
+  const { Project } = await import('../ops/project.ts');
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{}');
+  const project = new Project(dir);
+  t.mock.method(project, 'compiled', () => ({ meta: { width: 16, height: 16, fps: 24 } }));
+  const renderer = new Renderer(project);
+  t.after(() => renderer.close());
+  const out = path.join(dir, 'keep.mp4');
+  fs.writeFileSync(out, 'previous');
+  const acquire = renderer.encoderR.bind(renderer);
+  let partial = '';
+  t.mock.method(renderer, 'encoderR', (file: string, fps: number, fast: boolean) => {
+    partial = file;
+    fs.writeFileSync(file, 'incomplete');
+    return acquire(file, fps, fast);
+  });
+  setMemoryCap(UI_GIB);
+  t.after(() => setMemoryCap(0));
+  const range = { fromFrame: 0, toFrame: 1, frames: 1, from: 0, to: 1 / 24 };
+  const job = renderer.start('render', {}, () => renderer.videoE({ composition: 'one' }, { out, range }));
+  const failed = await renderer.wait(job.id);
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.error!, /Not enough memory/);
+  assert.match(partial, /\.partial\.mp4$/);
+  assert.equal(fs.existsSync(partial), false);
+  assert.equal(fs.readFileSync(out, 'utf8'), 'previous');
+  assert.equal(failed.code, 'media/memory');
+});
+
+test('an expired decoder scope cannot spend its place after the job returns', async (t) => {
+  setMemoryCap(UI_GIB);
+  t.after(() => setMemoryCap(0));
+  const gate = new Promise<void>((resolve) => setImmediate(resolve));
+  let late!: Promise<string>;
+  await withFfmpegBudget(async () => {
+    late = gate.then(() => runFfmpeg(silent, ['-e', '']));
+  });
+  await assert.rejects(late, /Not enough memory/);
+  setMemoryCap(UI_GIB + 1);
+  assert.equal(await runFfmpeg(silent, ['-e', 'process.stdout.write("ok")']), 'ok');
+});
+
+test('budget refusal does not stick to media facts or an explicitly requested proxy format', async (t) => {
+  const { default: child } = await import('node:child_process');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const { probeMedia, readAhead } = await import('../ops/media-read.ts');
+  const { PROXY_OPERATIONS } = await import('../ops/registry/proxy.ts');
+  const settings = PROXY_OPERATIONS.find((op) => op.name === 'proxy_settings')!;
+  const ctx = { project: { dir }, surface: 'cli' } as Parameters<typeof settings.run>[0];
+  const file = path.join(dir, 'tiny.mp4');
+  fs.writeFileSync(file, '');
+  const original = process.env.MOGA_GPU;
+  process.env.MOGA_GPU = path.join(dir, 'unused');
+  const reader = path.join(dir, process.platform === 'win32' ? 'moga-media.exe' : 'moga-media');
+  fs.linkSync(silent, reader);
+  const spawn = child.spawn;
+  const fake = t.mock.method(child, 'spawn', (cmd: string, args: string[]) => {
+    assert.equal(cmd, 'ffmpeg');
+    fs.writeFileSync(args.at(-1)!, '');
+    return spawn(process.execPath, ['-e', ''], { windowsHide: true });
+  });
+  const probe = t.mock.method(child, 'spawnSync', () => ({ status: 0, stdout: '{"format":{"duration":"2"}}' }));
+  syncBuiltinESMExports();
+  t.after(() => {
+    fake.mock.restore();
+    probe.mock.restore();
+    syncBuiltinESMExports();
+    if (original === undefined) delete process.env.MOGA_GPU;
+    else process.env.MOGA_GPU = original;
+    setMemoryCap(0);
+  });
+  setMemoryCap(UI_GIB);
+  await readAhead([file]);
+  assert.throws(() => probeMedia(file), /Not enough memory/);
+  const available = async () => (await settings.run(ctx, {})) as { formats: { prores: boolean } };
+  assert.equal((await available()).formats.prores, false);
+  const select = async () => settings.run(ctx, { format: 'prores' });
+  await assert.rejects(select(), /Not enough memory/);
+  assert.equal(fake.mock.callCount(), 0);
+  assert.equal(probe.mock.callCount(), 0);
+  setMemoryCap(UI_GIB + 1);
+  assert.equal(probeMedia(file).duration, 2);
+  assert.equal(probeMedia(file).duration, 2);
+  assert.equal(probe.mock.callCount(), 1);
+  await select();
+  assert.equal((await available()).formats.prores, true);
+  assert.equal(fake.mock.callCount(), 2);
+});
+
+test('budget refusal at the final probe leaves the completed video available', async (t) => {
+  const { RENDER_OPERATIONS } = await import('../ops/registry/render.ts');
+  const { Renderer } = await import('../ops/render.ts');
+  const { Project } = await import('../ops/project.ts');
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{}');
+  const project = new Project(dir);
+  t.mock.method(project, 'pin', () => 'one');
+  t.mock.method(project, 'compiled', () => ({ frames: 1, meta: { fps: 24 } }));
+  const renderer = new Renderer(project);
+  t.after(() => renderer.close());
+  const out = path.join(dir, 'done.mp4');
+  t.mock.method(renderer, 'run', async () => {
+    fs.writeFileSync(out, 'done');
+    return [{ out }];
+  });
+  const render = RENDER_OPERATIONS.find((op) => op.name === 'render')!;
+  const ctx = { project, renderer, outDir: dir } as Parameters<typeof render.run>[0];
+  setMemoryCap(UI_GIB);
+  t.after(() => setMemoryCap(0));
+  const result = await render.run(ctx, { composition: 'one', out, workers: 1 });
+  assert.equal(fs.readFileSync(out, 'utf8'), 'done');
+  const { check } = result as import('../core/render-rpc.ts').RenderedVideo;
+  assert.equal(check.playable, null);
+  assert.ok('error' in check);
+  assert.match(check.error, /Not enough memory/);
 });

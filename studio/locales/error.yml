@@ -331,6 +331,16 @@ error.extension_stale:
   de: '„%{name}“ wurde ausgeschaltet oder aktualisiert. Öffne es erneut'
   fr: '« %{name} » a été désactivé ou mis à jour. Rouvrez-le'
   pt: '“%{name}” foi desativado ou atualizado. Abra de novo'
+error.media_memory:
+  en: 'Not enough memory to process media. Try again when other tasks finish.'
+  zh: '内存不足，无法处理媒体。请等其他任务完成后重试。'
+  zh-Hant: '記憶體不足，無法處理媒體。請等其他工作完成後再試。'
+  ja: 'メモリ不足でメディアを処理できません。他のタスクが完了してからもう一度お試しください。'
+  ko: '메모리가 부족해 미디어를 처리할 수 없습니다. 다른 작업이 끝나면 다시 시도하세요.'
+  es: 'No hay suficiente memoria para procesar el contenido multimedia. Vuelve a intentarlo cuando terminen otras tareas.'
+  de: 'Zu wenig Arbeitsspeicher für die Medienverarbeitung. Versuche es erneut, wenn andere Aufgaben abgeschlossen sind.'
+  fr: 'Mémoire insuffisante pour traiter le média. Réessayez une fois les autres tâches terminées.'
+  pt: 'Memória insuficiente para processar a mídia. Tente novamente quando outras tarefas terminarem.'
 error.media_missing:
   en: 'There is no asset “%{name}” in the project'
   zh: '项目里找不到素材“%{name}”'

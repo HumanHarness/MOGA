@@ -145,6 +145,8 @@ export const renderInputs = {
 /** ops/render-jobs.ts's Job, as the Studio reads it (test/operation-rpc.types.ts keeps the two the same). */
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
 export type Job = {
+  code?: import('./error-code.ts').ErrorCode;
+  args?: Record<string, string>;
   id: string;
   kind: string;
   input: unknown;
@@ -190,7 +192,7 @@ export type SoundWritten = {
 };
 /** What the written file holds, as ffprobe reads it back. */
 export type FileCheck =
-  | { playable: false; error: string }
+  | { playable: false | null; error: string }
   | { playable: boolean; codec?: string; fps: number; frames?: number; seconds: number; bytes: number; audio: string | null; see: string };
 /** One rendered video, as render answers it. */
 export type RenderedVideo = VideoResult & { lang?: string; from: number; to: number; check: FileCheck; view?: DeliveredView };

@@ -20,6 +20,7 @@ import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type
 import { MATTE, openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
 import type { Compiled, Range } from '../core/types.ts';
+import { errorCode } from '../core/error-code.ts';
 import { ffmpeg, startFfmpeg } from './ffmpeg.ts';
 // the contact sheet and look's sheet (the tab's are web/src/sheet.ts)
 import { contactSheet, type Still } from './sheet.ts';
@@ -97,7 +98,7 @@ const ENCODER_STALL_MS = Number(process.env.MOGA_ENCODER_STALL_MS) || 120_000;
 const ENCODER_FINISH_MS = Number(process.env.MOGA_ENCODER_FINISH_MS) || 600_000;
 let partials = 0;
 const attempt = <A>(what: string, f: () => Promise<A>) =>
-  Effect.tryPromise({ try: f, catch: (e) => new RenderError({ message: `${what}: ${(e as Error)?.message || e}` }) });
+  Effect.tryPromise({ try: f, catch: (e) => new RenderError({ ...errorCode(e), message: `${what}: ${(e as Error)?.message || e}` }) });
 
 /** How many stage pages stay open between calls, and for how long (each holds a page's memory in Chromium). */
 const WARM_PAGES = 2;
@@ -349,7 +350,7 @@ export class Renderer extends JobRunner {
           ff.finished = new Promise((r) => ff.on('close', (code) => r({ code: code ?? 1, stderr })));
           return ff;
         },
-        catch: (error) => new RenderError({ message: String(error) }),
+        catch: (error) => new RenderError({ ...errorCode(error), message: String(error) }),
       }),
       // wait for the killed encoder to exit, so a cancel that returns has nothing left running
       (ff) =>
