@@ -1,13 +1,13 @@
 // The timeline panel's rows (timeline-panel.tsx): the open composition's tracks, or its layers, top first, each with its
-// clips on the composition's clock (timeline_rows), read with every refresh of the store. `version` is the project's
+// clips on the composition's clock (timeline_rows), read with every store refresh and TSX write. `version` is the project's
 // head as they were read: a trim dragged on them is written against it (held-timing.ts), so a change made meanwhile by
 // an agent or another device is refused rather than written over.
 import { untracked } from 'nsh';
 import type { RpcInput, RpcName } from '../../core/operation-rpc.ts';
-import { rpc } from '../api';
+import { rpc, stillInProject } from '../api';
 import type { ElementParams } from '../../core/params.ts';
 import type { RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
-import { here, scoped } from '../scope';
+import { here, perScope, scoped } from '../scope';
 
 export const rows = scoped<TimelineRows | null>(null);
 export const rowsOf = scoped('');
@@ -55,9 +55,13 @@ function openElements(s: Picked): string[] {
   });
 }
 
+// Store refreshes and in-place TSX writes can overlap. Both read the same panel and supersede its earlier requests.
+const reads = perScope<{ latest: number; picked: Picked }>(() => ({ latest: 0, picked: null }));
+
 /** A pick just made (feedback.ts): a clip picked on a track open on the panel shows its own keyframe rows there, so its
  * values are read if they are not yet. */
 export function loadPicked(s: Picked, w = here()) {
+  reads(w).picked = s;
   const name = w.run(() => untracked(rowsOf));
   const missing = w.run(() => untracked(() => openElements(s).filter((e) => !keyParams()[e])));
   if (name && missing.length) void loadKeys(name, missing, w);
@@ -65,21 +69,29 @@ export function loadPicked(s: Picked, w = here()) {
 
 /** Reads composition `name`'s rows (none: no rows), and the values of its open layers and picked clips (`picked`) with
  * them; `current` says whether the read is still the window's latest. */
-export async function loadRows(name: string, current: () => boolean, w = here(), picked: Picked = null) {
-  const ids = w.run(() => openElements(picked));
-  const [r] = await Promise.all([
-    name ? rpc('timeline_rows', { composition: name }, w).catch(() => null) : null,
-    name && ids.length ? loadKeys(name, ids, w) : null,
-  ]);
-  if (current())
-    w.run(() => {
-      rowsOf.set(name);
-      rows.set(r);
-    });
+export async function loadRows(name: string, current: () => boolean, w = here(), picked: Picked = reads(w).picked) {
+  const own = reads(w);
+  own.picked = picked;
+  const request = ++own.latest;
+  const inProject = stillInProject(w);
+  const ids = w.run(() => untracked(() => openElements(picked)));
+  // The new row can be drawn while the values of other, expanded rows are still on their way.
+  const keys = name && ids.length ? loadKeys(name, ids, w) : null;
+  const r = name ? await rpc('timeline_rows', { composition: name }, w).catch(() => null) : null;
+  if (!inProject() || request !== own.latest) return;
+  w.run(() => {
+    if (!current()) return;
+    rowsOf.set(name);
+    rows.set(r);
+  });
+  await keys;
 }
 
 /** Reads the values of elements `ids` of composition `name` (after the rows are read, and when one is opened). */
 export async function loadKeys(name: string, ids: readonly string[], w = here()) {
+  const own = reads(w);
+  const request = own.latest;
+  const inProject = stillInProject(w);
   const read = await Promise.all(
     ids.map((element) =>
       rpc('element_params', { composition: name, element }, w).then(
@@ -88,6 +100,7 @@ export async function loadKeys(name: string, ids: readonly string[], w = here())
       ),
     ),
   );
+  if (!inProject() || request !== own.latest) return;
   w.run(() => keyParams.set({ ...keyParams(), ...Object.fromEntries(read.filter((x) => x !== null)) }));
 }
 
