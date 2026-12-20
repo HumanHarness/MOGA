@@ -124,9 +124,12 @@ export class RoomAccess {
 // process could mistake the first one's applied (by, seq) for its own.
 // Check before joining, taking a seat or fencing the current process.
 export function competingSender(ws: Socket, a: Attachment, copy: unknown, sockets: Attachment[]) {
-  if (!a.who || !a.proc || typeof copy !== 'string') return false;
+  if (!a.who || typeof copy !== 'string') return false;
   const busy = sockets.some((x) => {
-    return x.id !== a.id && !x.departed && x.who?.id === a.who?.id && x.copy === copy && x.proc && x.proc !== a.proc;
+    // Without two process ids even a reconnect must wait for the old
+    // socket to leave. Two legacy senders could otherwise share a seq.
+    const sameProcess = a.proc && a.proc === x.proc;
+    return !sameProcess && x.id !== a.id && !x.departed && x.who?.id === a.who?.id && x.copy === copy;
   });
   if (!busy) return false;
   ws.serializeAttachment({ ...a, who: null, copy: null });

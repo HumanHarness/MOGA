@@ -111,6 +111,8 @@ const MAX_CATCHUP = 4 * 1024 * 1024;
 export const MAX_MESSAGE = 8 * 1024 * 1024;
 /** A copy's id, as a copy says it on hello. */
 const COPY = /^[A-Za-z0-9_-]{8,64}$/;
+// A shared prefix cannot establish that a reconnect is the same process.
+const processId = (value: unknown) => (typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : undefined);
 
 export class RoomCore {
   private loaded: Promise<void> | null = null;
@@ -205,7 +207,7 @@ export class RoomCore {
         this.seen.set(id, seen);
         await this.store.save(this.rev, this.owner, {}, undefined, [id, seen]);
       }
-      const proc = typeof m.proc === 'string' ? m.proc.slice(0, 64) : undefined;
+      const proc = processId(m.proc);
       this.asks.joined(name, m.device?.id, proc);
       const pending = await this.asks.pending(this.owner, copy, m.device?.id, online, proc);
       const fence = id && (joined.t === 'state' || joined.t === 'catchup') ? this.seen.get(id)!.seq : 0;
@@ -599,7 +601,7 @@ export class Room {
       if (a.who && !(await this.access.admitted(ws, a))) return;
       // a hello that names no device is a device of its own: together, such copies would edit as one (formal/access)
       a.device = typeof m.device?.id === 'string' ? m.device.id : `anon:${a.id}`;
-      a.proc = typeof m.proc === 'string' ? m.proc.slice(0, 64) : undefined;
+      a.proc = processId(m.proc);
       const others = this.editing().filter((o) => o.ws !== ws);
       if (competingSender(ws, a, m.copy, others)) return;
       a.fp = typeof m.fp === 'string' ? m.fp.slice(0, 64) : '';

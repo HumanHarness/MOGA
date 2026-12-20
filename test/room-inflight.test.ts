@@ -484,3 +484,30 @@ async function restart(t: TestContext, random: () => number, rounds: number) {
   assert.equal(live.size, 0);
   for (const { s } of connections) assert.deepEqual([s.onopen, s.onclose, s.onmessage, s.onerror], [null, null, null, null]);
 }
+
+for (const [first, second] of [
+  [undefined, undefined],
+  [undefined, 'new'],
+  ['new', undefined],
+  ['new', ''],
+  ['a'.repeat(64) + '1', 'a'.repeat(64) + '2'],
+]) {
+  test('a live copy cannot prove a reconnect without both process ids ' + JSON.stringify([first, second]), async () => {
+    const x = await fixture();
+    const join = (s: ReturnType<typeof socket>, proc?: string, seq = 0) =>
+      x.say(s, { t: 'hello', token: 'mh_' + editor + '.' + 'a'.repeat(64), copy: 'copy-legacy', seq, proc, keys: true });
+    const a = x.attach(),
+      b = x.attach();
+    await Promise.all([join(a, first), join(b, second, 99)]);
+    assert.equal(a.messages.at(-1)?.t, 'state');
+    assert.equal(b.messages.at(-1)?.t, 'error');
+    await x.say(a, { t: 'change', seq: 1, changes: [{ file: 'moga.json', path: [], value: { name: 'kept' } }] });
+    assert.partialDeepStrictEqual(a.messages.at(-1), { t: 'applied', seq: 1 });
+    assert.ok(!b.messages.some((m) => m.t === 'applied'));
+    x.drop(a);
+    x.wake();
+    const next = x.attach();
+    await join(next, second, 1);
+    assert.partialDeepStrictEqual(next.messages.at(-1), { t: 'state', last: 1 });
+  });
+}
