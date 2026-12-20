@@ -12,6 +12,7 @@ import { registry as kernel, UIStream } from '../../ops/registry.ts';
 import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts';
 import type { Context } from '../../ops/context.ts';
 import { openChats } from '../../ops/open-chats.ts';
+import { backgroundSave, saveBackground } from './background-save.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
 import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary, local, PROJECT, resumeMirror, unloadedProjects } from './store.ts';
@@ -160,6 +161,7 @@ export function contextOf(dir: string): Context {
       htmlDeckStage: () => import('virtual:moga-deck-stage').then((m) => m.default),
       onChange: () => changed(),
     };
+    c.chats.saveTurn = saveBackground;
     contexts.set(dir, c);
     resumeLiveSync(dir);
   }
@@ -216,6 +218,7 @@ kernel.runOp = async (name: string, input: unknown, c: Context) => {
 };
 
 const confirm = acknowledgement(flush, () => !local.memory && !local.unsaved());
+backgroundSave.confirm = confirm;
 export const registry = {
   ...kernel,
   run: outerRun(kernel.operations, kernel.run.bind(kernel), (result) => (result instanceof UIStream ? Promise.resolve(result) : confirm(result))),
