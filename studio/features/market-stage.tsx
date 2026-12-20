@@ -128,8 +128,11 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   // its own clock: a step a frame while it plays, from the start again at its end
   effect(() => {
     if (props.closing?.() || !own.playing() || !ready()) return;
-    const step = 1 / own.time.fps();
-    const timer = setInterval(() => own.at.set(own.length() > 0 && own.at() + step >= own.length() ? 0 : own.at() + step), 1000 * step);
+    const fps = own.time.fps();
+    const timer = setInterval(() => {
+      const next = (Math.round(own.at() * fps) + 1) / fps;
+      own.at.set(own.length() > 0 && next >= own.length() ? 0 : next);
+    }, 1000 / fps);
     return () => clearInterval(timer);
   });
   const message = (data: string) => {

@@ -207,6 +207,21 @@ test('loading follows the current layer until first paint and ignores late progr
   assert.equal(s.timers.size, 0);
 });
 
+test('a 4.5 second preview at 30 fps wraps after frame 134', () => {
+  const s = mount();
+  s.send({ type: 'hello' });
+  s.send({ type: 'loaded', seq: 1, duration: 4.5, t: 0 });
+  const [tick] = s.timers;
+  for (let n = 1; n <= 270; n++) {
+    tick();
+    const frame = s.posts.at(-1);
+    assert.equal(frame.type, 'frame');
+    assert.equal(Math.round(frame.t * 30), n % 135);
+    s.send({ ...frame, type: 'shown' });
+  }
+  s.dispose();
+});
+
 function playing() {
   const s = mount();
   s.send({ type: 'hello' });
