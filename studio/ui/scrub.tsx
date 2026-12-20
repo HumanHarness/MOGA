@@ -54,31 +54,15 @@ export function snap(v: number, s: Pick<Scrub, 'min' | 'max' | 'step'>) {
 export const fmt = (v: number, step: number) => (Number.isFinite(v) ? v.toFixed(decimals(step)) : '');
 /** Shift takes ten steps at a time, Alt a tenth of one. */
 const factor = (m?: { shift?: boolean; alt?: boolean }) => (m?.shift ? 10 : m?.alt ? 0.1 : 1);
-/** How far above or below its press a drag changes speed, in points, and how far back towards it ends that: apart, so a
- * pointer resting on the line does not flicker between two speeds. */
-const FAST_SLOW = { enter: 32, leave: 24 };
-/** The speed of a drag `up` points above its press (below: negative): ten times above, a tenth below. `now` is the
- * speed it has. */
-export function speedAt(up: number, now: number) {
-  const past = (by: number, held: boolean) => by > (held ? FAST_SLOW.leave : FAST_SLOW.enter);
-  return past(up, now > 1) ? 10 : past(-up, now < 1) ? 0.1 : 1;
-}
 
 /**
  * The responder of a view a sideways drag changes a value on: from the value it had when the finger went down, a step
  * every `px` points. A press that does not move is a tap. `held` is true from the press to the release.
- * `o.zones`: carried above its press the drag goes ten times as fast, below it a tenth (speedAt), as the halves of a
- * timeline clip do different things; Shift and Alt go first. `speed` is what a step is taken times now.
  */
-export function scrubbing(s: () => Scrub, onTap?: () => void, o: { zones?: boolean } = {}) {
+export function scrubbing(s: () => Scrub, onTap?: () => void) {
   const held = signal(false);
-  const speed = signal(1);
   let x0 = 0,
-    y0 = 0,
-    zone = 1,
-    // where the drag has brought the value, before it is held to its steps: travel adds to it at the speed of the
-    // moment, so a change of speed never moves the value by itself
-    at = 0,
+    from = 0,
     moved = false,
     last = 0,
     dragged = 0,
@@ -91,7 +75,6 @@ export function scrubbing(s: () => Scrub, onTap?: () => void, o: { zones?: boole
   };
   const end = (released: boolean) => {
     held.set(false);
-    speed.set(1);
     if (!moved) return released ? tap() : undefined;
     moved = false;
     dragged = Date.now();
@@ -99,33 +82,21 @@ export function scrubbing(s: () => Scrub, onTap?: () => void, o: { zones?: boole
   };
   return {
     held,
-    speed,
     props: {
       onStartShouldSetResponder: () => true,
-      // a drag under way keeps the finger: carried up or down for its speed, it must not turn into a list's scroll
-      onResponderTerminationRequest: () => !(o.zones && moved),
       onResponderGrant: (e: GestureResponderEvent) => {
-        const p = inContent(e);
-        x0 = p.pageX;
-        y0 = p.pageY;
-        zone = 1;
-        at = s().value;
-        last = at;
+        x0 = inContent(e).pageX;
+        from = s().value;
+        last = from;
         moved = false;
         held.set(true);
       },
       onResponderMove: (e: GestureResponderEvent) => {
-        const p = inContent(e);
-        const dx = p.pageX - x0;
+        const dx = inContent(e).pageX - x0;
         if (!moved && Math.abs(dx) < 3) return;
         moved = true;
-        x0 = p.pageX;
-        if (o.zones) zone = speedAt(y0 - p.pageY, zone);
-        const by = e.modifiers?.shift || e.modifiers?.alt ? factor(e.modifiers) : zone;
-        speed.set(by);
         const x = s();
-        at = Math.max(Math.min(x.min, x.max), Math.min(Math.max(x.min, x.max), at + (dx / (x.px ?? 1)) * x.step * by));
-        last = snap(at, { ...x, step: x.step * Math.min(1, by) });
+        last = snap(from + (dx / (x.px ?? 1)) * x.step * factor(e.modifiers), { ...x, step: x.step * Math.min(1, factor(e.modifiers)) });
         if (last !== x.value) x.onChange(last);
       },
       onResponderRelease: () => end(true),
@@ -397,7 +368,7 @@ export function Slider(
 
 /**
  * A number to set by hand: a tap types into it (the caret at its end, so 490 is a backspace and a 5 from 495), a drag
- * across it steps it, as the scrub fields of video editors do, faster above the field and finer below it. Return keeps what was typed, Escape puts the value back.
+ * across it steps it, as the scrub fields of video editors do. Return keeps what was typed, Escape puts the value back.
  */
 export function NumberField(
   props: Scrub & {
@@ -431,29 +402,12 @@ export function NumberField(
   // what the field opened with: left as it was, nothing is written (a value finer than the step stays as written)
   let opened = '';
   const s = (): Scrub => props;
-  const drag = scrubbing(
-    s,
-    () => {
-      before = props.value;
-      opened = props.shown !== undefined ? '' : props.decimals !== undefined ? typedNumber(props.value) : number();
-      draft.set(opened);
-      editing.set(true);
-    },
-    { zones: true },
-  );
-  // held, its colour says the speed: the primary colour a step a point, and the timeline halves' Avid colours
-  // (features/timeline-halves.tsx) past it, red ten times that and amber a tenth, as the Marketplace's site has them
-  const look = () =>
-    !drag.held()
-      ? {
-          box: 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest',
-          text: props.changed ? 'text-primary' : 'text-foreground',
-        }
-      : drag.speed() > 1
-        ? { box: 'bg-label-red-container', text: 'text-on-label-red-container' }
-        : drag.speed() < 1
-          ? { box: 'bg-label-amber-container', text: 'text-on-label-amber-container' }
-          : { box: 'bg-primary', text: 'text-primary-foreground' };
+  const drag = scrubbing(s, () => {
+    before = props.value;
+    opened = props.shown !== undefined ? '' : props.decimals !== undefined ? typedNumber(props.value) : number();
+    draft.set(opened);
+    editing.set(true);
+  });
   const typed = (t: string) => {
     draft.set(t);
     const n = Number(t.trim());
@@ -496,12 +450,14 @@ export function NumberField(
       {...adjustable(s)}
       accessibilityLabel={props.label}
       accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: display() }}
-      class={`${box} max-w-40 justify-center select-none ${look().box}`}
+      class={`${box} max-w-40 justify-center select-none ${drag.held() ? 'bg-primary' : 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest'}`}
       // dragged across, it steps: the sideways arrows, as a scrubby field's
       style={{ cursor: VALUE_DRAG, minWidth: room() }}
       testID={props.testID}
     >
-      <Text class={`truncate tabular-nums ${words} ${look().text}`}>{display()}</Text>
+      <Text class={`truncate tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>
+        {display()}
+      </Text>
     </View>
   );
   return (
