@@ -499,6 +499,7 @@ test/wait-feedback.test.ts
 test/waveform.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
+test/web-buffer-utf8.test.ts
 test/web-crypto.test.ts
 test/web-handles.test.ts
 test/web-local-copy.test.ts
