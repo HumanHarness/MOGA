@@ -11426,7 +11426,7 @@
     {
       "id": "timeline-halves",
       "panel": null,
-      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Switch",
       "label": {
         "en": "Clip halves",
