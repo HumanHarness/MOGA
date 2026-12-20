@@ -154,6 +154,28 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
       return review.plan(i.user, Object.keys(set).length ? set : undefined);
     },
   },
+  {
+    name: 'hub_org_ending',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "The memberships removals from an organization have not ended at WorkOS yet, which keep their people out (a person who runs the Hub, signed in as themselves: hub_me staff; the Hub records who did it). With only org, lists them: held (membership, user, tries, error, refused: WorkOS refuses the delete for good) and kept (cleared ones). With membership and act: retry asks WorkOS to end it now (result ended, refused or failing: an outage, tried again later); clear stops trying, keeping its person out (result cleared). Either way an admin's invitation of that person later takes it back. A membership not held fails with not_held.",
+    input: {
+      type: 'object',
+      required: ['org'],
+      properties: {
+        org: { type: 'string', description: 'org_…' },
+        membership: { type: 'string', description: 'om_…, from the list' },
+        act: { type: 'string', enum: ['retry', 'clear'] },
+      },
+    },
+    positional: ['org', 'membership', 'act'],
+    run: (_ctx, i) => {
+      if ((i.membership === undefined) !== (i.act === undefined)) throw new Error('give membership and act together, or neither to list');
+      return review.orgEnding(i.org, i.membership ? { membership: i.membership, act: i.act } : undefined);
+    },
+  },
   rpcOperation('hub_checkout', {
     writes: true,
     openWorld: true,
