@@ -395,6 +395,7 @@ test/space-personal.test.ts
 test/space-projects.test.ts
 test/speech-job.test.ts
 test/speech.test.ts
+test/stage-html.test.ts
 test/stage-look.test.ts
 test/state-tables.test.ts
 test/studio-base64.test.ts
@@ -500,6 +501,7 @@ test/wait-feedback.test.ts
 test/waveform.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts
+test/web-buffer-utf8.test.ts
 test/web-crypto.test.ts
 test/web-handles.test.ts
 test/web-local-copy.test.ts
