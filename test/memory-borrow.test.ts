@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { test } from 'node:test';
+
+// Pause after the real directory snapshot, before either process can publish a holding.
+const worker = `
+import fs from 'node:fs';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { holdMemory, holdPages, poolState } from './ops/memory-lease.ts';
+import { forgetOthers } from './ops/memory-ledger.ts';
+const read = fs.readdirSync;
+let release;
+for await (const op of createInterface({input: process.stdin})) {
+  if (op === 'pause' || op === 'published') {
+    forgetOthers();
+    fs.readdirSync = function(dir, ...args) {
+      const names = read(dir, ...args);
+      if (path.basename(dir) === 'memory' && (op === 'pause' || names.some(name => name.startsWith(process.pid + '.') && name.endsWith('.claim')))) {
+        fs.readdirSync = read;
+        console.log('read');
+        const gate = path.join(process.env.MOGA_HOME, String(process.pid));
+        const end = Date.now() + 10000;
+        while (!fs.existsSync(gate)) {
+          if (Date.now() > end) throw Error('barrier timeout');
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+        }
+      }
+      return names;
+    };
+  }
+  if (op === 'release') { release?.(); release?.(); release = undefined; }
+  else if (op === 'pages') release = holdPages('page', 2).release;
+  else if (op === 'now') release = holdMemory(0.0625, { class: 'now' });
+  else if (op !== 'status' && !release) release = holdMemory(0.0625);
+  console.log(JSON.stringify({ granted: !!release, held: poolState().held }));
+}
+`;
+
+function borrower(home: string) {
+  const p = spawn(process.execPath, ['--max-old-space-size=96', '--input-type=module', '-e', worker], {
+    windowsHide: true,
+    env: { ...process.env, MOGA_HOME: home, MOGA_FILE_MANAGER: 'off' },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const closed = once(p, 'close');
+  const lines = createInterface({ input: p.stdout })[Symbol.asyncIterator]();
+  const next = async () => {
+    const line = await lines.next();
+    assert.ok(!line.done);
+    return line.value;
+  };
+  return {
+    pid: p.pid!,
+    async pause(at = 'pause') {
+      fs.rmSync(path.join(home, String(p.pid)), { force: true });
+      p.stdin.write(at + '\n');
+      assert.equal(await next(), 'read');
+    },
+    async run(op: string): Promise<{ granted: boolean; held: number }> {
+      if (op === 'resume') fs.writeFileSync(path.join(home, String(p.pid)), '');
+      else p.stdin.write(op + '\n');
+      return JSON.parse(await next());
+    },
+    async stop() {
+      p.kill('SIGKILL');
+      await closed;
+    },
+  };
+}
+
+test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { timeout: 30000 }, async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'borrow-'));
+  const dir = path.join(home, 'memory');
+  fs.mkdirSync(dir);
+  const cap = (mib: number) => fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ memory: 1.5 + mib / 1024 }));
+  cap(64);
+  const a = borrower(home);
+  const b = borrower(home);
+  try {
+    await Promise.all([a.pause(), b.pause()]);
+    assert.equal((await b.run('resume')).granted, true);
+    assert.equal((await a.run('resume')).granted, false);
+    cap(0);
+    assert.equal((await b.run('status')).granted, true);
+    assert.equal((await a.run('take')).granted, false);
+    assert.equal((await a.run('now')).granted, true);
+    await a.run('release');
+    assert.deepEqual(await a.run('pages'), { granted: true, held: 0 });
+    await a.run('release');
+    await b.run('release');
+    cap(64);
+    // The old JSON alone still takes room, even with a warm display cache.
+    const legacy = path.join(dir, process.pid + '.json');
+    fs.writeFileSync(legacy, JSON.stringify({ pid: process.pid, what: 'node', at: Date.now(), mib: 64 }));
+    assert.equal((await a.run('take')).granted, false);
+    fs.rmSync(legacy);
+    // A new incarnation of the same PID can discard only the previous owner's file.
+    const old = path.join(dir, a.pid + '.64.' + crypto.randomUUID() + '.claim');
+    fs.writeFileSync(old, '');
+    fs.utimesSync(old, 1, 1);
+    assert.equal((await a.run('take')).granted, true);
+    assert.equal(fs.existsSync(old), false);
+    assert.equal((await b.run('take')).granted, false);
+    await a.run('release');
+    // Both intents exist before B validates. A refusal must not strand the next call.
+    await a.pause('published');
+    await b.pause('published');
+    assert.equal((await b.run('resume')).granted, false);
+    assert.equal((await a.run('resume')).granted, true);
+    await a.run('release');
+    assert.deepEqual(fs.readdirSync(dir), []);
+
+    // Remove only the compatibility report. The outstanding page claims still cover both pages.
+    cap(973 + 205);
+    assert.deepEqual(await a.run('pages'), { granted: true, held: 1.2 });
+    fs.rmSync(path.join(dir, a.pid + '.json'));
+    assert.equal((await b.run('take')).granted, false);
+    await a.run('release');
+    assert.deepEqual(fs.readdirSync(dir), []);
+    cap(64);
+
+    let seed = 2102;
+    const pick = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) % n;
+    const actions = ['take', 'release', 'shrink', 'grow', 'status'] as const;
+    const seen = new Set<string>();
+    const live = new Set<number>();
+    let budget = 64;
+    for (let step = 0; step < 80; step++) {
+      const op = actions[pick(actions.length)];
+      seen.add(op);
+      const peer = pick(2) ? a : b;
+      if (op === 'shrink' || op === 'grow') {
+        budget = op === 'shrink' ? 64 : 128;
+        cap(budget);
+      }
+      if (op === 'release') live.delete(peer.pid);
+      if (op === 'take' && 64 * (live.size + 1) <= budget) live.add(peer.pid);
+      const reply = await peer.run(op === 'grow' || op === 'shrink' ? 'status' : op);
+      assert.equal(reply.granted, live.has(peer.pid), step + ' ' + op);
+      assert.equal(fs.readdirSync(dir).filter((name) => name.endsWith('.claim')).length, live.size);
+    }
+    assert.deepEqual(seen, new Set(actions));
+    await Promise.all([a.run('release'), b.run('release')]);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    cap(64);
+    assert.equal((await b.run('take')).granted, true);
+    await b.stop();
+    assert.equal((await a.run('take')).granted, true);
+    await a.run('release');
+    assert.deepEqual(fs.readdirSync(dir), []);
+    await a.pause('published');
+    assert.equal(fs.readdirSync(dir).length, 1);
+    await a.stop();
+    const replacement = borrower(home);
+    try {
+      assert.equal((await replacement.run('take')).granted, true);
+      await replacement.run('release');
+      assert.deepEqual(fs.readdirSync(dir), []);
+    } finally {
+      await replacement.stop();
+    }
+  } finally {
+    await Promise.all([a.stop(), b.stop()]);
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

@@ -5,6 +5,7 @@ Run TLC 1.7.4 from this directory with one worker.
 ```sh
 java -Xmx128m -cp "$TLA2TOOLS" tlc2.TLC -workers 1 -config Check.cfg DeviceMemory
 java -Xmx128m -cp "$TLA2TOOLS" tlc2.TLC -workers 1 -config Race.cfg DeviceMemory
+java -Xmx128m -cp "$TLA2TOOLS" tlc2.TLC -workers 1 -config Admission.cfg DeviceMemory
 ```
 
 Check explores a cap of zero to three units, a one-unit window reserve, one engine and one competing MCP server.
@@ -16,3 +17,9 @@ Race intentionally fails NoOverlap at a fixed cap of two and a window holding of
 unit, the MCP server takes it, then the engine publishes one. This models separate reads and writes, without
 requiring a stale cache or a cap change. The ledger cannot guarantee a hard device limit during admission.
 The model omits shedding, expiry, forced first pages and the now reserve. It makes no claim about recovery time.
+
+Admission uses the same two slots as two cooperating Node borrowers competing for one free unit. Each reads,
+publishes a claim, then grants only if the other slot has no visible claim or grant. Either can withdraw at any
+step. SingleGrant checks safety, without promising progress on simultaneous refusals. The four states in Race
+still apply to asynchronous reports. An engine charge records memory already held and has no admission step.
+The real-process test in `test/memory-borrow.test.ts` pauses after directory reads and after claim publication.

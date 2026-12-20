@@ -1,6 +1,9 @@
 // One memory pool for what draws in a MOGA process (ops/memory-lease.ts): a job always gets its first page, more only
 // while the pool has their share, two jobs at once share the pool instead of each counting on all of it, and what a
 // job took goes back when it ends, fails or is stopped.
+import fs from 'node:fs';
+import path from 'node:path';
+import { home } from '../ops/projects.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Effect, Fiber } from 'effect';
@@ -41,6 +44,7 @@ test('a stopped or failed job gives back what it took', async () => {
   await new Promise((r) => setTimeout(r, 10));
   assert.ok(poolState().held > 0);
   await Effect.runPromise(Fiber.interrupt(stopped));
+  assert.deepEqual(fs.readdirSync(path.join(home(), 'memory')), []);
   assert.equal(poolState().held, 0);
   await assert.rejects(Effect.runPromise(Effect.scoped(Effect.flatMap(leasePages('page', 4, BUDGET), () => Effect.fail(new Error('frame 3'))))), /frame 3/);
   assert.equal(poolState().held, 0);

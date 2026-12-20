@@ -10,7 +10,7 @@
 //   it, and nobody's `later` (countedMiB).
 // - A file whose process is gone is removed by whoever reads it next; one not written for STALE_MS counts for nothing
 //   (a process whose pid was reused, or that hung).
-// - Read at most once a second: a lease asks for it, a page draws for seconds.
+// - Only display and core counts use the one-second cache. Admission also counts provisional claims.
 import fs from 'node:fs';
 import path from 'node:path';
 import { UI_GIB } from './memory.ts';
@@ -40,21 +40,81 @@ const alive = (pid: number) => {
   }
 };
 
-/** What the other live processes on this device hold, each as it last wrote it. */
+// A claim stays visible from before validation until release. Its immutable name carries the amount so
+// even a writer stopped immediately after creation is counted. A delayed cleanup cannot unlink a new claim.
+const claimName = /^(\d+)\.(\d+)\.([a-f0-9-]+)\.claim$/;
+const active = new Set<string>();
+const started = Date.now() - (process.uptime?.() ?? 0) * 1000;
+function withdraw(file: string) {
+  try {
+    fs.rmSync(file, { force: true });
+    active.delete(file);
+  } catch {
+    // Keep counting it conservatively. Exit retries, then another process can reclaim it.
+  }
+}
+
+/** Publish before taking a fresh snapshot. Two competing claims can both withdraw, never both
+ * spend the same balance: the last to publish sees every earlier claim still in use. */
+export function claimMiB(amount: number, room: number): (() => void) | undefined {
+  if (!Number.isSafeInteger(amount) || amount <= 0 || !(amount <= room)) return;
+  let file: string | undefined;
+  try {
+    fs.mkdirSync(dir(), { recursive: true });
+    const name = path.join(dir(), `${process.pid}.${amount}.${crypto.randomUUID()}.claim`);
+    fs.writeFileSync(name, '', { flag: 'wx' });
+    file = name;
+    active.add(file);
+    if (amount + countedMiB(scan(Date.now(), true)) <= room) return () => withdraw(name);
+  } catch {
+    // Cannot establish a claim or see the other claims. Refuse this borrowing.
+  }
+  if (file) withdraw(file);
+}
+
+/** Reports remain compatible with engine and older Node readers. Only admission needs pending claims. */
 export function others(now = Date.now()): Holding[] {
+  return scan(now, false);
+}
+
+function scan(now: number, admission: boolean): Holding[] {
+  const claims = new Map<number, number>();
   let names: string[];
   try {
     names = fs.readdirSync(dir());
-  } catch {
+  } catch (error) {
+    if (admission) throw error;
     return [];
   }
   const out: Holding[] = [];
   for (const name of names) {
+    const claim = claimName.exec(name);
+    if (claim) {
+      const pid = Number(claim[1]);
+      const file = path.join(dir(), name);
+      if (active.has(file)) continue;
+      if (pid === process.pid) {
+        // Another isolate in this process can own a claim too. Only reap one older than the process.
+        try {
+          if (fs.statSync(file).mtimeMs < started) {
+            withdraw(file);
+            continue;
+          }
+        } catch {
+          // Count it if unsure.
+        }
+      } else if (!alive(pid)) {
+        withdraw(file);
+        continue;
+      }
+      if (admission) claims.set(pid, (claims.get(pid) ?? 0) + Number(claim[2]));
+      continue;
+    }
     const pid = Number(/^(\d+)\.json$/.exec(name)?.[1]);
     if (!pid || pid === process.pid) continue;
     const file = path.join(dir(), name);
     if (!alive(pid)) {
-      fs.rmSync(file, { force: true });
+      withdraw(file);
       continue;
     }
     try {
@@ -63,6 +123,12 @@ export function others(now = Date.now()): Holding[] {
     } catch {
       // being written by its process: counted next time
     }
+  }
+  // The JSON includes committed claims and any now reserve. Count overlapping amounts once.
+  for (const [pid, mib] of claims) {
+    const report = out.find((h) => h.pid === pid && h.what === 'node');
+    if (report) report.mib = Math.max(report.mib, mib);
+    else out.push({ pid, mib, what: 'node', at: now });
   }
   return out;
 }
@@ -124,6 +190,7 @@ export function coresNow(cores: number): void {
 
 process.once('exit', () => {
   exiting = true;
+  for (const file of active) withdraw(file);
   try {
     fs.rmSync(own(), { force: true });
   } catch {}

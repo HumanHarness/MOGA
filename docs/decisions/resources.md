@@ -91,11 +91,25 @@ The budget in `ops/memory.ts` is the device's, but each process kept a pool of a
 agent's MCP server and the command line each counted on the whole. Each process now says what it holds in the MOGA
 home, one file a process (`<home>/memory/<pid>.json`: `pid`, `mib`, `what`, `at`; `ops/memory-ledger.ts`), written
 whole whenever what it holds changes and removed as it exits, and its pool is the budget less what the other live
-processes hold (read at most once a second). A file whose process is gone is removed by whoever reads it next; one not
+processes hold (display and core counts cache this for one second). A file whose process is gone is removed by whoever reads it next; one not
 written for six hours counts for nothing. A job's first page is still always granted, so a full device slows work
 down rather than stopping it.
 
-Any process may write a holding in that format. The Studio's native process, the window the preview plays in, says
+For ordinary Node borrowings and pages charged to the pool, a snapshot alone cannot grant memory. Each borrower
+creates an empty `<pid>.<MiB>.<uuid>.claim` beside the JSON before checking again and keeps it until release.
+The last claimant to publish sees earlier outstanding claims. A conflict may refuse both, with no waiting or
+retry loop. Failure to create a claim or list the directory refuses the borrowing. Count the larger of each
+Node process's reported MiB and its total claims so a published borrowing counts once. Release, cancellation
+and exit remove the exact claim. Readers reap a dead PID's claims. A new Node owner can discard files older
+than its process start. If an unrelated process inherits the PID before cleanup, its predecessor's claims
+can conservatively take room until it exits.
+
+This protects cooperating Node borrowers at a common fixed cap on a local filesystem. A lower cap does not
+revoke existing loans. The first page and the per-process now reserve remain exceptions. The preview's first
+frame and other charges belong to the engine's local ledger (#2091). Periodic reports, reclaimable later memory
+and legacy writers can still overlap new work. A drawing thread neither creates claims nor waits for a borrower.
+
+Any process may write a holding in the JSON format. The Studio's native process, the window the preview plays in, says
 what the engine's ledger holds (`engine/src/memory/device.rs`; the preview's frames and the extensions' views beside
 them) as `"what": "window"`, and sizes that ledger to the budget less what the others hold. The Studio hands it the
 budget (`memory` on the preview, from the server's `memory` operation) only when its server runs on the same computer.
