@@ -23,6 +23,8 @@ The preview shows a composition through a stage page in a web view (`runtime/sta
 
 The same runner checks `formal/stage/StagePageKind.tla`: the web view ends on the page of the kind shown (the engine's for a TSX tab, the DOM stage's otherwise) when the pages' HTML answers in any order; `StaleKind.cfg` takes an answer for a kind no longer shown and waits for good.
 
+The runner also checks `StageHtml.tla` at each mount. `WrongMount` exposes cached HTML under another address, `LateHtml` accepts the first A after A → B → A, and `RetryHtml` lets a restart microtask replace a newer response. Run `node --test test/stage-html.test.ts` for the Studio page effect, hello, retry and release paths with controlled responses and a fixed seed. It supplies the window and scheduling bindings and needs no web build.
+
 The same runner checks `formal/stage/PreviewReload.tla` after the first paint. Selection, disclosure, hover, playhead and layout can update overlays or the viewport. The stage loads its document for a changed content input or recovery. The model bounds outstanding generations so TLC can explore replies arriving out of order and a layout change during a load. Four fault configurations restore a layout- or same-document tab-triggered load, accept an obsolete reply, or reapply a stale bake tier. Replay selection, disclosure, viewport resize and inline navigation in a running Studio with `URL=<origin> node formal/stage/replay-reload.mjs <composition> <inline-composition> <child>`. It checks the stage messages and document requests.
 
 ## Run

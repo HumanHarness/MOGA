@@ -54,7 +54,7 @@ export const st = perScope(() => ({
   nowAt: -1,
   /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
   helloAt: 0,
-  /** The kind of page the preview last asked its web view for (`stagePage`): a hello counts only from that kind. */
+  /** The last page address requested. A different project needs a fresh hello even for the same kind. */
   page: '' as string,
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   /** How many times in a row the stage page was started again for staying silent; back to 0 once it draws. */
@@ -398,7 +398,7 @@ export function owed(): 'hello' | 'load' | null {
   const t = untracked(trace);
   return t && own.sentSeq === t.seq && (!untracked(ready) || untracked(refreshing)) && !t.error ? 'load' : null;
 }
-scopeEffect(() => {
+scopeEffect(function watchStage() {
   if (!stageHtml()) return;
   const w = here();
   const own = st();
@@ -441,17 +441,19 @@ scopeEffect(() => {
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
 // only the answer for the server the window uses now, and the page kind it shows now, counts: an older one (the server
 // it started with, before Storage was read; the DOM stage's left for the engine page's) can land later and replace it
-scopeEffect(() => {
+scopeEffect(function fetchStage() {
   const at = base();
   const current = base.of(here());
-  // a page of another kind is coming: the one there now no longer counts as listening (see `send` in load)
+  // a page at another address is coming: the one there now no longer counts as listening (see `send` in load)
   const page = stagePage();
-  if (page !== st().page) {
-    st().page = page;
+  const url = `${at}/runtime/${page}.html`;
+  if (url !== st().page) {
+    st().page = url;
     st().helloAt = 0;
   }
+  let active = true;
   const set = (html: string) => {
-    if (untracked(current) !== at || untracked(stagePage) !== page) return;
+    if (!active || untracked(current) !== at || untracked(stagePage) !== page) return;
     // a new page starts with this HTML: the watchdog measures its silence from here
     st().startedAt = now();
     fetchedStage.set({ at, page, html });
@@ -467,10 +469,14 @@ scopeEffect(() => {
     set('native');
     return;
   }
-  fetch(`${at}/runtime/${stagePage()}.html`)
+  fetch(url)
     .then((r) => r.text())
     .then((html) => w.run(() => set(html)))
     .catch(() => w.run(() => set('')));
+  // After A → B → A even the address matches the first request again.
+  return () => {
+    active = false;
+  };
 });
 
 export function onMessage(data: string) {
