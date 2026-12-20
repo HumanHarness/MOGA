@@ -10,7 +10,7 @@
 // In the web version the page is a sandboxed frame of no origin (NSH's web view), which the tab's service worker never
 // sees: every project file it reads (the source, the faces, clips and sounds) is asked of the Studio instead
 // (runtime/app-fetch.ts, answered by studio/features/stage-asks.ts `answerAsk`), and the engine runs on this page, which
-// cannot start a module worker. The site's own files (the engine's Wasm, the shipped faces) are fetched as they are.
+// cannot start a module worker. The tab also fetches the hashed engine build so new frames share its HTTP cache.
 import type { Sound } from '../core/types.ts';
 import type { SoundMaster } from '../core/sound-track.ts';
 import { handSoundTo, setVolume } from './sound.ts';
@@ -24,6 +24,7 @@ import { colourChanges, configChange, workingChange, type ColourBundle } from '.
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 import { answered, askApp, askVia } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
+import { stageEngine } from './stage-engine-wasm.ts';
 import { served } from './footage.ts';
 
 type Pick = { scene: string; layer: string };
@@ -98,6 +99,7 @@ if (!served()) {
   const own = globalThis.fetch.bind(globalThis);
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
+    if (input instanceof URL && !init && url.pathname.endsWith('/moga_gpu_bg.wasm')) return stageEngine(url, own);
     if (!ofProject(url)) return own(input, init);
     const range = new Headers(input instanceof Request ? input.headers : init?.headers).get('range');
     return askApp(url.href.slice(projectRoot.length), range ? { headers: { range } } : undefined);
@@ -293,7 +295,12 @@ async function addFonts(e: EngineClient, sheets: string[], files: Record<string,
   const chars = served() ? undefined : sourceChars(files);
   for (const href of await stageSheets) await addSheet(e, href, undefined, chars).catch(() => {});
   // the packs' and the project's, each time: the project's changes as fonts are added to it
-  for (const href of sheets) await addSheet(e, href).catch(() => {});
+  for (const href of sheets) {
+    // Vite gives each pack stylesheet a content address. The desktop serves the original path.
+    const pack = !served() && /^\/engine\/library\/([^/]+)\/fonts\.css$/.exec(href);
+    const url = pack ? new URL(`../engine/library/${pack[1]}/fonts.css`, import.meta.url).href : href;
+    await addSheet(e, url).catch(() => {});
+  }
 }
 
 /** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
@@ -435,6 +442,7 @@ async function load(m: Msg) {
     tune: m.tune ?? null,
   };
   held = m.tune?.$look ? { $look: m.tune.$look } : null;
+  if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'source' });
   const got = await source(e, () => gen === loadGen);
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
@@ -446,11 +454,27 @@ async function load(m: Msg) {
   rate = meta.rate;
   owners = got.pickable ?? {};
   duration = meta.duration;
+  if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'draw' });
+  const drawnTime = t;
   await draw(e);
+  // WebGPU submission can return before the browser presents anything. Give the first
+  // frame a paint opportunity before the marketplace starts sending playback frames.
+  if (m.package && gen === loadGen)
+    await new Promise<void>((done) => {
+      // A hidden detail may stop receiving animation frames while it waits to close.
+      const timeout = setTimeout(done, 2000);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          clearTimeout(timeout);
+          done();
+        }),
+      );
+    });
   if (gen !== loadGen) return;
   const fps = rate.num / rate.den;
   reply({
     type: 'loaded',
+    ...(m.package ? { t: drawnTime } : {}),
     engine: true,
     hasSound: comparison.load(track?.sounds, false, track?.master),
     version: m.version,

@@ -255,10 +255,12 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/stage.html`
   - `runtime/runtime.ts`
   - `runtime/stage-load.ts`
+  - `runtime/stage-engine-wasm.ts`
+  - `runtime/stage-fonts.ts`
+  - `ops/engine-download.ts`
   - `runtime/batch.ts`
   - `runtime/props.ts`
   - `runtime/fonts-load.ts`
-  - `runtime/stage-fonts.ts`
   - `runtime/window-dom.ts`
   - `runtime/clip-video.ts`
   - `runtime/preview-clips.ts`
@@ -316,6 +318,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/pick-under.ts`
   - `core/tsx-text.ts`
   - `core/place-link.ts`
+  - `core/home-link.ts`
   - `core/element-colors.ts`
   - `ops/stage-server.ts`
   - `ops/local-guard.ts`

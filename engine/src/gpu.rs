@@ -331,7 +331,8 @@ pub struct Renderer {
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
     blend: wgpu::RenderPipeline,
-    pictures: wgpu::RenderPipeline,
+    pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
+    with_picture: wgpu::PipelineLayout,
     blur: wgpu::RenderPipeline,
     group2: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -555,36 +556,8 @@ impl Renderer {
             bind_group_layouts: &[Some(&group0), Some(&group2), Some(&group2)],
             immediate_size: 0,
         });
-        let pipeline = |layout: &wgpu::PipelineLayout,
-                        vs: &str,
-                        fs: &str,
-                        format: wgpu::TextureFormat,
-                        blend: Option<wgpu::BlendState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(fs),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(vs),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fs),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+        let pipeline = |layout, vs, fs, format, blend| {
+            render_pipeline(&device, &shader, layout, vs, fs, format, blend)
         };
         let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         // a `<Shader>`: one triangle over its texture, its fragment shader reading one uniform block
@@ -645,7 +618,11 @@ impl Renderer {
             immediate_size: 0,
         });
         let blend = pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None);
-        let pictures = pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over);
+        // Cold WebGPU compilation of the colour transforms in picture_fs can stall
+        // even a vector-only preview. Keep native startup behaviour unchanged.
+        let pictures = std::sync::OnceLock::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        pictures.get_or_init(|| pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over));
         let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
         let presents = [output, FORMAT]
             .into_iter()
@@ -669,6 +646,7 @@ impl Renderer {
             masked,
             blend,
             pictures,
+            with_picture,
             blur,
             group2,
             sampler,
@@ -1656,7 +1634,17 @@ impl Renderer {
                         rp.set_bind_group(3, &surface(*backdrop).read, &[]);
                     }
                     Kind::Picture(id, raw) => {
-                        rp.set_pipeline(&self.pictures);
+                        rp.set_pipeline(self.pictures.get_or_init(|| {
+                            render_pipeline(
+                                &self.device,
+                                &self.shader,
+                                &self.with_picture,
+                                "picture_vs",
+                                "picture_fs",
+                                WORK,
+                                Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                            )
+                        }));
                         let t = &self.textures[id];
                         if let Some(o) = self.observation.as_deref_mut() {
                             o.mip_bindings += usize::from(t.mips.is_some());
@@ -2598,6 +2586,42 @@ fn texels_per_pixel(b: &PicturePrim, width: u32, height: u32) -> f64 {
     let (w, h) = (width as f64, height as f64);
     let [a, bb, c, d, ..] = b.uv.map(|v| v as f64);
     (a * w).hypot(bb * h).max((c * w).hypot(d * h)) / scale
+}
+
+fn render_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    vs: &str,
+    fs: &str,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(fs),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fs),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 /// Pictures (not shaders' or pages') the frame draws at under half their size somewhere: they are sampled from a mip

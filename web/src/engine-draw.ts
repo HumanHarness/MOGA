@@ -21,6 +21,7 @@ import { colourChanges, configChange, workingChange } from '../../runtime/engine
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
 import { mediabunnyFrom } from '../../runtime/engine-media.ts';
 import { exportFilm, mixSound } from '../../runtime/engine-export.ts';
+import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
 import { drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
 import { baseOf } from './stage-doc.ts';
@@ -87,7 +88,7 @@ function open(): Promise<EngineServer> {
     mediabunnyFrom(() => import('mediabunny'));
     try {
       const pages = (await pagesDrawable().catch(() => false)) ? 'canvas' : 'none';
-      return await serveEngine(undefined, (e) => e.moga === 'unplayable' && unplayable.push(e), { pages, files }, drawPages);
+      return await serveEngine(undefined, (e) => e.moga === 'unplayable' && unplayable.push(e), { pages, files, wasm: await engineBuild?.load() }, drawPages);
     } catch (e) {
       const why = (e as Error)?.message ?? String(e);
       if (/WebGPU/.test(why)) throw new Error('this browser cannot draw a TSX composition (it has no WebGPU): use Chrome or Edge, or the desktop app');

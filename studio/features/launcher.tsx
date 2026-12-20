@@ -34,7 +34,7 @@ import { loadActivity } from './home';
 import { launchNote } from './launch-menus';
 import { all, allCame, enter, leave, reload } from './home-data';
 import { freshCover } from './home-cards';
-import { homeQuery, homeView, loadIndexed, type HomeView } from './home-nav';
+import { chooseHome, homeQuery, homeView, loadIndexed, type HomeView } from './home-nav';
 import { HomeSidebar } from './home-sidebar';
 import { HomeMain } from './home-views';
 import { NewProjectDialog, newProject } from './home-new';
@@ -205,7 +205,7 @@ function Page() {
             size="md"
             selected={homeView() === p.view}
             selectedTone="secondary"
-            onPress={() => homeView.set(p.view)}
+            onPress={() => chooseHome(p.view)}
             testID={`home-nav-${p.view}`}
           />
         ))}

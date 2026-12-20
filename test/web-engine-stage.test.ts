@@ -40,7 +40,9 @@ globalThis.heard = [];
 globalThis.standIn = (async () => {
   const market = location.search === '?market';
   let tsx;
-  if (!market) {
+  if (!market && performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+    tsx = await op('read_tsx', {});
+  } else if (!market) {
     const put = await op('put_composition', { name: 'card', composition: ${JSON.stringify(doc)} });
     if (!put.ok) return put;
     // converted as a project in JSON is when it opens (convertOnOpen, which has run for this one already)
@@ -56,7 +58,7 @@ globalThis.standIn = (async () => {
     addEventListener('message', async (e) => {
       if (e.source !== frame.contentWindow || typeof e.data !== 'string') return;
       const m = JSON.parse(e.data);
-      heard.push(m.type === 'fetch' ? 'fetch ' + m.url : m.type);
+      heard.push(m.type === 'fetch' ? 'fetch ' + m.url : m.type === 'loading' ? 'loading ' + m.phase : m.type);
       const post = (r) => frame.contentWindow.postMessage(JSON.stringify(r), '*');
       globalThis.post = post;
       if (m.type === 'hello') post(market ? { type: 'load', ...${JSON.stringify(market.target)}, theme: 'dark', seq: 1 } : { type: 'load', tsx: 'compositions/card.tsx', theme: 'light', seq: 1 });
@@ -94,6 +96,10 @@ type Answer = { ok: boolean; result?: any; error?: string };
 
 test("the engine's page in a frame of no origin loads a composition through the Studio's asks and draws it", { timeout: 240_000 }, async () => {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  const builds: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/moga_gpu_bg.wasm')) builds.push(request.frame() === page.mainFrame() ? new URL(request.url()).pathname : 'sandbox');
+  });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -105,6 +111,9 @@ test("the engine's page in a frame of no origin loads a composition through the 
   assert.deepEqual(got.result.compositions, ['compositions/card.tsx']);
   assert.equal(got.result.stage.type, 'loaded', `${got.result.stage.message ?? ''}\nheard: ${heard.join(', ')}\nerrors: ${errors.join('\n')}`);
   assert.equal(got.result.stage.width, 640);
+  // Only the tab downloads the build. Reopening the site reuses its verified copy.
+  assert.equal(builds.length, 1);
+  assert.match(builds[0]!, /^\/engine\/[a-f0-9]{12}\/moga_gpu_bg\.wasm$/);
   // the source came through the Studio, not from the frame itself
   assert.ok(
     heard.some((h) => h.startsWith('fetch api/engine-source')),
@@ -133,6 +142,12 @@ test("the engine's page in a frame of no origin loads a composition through the 
   assert.ok(await yellow(100, 180), 'the card is drawn where it was tuned to');
   const after = await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard);
   assert.equal(after.filter((h) => h.startsWith('fetch api/engine-source')).length, sources, after.join(', '));
+  assert.ok(await page.evaluate(async (url) => !!(await caches.match(url)), builds[0]!));
+  await page.reload();
+  await page.waitForFunction(() => 'standIn' in globalThis, null, { timeout: 90_000 });
+  const reopened = await page.evaluate(() => (globalThis as unknown as { standIn: Promise<Answer> }).standIn);
+  assert.equal(reopened.result?.stage.type, 'loaded', reopened.error);
+  assert.equal(builds.length, 1);
   await page.close();
 });
 
@@ -173,6 +188,11 @@ export default () => <Rect id="pulse" w={[{at:0,value:40},{at:3,value:500}]} h={
   const stage = got.result?.stage;
   assert.equal(stage?.type, 'loaded', JSON.stringify({ got, requests }));
   assert.deepEqual([stage.duration, stage.fps], [5, 24]);
+  const events = await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard);
+  assert.deepEqual(
+    events.filter((event) => event.startsWith('loading ') || event === 'loaded'),
+    ['loading source', 'loading draw', 'loaded'],
+  );
   assert.ok(requests.includes('/v1/blobs/' + manifest.hash + '?preview=1'));
   assert.ok(!requests.some((url) => url.includes('/builds/')));
   const { PNG } = await import('pngjs');

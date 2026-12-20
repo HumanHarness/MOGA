@@ -17,7 +17,7 @@ function fragment(file, start, end) {
 }
 const body = fragment('studio/features/market-stage.tsx', '  let web: WebViewRef', '  const meta =');
 const item = { package: { name: '@moga/backgrounds' }, kind: 'layer', name: 'dot-field' };
-function mount(i = item, native = false) {
+function mount(i = item, native = false, detail = {}) {
   const cleanup = [],
     posts = [],
     timers = new Set(),
@@ -55,7 +55,7 @@ function mount(i = item, native = false) {
       body +
       `
     web = view;
-    return { ready, failed, content, message, own, doc, idle: () => drawing === undefined && pending === undefined };
+    return { ready, phase, failed, content, message, own, doc, idle: () => drawing === undefined && pending === undefined };
   })()`,
     {
       view: { postMessage: (data) => posts.push(JSON.parse(data)) },
@@ -68,7 +68,7 @@ function mount(i = item, native = false) {
       native: () => native,
       html: signal('stage'),
       rpc: () => new Promise((resolve, reject) => asks.push((error) => (error ? reject(error) : resolve({ doc: {}, tokens: {} })))),
-      props: { i },
+      props: { i, ...detail },
       base: () => '',
       here: () => ({ run: (fn) => fn() }),
       fetch: () => new Promise((resolve, reject) => asks.push((error) => (error ? reject(error) : resolve({ ok: true, text: () => 'html' })))),
@@ -187,6 +187,41 @@ test('seeded market operations, release timers and drop answers after switching'
   }
   close();
 });
+test('loading follows the current layer until first paint and ignores late progress', () => {
+  const s = mount();
+  s.send({ type: 'hello' });
+  assert.equal(s.phase(), 'start');
+  s.send({ type: 'loading', seq: 1, phase: 'source' });
+  assert.equal(s.phase(), 'source');
+  s.send({ type: 'loading', seq: 1, phase: 'draw' });
+  assert.equal(s.phase(), 'draw');
+  assert.equal(s.timers.size, 0);
+  s.mode.set('dark');
+  s.send({ type: 'loading', seq: 1, phase: 'draw' });
+  assert.equal(s.phase(), 'start');
+  s.send({ type: 'loaded', seq: 2, duration: 4.5 });
+  s.send({ type: 'loading', seq: 2, phase: 'source' });
+  assert.equal(s.phase(), 'start');
+  assert.equal(s.ready(), true);
+  s.dispose();
+  assert.equal(s.timers.size, 0);
+});
+
+test('a 4.5 second preview at 30 fps wraps after frame 134', () => {
+  const s = mount();
+  s.send({ type: 'hello' });
+  s.send({ type: 'loaded', seq: 1, duration: 4.5, t: 0 });
+  const [tick] = s.timers;
+  for (let n = 1; n <= 270; n++) {
+    tick();
+    const frame = s.posts.at(-1);
+    assert.equal(frame.type, 'frame');
+    assert.equal(Math.round(frame.t * 30), n % 135);
+    s.send({ ...frame, type: 'shown' });
+  }
+  s.dispose();
+});
+
 function playing() {
   const s = mount();
   s.send({ type: 'hello' });
@@ -387,7 +422,7 @@ test('Home and an open project forward the same package query under their own ba
 test('built stage registers Latin once, then only the additional subset for a second source', async () => {
   const helpers = await import('../../runtime/stage-fonts.ts');
   const requests = [];
-  const add = runInNewContext(fragment(stage, 'const sheetsAdded', '/** What is loaded:') + 'addFonts', {
+  const add = runInNewContext(fragment(stage, 'const sheetsAdded', '/** What is loaded:').replaceAll('import.meta.url', 'document.baseURI') + 'addFonts', {
     ...helpers,
     URL,
     document: { baseURI: 'https://example.test/runtime/engine-stage.html' },
@@ -428,4 +463,115 @@ test('dot-field and longer clips reserve space through whole seconds and minutes
       assert.ok(label.length * 7 <= reserved, label);
     }
   }
+});
+
+function openDetail() {
+  let timer;
+  let releases = 0;
+  let cleanup;
+  const body = fragment('studio/features/market-item-detail.tsx', '  const closing = signal(false);', '  return (');
+  const detail = runInNewContext(body + '({ back: retire, closing, onDraw })', {
+    signal: (v) =>
+      Object.assign(() => v, {
+        set: (next) => {
+          v = next;
+        },
+      }),
+    sounding: () => false,
+    props: { register() {}, onClose: () => releases++ },
+    cleanup: (f) => {
+      cleanup = f;
+    },
+    setTimeout: (f) => (timer = f),
+    clearTimeout: () => {
+      timer = undefined;
+    },
+  });
+  const s = mount(item, false, detail);
+  s.send({ type: 'hello' });
+  return { ...s, ...detail, releases: () => releases, timeout: () => timer?.(), cleanup };
+}
+
+test('Back during the first draw hides the detail and waits for its own load before release', () => {
+  for (const type of ['loaded', 'error']) {
+    const s = openDetail();
+    s.send({ type: 'loading', phase: 'draw', seq: 1 });
+    s.back();
+    assert.equal(s.closing(), true);
+    s.mode.set('dark');
+    s.send({ type, seq: 0, message: 'old' });
+    assert.equal(s.releases(), 0);
+    s.send({ type, seq: 1, message: 'failed' });
+    assert.equal(s.releases(), 1);
+    assert.deepEqual(
+      s.posts.map((m) => m.type),
+      ['load'],
+    );
+    assert.equal(s.timers.size, 0);
+    s.dispose();
+    s.cleanup();
+    s.timeout();
+    assert.equal(s.releases(), 1);
+  }
+});
+
+test('Back during fetch releases immediately and a lost draw cannot retain a hidden detail forever', () => {
+  const fetching = openDetail();
+  fetching.back();
+  assert.equal(fetching.releases(), 1);
+  const lost = openDetail();
+  lost.send({ type: 'loading', phase: 'draw', seq: 1 });
+  lost.back();
+  lost.timeout();
+  assert.equal(lost.releases(), 1);
+});
+
+test('a painted load skips only its matching time and Back drops a queued seek', () => {
+  const s = openDetail();
+  s.send({ type: 'loaded', seq: 1, t: 0, duration: 2 });
+  assert.equal(s.posts.length, 1);
+  s.own.at.set(1);
+  const frame = s.posts.at(-1);
+  assert.equal(frame.t, 1);
+  s.own.at.set(1.5);
+  s.back();
+  s.send({ ...frame, type: 'shown', request: 999 });
+  assert.equal(s.releases(), 0);
+  s.send({ ...frame, type: 'shown' });
+  assert.equal(s.releases(), 1);
+  assert.equal(s.posts.length, 2);
+  s.dispose();
+  s.cleanup();
+});
+
+test('the package load brackets its first engine draw so Back can release without replaying it', async () => {
+  const s = openDetail();
+  const painting = Promise.withResolvers();
+  const done = Promise.withResolvers();
+  const load = runInNewContext(fragment(stage, 'async function load(m:', '/** A tuned placing') + 'load', {
+    loadGen: 0,
+    t: 0,
+    comparison: { load() {} },
+    boot: async () => ({ ask: async ({ op }) => ({ answer: op === 'meta' ? { rate: { num: 30, den: 1 }, duration: 2 } : null }) }),
+    stop: async () => {},
+    source: async () => ({}),
+    draw: () => {
+      painting.resolve();
+      return done.promise;
+    },
+    requestAnimationFrame: (f) => f(),
+    setTimeout,
+    clearTimeout,
+    reply: s.send,
+  });
+  const loaded = load(s.posts[0]);
+  await painting.promise;
+  s.back();
+  assert.equal(s.releases(), 0);
+  done.resolve();
+  await loaded;
+  assert.equal(s.releases(), 1);
+  assert.equal(s.posts.length, 1);
+  s.dispose();
+  s.cleanup();
 });
