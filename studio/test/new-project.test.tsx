@@ -72,7 +72,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(handle?.selected).toBe(true);
     expect(handle?.label).toContain('主合成');
     expect(app.shows('text:主合成')).toBe(true);
-    await app.wait(800);
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.screenshot(out(`new-project-${colorScheme}`));
 
     await app.rightClick(`id:tab-handle-${main}`);
@@ -92,15 +92,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows(pin)).toBe(false);
     expect(app.accessibility(next)?.label).toBe('主合成');
     expect(app.accessibility(next)?.selected).toBe(true);
+    const savedPins = () => JSON.parse(Object.entries(app.storage()).find(([k]) => k.startsWith('moga.pins.'))?.[1] ?? '[]');
+    expect(savedPins()).toEqual([{ kind: 'tsx', name: 'compositions/intro.tsx' }]);
     await app.keyboard.press('f8');
     await app.waitUntil(() => app.accessibility(next)?.selected === false);
     await app.press(next);
     await app.waitUntil(() => app.accessibility(next)?.selected === true);
-    await app.wait(600);
+    await app.hover('id:rail-chat');
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.wait(500);
+    expect(app.shows('id:error-notice')).toBe(false);
     await app.screenshot(out(`rename-${colorScheme}`));
     await app.keyboard.press('f7');
     await app.waitFor(next, { state: 'gone', timeout: 10000 });
     await app.wait(500);
+    expect(savedPins()).toEqual([]);
     await app.keyboard.press('f9');
     await app.waitUntil(() => !!app.storage()['test.remaining']);
     expect(JSON.parse(app.storage()['test.remaining']!)).toEqual([0, 0, 0, 0, 0, null, false]);
