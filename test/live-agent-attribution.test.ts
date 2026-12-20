@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { schedules } from './collaboration-seeds.ts';
 import { LiveSync, type Socket } from '../ops/live-copy.ts';
 import { memoryRoom, project, tick } from './live-room.ts';
 import { gate, homeDevice, mac, runs, sender, until, waits } from './live-ask-devices.ts';
@@ -154,6 +155,56 @@ for (const clock of ['stable', 'rollback', 'forward'])
       const aside = JSON.parse(fs.readFileSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'compositions', 'shared.json'), 'utf8'));
       assert.equal(aside.run, 'casks2', "the run's result is kept aside");
     });
+
+// Op set after cancellation: roll the child's clock back, tool write,
+// personal edit, partition, heal, finish. Every seed includes both writers
+// twice, with a randomized middle and a final personal edit before flush.
+schedules('live fence monkey', async (seed, random, t) => {
+  const room = memoryRoom();
+  const browser = sender(t, room);
+  await until(() => browser.state === 'live', 'joined');
+  const home = homeDevice(t, room, ['took', 'executed', 'late', 'rollback']).start();
+  await until(() => home.state === 'live', 'home joined');
+  const f = 'compositions/shared.json';
+  home.edit(f, { title: 'original' });
+  await until(() => !!room.saved.files[f], 'base landed');
+  const chat = 'csharedask';
+  const ask = browser.ask(chat, mac, { text: 'edit' });
+  await until(() => home.ran(chat) === 1, 'took');
+  home.go();
+  await until(() => home.ran(chat, 'executed') === 1 && runs(room, chat) === 1, 'first tool landed');
+  assert.ok(browser.asks.abandon(ask.id));
+  await until(() => !waits(room, ask.id), 'cancelled');
+  home.go();
+  await until(() => home.ran(chat, 'late') === 1, 'late tool');
+  const messages = JSON.parse(fs.readFileSync(path.join(home.dir, 'chats', chat + '.json'), 'utf8')).messages;
+  const message = messages.at(-1).id;
+  assert.equal(messages.at(-1).role, 'agent');
+  const expected = { title: 'original', personal: 0 };
+  const choices = ['person', 'tool', 'cut', 'heal'];
+  const ops = ['person', 'tool', ...Array.from({ length: 8 }, () => choices[Math.floor(random() * choices.length)]!), 'person', 'heal'];
+  t.diagnostic(JSON.stringify({ seed, ops }));
+  let count = 1;
+  for (const op of ops) {
+    if (op === 'cut') home.partition();
+    else if (op === 'heal') home.heal();
+    else {
+      count++;
+      if (op === 'person') expected.personal = count;
+      home.edit(f, op === 'person' ? { personal: count } : { forbidden: count }, { merge: true, by: op === 'tool' ? { chat, message } : undefined });
+      await until(() => home.ran(f, 'edited') === count, 'record ' + op);
+    }
+  }
+  home.go();
+  await until(() => home.fenced.some((x) => x.ask === ask.id), 'fenced');
+  await until(() => JSON.stringify(room.saved.files[f]).includes('"personal"'), 'personal field sent');
+  assert.deepEqual(room.saved.files[f], expected);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home.dir, f), 'utf8')), expected);
+  assert.doesNotMatch(JSON.stringify(room.applied.flatMap((a) => a.changes.filter((c) => c.file === f))), /forbidden|csharedask/);
+  const saved = JSON.parse(fs.readFileSync(path.join(home.dir, '.moga', 'fenced', ask.id, f), 'utf8'));
+  assert.equal(saved.run, chat);
+  assert.ok(saved.forbidden);
+});
 
 // A whole value the person set after the run changed it (a text file, a list without ids) holds the run's edit: it is
 // never written back over the room's, so none of the run's edit reaches the room as the person's; the person's version
