@@ -184,7 +184,7 @@ function Pane(props: { grow: number; children: JSX.Element }) {
   );
 }
 const Bar = (props: { w: string; tone?: string; h?: number }) => (
-  <View class={`rounded-(--radius-full) ${props.tone ?? 'bg-surface-container-highest'}`} style={{ width: props.w, height: props.h ?? 3 }} />
+  <View class={`rounded-(--radius-full) ${props.tone ?? 'bg-outline/55'}`} style={{ width: props.w, height: props.h ?? 3 }} />
 );
 /** Each layout drawn as a sketch of its window in the theme's own colours, so it reads the same in light and dark and
  * with any seed colour: the rail, the conversation, the preview, and in 对话 + 预览 + 时间线 the tracks under it. */
@@ -197,14 +197,14 @@ function Shot(props: { id: Preset }) {
     >
       <View class="w-4 items-center gap-(--space-1) pt-(--space-1)">
         <View class="h-1.5 w-1.5 rounded-(--radius-full) bg-primary" />
-        <View class="h-1 w-1 rounded-(--radius-full) bg-primary/40" />
-        <View class="h-1 w-1 rounded-(--radius-full) bg-surface-container-high" />
-        <View class="h-1 w-1 rounded-(--radius-full) bg-surface-container-high" />
+        <View class="h-1 w-1 rounded-(--radius-full) bg-primary/60" />
+        <View class="h-1 w-1 rounded-(--radius-full) bg-outline/60" />
+        <View class="h-1 w-1 rounded-(--radius-full) bg-outline/60" />
       </View>
       <Pane grow={2}>
-        <Bar w="40%" tone="bg-surface-container-high" />
+        <Bar w="40%" tone="bg-outline/40" />
         <View class="mt-(--space-1) items-end">
-          <View class="h-2.5 rounded-(--radius-xs) bg-primary/40" style={{ width: '70%' }} />
+          <View class="h-2.5 rounded-(--radius-xs) bg-primary/60" style={{ width: '70%' }} />
         </View>
         <Bar w="85%" />
         <Bar w="70%" />
@@ -214,27 +214,28 @@ function Shot(props: { id: Preset }) {
       </Pane>
       <View class="min-w-0 gap-(--space-1)" style={{ flexGrow: 3, flexBasis: 0 }}>
         <Pane grow={3}>
-          <Bar w="25%" tone="bg-surface-container-high" />
-          <View class="flex-1 items-center justify-center gap-(--space-1) rounded-(--radius-xs) bg-primary/30">
-            <Bar w="40%" tone="bg-primary" h={5} />
-            <Bar w="25%" tone="bg-primary/60" />
+          <Bar w="25%" tone="bg-outline/40" />
+          <View class="flex-1 items-center justify-center gap-(--space-1) rounded-(--radius-xs) bg-primary">
+            <Bar w="40%" tone="bg-primary-foreground" h={5} />
+            <Bar w="25%" tone="bg-primary-foreground/70" />
           </View>
-          <Bar w="100%" tone="bg-surface-container-high" />
+          <Bar w="100%" tone="bg-outline/40" />
         </Pane>
         {props.id === 'pro' ? (
           <Pane grow={2}>
-            <Bar w="100%" tone="bg-surface-container-high" h={2} />
+            <Bar w="100%" tone="bg-outline/40" h={2} />
             <View class="flex-1 justify-around">
               <View class="flex-row gap-(--space-1)" style={{ paddingLeft: '30%' }}>
-                <View class="h-1.5 rounded-(--radius-xs) bg-secondary-container" style={{ width: '35%' }} />
+                <View class="h-1.5 rounded-(--radius-xs) bg-good-strong" style={{ width: '35%' }} />
               </View>
               <View class="flex-row gap-(--space-1)" style={{ paddingLeft: '8%' }}>
-                <View class="h-1.5 rounded-(--radius-xs) bg-tertiary-container" style={{ width: '30%' }} />
+                <View class="h-1.5 rounded-(--radius-xs) bg-tertiary" style={{ width: '30%' }} />
               </View>
               <View class="flex-row gap-(--space-1)">
-                <View class="h-1.5 rounded-(--radius-xs) bg-primary/60" style={{ width: '50%' }} />
-                <View class="h-1.5 rounded-(--radius-xs) bg-primary/60" style={{ width: '45%' }} />
+                <View class="h-1.5 rounded-(--radius-xs) bg-primary" style={{ width: '50%' }} />
+                <View class="h-1.5 rounded-(--radius-xs) bg-primary" style={{ width: '45%' }} />
               </View>
+              <View class="absolute top-0 bottom-0 w-0.5 bg-foreground" style={{ left: '38%' }} />
             </View>
           </Pane>
         ) : null}
