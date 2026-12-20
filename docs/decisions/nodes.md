@@ -466,7 +466,7 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 
     `engine/library/shaders/bloom.tsx` is the first. At 1080p on an M2 Pro it adds 0.8 ms a frame with an 80 px radius,
     where `<Blur>` of the same softness, at full size, adds 5.1 ms. A filter without steps draws the same bytes as
-    before. Not built: a picture file read by a shader, and steps in a `<Shader>` box. Checks:
+    before. Filters can read picture files. A standalone `<Shader>` box still cannot contain steps. Checks:
     `engine/tests/shader_steps.rs`, the format tests beside `stepped`, and `engine/fixture/source/bloom.tsx` native and in
     the browser.
 
