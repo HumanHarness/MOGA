@@ -6,7 +6,6 @@
 // refused here, with the reason, and changes nothing. The engine reads the same rules (engine/format/src/format.rs `drawn`,
 // `inputs`); formal/node-lint models them. Pure: a write answers a new layer and never changes the one it was given.
 
-import { TEXT_PLACEMENT } from './text-convert.ts';
 import { canonValue, freeId, type TsxEl } from './tsx-tree.ts';
 
 /** What a node of each kind takes in `in`: its least and most inputs, all Paths, (`any`) any node that is drawn, as a
@@ -240,6 +239,43 @@ export function upstream(g: Graph, id: string): Set<string> {
   walk(id);
   return seen;
 }
+
+/** The text's attributes that place it in its composition and time (the engine's PLACE and its time).
+ * When a Layer or Units draws the text, that container takes these attributes. */
+export const TEXT_PLACEMENT = [
+  'start',
+  'duration',
+  'x',
+  'y',
+  'anchorX',
+  'anchorY',
+  'position',
+  'motionPath',
+  'motionProgress',
+  'threeD',
+  'originZ',
+  'rotate',
+  'rotateX',
+  'rotateY',
+  'scale',
+  'scaleX',
+  'scaleY',
+  'scaleZ',
+  'opacity',
+  'z',
+  'fixed',
+  'front',
+  'when',
+  'motionBlur',
+  'motionBlurOff',
+  'blur',
+  'parent',
+  'off',
+  'solo',
+  'muted',
+  'locked',
+  'label',
+];
 
 /** The first picture effect on a text makes its drawing explicit. The layer keeps its identity, time,
  * switches and placement. Its sole vector node keeps the editable words, typography and animator. */
