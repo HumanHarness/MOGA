@@ -3,11 +3,19 @@
  * effect card from the palette, which goes on the layer whose lane it is let go on (palette-effects.ts). Apart from
  * timeline-drop.ts, which the library imports, so that the palette's imports do not come round to the library again.
  */
-import { untracked } from 'nsh';
+import { cleanup, untracked, type ViewRef } from 'nsh';
+import { here } from '../scope';
 import { laneDrop, laneDropProps } from './timeline-drop';
 import { effectDropAt } from './palette-effects';
 
-export { laneDrop };
+// Each pane owns its drop target. An older pane can finish closing after its replacement mounts.
+export function laneDropRef(at: NonNullable<ReturnType<typeof laneDrop>>['at']) {
+  const target = laneDrop.of(here());
+  cleanup(() => {
+    if (untracked(target)?.at === at) target.set(null);
+  });
+  return (ref: ViewRef) => target.set({ ref, at });
+}
 
 /** The lanes window's props, for the row under a point (rowsUnder's rowAt). */
 export const lanesTake = (rowAt: (y: number) => { line?: number; row?: string | null }) => ({

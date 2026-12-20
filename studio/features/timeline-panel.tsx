@@ -10,7 +10,7 @@
 // empty space boxes elements with a stretch (timeline-lane-box.ts); the work area is a band behind the lanes.
 // A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
 // Design: docs/decisions/timeline.md §7.8–7.12 and §7.17, docs/decisions/studio.md#timeline-panel.
-import { Scroll, signal, Text, untracked, View, type GestureResponderEvent, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
+import { Scroll, signal, Text, untracked, View, type GestureResponderEvent, type PinchEvent, type WheelEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
@@ -67,7 +67,7 @@ import { clipMenu } from './timeline-clip-menu';
 import { ColumnHeads, query, timelineHeader } from './timeline-header';
 import { trackMenu } from './timeline-track-menu';
 import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
-import { laneDrop, lanesTake } from './timeline-lane-drops';
+import { laneDropRef, lanesTake } from './timeline-lane-drops';
 import { NewTrackLine } from './timeline-new-track-line';
 import { rowsUnder } from './timeline-new-track';
 import { magneticOn } from './timeline-gaps';
@@ -151,7 +151,7 @@ function TimelinePane() {
   };
   // a clip dragged up or down onto a track, a row or a new track; the row under a point, for a drop (timeline-new-track.ts)
   const { trackAt, rowAt } = rowsUnder(tops);
-  // a moment the lanes' window shows
+  const dropRef = laneDropRef((lx, ly) => ({ t: viewFrom() + lx / pps(), ...rowAt(ly) }));
   const inView = (t: number) => t >= viewFrom() && t <= viewFrom() + shownLength();
   const wheel = (e: WheelEvent, at: number) => {
     const m = timeWheel(e);
@@ -200,7 +200,7 @@ function TimelinePane() {
               <View
                 class="flex-1 overflow-hidden"
                 onLayout={(e) => lanesRoom.set(e.bounds.size.width)}
-                ref={(v: ViewRef) => laneDrop.set({ ref: v, at: (lx, ly) => ({ t: viewFrom() + lx / pps(), ...rowAt(ly) }) })}
+                ref={dropRef}
                 // library items carried over the lanes show where a new track would go; files and effect cards drop here
                 {...lanesTake(rowAt)}
                 testID="timeline-lanes-window"
