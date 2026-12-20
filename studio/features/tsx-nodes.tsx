@@ -514,7 +514,7 @@ function LayerRow(props: { layer: TsxEl }) {
               <If when={sound() && composition() && !viewOnlyNow() && !keys()}>
                 <EffectAdd id={props.layer.id} />
               </If>
-              <If when={props.layer.tag === 'Layer' && !viewOnlyNow() && !keys()}>
+              <If when={(props.layer.tag === 'Layer' || props.layer.tag === 'Text') && !viewOnlyNow() && !keys()}>
                 <LayerEffectAdd layer={props.layer} />
               </If>
               <If when={own() && !keys() && canSwitchDepth(props.layer)}>
