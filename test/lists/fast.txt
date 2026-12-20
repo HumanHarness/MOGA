@@ -191,8 +191,8 @@ test/hub-counts.test.ts
 test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
-test/hub-org-hand.test.ts
 test/hub-org-ending.test.ts
+test/hub-org-hand.test.ts
 test/hub-org-paging.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
