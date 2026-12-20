@@ -1,18 +1,16 @@
 import { Canvas, token } from 'nsh';
-import { paintAttrs, type PenStyle } from '../../core/pen.ts';
-import { newId } from './graph-gesture';
+import type { PenStyle } from '../../core/pen.ts';
+import { shapeEdit, type ShapeDraft } from './shape-gesture';
 import { scoped } from '../scope';
 import { composition, playhead } from '../store';
 import type { Point } from '../ui/spot';
 import { colorOf } from './choices';
 import { DRAG_SLOP } from './double-press';
-import { shapeTag, type Shape } from './shape-menu';
+import { shapeTag } from './shape-menu';
 import { tsxShown } from './stage-page';
 import { editTsx, tsxOpen } from './tsx-open';
 
-type Bounds = { x: number; y: number; w: number; h: number };
-type Draft = { file: string; tag: Shape; start: number; x: number; y: number; bounds: Bounds | null };
-const draft = scoped<Draft | null>(null);
+const draft = scoped<ShapeDraft | null>(null);
 export function cancelShape() {
   const held = !!draft();
   draft.set(null);
@@ -44,28 +42,8 @@ export function shapeRelease(style: PenStyle) {
   const d = draft();
   if (!d) return false;
   cancelShape();
-  const root = tsxOpen()?.tree.root[0];
-  if (!root || !d.bounds || d.file !== tsxShown()) return true;
-  const { x, y, w, h } = d.bounds;
-  const tag = d.tag;
-  const id = newId(
-    tag,
-    root.children.map((c) => c.id),
-  );
-  const number = (n: number) => '{' + +n.toFixed(4) + '}';
-  const attrs: Record<string, string> = { x: number(x), y: number(y), start: '{' + d.start + '}', ...paintAttrs(true, style) };
-  if (tag === 'Rect' || tag === 'Ellipse') {
-    attrs.w = number(w);
-    attrs.h = number(h);
-  } else {
-    attrs.radius = number(w / 2);
-    if (tag === 'Polygon') attrs.sides = '{6}';
-    else {
-      attrs.points = '{5}';
-      attrs.inner = '{0.5}';
-    }
-  }
-  void editTsx({ layer: null, edit: { edit: 'add', node: { tag, id, attrs } } });
+  const edit = shapeEdit(d, tsxShown(), tsxOpen()?.tree, style);
+  if (edit) void editTsx(edit);
   return true;
 }
 export function ShapeOverlay(props: { k: number; ax: number; ay: number; style: PenStyle }) {

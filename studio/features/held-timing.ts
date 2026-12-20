@@ -1,6 +1,6 @@
 // A clip's edge held under the hand on the timeline panel (timeline-panel.tsx): the `edge` adapter of held-value.ts. While
-// it is dragged the panel, preview and playhead move (the playhead to the frame at that edge, so the stage shows where the
-// clip will start or end; the panel puts it back when let go); letting go writes one trim_elements, against the version
+// it is dragged the panel and preview show the trim. The playhead follows the edge only when enabled.
+// Letting go writes one trim_elements, against the version
 // the rows were read at, so a change made meanwhile elsewhere is refused and said, never written over. The rows keep the
 // dragged edge until they have read the trim back. Modelled in formal/timeline-held/TimelineHeld.tla.
 // A clip's body dragged moves it the same way (`move`): drawn over (and, in a track composition, onto the track under
@@ -8,7 +8,8 @@
 // Design: docs/decisions/timeline.md#held.
 import { untracked } from 'nsh';
 import { rpc } from '../api';
-import { playhead, refresh, tell } from '../store';
+import { edgePreview } from './timeline-edge-follow';
+import { refresh, tell } from '../store';
 import { here, scoped } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
@@ -27,6 +28,7 @@ const frameOf = (t: number, fps: number) => Math.round(t * fps + 1e-9);
 
 export function edgeHeld(d: EdgeDrag): Adapter {
   const w = here();
+  const preview = edgePreview(w);
   const show = (at: number | null) => w.run(() => edgeDraft.set(at === null ? null : { element: d.element, edge: d.edge, at }));
   return {
     key: `${d.edge}:${d.element}`,
@@ -36,8 +38,7 @@ export function edgeHeld(d: EdgeDrag): Adapter {
       show(Number(to));
       const by = frameOf(Number(to), d.fps) - frameOf(d.at, d.fps);
       w.run(() => tuneAll(by ? { $timeline: { edit: 'trim', elements: [d.element], edge: d.edge, by, ripple: d.ripple } } : {}));
-      // the stage shows the frame at that edge: the first the clip will show, or its last
-      w.run(() => playhead.set(Math.max(0, d.edge === 'head' ? Number(to) : Number(to) - 1 / d.fps)));
+      preview.draw(d, Number(to));
     },
     write: (to) => {
       const by = frameOf(Number(to), d.fps) - frameOf(d.at, d.fps);
@@ -63,6 +64,7 @@ export function edgeHeld(d: EdgeDrag): Adapter {
     },
     // the rows keep the dragged edge until they have read the trim back
     settle: async (written) => {
+      preview.end(d);
       const drawn = w.run(() => untune(written));
       if (await written.catch(() => false)) await w.run(refresh);
       await drawn;
@@ -72,6 +74,7 @@ export function edgeHeld(d: EdgeDrag): Adapter {
       if (now?.element === d.element && now.edge === d.edge && now.at === v) show(null);
     },
     undraw: () => {
+      preview.end(d);
       show(null);
       void w.run(() => untune());
     },

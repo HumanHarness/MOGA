@@ -27,7 +27,6 @@ const shown = () => (marketOn() ? ((activeTab()!.market as HubItem | undefined) 
 
 /** The tab's content: what the item is and where it comes from, 导入 and ✕, then the item itself, large. */
 export function MarketPreview() {
-  const importing = signal('');
   const found = signal<HubItem[] | null>(null);
   // its own word on whether it is in, kept as the tab shows another item
   effect(() => {
@@ -59,7 +58,7 @@ export function MarketPreview() {
           <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
             {tr('market.from', { pack: shown()!.package.title || shown()!.package.name })}
           </Text>
-          <ItemAction m={{ importing, found }} i={item()} />
+          <ItemAction m={{ found }} i={item()} />
           <IconButton icon="x" label={tr('market.preview.close')} size="sm" onPress={close} testID="market-preview-close" />
         </View>
         <Text class="truncate text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground" testID="market-preview-title">

@@ -96,7 +96,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
   rpcOperation('new_composition', {
     fr: 'FR1',
     description:
-      'Start an empty composition with its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. It lasts `duration` seconds (meta.duration), or whole frames ("1f": a one-frame composition, a picture written out with export_frame), and holds no element yet. Its `background` is "transparent" unless given: nothing is painted behind its elements (an MP4 shows black there; WebM and ProRes keep the transparency), so when it will be exported as an MP4, consider a colour token such as {md.sys.color.surface}. Nest it in another composition with nest_composition. A small part (a 40×40 icon, a looping badge) is a composition of its own size too, made once and nested wherever it shows.',
+      'Start a layer composition or, with `timeline: "tracks"`, a track composition with one empty track. Choose its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. It lasts `duration` seconds (meta.duration), or whole frames ("1f": a one-frame composition, a picture written out with export_frame), and holds no element yet. Its `background` is "transparent" unless given: nothing is painted behind its elements (an MP4 shows black there; WebM and ProRes keep the transparency), so when it will be exported as an MP4, consider a colour token such as {md.sys.color.surface}. Nest it in another composition with nest_composition. A small part (a 40×40 icon, a looping badge) is a composition of its own size too, made once and nested wherever it shows.',
     mutates: true,
     positional: ['name'],
     run: (ctx, i) => {
@@ -108,6 +108,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         i.name,
         () => ({
           version: MG.DOC_VERSION,
+          ...(i.timeline === 'tracks' ? { timeline: i.timeline, tracks: [{ id: 'v1' }] } : {}),
           meta: {
             ...(i.title ? { title: i.title } : {}),
             ...size,
