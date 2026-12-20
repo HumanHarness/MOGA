@@ -85,7 +85,7 @@ sweep counts its own, and each counts again from the disk as it sweeps.
 ## 5. One memory budget for the device
 
 <a id="device"></a>
-_Accepted for MOGA's Node processes (#2102); the Studio's native process and the engine's children are to come._
+_Accepted for MOGA's Node processes and the Studio's native process (#2102); the engine's children are to come._
 
 The budget in `ops/memory.ts` is the device's, but each process kept a pool of all of it: the Studio's server, each
 agent's MCP server and the command line each counted on the whole. Each process now says what it holds in the MOGA
@@ -95,8 +95,18 @@ processes hold (read at most once a second). A file whose process is gone is rem
 written for six hours counts for nothing. A job's first page is still always granted, so a full device slows work
 down rather than stopping it.
 
-Any process may write a holding in that format: the Studio's native process says what the preview holds once the
-engine keeps a ledger (#2091), and so joins the same budget.
+Any process may write a holding in that format. The Studio's native process, the window the preview plays in, says
+what the engine's ledger holds (`engine/src/memory/device.rs`; the preview's frames and the extensions' views beside
+them) as `"what": "window"`, and sizes that ledger to the budget less what the others hold. The Studio hands it the
+budget (`memory` on the preview, from the server's `memory` operation) only when its server runs on the same computer.
+Two fields keep the classes across processes:
+
+- `later`: what a holding keeps for later work (the engine's `Later` and `Upkeep` classes), which it gives back when
+  asked. A pool counts only the rest of another process's holding, so a job a person started never waits on a frame
+  cache filling for later. Once that job holds the memory, the window's budget shrinks and its later holders shed:
+  giving back across processes happens through the budgets, with no message between them.
+- the window: every Node pool already keeps `UI_GIB` of the budget for the Studio's window, so it counts what the
+  window holds only past that (`countedMiB`).
 
 ### Borrowing by class
 
@@ -108,9 +118,24 @@ hold a borrowing, holdings of a lower class that said how to give back are asked
 class and the largest first); the borrowing is refused this time and tries again later. A `now` borrowing, what a
 person's hand waits on (an extension panel opening), is granted from a small reserve past the pool (`NOW_RESERVE_GIB`,
 0.25 GiB) rather than refused. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
-speech process): their memory is its holding in the device ledger, so no child writes one of its own. Asking another
-process to give back is not built: each process shares the device budget through what it holds (§5), and gives back
-within itself.
+speech process): their memory is its holding in the device ledger, so no child writes one of its own. Another process
+is never asked to give back directly: it sees the budget it has left shrink, and its lower classes shed (§5, `later`).
+
+### Cores by share
+
+<a id="cores"></a>
+_Accepted (#2103)._
+
+Priority keeps heavy work off the drawing thread, but cannot settle two jobs of one class: the system splits the cores
+by runnable threads. On BEAR-PC (16 threads) an export's libx264, on 1.5 threads a core, took about 6.5 cores and left a
+transcription beside it 2.4 of its 3.7, twice as slow, whether the encoder ran at normal priority or below normal with
+the transcription. So the threads are counted (`ops/cores.ts`): an eighth of the cores, at least two, stays with the
+drawing thread, the Studio and the system; the rest is split over the two places heavy work runs in at once, and a job
+takes at most its share and what is free (always one). Each process says the threads its heavy work runs on in its
+device holding (`cores`, §5), so a job in another process sizes to what is left. An export's software encoder takes its
+share (`moga-gpu --threads`), a transcription four within its share for each reader. A job's threads are set as it
+starts, so nothing moves a running job's threads; a share left for the second place means a job started later finds its
+threads free whichever starts first.
 
 ## 6. What is left
 

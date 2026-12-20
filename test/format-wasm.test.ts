@@ -85,3 +85,27 @@ test("a copy's own keys ($born) are ignored by print, and a tree that is not one
   assert.equal(printOf({ ...tree, $born: 3 } as TsxTree), printTree(tree));
   assert.throws(() => printOf({ nope: 1 } as unknown as TsxTree), /not a TSX tree/);
 });
+
+test('a file read again is answered from the first read, as a tree of its own each time', () => {
+  // long enough to be kept (a few ms to read)
+  const rects = Array.from({ length: 4000 }, (_, i) => `    <Rect id="r${i}" x={${i}} />\n`).join('');
+  const text = `export default (\n  <Composition id="c" width={64} height={36} fps={30} duration={1}>\n    <Rect id="r" x={1} />\n${rects}  </Composition>\n);\n`;
+  assert.ok(text.length > 64 * 1024);
+  const first = treeOf(text);
+  first.root[0]!.children[0]!.attrs.x = '{999}';
+  // the same text as another string: a tree equal to the first as read, not as changed
+  const again = treeOf((' ' + text).slice(1));
+  assert.equal(again.root[0]!.children[0]!.attrs.x, '{1}');
+  assert.notEqual(again, first);
+  const broken = text.replace('/>', '>');
+  const why = (t: string) => {
+    try {
+      treeOf(t);
+    } catch (e) {
+      return e instanceof TsxError ? `${e.code} ${e.at}` : String(e);
+    }
+    return 'read';
+  };
+  assert.notEqual(why(broken), 'read');
+  assert.equal(why(broken), why((' ' + broken).slice(1)), 'a file that is not the format throws the same both times');
+});

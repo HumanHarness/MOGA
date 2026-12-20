@@ -361,6 +361,7 @@ test('a run set aside while a file it changed cannot be read waits for it: not s
     read: (files) => Object.fromEntries(files.map((f) => [f, held ? shadow[f] : JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))])),
     unread: () => held,
     write: (files, values) => files.forEach((f) => fs.writeFileSync(path.join(dir, f), JSON.stringify(values[f]) + '\n')),
+    agree: (files) => files.forEach((f) => dirty.delete(f)),
     wrote: () => {},
   });
   const ask = { id: 'k1', chat: 'c1', home: { id: 'mac', name: 'Mac' }, input: { text: 'x' }, at: new Date().toISOString() } as Ask;
@@ -396,6 +397,7 @@ test('a run waiting to be set aside writes nothing once its copy stopped, and is
     read: (files) => Object.fromEntries(files.map((f) => [f, held ? shadow[f] : JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))])),
     unread: () => held,
     write: (files, values) => files.forEach((f) => fs.writeFileSync(path.join(dir, f), JSON.stringify(values[f]) + '\n')),
+    agree: (files) => files.forEach((f) => dirty.delete(f)),
     wrote: () => {},
   });
   const ask = { id: 'k1', chat: 'c1', home: { id: 'mac', name: 'Mac' }, input: { text: 'x' }, at: new Date().toISOString() } as Ask;
@@ -428,6 +430,7 @@ test('starting fences that already run leaves one try waiting, not another besid
     read: (files) => Object.fromEntries(files.map((f) => [f, shadow[f]])),
     unread: () => true,
     write: () => {},
+    agree: () => {},
     wrote: () => {},
   });
   const ask = { id: 'k2', chat: 'c2', home: { id: 'mac', name: 'Mac' }, input: { text: 'x' }, at: new Date().toISOString() } as Ask;

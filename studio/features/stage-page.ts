@@ -1,14 +1,18 @@
 // What shows the preview. On a desktop, always MOGA's engine drawn natively (features/native-stage.tsx, #1499), with no
-// web view: a composition in TSX as written, one still in JSON converted as it loads, and a reference video. Elsewhere a
-// page in a web view: the DOM stage (runtime/stage.html) or the engine's page (runtime/engine-stage.html,
-// docs/decisions/gpu-engine.md, "The Studio's preview through the engine"), a beta turned on in Settings.
+// web view: a composition in TSX as written, one still in JSON converted as it loads, and a reference video. In the web
+// version, a composition in TSX is drawn by the engine's page (runtime/engine-stage.html) in a web view, which asks the
+// Studio for the project's files (#2236, docs/decisions/web.md row 18); a project in JSON is converted to TSX as it
+// opens (convertOnOpen), and what the tab cannot convert yet (a part drawn as baked frames) stays on the DOM stage
+// (runtime/stage.html). In the phone app, the DOM stage or the engine's page, a beta turned on in Settings
+// (docs/decisions/gpu-engine.md, "The Studio's preview through the engine").
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
-import { scoped, scopedComputed } from '../scope';
+import { here, scoped, scopedComputed } from '../scope';
 import { activeTab, asset, composition, previewRevision, reference, tell, tsxOpen } from '../store';
 import { enginePreview, supportsNativePreview } from './preview-quality';
 import { handsDoc } from './stage-asks';
+import { base, inAppStage, WEB } from '../api';
 
 /** The file of the composition in TSX in front (studio/features/tsx-open.ts), which the preview loads; null otherwise. */
 export const tsxShown = scopedComputed(() => (activeTab()?.kind === 'tsx' ? (tsxOpen()?.path ?? null) : null));
@@ -29,23 +33,79 @@ export const engineRefused = scoped<{ composition: string; reason: string } | nu
  * and the phone app hand their stage its document). */
 export const nativeStageShown = () => supportsNativePreview && !handsDoc();
 
-/** The engine page when its beta is on and a composition is open that the page can fetch itself (not on the web or in
- * the phone app, where the app hands the stage its document), unless the engine refused it; the DOM stage otherwise.
- * Always the engine on a desktop, drawn natively (`nativeStageShown`). */
+/** The engine page for a composition in TSX (the web version's page asks the Studio for its files), or when its beta
+ * is on and a composition is open that the page can fetch itself (not in the phone app, where the app hands the stage
+ * its document), unless the engine refused it; the DOM stage otherwise. Always the engine on a desktop, drawn natively
+ * (`nativeStageShown`). */
 export const stagePage = scopedComputed(() =>
   nativeStageShown() ||
-  (!handsDoc() && !!tsxShown()) ||
+  // a TSX tab, from the moment it is in front: its page starts while the file is still read, rather than the DOM
+  // stage's starting first only to be left for this one once the tree is in
+  (activeTab()?.kind === 'tsx' && (WEB || !handsDoc())) ||
   (enginePreview() && !handsDoc() && !!composition() && !reference() && !asset() && engineRefused()?.composition !== composition())
     ? 'engine-stage'
     : 'stage',
 );
 
+/** Whether the stage's page fetches what it draws, asking the Studio where it cannot reach MOGA (the engine's page,
+ * runtime/engine-stage.ts, the web version's too), rather than being handed its document. */
+export const asksItself = () => untracked(stagePage) === 'engine-stage';
+
+export const stageAddress = scopedComputed(() => `${base()}/runtime/${stagePage()}.html`);
+const fetchedStage = scoped<{ url: string; html: string } | null>(null);
+// A TSX tab can mount before its engine page arrives. Never mount the previous page under the new base URL.
+export const stageHtml = scopedComputed(() => {
+  const fetched = fetchedStage();
+  return fetched && fetched.url === stageAddress() ? fetched.html : '';
+});
+
+export function remountStage() {
+  const w = here();
+  const fetched = untracked(fetchedStage);
+  fetchedStage.set(null);
+  queueMicrotask(() =>
+    w.run(() => {
+      if (!untracked(fetchedStage)) fetchedStage.set(fetched);
+    }),
+  );
+}
+
+/** NSH puts its message bridge into the page. Only the current request may supply that page. */
+export function fetchStageHtml(onStart: () => void) {
+  const url = stageAddress();
+  let active = true;
+  const set = (html: string) => {
+    if (!active || untracked(stageAddress) !== url) return;
+    onStart();
+    fetchedStage.set({ url, html });
+  };
+  const w = here();
+  // MOGA in the phone app: the stage opens as a page of the engine's site (stageSrc), not as this HTML
+  if (inAppStage(base())) {
+    set('in-app');
+    return;
+  }
+  // a desktop draws natively (stage-view.tsx), with no page to fetch
+  if (nativeStageShown()) {
+    set('native');
+    return;
+  }
+  fetch(url)
+    .then((r) => r.text())
+    .then((html) => w.run(() => set(html)))
+    .catch(() => w.run(() => set('')));
+  // After A → B → A even the address matches the first request again.
+  return () => {
+    active = false;
+  };
+}
+
 /** A load's `error` from the engine page (no WebGPU in the web view, something the converter cannot draw exactly) is
  * no failure: the composition goes back to the DOM stage, whose page is fetched again. False for the DOM stage's own,
- * and for the native engine's, which has no page to fall back to: its error is shown. */
+ * for the native engine's, and on the web, none of which has a page to fall back to: its error is shown. */
 export function refusedByEngine(reason: string): boolean {
   const open = untracked(composition);
-  if (untracked(nativeStageShown) || untracked(stagePage) !== 'engine-stage' || !open) return false;
+  if (WEB || untracked(nativeStageShown) || untracked(stagePage) !== 'engine-stage' || !open) return false;
   note('warn', 'stage.engine-refused', { data: { reason } });
   engineRefused.set({ composition: open, reason });
   return true;

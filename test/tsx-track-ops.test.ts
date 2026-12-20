@@ -360,6 +360,133 @@ test('a clip moved off the main track with ripple closes the gap it leaves there
   assert.deepEqual(p.where().c, ['main', 5, 7]);
 });
 
+test("a clip taken out and spliced back in on its own track: ripple with insert (Avid extract/splice-in, a clip's lower half)", async () => {
+  const p = project();
+  // a (0 to 4) dropped at b's end (8, as the track was): the gap it leaves closes, so b and c come back 4 s, and it lands
+  // 4 s earlier, between b and c, which it pushes back; vo (on b, a track that syncs) moves with b, titles (sync off) stays
+  await p.run('move_elements', { elements: ['a'], by: 240, insert: true, ripple: true });
+  let w = p.where();
+  assert.deepEqual(
+    [w.b, w.a, w.c, w.vo, w.t1],
+    [
+      ['main', 0, 4],
+      ['main', 4, 8],
+      ['main', 8, 10],
+      ['voice', 2, 4],
+      ['titles', 5, 7],
+    ],
+  );
+  p.kept();
+  // back to the start (0, before b): the order is as it was, and so is everything that syncs
+  await p.run('move_elements', { elements: ['a'], by: -120, insert: true, ripple: true });
+  w = p.where();
+  assert.deepEqual(
+    [w.a, w.b, w.c, w.vo],
+    [
+      ['main', 0, 4],
+      ['main', 4, 8],
+      ['main', 8, 10],
+      ['voice', 6, 8],
+    ],
+  );
+  // dropped inside its own stretch: it stays
+  await p.run('move_elements', { elements: ['b'], by: 30, insert: true, ripple: true });
+  assert.deepEqual(p.where().b, ['main', 4, 8]);
+  p.kept();
+});
+
+test("a clip's lower half dropped on a track that syncs lands where it was aimed, after that track closed the gap too", async () => {
+  const p = project();
+  // a (0 to 4) dropped on voice at vo's start (6, as it was): closing a's gap brings vo 4 s earlier, so a lands at vo's
+  // new start (2) and pushes it back, rather than 2 s into it
+  await p.run('move_elements', { elements: ['a'], by: 180, track: 'voice', insert: true, ripple: true });
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w.vo, w.t1],
+    [
+      ['voice', 2, 6],
+      ['voice', 6, 8],
+      ['titles', 5, 7],
+    ],
+  );
+  p.kept();
+});
+
+test("a cut in a clip that runs past the composition's end keeps all of it: the second part runs to its end", async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['c'], by: 90 });
+  // c is 11 to 13 s, past film's 12 s; cut at 11.5 s, nothing of it is lost
+  await p.run('split_element', { element: 'c', at: 11.5 });
+  const w = p.where();
+  const parts = Object.entries(w).filter(([id]) => id.startsWith('c'));
+  assert.deepEqual(
+    parts.map(([, v]) => v),
+    [
+      ['main', 11, 11.5],
+      ['main', 11.5, 13],
+    ],
+  );
+});
+
+test("a clip that runs past the composition's end is cut past it too, by a split or by what lands in it", async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['c'], by: 90 });
+  await p.run('split_element', { element: 'c', at: 12.5 });
+  let w = p.where();
+  assert.deepEqual(
+    Object.entries(w)
+      .filter(([id]) => id.startsWith('c'))
+      .map(([, v]) => v),
+    [
+      ['main', 11, 12.5],
+      ['main', 12.5, 13],
+    ],
+  );
+  // vo lands over c from 12.5 s, past film's 12 s end: it trims what it covers, the rest of c is kept
+  const q = project();
+  await q.run('move_elements', { elements: ['c'], by: 90 });
+  await q.run('move_elements', { elements: ['vo'], by: 195, overwrite: true, track: 'main' });
+  w = q.where();
+  assert.deepEqual(
+    [w.vo, w.c],
+    [
+      ['main', 12.5, 14.5],
+      ['main', 11, 12.5],
+    ],
+  );
+});
+
+test("a clip's lower half dropped on a track that does not sync lands where it was aimed", async () => {
+  const p = project();
+  // titles kept its place while main closed a's gap, so a lands at 3 as aimed, and the insert pushes t1 back
+  await p.run('move_elements', { elements: ['a'], by: 90, track: 'titles', insert: true, ripple: true });
+  const w = p.where();
+  assert.deepEqual(
+    [w.a, w.t1],
+    [
+      ['titles', 3, 7],
+      ['titles', 9, 11],
+    ],
+  );
+  p.kept();
+});
+
+test("a clip dropped over what it lands on: overwrite takes out what it covers and leaves its own gap (a clip's upper half)", async () => {
+  const p = project();
+  await p.run('move_elements', { elements: ['a'], by: 150, overwrite: true });
+  const w = p.where();
+  // a (0 to 4) onto 5 to 9: b (4 to 8) keeps 4 to 5, c (8 to 10) keeps 9 to 10, and 0 to 4 is left empty
+  assert.deepEqual(
+    [w.b, w.a, w.c],
+    [
+      ['main', 4, 5],
+      ['main', 5, 9],
+      ['main', 9, 10],
+    ],
+  );
+  p.kept();
+});
+
 test('add_elements onto a new track, and with stack one new track each (issue 2166)', async () => {
   const p = project();
   const one = (await p.run('add_elements', { items: [{ kind: 'shape' }, { kind: 'text' }], start: 1, end: 2, new_track: 0 })) as {

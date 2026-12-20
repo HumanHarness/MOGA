@@ -5,7 +5,12 @@
 //!
 //!   { op: "font", family?, ranges: [[first, last], …], weight?, italic? } + the face's bytes   → {}
 //!   { op: "faces", css }                       → [CssFace, …]: the faces a stylesheet declares (fonts::faces_in)
-//!   { op: "load", entry, files: { path: text } } → the compile's output: { diagnostics, editable, params? }
+//!   { op: "load", entry, files: { path: text }, tune? } → the compile's output: { diagnostics, params? }; the spans
+//!                                              of the source an editor can set in place are kept for `editable`.
+//!                                              `tune: true`: the source is the last load's with values set in
+//!                                              place (runtime/engine-tune.ts), so that load's spans stay
+//!   { op: "editable", props: [[id, prop], …] } → [Editable, …]: the spans the last load (not a tune) keeps of each
+//!                                              element's prop, fixed (`id/prop`) or keyed (`id/prop/keys/…`)
 //!   { op: "meta" }                             → { width, height, rate: { num, den }, frames, duration } or null
 //!   { op: "sounds" }                           → { sounds: [Sound, …] }: what the loaded
 //!                                              composition plays, on the film's clock (moga_format::sounds), as
@@ -16,9 +21,10 @@
 //!                                              `width` (less than the frame's), shrunk on the GPU to that width and
 //!                                              its height in proportion before it is read (a cover, ops/covers.ts);
 //!                                              `ground: false` leaves the composition's background out (transparent)
-//!   { op: "planes", at }                       → { width, height, layout: "nv12" } + the frame as an export encodes it:
+//!   { op: "planes", at, size? }                → { width, height, layout: "nv12" } + the frame as an export encodes it:
 //!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
-//!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
+//!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs;
+//!                                              with `size` ([width, height], even), drawn at that size (a render's scale)
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
 //!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha, point? }, …]: what is drawn under the point,
@@ -190,6 +196,11 @@ pub enum Request {
     Load {
         entry: String,
         files: HashMap<String, String>,
+        #[serde(default)]
+        tune: bool,
+    },
+    Editable {
+        props: Vec<(String, String)>,
     },
     Meta,
     Sounds,
@@ -214,6 +225,9 @@ pub enum Request {
     },
     Planes {
         at: At,
+        /// the film's size when not the composition's (a render's scale), even sides: the frame drawn at it
+        #[serde(default)]
+        size: Option<[u32; 2]>,
     },
     DrawList {
         frame: Frame,
@@ -385,7 +399,8 @@ pub enum Step {
     Show(Frame),
     /// read back, at the width asked when it is smaller than the frame's
     Read(Frame, Option<u32>),
-    Planes(Frame),
+    /// drawn at the size asked when there is one ([`planes`])
+    Planes(Frame, Option<(u32, u32)>),
 }
 
 /// Everything the engine keeps between requests that is not the GPU: the faces, the composition loaded, solo and hide.
@@ -400,6 +415,9 @@ pub struct Session {
     hidden: Vec<String>,
     /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
     sounds: HashMap<String, Vec<f32>>,
+    /// the spans of the last load's source an editor can set in place (`editable`): asked for by prop rather than
+    /// answered whole with the load, where a composition keyed at every frame has hundreds of thousands
+    editable: Vec<format::Editable>,
 }
 
 /// Pixels handed in, rows packed, as a picture.
@@ -498,6 +516,7 @@ impl Session {
             solo: vec![],
             hidden: vec![],
             sounds: HashMap::new(),
+            editable: vec![],
         }
     }
 
@@ -540,10 +559,30 @@ impl Session {
                 json!({})
             }
             Request::Faces { css } => json!(crate::fonts::faces_in(&css)),
-            Request::Load { entry, files } => {
+            Request::Load { entry, files, tune } => {
                 let mut out = format::compile_files(&entry, &|p| files.get(p).cloned());
                 self.comp = out.comp.take();
-                serde_json::to_value(&out).map_err(|e| e.to_string())?
+                let editable = std::mem::take(&mut out.editable);
+                if !tune {
+                    self.editable = editable;
+                }
+                let mut answer = serde_json::to_value(&out).map_err(|e| e.to_string())?;
+                if let Some(o) = answer.as_object_mut() {
+                    o.remove("editable");
+                }
+                answer
+            }
+            Request::Editable { props } => {
+                let of = |e: &format::Editable| {
+                    props.iter().any(|(id, prop)| {
+                        e.path
+                            .strip_prefix(id.as_str())
+                            .and_then(|r| r.strip_prefix('/'))
+                            .and_then(|r| r.strip_prefix(prop.as_str()))
+                            .is_some_and(|r| r.is_empty() || r.starts_with("/keys/"))
+                    })
+                };
+                json!(self.editable.iter().filter(|e| of(e)).collect::<Vec<_>>())
             }
             Request::Meta => match &self.comp {
                 Some(c) => json!({
@@ -573,7 +612,9 @@ impl Session {
                 }
                 return Ok(Step::Read(frame, width));
             }
-            Request::Planes { at } => return Ok(Step::Planes(self.frame_at(at)?)),
+            Request::Planes { at, size } => {
+                return Ok(Step::Planes(self.frame_at(at)?, size.map(|[w, h]| (w, h))));
+            }
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
             Request::PixelsList { frame } => return Ok(Step::Read(frame, None)),
             Request::Boxes { at, ids } => {
@@ -963,9 +1004,7 @@ impl Session {
         }
         let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
         let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
-        Ok(comp.with_lay(&mut self.painter, |measure| {
-            comp.frame_shown(t, &solo, &hidden, Some(measure))
-        }))
+        Ok(comp.frame_shown_lay(t, &solo, &hidden, &mut self.painter))
     }
 }
 
@@ -979,6 +1018,7 @@ pub async fn read(
     frame: &Frame,
     width: Option<u32>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
+    painter.draws_with(gpu);
     let (prims, _) = painter.paint(frame);
     prims.whole()?;
     let (w, h) = (prims.width, prims.height);
@@ -1005,15 +1045,17 @@ pub async fn read(
 
 /// Draws `frame` as [`read`] does and converts it into the planes an export encodes ([`crate::encode::Convert`], made
 /// the first time into `convert`, in the renderer's colour space): NV12, Y then CbCr, rows packed. Its size is the
-/// frame's, made even.
+/// frame's, or `size` when given: the frame drawn at it ([`Painter::paint_at`]), not drawn whole and resized.
 pub async fn planes(
     painter: &mut Painter,
     gpu: &mut Renderer,
     convert: &mut Option<crate::encode::Convert>,
     frame: &Frame,
+    size: Option<(u32, u32)>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
     use crate::encode::{Convert, Layout, Planes};
-    let (prims, _) = painter.paint(frame);
+    painter.draws_with(gpu);
+    let (prims, _) = painter.paint_at(frame, size);
     prims.whole()?;
     let (w, h) = (prims.width, prims.height);
     if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
@@ -1175,6 +1217,66 @@ mod tests {
     <Rect id="box" x={10} y={10} w={100} h={50} fill="#ff0000" />
   </Composition>
 );"##;
+
+    #[test]
+    fn a_load_keeps_its_editable_spans_for_the_props_asked() {
+        let mut s = Session::new(false);
+        let src = FILM.replace("x={10}", "x={[{ at: 0, value: 10 }, { at: 1, value: 40 }]}");
+        let out = done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": src } }),
+        ));
+        assert!(
+            out.get("editable").is_none(),
+            "the spans are asked for, not answered with the load"
+        );
+        let spans = |s: &mut Session, props: Value| {
+            done(ask(s, json!({ "op": "editable", "props": props })))
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    let (a, b) = (
+                        e["start"].as_u64().unwrap() as usize,
+                        e["end"].as_u64().unwrap() as usize,
+                    );
+                    format!("{}={}", e["path"].as_str().unwrap(), &src[a..b])
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(spans(&mut s, json!([["box", "y"]])), ["box/y=10"]);
+        assert_eq!(
+            spans(&mut s, json!([["box", "x"]])),
+            [
+                "box/x/keys/0/at=0",
+                "box/x/keys/0/value=10",
+                "box/x/keys/1/at=1",
+                "box/x/keys/1/value=40"
+            ]
+        );
+        // an element's id and a prop's name are matched whole
+        assert!(
+            spans(&mut s, json!([["bo", "y"], ["box", "h"]]))
+                .iter()
+                .all(|p| p.starts_with("box/h="))
+        );
+        // a tune of that source (values set in place) keeps the load's spans; another load brings its own
+        let tuned = src.replace("y={10}", "y={1000}");
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": tuned }, "tune": true }),
+        ));
+        assert_eq!(spans(&mut s, json!([["box", "y"]])), ["box/y=10"]);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": FILM } }),
+        ));
+        assert!(
+            spans(&mut s, json!([["box", "x"]]))
+                .iter()
+                .all(|p| !p.contains("keys"))
+        );
+    }
 
     #[test]
     fn pixels_leave_the_ground_out_when_asked() {

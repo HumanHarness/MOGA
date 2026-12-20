@@ -5,6 +5,8 @@
 // on its default port, on the desktop's own host: nsh test --target macos|linux|windows test/tsx-comment.test.tsx
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
+// MOGA's own keys on track compositions, which these steps press (剪映's are the default)
+const MOGA_KEYS = JSON.stringify({ tracks: 'moga' });
 
 const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -26,7 +28,7 @@ test('a composition in TSX: C comments on the frame, I and O mark a stretch', as
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.keys.presets': MOGA_KEYS, 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:rail-chat', { timeout: 60000 });
   await app.keyboard.press('f6');

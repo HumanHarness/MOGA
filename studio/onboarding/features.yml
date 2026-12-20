@@ -213,7 +213,7 @@ features:
     panel: preview
     en: { title: 'Elements', what: "The composition's elements: open one, jump to its start, show only what a version changed." }
     zh: { title: '元素列表', what: '合成里的元素：打开某个、跳到它的开始，只看某个版本改动的。' }
-    controls: [element-list, element-list-toggle, element-open-*, element-seek-start-*, element-diff-only]
+    controls: [element-list, element-list-toggle, element-open-*, element-seek-start-*, element-diff-only, effect-add-*, layer-effect-add-*]
   - id: preview-quality
     panel: preview
     en: { title: 'Preview quality', what: 'Set the preview resolution and motion blur.' }
@@ -236,6 +236,17 @@ features:
     zh: { title: '监看视图', what: '选择这台电脑的预览用工程色彩配置里的哪个显示设备和视图。' }
     controls: [preview-view-pick, preview-view-lost]
     keywords: [OCIO, 色彩, 显示器]
+
+  - id: extension-panel
+    en:
+      {
+        title: 'Extension panels',
+        what: "Experimental, and shown only where extensions are turned on: an installed extension's own panel. Put the last recorded gesture on other values, clear the recording, or open a panel again after it stopped.",
+      }
+    zh:
+      { title: '扩展面板', what: '实验功能，开启扩展后才会出现：已安装扩展自带的面板。可以把上次录制的手势换到别的数值上、清除录制，或在面板停止后重新打开。' }
+    controls: [extension-remap, extension-forget, extension-reopen]
+    keywords: [插件, plugin, extension]
 
   - id: graph-edit
     panel: graph
@@ -269,9 +280,9 @@ features:
     en:
       {
         title: 'Editing tools',
-        what: 'Pick a tool for the track timeline (select, blade, ripple, slip, pick forward), and split, ripple delete, insert a gap or separate audio in one click.',
+        what: 'Pick a tool for the track timeline (select, blade, ripple trim), and split, ripple delete or insert a gap in one click.',
       }
-    zh: { title: '剪辑工具', what: '为轨道时间线选择工具（选择、刀片、波纹、滑移、向前全选），一键分割、波纹删除、插入空隙或分离音频。' }
+    zh: { title: '剪辑工具', what: '为轨道时间线选择工具（选择、刀片、波纹修剪），一键分割、波纹删除或插入空隙。' }
     controls: [timeline-tool-*, timeline-action-*]
     keywords: [blade, 刀片, ripple, 波纹, slip, 滑移]
   - id: timeline-keys
@@ -285,6 +296,20 @@ features:
     en: { title: 'Layers and tracks', what: "Search the layers, rename them, add one; set a tall track's volume in decibels, dragged or typed." }
     zh: { title: '图层和轨道', what: '搜索图层、重命名、新建；在调高的轨道上拖动或输入分贝数，调整整条轨道的音量。' }
     controls: [timeline-search, timeline-name-*, timeline-rename-*, timeline-add, timeline-volume-*]
+  - id: timeline-captions
+    panel: timeline
+    en:
+      {
+        title: 'Captions from speech',
+        what: "Right-click a track (or the clips you picked) to put what is said in them on the timeline as texts, at the times they are heard however they were cut; made again after another cut, they keep their look. Nest the captions' track as a track composition to move, scale or add an effect to all of them at once.",
+      }
+    zh:
+      {
+        title: '从语音生成字幕',
+        what: '右键轨道（或选中的片段），把里面说的话按听到的时间放到时间线上，剪得再碎也对得上；改了剪辑后重新生成，样式会保留。把字幕轨道嵌套为轨道合成，就能整体移动、缩放或加效果。',
+      }
+    controls: [timeline-track-number-*]
+    keywords: [字幕, captions, subtitles, 生成字幕]
   - id: timeline-time
     panel: timeline
     en: { title: 'Move through time', what: 'Drag on the ruler to scrub, with snapping.' }
@@ -335,9 +360,13 @@ features:
     zh: { title: '面板', what: '左边栏的按钮打开各个面板；拖出去可以把面板放到别的位置。' }
     controls: [rail-*]
   - id: search
-    en: { title: 'Search MOGA', what: 'Search everything in the project and MOGA (⌘K).' }
-    zh: { title: '全局搜索', what: '搜索工程和 MOGA 里的一切（⌘K）。' }
-    controls: [palette-input]
+    en:
+      {
+        title: 'Search MOGA',
+        what: 'Search everything in the project and MOGA (⌘K), and find effects to add to a layer or a sound, a sound effect heard before it is added.',
+      }
+    zh: { title: '全局搜索', what: '搜索工程和 MOGA 里的一切（⌘K），也能找效果加到图层或声音上，声音效果可以先试听原声和加效果。' }
+    controls: [palette-input, palette-effect-target-*, palette-play-original-*, palette-play-effect-*]
   - id: settings
     en: { title: 'Settings', what: 'Language, the default agent, notifications, the zoom of the interface, the onboarding again.' }
     zh: { title: '设置', what: '语言、默认 Agent、系统通知、界面缩放，重新看新手引导。' }
@@ -349,8 +378,8 @@ features:
         what: 'Change any shortcut, separately for track compositions, layer compositions and the node graph, or take the keys of DaVinci Resolve, Premiere Pro or After Effects.',
       }
     zh: { title: '快捷键', what: '改任意快捷键，轨道合成、图层合成和节点图各自一套，或者直接用达芬奇、Premiere、After Effects 的键位预设。' }
-    controls: [keys-search, keys-preset-*, keys-reset-*, key-reset-*, key-taken-*]
-    keywords: [快捷键预设, 键位, keyboard, hotkeys, 达芬奇, DaVinci, PR, AE]
+    controls: [keys-search, keys-preset-*, keys-reset-*, key-reset-*, key-taken-*, timeline-halves]
+    keywords: [快捷键预设, 键位, keyboard, hotkeys, 达芬奇, DaVinci, PR, AE, 片段上下半区, Avid, Smart Tool]
   - id: projects
     en: { title: 'Projects', what: 'Open a project folder or a .moga package, or go back to a recent project.' }
     zh: { title: '工程', what: '打开工程文件夹或 .moga 工程包，回到最近的工程。' }

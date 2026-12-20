@@ -23,6 +23,8 @@ serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["json"] }
 cpal = "0.18"
 log = "0.4"
+# the engine's renderer made and checked (src/stage.rs): native wgpu answers its error scopes at once
+pollster = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -81,5 +83,5 @@ naga = { version = "31", features = ["wgsl-in"] }
 # alone (`cargo check` here, the cloud, editors); the nsh CLI's workspace patches these to its own checkout instead.
 # scripts/setup-nsh.ts builds the CLI from this revision: the one place it is written.
 [patch.crates-io]
-nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "4070b4c500d0044e67b801a65c48e4f95f752769" }
-nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "4070b4c500d0044e67b801a65c48e4f95f752769" }
+nsh-core = { git = "https://github.com/HumanHarness/nsh", rev = "714e798df3b823dd5c89f3bb7f2198d4d93c3f71" }
+nsh-gpu = { git = "https://github.com/HumanHarness/nsh", rev = "714e798df3b823dd5c89f3bb7f2198d4d93c3f71" }

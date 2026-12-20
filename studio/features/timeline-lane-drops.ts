@@ -1,0 +1,19 @@
+/**
+ * What the timeline's lanes take when something is let go on them: library items and files (timeline-drop.ts), and an
+ * effect card from the palette, which goes on the layer whose lane it is let go on (palette-effects.ts). Apart from
+ * timeline-drop.ts, which the library imports, so that the palette's imports do not come round to the library again.
+ */
+import { untracked } from 'nsh';
+import { laneDrop, laneDropProps } from './timeline-drop';
+import { effectDropAt } from './palette-effects';
+
+export { laneDrop };
+
+/** The lanes window's props, for the row under a point (rowsUnder's rowAt). */
+export const lanesTake = (rowAt: (y: number) => { line?: number; row?: string | null }) => ({
+  ...laneDropProps(rowAt),
+  ...effectDropAt(
+    (_x, y) => rowAt(y).row ?? null,
+    () => untracked(laneDrop)?.ref,
+  ),
+});

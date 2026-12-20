@@ -9,7 +9,21 @@ import { timeEdit, windowOf } from '../../core/tsx-time.ts';
 import { printTree, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
-import { addTrack, clipOf, fpsOf, freeOver, idsIn, inOrder, isTrackTree, lanes, moveClip, overlapIn, trackId, unlocked } from '../../core/tsx-tracks.ts';
+import {
+  addTrack,
+  clipOf,
+  fpsOf,
+  freeClipId,
+  freeOver,
+  idsIn,
+  inOrder,
+  isTrackTree,
+  lanes,
+  moveClip,
+  overlapIn,
+  trackId,
+  unlocked,
+} from '../../core/tsx-tracks.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { coded, refused } from '../../core/error-code.ts';
@@ -74,9 +88,9 @@ export function tsxNestElements(ctx: Context, rel: string, i: { elements: string
 /** The tag a composition is imported under: its name in PascalCase. */
 const tagOf = (name: string) => name.replace(/(^|[^A-Za-z0-9])([a-z0-9])/g, (_, _s, c: string) => c.toUpperCase()).replace(/^(?=[^A-Z])/, 'C');
 
-/** The track switches a nested track keeps, so its clips are drawn and heard there as they were (`solo` is about the
+/** The track switches and fader a nested track keeps, so its clips are drawn and heard there as they were (`solo` is about the
  * whole composition's tracks and `locked` refuses the nest, so neither goes with them). */
-const KEPT_SWITCHES = ['off', 'muted', 'label'];
+const KEPT_SWITCHES = ['off', 'muted', 'label', 'volume'];
 
 /** nest_elements on a track composition, as Resolve's compound clip and Premiere's nest (issue 2210): the picked clips
  * moved into a new track composition of the same size and frame rate, each on a track of its own track's id, the tracks
@@ -87,11 +101,17 @@ function nestClips(ctx: Context, rel: string, tree: TsxTree, i: { elements: stri
   const dir = ctx.project.dir;
   const root = tree.root[0]!;
   const fps = fpsOf(tree);
-  // a clip is named by its id, <track>/<clip>, or with the composition's id first
+  // a clip is named by its id, <track>/<clip>, or with the composition's id first; a track stands for all its clips
+  const named = (n: string) => (n.startsWith(`${root.id}/`) ? n.slice(root.id.length + 1) : n);
+  const asked = i.elements.map(named).flatMap((n) => {
+    const track = lanes(tree).find((l) => l.id === n);
+    if (track && !track.clips.length) throw new Error(`track \`${n}\` is empty: there is nothing on it to nest`);
+    return track ? track.clips.map((c) => c.id) : [n];
+  });
   const picked = [
     ...new Map(
-      i.elements.map((n) => {
-        const { clip, lane } = clipOf(tree, n.startsWith(`${root.id}/`) ? n.slice(root.id.length + 1) : n);
+      asked.map((n) => {
+        const { clip, lane } = clipOf(tree, n);
         unlocked(lane, clip.id, 'nesting it');
         return [clip.id, { clip, lane }] as const;
       }),
@@ -101,9 +121,11 @@ function nestClips(ctx: Context, rel: string, tree: TsxTree, i: { elements: stri
   const from = Math.min(...picked.map((p) => p.clip.from));
   const to = Math.max(...picked.map((p) => p.clip.to));
   if (!(to > from)) throw new Error('the clips picked last no frame: there is nothing to nest');
-  const id = i.id ?? i.name;
+  const taken = (x: string) => !ids.has(x) && idsIn(tree).has(x);
+  // a composition named as a track is (its captions nested whole) is shown by a clip with a free id
+  const id = i.id ?? (taken(i.name) ? freeClipId(tree, i.name) : i.name);
   if (!ID.test(id)) throw new Error(`"${id}" is not an id: a letter first, then letters, digits, - or _`);
-  if ([...idsIn(tree)].some((x) => x === id && !ids.has(x))) throw coded('element/taken', { id }, `"${id}" is taken in ${rel}: pass id`);
+  if (taken(id)) throw coded('element/taken', { id }, `"${id}" is taken in ${rel}: pass id`);
   const seconds = round((to - from) / fps);
   // the new composition: the picked tracks, bottom first, each holding its picked clips
   const used = new Set(picked.map((p) => p.lane.id));
@@ -115,7 +137,8 @@ function nestClips(ctx: Context, rel: string, tree: TsxTree, i: { elements: stri
     form: 'value',
     root: [
       {
-        id: i.name,
+        // not a track's id, which the compiler would take for the composition's own
+        id: freeClipId(tree, i.name),
         tag: 'Composition',
         attrs: { timeline: '"tracks"', ...kept('width'), ...kept('height'), ...kept('fps'), ...kept('theme'), duration: attrSource(seconds) },
         children: tracks.map((t) => ({

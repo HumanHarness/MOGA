@@ -1,0 +1,10 @@
+{
+  "manifest": 1,
+  "id": "@local/place",
+  "version": "1.0.0",
+  "title": "Place on thirds",
+  "moga": ">=0.3.0 <1.0.0",
+  "sdk": 1,
+  "contributes": { "panels": [{ "id": "place", "title": "Thirds", "entry": "panel.tsx" }] },
+  "grants": { "operations": ["read_tsx", "set_tsx_attrs"] }
+}

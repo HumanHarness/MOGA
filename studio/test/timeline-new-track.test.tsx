@@ -2,6 +2,7 @@
 // timeline.md §7.3): let go, a new track is added there and takes it, in one change
 // (move_elements new_track), and one undo takes the track and the move back. Pictures land in
 // out/studio-nsh/timeline-new-track-*.png.
+// With the clip halves off (docs/decisions/timeline.md#halves): a drag on a clip's body as without them.
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks), whose `cut` it opens: nsh test --target web test/timeline-new-track.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -19,7 +20,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 1000,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.timeline.halves': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     // the preview's engine is not needed here: the timeline is the Studio's own
     await app.waitFor('id:rail-timeline', { timeout: 30000 });

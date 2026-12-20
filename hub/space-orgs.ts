@@ -5,13 +5,15 @@
 //   members(user, role, ...)    an organization's roster: who belongs (WorkOS keeps the memberships, the space their roles)
 //   meta gone_memberships       an organization's: the WorkOS memberships the Hub removed, so a read of WorkOS that
 //                               started before a removal cannot put the person back on the roster (join); the last
-//                               GONE_KEPT, and every one still in ending_memberships
+//                               GONE_KEPT, and every one still in ending_memberships or kept_out
 //   ending_memberships(...)     an organization's: the memberships a removal has to end at WorkOS that WorkOS has not
 //                               ended yet (its delete failed), with whose they are, how often a delete failed and why.
 //                               Never trimmed, so no read of WorkOS brings the person back however many removals come
 //                               after; one that failed for a while (an outage) is tried again later (workos.ts
 //                               endMemberships), one WorkOS refused (a 4xx) is kept as refused and tried again only
-//                               when that person is invited again; each goes once WorkOS answers that it ended or is gone
+//                               when that person is invited again; each goes once WorkOS answers that it ended or is gone,
+//                               when MOGA's staff clear it (meta kept_out: still kept out, for good), or when an invitation
+//                               of its person takes it back (settle: WorkOS still has it, so they rejoin with it)
 //   meta orgs, orgs_at, staff   a person's: their organizations and roles, when WorkOS was last read whole, whether they
 //                               run the Hub
 //   meta orgs_n, orgs_floor,    a person's: the numbers that order what changes that record (formal/access/Roster.tla).
@@ -60,8 +62,17 @@ export type OrgsAsk =
   | { op: 'hand'; from: string; to: string }
   /** an organization's memberships a removal still has to end at WorkOS: done, the ones WorkOS has ended (or found
    * gone) since; failed, the ones it failed to end now, and why (lasting: WorkOS refused it, so it is not tried again
-   * at each removal); answers those to try again (ending) and all of them (held) */
-  | { op: 'ending'; done?: string[]; failed?: { membership: string; error: string; lasting: boolean }[] }
+   * at each removal); clear, one MOGA's staff stop trying to end, its person kept out all the same (kept); settle,
+   * ones an invitation of their person takes back: held or kept no more, and no longer removed, so the next read of
+   * WorkOS that lists one puts its person back as a member. Answers those to try again (ending), all of them (held),
+   * the cleared ones (kept) and, with clear, the one cleared (cleared: null when it was not held) */
+  | {
+      op: 'ending';
+      done?: string[];
+      failed?: { membership: string; error: string; lasting: boolean }[];
+      clear?: string;
+      settle?: string[];
+    }
   /** a person's organizations and roles. begin: a number for a read of WorkOS about to start; set with that ticket:
    * what it read (set without one replaces the record outright), with the membership it found in each (found); the
    * Hub's own change of one: add (a new organization), put (a role, of the membership given, in an organization the
@@ -108,7 +119,14 @@ export type OrgsAnswer = {
   ending?: string[];
   /** ending: every membership still to end at WorkOS, refused ones too */
   held?: Ending[];
+  /** ending: the memberships MOGA's staff stopped trying to end, whose they are; still kept out */
+  kept?: Kept[];
+  /** ending with clear: the one cleared, as it was held; null when it was not */
+  cleared?: Ending | null;
 };
+
+/** A membership MOGA's staff stopped trying to end at WorkOS (clear): its person stays out until invited again. */
+export type Kept = { membership: string; user: string };
 
 /** A membership a removal still has to end at WorkOS: whose, how many deletes failed, the last one's error, and
  * whether WorkOS refused it (a 4xx: no outage, so it is not tried again at each removal). */
@@ -267,21 +285,54 @@ export class OrgRecords {
       .map((h) => h.membership);
   }
 
+  /** The memberships staff cleared: never trimmed from gone_memberships, so no read of WorkOS brings them back. */
+  private kept(): Kept[] {
+    return this.json<Kept[]>('kept_out', []);
+  }
+
+  private endingAsk(a: Extract<OrgsAsk, { op: 'ending' }>): OrgsAnswer {
+    return this.sql.tx(() => {
+      for (const m of a.done ?? []) this.sql.all(`DELETE FROM ending_memberships WHERE membership = ?`, m);
+      for (const f of a.failed ?? [])
+        this.sql.all(
+          `UPDATE ending_memberships SET tries = tries + 1, error = ?, refused = ? WHERE membership = ?`,
+          f.error.slice(0, 300),
+          f.lasting ? 1 : 0,
+          f.membership,
+        );
+      let cleared: Ending | null | undefined;
+      if (a.clear !== undefined) {
+        cleared = this.held().find((h) => h.membership === a.clear) ?? null;
+        if (cleared) {
+          // no longer tried, but still removed: it stays in gone_memberships for good, or a read of WorkOS that
+          // lists it once GONE_KEPT later removals have trimmed it would put its person back
+          this.sql.all(`DELETE FROM ending_memberships WHERE membership = ?`, a.clear);
+          this.setMeta('kept_out', JSON.stringify([...this.kept(), { membership: cleared.membership, user: cleared.user }]));
+          const gone = this.json<string[]>('gone_memberships', []);
+          if (!gone.includes(a.clear)) this.setMeta('gone_memberships', JSON.stringify([...gone, a.clear]));
+        }
+      }
+      if (a.settle?.length) {
+        // an admin invited their person again: the removal of these is taken back, and a read of WorkOS that lists one
+        // puts them on the roster as a member (join)
+        const back = new Set(a.settle);
+        for (const m of back) this.sql.all(`DELETE FROM ending_memberships WHERE membership = ?`, m);
+        this.setMeta('kept_out', JSON.stringify(this.kept().filter((k) => !back.has(k.membership))));
+        this.setMeta('gone_memberships', JSON.stringify(this.json<string[]>('gone_memberships', []).filter((m) => !back.has(m))));
+      }
+      const held = this.held();
+      return {
+        ending: held.filter((h) => !h.refused).map((h) => h.membership),
+        held,
+        kept: this.kept(),
+        ...(cleared !== undefined ? { cleared } : {}),
+      };
+    });
+  }
+
   answer(a: OrgsAsk): OrgsAnswer {
     if (a.op === 'orgs') return this.orgs(a);
-    if (a.op === 'ending')
-      return this.sql.tx(() => {
-        for (const m of a.done ?? []) this.sql.all(`DELETE FROM ending_memberships WHERE membership = ?`, m);
-        for (const f of a.failed ?? [])
-          this.sql.all(
-            `UPDATE ending_memberships SET tries = tries + 1, error = ?, refused = ? WHERE membership = ?`,
-            f.error.slice(0, 300),
-            f.lasting ? 1 : 0,
-            f.membership,
-          );
-        const held = this.held();
-        return { ending: held.filter((h) => !h.refused).map((h) => h.membership), held };
-      });
+    if (a.op === 'ending') return this.endingAsk(a);
     if (a.op === 'hand') return this.hand(a.from, a.to);
     if (a.op === 'org') {
       // A delayed first write and recovery serialize in the same space, even across restarts.
@@ -350,7 +401,7 @@ export class OrgRecords {
         if (ended.length) {
           const all = [...new Set([...this.json<string[]>('gone_memberships', []), ...ended])];
           // the last GONE_KEPT, and older ones only while WorkOS still has them
-          const pending = new Set(this.held().map((h) => h.membership));
+          const pending = new Set([...this.held(), ...this.kept()].map((h) => h.membership));
           const kept = all.filter((m, i) => i >= all.length - GONE_KEPT || pending.has(m));
           this.setMeta('gone_memberships', JSON.stringify(kept));
         }

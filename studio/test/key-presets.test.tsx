@@ -35,7 +35,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:key-tracks-split')).toBe(true);
     expect(app.shows('id:key-layers-split')).toBe(true);
     expect(app.shows('id:key-graph-graph-cut')).toBe(true);
-    await app.screenshot(out(`key-presets-moga-${colorScheme}`));
+    // nothing chosen yet: 剪映's keys on tracks, MOGA's on layers
+    expect(app.accessibility('id:keys-preset-tracks-jianying')?.selected).toBe(true);
+    expect(keyOf(app, 'tracks-trim-head')).toBe('Q');
+    expect(keyOf(app, 'layers-split')).toBe('B');
+    await app.screenshot(out(`key-presets-default-${colorScheme}`));
 
     // Premiere Pro's keys on tracks: split is Ctrl/⌘+K there, and the palette's row says what the key does on tracks
     await app.press('id:keys-preset-tracks-premiere');
@@ -43,6 +47,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:key-taken-palette')).toBe(true);
     expect(keyOf(app, 'layers-split')).toBe('B');
     await app.screenshot(out(`key-presets-premiere-${colorScheme}`));
+
+    // 剪映's own keys: Ctrl/⌘+B splits, Q trims to the playhead, A and B pick the select and blade tools
+    await app.press('id:keys-preset-tracks-jianying');
+    await app.waitUntil(() => keyOf(app, 'tracks-trim-head') === 'Q', { timeout: 3000 });
+    expect(keyOf(app, 'tracks-split').endsWith('B')).toBe(true);
+    expect(keyOf(app, 'tracks-tool-blade')).toBe('B');
+    await app.screenshot(out(`key-presets-jianying-${colorScheme}`));
 
     // a key of one's own for snapping on tracks survives switching to DaVinci Resolve's
     await app.press('id:key-edit-tracks-time-zoom-fit');
