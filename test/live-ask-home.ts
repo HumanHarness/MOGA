@@ -23,6 +23,7 @@
 // { t: 'say', chat, text } (the person sends a message of their own to a chat here). The run's tool records its writes
 // as its turn's (by its chat and reply), as a conversation's file tools do.
 
+import { mock } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-copy.ts';
@@ -189,6 +190,8 @@ ENGINES.claude = {
     const before = fs.existsSync(ledger) ? (JSON.parse(fs.readFileSync(ledger, 'utf8')) as { runs: number }).runs : 0;
     await toolWrite(chat, i.turn, `compositions/${chat}.json`, { runs: before + 1 });
     await stage('executed', chat, i.prompt);
+    const shift = args.gates.includes('rollback') ? -1 : args.gates.includes('forward') ? 1 : 0;
+    if (shift) mock.timers.enable({ apis: ['Date'], now: Date.now() + shift * 3_600_000 });
     if (args.gates.includes('late')) {
       await toolWrite(chat, i.turn, 'compositions/shared.json', { ...readJson('compositions/shared.json'), run: chat });
       await stage('late', chat, i.prompt);

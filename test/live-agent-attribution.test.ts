@@ -101,12 +101,13 @@ for (const who of ['another conversation', "the person's own turn in the ask's c
 
 // A file both the run and the person changed is never the person's alone: while the run's lease is lost, it is kept
 // aside with the run's result, and what is written back is the room's with the person's edit, whichever came first.
+for (const clock of ['stable', 'rollback', 'forward'])
 for (const first of ['the run', 'the person'] as const)
-  test(`${first} changes a file first, the other after, once the run lost its lease: the run's part is kept aside, the person's stays`, async (t) => {
+  test(`${clock}: ${first} changes a file first, the other after, once the run lost its lease: the run's part is kept aside, the person's stays`, async (t) => {
     const room = memoryRoom();
     const browser = sender(t, room);
     await until(() => browser.state === 'live', 'sender joins');
-    const home = homeDevice(t, room, ['took', 'executed', 'late']).start();
+    const home = homeDevice(t, room, ['took', 'executed', 'late', clock]).start();
     await until(() => home.state === 'live', 'home joins');
     home.edit('compositions/shared.json', { title: 'shared' });
     await until(() => room.saved.files['compositions/shared.json'] !== undefined, 'the file is in the room');

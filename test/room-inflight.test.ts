@@ -370,6 +370,7 @@ for (const first of ['legacy', 'locked'])
     });
     await x.say(a, change('x', 1));
     assert.equal(b.messages.at(-1)?.t, 'error', 'no applied echo can acknowledge a different process');
+    assert.partialDeepStrictEqual(b.messages.at(-1), { t: 'error', code: 'busy' });
     await x.say(b, change('y', 1));
     assert.ok(!b.messages.some((m) => m.t === 'applied' || m.t === 'ignored'));
     const back = await join(first, 1);

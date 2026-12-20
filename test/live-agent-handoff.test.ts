@@ -796,6 +796,10 @@ async function crashCreate(t: TestContext, at: 'executed' | 'late' | 'written', 
       assert.ok(entry.review?.includes(f), 'explicitly identify the files whose writer is unknown');
       assert.equal(fs.readFileSync(path.join(home.dir, entry.dir, f), 'utf8'), f === mine ? '{"personal":true}' : '{"stale":true}');
     }
+    await home.kill();
+    home.start();
+    await until(() => home.state === 'live', 'second restart');
+    assert.ok(home.fenced.find((x) => x.ask === ask.id)?.review?.includes(mine), 'review survives second restart');
     assert.doesNotMatch(JSON.stringify(room.applied), /unrecorded.json|mine.json/);
   }
   if (at === 'written') {
