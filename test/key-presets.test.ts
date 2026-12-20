@@ -45,6 +45,13 @@ const canon = (k: string) => {
   return [...parts.sort(), key].join('+');
 };
 
+test('New composition keeps Shift+N across desktop and web, distinct from New window', () => {
+  for (const os of PLATFORMS) {
+    assert.equal(keysIn('all', 'new-composition', PRESETS, {}, {}, os), 'shift+n');
+    assert.equal(keysIn('all', 'new-window', PRESETS, {}, {}, os), 'mod+shift+n');
+  }
+});
+
 test('every preset file is offered, and every offered preset has a file', () => {
   const offered = new Set(Object.values(CHOICES).flat());
   assert.deepEqual([...offered].sort(), Object.keys(PRESETS).sort());
@@ -65,6 +72,23 @@ test('each preset names only actions MOGA has in that scope, and all of them', (
       assert.ok(id === 'moga' || CHOICES[scope]?.includes(id), `${id} covers ${scope}, which does not offer it`);
       assert.deepEqual(Object.keys(keys).sort(), Object.keys(MOGA.sections[scope] ?? {}).sort(), `${id}: ${scope}`);
     }
+  }
+});
+
+test('R follows the edge in either kind of composition, across presets, and can be reassigned', () => {
+  for (const os of PLATFORMS) {
+    for (const tracks of CHOICES.tracks!)
+      for (const layers of CHOICES.layers!) {
+        for (const graph of [false, true])
+          for (const track of [false, true]) {
+            const scopes = scopesHere({ graph, tracks: track });
+            const bindings = scopes.flatMap((s) =>
+              Object.keys(MOGA.sections[s] ?? {}).filter((a) => presetKeys(s, a, PRESETS, { tracks, layers }, os) === 'r'),
+            );
+            assert.deepEqual(bindings, ['edge-follow']);
+          }
+      }
+    assert.equal(keysIn('all', 'edge-follow', PRESETS, {}, { 'all:edge-follow': 'shift+r' }, os), 'shift+r');
   }
 });
 
