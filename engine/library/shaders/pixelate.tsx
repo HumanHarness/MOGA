@@ -15,9 +15,14 @@ export default () => (
     uSize={size}
     frag={`uniform sampler2D uIn;
 uniform float uSize;
+// floor(a / b) for b > 0, exactly: a GPU's division may land a hair under a whole quotient, and two GPUs differently
+float wholeDiv(float a, float b) {
+  float q = floor(a / b);
+  return q + step((q + 1.0) * b, a) - (1.0 - step(q * b, a));
+}
 void main() {
   float s = max(uSize, 1.0);
-  vec2 centre = (floor(gl_FragCoord.xy / s) + 0.5) * s;
+  vec2 centre = (vec2(wholeDiv(gl_FragCoord.x, s), wholeDiv(gl_FragCoord.y, s)) + 0.5) * s;
   gl_FragColor = texture2D(uIn, centre / uRes);
 }
 `}
