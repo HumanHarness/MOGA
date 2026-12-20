@@ -338,7 +338,7 @@ export function chooseFiles() {
 
 /** Downloads under way in this project window, by what they fetch (later:<path>, hub:<package>, hub:<package>:<item>, cloud:<project>): their job, and
  * the server's download once it says which. */
-type Following = { w: Win; id: string; download?: string };
+type Following = { w: Win; id: string; download?: string; revision?: number };
 const followed = scopedComputed(() => {
   base();
   return new Map<string, Following>();
@@ -348,11 +348,14 @@ const apply = (f: Following, d: Download) => {
   // a job that ended (done, or stopped) hears nothing more: a late event must not move it back
   const j = f.w.run(jobs).find((x) => x.id === f.id);
   if (!j || over(j.state) || (f.download ? f.download !== d.id : ended(d))) return;
+  // A poll started before the last event may only return after it.
+  if (d.revision !== undefined && f.revision !== undefined && d.revision < f.revision) return;
+  f.revision = d.revision ?? f.revision;
   f.download = d.id;
   if (d.status === 'cancelled') patch(f.w, f.id, { state: 'cancelled' });
   else if (d.status !== 'failed')
     patch(f.w, f.id, {
-      state: d.status === 'retrying' ? 'retrying' : d.status === 'checking' || d.status === 'done' ? 'saving' : 'downloading',
+      state: d.status === 'retrying' || d.status === 'queued' ? d.status : d.status === 'checking' || d.status === 'done' ? 'saving' : 'downloading',
       attempt: d.attempt,
       done: d.received,
       bytes: d.total ?? 0,
@@ -501,11 +504,17 @@ export async function importLater(all: PendingMedia[], retry: boolean) {
   for (const { id, file } of files) {
     if (!current()) break;
     try {
+      // follow reuses this callback when a person retries from the job.
+      let background = !retry;
       const received = await follow(
         w,
         id,
         `later:${file.path}`,
-        () => rpc('fetch_media', { path: file.path }, w),
+        () => {
+          const input = { path: file.path, background };
+          background = false;
+          return rpc('fetch_media', input, w);
+        },
         () => file.kind,
         current,
       );
@@ -545,7 +554,7 @@ export const fraction = (j: Job): number | null =>
     ? 1
     : j.state === 'waiting'
       ? 0
-      : (j.state === 'sending' || j.state === 'downloading' || j.state === 'retrying') && j.bytes
+      : (j.state === 'queued' || j.state === 'sending' || j.state === 'downloading' || j.state === 'retrying') && j.bytes
         ? Math.min(1, j.done / j.bytes)
         : null;
 const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
@@ -597,6 +606,8 @@ export function status(j: Job) {
       return tr('imports.saving');
     case 'retrying':
       return tr('imports.retrying', { n: j.attempt ?? 1 });
+    case 'queued':
+      return j.done ? tr('imports.queued_kept', { done: size(j.done) }) : tr('imports.queued');
     case 'downloading':
       return j.bytes ? tr('imports.downloading', { done: size(j.done), size: size(j.bytes), pct }) : j.done ? size(j.done) : tr('imports.starting');
     default:
