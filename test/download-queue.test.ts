@@ -136,7 +136,7 @@ test('seeded download queue against held HTTP responses', { timeout: 20000 }, as
   }
   try {
     const a = await start(true);
-    await start(true);
+    const resumed: File = await start(true);
     const queued = await start(true);
     assert.equal(queued.offset, 0);
     const [hash] = files.keys();
@@ -150,6 +150,31 @@ test('seeded download queue against held HTTP responses', { timeout: 20000 }, as
     await end(a, false);
     assert.deepEqual(Buffer.from(await shared), a.bytes);
     assert.equal(downloadEvents.listenerCount('download'), listeners);
+    // The second background file resumed by Range too. Cancel its group
+    // on the child's final notification, before the temporary file is moved.
+    assert.equal(resumed.offset, 2);
+    const previous = path.join(home, resumed.name);
+    fs.writeFileSync(previous, 'previous');
+    const cancelOnDone = (d: Download) => {
+      if (d.status === 'done' && d.url.startsWith(hub + '/v1/chunks/')) cancelDownload(last(resumed).id);
+    };
+    downloadEvents.on('download', cancelOnDone);
+    try {
+      trace.push('cancel on final chunk ' + resumed.name);
+      resumed.response!.end(resumed.bytes.subarray(resumed.offset));
+      assert.ok((await resumed.result) instanceof Error);
+    } finally {
+      downloadEvents.off('download', cancelOnDone);
+    }
+    resumed.final = last(resumed);
+    assert.equal(resumed.final.status, 'cancelled');
+    assert.equal(fs.readFileSync(previous, 'utf8'), 'previous');
+    assert.deepEqual(fs.readdirSync(path.dirname(previous)).sort(), [a.name, manual.name, resumed.name].map((name) => path.basename(name)).sort());
+    await settled();
+    // Both background slots must be usable again. Every later settle also
+    // checks that the final cancelled revision never changes.
+    await start(true);
+    await start(true);
     for (let i = 0; i < 24; i++) {
       const pending = live();
       const op = !pending.length ? 'auto' : pick(pending.length >= 5 ? ['finish', 'cancel'] : ['auto', 'manual', 'finish', 'cancel']);

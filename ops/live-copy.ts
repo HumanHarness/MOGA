@@ -23,7 +23,6 @@ import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS, AnswerWatch, helloWait } from './live-answer.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './live-files.ts';
-import { publish } from './branch-migrate.ts';
 import { uploadChanges } from './live-upload.ts';
 import { FileStamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
@@ -77,7 +76,7 @@ export class LiveSync {
   private hashes: Record<string, Cached> = {};
   /** Media changed here that wait for the project's key (live-sealed.ts). */ private readonly key = new KeyWait((rel) => void this.o.media?.held?.(rel));
   /** What each file on its way was on disk when its fetch began (live-sealed.ts). */ private arriving = new FetchStamps();
-  /** Bytes that arrived for a file that cannot be read now (live-unread.ts). */ private readonly arrived = new Arrived(() => this.dir);
+  /** Bytes that arrived for a file that cannot be read now (live-unread.ts). */ private readonly arrived = new Arrived();
   /** Files here that cannot be read now (live-unread.ts). */ private readonly unread = new Unread(this.dirty, () => !this.stopped && this.schedule());
   private uploading: SyncStatus['uploading'];
   private incoming: Record<string, { done: number; total: number; name?: string }> = {};
@@ -683,13 +682,15 @@ export class LiveSync {
     const job = (async () => {
       // none: kept from a try before (Arrived), not fetched again; null: tried again soon (a cut download resumes)
       const progress = (done: number) => (this.received.set(f, done), this.emit());
-      const bytes = this.arrived.has(f, want) ? undefined : await this.o.media!.fetch(f, want.$bytes, progress, () => this.stopped).catch(() => null);
+      const to = liveFile(this.dir, f);
+      if (!to) return;
+      const bytes = await this.arrived.fetch(f, want, to, (into) => this.o.media!.fetch(f, want.$bytes, into, progress, () => this.stopped));
       if (bytes === null) return void later(10_000);
       await new Promise<void>((done) =>
         this.queue(async () => {
           try {
             const placed = await this.lock(() => {
-              if (this.stopped) return false; // the bytes go: kept, they could lie in .moga/arriving/ while this process runs
+              if (this.stopped) return false; // the bytes go: kept, they could lie beside the file while this process runs
               this.writes.touch(this.arriving.ended(this.dir, this.fetching, this.received, this.hashes)); // the person's bytes stay
               if (this.dirty.size) this.schedule(); // and go as any change here
               this.arrived.sweep(this.fetching);
@@ -700,7 +701,7 @@ export class LiveSync {
               if (!p) return;
               this.writing = true;
               try {
-                if (!this.arrived.put(f, want, p, publish, bytes)) return void later(0); // the kept bytes went: fetched again
+                if (!this.arrived.put(f, want, p, bytes)) return void later(0); // the kept bytes went: fetched again
                 // a file brought on demand changes nothing in the project: no commit
                 if (from !== null) this.o.commit?.(from);
               } finally {
@@ -715,6 +716,7 @@ export class LiveSync {
             // not put in place (Windows refuses to replace a file another app holds): kept, tried again, the job settled
             if (!this.stopped) later(this.arrived.keep(f, want, bytes));
           }
+          this.arrived.release(bytes);
           done();
         }),
       );

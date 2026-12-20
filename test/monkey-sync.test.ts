@@ -78,10 +78,11 @@ function memoryMedia(): MediaMover {
   const kept = new Map<string, Buffer>();
   return {
     upload: async (abs, _rel, f) => void kept.set(f.sha256, fs.readFileSync(abs)),
-    fetch: async (rel, f) => {
+    fetch: async (rel, f, into) => {
       const b = kept.get(f.sha256);
       if (!b) throw new Error(`no chunks for ${rel}`);
-      return new Uint8Array(b);
+      fs.writeFileSync(into, b);
+      return 'fetched';
     },
   };
 }
