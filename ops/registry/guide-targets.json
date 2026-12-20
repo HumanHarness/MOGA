@@ -791,8 +791,8 @@
         "title": "快捷键",
         "what": "改任意快捷键，轨道合成、图层合成和节点图各自一套，或者直接用达芬奇、Premiere、After Effects 的键位预设。"
       },
-      "controls": ["keys-search", "keys-preset-*", "keys-reset-*", "key-reset-*", "key-taken-*"],
-      "keywords": ["快捷键预设", "键位", "keyboard", "hotkeys", "达芬奇", "DaVinci", "PR", "AE"]
+      "controls": ["keys-search", "keys-preset-*", "keys-reset-*", "key-reset-*", "key-taken-*", "timeline-halves"],
+      "keywords": ["快捷键预设", "键位", "keyboard", "hotkeys", "达芬奇", "DaVinci", "PR", "AE", "片段上下半区", "Avid", "Smart Tool"]
     },
     {
       "id": "projects",
@@ -11245,6 +11245,18 @@
       "file": "studio/features/timeline-group.tsx"
     },
     {
+      "id": "timeline-halves",
+      "panel": null,
+      "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
+      "kind": "Switch",
+      "label": {
+        "en": "Clip halves",
+        "zh": "片段上下半区"
+      },
+      "file": "studio/features/timeline-halves.tsx",
+      "features": ["shortcuts"]
+    },
+    {
       "id": "timeline-head-group-*",
       "panel": null,
       "panels": ["chat", "exports", "library", "market", "preview", "timeline"],
@@ -15913,14 +15925,20 @@
     {
       "id": "timeline-*-*",
       "panel": "timeline",
-      "kind": "View",
-      "file": "studio/features/timeline-grip.tsx"
+      "kind": "Press",
+      "file": "studio/features/timeline-keys.tsx"
     },
     {
       "id": "timeline-*-col-*",
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-panel.tsx"
+    },
+    {
+      "id": "timeline-**-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-grip.tsx"
     },
     {
       "id": "timeline-blur-*",
@@ -15937,6 +15955,12 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-panel.tsx"
+    },
+    {
+      "id": "timeline-clip-*-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-grip.tsx"
     },
     {
       "id": "timeline-clip-body-*",
@@ -16050,6 +16074,12 @@
       "panel": "timeline",
       "kind": "View",
       "file": "studio/features/timeline-gap-mark.tsx"
+    },
+    {
+      "id": "timeline-half-mark-*-*",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-grip.tsx"
     },
     {
       "id": "timeline-head-row-*",
