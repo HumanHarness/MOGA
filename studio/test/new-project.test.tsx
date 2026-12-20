@@ -36,7 +36,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`new-project-editor-${colorScheme}`));
     await app.press('id:layout-go');
     await app.waitUntil(() => !app.shows('id:layout-dialog'), { timeout: 3000 });
-    await app.waitFor('id:tab-composition-main', { timeout: 5000 });
+    const main = 'tsx-compositions/main.tsx';
+    await app.waitFor(`id:tab-${main}`, { timeout: 5000 });
+    const handle = app.accessibility(`id:tab-handle-${main}`);
+    expect(handle?.selected).toBe(true);
+    expect(handle?.label).toContain('主合成');
     expect(app.shows('text:主合成')).toBe(true);
     await app.wait(800);
     await app.screenshot(out(`new-project-${colorScheme}`));

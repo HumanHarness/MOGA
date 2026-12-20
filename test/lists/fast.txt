@@ -472,6 +472,7 @@ test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts
 test/tsx-speed.test.ts
 test/tsx-sync-monkey.test.ts
+test/tsx-tab-title.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts
 test/tsx-track-ops.test.ts
