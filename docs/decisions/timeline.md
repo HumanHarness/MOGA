@@ -231,8 +231,11 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   `tune`, which gains timing overrides: per element `start`, `end`, `in`, its track (for draw order) and hidden (what an
   overwrite would cover). Once a display frame at most; the stage document is not reloaded while held.
 - **What the frame shows.** Moving or slipping: the playhead's frame with the draft (slipping adds a small still of the
-  new in point in a corner). Trimming: the frame at the edge being dragged, the playhead left where it was; back to the
-  playhead when let go. A drop being dragged in shows only a ghost clip and the drop marker on the timeline; the
+  new in point in a corner). Trimming keeps the playhead still by default in both kinds of composition. The timeline
+  header’s Move the playhead with the trim edge switch or a tap of R changes that preference on this device. Holding R
+  or the switch temporarily reverses it, including during a drag. A press of 250 ms or more, or any press
+  overlapping a trim, counts as a hold. Following shows the first frame at the head or the last before the tail.
+  Releasing the hold or ending the drag restores the playhead if the preview moved it. A drop being dragged in shows only a ghost clip and the drop marker on the timeline; the
   frame changes once it is written.
 - **holding → writing.** Letting go sends the one operation with `base`. Letting go where it started writes nothing.
 - **holding → idle (cancel).** Escape, a pointer cancelled by the system, the window losing focus, or this copy
@@ -243,9 +246,9 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.
   Fields the gesture did not read may have changed: it writes over them as usual.
 - **What ships first.** The timeline panel (`studio/features/timeline-panel.tsx`, rows from `timeline_rows`) and a
-  clip's head or tail dragged on it (`held-timing.ts`, one `edge` adapter). The stage has no timing overrides yet: while
-  an edge is held the playhead goes to the frame at it (the first frame for a head, the last for a tail) and comes back
-  when let go, and the frame shows the document's times there until the trim is written.
+  clip's head or tail dragged on it (`held-timing.ts`, one `edge` adapter). The draft and playhead preview have separate
+  lifetimes. The draft can stay on screen while the write settles. The preview ends on release or cancellation.
+  [EdgeFollow.tla](../../formal/edge-follow/EdgeFollow.tla) checks the preference and playhead in both layouts.
 - **Then (TB3).** The timeline row header ([§7.12](#row-header)) with the type icon in the layer label colour, the name
   and the four layer row switches, written by `set_layers` and kept by renders (`core/layer-switches.ts`: compile marks a
   layer left out `off`, and `layerLive` leaves it out of the stage and the frame keys); the search field and the header
@@ -377,6 +380,17 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   on top when none is, so nothing is covered. A copy whose track the target lacks needs `track`. The same TB took the
   overwrite out of the Studio's clip drag ([§7.3](#drop), _decided 2026-12-12_): a dragged clip stops against the clip it
   runs into (`stopAtNeighbours` in `studio/features/timeline-snap.ts`) and stays where no gap near enough holds it.
+- **Layer shortcuts (#2309).** Backspace and Delete follow the same selection priority. In a layer composition,
+  Ctrl/⌘+Shift+D splits the selected layer at the playhead. The first part keeps its id and the second sits immediately
+  above it. Both parts use their own clock, including the nodes inside a layer. A speed curve divides at the playhead.
+  When an ease needs control points outside a part, those points stay on the same composition frames.
+  The continuation reads `t` on the original clock in expressions. A split that cannot safely retime a keyframe
+  lookup (`valueAt`, `loopIn` or `loopOut`) or the implicit clock of `wiggle` is refused before either part is written.
+  Nodes keep their ids within each layer. The Studio and `element_params` read them by path, so each half supplies
+  its own values. Overlapping copies have separate boxes for their nodes.
+  Ctrl/⌘+C keeps the source version from `timeline_rows`. Ctrl/⌘+X runs `delete_elements { cut: true }` once and
+  takes its `fromVersion` only on success. Ctrl/⌘+V passes that version to `paste_elements`, so later edits, a deletion
+  or undo cannot change what gets pasted. The clipboard belongs to the Studio window. Text fields keep their own keys.
 - **Then (TB30).** Slip (`ops/registry/timeline-slip.ts`): `slip_elements { elements, by }` (frames) moves the `in` of
   what plays a source (a video, a sound, a composition it shows) by as much times its rate, the element keeping its place
   and length; refused before the source starts or past its end (a media file measured, a composition's own length),

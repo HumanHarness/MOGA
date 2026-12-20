@@ -8,7 +8,7 @@ import { protectDriven } from '../../core/tsx-mapping.ts';
 import { setAttr, findElement } from '../../core/tsx-attr.ts';
 import { timeEdit } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
-import { instanceAttrs, trackKind } from '../../core/tsx-inputs.ts';
+import { instanceAttrs, keyable, trackKind } from '../../core/tsx-inputs.ts';
 import { keyAt, sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
@@ -114,7 +114,7 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
     } else {
       if (!['number', 'boolean', 'string'].includes(typeof i.value)) throw new Error('a keyframe holds a number, boolean, colour or text');
       const kind = trackKind(tree, el, attr, src ?? attrSource(i.value));
-      if (!kind) throw new Error(attr + ' cannot be keyframed');
+      if (!kind || !keyable(el.tag, attr)) throw new Error(attr + ' cannot be keyframed');
       if (typeof i.value !== (kind === 'boolean' || kind === 'number' ? kind : 'string')) throw new Error(attr + ' requires ' + kind);
       const fps = Number(tree.root[0]?.attrs.fps?.slice(1, -1)) || 30;
       const t = Math.round(i.t * fps) / fps;

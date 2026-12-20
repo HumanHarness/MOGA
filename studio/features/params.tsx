@@ -24,8 +24,7 @@ import { paramLooks, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 import { editTsx } from './tsx-open';
-import { sourceOf, valueOf } from '../../core/tsx-values.ts';
-import { attributes, keyEdit, tsxParams, type KeyAsk } from './tsx-keys';
+import { attributes, editParamKeys, tsxParams, type KeyAsk } from './tsx-keys';
 import { soundKinds } from './sound-menu';
 
 import type { Params, Param, Stop } from '../param-data';
@@ -205,31 +204,36 @@ export const snapping = signal(true);
 /** The magnetic main track (N, track compositions): track 1 edits without leaving gaps. Off at first, kept on this
  * device (docs/decisions/timeline.md#state). */
 export const magnetic = signal(false);
+/** Preview the frame at the edge while trimming, shared by layer and track compositions on this device. */
+export const edgeFollow = signal(false);
 export const chipLimit = signal(5);
 /** The curve area under the play bar is open (curve-area.tsx). Kept on this device, closed at first. */
 export const curvesOpen = signal(false);
 /** The curve area's plot height (points), dragged by its grip (curve-tools.tsx). Kept on this device. */
 export const curveHeight = signal(PLOT_DEFAULT);
+type ParamsView = { chipLimit?: number; snap?: boolean; magnetic?: boolean; edgeFollow?: boolean; curves?: boolean; curveH?: number };
 const save = () =>
   void Storage.setItem(
     'moga.params',
-    JSON.stringify({ chipLimit: chipLimit(), snap: snapping(), magnetic: magnetic(), curves: curvesOpen(), curveH: curveHeight() }),
+    JSON.stringify({ chipLimit: chipLimit(), snap: snapping(), magnetic: magnetic(), edgeFollow: edgeFollow(), curves: curvesOpen(), curveH: curveHeight() }),
   ).catch(() => {});
 void Storage.getItem('moga.params')
   .then((v) => {
     if (!v) return;
-    const s = JSON.parse(v) as { chipLimit?: number; snap?: boolean; magnetic?: boolean; curves?: boolean; curveH?: number };
+    const s = JSON.parse(v) as ParamsView;
     if (s.chipLimit && [3, 5, 8].includes(s.chipLimit)) chipLimit.set(s.chipLimit);
     snapping.set(s.snap !== false);
     magnetic.set(s.magnetic === true);
+    edgeFollow.set(s.edgeFollow === true);
     curvesOpen.set(s.curves === true);
     if (typeof s.curveH === 'number') curveHeight.set(clampHeight(s.curveH));
   })
   .catch(() => {});
-export function setParamsView(s: { chipLimit?: number; snap?: boolean; magnetic?: boolean; curves?: boolean; curveH?: number }) {
+export function setParamsView(s: ParamsView) {
   if (s.chipLimit !== undefined) chipLimit.set(s.chipLimit);
   if (s.snap !== undefined) snapping.set(s.snap);
   if (s.magnetic !== undefined) magnetic.set(s.magnetic);
+  if (s.edgeFollow !== undefined) edgeFollow.set(s.edgeFollow);
   if (s.curves !== undefined) curvesOpen.set(s.curves);
   if (s.curveH !== undefined) curveHeight.set(clampHeight(s.curveH));
   save();
@@ -412,9 +416,10 @@ function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, n
  * why it was refused; a change the list cannot take is said here, with why, and nothing is written. */
 function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string, v: unknown): Promise<boolean> {
   const p = untracked(params);
-  const at = p?.tsx === path ? p.params.find((y) => y.name === (input.name ?? name))?.node : undefined;
+  const x = p?.tsx === path ? p.params.find((y) => y.name === (input.name ?? name)) : undefined;
+  const at = x?.node;
   const tree = untracked(tsxOpen)?.tree;
-  if (!at || !tree) {
+  if (!p || !at || !tree) {
     undraftIf(name, v);
     return Promise.resolve(false);
   }
@@ -425,26 +430,8 @@ function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string
     undraftIf(name, v);
     return ok;
   };
-  const offset = at.offset ?? 0;
-  const x = p?.params.find((y) => y.name === (input.name ?? name));
-  if (input.ease && input.ease !== 'hold' && x && ['boolean', 'choice', 'text'].includes(x.type)) return Promise.resolve(done(false));
-  const r =
-    src !== undefined &&
-    x?.keyable &&
-    !['keys', 'source', 'ref'].includes(valueOf(src).kind) &&
-    (typeof input.value === 'string' || typeof input.value === 'boolean' || (typeof input.value === 'number' && Number.isFinite(input.value))) &&
-    input.t !== undefined &&
-    input.t >= offset
-      ? {
-          src: sourceOf({
-            kind: 'keys',
-            numeric: typeof input.value === 'number',
-            stops: [{ at: frameOf(input.t, p!.fps) / p!.fps - offset, value: input.value }],
-          }),
-        }
-      : src !== undefined
-        ? keyEdit(src, input, p!.fps, offset)
-        : ({ refused: 'not_keyed' } as const);
+  if (!item) return Promise.resolve(done(false));
+  const r = editParamKeys(x, src, input, p.fps);
   if ('refused' in r) {
     tell(tr(`preview.tsx_key_refused.${r.refused}`));
     return Promise.resolve(done(false));

@@ -139,9 +139,9 @@ features:
     controls: [picked-bar, picked-cite, picked-move, picked-import, picked-clear, cite-*-*]
   - id: library-new-composition
     panel: library
-    en: { title: 'New composition', what: 'Start a new composition.' }
-    zh: { title: '新建合成', what: '新建一个合成。' }
-    controls: [new-composition]
+    en: { title: 'New composition', what: 'Start a layer composition or a track composition with one empty track.' }
+    zh: { title: '新建合成', what: '新建图层合成，或新建带一条空轨道的轨道合成。' }
+    controls: [new-composition, format-kind]
   - id: library-codebase
     panel: library
     en: { title: 'Link a codebase or site', what: 'Link a repository or website the film is about, so the agent tells its story with its own words.' }
@@ -155,6 +155,13 @@ features:
     zh: { title: '逛素材市场', what: '搜索素材市场，排序，按类型筛选。' }
     controls: [market-search, market-sort, market-kind-*, market-list]
     keywords: [Hub, 组件, 下载]
+  - id: market-import
+    panel: market
+    en:
+      { title: 'Import from the Marketplace', what: 'Import an item or a package from its card, see how far it has got, stop it, and try a failed one again.' }
+    zh: { title: '从素材市场导入', what: '在卡片上点导入，看下载进度，随时停止；失败了可以重试。' }
+    controls: [item-import-*-*, online-import-*, card-stop-*-*, card-retry-*-*, card-dismiss-*-*]
+    keywords: [download, 下载, 重试]
   - id: market-detail
     panel: market
     en: { title: "A package's page", what: 'See what a package holds, favorite it and share its link.' }
@@ -312,9 +319,9 @@ features:
     keywords: [字幕, captions, subtitles, 生成字幕]
   - id: timeline-time
     panel: timeline
-    en: { title: 'Move through time', what: 'Drag on the ruler to scrub, with snapping.' }
-    zh: { title: '拖动时间', what: '在时间尺上拖动来回看，可以吸附。' }
-    controls: [timeline-ruler, timeline-playhead, timeline-snap]
+    en: { title: 'Move through time', what: 'Scrub on the ruler with snapping. Choose whether the playhead follows an edge while trimming.' }
+    zh: { title: '拖动时间', what: '在时间尺上拖动来回看，可以吸附。选择修剪时播放头是否跟随边缘。' }
+    controls: [timeline-ruler, timeline-playhead, timeline-snap, timeline-edge-follow]
   - id: timeline-curves
     panel: timeline
     en: { title: 'Curves', what: 'See and edit the speed curves between keyframes.' }
