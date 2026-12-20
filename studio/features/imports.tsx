@@ -338,7 +338,7 @@ export function chooseFiles() {
 
 /** Downloads under way in this project window, by what they fetch (later:<path>, hub:<package>, hub:<package>:<item>, cloud:<project>): their job, and
  * the server's download once it says which. */
-type Following = { w: Win; id: string; download?: string };
+type Following = { w: Win; id: string; download?: string; revision?: number };
 const followed = scopedComputed(() => {
   base();
   return new Map<string, Following>();
@@ -348,6 +348,9 @@ const apply = (f: Following, d: Download) => {
   // a job that ended (done, or stopped) hears nothing more: a late event must not move it back
   const j = f.w.run(jobs).find((x) => x.id === f.id);
   if (!j || over(j.state) || (f.download ? f.download !== d.id : ended(d))) return;
+  // A poll started before the last event may only return after it.
+  if (d.revision !== undefined && f.revision !== undefined && d.revision < f.revision) return;
+  f.revision = d.revision ?? f.revision;
   f.download = d.id;
   if (d.status === 'cancelled') patch(f.w, f.id, { state: 'cancelled' });
   else if (d.status !== 'failed')

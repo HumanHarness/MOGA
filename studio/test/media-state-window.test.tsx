@@ -189,3 +189,38 @@ test('the preview retries two failed files once when pressed twice during an aut
   expect(requests).toEqual([path, next, path, next]);
   expect(background).toEqual([true, true, false, false]);
 });
+
+test('an older progress snapshot cannot replace a paused download or lose its retained bytes', async () => {
+  let polls = 0;
+  const app = await open('./media-state-entry.tsx', {
+    platform: 'macos',
+    locale: 'zh-CN',
+    clock: {},
+    network: {
+      ['POST ' + base('editor') + 'fetch_media']: ok([], 60000),
+      ['POST ' + base('editor') + 'downloads']: () => {
+        const revision = ++polls === 1 ? 1 : polls === 2 ? 3 : 2;
+        return ok([
+          {
+            id: 'a',
+            url: 'later:' + path,
+            label: path,
+            revision,
+            status: revision === 2 ? 'downloading' : 'queued',
+            received: revision === 1 ? 0 : 45,
+            total: 100,
+            attempt: 1,
+          },
+        ]);
+      },
+    },
+  });
+  const clock = app.clock!;
+  clock.pause();
+  await app.keyboard.press('f1');
+  await clock.runFor(350);
+  expect(app.shows('text:排队中，先下载更急的')).toBe(true);
+  await clock.runFor(1000);
+  expect(polls >= 3).toBe(true);
+  expect(app.shows('text:已暂停，先下载更急的（已保留 45 B）')).toBe(true);
+});
