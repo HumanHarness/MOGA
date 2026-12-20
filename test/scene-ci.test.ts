@@ -221,3 +221,9 @@ test('CI checks playback reports across the Studio, native stage and worker', ()
   }
   assert.ok(!reachesFormal(['ops/tags.ts']).includes('stage'));
 });
+
+test('streamed downloads and placement select the sync model', () => {
+  for (const file of ['ops/download.ts', 'ops/chunk-fetch.ts', 'ops/cloud-fetch.ts', 'ops/write-atomic.ts']) {
+    assert.ok(reachesFormal([file]).includes('sync'), file);
+  }
+});

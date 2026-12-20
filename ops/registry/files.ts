@@ -144,7 +144,9 @@ export const FILE_OPERATIONS: Operation[] = [
         return (await liveBring(ctx.project.dir, rel)) ? [{ kind: kindOf(rel), name: rel.split('/').pop()!, path: rel }] : [];
       return i.list
         ? mediaLater(ctx.project.dir).map((x) => ({ path: x.path, size: x.size, kind: kindOf(x.path) }))
-        : fetchLater(ctx.project.dir, { only: i.path, ...reportTo(ctx) }).then((got) => (got.length && ctx.onChange?.({ op: 'fetch_media', input: i }), got));
+        : fetchLater(ctx.project.dir, { only: i.path, background: i.background, ...reportTo(ctx) }).then(
+            (got) => (got.length && ctx.onChange?.({ op: 'fetch_media', input: i }), got),
+          );
     },
   }),
   rpcOperation('source_uses', {

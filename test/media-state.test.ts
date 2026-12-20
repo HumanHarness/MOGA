@@ -72,6 +72,7 @@ test('with nothing named, the files still to come', async () => {
 test('a file on its way says how far it has got, and a failed one says why', async () => {
   const g = downloadGroup(laterKey(clip), 'app.webm', sizes[clip]!, { project: path.resolve(dir) });
   g.add(1000);
+  g.childStatus('queued');
   let [c] = await run('media_state', { path: clip });
   assert.equal(c.phase, 'downloading');
   assert.equal(c.received, 1000);

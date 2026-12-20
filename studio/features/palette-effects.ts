@@ -2,12 +2,14 @@
 // search does, and the global search finding them too): each preset of core/effect-presets.ts is a card under the 效果
 // chip, found by its name, what it does and its effect's kind. Enter adds it to the layers picked (the tab column, the
 // timeline and the graph pick the same, tsx-picked.ts), or to the one layer whose wand opened the palette; a layer
-// that cannot take a picture effect (a picture, a video, a layer with no Draw and Output) is skipped, and one notice
+// that cannot take a picture effect (a picture or a video) is skipped, and one notice
 // says how many were added and which were not. Each add is the node search's (graph-search.tsx addKind): the effect
 // goes at the end of the chain before Output; with one layer its row opens in the tab column, its values under it.
 // The sound effects' cards (palette-sounds.ts) sit under the same chip and go on sound clips the same way.
 import type { ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
+import { idsIn } from '../../core/tsx-tracks.ts';
+import { compLayers } from '../../core/tsx-dependencies.ts';
 import { EFFECT_PRESETS, presetFits } from '../../core/effect-presets.ts';
 import { tell } from '../store';
 import { here, perScope, scoped, type Win } from '../scope';
@@ -16,7 +18,6 @@ import { KIND_WORDS } from './graph-search';
 import { nodeIcon } from './node-look';
 import type { Entry } from './palette-results';
 import { tsxOpen, editTsx } from './tsx-open';
-import { findLayer } from './tsx-pick';
 import { tsxPick } from './tsx-picked';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { EFFECT_PREVIEWS } from '../presets/effects/index';
@@ -109,15 +110,13 @@ export async function applyEffect(id: string, targets: string[] = effectTargets(
   let ok = 0;
   for (const target of targets) {
     // read again for each: the write before changed the file
-    const layer = findLayer(tsxOpen()?.tree, target);
-    if (!layer || !presetFits(layer, preset).ok) {
+    const tree = tsxOpen()?.tree;
+    const layer = tree && compLayers(tree).find((l) => l.id === target);
+    if (!tree || !layer || !presetFits(layer, preset).ok) {
       skipped.push(target);
       continue;
     }
-    const node = newId(
-      preset.tag,
-      layer.children.map((c) => c.id),
-    );
+    const node = newId(preset.tag, idsIn(tree));
     const written = await editTsx({ layer: target, edit: { edit: 'add', node: { id: node, tag: preset.tag, attrs: preset.attrs }, inputs: [] } });
     if (!written) skipped.push(target);
     else {

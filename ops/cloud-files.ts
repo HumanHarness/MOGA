@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { checkedPath } from './branch-migrate.ts';
+import { inMemory } from './cloud-fetch.ts';
 import { liveDownloads } from './cloud-parallel.ts';
 import { sealOf } from './seal.ts';
 
@@ -51,35 +52,41 @@ export function written(dir: string, files: [string, ManifestFile][], cache: Rec
  * that a file is read in pieces. */
 export const hashRead = { bytes: 1 << 20 };
 
-/** A file's bytes when the file at rel already holds exactly f (its size, then its sha256), else null: a live copy
- * started again asks once more for files its last run had already put in place (its record of what was on its way
- * is from before), and downloaded each of them again. The file is read and hashed a piece at a time in one pass, into
- * the bytes it gives: read whole and hashed at once, a file of a few GB held the event loop for seconds, and one past
- * 2 GiB could not be read whole at all, so it was fetched again. The bytes are held as a download's would be, within
- * the same bound (live-sync.ts liveDownloads). */
-export async function hereAlready(dir: string, rel: string, f: ManifestFile): Promise<Uint8Array | null> {
+/** Whether the file at rel already holds exactly f (its size, then its sha256): a live copy started again asks once
+ * more for files its last run had already put in place (its record of what was on its way is from before), and
+ * downloaded each of them again. The file is read and hashed a piece at a time, into one reused piece: read whole and
+ * hashed at once, a file of a few GB held the event loop for seconds and as many bytes in memory, and one past 2 GiB
+ * could not be read whole at all, so it was fetched again. */
+export async function hereAlready(dir: string, rel: string, f: ManifestFile): Promise<boolean> {
   let file: fs.promises.FileHandle | undefined;
   try {
     const abs = checkedPath(dir, ...rel.split('/'));
-    if ((await fs.promises.stat(abs)).size !== f.size) return null;
+    if ((await fs.promises.stat(abs)).size !== f.size) return false;
     file = await fs.promises.open(abs, 'r');
-    const bytes = Buffer.allocUnsafe(f.size);
+    const piece = Buffer.allocUnsafe(Math.min(hashRead.bytes, f.size));
     const hash = crypto.createHash('sha256');
     for (let at = 0; at < f.size;) {
-      const { bytesRead } = await file.read(bytes, at, Math.min(hashRead.bytes, f.size - at), at);
-      if (!bytesRead) return null; // shorter now: being written
-      hash.update(bytes.subarray(at, at + bytesRead));
+      const { bytesRead } = await file.read(piece, 0, Math.min(piece.length, f.size - at), at);
+      if (!bytesRead) return false; // shorter now: being written
+      hash.update(piece.subarray(0, bytesRead));
       at += bytesRead;
     }
-    return 'sha256-' + hash.digest('hex') === f.sha256 ? bytes : null;
+    return 'sha256-' + hash.digest('hex') === f.sha256;
   } catch {
-    return null;
+    return false;
   } finally {
     await file?.close().catch(() => {});
   }
 }
 
-/** A live copy's download of the file at rel (live-sync.ts hubMedia): the bytes already in place when the file holds
- * them, else fetch's, within every live copy's bound in this process (cloud-parallel.ts liveDownloads). */
-export const liveDownload = (dir: string | undefined, rel: string, f: ManifestFile, fetch: () => Promise<Uint8Array>, halted?: () => boolean) =>
-  liveDownloads(f.size, async () => (dir && (await hereAlready(dir, rel, f))) || fetch(), halted);
+/** A live copy's download of the file at rel into `into` (live-sync.ts hubMedia), within every live copy's bound in
+ * this process (cloud-parallel.ts liveDownloads), counted by what it holds in memory (one chunk, cloud-fetch.ts
+ * inMemory): 'here' when the file in place already holds f, and nothing is written. */
+export const liveDownload = (
+  dir: string | undefined,
+  rel: string,
+  f: ManifestFile,
+  fetch: () => Promise<void>,
+  halted?: () => boolean,
+): Promise<'fetched' | 'here'> =>
+  liveDownloads(inMemory(f.size), async () => (dir && (await hereAlready(dir, rel, f)) ? 'here' : (await fetch(), 'fetched')), halted);
