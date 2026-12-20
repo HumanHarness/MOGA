@@ -29,6 +29,7 @@
     "bench:components": "node scripts/bench-components.ts",
     "bench:export": "node scripts/bench-export.ts",
     "bench:colour": "node scripts/bench-colour.ts",
+    "bench:stills": "node scripts/bench-clip-stills.ts",
     "bench:agent": "node scripts/agent-tokens.ts",
     "bench:empty": "node scripts/agent-empty.ts",
     "bench:usage": "node scripts/agent-usage.ts",
