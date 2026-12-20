@@ -1,15 +1,17 @@
 //! How evenly a play's film frames reached the screen (#2226), logged when it stops: the gaps between new film frames
-//! on screen against the film's frame time, the film frames real time skipped, and the times the sound was moved to
-//! the picture (#2227). A frame's time is when NSH says it is shown (`GpuFrame::shown_at`), else when it was drawn.
+//! on screen, how far each frame lands from an even cadence, the film frames real time skipped, and the times the
+//! sound was moved to the picture (#2227). A frame's time is when NSH says it is shown (`GpuFrame::shown_at`), else
+//! when it was drawn. Logged at info under `moga_native`, which a host shows with `RUST_LOG=moga_native=info`.
 //!
-//! `stage play: 1800 frames over 60.0 s at 30 fps (33.3 ms): on screen every 33.3/33.4/50.0 ms (p50/p95/max),
-//! 2 off by a display frame or more, 0 skipped, sound moved 0 times`
+//! `stage play: 1800 frames over 60.0 s at 30.000 fps (33.3 ms): on screen every 27.8/34.7/34.7 ms (p50/p95/max),
+//! off an even cadence by 6.9 ms (p5 to p95) and 6.9 ms (all), 0 skipped, sound moved 0 times`
+//!
+//! The cadence is a straight line fitted through the frames' times by their film frame, so a clock that runs a
+//! little fast or slow (the sound card's) does not count. On a display whose refresh is no multiple of the film's
+//! rate, an even play still lands up to one refresh off it (30 fps at 144 Hz: frames 4 and 5 refreshes apart), so a
+//! spread of one refresh is the best a play can do; a frame that missed its refresh adds one more.
 
 use std::time::Instant;
-
-/// A gap this far from the film's frame time is a frame shown a display frame early or late (one display frame is
-/// 6.9 ms at 144 Hz, 16.7 ms at 60 Hz).
-const OFF: f64 = 0.005;
 
 /// One play's tally.
 #[derive(Default)]
@@ -18,17 +20,17 @@ pub struct PlayStats {
     last: Option<(i64, Instant)>,
     /// seconds between consecutive film frames on screen
     gaps: Vec<f64>,
+    /// each new film frame, and when it was shown (seconds since the first)
+    shown: Vec<(i64, f64)>,
     /// film frames real time skipped
     skipped: u64,
-    frames: u64,
     began: Option<Instant>,
 }
 
 impl PlayStats {
     /// Film frame `film` is new on screen at `at`.
     pub fn shown(&mut self, film: i64, at: Instant) {
-        self.began.get_or_insert(at);
-        self.frames += 1;
+        let began = *self.began.get_or_insert(at);
         if let Some((last, then)) = self.last {
             if film == last + 1 {
                 self.gaps
@@ -37,37 +39,59 @@ impl PlayStats {
                 self.skipped += (film - last - 1) as u64;
             }
         }
+        self.shown
+            .push((film, at.saturating_duration_since(began).as_secs_f64()));
         self.last = Some((film, at));
     }
 
     /// The play stopped: its line, at `fps`, with the sound's moves (None when it had no sound). None for a play
-    /// that showed fewer than two frames. The tally starts again.
+    /// that showed fewer than three frames. The tally starts again.
     pub fn stopped(&mut self, fps: f64, sound_moves: Option<u64>) -> Option<String> {
         let stats = std::mem::take(self);
         let (Some(began), Some((_, end))) = (stats.began, stats.last) else {
             return None;
         };
-        if stats.gaps.is_empty() {
+        if stats.gaps.is_empty() || stats.shown.len() < 3 {
             return None;
         }
         let per = 1.0 / fps.max(1.0);
         let mut gaps = stats.gaps;
         gaps.sort_by(f64::total_cmp);
-        let at = |q: f64| gaps[((gaps.len() - 1) as f64 * q).round() as usize] * 1000.0;
-        let off = gaps.iter().filter(|g| (*g - per).abs() > OFF).count();
+        let mut off = off_cadence(&stats.shown);
+        off.sort_by(f64::total_cmp);
+        let q = |v: &[f64], q: f64| v[((v.len() - 1) as f64 * q).round() as usize] * 1000.0;
         Some(format!(
             "stage play: {} frames over {:.1} s at {fps:.3} fps ({:.1} ms): on screen every {:.1}/{:.1}/{:.1} ms \
-             (p50/p95/max), {off} off by a display frame or more, {} skipped, sound moved {}",
-            stats.frames,
+             (p50/p95/max), off an even cadence by {:.1} ms (p5 to p95) and {:.1} ms (all), {} skipped, sound moved {}",
+            stats.shown.len(),
             end.saturating_duration_since(began).as_secs_f64(),
             per * 1000.0,
-            at(0.5),
-            at(0.95),
-            at(1.0),
+            q(&gaps, 0.5),
+            q(&gaps, 0.95),
+            q(&gaps, 1.0),
+            q(&off, 0.95) - q(&off, 0.05),
+            q(&off, 1.0) - q(&off, 0.0),
             stats.skipped,
             sound_moves.map_or("(no sound)".to_owned(), |n| format!("{n} times")),
         ))
     }
+}
+
+/// How far each frame's time is from the straight line fitted through `(film, time)` by least squares (seconds).
+fn off_cadence(shown: &[(i64, f64)]) -> Vec<f64> {
+    let n = shown.len() as f64;
+    let (mx, my) = shown
+        .iter()
+        .fold((0.0, 0.0), |(x, y), (f, t)| (x + *f as f64 / n, y + t / n));
+    let (sxy, sxx) = shown.iter().fold((0.0, 0.0), |(sxy, sxx), (f, t)| {
+        let dx = *f as f64 - mx;
+        (sxy + dx * (t - my), sxx + dx * dx)
+    });
+    let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+    shown
+        .iter()
+        .map(|(f, t)| t - (my + slope * (*f as f64 - mx)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -75,25 +99,39 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
+    /// 30 fps at 144 Hz, played evenly: frames land 4 and 5 refreshes apart, within one refresh of an even cadence;
+    /// a frame that missed its refresh is one more refresh off, and a skipped frame is counted.
     #[test]
-    fn a_play_is_told_by_its_gaps_on_screen() {
-        let mut stats = PlayStats::default();
+    fn a_play_is_told_by_its_cadence_on_screen() {
+        let refresh = 1.0 / 144.0;
         let start = Instant::now();
-        for film in 0..30 {
-            // every third frame a display frame (16.7 ms) late, and frame 20 skipped
-            if film == 20 {
-                continue;
+        let play = |late: Option<i64>| {
+            let mut stats = PlayStats::default();
+            for film in 0..300i64 {
+                if film == 200 {
+                    continue;
+                }
+                // the first refresh at or after the frame is due, 1.001 × the film's rate (a card a little fast)
+                let due = film as f64 / 30.0 / 1.001;
+                let mut at = (due / refresh).ceil() * refresh;
+                if late == Some(film) {
+                    at += refresh;
+                }
+                stats.shown(film, start + Duration::from_secs_f64(at));
             }
-            let late = if film % 3 == 0 { 0.0167 } else { 0.0 };
-            stats.shown(
-                film,
-                start + Duration::from_secs_f64(film as f64 / 30.0 + late),
-            );
-        }
-        let line = stats.stopped(30.0, Some(0)).unwrap();
-        assert!(line.contains("29 frames"), "{line}");
-        assert!(line.contains("1 skipped"), "{line}");
-        assert!(line.contains("sound moved 0 times"), "{line}");
-        assert!(stats.stopped(30.0, None).is_none());
+            stats.stopped(30.0, Some(0)).unwrap()
+        };
+        let even = play(None);
+        assert!(even.contains("299 frames"), "{even}");
+        assert!(even.contains("1 skipped"), "{even}");
+        assert!(even.contains("sound moved 0 times"), "{even}");
+        let all = |line: &str| -> f64 {
+            let (_, rest) = line.split_once("(p5 to p95) and ").unwrap();
+            rest.split(' ').next().unwrap().parse().unwrap()
+        };
+        assert!(all(&even) <= 7.0, "{even}");
+        let late = play(Some(100));
+        assert!(all(&late) > 9.0, "{late}");
+        assert!(PlayStats::default().stopped(30.0, None).is_none());
     }
 }
