@@ -88,7 +88,8 @@ const NEXT: Record<SyncWord, string> = {
     'The project is end-to-end encrypted and this device has no key to it: its new media stays saved here, unsent, until the person unlocks this device with their recovery key (e2ee_unlock); then it goes by itself.',
   unconfirmed: 'Sent; waiting for the room to confirm. Nothing to do: it is never sent twice.',
   pending: 'Saved here; sent as soon as it can be. Nothing to do.',
-  review: 'The writer of some files could not be verified after an interrupted request. Review the local copies listed in review before restoring any edits.',
+  review:
+    'The writer of some files could not be verified after an interrupted request. Review the local copies listed in review before restoring any edits. Move reviewed copies out of the folder and restart to dismiss this warning.',
   synced: 'The room has every change made here.',
 };
 /** Said after the next step when an undo or redo did not take (undoSkipped). */

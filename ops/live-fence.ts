@@ -9,6 +9,7 @@ import * as history from './history.ts';
 import type { Attribution, Persons, Run, SyncStatus } from './live-options.ts';
 import type { CopyKeep } from './live-keep.ts';
 import { syncedBytes } from './sync-kinds.ts';
+import { markReview, pendingReview } from './live-review.ts';
 import { Unread } from './live-unread.ts';
 
 /** What a copy (ops/live-copy.ts) lends its fence: its turn of work and its lock, the files changed here (its dirty
@@ -48,6 +49,7 @@ export class Fences {
   constructor(dir: string, copy: FenceCopy) {
     this.dir = dir;
     this.copy = copy;
+    this.aside.push(...pendingReview(dir));
   }
   stop() {
     this.stopped = true;
@@ -122,6 +124,7 @@ export class Fences {
       // Include deletions: a missing local file has no entry in read().
       for (const f of aside) if (!(f in local)) local[f] = undefined;
       const kept = setAside(this.dir, { id: run.ask }, shadow, local, theirs, c.persons?.(recovery, restore));
+      markReview(this.dir, run.ask, run.chat, [...review]);
       if (turns && kept.files.includes(chat)) kept.back[chat] = personalConversation(local[chat], shadow[chat], run, turns);
       c.write(kept.files, kept.back);
       c.agree(kept.files.filter((f) => same(kept.back[f], shadow[f])));
@@ -154,15 +157,20 @@ export class Fences {
       for (const f of later) this.later.add(f);
       const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
       const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
+      const review =
+        run.historyHead !== undefined && !afterMarker(this.dir, run.historyHead)
+          ? kept.files.filter((f) => f in local && local[f] !== undefined && !f.startsWith('chats/'))
+          : [];
+      markReview(this.dir, ask.id, ask.chat, review);
       c.write(kept.files, kept.back);
       // A restored file can still carry the person's edits. Keep those pending even after recording the write's stamp.
       c.agree(kept.files.filter((f) => same(kept.back[f], shadow[f])));
       const said = !only || kept.files.length;
-      return { ...kept, later, chat: said ? noteFenced(this.dir, ask, why, landed, kept, local) : undefined };
+      return { ...kept, later, review, chat: said ? noteFenced(this.dir, ask, why, landed, kept, local) : undefined };
     });
     // stopped meanwhile: nothing written, set aside once the copy starts again
     if (out === 'stopped') return this.retry(() => c.queue(() => this.fence(ask, why, landed, run, only)));
-    if (out?.files.length) this.aside.push({ ask: ask.id, chat: ask.chat, files: out.files, dir: out.dir });
+    if (out?.files.length) this.aside.push({ ask: ask.id, chat: ask.chat, files: out.files, dir: out.dir, ...(out.review.length && { review: out.review }) });
     if (out?.chat) c.wrote(out.chat, out.files);
     if (out?.later.length) this.retry(() => c.queue(() => this.fence(ask, why, landed, run, out.later)));
   }

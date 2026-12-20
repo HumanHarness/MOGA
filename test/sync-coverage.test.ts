@@ -53,7 +53,7 @@ test('every live kind reaches the correct scanner and a full private save', () =
 });
 
 test('the native sender lock and fenced files stay on the device', () => {
-  const local = ['.moga/sync.lock', '.moga/fenced/ask/chats/chat.json'];
+  const local = ['.moga/sync.lock', '.moga/fenced/ask/chats/chat.json', '.moga/fence-review/ask/chat/chats/chat.json'];
   const dir = project({ 'moga.json': {}, ...Object.fromEntries(local.map((f) => [f, '{}'])) });
   const { manifest } = manifestOf(dir, 'coverage');
   for (const f of local) {

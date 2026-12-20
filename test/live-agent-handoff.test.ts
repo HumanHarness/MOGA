@@ -797,10 +797,33 @@ async function crashCreate(t: TestContext, at: 'executed' | 'late' | 'written', 
       assert.equal(fs.readFileSync(path.join(home.dir, entry.dir, f), 'utf8'), f === mine ? '{"personal":true}' : '{"stale":true}');
     }
     await home.kill();
+    const markerFile = path.join(home.dir, '.moga/fence-review', ask.id, ask.chat, mine);
+    fs.writeFileSync(markerFile, '{'); // no JSON body can be trusted across a crash
     home.start();
     await until(() => home.state === 'live', 'second restart');
     assert.ok(home.fenced.find((x) => x.ask === ask.id)?.review?.includes(mine), 'review survives second restart');
-    assert.doesNotMatch(JSON.stringify(room.applied), /unrecorded.json|mine.json/);
+    const { syncOverview } = await import('../ops/sync-state.ts');
+    const status = () =>
+      syncOverview({
+        liveSync: { room: 'agents', rev: 1, state: 'live', fenced: home.fenced },
+        auto: false,
+        signedIn: true,
+        project: null,
+        snapshot: null,
+        last: null,
+        syncing: false,
+      });
+    assert.equal(status().state, 'review');
+    await home.kill();
+    const folder = path.join(home.dir, '.moga', 'fenced', ask.id);
+    for (const file of home.fenced.flatMap((entry) => entry.review ?? [])) {
+      fs.renameSync(path.join(folder, file), path.join(home.dir, '.moga', path.basename(file)));
+    }
+    home.start();
+    await until(() => home.state === 'live', 'reviewed copies moved away');
+    assert.equal(status().state, 'synced');
+    assert.ok(!fs.existsSync(markerFile));
+    assert.doesNotMatch(JSON.stringify(room.applied), /unrecorded.json|mine.json|fence-review/);
   }
   if (at === 'written') {
     if (marker === 'legacy' || marker === 'gap') {
