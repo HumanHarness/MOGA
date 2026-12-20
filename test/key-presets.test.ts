@@ -169,3 +169,24 @@ test('a preset takes a key from everywhere only where it says so', () => {
       assert.ok(all, `${id} takes ${k}, which nothing has everywhere`);
     }
 });
+
+test('layer edit shortcuts coexist with B, the track presets and personal bindings', () => {
+  for (const os of PLATFORMS) {
+    for (const layers of CHOICES.layers!) {
+      const key = (action: string) => keysIn('layers', action, PRESETS, { layers }, {}, os);
+      assert.equal(key('cut'), 'mod+x');
+      assert.equal(key('delete'), 'backspace');
+      assert.equal(key('forward-delete'), 'delete');
+      assert.equal(key('split-alternate') ?? key('split'), 'mod+shift+d');
+      assert.equal(keysIn('layers', 'cut', PRESETS, { layers }, { 'layers:cut': 'alt+x' }, os), 'alt+x');
+    }
+    assert.equal(presetKeys('all', 'copy', PRESETS, {}, os), 'mod+c');
+    assert.equal(presetKeys('all', 'paste-keys', PRESETS, {}, os), 'mod+v');
+    for (const tracks of CHOICES.tracks!) {
+      const key = (action: string) => presetKeys('tracks', action, PRESETS, { tracks }, os);
+      assert.ok([key('delete'), key('forward-delete'), key('ripple-delete')].includes('delete'));
+      assert.equal(key('cut'), null);
+      assert.equal(key('split-alternate'), null);
+    }
+  }
+});

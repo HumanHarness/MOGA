@@ -4,7 +4,7 @@
 // is tsx-picked.ts.
 import { refsOf } from '../../core/node-edits.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
-import { namedIn } from './graph-model.ts';
+import { compLayers, namedIn } from './graph-model.ts';
 
 export type TsxPick =
   | { kind: 'none' }
@@ -26,6 +26,18 @@ export function findLayer(tree: TsxTree | null | undefined, id: string): TsxEl |
   };
   const root = tree?.root[0];
   return root ? look(root.children) : null;
+}
+
+/** A card dropped on a drawing goes to the innermost layer that takes it. After a text's
+ * first effect its glyphs come from a Text node, so skip that node and keep looking. */
+export function effectLayerAt(tree: TsxTree | undefined, ids: string[], takes: (el: TsxEl) => boolean): string | null {
+  const layers = tree ? compLayers(tree) : [];
+  for (const id of ids) {
+    const layer = layers.find((el) => el.id === id);
+    if (layer && takes(layer)) return id;
+  }
+  // The usual notice names the unsupported target.
+  return ids[0] ?? null;
 }
 
 /** A `<Layer>` of the composition by id, or null (findLayer's match that is a layer). */
