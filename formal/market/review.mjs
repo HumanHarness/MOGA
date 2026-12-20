@@ -415,3 +415,16 @@ test('built stage registers Latin once, then only the additional subset for a se
   assert.deepEqual(added, ['Roboto', 'Noto']);
   assert.deepEqual(requests, ['/runtime/stage.html', '/assets/stage.css', '/assets/latin.woff2', '/assets/cn.woff2']);
 });
+test('dot-field and longer clips reserve space through whole seconds and minutes', () => {
+  const format = fragment('studio/features/market-items.tsx', 'export function lengthOf', '/** The peaks').replace('export function', 'function');
+  const width = fragment('studio/features/market-player.tsx', 'function timeWidth', '/** ▶');
+  const { lengthOf, timeWidth } = runInNewContext(format + width + '({lengthOf,timeWidth})');
+  for (const duration of [5, 9.9, 10, 59.99, 60, 601, 6000, 36000]) {
+    const reserved = timeWidth(duration);
+    for (const t of [0, 0.1, 3.9, 4, 4.1, 4.99, 5, 9.9, 10, 59.99, 60, 600, duration]) {
+      if (t > duration) continue;
+      const label = lengthOf(t) + ' / ' + lengthOf(duration);
+      assert.ok(label.length * 7 <= reserved, label);
+    }
+  }
+});

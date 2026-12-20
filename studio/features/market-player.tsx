@@ -42,6 +42,12 @@ export function ownTime(o: { length?: number; fps?: number; playing?: boolean; o
   return { time, at, length, playing };
 }
 
+/** Reserve seven pixels per label-medium character, including tenths even on a long clip. */
+function timeWidth(duration: number) {
+  const total = lengthOf(duration).length;
+  return 7 * (Math.max('9.9 s'.length, total) + ' / '.length + total);
+}
+
 /** ▶/❚❚, the play bar and where it is of how long, as under the preview's frame. `testID` names the row's parts:
  * `<testID>-play`, `-bar`, `-time`. */
 export function MediaBar(props: { time: TimeSource; title: string; disabled?: boolean; onDown?: () => void; testID: string }) {
@@ -77,7 +83,8 @@ export function MediaBar(props: { time: TimeSource; title: string; disabled?: bo
         />
       </View>
       <Text
-        class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
+        class="shrink-0 text-right tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
+        style={{ width: timeWidth(time().length()) }}
         testID={`${props.testID}-time`}
       >{`${lengthOf(time().at())} / ${lengthOf(time().length())}`}</Text>
     </View>
