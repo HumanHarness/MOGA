@@ -8,11 +8,11 @@
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
-import { scoped, scopedComputed } from '../scope';
+import { here, scoped, scopedComputed } from '../scope';
 import { activeTab, asset, composition, previewRevision, reference, tell, tsxOpen } from '../store';
 import { enginePreview, supportsNativePreview } from './preview-quality';
 import { handsDoc } from './stage-asks';
-import { WEB } from '../api';
+import { base, inAppStage, WEB } from '../api';
 
 /** The file of the composition in TSX in front (studio/features/tsx-open.ts), which the preview loads; null otherwise. */
 export const tsxShown = scopedComputed(() => (activeTab()?.kind === 'tsx' ? (tsxOpen()?.path ?? null) : null));
@@ -50,6 +50,55 @@ export const stagePage = scopedComputed(() =>
 /** Whether the stage's page fetches what it draws, asking the Studio where it cannot reach MOGA (the engine's page,
  * runtime/engine-stage.ts, the web version's too), rather than being handed its document. */
 export const asksItself = () => untracked(stagePage) === 'engine-stage';
+
+export const stageAddress = scopedComputed(() => `${base()}/runtime/${stagePage()}.html`);
+const fetchedStage = scoped<{ url: string; html: string } | null>(null);
+// A TSX tab can mount before its engine page arrives. Never mount the previous page under the new base URL.
+export const stageHtml = scopedComputed(() => {
+  const fetched = fetchedStage();
+  return fetched && fetched.url === stageAddress() ? fetched.html : '';
+});
+
+export function remountStage() {
+  const w = here();
+  const fetched = untracked(fetchedStage);
+  fetchedStage.set(null);
+  queueMicrotask(() =>
+    w.run(() => {
+      if (!untracked(fetchedStage)) fetchedStage.set(fetched);
+    }),
+  );
+}
+
+/** NSH puts its message bridge into the page. Only the current request may supply that page. */
+export function fetchStageHtml(onStart: () => void) {
+  const url = stageAddress();
+  let active = true;
+  const set = (html: string) => {
+    if (!active || untracked(stageAddress) !== url) return;
+    onStart();
+    fetchedStage.set({ url, html });
+  };
+  const w = here();
+  // MOGA in the phone app: the stage opens as a page of the engine's site (stageSrc), not as this HTML
+  if (inAppStage(base())) {
+    set('in-app');
+    return;
+  }
+  // a desktop draws natively (stage-view.tsx), with no page to fetch
+  if (nativeStageShown()) {
+    set('native');
+    return;
+  }
+  fetch(url)
+    .then((r) => r.text())
+    .then((html) => w.run(() => set(html)))
+    .catch(() => w.run(() => set('')));
+  // After A → B → A even the address matches the first request again.
+  return () => {
+    active = false;
+  };
+}
 
 /** A load's `error` from the engine page (no WebGPU in the web view, something the converter cannot draw exactly) is
  * no failure: the composition goes back to the DOM stage, whose page is fetched again. False for the DOM stage's own,

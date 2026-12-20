@@ -13,8 +13,8 @@ import { aroundWheel } from './preview-wheel';
 import { middleHeld, previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import { frameLayout, noteFrame } from './pick-toolbar';
 import type { Region } from '../api';
-import { rpc, WEB } from '../api';
-import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
+import { WEB } from '../api';
+import { activeTab, asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration } from '../store';
 import { CommentButton, StillPane } from './item-notes';
 import { viewOnlyNow } from './read-only';
 import { TsxCode } from './tsx-code-panel';
@@ -65,16 +65,18 @@ import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
-import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { bind, here, scopedComputed, scopeEffect } from '../scope';
+import { CopyNote } from './preview-copy-note';
 import { LinearProgress } from '../ui/progress';
 import { layoutDragging } from '../ui/collapse';
 import { StageFrame } from './stage-frame';
 import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { PenOverlay, penPress, penMove, penRelease, resetPen } from './pen-tool';
-import { tsxShown } from './stage-page';
+import { tsxShown, stageHtml } from './stage-page';
+import { tsxState } from './tsx-open';
 import { canvasHover } from './element-hover';
 import { frameEffectDrop } from './preview-effect-drop';
-import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
+import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
 import { Outlines, regionNow } from './preview-outlines';
@@ -442,58 +444,12 @@ function Canvas(props: {
 
 // a composition in TSX is shown by the engine page (stage-page.ts)
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem() || tsxShown()));
+/** The frame stands, its stage page loading, from the moment a TSX tab is in front: the page's script and Wasm start
+ * while read_tsx is still under way rather than after it, and its skeleton shows in place of the empty preview. */
+const framed = scopedComputed(() => showing() || (activeTab()?.kind === 'tsx' && !!tsxState().path));
 /** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
 const sourceItem = () => docItem() || (composition() && layerSource() ? `composition:${composition()}` : '');
 const still = () => !!(tsxShown() && layerSource()) || !!((mediaFile() && !soundTab()) || marketOn() || (sourceItem() && (!layerFocus() || layerSource())));
-
-/**
- * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
- * 也改原件 writes it back over the original there, after one confirmation, as a version the original project keeps.
- */
-const confirming = scoped(false);
-const wrote = scoped('');
-scopeEffect(() => {
-  composition();
-  asset();
-  confirming.set(false);
-  wrote.set('');
-});
-function CopyNote() {
-  const from = computed(() => timeline()?.from ?? null);
-  const where = () => from()?.projectName ?? tr('common.another_project');
-  const write = async () => {
-    const w = here();
-    const kind = composition() ? 'composition' : 'asset';
-    await rpc('update_original', { kind, name: composition() || asset() }, w);
-    await w.run(() => {
-      confirming.set(false);
-      wrote.set(tr('preview.wrote_back', { where: where() }));
-      return refresh();
-    });
-  };
-  return (
-    <If when={from()}>
-      <View
-        class="mx-(--space-7) mb-(--space-2) flex-row flex-wrap items-center gap-(--space-3) rounded-(--radius-lg) bg-secondary-container px-(--space-4) py-(--space-2)"
-        testID="copy-note"
-      >
-        <Icon name="folder-input" size={16} tone="on-secondary-container" />
-        <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container">
-          {wrote() || (confirming() ? tr('preview.write_back_confirm', { where: where(), name: from()!.name }) : tr('preview.copied_from', { where: where() }))}
-        </Text>
-        <If when={!wrote()}>
-          <If
-            when={confirming()}
-            else={<Button label={tr('preview.update_original')} variant="text" size="sm" onPress={() => confirming.set(true)} testID="update-original" />}
-          >
-            <Button label={tr('common.cancel')} variant="text" size="sm" onPress={() => confirming.set(false)} testID="update-original-cancel" />
-            <Button label={tr('preview.write_back')} variant="tonal" size="sm" onPress={() => void write()} testID="update-original-confirm" />
-          </If>
-        </If>
-      </View>
-    </If>
-  );
-}
 
 /** The frame while the stage loads: a pulsing block at the composition's size with its name, format and how far the load
  * is, then why it waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
@@ -601,9 +557,9 @@ export function PreviewPane() {
     width: Math.max(0, fullRoom().width - FRAME_LEFT - FRAME_RIGHT),
     height: Math.max(0, fullRoom().height - FRAME_TOP),
   }));
-  const canvasMode = () => showing() && !comparing() && !soundTab();
+  const canvasMode = () => framed() && !comparing() && !soundTab();
   // the room is a canvas the frame sits on, zoomed and moved (preview-zoom.tsx)
-  const zoom = previewZoom(fullRoom, () => !canvasMode(), CANVAS_INSET);
+  const zoom = previewZoom(fullRoom, () => comparing() || !showing() || soundTab(), CANVAS_INSET);
   const shown = zoom.shown;
   /** The canvas: the preview's whole room, in the frame's points from its top left (negative where it reaches past it). */
   const canvasArea = () => ({ x: -shown().image.x, y: -shown().image.y, w: shown().room.width, h: shown().room.height });
@@ -651,7 +607,7 @@ export function PreviewPane() {
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
-                <If when={showing()} else={<Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+                <If when={framed()} else={<Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
                     {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>

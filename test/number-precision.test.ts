@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { numberKind, numberPrecision, shownNumber, typedNumber } from '../core/number-precision.ts';
+import { longestNumber, numberKind, numberPrecision, shownNumber, typedNumber } from '../core/number-precision.ts';
 
 const FORMAT = path.join(import.meta.dirname, '../engine/format/src/format.rs');
 
@@ -54,4 +54,17 @@ test('the value being typed is the value as written, without float dust', () => 
   assert.equal(typedNumber(540.25), '540.25');
   assert.equal(typedNumber(0.1 + 0.2), '0.3');
   assert.equal(shownNumber(-0.001, 2), '0');
+});
+
+test('the longest number of a range is never shorter than a number shown from it', () => {
+  for (const [min, max, decimals] of [
+    [0, 1, 2],
+    [-360, 360, 1],
+    [-1000, 1000, 2],
+    [0, 100, 0],
+    [-0.5, 0.9, 2],
+  ] as const) {
+    const room = longestNumber(min, max, decimals);
+    for (let k = 0; k <= 997; k++) assert.ok(shownNumber(min + ((max - min) * k) / 997, decimals).length <= room, `${min}..${max} at ${k}`);
+  }
 });
