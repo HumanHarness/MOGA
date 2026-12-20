@@ -11,6 +11,7 @@ import { isBytes, type Ask, type Files } from '../core/sync-patch.ts';
 import { Fences } from '../ops/live-fence.ts';
 import { LiveSync, type LiveSyncOptions, type MediaMover } from '../ops/live-sync.ts';
 import { Arrived, Unread } from '../ops/live-unread.ts';
+import { gate } from './live-ask-devices.ts';
 import { busy, memoryRoom, project, tick } from './live-room.ts';
 
 Unread.RETRY = 50;
@@ -210,8 +211,8 @@ test('an old download finishing after restart cannot publish or block its replac
   });
   await until(() => shaHere(two.dir, X) === sha(a), 'first clip received');
   await two.idle();
-  const old = Promise.withResolvers<void>();
-  const fresh = Promise.withResolvers<void>();
+  const old = gate();
+  const fresh = gate();
   let first = '';
   let second = '';
   let stopped = false;
