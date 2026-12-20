@@ -103,7 +103,7 @@ for (const seed of [811, 812])
       return runRpcOperation('info', {}, ctx);
     };
     let state = seed;
-    const pick = <T>(list: T[]) => list[(state = (Math.imul(state, 1664525) + 1013904223) >>> 0) % list.length]!;
+    const pick = <T>(list: readonly T[]) => list[(state = (Math.imul(state, 1664525) + 1013904223) >>> 0) % list.length]!;
     const file = (name: string) => 'compositions/' + name + '.tsx';
     const names = ['red', 'blue', 'green', 'yellow'];
     const live = new Map<string, string>();
