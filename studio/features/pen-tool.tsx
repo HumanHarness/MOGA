@@ -75,8 +75,9 @@ export function undoPoint() {
 export function finishPen(closed = false) {
   if (cancelShape()) return true;
   const d = current(),
-    root = tsxOpen()?.tree.root[0];
-  if (!d || !root) return active() && cancelEdit();
+    tree = tsxOpen()?.tree,
+    root = tree?.root[0];
+  if (!d || !tree || !root) return active() && cancelEdit();
   resetPen();
   if (d.points.length < 2) return true;
   const picked = root.children.find((c) => c.tag === 'Layer' && c.id === d.layer);
@@ -94,7 +95,7 @@ export function finishPen(closed = false) {
   const local =
     picked && box?.flat ? inLayer(d.points, box.matrix, [box.anchorX, box.anchorY]) : !box && translated ? inLayer(d.points, [1, 0, 0, 1, x, y], [0, 0]) : null;
   const layer = local ? picked : null;
-  const id = freeId('path', layer ? new Set(layer.children.map((c) => c.id)) : idsIn({ root: [root] }));
+  const id = freeId('path', layer ? new Set(layer.children.map((c) => c.id)) : idsIn(tree));
   const attrs: Record<string, string> = pathAttrs(local ?? d.points, closed, penStyle());
   if (!layer) attrs.start = '{' + d.start + '}';
   void editTsx({ layer: layer?.id ?? null, edit: { edit: 'add', node: { tag: 'Path', id, attrs } } });

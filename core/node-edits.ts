@@ -6,7 +6,7 @@
 // refused here, with the reason, and changes nothing. The engine reads the same rules (engine/format/src/format.rs `drawn`,
 // `inputs`); formal/node-lint models them. Pure: a write answers a new layer and never changes the one it was given.
 
-import { canonValue, freeId, type TsxEl } from './tsx-tree.ts';
+import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { idsIn, isTrackTree } from './tsx-tracks.ts';
 
 /** What a node of each kind takes in `in`: its least and most inputs, all Paths, (`any`) any node that is drawn, as a
@@ -597,7 +597,7 @@ export function editTop(comp: TsxEl, e: NodeEdit): Written {
   switch (e.edit) {
     case 'add': {
       if (SHAPES.has(e.node.tag)) {
-        const tree = { root: [comp] };
+        const tree: TsxTree = { $tsx: 1, tops: [], form: 'value', root: [comp] };
         if (isTrackTree(tree) || comp.children.some((c) => c.tag === 'Track')) return refuse('A path needs a layer composition');
         const taken = idsIn(tree);
         if (taken.has(e.node.id)) return refuse('That layer id is taken');
