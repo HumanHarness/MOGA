@@ -92,6 +92,80 @@ test('timeline at a time gives each element drawn, its box and where it sits', a
   assert.ok(both[1]!.elements.find((e) => e.element === 'plate')!.box.x > plate.box.x, 'the plate moves right');
 });
 
+test('authored groups keep their ownership even when their names and order match a generated effect pair', async () => {
+  const { ctx } = project(`export default (
+    <Composition id="film" width={640} height={360} duration={4} fps={30}>
+      <Group id="a"><Group id="a:shape"><Rect id="left" x={40} y={50} w={20} h={20} /></Group></Group>
+      <Group id="a:picture"><Rect id="right" x={90} y={50} w={20} h={20} /></Group>
+    </Composition>
+  );`);
+  const frame = (await registry.run('elements_at', { composition: 'film', t: 1 }, ctx)) as PlacedFrame;
+  const parents = new Map(frame.elements.map((e) => [e.element, e.in]));
+  assert.equal(parents.get('left'), 'a:shape');
+  assert.equal(parents.get('right'), 'a:picture');
+  const overview = (await registry.run('timeline', { composition: 'film' }, ctx)) as TimelineOverview;
+  assert.deepEqual(
+    overview.tracks.map((t) => t.track),
+    ['a', 'a:shape', 'left', 'a:picture', 'right'],
+  );
+});
+
+test('a generated picture cannot move a namesake group or take its distance to a pick', async () => {
+  const { ctx } = project(`export default (
+    <Composition id="film" width={640} height={360} duration={3} fps={30}>
+      <Rect id="target" x={350} y={100} w={20} h={20} />
+      <Group id="a:picture"><Rect id="s" x={100} y={100} w={40} h={40} /></Group>
+      <Layer id="other">
+        <Rect id="u" x={250} y={100} w={40} h={40} />
+        <Draw id="draw" in={[ref("u")]} />
+        <Shadow id="a" x={70} y={40} blur={6} in={ref("draw")} />
+        <Output id="out" in={ref("a")} />
+      </Layer>
+    </Composition>
+  );`);
+  const input = { composition: 'film', t: 1.5 };
+  const frame = (await registry.run('elements_at', { ...input, near: ['target'] }, ctx)) as PlacedFrame;
+  assert.deepEqual(
+    frame.elements.filter((e) => e.element === 'a:picture' || e.element === 'u').map((e) => [e.element, e.box.x, e.gap]),
+    [
+      ['u', 230, 70],
+      ['a:picture', 80, 220],
+    ],
+  );
+  const span = (await registry.run('timeline', { ...input, to: 1.8 }, ctx)) as PlacedStretch;
+  const group = span.elements.filter((e) => e.element === 'a:picture');
+  assert.equal(group.length, 1);
+  assert.equal(group[0]!.box.x, 80);
+  assert.equal(group[0]!.boxTo, undefined);
+});
+
+test('near ranks each copy by its own box and accepts a picked child path', async () => {
+  const { ctx } = project(`export default (
+    <Composition id="film" width={640} height={360} duration={4} fps={30}>
+      <Rect id="pick" x={30} y={50} w={20} h={20} />
+      <Group id="far" start={1}><Rect id="face" x={240} y={50} w={20} h={20} /></Group>
+      <Group id="close"><Rect id="face" x={80} y={50} w={20} h={20} /></Group>
+    </Composition>
+  );`);
+  const near = async (element: string, t: number) => {
+    const frame = (await registry.run('elements_at', { composition: 'film', t, near: [element] }, ctx)) as PlacedFrame;
+    return frame.elements.map((e) => [e.element, e.in, e.gap]);
+  };
+  assert.ok((await near('close/face', 0)).some(([id, , gap]) => id === 'pick' && gap === 30));
+  assert.deepEqual(
+    (await near('pick', 2)).filter(([id]) => id === 'face'),
+    [
+      ['face', 'close', 30],
+      ['face', 'far', 190],
+    ],
+  );
+  assert.deepEqual(
+    (await near('close/face', 2)).filter(([id]) => id === 'face'),
+    [['face', 'far', 140]],
+  );
+  assert.ok(!(await near('face', 2)).some(([id]) => id === 'face'));
+});
+
 test('a stretch says when each element is first and last seen, and where it went', async () => {
   const { ctx } = project();
   const s = (await registry.run('timeline', { composition: 'film', t: 0, to: 4 }, ctx)) as PlacedStretch;
