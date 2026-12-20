@@ -574,6 +574,7 @@ fn run() -> Result<(), String> {
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
     gpu.set_view(view.as_ref());
+    painter.draws_with(&gpu);
     // how many <Html> frames were read from disk, drawn and kept, said when the run ends
     let page_counts: Option<std::rc::Rc<std::cell::Cell<moga_gpu::outside::cache::Counts>>> =
         match outside.as_deref() {
@@ -1180,6 +1181,7 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(device_fonts);
+    session.painter.draws_with(&gpu);
     // with --media, a project's: its pictures and clips found in its folder, and the faces a source loaded draws with
     // found as `--source` finds them (the stage's, the packs', the project's), each added the first time a source uses it
     let mut faces = vec![];

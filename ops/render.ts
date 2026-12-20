@@ -26,7 +26,7 @@ import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
 import { soundReport, type SoundReport } from '../core/sound-track.ts';
-import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
+import { audioCodecOf, ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium, letGo } from './chromium.ts';
 import { drained, JobRunner, leasePages, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
@@ -500,18 +500,16 @@ export class Renderer extends JobRunner {
       );
       const { r, encoded } = yield* chromium;
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
-      const mixed = !c.meta.sounds?.length
-        ? undefined
-        : yield* attempt('sound', async () =>
-            mixSounds(
-              this.project.dir,
-              partial,
-              c.meta.sounds!,
-              range.fromFrame / c.meta.fps,
-              (range.toFrame - range.fromFrame) / c.meta.fps,
-              o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
-            ),
-          );
+      const audio = audioCodecOf(o.encode?.codec ?? ENCODE_DEFAULTS.final.codec, o.encode);
+      const mixed =
+        !c.meta.sounds?.length || audio === 'none'
+          ? undefined
+          : yield* attempt('sound', async () =>
+              mixSounds(this.project.dir, partial, c.meta.sounds!, range.fromFrame / c.meta.fps, (range.toFrame - range.fromFrame) / c.meta.fps, {
+                codec: audio,
+                kbps: o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
+              }),
+            );
       const sound = soundReport(mixed);
       fs.renameSync(partial, o.out);
       const k = o.scale ?? 1;

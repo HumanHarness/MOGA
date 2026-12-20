@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createContext, type Context } from '../ops/context.ts';
+import { openLease } from '../ops/extension-access.ts';
 import { REPO } from './helpers.ts';
 
 export const FILE = 'compositions/wind.tsx';
@@ -40,3 +41,9 @@ export function extension(change: Record<string, unknown> = {}, dir = temp('exte
 }
 export const asks = (...operations: string[]) => ({ grants: { operations } });
 export const move = (x: number, more: Record<string, unknown> = {}) => ({ path: FILE, sets: [{ element: 'badge', attr: 'x', value: `{${x}}` }], ...more });
+/** A lease for an extension whose panel the person bound to the badge's x. */
+export function bound(id: string, dir: string) {
+  const lease = openLease(id, dir);
+  lease.reach = { path: FILE, element: 'badge', attrs: ['x'] };
+  return lease;
+}

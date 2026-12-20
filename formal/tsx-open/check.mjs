@@ -7,11 +7,13 @@ import { check } from '../tlc.mjs';
 const here = path.dirname(new URL(import.meta.url).pathname);
 
 const EXPECT = {
-  // one request in flight at a time, a read asked for meanwhile owed: the tab ends on the file, no edit is dropped,
-  // the revision follows the text
+  // one request in flight at a time, a read asked for meanwhile owed, a change heard before the last read sent not
+  // read again: the tab ends on the file, no edit is dropped, the revision follows the text
   TsxOpen: 'pass',
   // a read sent at once, whatever is in flight: answered after a write, it puts the file from before it back
   NoOneFlight: 'Fresh violated',
+  // a change heard passed over whenever a read is in flight: one served before the change leaves the tab on the old file
+  SkipInFlight: 'Fresh violated',
 };
 
 check(here, 'TsxOpen', EXPECT);

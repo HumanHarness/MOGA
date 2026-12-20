@@ -113,7 +113,7 @@ export const timelineEditInputs = {
       ripple: {
         type: 'boolean',
         description:
-          'Track compositions (TSX), one element moved onto another track: what came after it on the track it leaves, and on the tracks that sync, moves earlier by its length, closing the gap it leaves (the magnetic main track)',
+          'Track compositions (TSX), one element: what came after it on its track, and on the tracks that sync, moves earlier by its length, closing the gap it leaves. Onto another track (the magnetic main track) it lands by along as given; on its own track with insert it is taken out and spliced back in (extract/splice-in): by is where it lands on the track as it was, so landing past its own end it lands its length earlier, and landing inside its own stretch it stays; on its own track without insert it does nothing more',
       },
       row: {
         type: 'string',
@@ -233,6 +233,16 @@ export const timelineEditInputs = {
       element: { type: 'string', description: 'The video element, by id' },
       at: { type: ['number', 'string'], description: 'The frame to hold: a time on the composition clock, seconds or frames ("48f")' },
       duration: { type: 'number', exclusiveMinimum: 0, maximum: MAX_HOLD, description: 'How long it is held, in seconds (default 2)' },
+    },
+  },
+  add_captions: {
+    type: 'object',
+    required: ['composition'],
+    properties: {
+      composition: { type: 'string', description: 'The composition (written in TSX)' },
+      elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The clips to caption, by id (default: every sound heard)' },
+      from: { type: 'string', description: 'A track whose clips to caption, by id' },
+      into: { type: 'string', description: 'A track (or group) of captions to make again: its texts are replaced, in the look of its first' },
     },
   },
   separate_audio: {
@@ -373,6 +383,26 @@ export const timelineEditInputs = {
         required: ['w', 'h'],
         properties: { w: { type: 'number' }, h: { type: 'number' } },
         description: 'With anchor, for an element that sizes itself (a text): its size as drawn, whose centre its anchor is now',
+      },
+      each: {
+        type: 'object',
+        additionalProperties: {
+          type: 'object',
+          properties: {
+            move: point('Frame pixels to move by'),
+            scale: { type: 'number', exclusiveMinimum: 0 },
+            stretch: {
+              type: 'object',
+              properties: { x: { type: 'number', exclusiveMinimum: 0 }, y: { type: 'number', exclusiveMinimum: 0 } },
+              additionalProperties: false,
+            },
+            rotate: { type: 'number' },
+            pivot: point('Frame pixels its scale, stretch and rotate go around'),
+          },
+          additionalProperties: false,
+        },
+        description:
+          "By element: its own move, scale, stretch (a TSX composition's), rotate and pivot, in place of the shared ones, as the Studio's fit to frame sizes each picked element by its own size; not with anchor, shift or rotate by x, y and z",
       },
       shift: {
         type: 'object',
@@ -652,6 +682,7 @@ export type TimelineEditResults = {
   ungroup_elements: { elements: string[] };
   set_group: { group: string };
   freeze_frame: { element: string; start?: number; end?: number; later: string | null };
+  add_captions: { tracks: { track: string; lines: number }[]; start?: number; untranscribed?: string[] };
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };

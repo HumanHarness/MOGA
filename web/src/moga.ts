@@ -108,6 +108,33 @@ export async function start(
 // a stage asks the tab for a project's files where serve.ts serves it: the start project at the root, others at /p/<id>
 setStageBase((dir) => (path.resolve(dir) === path.resolve(PROJECT) ? '' : `/p/${idOf(dir)}`));
 
+// The modules the converter imports from a project's own components (engine/convert-core.ts: the official
+// transitions' drawing code, the icon button's sizes and icons), built with the site from MOGA's copies in examples/: the
+// tab cannot import a project file by its path. A project's file is answered by the build of the copy it equals, by
+// its text; one it changed is not run here (convert-host.ts).
+const OFFICIAL = {
+  code: import.meta.glob([
+    '../../examples/*/components/{wipe-panels,shape-reveal,tile-dissolve,ink-reveal,light-sweep,whip-blur}/{component,cover}.ts',
+    '../../examples/*/components/m3e-icon-button/{m3e,icons}.ts',
+  ]),
+  text: import.meta.glob(
+    [
+      '../../examples/*/components/{wipe-panels,shape-reveal,tile-dissolve,ink-reveal,light-sweep,whip-blur}/{component,cover}.ts',
+      '../../examples/*/components/m3e-icon-button/{m3e,icons}.ts',
+    ],
+    { query: '?raw', import: 'default' },
+  ) as Record<string, () => Promise<string>>,
+};
+function officialModule(file: string, text: string): Promise<unknown> | null {
+  const tail = '/' + file.split('/').slice(-2).join('/');
+  const copies = Object.keys(OFFICIAL.text).filter((k) => k.endsWith(tail));
+  if (!copies.length) return null;
+  return (async () => {
+    for (const k of copies) if ((await OFFICIAL.text[k]!()) === text) return OFFICIAL.code[k]!();
+    throw new Error(`${tail.slice(1)} is not MOGA's own, so it cannot be converted in the browser`);
+  })();
+}
+
 const contexts = new Map<string, Context>();
 /** A project's operation context, made the first time it is asked for: the one the tab starts with, or another
  * the person made or opened (served at /p/<id>/, as `moga serve` serves them). */
@@ -127,7 +154,7 @@ export function contextOf(dir: string): Context {
       previewStyles: async () => (await stageCss()).map((s) => s.href),
       convertReady: async () => {
         const [, { host, examples }] = await Promise.all([loadLibrary(), import('virtual:moga-prebuilt')]);
-        useComponentHost(host, examples);
+        useComponentHost(host, examples, officialModule);
       },
       htmlDeckStage: () => import('virtual:moga-deck-stage').then((m) => m.default),
       onChange: () => changed(),

@@ -34,6 +34,7 @@ import { Button as Press } from 'nsh/base';
 import { actionsOf, choosePreset, chosen, custom, keyLabel, keysAt, PRESETS, resetScope, setKeys, shown, takenFrom, type Action } from '../shortcuts';
 import { CHOICES, SCOPES, slot, type Scope } from '../key-presets';
 import { UpdateRow } from './update';
+import { HalvesSwitch } from './timeline-halves';
 import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
@@ -155,6 +156,8 @@ function KeysPage() {
                 ) : null}
               </View>
             ) : null}
+            {/* a track composition's clip pressed in its upper or lower half (timeline-halves.tsx) */}
+            {scope === 'tracks' ? <HalvesSwitch /> : null}
             <View class="gap-(--space-1)">
               {shownHere().map((a) => (
                 <KeyRow scope={scope} a={a} editing={editing() === slot(scope, a.id)} onEdit={(on) => editing.set(on ? slot(scope, a.id) : null)} />

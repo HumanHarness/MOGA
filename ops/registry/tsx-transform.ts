@@ -49,12 +49,14 @@ export async function tsxTransformElements(
     spaces?: Record<string, number[]>;
     size?: unknown;
     shift?: { x?: number; y?: number; z?: number };
+    each?: Record<string, { move?: Point; scale?: number; stretch?: Partial<Point>; rotate?: number; pivot?: Point }>;
     base?: string;
   },
 ) {
   if (i.anchor || i.size) throw new Error('anchor and size are not yet for a TSX composition');
   let tree = readTsx(ctx.project.dir, rel).tree;
   if (i.base) unchangedSince(ctx, rel, tree, i.base, i.elements);
+  if (i.shift || typeof i.rotate === 'object') eachAlone(i);
   if (i.shift) {
     if (i.move || i.scale !== undefined || i.stretch || i.rotate !== undefined || i.pivot)
       throw new Error('shift goes alone: move, scale, stretch, rotate and pivot are a change of their own');
@@ -65,11 +67,13 @@ export async function tsxTransformElements(
       throw new Error('rotate by x, y and z goes alone: move, scale, stretch and pivot are a change of their own');
     return addOwn(ctx, rel, tree, i.elements, i.at, { rotateX: i.rotate.x, rotateY: i.rotate.y, rotate: i.rotate.z }, 'rotate');
   }
-  const by = i.rotate;
-  const turn = ((by ?? 0) * Math.PI) / 180;
-  const k = i.scale ?? 1;
-  const [kx, ky] = [i.stretch?.x ?? 1, i.stretch?.y ?? 1];
   for (const name of i.elements) {
+    // its own change when `each` gives one (fitting each element to the frame), else the shared one
+    const c = i.each?.[name] ?? (i as { move?: Point; scale?: number; stretch?: Partial<Point>; rotate?: number; pivot?: Point });
+    const by = c.rotate;
+    const turn = ((by ?? 0) * Math.PI) / 180;
+    const k = c.scale ?? 1;
+    const [kx, ky] = [c.stretch?.x ?? 1, c.stretch?.y ?? 1];
     const f = findElement(tree, name);
     if ('why' in f) throw refused(f);
     const w = windowOf(tree, f.path);
@@ -84,8 +88,8 @@ export async function tsxTransformElements(
     const space = i.spaces?.[f.el.id] as Mat | undefined;
     const back = space ? invert(space) : null;
     if (space && !back) throw new Error(`"${f.el.id}"'s space does not reach the frame (it is flattened to a line)`);
-    const pivot: Pt | null = i.pivot ? (back ? apply(back, [i.pivot.x, i.pivot.y]) : [i.pivot.x, i.pivot.y]) : null;
-    const move: Pt = i.move ? (back ? [back[0] * i.move.x + back[2] * i.move.y, back[1] * i.move.x + back[3] * i.move.y] : [i.move.x, i.move.y]) : [0, 0];
+    const pivot: Pt | null = c.pivot ? (back ? apply(back, [c.pivot.x, c.pivot.y]) : [c.pivot.x, c.pivot.y]) : null;
+    const move: Pt = c.move ? (back ? [back[0] * c.move.x + back[2] * c.move.y, back[1] * c.move.x + back[3] * c.move.y] : [c.move.x, c.move.y]) : [0, 0];
     let x = num('x', 0);
     let y = num('y', 0);
     if (pivot) {
@@ -110,6 +114,11 @@ export async function tsxTransformElements(
   }
   writeTsxTree(ctx.project.dir, rel, tree);
   return { elements: i.elements };
+}
+
+/** `each` gives elements changes of their own on the frame: not with shift or rotate by x, y and z. */
+function eachAlone(i: { each?: unknown }) {
+  if (i.each) throw new Error('each is a change on the frame: shift and rotate by x, y and z are a change of their own');
 }
 
 /** Refused when any of `elements` was changed since `base` (its attributes differ, or it was not there): the change was

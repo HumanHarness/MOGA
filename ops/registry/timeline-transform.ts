@@ -18,7 +18,7 @@ export const TIMELINE_TRANSFORM_OPERATIONS: Operation[] = [
   rpcOperation('transform_elements', {
     fr: 'FR1',
     description:
-      "Move, scale or turn elements on the frame as the transform box does, in one change: at (composition seconds) is the moment shown. Each element's position moves by move (frame pixels); scale (a factor), stretch (a TSX composition's: factors along each element's own x and y, its scaleX and scaleY) and rotate (degrees, clockwise) go around pivot (frame pixels; default each element's own anchor), so its position swings around it too; spaces: each element's map from the space its x and y are in to the frame (a camera's at its depth), which move and pivot are worked out in. Or, for one element, anchor puts its anchor at a new place in its own pixels and moves its position to match, so nothing moves on the frame (size: a text's drawn size, as its anchor follows its centre). A value with keyframes gets one at that moment (the one there takes it); one without changes where it rests. Elements inside a group, or not drawn at that moment, or moved by a motion preset or a path, are refused. Or shift (a TSX composition's element in depth, as the preview's axis handles drag it): px added to each element's own x, y and z where they are written, a value with keyframes keyed at that moment, one worked out in the file refused; it goes alone. Or rotate as { x, y, z } (the same, as its rotation rings turn it): degrees added to its own rotateX, rotateY and rotate; it goes alone. base: the version it was worked out on (an element changed since is refused, nothing written).",
+      "Move, scale or turn elements on the frame as the transform box does, in one change: at (composition seconds) is the moment shown. Each element's position moves by move (frame pixels); scale (a factor), stretch (a TSX composition's: factors along each element's own x and y, its scaleX and scaleY) and rotate (degrees, clockwise) go around pivot (frame pixels; default each element's own anchor), so its position swings around it too; spaces: each element's map from the space its x and y are in to the frame (a camera's at its depth), which move and pivot are worked out in. Or, for one element, anchor puts its anchor at a new place in its own pixels and moves its position to match, so nothing moves on the frame (size: a text's drawn size, as its anchor follows its centre). A value with keyframes gets one at that moment (the one there takes it); one without changes where it rests. Elements inside a group, or not drawn at that moment, or moved by a motion preset or a path, are refused. Or shift (a TSX composition's element in depth, as the preview's axis handles drag it): px added to each element's own x, y and z where they are written, a value with keyframes keyed at that moment, one worked out in the file refused; it goes alone. Or rotate as { x, y, z } (the same, as its rotation rings turn it): degrees added to its own rotateX, rotateY and rotate; it goes alone. Or each: by element, its own move, scale, stretch, rotate and pivot in place of the shared ones (the Studio fits each picked element to the frame by its own size). base: the version it was worked out on (an element changed since is refused, nothing written).",
     mutates: true,
     run(ctx, i) {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -28,19 +28,24 @@ export const TIMELINE_TRANSFORM_OPERATIONS: Operation[] = [
       const length = raw.meta?.duration !== undefined ? fr(raw.meta.duration) : c.frames;
       const placed = placeAll(raw, fps, bpm, length);
       // JSON has no scaleX or scaleY: it is converted to TSX when opened
-      if (i.stretch) throw new Error('stretch is for a TSX composition');
+      type Own = { move?: { x: number; y: number }; scale?: number; stretch?: unknown; rotate?: number; pivot?: { x: number; y: number } };
+      const each = i.each as Record<string, Own> | undefined;
+      if (i.stretch || Object.values(each ?? {}).some((c) => c.stretch)) throw new Error('stretch is for a TSX composition');
       if (i.shift) throw new Error('shift is for an element in depth of a TSX composition');
       if (typeof i.rotate === 'object') throw new Error('rotate by x, y and z is for an element in depth of a TSX composition');
-      const by = i.rotate;
+      if (each && (i.anchor || i.shift)) throw new Error('each is a change on the frame: anchor goes alone');
       if (i.anchor && i.elements.length !== 1) throw new Error('anchor moves one element’s anchor: give one element');
       if (i.anchor && (i.move || i.scale !== undefined || i.rotate !== undefined))
         throw new Error('anchor goes alone: move, scale and rotate are a change of their own');
-      if (!i.anchor && !i.move && i.scale === undefined && !i.rotate) throw new Error('transform_elements takes move, scale, rotate or anchor');
+      if (!i.anchor && !each && !i.move && i.scale === undefined && !i.rotate) throw new Error('transform_elements takes move, scale, rotate or anchor');
       const at = Math.round(i.at * fps);
-      const s = i.scale ?? 1;
-      const turn = ((by ?? 0) * Math.PI) / 180;
-      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
       const plans = i.elements.map((ref) => {
+        // its own change when `each` gives one (fitting each element to the frame), else the shared one
+        const mine: Own = each?.[ref] ?? { move: i.move, scale: i.scale, rotate: typeof i.rotate === 'number' ? i.rotate : undefined, pivot: i.pivot };
+        const by = mine.rotate;
+        const s = mine.scale ?? 1;
+        const turn = ((by ?? 0) * Math.PI) / 180;
+        const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
         const p = find(placed, ref);
         const id = p.el.id;
         if (p.list !== raw.elements) throw new Error(`"${id}" is inside a group: open the group to transform it`);
@@ -88,8 +93,12 @@ export const TIMELINE_TRANSFORM_OPERATIONS: Operation[] = [
           const space = (i.spaces as Record<string, number[]> | undefined)?.[id] as Mat | undefined;
           const back = space ? invert(space) : null;
           if (space && !back) throw new Error(`"${id}"'s space does not reach the frame (it is flattened to a line)`);
-          const pivot: Pt | null = i.pivot ? (back ? apply(back, [i.pivot.x, i.pivot.y]) : [i.pivot.x, i.pivot.y]) : null;
-          const move: Pt = i.move ? (back ? [back[0] * i.move.x + back[2] * i.move.y, back[1] * i.move.x + back[3] * i.move.y] : [i.move.x, i.move.y]) : [0, 0];
+          const pivot: Pt | null = mine.pivot ? (back ? apply(back, [mine.pivot.x, mine.pivot.y]) : [mine.pivot.x, mine.pivot.y]) : null;
+          const move: Pt = mine.move
+            ? back
+              ? [back[0] * mine.move.x + back[2] * mine.move.y, back[1] * mine.move.x + back[3] * mine.move.y]
+              : [mine.move.x, mine.move.y]
+            : [0, 0];
           const [px, py] = pivot ?? [x, y];
           const [ox, oy] = [x - px, y - py];
           const nx = px + s * (cos * ox - sin * oy) + move[0],

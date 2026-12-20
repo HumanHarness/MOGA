@@ -971,6 +971,16 @@ cloud.joining_body:
   de: 'Diese Kopie wird mit der Cloud abgeglichen.'
   fr: 'Mise à jour de cette copie avec le cloud.'
   pt: 'Deixando esta cópia em dia com a nuvem.'
+cloud.space_full:
+  en: 'Your cloud space is full'
+  zh: '云端空间已满'
+  zh-Hant: '雲端空間已滿'
+  ja: 'クラウドの容量がいっぱいです'
+  ko: '클라우드 공간이 가득 찼습니다'
+  es: 'Tu espacio en la nube está lleno'
+  de: 'Dein Cloud-Speicher ist voll'
+  fr: 'Votre espace cloud est plein'
+  pt: 'Seu espaço na nuvem está cheio'
 cloud.full_body:
   en: 'Some media did not go up: your cloud space is full. They stay on the device that has them; free some space and they go on their own.'
   zh: '有些素材没能上传：云端空间已满。它们先留在所在的设备上，腾出空间后会自动继续上传。'

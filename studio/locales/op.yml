@@ -381,6 +381,16 @@ op.nest_elements:
   de: 'Vorkomponiert'
   fr: 'Précomposé'
   pt: 'Pré-composto'
+op.add_captions:
+  en: 'Made captions'
+  zh: '生成字幕'
+  zh-Hant: '產生字幕'
+  ja: '字幕を作成'
+  ko: '자막 만들기'
+  es: 'Subtítulos creados'
+  de: 'Untertitel erstellt'
+  fr: 'Sous-titres créés'
+  pt: 'Legendas criadas'
 op.add_code:
   en: 'Added code element'
   zh: '添加代码图层'

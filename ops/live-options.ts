@@ -85,7 +85,8 @@ export type SyncStatus = {
  * sent, down from them once the room says a file is new. */
 export type MediaMover = {
   upload(abs: string, rel: string, f: ManifestFile, progress: (done: number, total: number) => void): Promise<void>;
-  fetch(rel: string, f: ManifestFile, progress?: (done: number) => void): Promise<Uint8Array>;
+  /** halted: the copy stopped while this fetch waited its turn (a fetch not started then is not started) */
+  fetch(rel: string, f: ManifestFile, progress?: (done: number) => void, halted?: () => boolean): Promise<Uint8Array>;
   /** Fetches a file only when asked (bring): the browser, whose storage is small, gets a file when it plays or
    * exports it, and meanwhile leaves it in the cloud. */
   lazy?: boolean;
@@ -153,6 +154,8 @@ export type LiveSyncOptions = {
   onState?: (s: SyncStatus) => void;
   /** How long a write waits for the ones that come with it before they are sent together (ms). */
   gather?: number;
+  /** How long after the room turned this copy away for access it first asks again (ms; REJOIN_MS in live-rejoin.ts). */
+  recheck?: number;
   /** How long to wait for the room's answer to a change before saying hello again (ms; ANSWER_MS in live-answer.ts). */
   answerMs?: number;
   /** Media: without it this copy carries documents only (its media files stay as they are). */

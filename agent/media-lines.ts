@@ -1,17 +1,19 @@
 // The files under media/ as the agent is told them in a mode's prompt: one line each, with its length and what it
-// shows where someone described it; a kept model's folder or any other kept file is one line (ops/kept-files.ts).
+// shows where someone described it, and whether its speech is written down (transcript reads it); a kept model's folder or any other kept file is one line (ops/kept-files.ts).
 import { halfCopy } from '../ops/rel.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from '../ops/project.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { keptLine } from '../ops/kept-files.ts';
+import { transcribedPaths } from '../ops/transcripts.ts';
 import { describedLine, descriptionOf, readDescriptions } from '../ops/descriptions.ts';
 
 /** The files under media/, one line each: path, length, and what it shows where someone described it. */
 export function mediaLines(project: Project): string {
   const out: string[] = [];
   const all = readDescriptions(project);
+  const written = transcribedPaths(project.dir);
   const walk = (d: string) => {
     for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) {
       if (halfCopy(e.name)) continue;
@@ -28,7 +30,7 @@ export function mediaLines(project: Project): string {
           // not a file ffprobe reads: no length
         }
         const said = describedLine(descriptionOf(project, ref, all));
-        out.push(`- ${ref} (${mediaKind(e.name)}${len})${said ? `: ${said}` : ''}`);
+        out.push(`- ${ref} (${mediaKind(e.name)}${len}${written.has(ref) ? ', transcribed' : ''})${said ? `: ${said}` : ''}`);
       }
     }
   };

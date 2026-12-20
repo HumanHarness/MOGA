@@ -466,7 +466,14 @@ impl FrameCache {
     pub fn give_way(&mut self) {
         let limit = self.limit();
         let edit = self.edit;
-        while self.ledger.used() > limit && self.ledger.held(Class::Later) > 0 {
+        // what the classes below it hold (the layer cache) is theirs to give back, not the cache's
+        while self
+            .ledger
+            .used()
+            .saturating_sub(self.ledger.below(Class::Later))
+            > limit
+            && self.ledger.held(Class::Later) > 0
+        {
             // frames that will not be shown again as they are first, then the one shown last: a looping play
             // shows next what it showed longest ago, so letting that go first gave back each frame just before it
             // came round again, and the second round of a film found almost none of the first's (BEAR-PC)
@@ -487,12 +494,15 @@ impl FrameCache {
     /// that does not make enough.
     fn room(&mut self, bytes: u64, size: (u32, u32, wgpu::TextureFormat)) -> bool {
         let limit = self.limit();
-        let others = self.ledger.used() - self.ledger.held(Class::Later).min(self.ledger.used());
+        // the classes below it (the layer cache) give way to it: they let go as they next look
+        let ledger = self.ledger.clone();
+        let used = || ledger.used().saturating_sub(ledger.below(Class::Later));
+        let others = used() - self.ledger.held(Class::Later).min(used());
         if others + bytes > limit {
             return false;
         }
         let edit = self.edit;
-        while self.ledger.used() + bytes > limit {
+        while used() + bytes > limit {
             let stale = |k: &Kept| {
                 k.edit != edit
                     || (k.texture.width(), k.texture.height(), k.texture.format()) != size

@@ -246,7 +246,7 @@ export const reviewed = {
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: { both: 'convert_text', person: 'convert_path edit_tsx move_element' },
   structure: {
-    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut',
+    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut add_captions',
     person: [
       'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
@@ -305,14 +305,14 @@ export const reviewed = {
     ].join(' '),
   },
   participants: { person: 'presence presence_set' },
-  consent: { person: 'extensions install_extension enable_extension disable_extension uninstall_extension' },
+  consent: { person: 'extensions install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel' },
 } satisfies Record<keyof typeof contracts, Access>;
 
 // Pre-existing operations outside the shared-write workflows. A new feature belongs in reviewed above.
 // The access checks also cover this finite list. It cannot exempt a project writer.
 export const prior = {
   person: [
-    'pin export_html export_item downloads market_preview curve_presets list_branches lookup',
+    'pin export_html export_sound export_item downloads market_preview curve_presets list_branches lookup',
     'list_feedback_tags features cases distill check_lint_rule media_credits source_uses missing_media taste',
     'tool_panel motion profile compare cut_still proxy_demand waveform export_project pack_project open_project',
     'chat_context wait_assignments list_assignments read_assignment pending_changes upload_part list_fonts',
