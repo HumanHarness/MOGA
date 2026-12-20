@@ -5,11 +5,10 @@
 // red for over and amber for in as Avid's red and yellow arrows, and at its end a mark of the same colour with its icon
 // (replace, insert between), so it reads on a clip of any colour. Ctrl/⌘ held turns a drag into the other half's, a lane
 // too low for two halves keeps the plain drag, and the person turns the halves off in Settings › 快捷键. Without them,
-// or under another editor's keys (Premiere's, Resolve's), a drag stops against its neighbours and Ctrl/⌘ inserts or
-// ripples, as before.
+// a drag stops against its neighbours and Ctrl/⌘ inserts or ripples, as before.
 import { computed, signal, Storage, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { chosen } from '../key-store';
+import { presetNow } from '../key-store';
 import { scoped } from '../scope';
 import type { IconName } from '../ui/icon';
 import { toolNow } from './timeline-tools';
@@ -21,19 +20,23 @@ export type Half = 'over' | 'in';
 /** The lowest lane (points) whose clips are split into halves: lower, one half would be a few points tall. */
 export const HALF_MIN = 28;
 
-/** The person's own choice, kept on this device; null follows the track keys' preset (on under MOGA's). */
+/** The person's own choice, kept on this device; null follows the track keys' preset. */
 const own = signal<boolean | null>(null);
 void Storage.getItem('moga.timeline.halves').then((v) => {
-  if (v === 'on' || v === 'off') own.set(v === 'on');
+  if (own() === null && (v === 'on' || v === 'off')) own.set(v === 'on');
 });
 
+const byPreset = () => {
+  const preset = presetNow('tracks');
+  return preset === 'moga' || preset === 'jianying';
+};
+
 /** Whether a track composition's clips take the halves now. */
-export const halvesOn = computed(() => own() ?? (chosen().tracks ?? 'moga') === 'moga');
+export const halvesOn = computed(() => own() ?? byPreset());
 
 export function setHalves(on: boolean) {
-  const preset = (chosen().tracks ?? 'moga') === 'moga';
-  own.set(on === preset ? null : on);
-  void (on === preset ? Storage.removeItem('moga.timeline.halves') : Storage.setItem('moga.timeline.halves', on ? 'on' : 'off')).catch(() => {});
+  own.set(on);
+  void Storage.setItem('moga.timeline.halves', on ? 'on' : 'off').catch(() => {});
 }
 
 /** Whether a clip on a lane that high takes the halves now: with them on, the Select tool, and not a group's bar. */

@@ -826,8 +826,9 @@ still slips, and the Ripple trim tool ripples at both halves. Where it lands is 
 past its own end, a clip taken out lands its length earlier, so the drop point the person sees is the edit point it
 goes to; dropped inside its own stretch it stays. Onto another track that syncs, the place moves the same way with what
 is there (the gap closes on it too), so a clip dropped at a cut lands at that cut; a track that does not sync keeps its
-places. Halves are on under MOGA's track keys and off under Premiere's and
-Resolve's, which have none; Settings › 快捷键 turns them on or off (kept on this device). With them off, a drag stops
+places. Halves start on under MOGA's and 剪映's track keys, including when no preset is chosen. They start off under
+Premiere's, Resolve's and Final Cut Pro's. An explicit choice in Settings › 快捷键 stays on this device across preset
+changes, even when it matches the current default. With them off, a drag stops
 against its neighbours and Ctrl/⌘ inserts or ripples, as before. The pointer keeps its shapes: NSH has no coloured
 cursors yet, so the half says what it does by its tint before the press. Roll (Avid's dual roller at the cut between two
 clips) stays out, as for the tools ([§7.8](#tools)).
