@@ -4,6 +4,7 @@
 import { t as tr, type Translations } from 'nsh/i18n';
 import type { Action } from './key-presets';
 import { insertGap, nudgePicked, pickForward, pickUnder, rippleTrimToPlayhead } from './features/timeline-quick';
+import { pressEdgeFollow } from './features/timeline-edge-follow';
 import { pasteInsert } from './features/timeline-paste';
 import { separatePicked, timelineTool } from './features/timeline-tools';
 import { nestClips, nestable } from './features/precompose';
@@ -20,6 +21,8 @@ const action = (id: string, label: keyof Translations, run: () => void, more: Pa
 });
 
 export const TRACK_ACTIONS: Action[] = [
+  // Shared by track and layer compositions.
+  action('edge-follow', 'timeline.edge_follow', pressEdgeFollow),
   action('pick-forward', 'shortcut.pick_forward', () => void pickForward()),
   action('pick-forward-track', 'shortcut.pick_forward_track', () => void pickForward(true)),
   action('pick-under', 'shortcut.pick_under', () => void pickUnder()),

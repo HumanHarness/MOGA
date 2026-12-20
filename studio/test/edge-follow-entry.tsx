@@ -1,5 +1,6 @@
 // Real panel and trim adapter. Stop before the write so the test can inspect the held frame without a project.
 import { keymap, mount, View } from 'nsh';
+import { setLocale } from 'nsh/i18n';
 import { focusScope, newScope, ScopeContext } from '../scope';
 import { panels } from '../panels';
 import { playhead, tabs } from '../store';
@@ -38,6 +39,7 @@ bindShortcuts();
 // NSH's keyboard.down only accepts modifiers. F2 starts the same hold as R. The real R release must end it.
 keymap.bind({
   f2: pressEdgeFollow,
+  f5: () => setLocale('en'),
   f6: () => show('tracks'),
   f7: () => holdEdge(drag, 4),
   f8: () => cancelEdge(drag),

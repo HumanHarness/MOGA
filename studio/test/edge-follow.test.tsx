@@ -6,6 +6,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     const key = (k: string) => app.keyboard.press(k);
     const x = () => app.layout('id:timeline-playhead')!.x;
     await app.waitFor('id:timeline-playhead');
+    if (colorScheme === 'dark') await key('f5');
     await app.wait(300);
     const start = x();
     const shot = (n: number) => app.screenshot('../out/studio-nsh/edge-' + colorScheme + '-' + n + '.png');

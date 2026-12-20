@@ -52,7 +52,7 @@ import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
 import { nextCameraTool, selectTool } from './features/camera-tool';
-import { edgePreview, pressEdgeFollow } from './features/timeline-edge-follow';
+import { edgePreview } from './features/timeline-edge-follow';
 import { setParamsView, snapping } from './features/params';
 import { centrePicked, fitPicked } from './features/transform-box';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
@@ -396,15 +396,6 @@ export const ACTIONS: Action[] = [
     // the magnet (the play bar's, the timeline's and the canvas's): drags stop at the playhead, edges, keyframes and whole
     // seconds, and an element moved on the frame at the frame's and the other elements' edges and centres
     run: () => setParamsView({ snap: !snapping() }),
-  },
-  {
-    id: 'edge-follow',
-    get label() {
-      return tr('timeline.edge_follow');
-    },
-    run: () => {
-      if (free()) pressEdgeFollow();
-    },
   },
   // the timeline's time zoom (timeline-view.ts), as the keys of §7.6: = in, - out, \ the whole composition
   {
