@@ -15308,6 +15308,12 @@
       "file": "studio/features/tab-column.tsx"
     },
     {
+      "id": "pin-scroll",
+      "panel": "preview",
+      "kind": "Scroll",
+      "file": "studio/features/tab-column.tsx"
+    },
+    {
       "id": "play",
       "panel": "preview",
       "kind": "IconButton",
