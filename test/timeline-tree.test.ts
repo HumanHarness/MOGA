@@ -141,6 +141,8 @@ test("a value's diamond on an element in TSX: a keyframe of the value then; take
   const b = { t: 1, v: 500 };
   assert.deepEqual(tsxKeyToggle([], undefined, 0.5, 420), { op: 'set_param', input: { t: 0.5, value: 420 } });
   assert.deepEqual(tsxKeyToggle([a, b], b, 1, 500), { op: 'set_param', input: { t: 1, remove: true } });
+  const enabled = { t: 0, v: true };
+  assert.deepEqual(tsxKeyToggle([enabled], enabled, 0, true), { op: 'set_tsx_attr', value: '{true}' });
   assert.deepEqual(tsxKeyToggle([a], a, 0, 300), { op: 'set_tsx_attr', value: '{300}' });
   assert.deepEqual(tsxKeyToggle([{ t: 0, v: '#ff0000' }], { t: 0, v: '#ff0000' }, 0, '#ff0000'), { op: 'set_tsx_attr', value: '"#ff0000"' });
 });

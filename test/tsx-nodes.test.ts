@@ -7,6 +7,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { effectLayerAt } from '../studio/features/tsx-pick.ts';
+import { EFFECT_PRESETS, presetFits } from '../core/effect-presets.ts';
+import { tsxBoxesAt } from '../ops/tsx-compile.ts';
+import { tsxParams } from '../studio/features/tsx-keys.ts';
 import { graphPath, placeTsxNodes, readTsx, tsxCompositions, writeTsxNodes } from '../ops/tsx-nodes.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -140,4 +144,58 @@ test("the composition's own graph: its notes and layers placed under graph.json'
   const d = writeTsxNodes(dir, rel, null, { edit: 'delete', nodes: ['order'] });
   assert.deepEqual(d.places!.composition!.nodes, { badge: { x: 300, y: 40 } });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, graphPath(rel)), 'utf8')), d.places);
+});
+
+test('a drop on the text node addresses the enclosing layer and keeps the local clock', () => {
+  const dir = project();
+  const rel = 'compositions/layers.tsx';
+  fs.writeFileSync(
+    path.join(dir, rel),
+    `export default (<Composition id="film" width={640} height={360} fps={30} duration={5}>
+    <Group id="head"><Text id="title" start={1} duration={3} text="Hello" /></Group>
+  </Composition>);`,
+  );
+  const add = (layer: string, id: string) =>
+    writeTsxNodes(dir, rel, layer, {
+      edit: 'add',
+      node: { id, tag: 'Blur', attrs: { radius: '{[{at:0,value:1},{at:1,value:10}]}' } },
+    });
+  const targetAt = (tree: ReturnType<typeof readTsx>['tree'], ids: string[]) => effectLayerAt(tree, ids, (el) => presetFits(el, EFFECT_PRESETS[0]!).ok);
+  assert.equal(targetAt(readTsx(dir, rel).tree, ['title', 'head']), 'title');
+  const first = add('title', 'blur1');
+  const target = targetAt(first.tree, ['title-text', 'title', 'head']);
+  assert.equal(target, 'title');
+  assert.throws(() => add('title-text', 'wrong'), /no <Layer>/);
+  const next = add(target, 'blur2');
+  const params = tsxParams(rel, next.tree, true).params;
+  assert.deepEqual(
+    params.find((p) => p.name === 'title/blur2/radius')?.stops?.map((s) => s.t),
+    [1, 2],
+  );
+  assert.equal(params.find((p) => p.name === 'title/title-text/text')?.value, 'Hello');
+});
+
+test('the text and an existing element with the proposed node id both keep their frame boxes', async () => {
+  const dir = project();
+  const rel = 'compositions/layers.tsx';
+  fs.writeFileSync(
+    path.join(dir, rel),
+    `export default (<Composition id="film" width={640} height={360} fps={30} duration={3}>
+    <Text id="title" text="Sunrise" size={74} x={330} y={180} />
+    <Rect id="title-text" w={30} h={30} x={100} y={30} fill="#ffaa33" />
+    <Layer id="badge"><Rect id="title-draw" w={20} h={20} fill="#fff" />
+      <Draw id="draw" in={[ref("title-draw")]} /><Output id="title-out" in={ref("draw")} />
+    </Layer>
+  </Composition>);`,
+  );
+  const { tree } = writeTsxNodes(dir, rel, 'title', { edit: 'add', node: { id: 'fx', tag: 'Blur', attrs: { radius: '{5}' } } });
+  const layer = tree.root[0]!.children[0]!;
+  assert.deepEqual(
+    layer.children.map((n) => n.id),
+    ['title-text-2', 'title-draw-2', 'fx', 'title-out-2'],
+  );
+  const boxes = await tsxBoxesAt(dir, rel, [0]);
+  assert.ok('frames' in boxes);
+  const ids = boxes.frames[0]!.map((b) => b.id);
+  for (const id of ['title', 'title-text', 'title-text-2']) assert.ok(ids.includes(id), JSON.stringify(ids));
 });

@@ -38,7 +38,8 @@ const permits = (budget: number) => Semaphore.makeUnsafe(budget);
  * file it lacks as it hears of it, ops/live-copy.ts fetch): `run(size, work)` waits until `budget` has room for size,
  * counted as at least budget / n() so that no more than n() run at once (one larger than the budget runs alone), then
  * runs work. Before, a copy joining a project started a download of every file at once (234 at once for a 485-file
- * project), each held whole in memory once its chunks were in. Turns are taken in the order they were asked: one that
+ * project), each held whole in memory once its chunks were in. A download now holds one chunk at a time (cloud-fetch.ts
+ * inMemory), and that is the size it asks for. Turns are taken in the order they were asked: one that
  * does not fit yet holds back every one asked after it until it runs. Effect's semaphore lets a later, smaller one
  * overtake it, so while several live copies kept fetching small files a large one could wait for ever. halted: the asker
  * stopped while this waited its turn (a live copy stopped: what it fetched would be thrown away), so work is not
@@ -74,7 +75,10 @@ export function gate(budget: number, n: () => number) {
 export const openTuning = { atOnce: 48, upAtOnce: 8, budget: 256 * 1024 * 1024 };
 
 /** Every live copy's downloads in this process (ops/live-sync.ts hubMedia), held to an open's numbers: as many at once,
- * and as many bytes in memory at once, as opening a project takes. */
+ * and as many bytes in memory at once, as opening a project takes. A file's bytes in memory are those of the chunk it
+ * is on (cloud-fetch.ts inMemory, at most 32 MiB), not the whole file it once was: a 2 GB video takes the room of a
+ * 32 MiB one, so a few large files come side by side (eight at most within 256 MiB) where one ran alone, and none waits
+ * for the budget to empty. The bytes it writes to disk are not counted: they are the file's own place. */
 export const liveDownloads = gate(openTuning.budget, () => openTuning.atOnce);
 
 /** How long a request to the Hub may take before it is given up (a small JSON call, and one chunk sent: 4 MiB on a

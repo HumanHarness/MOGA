@@ -3,6 +3,7 @@
 // person can then give the units fonts, fills or turns of their own; 转为轮廓 wraps it in an `<Outline>`, its glyphs
 // one path drawn in the text's colour. Both change only the tree: nothing on the frame moves. Pure: the convert_text
 // operation (ops/registry/tsx.ts) reads the file and writes the tree this answers.
+import { TEXT_PLACEMENT } from './node-edits.ts';
 import { findElement, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { isAnimatorAttr, staggerSteps, unitCount, unitDelays, type UnitAttr } from './text-animator.ts';
 import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
@@ -32,37 +33,6 @@ const NO_NODE: Record<string, string> = {
   unitOriginY: 'turns its units about a point below their middle',
   unitGlyph: 'scrambles its units through glyphs',
 };
-
-/** The text's attributes that place it in its composition and time (the engine's PLACE, and its time): a `<Units>`
- * draws its units in its own place, not its text's, so these move onto the `<Units>`. */
-const PLACEMENT = [
-  'start',
-  'duration',
-  'x',
-  'y',
-  'position',
-  'rotate',
-  'rotateX',
-  'rotateY',
-  'scale',
-  'scaleX',
-  'scaleY',
-  'scaleZ',
-  'opacity',
-  'z',
-  'fixed',
-  'front',
-  'when',
-  'motionBlur',
-  'motionBlurOff',
-  'blur',
-  'parent',
-  'off',
-  'solo',
-  'muted',
-  'locked',
-  'label',
-];
 
 /** What an `<Outline>` takes from its text for its own: its time, how it shows and the timeline's switches. Its place
  * stays on the text, which the outline is drawn where. */
@@ -208,13 +178,13 @@ export function textToUnits(tree: TsxTree, element: string): AttrWritten & { uni
   const units = freeId(`${el.id}-units`, taken);
   taken.add(units);
   const unit = freeId(`${el.id}-unit`, taken);
-  const own = Object.fromEntries(Object.entries(el.attrs).filter(([a]) => !isAnimatorAttr(a) && !PLACEMENT.includes(a)));
+  const own = Object.fromEntries(Object.entries(el.attrs).filter(([a]) => !isAnimatorAttr(a) && !TEXT_PLACEMENT.includes(a)));
   const wrapper: TsxEl = {
     id: units,
     tag: 'Units',
     ...(el.lead ? { lead: el.lead } : {}),
     attrs: {
-      ...Object.fromEntries(PLACEMENT.filter((a) => el.attrs[a] !== undefined).map((a) => [a, el.attrs[a]!])),
+      ...Object.fromEntries(TEXT_PLACEMENT.filter((a) => el.attrs[a] !== undefined).map((a) => [a, el.attrs[a]!])),
       split: el.attrs.split!,
     },
     children: [

@@ -3,8 +3,9 @@
 // Which scopes have them, and their keys, are the presets' (presets/keys/*.json).
 import { t as tr, type Translations } from 'nsh/i18n';
 import type { Action } from './key-presets';
+import { pressEdgeFollow } from './features/timeline-edge-follow';
 import { insertGap, nudgePicked, pickForward, pickUnder, rippleTrimToPlayhead } from './features/timeline-quick';
-import { pasteInsert } from './features/timeline-paste';
+import { copyPicked, cutPicked, pastePicked, pasteInsert } from './features/timeline-paste';
 import { separatePicked, timelineTool } from './features/timeline-tools';
 import { nestClips, nestable } from './features/precompose';
 import { picksOf } from './features/feedback';
@@ -20,6 +21,8 @@ const action = (id: string, label: keyof Translations, run: () => void, more: Pa
 });
 
 export const TRACK_ACTIONS: Action[] = [
+  // Shared by track and layer compositions.
+  action('edge-follow', 'timeline.edge_follow', pressEdgeFollow),
   action('pick-forward', 'shortcut.pick_forward', () => void pickForward()),
   action('pick-forward-track', 'shortcut.pick_forward_track', () => void pickForward(true)),
   action('pick-under', 'shortcut.pick_under', () => void pickUnder()),
@@ -30,6 +33,10 @@ export const TRACK_ACTIONS: Action[] = [
   action('insert-gap', 'shortcut.insert_gap', () => void insertGap()),
   action('ripple-trim-head', 'shortcut.ripple_trim_head', () => void rippleTrimToPlayhead('head')),
   action('ripple-trim-tail', 'shortcut.ripple_trim_tail', () => void rippleTrimToPlayhead('tail')),
+  action('cut', 'shortcut.cut', cutPicked),
+  // Text selected on the page still copies. Picked keyframes take precedence over layers.
+  action('copy', 'shortcut.copy', copyPicked, { passThrough: true }),
+  action('paste-keys', 'shortcut.paste_keys', pastePicked),
   action('paste-insert', 'shortcut.paste_insert', () => void pasteInsert()),
   action('separate-audio', 'timeline.clip_separate_audio', () => void separatePicked()),
   // the timeline's tools (timeline-tools.tsx, #2169)

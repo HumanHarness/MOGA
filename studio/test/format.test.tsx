@@ -1,5 +1,5 @@
 // A new composition with its size and frame rate, changing the format of the open one, and undoing that with the keys.
-import { open, test } from 'nsh/test';
+import { expect, open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -21,6 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.rightClick('id:tab-composition-teaser');
     await app.press('text:画幅、帧率和背景');
     await app.waitFor('id:format-dialog');
+    expect(app.shows('id:format-kind-bar')).toBe(false);
     await app.press('id:segment-60');
     await app.screenshot(out(`format-edit-${colorScheme}`));
     await app.press('id:format-save');
@@ -66,7 +67,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:segment-25');
     await app.screenshot(out(`format-new-${colorScheme}`));
     await app.press('id:format-save');
-    await app.waitFor(`label:合成 vert-${colorScheme}`, { timeout: 10000 });
+    await app.waitFor(`id:tab-handle-tsx-compositions/vert-${colorScheme}.tsx`, { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`format-vertical-${colorScheme}`));
   }, 120000);
