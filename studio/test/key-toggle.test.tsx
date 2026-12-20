@@ -24,9 +24,10 @@ test('a Text layer and a picked clip can start and end opacity keys at rest', as
   };
   const toggle = async (id: string) => {
     await app.waitFor(id, { timeout: 10000 });
+    const dot = id.replace('key-toggle-', 'key-') + '-0';
     for (const selected of [true, false]) {
       await app.press(id);
-      await app.waitUntil(() => app.accessibility(id)?.selected === selected, { timeout: 10000 });
+      await app.waitUntil(() => app.shows(id) && app.shows(dot) === selected && app.accessibility(id)?.selected === selected, { timeout: 10000 });
     }
   };
   await app.waitFor('id:rail-chat', { timeout: 60000 });
@@ -39,12 +40,12 @@ test('a Text layer and a picked clip can start and end opacity keys at rest', as
   expect(app.shows('id:tsx-value-word-weight-key')).toBe(false);
   for (const name of ['删掉这个关键帧', '在这里加关键帧']) {
     await app.press(key);
-    await app.waitUntil(() => app.accessibility(key)?.name === name, { timeout: 10000 });
+    await app.waitUntil(() => app.shows(key) && app.accessibility(key)?.name === name, { timeout: 10000 });
   }
   await app.keyboard.press('mod+z');
-  await app.waitUntil(() => app.accessibility(key)?.name === '删掉这个关键帧', { timeout: 10000 });
+  await app.waitUntil(() => app.shows(key) && app.accessibility(key)?.name === '删掉这个关键帧', { timeout: 10000 });
   await app.keyboard.press('mod+z');
-  await app.waitUntil(() => app.accessibility(key)?.name === '在这里加关键帧', { timeout: 10000 });
+  await app.waitUntil(() => app.shows(key) && app.accessibility(key)?.name === '在这里加关键帧', { timeout: 10000 });
   await app.press('id:rail-timeline');
   await app.waitFor('id:timeline-open-word', { timeout: 10000 });
   await app.press('id:timeline-open-word');
