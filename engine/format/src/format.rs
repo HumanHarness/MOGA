@@ -6978,11 +6978,8 @@ impl Compiler<'_, '_> {
         {
             // a shader file's one <Shader> takes its picture from each instance's `in`
             let in_file = self.in_component && self.shader_root;
-            let role = crate::shader::Role {
-                filter: has_attr(el, "in"),
-                step: false,
-                linear: on(&props, "linear"),
-            };
+            let role =
+                crate::shader::Role::final_shader(!children.is_empty(), on(&props, "linear"));
             match crate::shader::check_as(frag, role) {
                 Err(e) => self.bad_shader(el, &id, &e),
                 Ok(p) if p.takes_in && !has_attr(el, "in") && !in_file => self.error(

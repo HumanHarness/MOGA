@@ -213,11 +213,7 @@ fn filter_op(
             resolution: s.resolution as f32,
         });
     }
-    let role = shader::Role {
-        filter: true,
-        step: false,
-        linear,
-    };
+    let role = shader::Role::final_shader(!steps.is_empty(), linear);
     let shader = shaders.get_as(&f.frag, role)?;
     let k = placed.as_coeffs();
     let px = (k[0] * k[3] - k[1] * k[2]).abs().sqrt();
@@ -3379,6 +3375,21 @@ pub fn fitted(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_filter_without_steps_or_uin_keeps_the_original_shader_output() {
+        let mut cache = shader::Cache::default();
+        let mut f: scene::Filter = serde_json::from_str(
+            r#"{"frag":"void main() { gl_FragColor = vec4(0.5, 0.25, 0.0, 1.0); }"}"#,
+        )
+        .unwrap();
+        let original = cache.get(&f.frag).unwrap();
+        let legacy = filter_op(&mut cache, &f, Affine::IDENTITY).unwrap();
+        assert_eq!(legacy.shader.wgsl, original.wgsl);
+        f.linear = true;
+        let linear = filter_op(&mut cache, &f, Affine::IDENTITY).unwrap();
+        assert_ne!(linear.shader.wgsl, original.wgsl);
+    }
 
     /// what edges cover, signed (the shoelace sum over them)
     fn area(segs: &[[f32; 4]]) -> f64 {

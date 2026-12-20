@@ -449,6 +449,8 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
       without it a glow ends at the picture's edge.
     - `linear` gives `uIn` as premultiplied linear light and takes the result as that, above 1 too, in place of sRGB
       held to 0 to 1. Light added in sRGB turns dull and clips early.
+      For compatibility, a filter without steps, `linear` or a declaration of `uIn` keeps the original shader's
+      coordinates and clamped premultiplied output, with no sRGB decode.
     - `uPx`, when declared, is how many of the pixels being drawn are one px of the layer, the step's `resolution`
       counted in: a radius in px is `uRadius * uPx`, and looks the same whatever size the layer or the step is drawn at.
     - A frame depends only on its time: step pictures are drawn anew for each frame and nothing is read from the frame

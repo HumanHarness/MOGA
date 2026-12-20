@@ -59,6 +59,23 @@ fn at(px: &[[u8; 4]], x: usize, y: usize) -> [u8; 4] {
     px[y * SIZE + x]
 }
 
+#[test]
+fn a_legacy_filter_without_uin_does_not_decode_its_midtones() {
+    let mut gpu = renderer();
+    let mut pixel = |mode: &str| {
+        let effect = format!(
+            r#"<Shader id="s" in={{ref("draw")}} {mode} frag="void main() {{ gl_FragColor = vec4(0.5, 0.25, 0.0, 1.0); }}" />"#
+        );
+        let comp = film("", "", SQUARE, &effect, "s");
+        at(&draw(&mut gpu, &comp, 0.0), 100, 100)
+    };
+    let legacy = pixel("");
+    let linear = pixel("linear");
+    for (a, b) in legacy.into_iter().zip(linear) {
+        assert!(a.abs_diff(b) <= 1, "{legacy:?} vs {linear:?}");
+    }
+}
+
 /// Two steps and a filter that shows what they kept: the layer's picture times `gain`, then divided by it again.
 fn kept(gain: f64, resolution: f64, linear: &str) -> String {
     format!(

@@ -48,13 +48,23 @@ pub struct Prepared {
 /// How a shader's picture is read and what it writes is kept.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct Role {
-    /// a filter's last shader: drawn in its layer's bounds and laid back into it, also when only its steps read `uIn`
-    /// (a shader that reads `uIn` and is no step is one whatever this says)
+    /// Use the layer's bounds and output even when the last shader does not declare `uIn`.
     pub filter: bool,
     /// a step of a filter: what it writes is kept as written, for a later step to read
     pub step: bool,
     /// `uIn` is read, and a filter's last shader writes, as premultiplied linear light that may pass 1, in place of sRGB
     pub linear: bool,
+}
+
+impl Role {
+    pub fn final_shader(has_steps: bool, linear: bool) -> Self {
+        // Before steps, only declaring uIn selected the layer's coordinates and sRGB decode.
+        Self {
+            filter: has_steps || linear,
+            step: false,
+            linear,
+        }
+    }
 }
 
 /// What names the uniform saying where a step's picture lies in its texture: the share of it used (x, y), and half a
