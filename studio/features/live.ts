@@ -23,6 +23,7 @@ import { openProperty } from './open-property';
 import { openComparison } from './version-grid';
 import type { ComparisonSource } from '../../core/history.ts';
 import { reloadTokens } from './choices';
+import { tsxState } from './tsx-open';
 import type { Download } from '../../core/library.ts';
 import { downloadHeard } from './imports';
 import { mediaDownloadHeard, mediaHeard } from './media-state';
@@ -55,6 +56,9 @@ const kept = perScope(() => ({
   pruning: null as Promise<void> | null,
   again: false,
   redraws: new Set<string>(),
+  /** The open TSX tab's last request when the first change it reads, still to refresh, was heard (tsx-phase.ts
+   * `reread`); null: none of the changes is one it reads. */
+  heard: null as number | null,
   redrawPreview: false,
   bump: undefined as ReturnType<typeof setTimeout> | undefined,
 }));
@@ -100,6 +104,11 @@ function redraw(f: string) {
     w.run(() => reviseProject(redraw));
   }, 50);
 }
+/** Whether a TSX tab's read can take this file: its composition, the compositions it imports (ops/tsx-definitions.ts)
+ * and where the graph view draws its nodes (compositions/<name>.graph.json). Anything else (moga.json as a project
+ * opens, a chat, media) leaves what read_tsx answers as it was, so it is not read again for it. */
+const readByTsx = (f: string) => f.endsWith('.tsx') || f.endsWith('.graph.json');
+
 function changed(file: string) {
   const w = here();
   const f = file.replace(/\\/g, '/');
@@ -133,12 +142,24 @@ function changed(file: string) {
   // a media file on its way (live sync): how far it has got, or in
   if (f.startsWith('media/') && !f.endsWith('.json')) {
     cloudStatusNow();
-    return void mediaHeard(f).then((now) => now && w.run(() => void Promise.all([refresh(), loadPending()])));
+    return void mediaHeard(f).then((now) => now && w.run(() => void Promise.all([refresh({ tsx: false }), loadPending()])));
   }
   clearTimeout(kept().wait);
+  // the open TSX tab's requests sent when the first change it reads was heard: a read it sends after has them
+  if (readByTsx(f)) kept().heard ??= tsxState().asked;
   // and what agents changed waits for a look in the stack over the preview
   const pruned = kept().pruned;
-  kept().wait = setTimeout(() => void pruned.then(() => w.run(() => Promise.all([refresh(), loadPending()]))), 150);
+  kept().wait = setTimeout(
+    () =>
+      void pruned.then(() =>
+        w.run(() => {
+          const after = kept().heard;
+          kept().heard = null;
+          return Promise.all([refresh(after === null ? { tsx: false } : { after }), loadPending()]);
+        }),
+      ),
+    150,
+  );
 }
 /** The open chat's file changed outside this window (another device's message or reply, live sync): read it again,
  * following a turn that is going there. A turn this window is following or sending already reads it. */

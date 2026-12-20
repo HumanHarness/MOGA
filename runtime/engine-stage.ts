@@ -6,9 +6,14 @@
 // the DOM stage for it. Picking and following answer from the engine's own boxes (`boxes`, `hit`): `follow`, `pick`,
 // `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
 // the elements named, or leaves those hidden out.
+//
+// In the web version the page is a sandboxed frame of no origin (NSH's web view), which the tab's service worker never
+// sees: every project file it reads (the source, the faces, clips and sounds) is asked of the Studio instead
+// (runtime/app-fetch.ts, answered by studio/features/stage-asks.ts `answerAsk`), and the engine runs on this page, which
+// cannot start a module worker. The site's own files (the engine's Wasm, the shipped faces) are fetched as they are.
 import type { Sound } from '../core/types.ts';
 import type { SoundMaster } from '../core/sound-track.ts';
-import { setVolume } from './sound.ts';
+import { handSoundTo, setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
 import { engineMixer } from './engine-sound.ts';
 import { onFrame, picks, type Box, type Outline } from './region.ts';
@@ -17,6 +22,8 @@ import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
+import { answered, askApp, askVia } from './app-fetch.ts';
+import { served } from './footage.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -29,6 +36,8 @@ type Msg = {
   composition?: string;
   /** a TSX composition of the project, by path (compositions/<name>.tsx), loaded as written */
   tsx?: string;
+  /** a video of the project (or linked to it), drawn by the engine as a composition of its own */
+  reference?: string;
   version?: string;
   branch?: string;
   theme?: string;
@@ -68,6 +77,37 @@ const reply = (m: unknown) => {
 };
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
+
+/** The project's root, where the page's ../ paths lead (the page is <root>/runtime/engine-stage.html). */
+const projectRoot = new URL('../', document.baseURI).href;
+/** The site's own files, fetched as they are even where the project is the site's root: the engine's build, the
+ * shipped faces and the Studio's scripts. */
+const SITE = /^\/(engine|assets|@[a-z]+|node_modules|runtime\/[^/]+\.ts)\b/;
+/** Whether `url` names a file of the project, which a page that cannot reach MOGA asks the Studio for. */
+const ofProject = (url: URL) => url.href.startsWith(projectRoot) && !SITE.test(url.pathname);
+
+// A page that cannot reach MOGA (the web version's sandboxed frame) asks the Studio for the project's files. Every
+// reader on this page fetches (the source and faces here, clips through mediabunny's UrlSource with ranges, sounds in
+// engine-sound.ts, pages in engine-pages.ts), so they are routed where fetch is, rather than each reader taught to ask.
+if (!served()) {
+  askVia(reply);
+  const own = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
+    if (!ofProject(url)) return own(input, init);
+    const range = new Headers(input instanceof Request ? input.headers : init?.headers).get('range');
+    return askApp(url.href.slice(projectRoot.length), range ? { headers: { range } } : undefined);
+  };
+  // a frame of no origin may start no sound: its sounds go to the Studio, which heard the tap on play
+  // (studio/features/stage-sound.ts), named by their paths in the project; the stage server's streams are this
+  // page's, so the Studio decodes each file whole
+  handSoundTo((m) =>
+    reply({
+      type: 'sound',
+      ...('voices' in m ? { ...m, voices: m.voices.map((v) => ({ ...v, url: v.url.replace(/^\.\.\//, ''), stream: undefined })) } : m),
+    }),
+  );
+}
 let engine: Promise<EngineClient> | null = null;
 let ready: EngineClient | null = null;
 let fontsAdded = false;
@@ -130,6 +170,17 @@ const drawnAt = async (seconds: number) =>
 /** The message's own time (`t`, or `t` to `to`, a note's stretch), else the frame shown. */
 const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
+// The stage page's window contract (runtime/protocol.ts) that the Studio's heavy check drives (scripts/ui-heavy.ts):
+// a frame drawn exactly, the frames painted while playing, and the elements the frame shown drew.
+const tally = { frames: 0 };
+Object.assign(window, {
+  renderFrameIndex: async (n: number) => {
+    t = secondsOf(n, rate);
+    if (ready) await draw(ready);
+  },
+  MOGA: { tally, drawn: async () => (await drawnAt(t)).map((d) => d.element) },
+});
+
 /** What the engine says unasked: each frame playing drew, then the end; and a clip or picture this browser cannot
  * decode (`unplayable`, drawn without it), which the Studio tells the user of. */
 let reported = 0;
@@ -143,6 +194,7 @@ function onPlay(e: PlayEvent) {
     return reply({ type: 'ended' });
   }
   t = secondsOf(e.frame, rate);
+  tally.frames++;
   if (e.decodedSamples !== undefined && performance.now() - reported >= 1000) {
     reported = performance.now();
     reply({ type: 'perf', t, frames: e.frame, painted: 0, still: 0, layers: 0, decodedSamples: e.decodedSamples, decodeLate: e.decodeLate });
@@ -155,6 +207,9 @@ async function boot(): Promise<EngineClient> {
   engine ??= openEngine(canvas, onPlay, {
     // A sandboxed Studio frame has an opaque origin and cannot start a module worker.
     page: window.origin === 'null' || new URLSearchParams(location.search).has('page'),
+    // where there is no MOGA to ask (the web version), there is no page server either: this browser draws the <Html>
+    // pages itself, with HTML-in-Canvas, or says it cannot
+    ...(served() ? {} : { pages: 'canvas' as const }),
   }).then((e) => (ready = e));
   engine.catch(() => (engine = null));
   return engine;
@@ -211,16 +266,18 @@ async function addFonts(e: EngineClient, sheets: string[]) {
 let shown: {
   composition: string;
   tsx?: string;
+  reference?: string;
   version?: string;
   branch?: string;
   theme?: string;
   tune: Tune | null;
 } | null = null;
-/** The source last loaded untuned, with the spans the engine can edit in it: a tune of a placing number is set there. */
+/** The source last loaded untuned, with the spans the engine can edit in it, by `id/prop` as tunes have asked for them
+ * (`editable`, kept by the engine from that load): a tune of a placing number is set there. */
 let untuned: {
   entry: string;
   files: Record<string, string>;
-  editable: Editable[];
+  spans: Map<string, Editable[]>;
 } | null = null;
 
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
@@ -228,7 +285,11 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   const s = shown!;
   if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
-    ...(s.tsx ? { tsx: s.tsx, ...(s.theme ? { theme: s.theme } : {}) } : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
+    ...(s.reference !== undefined
+      ? { reference: s.reference }
+      : s.tsx
+        ? { tsx: s.tsx, ...(s.theme ? { theme: s.theme } : {}) }
+        : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
     ...(s.version !== undefined ? { version: s.version } : {}),
     ...(s.branch !== undefined ? { branch: s.branch } : {}),
     ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}),
@@ -259,14 +320,17 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   for (const req of colourChanges(e, got.colours ?? {})) await e.ask(req);
   const working = workingChange(e, got.working ?? null);
   if (working) await e.ask(working);
-  const editable = await compile(e, got.entry, got.files);
+  // the spans the engine keeps are this load's from here on: a tune meanwhile loads again rather than set them
+  untuned = null;
+  await compile(e, got.entry, got.files);
   if (!gen()) return false;
-  untuned = s.tune ? null : { entry: got.entry, files: got.files, editable };
+  untuned = s.tune ? null : { entry: got.entry, files: got.files, spans: new Map() };
   return got;
 }
 
-/** Compiles the files into the engine; answers the spans it can edit, or throws its errors. */
-async function compile(e: EngineClient, entry: string, files: Record<string, string>): Promise<Editable[]> {
+/** Compiles the files into the engine, or throws its errors. `tune`: the last load's source with values set in place,
+ * whose spans the engine keeps as they were. */
+async function compile(e: EngineClient, entry: string, files: Record<string, string>, tune = false): Promise<void> {
   const checked = (
     await e.ask<{
       diagnostics: {
@@ -275,12 +339,28 @@ async function compile(e: EngineClient, entry: string, files: Record<string, str
         column: number;
         message: string;
       }[];
-      editable?: Editable[];
-    }>({ op: 'load', entry, files })
+    }>({ op: 'load', entry, files, ...(tune ? { tune } : {}) })
   ).answer;
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
-  return checked.editable ?? [];
+}
+
+const tunedProps = (over: Tune) => Object.entries(over).flatMap(([id, ps]) => Object.keys(ps).map((prop) => id + '/' + prop));
+
+/** Asks the engine for the spans of the untuned load that the tune sets and were not asked for before; false when
+ * none was missing. */
+async function askSpans(e: EngineClient, u: NonNullable<typeof untuned>, over: Tune): Promise<boolean> {
+  const missing = tunedProps(over).filter((p) => !u.spans.has(p));
+  if (!missing.length) return false;
+  // a prop is its id and its name, split at the last '/' (an id can hold '/', a prop cannot)
+  const props = missing.map((p) => [p.slice(0, p.lastIndexOf('/')), p.slice(p.lastIndexOf('/') + 1)]);
+  const got = (await e.ask<Editable[]>({ op: 'editable', props })).answer;
+  for (const p of missing) u.spans.set(p, []);
+  for (const span of got) {
+    const p = missing.find((p) => span.path === p || span.path.startsWith(p + '/keys/'));
+    if (p) u.spans.get(p)!.push(span);
+  }
+  return true;
 }
 
 async function stop(e: EngineClient | null) {
@@ -306,6 +386,7 @@ async function load(m: Msg) {
   shown = {
     composition: m.composition ?? '',
     tsx: m.tsx,
+    reference: m.reference,
     version: m.version,
     branch: m.branch,
     theme: m.theme,
@@ -354,12 +435,34 @@ async function tune(tuned: Tune | null) {
   const e = ready;
   shown = { ...shown, tune: over };
   if (tuning) return;
-  const fast = untuned && (over ? tunedSource(untuned.files[untuned.entry]!, untuned.editable, over, !!shown.tsx) : untuned.files[untuned.entry]!);
-  if (untuned && fast) {
-    await compile(e, untuned.entry, {
-      ...untuned.files,
-      [untuned.entry]: fast,
-    });
+  const u = untuned;
+  // the spans the tune sets, asked for until none is missing; a tune that comes meanwhile is taken with them, the
+  // newest written last (each is compiled as it stands when its spans are in)
+  while (u && untuned === u && shown?.tune && (await askSpans(e, u, shown.tune)));
+  if (!shown) return;
+  const now = shown.tune;
+  // a load that came meanwhile has spans of its own: the tune loads again with it
+  const fast =
+    u &&
+    untuned === u &&
+    (now
+      ? tunedSource(
+          u.files[u.entry]!,
+          tunedProps(now).flatMap((p) => u.spans.get(p) ?? []),
+          now,
+          !!shown.tsx,
+        )
+      : u.files[u.entry]!);
+  if (u && fast) {
+    await compile(
+      e,
+      u.entry,
+      {
+        ...u.files,
+        [u.entry]: fast,
+      },
+      true,
+    );
     if (!running) await draw(e);
     return;
   }
@@ -377,6 +480,7 @@ async function tune(tuned: Tune | null) {
 }
 
 async function handle(m: Msg) {
+  if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string; headers?: Record<string, string> });
   if (m.type === 'compare-sound') return comparison.sync(m);
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'load') return load(m);

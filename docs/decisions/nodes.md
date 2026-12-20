@@ -452,7 +452,8 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   Then the tab: the library lists each composition in TSX (`browse`, a row with its `tsx` file), opened in a `tsx` tab.
   What the tab does with its file is one state machine, `studio/features/tsx-phase.ts`: reading, ready, writing or
   failed (with why), said in the column at all times; one request in flight at a time, a read asked for meanwhile (the
-  project changed) owed until it is answered, edits made meanwhile sent in order, each written or refused with why
+  project changed) owed until it is answered, unless a read sent since the change was heard already has it (so a file
+  just opened, while the project's own files settle, is read once and not twice), edits made meanwhile sent in order, each written or refused with why
   (shown until the next edit). `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
   which goes up only when the text changed, after it was written. The column lists the layers, a layer's nodes with
   what each is (drawn, used, unused) and a node's values by kind (`core/tsx-values.ts`): a number with its

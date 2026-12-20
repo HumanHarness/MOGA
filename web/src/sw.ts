@@ -12,7 +12,7 @@ sw.addEventListener('message', (e: ExtendableMessageEvent) => {
   if (e.data === 'claim') e.waitUntil(sw.clients.claim());
 });
 
-const STAGE = /^(\/p\/p[0-9a-f]{10})?\/runtime\/stage\.html$/;
+const STAGE = /^(\/p\/p[0-9a-f]{10})?\/runtime\/(stage|engine-stage)\.html$/;
 // the same as engine-fetch.ts FORWARD (a service worker is one classic script: it imports nothing)
 const FORWARD = ['/api/', '/media/', '/sites/', '/fonts/', '/baked/', '/files/', '/library/', '/reference', '/footage', '/sound', '/p/', '/project/'];
 
@@ -71,6 +71,7 @@ sw.addEventListener('fetch', (e: FetchEvent) => {
   const u = new URL(e.request.url);
   if (u.origin !== sw.location.origin) return;
   // as a new answer: Cloudflare redirects /stage.html to /stage, and a page load refuses a redirected answer
-  if (STAGE.test(u.pathname)) return e.respondWith(fetch('/stage.html').then((r) => (r.redirected ? new Response(r.body, r) : r)));
+  const stage = STAGE.exec(u.pathname);
+  if (stage) return e.respondWith(fetch(`/${stage[2]}.html`).then((r) => (r.redirected ? new Response(r.body, r) : r)));
   if (FORWARD.some((p) => u.pathname.startsWith(p))) e.respondWith(forward(e, u));
 });
