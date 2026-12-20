@@ -10,6 +10,7 @@ import { t as tr } from 'nsh/i18n';
 import { op, rpc } from '../api';
 import { here, perScope, retainForSave, scoped, scopedComputed, type Win } from '../scope';
 import { flashFor } from './tsx-code';
+import { loadRows } from './timeline-rows';
 import { abandoned, CLOSED, step, type TsxEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
 
 export const tsxState = scoped<TsxState>(CLOSED);
@@ -82,7 +83,12 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
     }
     const failure = after.origin && w.failures.get(after.origin);
     tsxState.set(failure && !after.refused ? { ...after, refused: failure } : after);
-    if (!s.closed && after.revision !== before.revision) flash(before, after);
+    if (!s.closed && after.revision !== before.revision) {
+      flash(before, after);
+      if (e.type === 'written' && after.path) {
+        void loadRows(after.path, () => !s.closed && tsxState().path === after.path && tsxState().origin === after.origin, s);
+      }
+    }
     if (before.path !== after.path && e.type !== 'rename') tsxLines.set(null);
     if (before.path !== after.path || after.phase === 'failed') w.onRead = undefined;
     if (!s.closed && after.tree && w.onRead) {

@@ -82,6 +82,7 @@ function project() {
 
 test('a ripple delete closes the gap on the tracks that sync, and leaves titles alone', async () => {
   const p = project();
+  await p.refused('delete_elements', { elements: ['a'], cut: true }, /layer compositions/);
   const r = (await p.run('delete_elements', { elements: ['a'], ripple: true })) as { elements: string[]; moved: { element: string }[] };
   assert.deepEqual(r.elements, ['a']);
   assert.deepEqual(r.moved.map((m) => m.element).sort(), ['b', 'c', 'vo']);
