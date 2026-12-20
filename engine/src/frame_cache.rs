@@ -928,7 +928,7 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct TestStore(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+    pub(super) struct TestStore(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
 
     impl disk::Store for TestStore {
         fn get(&self, name: &str) -> Option<Vec<u8>> {

@@ -447,18 +447,23 @@ fn lay_out(drawn: &mut moga_gpu::scene::Frame, view: (u32, u32), placed: Option<
 /// bake budget (`ops/engine-baked.ts`), the store the web version's baked frames are kept in.
 struct Baked {
     origin: String,
+    timeout: Duration,
 }
 
 /// Where the frame cache keeps frames on disk: the server at `origin`.
 fn baked_store(origin: &str) -> Arc<dyn Store> {
     Arc::new(Baked {
         origin: origin.to_owned(),
+        timeout: Duration::from_secs(5),
     })
 }
 
 impl Store for Baked {
     fn get(&self, name: &str) -> Option<Vec<u8>> {
         let mut answer = ureq::get(format!("{}/baked/engine/{name}", self.origin))
+            .config()
+            .timeout_global(Some(self.timeout))
+            .build()
             .call()
             .ok()?;
         answer
@@ -470,11 +475,19 @@ impl Store for Baked {
     }
 
     fn put(&self, name: &str, bytes: &[u8]) -> bool {
-        if let Err(e) = ureq::put(format!("{}/baked/engine/{name}", self.origin)).send(bytes) {
-            log::debug!("stage: frame not kept on disk: {e}");
-            return false;
+        // Disk joins this writer on close, including when the local server stops answering.
+        match ureq::put(format!("{}/baked/engine/{name}", self.origin))
+            .config()
+            .timeout_global(Some(self.timeout))
+            .build()
+            .send(bytes)
+        {
+            Ok(response) => response.status() == 204,
+            Err(e) => {
+                log::debug!("stage: frame not kept on disk: {e}");
+                false
+            }
         }
-        true
     }
 }
 
@@ -1803,6 +1816,27 @@ mod tests {
         assert_eq!(cache_window(1000, 1000, 30.0, None), 744..1000);
         assert_eq!(cache_window(0, 9000, 30.0, Some([100.0, 2.0])), 2902..3158);
         assert_eq!(cache_window(500, 9000, 30.0, Some([0.0, 300.0])), 372..628);
+    }
+
+    #[test]
+    fn baked_stalled_server() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let store = Baked {
+            origin: format!("http://{}", listener.local_addr().unwrap()),
+            timeout: Duration::from_millis(100),
+        };
+        // The listener queues connections but sends no response. Close it even on regression.
+        let (tx, rx) = std::sync::mpsc::channel();
+        // sched: exempt test server watchdog
+        let peer = std::thread::spawn(move || {
+            let result = rx.recv_timeout(Duration::from_secs(5));
+            drop(listener);
+            result
+        });
+        assert!(!store.put("frame", b"data"));
+        assert!(store.get("frame").is_none());
+        let _ = tx.send(());
+        peer.join().unwrap().unwrap();
     }
 
     #[test]

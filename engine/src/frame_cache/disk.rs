@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 pub use super::DiskStats;
 use super::Place;
@@ -114,7 +114,7 @@ pub fn name(
 struct Write {
     device: wgpu::Device,
     buffer: wgpu::Buffer,
-    done: futures_channel::oneshot::Receiver<bool>,
+    done: Receiver<bool>,
     submitted: Option<wgpu::SubmissionIndex>,
     name: String,
     width: u32,
@@ -180,7 +180,7 @@ impl Disk {
                 .name("moga frame cache write".into())
                 .spawn(move || {
                     while let Ok(mut w) = write_rx.recv() {
-                        let kept = pollster::block_on(encode(&mut w))
+                        let kept = encode(&mut w, Duration::from_secs(5))
                             .is_some_and(|bytes| store.put(&w.name, &bytes));
                         in_flight.fetch_sub(1, Ordering::Relaxed);
                         let _ = put_tx.send((w.name, kept));
@@ -281,7 +281,7 @@ impl Disk {
             texture.size(),
         );
         let submitted = gpu.queue.submit([enc.finish()]);
-        let (tell, done) = futures_channel::oneshot::channel();
+        let (tell, done) = channel();
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
             let _ = tell.send(r.is_ok());
         });
@@ -421,15 +421,21 @@ impl Drop for Disk {
 }
 
 /// The frame `w` copied back, as MOG2: None when its copy failed.
-async fn encode(w: &mut Write) -> Option<Vec<u8>> {
+fn encode(w: &mut Write, timeout: Duration) -> Option<Vec<u8>> {
+    // Share the export readback limit across the submission and its callback. Drop joins this worker.
+    let start = Instant::now();
     w.device
         .poll(wgpu::PollType::Wait {
             submission_index: w.submitted.clone(),
-            timeout: None,
+            timeout: Some(timeout),
         })
         .ok()?;
     // Another thread polling the device may have taken the callback but not run it yet.
-    if !(&mut w.done).await.ok()? {
+    if !w
+        .done
+        .recv_timeout(timeout.saturating_sub(start.elapsed()))
+        .ok()?
+    {
         return None;
     }
     let row = (w.width * 4) as usize;
@@ -449,32 +455,93 @@ async fn encode(w: &mut Write) -> Option<Vec<u8>> {
 
 #[test]
 fn submission_done_before_the_map_callback() {
-    use std::future::Future;
-    use std::task::{Context, Waker};
-
     let gpu = super::tests::renderer();
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: true,
+    let (tell, mut write) = pending_write(&gpu);
+    let (mapped, ready) = channel();
+    write
+        .buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |r| {
+            mapped.send(r.is_ok()).unwrap();
+        });
+    let wait = Duration::from_secs(5);
+    gpu.device
+        .poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(wait),
+        })
+        .unwrap();
+    assert!(ready.recv_timeout(wait).unwrap());
+    // The submission is complete. Hold back delivery to the writer until it has started waiting.
+    let (tx, rx) = channel();
+    std::thread::scope(|scope| {
+        // sched: exempt simulate another poll delivering the map result
+        scope.spawn(move || tx.send(encode(&mut write, wait)).unwrap());
+        assert_eq!(
+            rx.recv_timeout(Duration::from_millis(50)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        );
+        tell.send(true).unwrap();
+        assert!(rx.recv_timeout(wait).unwrap().is_some());
     });
-    let (tell, done) = futures_channel::oneshot::channel();
-    let mut write = Write {
+}
+
+#[cfg(test)]
+fn pending_write(gpu: &crate::gpu::Renderer) -> (Sender<bool>, Write) {
+    let (tell, done) = channel();
+    let write = Write {
         device: gpu.device.clone(),
-        buffer,
+        buffer: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }),
         done,
         submitted: None,
         name: name(1, "stamp", 1, 1, wgpu::TextureFormat::Rgba8Unorm),
         width: 1,
         height: 1,
     };
-    let mut encoding = std::pin::pin!(encode(&mut write));
-    let mut cx = Context::from_waker(Waker::noop());
-    assert!(encoding.as_mut().poll(&mut cx).is_pending());
-    tell.send(true).unwrap();
-    assert!(matches!(
-        encoding.as_mut().poll(&mut cx),
-        std::task::Poll::Ready(Some(_))
-    ));
+    (tell, write)
+}
+
+#[test]
+fn stalled_map_releases_writer() {
+    let gpu = super::tests::renderer();
+    let disk = Disk::new(Arc::new(super::tests::TestStore::default()), "stamp");
+    let outstanding = disk.in_flight.clone();
+    for result in [Some(false), None] {
+        let (tell, write) = pending_write(&gpu);
+        if let Some(ok) = result {
+            tell.send(ok).unwrap();
+        }
+        drop(tell);
+        outstanding.fetch_add(1, Ordering::Relaxed);
+        disk.writes.as_ref().unwrap().send(write).unwrap();
+        assert!(!disk.put.recv_timeout(Duration::from_secs(2)).unwrap().1);
+        assert_eq!(outstanding.load(Ordering::Relaxed), 0);
+    }
+    let (tell, write) = pending_write(&gpu);
+    outstanding.fetch_add(1, Ordering::Relaxed);
+    disk.writes.as_ref().unwrap().send(write).unwrap();
+    let result = disk.put.recv_timeout(std::time::Duration::from_secs(7));
+    drop(tell);
+    drop(disk);
+    assert_eq!(outstanding.load(Ordering::Relaxed), 0);
+    assert!(!result.unwrap().1);
+}
+
+#[test]
+fn destroyed_device_does_not_confirm_a_pending_map() {
+    let gpu = super::tests::renderer();
+    let (tell, mut write) = pending_write(&gpu);
+    write
+        .buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tell.send(r.is_ok());
+        });
+    gpu.device.destroy();
+    assert!(encode(&mut write, Duration::from_secs(5)).is_none());
 }
