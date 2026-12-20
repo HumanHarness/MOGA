@@ -68,7 +68,7 @@ export type OrgsAsk =
   | {
       op: 'orgs';
       begin?: boolean;
-      giftClaim?: { name: string; token: string; release?: boolean };
+      giftClaim?: { name: string; token: string; check?: boolean; release?: boolean };
       set?: Record<string, Role>;
       found?: Record<string, string>;
       staff?: boolean;
@@ -166,9 +166,10 @@ export class OrgRecords {
     return this.sql.tx(() => {
       // Serialize same-name gifts across Workers. Discard abandoned claims on the next request.
       if (a.giftClaim) {
-        const { name, token, release } = a.giftClaim;
+        const { name, token, check, release } = a.giftClaim;
         const now = Date.now();
         const claims = this.json<{ name: string; token: string; end: number }[]>('gift_claims', []).filter((c) => c.end > now);
+        if (check) return { ok: claims.some((c) => c.name === name && c.token === token) };
         if (claims.some((c) => c.name === name && c.token !== token)) return { ok: false };
         const remaining = claims.filter((c) => c.name !== name);
         if (!release) remaining.push({ name, token, end: now + 300_000 });

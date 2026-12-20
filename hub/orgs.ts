@@ -130,16 +130,24 @@ async function mayOwnAnother(env: Env, who: Who): Promise<string | null> {
 }
 
 /** A new organization, pending, with `owner` its owner and only member: at WorkOS, in its space and in theirs. */
-async function make(env: Env, owner: string, name: string): Promise<{ org: { id: string }; profile: OrgProfile }> {
+async function make(env: Env, owner: string, name: string, held?: () => Promise<boolean>) {
   const org = await workos<{ id: string }>(env, '/organizations', { method: 'POST', body: JSON.stringify({ name }) });
+  // Discard only this call's new organization, before publishing a Hub profile.
+  const discard = () => workos(env, '/organizations/' + encodeURIComponent(org.id), { method: 'DELETE' });
+  const lost = async () => {
+    await discard();
+    return fail(409, 'organization gift claim expired');
+  };
+  if (held && !(await held())) return lost();
   const m = await workos<{ id: string }>(env, '/user_management/organization_memberships', {
     method: 'POST',
     body: JSON.stringify({ user_id: owner, organization_id: org.id }),
   }).catch(async (error: unknown) => {
     // No Hub profile yet, so the pending-organization sweep cannot find this one.
-    await workos(env, '/organizations/' + encodeURIComponent(org.id), { method: 'DELETE' });
+    await discard();
     throw error;
   });
+  if (held && !(await held())) return lost();
   const profile: OrgProfile = { name, owner, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
   await orgAsk(env, org.id, { op: 'org', set: profile });
   await orgAsk(env, org.id, { op: 'member', user: owner, role: 'owner', membership: m.id, add: true });
@@ -183,7 +191,12 @@ async function give(env: Env, who: Who, req: Request, u: URL): Promise<Response>
       if (o && o.name === name && orgStateOf(o) !== 'deleted' && !expired(o))
         return fail(409, `they already own an organization named ${name} (${id}): set its plan and seats instead (hub_plan)`);
     }
-    const { org, profile } = await make(env, owner, name);
+    const held = async () => (await orgAsk(env, owner, { op: 'orgs', giftClaim: { ...claim, check: true } })).ok === true;
+    const made = await make(env, owner, name, held);
+    if (made instanceof Response) return made;
+    // Once published, a later claimant sees the pending organization. Never delete it on an uncertain write.
+    if (!(await held())) return fail(409, 'organization gift claim expired');
+    const { org, profile } = made;
     const gift = { until: b.until ? new Date(b.until).toISOString() : null };
     const opened = await orgAsk(env, org.id, { op: 'org', expected: profile, set: { plan, seats, gift, state: moveOrg('pending', 'active') } });
     if (opened.ok === false) return fail(409, 'organization changed while giving it');
@@ -200,7 +213,9 @@ async function create(env: Env, who: Who, req: Request, u: URL): Promise<Respons
   if (!name || name.length > 80) return fail(400, 'an organization is named in 1 to 80 characters');
   const limit = await mayOwnAnother(env, who);
   if (limit) return fail(409, limit);
-  const { org, profile } = await make(env, who.id, name);
+  const made = await make(env, who.id, name);
+  if (made instanceof Response) return made;
+  const { org, profile } = made;
   await audit(env, who, 'org_create', org.id, { name });
   // with a way to pay, the checkout that opens it comes back with it; without one it waits (a checkout later)
   let checkout: unknown = null;

@@ -4,42 +4,62 @@ EXTENDS Billing
 \* One owner/name, two concurrent staff calls. Time is partitioned at
 \* until. A retry after release sees the existing organization. Rejected
 \* requests (including non-staff calls) and duplicate events stutter.
-VARIABLES holder, made, source, before, delivered, snapshot
-gvars == <<vars,holder, made, source, before, delivered, snapshot>>
+VARIABLES waiting, published, holder, made, source, before, delivered, snapshot
+gvars == <<vars,waiting,published,holder, made, source, before, delivered, snapshot>>
 Kinds == {"missing","finite","forever","expired","revoked","paid","deleted"}
 State(k) == CASE k = "missing" -> "pending"
               [] k = "deleted" -> "deleted"
               [] k \in {"expired","revoked"} -> "suspended"
               [] OTHER -> "active"
 Start == /\ Init
+         /\ waiting = {} /\ published = {}
          /\ holder = None /\ made = 0 /\ source = "missing"
          /\ before = "pending" /\ delivered = FALSE /\ snapshot = "missing"
 Set(k) == /\ before' = State(source) /\ source' = k
 Exists == source \notin {"missing","deleted"}
 Staff == People
+\* Each p is a distinct request token. Claim includes the duplicate check.
 Claim(p) == /\ p \in Staff /\ holder = None /\ holder' = p
-            /\ UNCHANGED <<made,source,before,delivered,snapshot>>
-Finish(p) == /\ holder = p /\ holder' = None
-             /\ IF source = "missing"
+            /\ p \notin waiting /\ source = "missing" /\ published = {}
+            /\ waiting' = waiting \cup {p}
+            /\ UNCHANGED <<published,made,source,before,delivered,snapshot>>
+Timeout(ms) == /\ holder # None
+               /\ holder' = IF ms >= 300000 THEN None ELSE holder
+               /\ UNCHANGED <<waiting,published,made,source,before,delivered,snapshot>>
+\* WorkOS returns. Only the live token can pass the final check after
+\* publishing the pending profile. Later retries now see that profile.
+Publish(p) == /\ p \in waiting /\ holder = p
+              /\ published' = published \cup {p}
+              /\ UNCHANGED <<waiting,holder,made,source,before,delivered,snapshot>>
+Finish(p) == /\ p \in waiting /\ waiting' = waiting \ {p}
+             /\ holder' = IF holder = p THEN None ELSE holder
+             /\ IF p \in published
                 THEN /\ made' = made + 1 /\ \E k \in {"finite","forever"} : Set(k)
                 ELSE UNCHANGED <<made,source,before>>
-             /\ UNCHANGED <<delivered,snapshot>>
+             /\ UNCHANGED <<published,delivered,snapshot>>
 ReadPlan == /\ Exists /\ snapshot' = source
-            /\ UNCHANGED <<holder,made,source,before,delivered>>
+            /\ UNCHANGED <<waiting,published,holder,made,source,before,delivered>>
 WritePlan == /\ Exists /\ snapshot = source /\ source # "paid"
              /\ \E k \in {"finite","forever","revoked"} : Set(k)
-             /\ UNCHANGED <<holder,made,delivered,snapshot>>
+             /\ UNCHANGED <<waiting,published,holder,made,delivered,snapshot>>
 Expire == /\ source = "finite" /\ Set("expired")
-          /\ UNCHANGED <<holder,made,delivered,snapshot>>
+          /\ UNCHANGED <<waiting,published,holder,made,delivered,snapshot>>
 Pay == /\ Exists /\ ~delivered /\ Set("paid") /\ delivered' = TRUE
-       /\ UNCHANGED <<holder,made,snapshot>>
+       /\ UNCHANGED <<waiting,published,holder,made,snapshot>>
 Remove == /\ Exists /\ Set("deleted")
-          /\ UNCHANGED <<holder,made,delivered,snapshot>>
+          /\ UNCHANGED <<waiting,published,holder,made,delivered,snapshot>>
 Step == \/ \E p \in People \cup {Owner} : Claim(p)
-        \/ \E p \in People : Finish(p)
+        \/ \E p \in People : Publish(p) \/ Finish(p)
+        \/ \E ms \in {299999,300000,300001} : Timeout(ms)
         \/ ReadPlan \/ WritePlan \/ Expire \/ Pay \/ Remove
+\* A late completion cannot release a successor's token.
+SafeRelease == [][(waiting' # waiting /\ holder \in waiting' /\ holder \in waiting)
+                   => holder' = holder]_gvars
 GiftSpec == Start /\ [][Step /\ UNCHANGED vars]_gvars
 GiftOK == /\ holder \in Staff \cup {None}
+          /\ (holder # None => holder \in waiting)
+          /\ Cardinality(published) <= 1
+          /\ (published # {} => holder \in published \cup {None})
           /\ source \in Kinds /\ made = (IF source = "missing" THEN 0 ELSE 1)
           /\ State(source) \in ORG[before]
           /\ (delivered => source \in {"paid","deleted"})

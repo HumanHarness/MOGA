@@ -22,6 +22,20 @@ const invitations: { id: string; email: string; organization_id: string; state: 
 /** WorkOS's people; Dee has an account there and never signed in to this Hub. */
 const people = ['ana', 'bo', 'cy', 'dee'].map((x) => ({ id: `user_${x}`, email: `${x}@example.com` }));
 let refuseMembership = false;
+let loseCreate = false;
+let refuseDelete = false;
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+function gate() {
+  return { reached: signal(), resume: signal() };
+}
+let pauseMembership = false;
+const pauses: ReturnType<typeof gate>[] = [];
 let n = 0;
 /** An id as WorkOS's sort: padded, so a later one sorts after (om_000010 after om_000009, as ULIDs do). */
 const nextId = (p: string) => `${p}_${String(++n).padStart(6, '0')}`;
@@ -35,6 +49,12 @@ const workos = http.createServer(async (req, res) => {
   if (u.pathname === '/organizations' && req.method === 'POST') {
     const o = { id: nextId('org'), name: b.name };
     orgs.set(o.id, o);
+    if (loseCreate) return res.destroy();
+    const pause = pauseMembership ? undefined : pauses.shift();
+    if (pause) {
+      pause.reached.resolve();
+      await pause.resume.promise;
+    }
     return send(o, 201);
   }
   const org = /^\/organizations\/(org_\w+)$/.exec(u.pathname);
@@ -42,6 +62,7 @@ const workos = http.createServer(async (req, res) => {
   // WorkOS answers a delete with 202 and a plain-text body, not JSON (E-C280); one already gone with 404
   if (org && req.method === 'DELETE') {
     if (!orgs.has(org[1]!)) return send({ message: 'Organization not found' }, 404);
+    if (refuseDelete) return send({}, 503);
     orgs.delete(org[1]!);
     return res.writeHead(202, { 'content-type': 'text/plain' }).end('Accepted');
   }
@@ -49,6 +70,11 @@ const workos = http.createServer(async (req, res) => {
     if (refuseMembership) return send({ message: 'unavailable' }, 503);
     const m = { id: nextId('om'), user_id: b.user_id, organization_id: b.organization_id, status: 'active' };
     memberships.push(m);
+    const pause = pauseMembership ? pauses.shift() : undefined;
+    if (pause) {
+      pause.reached.resolve();
+      await pause.resume.promise;
+    }
     return send(m, 201);
   }
   if (u.pathname === '/user_management/organization_memberships')
@@ -259,13 +285,155 @@ test('two staff gifts race, then a payment wins over a stale plan edit', async (
   } as const;
   const answers = await Promise.all([orgEventAsk(env, id, event), orgEventAsk(env, id, event)]);
   assert.deepEqual(answers.map((a) => a.billingOutcome).sort(), ['applied', 'duplicate']);
+  const late = { ...event, dedupKey: 'late', eventAt: later(-1), eventType: 'subscription.canceled', seats: 9 };
+  assert.equal((await orgEventAsk(env, id, late)).billingOutcome, 'stale');
   assert.equal((await orgAsk(env, id, { op: 'org', expected, set: { gift: { until: null } } })).ok, false);
   assert.equal((await moga('/v1/admin/plans/' + id, { until: later(2) })).status, 409);
   const paid = (await orgAsk(env, id, { op: 'org' })).org!;
-  assert.deepEqual([paid.gift, paid.sub?.orderId], [null, 'order']);
+  assert.deepEqual([paid.gift, paid.sub?.orderId, paid.seats, paid.state], [null, 'order', 3, 'active']);
 });
 
-const operations = ['give', 'repeat', 'expire', 'revoke', 'extend', 'forever', 'seats', 'denied', 'invalid'] as const;
+for (const fault of ['lost create response', 'failed delete', 'profile write', 'activation write', 'lost activation response']) {
+  test(`gift retry after ${fault}`, async () => {
+    const body = { owner: 'user_bo', name: fault };
+    const spaces = env.SPACES!;
+    let injected = false;
+    loseCreate = fault === 'lost create response';
+    refuseDelete = refuseMembership = fault === 'failed delete';
+    env.SPACES = {
+      idFromName: (name) => spaces.idFromName(name),
+      get: (id) => ({
+        fetch: async (req) => {
+          const ask = (await req.clone().json()) as { op: string; set?: { state?: string } };
+          if (ask.op === 'org' && ask.set?.state === (fault === 'profile write' ? 'pending' : 'active')) {
+            injected = true;
+            if (fault === 'lost activation response') await spaces.get(id).fetch(req);
+            throw new Error(fault);
+          }
+          return spaces.get(id).fetch(req);
+        },
+      }),
+    };
+    try {
+      assert.ok((await give(body)).status >= 400);
+    } finally {
+      loseCreate = refuseDelete = refuseMembership = false;
+      env.SPACES = spaces;
+    }
+    const failed = [...orgs.values()].filter((o) => o.name === fault);
+    assert.equal(failed.length, 1);
+    const id = failed[0]!.id;
+    const persisted = fault.includes('activation');
+    assert.equal(injected, persisted || fault === 'profile write');
+    assert.equal((await orgAsk(env, id, { op: 'org' })).org?.state, persisted ? (fault === 'activation write' ? 'pending' : 'active') : undefined);
+    assert.equal((await give(body)).status, persisted ? 409 : 201);
+    assert.equal([...orgs.values()].filter((o) => o.name === fault).length, persisted ? 1 : 2);
+    assert.ok(orgs.has(id));
+  });
+}
+
+async function race(name: string, ms: number, firstA: boolean, tick: (ms: number) => void, membership = false) {
+  const body = { owner: 'user_ana', name };
+  const a = gate(),
+    b = gate();
+  pauseMembership = membership;
+  pauses.push(a);
+  const spaces = env.SPACES!;
+  const left = give(body);
+  try {
+    await Promise.race([a.reached.promise, left.then(() => assert.fail('A never reached WorkOS'))]);
+    tick(ms);
+    const takeover = ms >= 300000;
+    if (takeover) pauses.push(b);
+    // Before expiry B is refused immediately. Hold that reply to exercise A returning first too.
+    if (!takeover && firstA)
+      env.SPACES = {
+        idFromName: (name) => spaces.idFromName(name),
+        get: (id) => ({
+          fetch: async (req) => {
+            const response = await spaces.get(id).fetch(req);
+            if (id === body.owner && ((await response.clone().json()) as { ok?: boolean }).ok === false) {
+              b.reached.resolve();
+              await b.resume.promise;
+            }
+            return response;
+          },
+        }),
+      };
+    const right = give(body);
+    if (takeover || firstA) await Promise.race([b.reached.promise, right.then(() => assert.fail('B never reached the barrier'))]);
+    if (!firstA) {
+      b.resume.resolve();
+      await right;
+    }
+    a.resume.resolve();
+    await left;
+    if (takeover && firstA) {
+      assert.equal((await orgAsk(env, body.owner, { op: 'orgs', giftClaim: { name, token: 'probe' } })).ok, false, 'B still holds the name');
+    }
+    b.resume.resolve();
+    const results = await Promise.all([left, right]);
+    const ids = [...orgs.values()].filter((o) => o.name === name).map((o) => o.id);
+    const states = await Promise.all(ids.map(async (id) => (await orgAsk(env, id, { op: 'org' })).org?.state));
+    assert.deepEqual(states, ['active'], JSON.stringify({ ms, firstA, states, status: results.map((r) => r.status) }));
+    assert.deepEqual(
+      results.map((r) => r.status),
+      takeover ? [409, 201] : [201, 409],
+    );
+    assert.equal(ids[0], results[takeover ? 1 : 0]!.body.id);
+    const claim = { name, token: 'next' };
+    assert.ok((await orgAsk(env, body.owner, { op: 'orgs', giftClaim: claim })).ok);
+    await orgAsk(env, body.owner, { op: 'orgs', giftClaim: { ...claim, release: true } });
+  } finally {
+    a.resume.resolve();
+    b.resume.resolve();
+    env.SPACES = spaces;
+    pauseMembership = false;
+    pauses.length = 0;
+  }
+}
+
+for (const ms of [299999, 300000, 300001])
+  for (const firstA of [false, true])
+    test(`late WorkOS response ${ms}ms A first=${firstA}`, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      await race(`Boundary-${ms}-${firstA}`, ms, firstA, (n) => t.mock.timers.tick(n));
+    });
+
+test('membership returns after another gift finished', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await race('Membership', 300000, false, (n) => t.mock.timers.tick(n), true);
+});
+
+test('expired gifts cannot reclaim a free name', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const body = { owner: 'user_cy', name: 'Abandoned' };
+  const count = orgs.size;
+  const loops = Number(process.env.GIFT_LOOPS ?? 2);
+  for (let i = 1; i <= loops; i++) {
+    const pause = gate();
+    pauses.push(pause);
+    const request = give(body);
+    await Promise.race([pause.reached.promise, request.then(() => assert.fail('missing WorkOS request'))]);
+    t.mock.timers.tick(300000);
+    pause.resume.resolve();
+    assert.equal((await request).status, 409);
+    assert.equal(orgs.size, count);
+    if (i % 25 === 0) {
+      for (const srv of [workos, server]) {
+        srv.closeIdleConnections();
+        assert.equal(await new Promise<number>((resolve, reject) => srv.getConnections((err, n) => (err ? reject(err) : resolve(n)))), 0);
+      }
+      await new Promise<void>((done) => setTimeout(done, 15));
+      const before = process.memoryUsage().heapUsed;
+      global.gc?.();
+      t.diagnostic(JSON.stringify({ i, before, after: process.memoryUsage().heapUsed, resources: process.getActiveResourcesInfo() }));
+    }
+  }
+  assert.equal((await give(body)).status, 201);
+});
+
+const operations = ['give', 'repeat', 'expire', 'revoke', 'extend', 'forever', 'seats', 'denied', 'invalid', 'timeout', 'interleave'] as const;
 test('gift monkey, replay with GIFT_SEED', async (t) => {
   const seed = Number(process.env.GIFT_SEED ?? 2266);
   let x = seed >>> 0;
@@ -285,6 +453,10 @@ test('gift monkey, replay with GIFT_SEED', async (t) => {
     seen.add(op);
     const msg = JSON.stringify({ seed, step, op });
     switch (op) {
+      case 'timeout':
+      case 'interleave':
+        await race('Monkey-' + step, op === 'timeout' ? 299999 : 300000 + (random() % 2), random() < 0x80000000, (n) => t.mock.timers.tick(n));
+        break;
       case 'give':
         end = later(1);
         assert.equal((await moga(path, { plan: 'team', until: end })).status, 200, msg);
@@ -319,7 +491,7 @@ test('gift monkey, replay with GIFT_SEED', async (t) => {
         break;
     }
     const got = (await moga(path, undefined, 'GET')).body;
-    const active = end === null || (end !== undefined && end > later(0));
+    const active: boolean = end === null || (end !== undefined && end > later(0));
     assert.deepEqual([got.state, got.gift?.until, got.seats], [active ? 'active' : 'suspended', end, seats], msg);
   }
   t.diagnostic(JSON.stringify({ seed, operations: [...seen] }));
