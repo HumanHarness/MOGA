@@ -424,6 +424,19 @@ impl Renderer {
         self.view.is_some()
     }
 
+    /// [`Renderer::with_output`], or what the device refused while making it: a shader or pipeline its backend could
+    /// not build (D3D12's compiler refusing a shader, #2262). Made with [`Renderer::with_output`] alone, such a
+    /// renderer is handed to the device's uncaptured-error handler and draws nothing, so a window that keeps it shows
+    /// an empty frame and no reason.
+    pub async fn checked(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        output: wgpu::TextureFormat,
+    ) -> Result<Self, Refused> {
+        let made = device.clone();
+        refused_while(&made, move || Self::with_output(device, queue, output)).await
+    }
+
     /// A renderer whose frames go out in `output`, the format of a window's surface (Bgra8Unorm on most), rather than
     /// [`FORMAT`]. [`Renderer::target`] still makes [`FORMAT`] textures, for reading back.
     pub fn with_output(
@@ -3242,6 +3255,67 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// What a device refuses while something is made reaches the caller, not the uncaptured-error handler.
+    #[test]
+    fn checked_returns_what_the_device_refused() {
+        let instance = wgpu::Instance::default();
+        let (_, device, _) = pollster::block_on(device(&instance, None)).unwrap();
+        let refused = pollster::block_on(refused_while(&device, || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("refused"),
+                source: wgpu::ShaderSource::Wgsl("fn f() -> f32 { return nothing; }".into()),
+            })
+        }))
+        .expect_err("an unparsable shader is refused");
+        assert!(
+            refused.message.contains("create_shader_module")
+                && refused.message.contains("'refused'"),
+            "{refused}"
+        );
+        let made = pollster::block_on(refused_while(&device, || 7));
+        assert_eq!(made.unwrap(), 7);
+    }
+
+    /// Every backend this machine has makes the renderer without an error and draws a picture with it: D3D12 on
+    /// Windows too, which the Studio's preview takes there and once drew nothing on (#2262).
+    #[test]
+    fn a_renderer_draws_on_every_backend_this_machine_has() {
+        let mut drew = vec![];
+        for backends in [
+            wgpu::Backends::VULKAN,
+            wgpu::Backends::DX12,
+            wgpu::Backends::METAL,
+        ] {
+            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                backends,
+                ..wgpu::InstanceDescriptor::new_without_display_handle()
+            });
+            let Ok((adapter, device, queue)) = pollster::block_on(device(&instance, None)) else {
+                eprintln!("skipped {backends:?}: no device");
+                continue;
+            };
+            let name = adapter.get_info().name;
+            let mut r = pollster::block_on(Renderer::checked(device, queue, FORMAT))
+                .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the renderer: {e}"));
+            let red = crate::media::Picture::new(
+                4,
+                4,
+                crate::media::Layout::Rgba8,
+                [255, 0, 0, 255].repeat(16),
+                0,
+            );
+            let rgba = drawn_by(&mut r, red, 2.0, 8, [0.0, 0.0, 0.0, 1.0]);
+            let middle = &rgba[(4 * 8 + 4) * 4..][..3];
+            assert!(
+                middle[0] > 240 && middle[1] < 15 && middle[2] < 15,
+                "{backends:?} ({name}) drew {middle:?}"
+            );
+            drew.push(format!("{backends:?} ({name})"));
+        }
+        eprintln!("drew on {drew:?}");
+        assert!(!drew.is_empty(), "no backend had a device");
+    }
+
     /// Black and white columns a texel wide: what shimmers most when shrunk.
     fn stripes(n: u32) -> crate::media::Picture {
         let pixels = (0..n * n)
@@ -3956,6 +4030,43 @@ pub fn taken(
     what: &str,
 ) -> Result<wgpu::SubmissionIndex, String> {
     index.ok_or_else(|| format!("the GPU did not take {what}"))
+}
+
+/// What a device refused while something was made on it ([`Renderer::checked`]): wgpu's own words, the backend's
+/// compiler output included.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Refused {
+    pub message: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// `make`'s result, or the first error the device reported while it ran: out of memory, an internal error (a backend
+/// compiler's) or a validation error, caught in error scopes so they never reach the uncaptured-error handler.
+async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Refused> {
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let made = make();
+    // scopes pop innermost first
+    let errors = [
+        memory.pop().await,
+        internal.pop().await,
+        validation.pop().await,
+    ];
+    match errors.into_iter().flatten().next() {
+        None => Ok(made),
+        Some(error) => Err(Refused {
+            message: error.to_string(),
+        }),
+    }
 }
 
 pub async fn device(
