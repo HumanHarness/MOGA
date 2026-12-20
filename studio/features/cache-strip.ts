@@ -13,57 +13,71 @@ export function spans(frames: number[], fps: number, length: number, x: (t: numb
   return runs.map(({ from, to }) => ({ left: x(from / fps), width: x(Math.min(length, to / fps)) - x(from / fps) }));
 }
 
+const owners = new WeakMap<object, { close(): void }>();
+
 // One batch in flight. A later snapshot replaces every place, even when empty.
 // Recheck while paused so a completed write or a prune needs no redraw.
-export function watchCache(seq: number, check: (names: string[], signal: AbortSignal) => Promise<string[]>, show: (value: CacheStrip | null) => void) {
+export function watchCache(
+  seq: number,
+  check: (names: string[], signal: AbortSignal) => Promise<string[]>,
+  show: (value: CacheStrip | null) => void,
+  owner?: object,
+) {
   let closed = false;
+  let latest: CacheBatch;
   let current: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let confirmed = new Set<string>();
-  let expires = 0;
-  const cancel = () => {
-    clearTimeout(timer);
-    current?.abort();
-    current = undefined;
+  const publish = () => {
+    const { fps, memory, names, from } = latest;
+    show({ fps, memory, disk: names.flatMap((name, i) => (confirmed.has(name) ? [from + i] : [])) });
   };
-  const sample = (batch: CacheBatch) => {
-    if (closed || seq !== batch.seq) return;
-    cancel();
-    const { names, from, fps, memory } = batch;
-    if (Date.now() >= expires) confirmed.clear();
-    confirmed = new Set(names.filter((name) => confirmed.has(name)));
-    const publish = () => show({ fps, memory, disk: names.flatMap((name, i) => (confirmed.has(name) ? [from + i] : [])) });
-    publish();
-    if (!names.length) {
-      confirmed.clear();
-      return;
-    }
+  const refresh = () => {
+    if (closed || current || !latest.names.length) return;
+    clearTimeout(timer);
     const request = (current = new AbortController());
+    const sent = latest;
     timer = setTimeout(() => {
-      if (current === request) {
-        confirmed.clear();
-        sample(batch);
-      }
+      confirmed.clear();
+      publish();
+      // A stalled transport must eventually release this slot. Slow scans can still finish.
+      timer = setTimeout(() => request.abort(), 28_000);
     }, 2000);
-    void check(names, request.signal)
+    void check(sent.names, request.signal)
       .catch(() => [])
       .then((found) => {
         if (current !== request) return;
+        current = undefined;
         clearTimeout(timer);
         const present = new Set(found);
-        confirmed = new Set(names.filter((name) => present.has(name)));
-        expires = Date.now() + 2000;
+        confirmed = new Set(latest.names.filter((name) => present.has(name)));
         publish();
-        timer = setTimeout(() => sample(batch), 2000);
+        if (latest !== sent) refresh();
+        else timer = setTimeout(refresh, 2000);
       });
   };
-  return {
-    sample,
+  const watch = {
+    sample(batch: CacheBatch) {
+      if (closed || seq !== batch.seq) return;
+      latest = batch;
+      confirmed = new Set(batch.names.filter((name) => confirmed.has(name)));
+      publish();
+      refresh();
+    },
     close() {
+      if (closed) return;
       closed = true;
-      cancel();
+      if (owner) owners.delete(owner);
+      clearTimeout(timer);
+      current?.abort();
+      current = undefined;
       confirmed.clear();
       show(null);
     },
   };
+  if (owner) {
+    owners.get(owner)?.close();
+    owners.set(owner, watch);
+  }
+  return watch;
 }

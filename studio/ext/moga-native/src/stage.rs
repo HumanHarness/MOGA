@@ -216,7 +216,7 @@ impl Compiled {
 
 /// What the loader answers a load or a tune with.
 enum Fetched {
-    Loading(Option<u64>),
+    Loading(Option<u64>, String),
     /// the source compiled, by its hash (0 for one loaded with values tuned)
     Compiled(u64, Box<Compiled>),
     /// the source drawn with values tuned and not yet written (or with none any more, `over` false): its composition, the
@@ -294,6 +294,7 @@ impl Loader {
                 let mut named: Option<Vec<String>> = None;
                 // the stamp of those files told last
                 let mut stamped = String::new();
+                let mut project = None;
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
                     // of those waiting, the newest load and the newest tune after it: a tune before a load is of
@@ -310,10 +311,15 @@ impl Loader {
                     }
                     let mut answered = vec![];
                     if let Some((url, tuned, strip)) = load {
-                        answered.push(Fetched::Loading(strip));
                         let origin = url
                             .split_once("/api/engine-source")
                             .map(|(o, _)| o.to_owned());
+                        if project != origin {
+                            last = 0;
+                            untuned = None;
+                            project = origin.clone();
+                        }
+                        answered.push(Fetched::Loading(strip, origin.clone().unwrap_or_default()));
                         let mut stamp_now = None;
                         let drawn = match fetch(&url) {
                             Ok(body) => {
@@ -739,6 +745,7 @@ pub struct Stage {
     shown: Option<Loaded>,
     /// the load last taken (`load`)
     source: Option<String>,
+    cache_view: Option<[f64; 2]>,
     loading_strip: Option<u64>,
     strip: Option<u64>,
     reported: Option<Instant>,
@@ -933,7 +940,14 @@ impl Stage {
                 }
             };
             match fetched {
-                Fetched::Loading(strip) => {
+                Fetched::Loading(strip, origin) => {
+                    // A disk tier retains its store even when its stamp changes.
+                    if origin != self.origin {
+                        self.cache = None;
+                        self.shown = None;
+                        self.paused_read = PausedRead::default();
+                        self.origin = origin;
+                    }
                     self.loading_strip = strip;
                     self.strip = None;
                 }
@@ -1225,9 +1239,6 @@ impl GpuRenderer for Stage {
             "load" => match value.and_then(JsonValue::as_str) {
                 Some(load) if self.source.as_deref() != Some(load) => {
                     let url = load.split_once(' ').map_or(load, |(_, url)| url);
-                    if let Some((origin, _)) = url.split_once("/api/engine-source") {
-                        self.origin = origin.to_owned();
-                    }
                     let tuned = url
                         .split_once('?')
                         .is_some_and(|(_, q)| q.split('&').any(|p| p.starts_with("tune=")));
@@ -1265,6 +1276,9 @@ impl GpuRenderer for Stage {
             "view" => {
                 self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
                 self.last = None;
+            }
+            "cacheView" => {
+                self.cache_view = value.and_then(|v| serde_json::from_value(v.clone()).ok());
             }
             "viewpoint" => {
                 let seen = value.and_then(|v| serde_json::from_value::<Seen>(v.clone()).ok());
@@ -1704,10 +1718,11 @@ impl GpuRenderer for Stage {
             self.reported = Some(begun);
             let fps = rate.num as f64 / rate.den.max(1) as f64;
             let end = (comp.duration * fps).ceil() as i64;
-            let from = (film - 128).min(end - 256).max(0);
+            let window = cache_window(film, end, fps, self.cache_view);
+            let from = window.start;
             let mut memory = Vec::new();
             let mut names = Vec::new();
-            for f in from..end.min(from + 256) {
+            for f in window {
                 let p = place_of(f, (width, height), self.placed, self.seen_n);
                 if !self.stamp.is_empty() && cache.holds_place(p) {
                     memory.push(f);
@@ -1757,9 +1772,36 @@ impl GpuRenderer for Stage {
     }
 }
 
+// Keep a narrow viewport covered even if the person scrolls away from the playhead.
+fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::ops::Range<i64> {
+    let centre = match view {
+        Some([start, length]) if length > 0.0 => {
+            let left = (start * fps).floor() as i64;
+            let right = ((start + length) * fps).ceil() as i64;
+            if right - left <= 256 || film < left || film >= right {
+                left + (right - left) / 2
+            } else {
+                film
+            }
+        }
+        _ => film,
+    };
+    let from = (centre - 128).min(end - 256).max(0);
+    from..end.min(from + 256)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_window_tracks_scroll_and_clips_at_the_end() {
+        assert_eq!(cache_window(1, 1, 30.0, None), 0..1);
+        assert_eq!(cache_window(0, 0, 30.0, None), 0..0);
+        assert_eq!(cache_window(1000, 1000, 30.0, None), 744..1000);
+        assert_eq!(cache_window(0, 9000, 30.0, Some([100.0, 2.0])), 2902..3158);
+        assert_eq!(cache_window(500, 9000, 30.0, Some([0.0, 300.0])), 372..628);
+    }
 
     #[test]
     fn paused_reads_stop_at_the_end_and_do_not_repeat_on_a_wake() {

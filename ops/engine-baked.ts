@@ -11,6 +11,7 @@
 // the page was drawn. Their budget is PAGE_FRAME_BUDGET.
 import fs from 'node:fs';
 import path from 'node:path';
+import { xxh128 } from './frame-decode.ts';
 import crypto from 'node:crypto';
 import { bakeBudget, noteHeld, PAGE_FRAME_BUDGET, TAB_BUDGET, within } from './disk-budget.ts';
 
@@ -34,18 +35,38 @@ export function bakedFramePath(projectDir: string, name: string, kind: BakedKind
   return NAME.test(name) ? path.join(projectDir, FOLDER[kind], name) : null;
 }
 
-// Check only final names, off the drawing thread. A queued write, a .part or a directory is no evidence.
+// A cancelled HTTP call can still be reading. Bound work across windows and abandoned loads.
+// Only remember metadata for two windows of frames. Playback checks the pixels on decode.
+const checked = new Map<string, string>();
+let scans = 0;
+async function present(file: string, name: string) {
+  const stat = await fs.promises.lstat(file, { bigint: true });
+  if (!stat.isFile() || stat.size <= 36n || stat.size > MOST) return false;
+  const stamp = [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
+  if (checked.get(file) === stamp) return true;
+  const bytes = await fs.promises.readFile(file);
+  if (BigInt(bytes.length) !== stat.size || bytes.toString('latin1', 0, 4) !== 'MOG2') return false;
+  const hash = (await xxh128())([Buffer.from(name), bytes.subarray(20)]);
+  if (!bytes.subarray(4, 20).equals(hash)) return false;
+  if (checked.size >= 512) checked.delete(checked.keys().next().value!);
+  checked.set(file, stamp);
+  return true;
+}
+
 export async function cachedFrames(projectDir: string, names: string[]): Promise<string[]> {
   if (names.length > 256) throw new Error('Too many frame names');
-  const found = await Promise.all(
-    names.map(async (name) => {
+  if (scans >= 2) return [];
+  scans++;
+  try {
+    const found = new Set<string>();
+    for (const name of new Set(names)) {
       const file = bakedFramePath(projectDir, name);
-      if (!file) return false;
-      const stat = await fs.promises.lstat(file).catch(() => null);
-      return stat?.isFile() && stat.size > 32;
-    }),
-  );
-  return names.filter((_, i) => found[i]);
+      if (file && (await present(file, name).catch(() => false))) found.add(name);
+    }
+    return names.filter((name) => found.has(name));
+  } finally {
+    scans--;
+  }
 }
 
 /** Which of `names` (without `.rgba.z`) are kept, for a baker that skips frames it has already. */

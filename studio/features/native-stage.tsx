@@ -14,6 +14,7 @@ import type { PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
 import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base, rpc, server } from '../api';
+import { viewFrom, shownLength } from './timeline-view';
 import { cacheStrip } from './cache-state';
 import { watchCache, type CacheBatch } from './cache-strip';
 import { stageNames } from './media-state';
@@ -64,6 +65,7 @@ const makeStage = () =>
       volume: number | null;
       memory: number | null;
       view: Placed | null;
+      cacheView: number[] | null;
       viewpoint: StageViewpoint | null;
     },
     {
@@ -80,9 +82,10 @@ const makeStage = () =>
       unplayable: { src: string; message: string; html: true; failed: true };
     }
   >('moga/stage', {
-    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'memory', 'view', 'viewpoint'],
+    props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'memory', 'view', 'viewpoint', 'cacheView'],
     events: ['cached', 'loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint', 'unplayable'],
   });
+let generation = 0;
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
 const Stage = (props: Parameters<ReturnType<typeof makeStage>>[0]) => (made ??= makeStage())(props);
@@ -188,7 +191,6 @@ export function EngineView(props: {
 }) {
   const w = here();
   let strip: ReturnType<typeof watchCache> | undefined;
-  let generation = 0;
   let disposed = false;
   const load = signal<string | null>(null);
   const t = signal(0);
@@ -410,10 +412,16 @@ export function EngineView(props: {
         const composition = m.composition;
         if (props.viewpoint && composition && !m.reference && !m.package && !m.version && !m.branch) {
           const project = base.of(w)();
+          const id = ++generation;
+          cacheStrip.of(w).set(null);
+          const active = () => !w.closed && project === base.of(w)();
           strip = watchCache(
-            ++generation,
-            (names, signal) => (project === base.of(w)() ? rpc('cached_frames', { names }, w, signal) : Promise.resolve([])),
-            (value) => cacheStrip.of(w).set(value ? { project, composition, value } : null),
+            id,
+            (names, signal) => (active() ? rpc('cached_frames', { names }, w, signal) : Promise.resolve([])),
+            (value) => {
+              if (active()) cacheStrip.of(w).set(value ? { project, composition, value } : null);
+            },
+            w,
           );
         }
         load.set(`${strip ? 'strip-' + generation : (m.seq ?? 0)} ${sourceUrl(m)}`);
@@ -482,6 +490,7 @@ export function EngineView(props: {
       volume={volume()}
       memory={memory()}
       view={view()}
+      cacheView={props.viewpoint ? [viewFrom(), shownLength()] : null}
       viewpoint={props.viewpoint?.() ?? null}
       onCached={bind((batch: CacheBatch) => strip?.sample(batch))}
       onLoaded={bind(async (d: Loaded) => {
