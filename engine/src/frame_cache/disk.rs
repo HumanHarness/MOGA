@@ -127,6 +127,8 @@ struct Read {
 /// A frame read: what was asked, and its pixels when the store had it whole.
 pub(crate) struct Loaded {
     pub key: u128,
+    /// the file it was read from
+    name: String,
     pub place: Place,
     pub edit: u128,
     pub size: (u32, u32, wgpu::TextureFormat),
@@ -184,6 +186,7 @@ impl Disk {
                     });
                     let loaded = Loaded {
                         key: r.key,
+                        name: r.name,
                         place: r.place,
                         edit: r.edit,
                         size: r.size,
@@ -320,6 +323,10 @@ impl Disk {
                 self.stats.read += 1;
                 // read again if it goes from memory and is asked for again
                 self.asked.remove(&file);
+                // and not written again when it is shown: the file it came from is the one it would be written to
+                if l.name == file {
+                    self.written.insert(l.key, file);
+                }
             } else {
                 self.stats.missed += 1;
                 // one written here may only have been on its way: asked again later. Any other stays missing, so

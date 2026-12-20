@@ -952,6 +952,15 @@ mod tests {
         let (hit, shown) = at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
         assert!(hit);
         assert_eq!(shown, drawn);
+        // shown from what was read, it is not written again
+        let stamp = |f: &std::fs::DirEntry| f.metadata().unwrap().modified().unwrap();
+        let before = stamp(&files[0]);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
+        drop(cache);
+        let now: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(now.len(), 1, "{now:?}");
+        assert_eq!(stamp(&now[0]), before);
         // the project's files changed: the frame is not found
         let mut cache = reopen("stamp-b");
         read_back(&mut cache, &gpu, SEVEN, format);

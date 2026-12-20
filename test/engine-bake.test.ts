@@ -120,6 +120,21 @@ test('baked frames are kept under their key only, within the budget, the one use
   assert.deepEqual(left, [0, 7, 8, 9].map(name));
 });
 
+test('a frame left on its way by a writer that stopped goes when the folder is kept, one being written stays', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-baked-'));
+  const name = `${'1'.padStart(32, '0')}.rgba.z`;
+  putBakedFrame(dir, name, new Uint8Array(1000));
+  const folder = path.join(dir, 'out', 'baked', 'engine');
+  const left = path.join(folder, `${name}.1.a.part`);
+  const writing = path.join(folder, `${name}.1.b.part`);
+  fs.writeFileSync(left, new Uint8Array(1000));
+  fs.writeFileSync(writing, new Uint8Array(1000));
+  const long = new Date(Date.now() - 10 * 60_000);
+  fs.utimesSync(left, long, long);
+  pruneBakedFrames(dir, 1e9);
+  assert.deepEqual(fs.readdirSync(folder).sort(), [name, `${name}.1.b.part`]);
+});
+
 test("the stamp follows the files a frame names, not the project's others", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-stamp-'));
   fs.mkdirSync(path.join(dir, 'media'));

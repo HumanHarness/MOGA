@@ -17,6 +17,11 @@ use crate::time::Rate;
 /// Media Foundation). [`Playback::read_ahead`] samples [`crate::media::PREROLL_STEPS`] times this far apart.
 pub const PREROLL: f64 = 0.5;
 
+/// How far the film moves, in seconds, before [`Playback::read_ahead`] samples one of its times ahead again: a cut
+/// sampled that late is still read from its first frame ([`Painter::preroll_from`]), and still more than a seek ahead
+/// of being shown (each time ahead is at least [`PREROLL`] − this).
+pub const READ_EVERY: f64 = PREROLL / 4.0;
+
 /// How fast exact playing's pace follows what it aims at, in seconds (EffectCraft's `PACE_TAU`): over about half a
 /// second, so one slow frame barely moves it and a heavy stretch slows the film within a few frames' notice.
 pub const PACE_TAU: f64 = 0.5;
@@ -60,6 +65,10 @@ pub struct Playback {
     pace: f64,
     /// the pace the host's frames ahead allow ([`Playback::aim_pace`]; 0 is not yet set: the full rate)
     aim: f64,
+    /// the film's time at which each time ahead ([`Playback::read_ahead`]) was sampled last, since the play started
+    read: [Option<f64>; crate::media::PREROLL_STEPS],
+    /// the time ahead [`Playback::read_ahead`] looks at first next
+    turn: usize,
 }
 
 impl Playback {
@@ -81,6 +90,7 @@ impl Playback {
         self.from = t.max(0.0);
         self.started = None;
         self.paced = None;
+        self.read = Default::default();
     }
 
     /// Plays from where the play started again, with its clips cued again (a play asked while playing).
@@ -88,6 +98,7 @@ impl Playback {
         self.started = None;
         self.paced = None;
         self.cued = false;
+        self.read = Default::default();
     }
 
     /// Cues the clips again before the next frame, the clock left as it is (a new source loaded).
@@ -107,6 +118,7 @@ impl Playback {
         // holds
         self.pace = self.aim;
         self.cued = false;
+        self.read = Default::default();
         true
     }
 
@@ -219,23 +231,47 @@ impl Playback {
     /// Reads ahead the clips of the cuts the film shows in the next [`crate::media::PREROLL_STEPS`] × [`PREROLL`]
     /// seconds after `t`, so a cut waits on nothing ([`Painter::preroll_from`]). A play that stops reads nothing past
     /// the end; a looping one reads on from the start.
-    pub fn read_ahead(&self, painter: &mut Painter, comp: &Comp, t: f64) {
-        for step in 1..=crate::media::PREROLL_STEPS {
-            let lead = PREROLL * step as f64;
-            let at = if self.looping {
-                if lead >= comp.duration {
-                    break;
-                }
-                (t + lead) % comp.duration
-            } else {
-                if t + lead >= comp.duration {
-                    break;
-                }
-                t + lead
-            };
+    ///
+    /// Each time ahead is a whole frame sampled, as dear as sampling the frame drawn, so a draw samples one at most,
+    /// and each only once the film has moved [`READ_EVERY`] since it was last: on a film whose frames the cache holds,
+    /// sampling three frames ahead every draw cost thirty times what showing the frame did. A film without clips has
+    /// nothing to read and samples nothing.
+    pub fn read_ahead(&mut self, painter: &mut Painter, comp: &Comp, t: f64) {
+        if !comp.has_clips() {
+            return;
+        }
+        if let Some(at) = self.ahead_due(t, comp.duration) {
             let soon = comp.frame_lay(at, &mut *painter);
             painter.preroll_from(t, at, &soon, |p, s| comp.frame_lay(s, &mut *p));
         }
+    }
+
+    /// The time ahead of `t` to sample at this draw ([`Playback::read_ahead`]), in a film of `duration` seconds: the
+    /// next in turn the film has moved [`READ_EVERY`] past since it was sampled (or gone back before), if any.
+    fn ahead_due(&mut self, t: f64, duration: f64) -> Option<f64> {
+        let steps = self.read.len();
+        for _ in 0..steps {
+            let step = self.turn;
+            self.turn = (self.turn + 1) % steps;
+            if self.read[step].is_some_and(|was| t >= was && t - was < READ_EVERY) {
+                continue;
+            }
+            self.read[step] = Some(t);
+            let lead = PREROLL * (step + 1) as f64;
+            let at = if self.looping {
+                if lead >= duration {
+                    continue;
+                }
+                (t + lead) % duration
+            } else {
+                if t + lead >= duration {
+                    continue;
+                }
+                t + lead
+            };
+            return Some(at);
+        }
+        None
     }
 }
 
@@ -383,6 +419,44 @@ mod tests {
 
     fn secs(s: f64) -> Duration {
         Duration::from_secs_f64(s)
+    }
+
+    /// Reading ahead samples one time ahead a draw at most, each again once the film has moved [`READ_EVERY`], and
+    /// all of them again at once after a seek.
+    #[test]
+    fn reading_ahead_samples_one_time_ahead_a_draw_at_most() {
+        let mut p = Playback::new();
+        p.set_playing(true);
+        let mut last = [None::<f64>; crate::media::PREROLL_STEPS];
+        let mut sampled = 0;
+        for f in 0..300 {
+            let t = f as f64 / 30.0;
+            if let Some(at) = p.ahead_due(t, 60.0) {
+                sampled += 1;
+                let step = ((at - t) / PREROLL).round() as usize - 1;
+                last[step] = Some(t);
+            }
+            if f < 3 {
+                continue;
+            }
+            for (step, was) in last.iter().enumerate() {
+                let was = was.unwrap_or_else(|| panic!("step {step} never read by frame {f}"));
+                // each time ahead is no older than READ_EVERY and the draws it waited its turn for
+                assert!(
+                    t - was <= READ_EVERY + 3.0 / 30.0 + 1e-9,
+                    "frame {f} step {step}"
+                );
+            }
+        }
+        assert!(sampled < 300, "{sampled} samples in 300 draws");
+        assert!(sampled >= 300 / 4, "{sampled} samples in 300 draws");
+        // a seek back reads every time ahead again, one a draw
+        p.seek(1.0);
+        let again: Vec<_> = (0..3).filter_map(|_| p.ahead_due(1.0, 60.0)).collect();
+        assert_eq!(again.len(), 3);
+        // past the end of a play that stops, nothing
+        p.seek(59.9);
+        assert!((0..3).all(|_| p.ahead_due(59.9, 60.0).is_none()));
     }
 
     #[test]

@@ -21,6 +21,9 @@ const FOLDER: Record<BakedKind, string> = { engine: BAKED_ENGINE, pages: path.jo
 const budgetOf = (kind: BakedKind, inTab: boolean) =>
   kind === 'engine' ? bakeBudget(inTab) : inTab ? Math.min(PAGE_FRAME_BUDGET, TAB_BUDGET) : PAGE_FRAME_BUDGET;
 const NAME = /^[0-9a-f]{32}\.rgba\.z$/;
+/** A frame on its way to its name (`putBakedFrame`); one older than PART_AGE was left by a writer that stopped. */
+const PART = /^[0-9a-f]{32}\.rgba\.z\..+\.part$/;
+const PART_AGE = 60_000;
 /** What a baked frame may weigh: a 4K frame is 1.3–2.7 MB as MOG2; one stored raw is 33 MB. */
 const MOST = 64 * 2 ** 20;
 // past the budget the folder drops a fifth at once, so a long bake does not drop a frame for every frame it writes
@@ -48,7 +51,15 @@ export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Arra
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
   fs.writeFileSync(tmp, bytes);
-  fs.renameSync(tmp, file);
+  try {
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    // a name is a key of everything the frame draws, so a file kept under it already is this frame: on Windows it
+    // cannot be renamed onto while a reader holds it open, and needs no replacing
+    if (!fs.existsSync(file)) throw e;
+    usedBakedFrame(file);
+  }
   const out = path.join(projectDir, 'out');
   const as = kind === 'engine' ? 'baked' : 'pages';
   noteHeld(out, as, pruneBakedFrames(projectDir, within(out, as, budgetOf(kind, inTab)), kind).bytes);
@@ -64,12 +75,19 @@ export function usedBakedFrame(file: string): void {
   }
 }
 
-/** Removes the frames used longest ago until their folder is within `budget`, then to a fifth under it. */
+/** Removes the frames used longest ago until their folder is within `budget`, then to a fifth under it, and the
+ * frames left on their way by a writer that stopped. */
 export function pruneBakedFrames(projectDir: string, budget: number, kind: BakedKind = 'engine'): { bytes: number; removed: number } {
   const dir = path.join(projectDir, FOLDER[kind]);
   if (!fs.existsSync(dir)) return { bytes: 0, removed: 0 };
-  const files = fs
-    .readdirSync(dir)
+  const names = fs.readdirSync(dir);
+  const old = Date.now() - PART_AGE;
+  for (const n of names.filter((n) => PART.test(n))) {
+    const f = path.join(dir, n);
+    const st = fs.statSync(f, { throwIfNoEntry: false });
+    if (st && st.mtimeMs < old) fs.rmSync(f, { force: true });
+  }
+  const files = names
     .filter((n) => NAME.test(n))
     .flatMap((n) => {
       const st = fs.statSync(path.join(dir, n), { throwIfNoEntry: false });
