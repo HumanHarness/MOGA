@@ -16,7 +16,14 @@ Every stretch between two keyframes moves on its own ease (`GLOSSARY.md`: Ease, 
 
 - Dense keyframes (a camera path baked to one every frame, thousands per value): the keyframe row and the curve area draw only the window the bar shows, each moment by the room it has (a diamond from 12 px apart, a tick from 3, a band with the followed value's line under that), from keyframes compiled once (`core/sampler.ts`); a press takes the nearest moment, never its neighbour. Only diamonds get a view (`playbar-key-<frame>`, `curve-point-<i>`); the row's and the plot's accessibility value says how many keyframes they hold (`studio/test/dense-keys.test.tsx`, F9 in `params-entry.tsx`).
 
+- Layer shortcuts (#2309) preserve the layer and node keyframes through `split_element` and `paste_elements`.
+  A cut uses `delete_elements { cut: true }` and keeps the returned `fromVersion` for paste.
+
 ## How to get to it (user POV)
+
+Select a layer on the timeline, move the playhead inside it and press Ctrl/⌘+Shift+D. The second part starts on the
+row above. Undo, copy or cut the layer with Ctrl/⌘+C or X and paste with Ctrl/⌘+V. Undo each change separately.
+Backspace and Delete remove the selection. While typing, both keys edit the text.
 
 Ask the agent for a move "slow at the end", a music duck under the voice-over, or a 3D camera that eases in. The Studio shows the result before and after in History. In an element’s tab you can edit its values, including an already-keyed numeric track: pick a value's chip, then press, drag or add keyframes on the keyframe row over the play bar.
 
@@ -27,6 +34,10 @@ node cli/moga.ts edit-elements --project <p> --input '{"composition":"t","elemen
 node cli/moga.ts render --project <p> --input '{"composition":"t"}'   # then ffmpeg astats on out/t.mp4 at a few times
 node cli/moga.ts still --project <p> --input '{"composition":"t","t":[0,1.5,3]}'  # a code element drawing its params
 node --test --test-name-pattern "curve|sound's volume" test/ops.test.ts
+node formal/layer-edits/check.mjs
+SEED=2309 STEPS=100 node --import ./test/home.ts --test test/layer-edits-monkey.test.ts
+node --import ./test/home.ts --test test/{key-presets,timeline-split,timeline-paste,tsx-time,tsx-paste,track-clip-keys}.test.ts
+cd studio && nsh test --target web test/layer-edits.test.tsx   # serve a copy with engine/fixture/source/layers.tsx as compositions/layers.tsx
 node --test test/fit-keys.test.ts test/params.test.ts test/param-looks.test.ts test/value-tune.test.ts test/sampler.test.ts   # split exactness, drag clamp, live tune, the row's plan, the compiled keyframes
 cd studio && nsh test --target web test/key-smooth.test.tsx   # serve a copied project with media/talk.mp4
 cd studio && nsh test --target web test/key-edit.test.tsx   # against a moga serve on 8790

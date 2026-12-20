@@ -26,7 +26,7 @@ export type Value =
 const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\))$/i;
 
 /** A keyframe list written as a literal, or null when it is anything else. */
-export function stopsOf(src: string): Stop[] | null {
+export function literalKeys(src: string): { at: number; value: unknown }[] | null {
   const inner = src.replace(/^\{\s*/, '').replace(/\s*\}$/, '');
   if (!inner.startsWith('[')) return null;
   const json = inner.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[A-Za-z_]\w*(?=\s*:)/g, (m) =>
@@ -39,19 +39,24 @@ export function stopsOf(src: string): Stop[] | null {
   try {
     const v = JSON.parse(json) as unknown;
     if (!Array.isArray(v) || !v.length) return null;
-    const ok = v.every(
-      (s) =>
-        s &&
-        typeof s === 'object' &&
-        typeof (s as Stop).at === 'number' &&
-        (typeof (s as Stop).value === 'number' || typeof (s as Stop).value === 'string' || typeof (s as Stop).value === 'boolean') &&
-        isEase((s as Stop).ease) &&
-        Object.keys(s).every((k) => k === 'at' || k === 'value' || k === 'ease'),
-    );
-    return ok ? (v as Stop[]) : null;
+    return v.every((k) => k && typeof k === 'object' && typeof k.at === 'number' && 'value' in k) ? v : null;
   } catch {
     return null;
   }
+}
+
+/** The keyframes the value editor can write without dropping handles, spring parameters or vector coordinates. */
+export function stopsOf(src: string): Stop[] | null {
+  const keys = literalKeys(src);
+  if (!keys) return null;
+  return keys.every(
+    (s): s is Stop =>
+      (typeof s.value === 'number' || typeof s.value === 'string' || typeof s.value === 'boolean') &&
+      isEase('ease' in s ? s.ease : undefined) &&
+      Object.keys(s).every((k) => k === 'at' || k === 'value' || k === 'ease'),
+  )
+    ? keys
+    : null;
 }
 
 const textValue = (text: string): Value => (COLOR.test(text) ? { kind: 'color', color: text } : { kind: 'text', text });
