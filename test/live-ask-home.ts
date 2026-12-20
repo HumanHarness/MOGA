@@ -27,7 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-copy.ts';
 import type { Agreed, CopyRecord } from '../ops/live-options.ts';
-import { adopt } from '../ops/live-sync.ts';
+import { adopt, holdChats } from '../ops/live-sync.ts';
 import { personsEdits, theirEdits } from '../ops/live-fence.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
@@ -115,6 +115,7 @@ function writeFile(rel: string, v: unknown) {
 const sync: LiveSync = new LiveSync(args.dir, 'agents', {
   device: args.device,
   gather: 0,
+  holds: holdChats(args.dir),
   token: () => 'good',
   connect: () => {
     const id = `${process.pid}-${++n}`;

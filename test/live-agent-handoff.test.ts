@@ -582,6 +582,7 @@ test('a person gives up on a cut-off home: its late result is kept aside there, 
     const chat = room.saved.files['chats/caskg.json'] as { messages: { code?: string }[] } | undefined;
     return !!chat?.messages.some((m) => m.code === 'ask/given_up');
   }, 'the conversation says the late result was not written');
+  assert.partialDeepStrictEqual(room.saved.files['chats/caskg.json'], { engine: 'claude', title: 'caskg' });
   assert.ok(!JSON.stringify(room.saved.files['chats/caskg.json']).includes('done by '), 'the stale reply did not land');
   assert.ok(fs.existsSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'chats', 'caskg.json')), 'kept aside on the home');
   assert.equal(runs(room, 'caskg'), 1);
@@ -679,6 +680,30 @@ test("the conversation says why a run's result was not written, in the words of 
       ],
     );
     for (const [why, , error] of said) if (why !== 'cancelled' && why !== 'gone') assert.doesNotMatch(String(error), /cancel/, `${why}: ${error}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a first turn set aside keeps the conversation settings for a retry without its session or reply', () => {
+  const dir = project({});
+  try {
+    const ask = { id: 'ask-first', chat: 'cfirst', home: mac, input: { text: 'x' }, at: '' };
+    const rel = 'chats/cfirst.json';
+    const settings = { engine: 'claude', model: 'test', home: mac, title: 'First', createdAt: 'today' };
+    const local = { ...settings, session: 'stale', messages: [{ role: 'agent', text: 'stale' }] };
+    const kept = { dir: 'aside', files: [rel] };
+    noteFenced(dir, ask, 'unknown', [], kept, { [rel]: local });
+    const read = () => JSON.parse(fs.readFileSync(path.join(dir, rel), 'utf8'));
+    const { messages, ...header } = read();
+    assert.deepEqual(header, { id: ask.chat, ...settings });
+    assert.deepEqual(
+      messages.map((m: { text: string }) => m.text),
+      ['x', ''],
+    );
+    // Once a conversation exists, its settings take precedence.
+    noteFenced(dir, ask, 'unknown', [], kept, { [rel]: { ...local, engine: 'codex' } });
+    assert.equal(read().engine, settings.engine);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

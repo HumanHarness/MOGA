@@ -141,6 +141,7 @@ export const writes: { watch: (dir: string, f: (abs: string) => void) => () => v
 /** A conversation is sent whole when its turn ends (sync.md#chats): the agent says whether a turn runs in a project,
  * and pokes live sync when one ends. */
 export const turns = { running: (_dir: string) => false };
+export const holdChats = (dir: string) => (rel: string) => rel.startsWith('chats/') && turns.running(dir);
 export function turnEnded(dir: string) {
   (running.get(path.resolve(dir)) ?? running.get(dir))?.sync.poke();
 }
@@ -394,7 +395,7 @@ function begin(dir: string, room: string): LiveSync {
     connect: () => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room))),
     media: host.media ? hubMedia(room, say, host.media === 'lazy', view?.token, dir) : undefined,
     lock: (fn) => history.exclusiveAfter(dir, fn),
-    holds: (rel) => rel.startsWith('chats/') && turns.running(dir),
+    holds: holdChats(dir),
     device: thisDevice(),
     fp: fingerprint(),
     run: (chat, input, id) => asks.run(dir, chat, input, id),

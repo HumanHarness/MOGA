@@ -96,9 +96,10 @@ export class Fences {
       const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
       const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
       c.write(kept.files, kept.back);
-      c.agree(kept.files);
+      // A restored file can still carry the person's edits. Keep those pending even after recording the write's stamp.
+      c.agree(kept.files.filter((f) => same(kept.back[f], shadow[f])));
       const said = !only || kept.files.length;
-      return { ...kept, later, chat: said ? noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) : undefined };
+      return { ...kept, later, chat: said ? noteFenced(this.dir, ask, why, landed, kept, local) : undefined };
     });
     // stopped meanwhile: nothing written, set aside once the copy starts again
     if (out === 'stopped') return this.retry(() => c.queue(() => this.fence(ask, why, landed, run, only)));
@@ -169,13 +170,28 @@ const FENCED: Record<LeaseWhy, [string, string]> = {
 
 /** Writes what happened into the ask's conversation (as the room has it, with the person's message when it is not
  * there); answers the conversation's file (relative). code: its words in the Studio (core/error-code.ts). */
-export function noteFenced(dir: string, ask: Ask, why: LeaseWhy, landed: Landed[], kept: { dir: string; files: string[]; person?: string[] }): string {
+export function noteFenced(
+  dir: string,
+  ask: Ask,
+  why: LeaseWhy,
+  landed: Landed[],
+  kept: { dir: string; files: string[]; person?: string[] },
+  local: Files = {},
+): string {
   const rel = `chats/${ask.chat}.json`;
   const abs = path.join(dir, rel);
   let chat: { id: string; messages: Record<string, unknown>[] } = { id: ask.chat, messages: [] };
   try {
     chat = JSON.parse(fs.readFileSync(abs, 'utf8'));
-  } catch {}
+  } catch {
+    // A first turn can lose its lease before the room ever saw the conversation. A confirmed retry still needs
+    // its engine and settings, but must not resume the discarded session or publish its messages.
+    const first = local[rel];
+    if (first && typeof first === 'object' && kept.files.includes(rel)) {
+      const settings = ['title', 'createdAt', 'home', 'engine', 'model', 'provider', 'mode', 'thinking', 'composition', 'orchestrator'];
+      Object.assign(chat, Object.fromEntries(Object.entries(first).filter(([key]) => settings.includes(key))));
+    }
+  }
   chat.messages ??= [];
   if (!chat.messages.some((m) => m.id === ask.id)) chat.messages.push({ id: ask.id, role: 'user', text: String(ask.input.text ?? ''), at: ask.at });
   const [code, error] = FENCED[why];
