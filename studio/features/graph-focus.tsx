@@ -146,6 +146,7 @@ function High(props: { target: Target; prefix: string }) {
         max={1e6}
         step={step()}
         value={map().high}
+        fits={{ min: -range(), max: range() }}
         label={tr('graph.upper')}
         onChange={change}
         onEnd={change}

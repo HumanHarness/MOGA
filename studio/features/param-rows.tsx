@@ -150,6 +150,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
               max={max()}
               step={precision().step}
               decimals={precision().decimals}
+              fits={ranged() ? { min: min(), max: max() } : undefined}
               onChange={moving}
               onEnd={set}
               label={label()}
