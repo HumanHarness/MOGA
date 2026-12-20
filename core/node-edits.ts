@@ -133,14 +133,15 @@ export type Written = { ok: true; layer: TsxEl } | { ok: false; why: string };
 const refuse = (why: string): Written => ({ ok: false, why });
 
 /** A layer with its Draw and Output, written once, so every write below finds them; a new `<Layer>` is made so. */
-export function newLayer(id: string, attrs: Record<string, string> = {}): TsxEl {
+export function newLayer(id: string, attrs: Record<string, string> = {}, taken = new Set<string>()): TsxEl {
+  const draw = freeId(`${id}-draw`, taken);
   return {
     id,
     tag: 'Layer',
     attrs,
     children: [
-      { id: `${id}-draw`, tag: 'Draw', attrs: { in: refList([]) }, children: [] },
-      { id: `${id}-out`, tag: 'Output', attrs: { in: refOne(`${id}-draw`) }, children: [] },
+      { id: draw, tag: 'Draw', attrs: { in: refList([]) }, children: [] },
+      { id: freeId(`${id}-out`, taken), tag: 'Output', attrs: { in: refOne(draw) }, children: [] },
     ],
   };
 }
@@ -603,7 +604,7 @@ export function editTop(comp: TsxEl, e: NodeEdit): Written {
         if (taken.has(e.node.id)) return refuse('That layer id is taken');
         const { start, ...attrs } = e.node.attrs ?? {};
         if (attrs.in !== undefined) return refuse(`<${e.node.tag}> takes no inputs`);
-        const layer = newLayer(e.node.id, start ? { start } : {});
+        const layer = newLayer(e.node.id, start ? { start } : {}, taken);
         // Frame boxes are indexed by node id even across layers.
         const id = freeId(e.node.tag === 'Path' ? 'outline' : `${layer.id}-shape`, taken.add(layer.id));
         const added = addNode(layer, { tag: e.node.tag, id, attrs }, e.inputs);

@@ -216,6 +216,17 @@ test('a section names what it holds: kept empty when they all go, its `of` writt
   assert.deepEqual(broken(empty.layer), []);
 });
 
+test('drawing keeps Draw and Output distinct from nodes in other layers and wired together', () => {
+  const comp = parseTsx(FIXTURE.replaceAll('badge-draw', 'rect1-draw').replaceAll('badge-out', 'rect1-out')).root[0]!;
+  const result = editTop(comp, { edit: 'add', node: { id: 'rect1', tag: 'Rect', attrs: { w: '{80}', h: '{50}' } } });
+  assert.ok(result.ok);
+  const layer = result.layer.children.at(-1)!;
+  const { draw, output } = graphOf(layer);
+  assert.notEqual(draw!.id, 'rect1-draw');
+  assert.notEqual(output!.id, 'rect1-out');
+  assert.deepEqual(broken(layer), []);
+});
+
 test('drawing requires a free layer id, a layer composition and no inputs', () => {
   const comp = tree.root[0]!;
   const node = { id: 'rect1', tag: 'Rect', attrs: { w: '{80}', h: '{50}' } };
