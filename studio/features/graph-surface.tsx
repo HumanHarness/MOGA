@@ -1,11 +1,11 @@
 // The area a graph view draws on (graph-view.tsx): scrolled by a drag on its background or the wheel, zoomed by Ctrl/⌘ +
 // the wheel, and the one gesture a hand makes on it at a time (graph-gesture.ts's table), with what it moved in the
 // content's own points and the view scrolling on when a held drag comes near an edge.
-import { signal, View, type GestureResponderEvent, type JSX, type PressEvent, type WheelEvent } from 'nsh';
+import { cleanup, keymap, signal, View, type GestureResponderEvent, type JSX, type PressEvent, type WheelEvent } from 'nsh';
 import { scoped } from '../scope';
 import { dragCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
-import { edgePan, gestures, type Gesture } from './graph-gesture';
+import { dragSession, edgePan, gestures, type Gesture } from './graph-gesture';
 
 export const ZOOM_MIN = 0.25;
 export const ZOOM_MAX = 2;
@@ -71,14 +71,19 @@ export function drag(
   let last: XY = { x: 0, y: 0 };
   let pan0: XY = { x: 0, y: 0 };
   let moved = false;
-  let on = false;
   const delta = () => ({ x: (last.x - p0.x + ctl.pan().x - pan0.x) / ctl.zoom(), y: (last.y - p0.y + ctl.pan().y - pan0.y) / ctl.zoom() });
-  const stop = (then: () => void) => {
-    if (!on) return;
-    on = false;
-    gestureTo('idle');
-    then();
-  };
+  const session = dragSession(
+    (cancel) => (kind === 'moving' ? keymap.bind('escape', cancel, { when: 'always', overFocused: true }) : () => {}),
+    (cancelled) => {
+      gestureTo('idle');
+      if (!cancelled) return h.end(moved);
+      moved = true;
+      if (kind === 'moving') ctl.setPan(pan0);
+      if (h.cancel) h.cancel();
+      else h.end(false);
+    },
+  );
+  cleanup(session.cancel);
   return {
     moved: () => moved,
     props: {
@@ -88,12 +93,12 @@ export function drag(
         p0 = last = { x: p.pageX, y: p.pageY };
         pan0 = ctl.pan();
         moved = false;
-        on = true;
+        session.start();
         gestureTo(kind);
         h.start?.(e);
       },
       onResponderMove: (e: GestureResponderEvent) => {
-        if (!on) return;
+        if (!session.active()) return;
         const p = inContent(e);
         last = { x: p.pageX, y: p.pageY };
         if (!moved && Math.abs(last.x - p0.x) + Math.abs(last.y - p0.y) < 4) return;
@@ -112,8 +117,8 @@ export function drag(
           h.move(delta());
         }
       },
-      onResponderRelease: () => stop(() => h.end(moved)),
-      onResponderTerminate: () => stop(() => (h.cancel ?? (() => h.end(false)))()),
+      onResponderRelease: session.release,
+      onResponderTerminate: session.cancel,
     },
   };
 }

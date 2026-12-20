@@ -64,10 +64,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:palette-input', '霓虹');
     await app.waitFor('id:palette-row-effect:glow-neon', { timeout: 5000 });
     const writes0 = sent(app, 'write_tsx_nodes');
+    const places0 = sent(app, 'place_nodes');
     await app.drag('id:palette-row-effect:glow-neon', 'id:graph-wire-title-draw-title-shadow-in');
     await app.waitFor('id:graph-wire-title-draw-glow1-in', { timeout: 10000 });
     await app.waitFor('id:graph-wire-glow1-title-shadow-in');
     expect(sent(app, 'write_tsx_nodes') - writes0).toBe(1);
+    expect(sent(app, 'place_nodes')).toBe(places0);
     expect(app.texts().some((t: string) => t.includes('已给 1 个图层加上「霓虹光」'))).toBe(true);
     await app.wait(400);
     await app.screenshot(out(`graph-effect-drop-${colorScheme}`));

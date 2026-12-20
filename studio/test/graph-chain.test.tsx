@@ -1,8 +1,7 @@
 // An effect's box let go over a wire of the chain from Draw to Output goes into the chain there (features/graph-view.tsx
 // dropInto, features/graph-gesture.ts insertAsk; docs/decisions/graph-view.md): in compositions/layers.tsx's `title`,
 // Draw → Shadow → Glow → Output, the glow dropped on the wire from Draw to the shadow sends one write_tsx_nodes and the
-// glow then takes Draw and the shadow takes the glow. It is dropped back on the wire from the shadow to Output, so the
-// file ends as it began. Pictures land in out/studio-nsh/graph-chain-*.png.
+// glow then takes Draw and the shadow takes the glow. One undo restores the boxes and wires together.
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/layers.tsx as compositions/layers.tsx>`
 // on its default port: nsh test --target web test/graph-chain.test.tsx
 import { expect, open, test, type App } from 'nsh/test';
@@ -74,18 +73,20 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     const writes0 = sent(app, 'write_tsx_nodes');
     const places0 = sent(app, 'place_nodes');
+    const before = centre(app, 'id:graph-node-title-glow');
     await dropOn(app, 'graph-wire-title-draw-title-shadow-in');
     await app.waitFor('id:graph-wire-title-draw-title-glow-in');
     await app.waitFor('id:graph-wire-title-glow-title-shadow-in');
     await app.waitFor('id:graph-wire-title-shadow-title-out-in');
     expect(sent(app, 'write_tsx_nodes') - writes0).toBe(1);
-    expect(sent(app, 'place_nodes') - places0).toBe(1);
+    expect(sent(app, 'place_nodes')).toBe(places0);
     await app.wait(400);
     await app.screenshot(out(`graph-chain-after-${colorScheme}`));
 
-    // back where it was: after the shadow, before Output
-    await dropOn(app, 'graph-wire-title-shadow-title-out-in');
+    await app.keyboard.press('mod+z');
+    await app.waitFor('id:graph-wire-title-draw-title-shadow-in');
     await app.waitFor('id:graph-wire-title-shadow-title-glow-in');
     await app.waitFor('id:graph-wire-title-glow-title-out-in');
-    expect(sent(app, 'write_tsx_nodes') - writes0).toBe(2);
+    expect(centre(app, 'id:graph-node-title-glow')).toEqual(before);
+    expect(sent(app, 'write_tsx_nodes') - writes0).toBe(1);
   });

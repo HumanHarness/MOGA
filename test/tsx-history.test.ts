@@ -31,6 +31,45 @@ const attr = (id: string, name: string) => {
   return find(parseTsx(fs.readFileSync(file, 'utf8')).root)?.attrs[name];
 };
 
+test('one undo restores both the chain and the boxes, including the first placement', async () => {
+  const path = 'compositions/layers.tsx';
+  const layer = 'title';
+  const node = 'title-glow';
+  const graph = file.replace('.tsx', '.graph.json');
+  const pair = () => [fs.readFileSync(file, 'utf8'), fs.existsSync(graph) ? fs.readFileSync(graph, 'utf8') : null];
+  for (const saved of [false, true]) {
+    if (saved) await run('place_nodes', { path, layer, at: { [node]: { x: 840, y: 50 } } });
+    const before = pair();
+    const at = { [node]: { x: 360, y: 50 }, 'title-shadow': { x: 610, y: 50 } };
+    await run('write_tsx_nodes', { path, layer, edit: { edit: 'order', node, after: 'title-draw' }, at });
+    assert.match(attr(node, 'in'), /title-draw/);
+    assert.match(attr('title-shadow', 'in'), /title-glow/);
+    const after = pair();
+    const boxes = JSON.parse(after[1]!).layers.title.nodes;
+    assert.deepEqual(boxes[node], at[node]);
+    assert.deepEqual(boxes['title-shadow'], at['title-shadow']);
+    await run('undo', {});
+    assert.deepEqual(pair(), before);
+    await run('redo', {});
+    assert.deepEqual(pair(), after);
+    await run('undo', {});
+  }
+  await run('undo', {});
+});
+
+test('an effect card still inserts without a placement and one undo removes it', async () => {
+  const before = fs.readFileSync(file, 'utf8');
+  await run('write_tsx_nodes', {
+    path: 'compositions/layers.tsx',
+    layer: 'title',
+    edit: { edit: 'add', node: { id: 'glow1', tag: 'Glow', attrs: { radius: '{8}' } }, inputs: ['title-draw'] },
+  });
+  assert.match(attr('glow1', 'in'), /title-draw/);
+  assert.match(attr('title-shadow', 'in'), /glow1/);
+  await run('undo', {});
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
 test('history keeps the TSX compositions, in folders too, and their graph.json', () => {
   const t = history.tracked(ctx.project);
   for (const f of ['compositions/layers.tsx', 'compositions/shots/two.tsx', 'compositions/shots/two.graph.json']) assert.ok(t.includes(f), f);

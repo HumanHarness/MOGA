@@ -19,6 +19,12 @@ import { compileTsx, type TsxSummary } from '../tsx-compile.ts';
 import { textToOutline, textToUnits, type TextConversion } from '../../core/text-convert.ts';
 import { convertPath } from '../../core/path-convert.ts';
 
+const AT = {
+  type: 'object',
+  additionalProperties: { type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } } },
+  description: 'Graph boxes by node id after the edit, each at its top left, saved in the same history entry',
+};
+
 const VALUE = {
   type: ['string', 'null'],
   description:
@@ -93,6 +99,7 @@ export const TSX_OPERATIONS: Operation[] = [
       type: 'object',
       required: ['path', 'layer', 'edit'],
       properties: {
+        at: AT,
         path: { type: 'string', description: 'compositions/<name>.tsx' },
         layer: {
           type: ['string', 'null'],
@@ -119,7 +126,7 @@ export const TSX_OPERATIONS: Operation[] = [
       },
     },
     positional: ['path', 'layer'],
-    run: (ctx, i) => writeTsxNodes(ctx.project.dir, i.path, i.layer, i.edit as NodeEdit),
+    run: (ctx, i) => writeTsxNodes(ctx.project.dir, i.path, i.layer, i.edit as NodeEdit, i.at),
   },
   {
     name: 'set_tsx_attr',
@@ -331,11 +338,7 @@ export const TSX_OPERATIONS: Operation[] = [
           type: ['string', 'null'],
           description: "The id of the <Layer> whose boxes move, or null for the composition's own graph (its layers' boxes, notes, sections and markers)",
         },
-        at: {
-          type: 'object',
-          additionalProperties: { type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } } },
-          description: 'Boxes by node id, each at its top left',
-        },
+        at: AT,
         frame: {
           type: ['object', 'array'],
           description:

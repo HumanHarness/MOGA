@@ -17,6 +17,7 @@ import {
   compUnlinkAsk,
   ADD_ALONE,
   ADD_TAKING,
+  dragSession,
   edgePan,
   GESTURE,
   gestures,
@@ -240,6 +241,31 @@ test('every fixture: each right-click choice is an edit the layer takes, and eac
         }
     }
   }
+});
+
+test('Escape ends the drag once, ignores a late release and leaves the next drag usable', () => {
+  let escape: (() => void) | undefined;
+  const finishes: boolean[] = [];
+  const hand = dragSession(
+    (cancel) => {
+      escape = cancel;
+      return () => {
+        escape = undefined;
+      };
+    },
+    (cancelled) => finishes.push(cancelled),
+  );
+  hand.start();
+  escape!();
+  assert.equal(hand.active(), false);
+  assert.equal(escape, undefined);
+  hand.release();
+  hand.cancel();
+  assert.deepEqual(finishes, [true]);
+  hand.start();
+  hand.release();
+  assert.equal(escape, undefined);
+  assert.deepEqual(finishes, [true, false]);
 });
 
 test('every fixture: an effect let go over each wire moves into the chain there, or the wire takes none', () => {

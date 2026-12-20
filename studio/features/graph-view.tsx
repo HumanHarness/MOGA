@@ -625,12 +625,14 @@ function NodeBox(props: {
           : 'bg-surface-container-highest';
   const ink = () =>
     props.mark === 'takes' ? 'text-on-tertiary-container' : props.picked || props.mark === 'from' ? 'text-on-primary-container' : 'text-foreground';
+  let into: ReturnType<typeof dropEnd> = null;
   const adapter = () =>
     graphHeld(
       layer(),
       b().id,
       () => ({ x: props.shown().x, y: props.shown().y }),
       () => unplaced(props.layer),
+      () => into?.edit,
     );
   let at0: XY = { x: 0, y: 0 };
   let a = adapter();
@@ -639,6 +641,7 @@ function NodeBox(props: {
   const move = drag(props.ctl, 'moving', {
     start: () => {
       at0 = { x: props.shown().x, y: props.shown().y };
+      into = null;
       const ids = selected(layer(), pickedNode(tsxPick()));
       const shown = Object.fromEntries(props.boxes().map((x) => [x.id, placeDraft(layer(), x.id) ?? { x: x.x, y: x.y }]));
       group = ids.length > 1 && ids.includes(b().id) ? Object.fromEntries(ids.filter((i) => shown[i]).map((i) => [i, shown[i]!])) : null;
@@ -659,11 +662,11 @@ function NodeBox(props: {
       if (!g0) dropOver(props.curves(), props.layer, b().id, movedTo(at0, d.x, d.y));
     },
     end: (moved) => {
-      dropEnd(true);
+      into = dropEnd();
       if (moved) void commitPlace(a);
     },
     cancel: () => {
-      dropEnd(false);
+      dropEnd();
       cancelPlace(a);
     },
   });

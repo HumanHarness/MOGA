@@ -147,6 +147,7 @@ export function writeTsxNodes(
   rel: string,
   layerId: string | null,
   e: NodeEdit,
+  at?: Record<string, { x: number; y: number }>,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const named = e.edit === 'rename' ? { [e.node]: e.to } : {};
   return writeLayer(
@@ -156,6 +157,7 @@ export function writeTsxNodes(
     (layer) => (layerId === null ? editTop(layer, e) : apply(layer, e)),
     layerId === null ? {} : { [layerId]: named },
     layerId === null ? named : {},
+    at,
   );
 }
 
@@ -170,6 +172,7 @@ export function writeLayer(
   write: (layer: TsxEl) => Written,
   renamed: Record<string, Record<string, string>> = {},
   topRenamed: Record<string, string> = {},
+  at?: Record<string, { x: number; y: number }>,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   // no layer: what is written straight in the composition, its notes and markers
@@ -181,11 +184,12 @@ export function writeLayer(
   const text = printTree(next);
   // read back before it is written: a tree the format cannot read is refused and the file left as it was
   const lines = tsxLines(text);
+  if (at && placesWhy) throw new Error(placesWhy);
+  const kept = places && keepPlaces(places, layersIn(next.root), renamed, undefined, topOf(next, topRenamed));
+  const placed = at ? placeNodes(kept ?? emptyFile(), w.layer, at) : kept;
   writeFileAtomic(path.join(dir, p), text);
-  if (!places) return { path: p, tree: next, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
-  const kept = keepPlaces(places, layersIn(next.root), renamed, undefined, topOf(next, topRenamed));
-  if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
-  return { path: p, tree: next, text, lines, places: kept };
+  if (placed && JSON.stringify(placed) !== JSON.stringify(places)) writePlaces(dir, p, placed);
+  return { path: p, tree: next, text, lines, places: placed, ...(placesWhy ? { placesWhy } : {}) };
 }
 
 // Validate the final pair, not the intermediate states of a multi-attribute mode switch.

@@ -9,7 +9,6 @@ import { insertAsk } from './graph-gesture';
 import { BOX_W, HEAD_H, type Wire } from './graph-model';
 import type { XY } from './graph-surface';
 import { DROP_HIT, nearestWire, type Curve } from './graph-wires';
-import { editTsx } from './tsx-open';
 
 /** The chain wire a held effect's box is over, and what letting it go there writes. */
 const dropInto = scoped<{ layer: string; wire: Wire; edit: NodeEdit } | null>(null);
@@ -29,9 +28,9 @@ export function dropOver(curves: Curve[], layer: TsxEl, node: string, at: XY): v
   dropInto.set(ask && near ? { layer: layer.id, wire: near.wire, edit: ask.edit } : null);
 }
 
-/** The hand let go (`write` true) or the drag stopped: write the move into the chain if a wire was lit. */
-export function dropEnd(write: boolean): void {
+/** Consume the lit wire once. The box's place and the chain change travel together. */
+export function dropEnd() {
   const into = dropInto();
   dropInto.set(null);
-  if (into && write) void editTsx({ layer: into.layer, edit: into.edit });
+  return into;
 }

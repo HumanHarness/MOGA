@@ -14,6 +14,26 @@ import { BOX_W, boxHeight, portAt, ROW_H, type Box } from './graph-model.ts';
 
 export type Gesture = 'idle' | 'panning' | 'moving' | 'linking' | 'framing' | 'cutting' | 'selecting';
 
+/** Escape can arrive before the responder's last move and release. Only the first finish counts. */
+export function dragSession(bind: (cancel: () => void) => () => void, finish: (cancelled: boolean) => void) {
+  let unbind: (() => void) | undefined;
+  function stop(cancelled: boolean) {
+    if (!unbind) return;
+    unbind();
+    unbind = undefined;
+    finish(cancelled);
+  }
+  const cancel = () => stop(true);
+  return {
+    start: () => {
+      unbind = bind(cancel);
+    },
+    active: () => !!unbind,
+    release: () => stop(false),
+    cancel,
+  };
+}
+
 /** Where a gesture may go: a gesture moves itself, then ends; another starts only from idle. */
 export const GESTURE = {
   idle: ['panning', 'moving', 'linking', 'framing', 'cutting', 'selecting'],
