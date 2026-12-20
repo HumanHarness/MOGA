@@ -224,6 +224,7 @@ test/labels.test.ts
 test/large-project-sync.test.ts
 test/launch.test.ts
 test/layer-cst.test.ts
+test/layer-edits-monkey.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts

@@ -10,6 +10,7 @@ import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { isDiscrete, trackKind } from './tsx-inputs.ts';
 import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { sourceOf, textSource, valueAt, valueOf, type Stop } from './tsx-values.ts';
+import { splitMotion } from './tsx-split.ts';
 import type { Refusal } from './error-code.ts';
 
 /** One timeline edit. Times are seconds on the composition's clock; `by` is signed seconds. */
@@ -245,6 +246,13 @@ function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritte
   return { ok: true, tree: { ...tree, root } };
 }
 
+export const isTrackTree = (tree: TsxTree): boolean => {
+  const src = tree.root[0]?.attrs.timeline;
+  if (src === undefined) return false;
+  const v = valueOf(src);
+  return v.kind === 'text' && v.text === 'tracks';
+};
+
 function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWritten {
   const f = found(tree, [e.element]);
   if ('why' in f) return refuse(f);
@@ -260,13 +268,18 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const id = e.id ?? freeId(el.id, taken);
   if (taken.has(id)) return refuse(`\`${id}\` is taken`);
   const cut = e.at - w.start;
-  const head: TsxEl = { ...el, attrs: { ...el.attrs, duration: clipTime(el, cut) } };
-  const tailAttrs = playedIn(el, shiftKeys(el, -cut), cut);
+  // Track edits retain the handles beyond each edge for later trims. A layer splits its own animation and its nodes'.
+  const layer = !isTrackTree(tree);
+  const time = (n: number) => (layer ? `{${n}}` : clipTime(el, n));
+  const nodes = layer && el.tag !== 'Group' && el.attrs.time === undefined;
+  const [first, second] = layer ? splitMotion(el, cut, nodes) : [el, { ...el, attrs: shiftKeys(el, -cut) }];
+  const head: TsxEl = { ...first, attrs: { ...first.attrs, duration: time(cut) } };
+  const tailAttrs = playedIn(el, second.attrs, cut);
   if ('why' in tailAttrs) return refuse(tailAttrs.why as string);
-  tailAttrs.start = clipTime(el, e.at - w.parentStart);
-  if (el.attrs.duration !== undefined) tailAttrs.duration = clipTime(el, end - e.at);
+  tailAttrs.start = time(e.at - w.parentStart);
+  if (el.attrs.duration !== undefined) tailAttrs.duration = time(end - e.at);
   // its children keep their ids: they are told apart by their path (core/tsx-attr.ts findElement)
-  const tail: TsxEl = { ...el, id, attrs: tailAttrs, children: shiftChildren(el, -cut) };
+  const tail: TsxEl = { ...el, id, attrs: tailAttrs, children: nodes ? second.children : shiftChildren(el, -cut) };
   const place = (list: TsxEl[]) => list.flatMap((c) => (c.id === el.id ? [head, tail] : [c]));
   const root = parent.length ? swapAt(tree.root, parent, (p) => ({ ...p, children: place(p.children) })) : place(tree.root);
   return { ok: true, tree: { ...tree, root } };

@@ -13,8 +13,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { timeEdit, windowOf } from '../core/tsx-time.ts';
 import { findElement } from '../core/tsx-attr.ts';
-import { valueOf } from '../core/tsx-values.ts';
-import type { TsxTree } from '../core/tsx-tree.ts';
+import { literalKeys, valueOf } from '../core/tsx-values.ts';
+import { printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 
 const SOURCE = `export default (
@@ -218,4 +218,86 @@ test('Alt-drag keeps the originals, previews both copies, and refuses a collisio
     [1, 600],
     [2, 1000],
   ]);
+});
+
+test('split divides a layer and its nodes at the playhead, including exact keys and holds', async () => {
+  const dir = tmpProject();
+  const file = path.join(dir, 'compositions/film.tsx');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const source = `export default (
+    <Composition id="film" width={1280} height={720} duration={6} fps={30}>
+      <Layer id="card" start={1} duration={4} x={[{at:0,value:1},{at:1,value:2},{at:2,value:10},{at:3,value:20}]}>
+        <Rect id="r" w={[{at:1,value:20},{at:3,value:60}]} h={[{at:0,value:50},{at:3,value:90,ease:'hold'}]} />
+        <Draw id="draw" in={[ref("r")]} /><Output id="out" in={ref("draw")} />
+      </Layer>
+      <Rect id="top" w={40} h={40} />
+    </Composition>);`;
+  fs.writeFileSync(file, source);
+  const ctx = createContext(dir);
+  await registry.run('split_element', { composition: 'film', element: 'card', at: '90f' }, ctx);
+  const tree = parseTsx(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(
+    tree.root[0]!.children.map((c) => c.id),
+    ['card', 'card-2', 'top'],
+  );
+  assert.deepEqual(stops(tree, 'card', 'x'), [
+    [0, 1],
+    [1, 2],
+    [2, 10],
+  ]);
+  assert.deepEqual(stops(tree, 'card-2', 'x'), [
+    [0, 10],
+    [1, 20],
+  ]);
+  assert.deepEqual(stops(tree, 'film/card/r', 'w'), [
+    [1, 20],
+    [2, 40],
+  ]);
+  assert.deepEqual(stops(tree, 'film/card-2/r', 'w'), [
+    [0, 40],
+    [1, 60],
+  ]);
+  assert.deepEqual(stops(tree, 'film/card-2/r', 'h'), [
+    [0, 50],
+    [1, 90],
+  ]);
+  assert.match(el(tree, 'film/card-2/r').el.attrs.h!, /hold/);
+  await registry.run('undo', {}, ctx);
+  assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), parseTsx(source));
+});
+
+test('a split keeps vector paths, spring parameters and the layer clock on the second half', async () => {
+  const tree = parseTsx(`export default (
+    <Composition id="film" width={640} height={480} duration={5} fps={30}>
+      <Rect id="shape" start={1} position={[{at:0,value:[30,40]},{at:2,value:[50,60]}]}
+        w={[{at:0,value:10},{at:2,value:30,spring:{bounce:0.2,duration:1}}]} h={40}/>
+    </Composition>);`);
+  const dir = tmpProject();
+  const file = path.join(dir, 'compositions/film.tsx');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, printTree(tree));
+  await registry.run('split_element', { composition: 'film', element: 'shape', at: 2.5 }, createContext(dir));
+  const next = parseTsx(fs.readFileSync(file, 'utf8'));
+  const attrs = el(next, 'shape-2').el.attrs;
+  assert.deepEqual(literalKeys(attrs.position!), [
+    { at: -1.5, value: [30, 40] },
+    { at: 0.5, value: [50, 60] },
+  ]);
+  assert.deepEqual(literalKeys(attrs.w!), [
+    { at: -1.5, value: 10 },
+    { at: 0.5, value: 30, spring: { bounce: 0.2, duration: 1 } },
+  ]);
+});
+
+test('splitting a frame after a nonzero start keeps the exact boundary and one key per instant', () => {
+  const tree = parseTsx(`export default <Composition id="film" width={640} height={480} duration={2} fps={30}>
+    <Rect id="bar" start={0.6} x={[{at:0,value:1},{at:0.1,value:4},{at:0.4,value:20}]} w={20} h={40}/>
+  </Composition>`);
+  const next = ok(timeEdit(tree, { edit: 'split', element: 'bar', at: 21 / 30 }));
+  assert.deepEqual(stops(next, 'bar-2', 'x'), [
+    [0, 4],
+    [0.3, 20],
+  ]);
+  const frame = ok(timeEdit(tree, { edit: 'split', element: 'bar', at: 20 / 30 }));
+  assert.equal(win(frame, 'bar-2').start, 20 / 30);
 });
