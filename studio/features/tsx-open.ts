@@ -97,9 +97,12 @@ function flash(before: TsxState, after: TsxState) {
 }
 
 function send(o: TsxSend, s: Win) {
+  const state = tsxState.of(s)();
+  const origin = [state, ...(state.draining ?? [])].find((x) => x.flight?.n === o.n)?.origin;
+  const guard = origin ? { ifOrigin: origin } : {};
   const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
   if (o.type === 'read')
-    void op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { path: o.path }, s).then(
+    void op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { ...guard, path: o.path }, s).then(
       (r) => (
         s.run(() => {
           if (tsxState().flight?.n === o.n) tsxLines.set({ text: r.text, lines: r.lines });
@@ -111,11 +114,11 @@ function send(o: TsxSend, s: Win) {
   else {
     const written =
       'parent' in o.edit
-        ? op('set_parent', { composition: o.path.slice('compositions/'.length, -4), ...o.edit.parent }, s).then(() =>
-            op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { path: o.path }, s),
+        ? op('set_parent', { ...guard, composition: o.path.slice('compositions/'.length, -4), ...o.edit.parent }, s).then(() =>
+            op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { ...guard, path: o.path }, s),
           )
         : 'take' in o.edit
-          ? rpc('apply_take', { path: o.path, ...o.edit }, s)
+          ? rpc('apply_take', { ...guard, path: o.path, ...o.edit }, s)
           : op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>(
               'link' in o.edit
                 ? 'link_value'
@@ -135,22 +138,22 @@ function send(o: TsxSend, s: Win) {
                               ? 'set_tsx_attr'
                               : 'write_tsx_nodes',
               'link' in o.edit
-                ? { composition: o.path.slice('compositions/'.length, -4), ...o.edit.link }
+                ? { ...guard, composition: o.path.slice('compositions/'.length, -4), ...o.edit.link }
                 : 'bake' in o.edit
-                  ? { path: o.path, ...o.edit.bake }
+                  ? { ...guard, path: o.path, ...o.edit.bake }
                   : 'bakeExpression' in o.edit
-                    ? { path: o.path, ...o.edit.bakeExpression }
+                    ? { ...guard, path: o.path, ...o.edit.bakeExpression }
                     : 'convert' in o.edit
-                      ? { path: o.path, ...o.edit.convert }
+                      ? { ...guard, path: o.path, ...o.edit.convert }
                       : 'consoleTake' in o.edit
-                        ? { path: o.path, ...o.edit.consoleTake }
+                        ? { ...guard, path: o.path, ...o.edit.consoleTake }
                         : 'gesture' in o.edit
-                          ? { path: o.path, ...o.edit.gesture }
+                          ? { ...guard, path: o.path, ...o.edit.gesture }
                           : 'sets' in o.edit
-                            ? { path: o.path, sets: o.edit.sets }
+                            ? { ...guard, path: o.path, sets: o.edit.sets }
                             : 'set' in o.edit
-                              ? { path: o.path, ...o.edit.set }
-                              : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+                              ? { ...guard, path: o.path, ...o.edit.set }
+                              : { ...guard, path: o.path, layer: o.edit.layer, edit: o.edit.edit },
               s,
             );
     void written.then(
@@ -190,9 +193,9 @@ export function placeTsx(
   change: { at?: Record<string, { x: number; y: number }>; frame?: FrameEdit | FrameEdit[] },
   s: Win = here(),
 ): Promise<boolean> {
-  const path = s.run(() => tsxState().path);
+  const { path, origin } = s.run(tsxState);
   if (!path) return Promise.resolve(false);
-  return op<{ path: string; places: GraphFile }>('place_nodes', { path, layer, ...change }, s).then(
+  return op<{ path: string; places: GraphFile }>('place_nodes', { path, layer, ...change, ifOrigin: origin }, s).then(
     (r) => {
       tsxEvent({ type: 'placed', path: r.path, places: r.places }, s);
       return true;

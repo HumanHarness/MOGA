@@ -79,3 +79,25 @@ export function frontAfter(count: number, front: number, stays: (j: number) => b
   const k = left.findIndex((j) => j >= front);
   return k >= 0 ? k : left.length - 1;
 }
+
+/** Resolve all items against one snapshot before moving any of them. A path may already
+ * belong to a different composition by the time a window reconnects. */
+export function destinations(has: { compositions: { name: string }[]; assets: string[]; tsxOrigins?: Record<string, string> }, commits: Commit[]) {
+  const paths = new Map(Object.entries(has.tsxOrigins ?? {}).map(([path, id]) => [id, path]));
+  return function destination<T extends Item & { origin?: string }>(item: T): T | null {
+    if (item.kind === 'tsx' && item.origin && has.tsxOrigins) {
+      const name = paths.get(item.origin);
+      return !name ? null : name === item.name ? item : { ...item, name };
+    }
+    const gone = missing([item], has)[0];
+    const to = gone && renamedTo(gone, commits, has);
+    if (gone && !to) return null;
+    const next = gone && to ? renamedTab(item, gone.kind, gone.name, to) : item;
+    const origin = next.kind === 'tsx' && has.tsxOrigins?.[next.name];
+    return origin ? { ...next, origin } : next;
+  };
+}
+
+export function sameVersion(info: string | null | undefined, page: string | null | undefined, latest: string | null) {
+  return (info === undefined || info === latest) && (page === undefined || page === latest);
+}

@@ -63,6 +63,7 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = scoped<Info | null>(null);
 export type Tab = {
+  origin?: string;
   /** tsx: a composition written in TSX, by its file (compositions/<name>.tsx), read and edited by its layers' nodes. */
   kind: 'composition' | 'asset' | 'reference' | 'media' | 'doc' | 'market' | 'tsx';
   /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
@@ -401,7 +402,7 @@ function show(i: number) {
     mediaFile.set(t.kind === 'media' ? t.name : '');
     docItem.set(t.kind === 'doc' ? t.name : '');
     // a composition in TSX is read as its tree (features/tsx-open.ts); any other tab closes the one open
-    tsxEvent(t.kind === 'tsx' ? { type: 'open', path: t.name } : { type: 'close' });
+    tsxEvent(t.kind === 'tsx' ? { type: 'open', path: t.name, origin: t.origin } : { type: 'close' });
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
@@ -414,6 +415,7 @@ export function openTab(t: Tab) {
   keep();
   const i = tabs().findIndex((x) => keyOf(x) === keyOf(t));
   if (i >= 0) return i === active() ? undefined : show(i);
+  if (t.kind === 'tsx' && !t.origin) t = { ...t, origin: info()?.tsxOrigins?.[t.name] };
   tabs.set([...tabs(), t]);
   show(tabs().length - 1);
 }

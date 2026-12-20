@@ -2,7 +2,7 @@
 // the front (studio/features/tabs-gone.ts; the Studio's closeTabsWhere and drop-gone.ts act on it).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frontAfter, missing, renamedTab, renamedTo, shows, showsAny } from '../studio/features/tabs-gone.ts';
+import { destinations, sameVersion, frontAfter, missing, renamedTab, renamedTo, shows, showsAny } from '../studio/features/tabs-gone.ts';
 
 test('a deleted composition takes its own tab and the tabs of its elements, nothing else', () => {
   const g = { kind: 'composition', name: 'teaser' } as const;
@@ -123,4 +123,22 @@ test('a TSX rename rewrites the root id, follows chains and leaves same-named co
     undefined,
   );
   assert.equal(renamedTo(main, [{ changes: [{ path: 'compositions/intro.tsx', before: 'new', after: null }] }, rename], has(['intro'])), undefined);
+});
+
+test('a later history page cannot justify removing a tab from an earlier listing', () => {
+  assert.equal(sameVersion('B', 'C', 'C'), false);
+  assert.equal(sameVersion('B', 'B', 'C'), false);
+  assert.equal(sameVersion('C', 'B', 'C'), false);
+  assert.equal(sameVersion('C', 'C', 'C'), true);
+});
+
+test('old A follows its origin, new A stays put, and actual deletion ends that lifetime', () => {
+  const a = 'compositions/a.tsx',
+    b = 'compositions/b.tsx';
+  const old = { kind: 'tsx', name: a, origin: 'first' };
+  const next = { ...old, origin: 'second' };
+  const to = destinations({ ...has(['a', 'b']), tsxOrigins: { [a]: 'second', [b]: 'first' } }, []);
+  assert.deepEqual(to(old), { ...old, name: b });
+  assert.equal(to(next), next);
+  assert.equal(destinations({ ...has(['a']), tsxOrigins: { [a]: 'second' } }, [])(old), null);
 });

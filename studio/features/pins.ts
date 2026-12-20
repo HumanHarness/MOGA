@@ -7,7 +7,7 @@ import { projectId } from '../api';
 import { here, perScope, scoped, scopeEffect } from '../scope';
 import { info, tabs, type Tab } from '../store';
 
-export type Pin = { kind: Tab['kind']; name: string };
+export type Pin = Pick<Tab, 'kind' | 'name' | 'origin'>;
 export const pinKey = (t: Pin) => `${t.kind}:${t.name}`;
 /** What can be pinned: whatever a tab opens on its own. */
 export const pinnable = (t: Tab) => t.kind !== 'market';
@@ -48,7 +48,11 @@ const save = (list: Pin[]) => {
 export function pin(t: Tab, at?: number) {
   if (!pinnable(t)) return;
   const list = pins().filter((p) => pinKey(p) !== pinKey(t));
-  list.splice(Math.max(0, Math.min(list.length, at ?? list.length)), 0, { kind: t.kind, name: t.name });
+  list.splice(Math.max(0, Math.min(list.length, at ?? list.length)), 0, {
+    kind: t.kind,
+    name: t.name,
+    origin: t.origin ?? (t.kind === 'tsx' ? info()?.tsxOrigins?.[t.name] : undefined),
+  });
   save(list);
 }
 export function unpin(t: Pin) {
@@ -56,9 +60,11 @@ export function unpin(t: Pin) {
 }
 /** Points every pin at what `to` now calls what it opens (it was renamed), in its place; one that would duplicate a pin
  * goes. */
-export function renamePins(to: (p: Pin) => Pin) {
-  const list = pins().map(to);
-  if (list.every((p, j) => p === pins()[j])) return;
+export function renamePins(to: (p: Pin) => Pin | null) {
+  const list = pins()
+    .map(to)
+    .filter((p) => p !== null);
+  if (list.length === pins().length && list.every((p, j) => p === pins()[j])) return;
   save(list.filter((p, j) => list.findIndex((x) => pinKey(x) === pinKey(p)) === j));
 }
 /** The tab a pin opens, when it is open now. */

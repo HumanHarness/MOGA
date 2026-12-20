@@ -68,3 +68,22 @@ test('rename moves a TSX composition to its new name, and what imports it follow
   assert.equal(lint.errors, 0);
   await assert.rejects(registry.run('rename', { kind: 'composition', from: 'outro', to: 'film' }, ctx), /already/);
 });
+
+test('an edit from before an offline rename cannot write the replacement at the original path', async () => {
+  const { dir, ctx } = project();
+  const read = async () => registry.run('info', {}, ctx) as Promise<import('../core/project-info.ts').ProjectInfo>;
+  const origin = (await read()).tsxOrigins?.['compositions/film.tsx'];
+  const file = path.join(dir, 'compositions/film.tsx');
+  await registry.run('rename', { kind: 'composition', from: 'film', to: 'intro' }, ctx);
+  fs.writeFileSync(file, comp('film'));
+  await registry.run('snapshot', { name: 'reused' }, ctx);
+  const next = await read();
+  const edit = { path: 'compositions/film.tsx', element: 'ground', attr: 'x', value: '{11}', ifOrigin: origin };
+  await assert.rejects(registry.run('set_tsx_attr', edit, ctx), /changed/);
+  assert.equal(fs.readFileSync(file, 'utf8'), comp('film'));
+  assert.ok(origin);
+  assert.equal(next.tsxOrigins?.['compositions/intro.tsx'], origin);
+  assert.notEqual(next.tsxOrigins?.[edit.path], origin);
+  await registry.run('set_tsx_attr', { ...edit, path: 'compositions/intro.tsx' }, ctx);
+  assert.match(fs.readFileSync(path.join(dir, 'compositions/intro.tsx'), 'utf8'), /x=\{11\}/);
+});

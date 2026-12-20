@@ -47,6 +47,7 @@ export type TsxEdit =
 
 export type TsxState = FileState & { draining?: FileState[] };
 type FileState = {
+  origin?: string;
   /** The file, compositions/….tsx, or null with no TSX tab in front. */
   path: string | null;
   /** closed: no file; reading: asked, no answer yet; ready: the tree is the file's; failed: the file could not be read
@@ -77,7 +78,7 @@ type FileState = {
 };
 
 export type TsxEvent =
-  | { type: 'open'; path: string }
+  | { type: 'open'; path: string; origin?: string }
   | { type: 'close' }
   | { type: 'abandon'; path?: string }
   | { type: 'rename'; path: string; from?: string }
@@ -168,7 +169,7 @@ function fileStep(s: TsxState, e: Exclude<TsxEvent, { type: 'abandon' }>): [TsxS
     case 'open':
       if (s.path === e.path) return [s, []];
       // another file: nothing of the one before is kept but the count, so its late answer is dropped
-      return send({ ...CLOSED, path: e.path, phase: 'reading', asked: s.asked, lastRead: s.lastRead });
+      return send({ ...CLOSED, path: e.path, origin: e.origin, phase: 'reading', asked: s.asked, lastRead: s.lastRead });
     case 'rename':
       // Discard a read of the old path. A write already sent still gets its answer,
       // and the rest of the queue goes to the new path before the next read.

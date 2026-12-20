@@ -86,14 +86,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     const label = app.layout(`id:pin-name-${main}`)!;
     const grid = app.layout('id:pin-scroll')!;
     expect(label.y + label.height <= grid.y + grid.height + 1).toBe(true);
+    const savedPins = () => JSON.parse(Object.entries(app.storage()).find(([k]) => k.startsWith('moga.pins.'))?.[1] ?? '[]');
+    const origin = savedPins()[0].origin;
+    expect(typeof origin).toBe('string');
     await app.keyboard.press('f6');
     const next = 'id:pin-handle-tsx-compositions/intro.tsx';
     await app.waitFor(next, { timeout: 10000 });
     expect(app.shows(pin)).toBe(false);
     expect(app.accessibility(next)?.label).toBe('主合成');
     expect(app.accessibility(next)?.selected).toBe(true);
-    const savedPins = () => JSON.parse(Object.entries(app.storage()).find(([k]) => k.startsWith('moga.pins.'))?.[1] ?? '[]');
-    expect(savedPins()).toEqual([{ kind: 'tsx', name: 'compositions/intro.tsx' }]);
+    expect(savedPins()).toEqual([{ kind: 'tsx', name: 'compositions/intro.tsx', origin }]);
     await app.keyboard.press('f8');
     await app.waitUntil(() => app.accessibility(next)?.selected === false);
     await app.press(next);
