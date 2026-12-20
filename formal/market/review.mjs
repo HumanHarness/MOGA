@@ -1,0 +1,271 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { marketStageTarget } from '../../studio/features/market-stage-target.ts';
+
+// Execute the real controller up to the JSX boundary. Fake time and the WebView only.
+function fragment(file, start, end) {
+  const text = readFileSync(new URL('../../' + file, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const a = text.indexOf(start);
+  const b = text.indexOf(end, a);
+  assert.ok(a >= 0 && b > a, file);
+  return stripTypeScriptTypes(text.slice(a, b));
+}
+const body = fragment('studio/features/market-stage.tsx', '  let web: WebViewRef', '  const meta =');
+const item = { package: { name: '@moga/backgrounds' }, kind: 'layer', name: 'dot-field' };
+function mount() {
+  const cleanup = [],
+    posts = [],
+    timers = new Set(),
+    asks = [];
+  let active;
+  function signal(value) {
+    const listeners = new Set();
+    const read = () => {
+      if (active) listeners.add(active);
+      return value;
+    };
+    read.set = (next) => {
+      if (Object.is(value, next)) return;
+      value = next;
+      for (const run of [...listeners]) run();
+    };
+    cleanup.push(() => listeners.clear());
+    return read;
+  }
+  function effect(fn) {
+    let stop;
+    function run() {
+      stop?.();
+      const prev = active;
+      active = run;
+      stop = fn();
+      active = prev;
+    }
+    run();
+    cleanup.push(() => stop?.());
+  }
+  const mode = signal('light');
+  const api = runInNewContext(
+    '(function(){' +
+      body +
+      `
+    web = view;
+    return { ready, failed, content, message, own };
+  })()`,
+    {
+      view: { postMessage: (data) => posts.push(JSON.parse(data)) },
+      signal,
+      effect,
+      mode,
+      cleanup: (fn) => cleanup.push(fn),
+      marketStageTarget,
+      WEB: true,
+      native: () => false,
+      props: { i: item },
+      base: () => '',
+      here: () => ({ run: (fn) => fn() }),
+      fetch: () => new Promise((resolve) => asks.push(() => resolve({ ok: true, text: () => 'html' }))),
+      answerAsk: (m, post) => asks.push(() => post({ type: 'fetched', id: m.id })),
+      ownTime: () => ({ at: signal(0), playing: signal(true), length: signal(0), time: { fps: () => 30 } }),
+      setInterval: (fn) => timers.add(fn) && fn,
+      clearInterval: (fn) => timers.delete(fn),
+    },
+  );
+  return {
+    ...api,
+    mode,
+    timers,
+    posts,
+    asks,
+    send: (m) => api.message(JSON.stringify(m)),
+    dispose: () =>
+      cleanup
+        .splice(0)
+        .reverse()
+        .forEach((fn) => fn()),
+  };
+}
+test('legacy web, phone and native routing', () => {
+  for (const kind of ['component', 'composition', 'layer']) {
+    const i = { ...item, kind };
+    for (const [web, native] of [
+      [true, false],
+      [false, true],
+      [false, false],
+    ]) {
+      const route = marketStageTarget(i, web, native);
+      assert.equal(route.engine, native || (web && kind === 'layer'));
+      assert.equal(route.page, web && kind === 'layer' ? 'engine-stage' : 'stage');
+      assert.equal(route.target.item, (kind === 'layer' ? 'component' : kind) + ':' + i.name);
+    }
+  }
+});
+const ops = ['theme', 'loaded', 'lateLoaded', 'lateError', 'shown', 'tick', 'fetch', 'switch'];
+test('seeded market operations, release timers and drop answers after switching', () => {
+  const seed = Number(process.env.SEED ?? 2296);
+  let random = seed,
+    stage,
+    seq;
+  function open() {
+    stage = mount();
+    stage.send({ type: 'hello' });
+    seq = 1;
+  }
+  function close() {
+    const count = stage.posts.length;
+    stage.dispose();
+    assert.equal(stage.timers.size, 0);
+    for (const reply of stage.asks) reply();
+    assert.equal(stage.posts.length, count);
+  }
+  open();
+  for (let i = 0; i < 512; i++) {
+    random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+    const op = ops[random >>> 29];
+    const label = 'SEED=' + seed + ' step=' + i + ' ' + op;
+    const ready = stage.ready();
+    switch (op) {
+      case 'theme':
+        stage.mode.set(++seq % 2 ? 'light' : 'dark');
+        assert.equal(stage.posts.at(-1).seq, seq, label);
+        assert.equal(stage.ready(), false, label);
+        break;
+      case 'loaded':
+        stage.send({ type: 'loaded', seq, duration: 3 });
+        break;
+      case 'lateLoaded':
+      case 'lateError':
+        stage.send({ type: op === 'lateLoaded' ? 'loaded' : 'error', seq: seq - 1, message: 'old' });
+        assert.equal(stage.ready(), ready, label);
+        assert.equal(stage.failed(), '', label);
+        break;
+      case 'shown':
+        stage.send({ type: 'shown' });
+        break;
+      case 'tick':
+        for (const tick of stage.timers) tick();
+        break;
+      case 'fetch':
+        stage.send({ type: 'fetch', id: i });
+        break;
+      case 'switch':
+        close();
+        open();
+        break;
+    }
+    assert.equal(stage.timers.size, Number(stage.ready()), label);
+  }
+  close();
+});
+function playing() {
+  const s = mount();
+  s.send({ type: 'hello' });
+  s.send({ type: 'loaded', seq: 1, duration: 2 });
+  assert.equal(s.posts.at(-1).type, 'frame');
+  return s;
+}
+test('failed frame releases playback timer', { todo: 'afb68bf35 leaves ready true' }, () => {
+  const s = playing();
+  s.send({ type: 'error', message: 'draw failed' });
+  assert.equal(s.failed(), 'draw failed');
+  assert.equal(s.timers.size, 0);
+});
+test('late frame failure cannot replace the next theme', { todo: 'frame errors have no generation' }, async () => {
+  const draw = Promise.withResolvers();
+  let deliver;
+  const listener = fragment('runtime/engine-stage.ts', "addEventListener('message'", "reply({ type: 'hello'");
+  runInNewContext(listener, {
+    addEventListener: (_, fn) => {
+      deliver = fn;
+    },
+    handle: () => draw.promise,
+    reply: (m) => s.send(m),
+  });
+  const s = playing();
+  deliver({ data: JSON.stringify(s.posts.at(-1)) });
+  s.mode.set('dark');
+  s.send({ type: 'loaded', seq: 2 });
+  draw.reject(new Error('old draw'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(s.failed(), '');
+});
+test('disposed stage ignores delayed HTML', { todo: 'fetch completion still mutates content' }, async () => {
+  const s = mount();
+  s.dispose();
+  s.asks[0]();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(s.content(), '');
+});
+
+const stage = 'runtime/engine-stage.ts';
+const sourceFiles = runInNewContext(fragment('ops/engine-preview.ts', 'const IMPORT', '/** A tune').replace('export function', 'function') + 'sourceFiles', {
+  fs,
+  path,
+});
+test('the m3e-ui package includes the icon imported by its button', () => {
+  const files = new Map([
+    ['moga.json', '{}'],
+    ['compositions/demo.tsx', "import Button from '@moga/m3e-ui/icon-button.tsx';"],
+  ]);
+  for (const name of ['icon-button.tsx', 'icon.tsx']) {
+    const file = 'engine/library/m3e-ui/' + name;
+    files.set('packages/@moga/m3e-ui/' + name, execFileSync('git', ['show', 'c4602a14:' + file], { encoding: 'utf8' }));
+  }
+  const root = path.resolve('preview');
+  const got = sourceFiles(path.join(root, 'compositions/demo.tsx'), { root, read: (key) => files.get(key) });
+  assert.ok(Object.entries(got.files).some(([k, v]) => k.endsWith('/m3e-ui/icon.tsx') && v.includes('heart')));
+});
+test('Saira bytes reach the engine, absent package fonts never fetch from a project', async () => {
+  const root = path.resolve('engine/library/industrial-ui');
+  const folder = fragment('ops/packages.ts', 'function folderFiles', 'export const hashesOf');
+  const fonts = runInNewContext(folder + fragment('ops/market-source.ts', 'function marketFonts', '/** The item') + 'marketFonts()', {
+    fs,
+    path,
+    Buffer,
+    sourceDir: () => root,
+  });
+  assert.deepEqual(Object.keys(fonts.files), ['saira.woff2']);
+  const add = runInNewContext(fragment(stage, 'const sheetsAdded', "/** The stage's faces") + 'addSheet', { atob });
+  const calls = [];
+  await add(
+    {
+      ask: async (m, bytes) => {
+        if (m.op === 'faces') {
+          assert.match(m.css, /url\(saira.woff2\)/);
+          return { answer: ['./saira.woff2', '../outside.ttf', 'https://example.invalid/font.ttf'].map((url) => ({ url, family: 'IU Saira' })) };
+        }
+        calls.push(Buffer.from(bytes));
+      },
+    },
+    'preview.tsx',
+    fonts,
+  );
+  assert.deepEqual(calls, [fs.readFileSync(path.join(root, 'saira.woff2'))]);
+});
+test('Home and an open project forward the same package query under their own base', async () => {
+  const bridge = fragment('studio/features/stage-asks.ts', 'const kept', '/**\n * The web version').replace('export function', 'function');
+  for (const prefix of ['', '/p/open']) {
+    let url;
+    const ask = runInNewContext(bridge + 'answerAsk', {
+      base: () => prefix,
+      fetch: async (u) => {
+        url = u;
+        return new Response('{}');
+      },
+      base64: (b) => Buffer.from(b).toString('base64'),
+    });
+    const source = runInNewContext(fragment(stage, 'async function source(', '/** Compiles the files') + 'source', {
+      shown: { ...marketStageTarget(item, true, false).target, theme: 'dark' },
+      URLSearchParams,
+      fetch: (u) => new Promise((resolve) => ask({ id: 1, url: u.slice(3) }, (m) => resolve(new Response(Buffer.from(m.data, 'base64'))))),
+    });
+    assert.equal(await source({}, () => false), false);
+    assert.equal(url, prefix + '/api/engine-source?package=%40moga%2Fbackgrounds&item=component%3Adot-field&theme=dark');
+  }
+});
