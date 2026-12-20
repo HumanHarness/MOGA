@@ -2,8 +2,8 @@
 // under the hand, as a click there would land (core/pick-under.ts `landed`): of the elements holding that, innermost
 // first, the first that takes the card (a layer for a picture effect, a video for a sound effect), so a card let go on
 // a title's glyphs goes on the title's layer, not on the whole group. Nothing there that takes it: the drop names what
-// is there (a picture, a text) and says it cannot take the effect, as the timeline's drop does.
-import { findLayer } from './tsx-pick';
+// is there (a picture or a video) and says it cannot take the effect, as the timeline's drop does.
+import { effectLayerAt } from './tsx-pick';
 import { tsxOpen } from './tsx-open';
 import { effectDropAt, effectFits } from './palette-effects';
 import { pickAt } from './preview-stage';
@@ -23,14 +23,7 @@ export function frameEffectDrop(toFrame: (x: number, y: number) => { x: number; 
     'preview',
     async (x, y) => {
       const p = toFrame(x, y);
-      const tree = tsxOpen()?.tree;
-      const ids = await underAt(p.x, p.y);
-      for (const id of ids) {
-        const el = findLayer(tree, id);
-        if (el && effectFits(effect, el)) return id;
-      }
-      // what was let go on, which the add then skips and names
-      return ids[0] ?? null;
+      return effectLayerAt(tsxOpen()?.tree, await underAt(p.x, p.y), (el) => effectFits(effect, el));
     },
     { over },
   );

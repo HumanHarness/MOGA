@@ -6,7 +6,7 @@
 // refused here, with the reason, and changes nothing. The engine reads the same rules (engine/format/src/format.rs `drawn`,
 // `inputs`); formal/node-lint models them. Pure: a write answers a new layer and never changes the one it was given.
 
-import { canonValue, type TsxEl } from './tsx-tree.ts';
+import { canonValue, freeId, type TsxEl } from './tsx-tree.ts';
 
 /** What a node of each kind takes in `in`: its least and most inputs, all Paths, (`any`) any node that is drawn, as a
  * copy or a layout takes it, or (`points`) particles, an `<Emitter>`'s or a `<Solver>`'s. */
@@ -130,14 +130,15 @@ export type Written = { ok: true; layer: TsxEl } | { ok: false; why: string };
 const refuse = (why: string): Written => ({ ok: false, why });
 
 /** A layer with its Draw and Output, written once, so every write below finds them; a new `<Layer>` is made so. */
-export function newLayer(id: string, attrs: Record<string, string> = {}): TsxEl {
+export function newLayer(id: string, attrs: Record<string, string> = {}, taken = new Set<string>()): TsxEl {
+  const draw = freeId(`${id}-draw`, taken);
   return {
     id,
     tag: 'Layer',
     attrs,
     children: [
-      { id: `${id}-draw`, tag: 'Draw', attrs: { in: refList([]) }, children: [] },
-      { id: `${id}-out`, tag: 'Output', attrs: { in: refOne(`${id}-draw`) }, children: [] },
+      { id: draw, tag: 'Draw', attrs: { in: refList([]) }, children: [] },
+      { id: freeId(`${id}-out`, taken), tag: 'Output', attrs: { in: refOne(draw) }, children: [] },
     ],
   };
 }
@@ -239,9 +240,61 @@ export function upstream(g: Graph, id: string): Set<string> {
   return seen;
 }
 
+/** The text's attributes that place it in its composition and time (the engine's PLACE and its time).
+ * When a Layer or Units draws the text, that container takes these attributes. */
+export const TEXT_PLACEMENT = [
+  'start',
+  'duration',
+  'x',
+  'y',
+  'anchorX',
+  'anchorY',
+  'position',
+  'motionPath',
+  'motionProgress',
+  'threeD',
+  'originZ',
+  'rotate',
+  'rotateX',
+  'rotateY',
+  'scale',
+  'scaleX',
+  'scaleY',
+  'scaleZ',
+  'opacity',
+  'z',
+  'fixed',
+  'front',
+  'when',
+  'motionBlur',
+  'motionBlurOff',
+  'blur',
+  'parent',
+  'off',
+  'solo',
+  'muted',
+  'locked',
+  'label',
+];
+
+/** The first picture effect on a text makes its drawing explicit. The layer keeps its identity, time,
+ * switches and placement. Its sole vector node keeps the editable words, typography and animator. */
+function textLayer(text: TsxEl, taken = new Set<string>()): TsxEl {
+  const attrs: TsxEl['attrs'] = {};
+  const words: TsxEl['attrs'] = {};
+  for (const [name, src] of Object.entries(text.attrs)) (name === 'blend' || TEXT_PLACEMENT.includes(name) ? attrs : words)[name] = src;
+  const node = { id: freeId(text.id + '-text', taken), tag: 'Text', attrs: words, children: [] };
+  return rebuild({ ...text, ...newLayer(text.id, attrs, taken) }, [node], [node.id]);
+}
+
 /** add_nodes: a node of `kind` written last among the nodes. A path operation takes `inputs` (the picked nodes), which
  * leave Draw's list; the new node goes into it, at the top of the stacking. */
-export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[] = []): Written {
+export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[] = [], taken?: Set<string>): Written {
+  if (layer.tag === 'Text') {
+    if (layer.children.length || !EFFECTS.has(node.tag) || node.tag === 'Displace' || inputs.length)
+      return refuse('a text layer takes a picture effect with no other inputs');
+    return addNode(textLayer(layer, taken), node);
+  }
   const g = graphOf(layer);
   if (layer.children.some((c) => c.id === node.id)) return refuse(`\`${node.id}\` is taken in layer \`${layer.id}\``);
   if (WIRES.has(node.tag)) return refuse(`a layer has one <${node.tag}>, written with it`);

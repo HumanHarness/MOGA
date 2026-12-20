@@ -16,6 +16,7 @@ import { tmpProject } from './helpers.ts';
 import * as history from '../ops/history.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { printTree } from '../core/tsx-tree.ts';
+import type { TimelineRows } from '../core/timeline-edit-rpc.ts';
 import { anchor, pathAttrs } from '../core/pen.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -138,8 +139,22 @@ test('one undo removes a finished path with its layer and wires, or restores a c
   const attrs = pathAttrs([anchor([20, 30]), anchor([100, 200], 10, 12)], false);
   await run('write_tsx_nodes', { path, layer: null, edit: { edit: 'add', node: { id: 'pen', tag: 'Path', attrs } } });
   assert.equal(attr('outline', 'd'), attrs.d);
+  const penRows = async () => {
+    const table: TimelineRows = await run('timeline_rows', { composition: path });
+    assert.equal(table.version, history.head(ctx.project)?.id);
+    return table.rows.filter((r) => r.id === 'pen' || r.id === 'pen/outline').map((r) => [r.id, r.tsx?.tag]);
+  };
+  const drawn = [
+    ['pen', 'Layer'],
+    ['pen/outline', 'Path'],
+  ];
+  assert.deepEqual(await penRows(), drawn);
   await run('undo', {});
+  assert.deepEqual(await penRows(), []);
   assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), before);
+  await run('redo', {});
+  assert.deepEqual(await penRows(), drawn);
+  await run('undo', {});
   await run('convert_path', { path, element: 'badge/bar' });
   assert.ok(attr('bar', 'd'));
   await run('undo', {});
