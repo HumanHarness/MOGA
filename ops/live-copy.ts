@@ -720,7 +720,7 @@ export class LiveSync {
           // not put in place (Windows refuses to replace a file another app holds): kept, tried again, the job settled
           if (this.session === session) later(this.arrived.keep(f, want, bytes));
         }
-      }).finally(() => this.arrived.release(bytes));
+      }).finally(() => this.arrived.finish(bytes));
     })();
     this.fetches.add(job);
     this.active.set(key, job);

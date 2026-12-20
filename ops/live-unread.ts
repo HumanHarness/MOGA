@@ -150,12 +150,16 @@ export class Arrived {
   /** Removes a file fetched (fetch) that was neither put in place nor kept: no longer wanted, or the copy stopped. */
   release(file: string | undefined | null) {
     if (!file || file === 'here' || [...this.kept.values()].some((k) => k.file === file)) return;
+    fs.rmSync(file, { force: true });
+  }
+
+  /** A scanner can briefly hold a closed download. Cleanup must never strand a fetch in the active set. */
+  finish(file: string | undefined | null) {
     try {
-      fs.rmSync(file, { force: true });
+      this.release(file);
     } catch {
-      // A scanner can briefly hold the closed download on Windows.
       try {
-        fs.rmSync(file, { force: true });
+        this.release(file);
       } catch (e) {
         logError('sync.release', e);
       }

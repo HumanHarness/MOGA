@@ -10,7 +10,7 @@ import path from 'node:path';
 import { isBytes, type Ask, type Files } from '../core/sync-patch.ts';
 import { Fences } from '../ops/live-fence.ts';
 import { LiveSync, type LiveSyncOptions, type MediaMover } from '../ops/live-sync.ts';
-import { Unread } from '../ops/live-unread.ts';
+import { Arrived, Unread } from '../ops/live-unread.ts';
 import { busy, memoryRoom, project, tick } from './live-room.ts';
 
 Unread.RETRY = 50;
@@ -228,13 +228,13 @@ test('an old download finishing after restart cannot publish or block its replac
     progress?.(41999);
   };
   let faults = 0;
-  const remove = fs.rmSync;
-  t.mock.method(fs, 'rmSync', (file: fs.PathLike, options?: fs.RmOptions) => {
+  const release = Arrived.prototype.release;
+  t.mock.method(Arrived.prototype, 'release', function (this: Arrived, file: string | null | undefined) {
     if (file === first && !faults) {
       faults++;
       throw Object.assign(new Error('held'), { code: 'EBUSY' });
     }
-    remove(file, options);
+    release.call(this, file);
   });
   try {
     write(one, X, b);
