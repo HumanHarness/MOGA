@@ -172,7 +172,6 @@ export const detailGround = (page?: boolean) => (page ? 'bg-surface-container-lo
 
 export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: Pick<Items, 'found'>; onPackage: (c: HubCard) => void; page?: boolean }) {
   const i = () => props.item()!;
-  const importing = signal('');
   // its own word on whether it is in (导入 here marks the list it was opened from too)
   const found = signal<HubItem[] | null>([props.item()!]);
   const shown = () => found()?.find((x) => keyOf(x) === keyOf(i())) ?? i();
@@ -233,7 +232,7 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
           ) : null}
         </View>
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
-          <ItemAction m={{ importing, found }} i={shown()} also={props.from} />
+          <ItemAction m={{ found }} i={shown()} also={props.from} />
           {/* here it already plays; the preview's tab shows it larger beside a project (none on the Home) */}
           {previewable(i()) && !launching() ? (
             <Button

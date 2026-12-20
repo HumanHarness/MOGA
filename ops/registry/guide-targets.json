@@ -336,6 +336,20 @@
       "keywords": ["Hub", "组件", "下载"]
     },
     {
+      "id": "market-import",
+      "panel": "market",
+      "en": {
+        "title": "Import from the Marketplace",
+        "what": "Import an item or a package from its card, see how far it has got, stop it, and try a failed one again."
+      },
+      "zh": {
+        "title": "从素材市场导入",
+        "what": "在卡片上点导入，看下载进度，随时停止；失败了可以重试。"
+      },
+      "controls": ["item-import-*-*", "online-import-*", "card-stop-*-*", "card-retry-*-*", "card-dismiss-*-*"],
+      "keywords": ["download", "下载", "重试"]
+    },
+    {
       "id": "market-detail",
       "panel": "market",
       "en": {
@@ -2603,6 +2617,63 @@
       },
       "file": "studio/features/preview-zoom.tsx",
       "features": ["preview-align"]
+    },
+    {
+      "id": "card-dismiss-*-*",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Remove %{name} from the list",
+        "zh": "从列表移除 %{name}"
+      },
+      "file": "studio/features/card-import.tsx",
+      "features": ["market-import"]
+    },
+    {
+      "id": "card-download-*-*",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/card-import.tsx"
+    },
+    {
+      "id": "card-progress-*-*",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "LinearProgress",
+      "file": "studio/features/card-import.tsx"
+    },
+    {
+      "id": "card-retry-*-*",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Try %{name} again",
+        "zh": "重新导入 %{name}"
+      },
+      "file": "studio/features/card-import.tsx",
+      "features": ["market-import"]
+    },
+    {
+      "id": "card-status-*-*",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/card-import.tsx"
+    },
+    {
+      "id": "card-stop-*-*",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "IconButton",
+      "label": {
+        "en": "Stop download",
+        "zh": "停止下载"
+      },
+      "file": "studio/features/card-import.tsx",
+      "features": ["market-import"]
     },
     {
       "id": "changed",
@@ -6219,7 +6290,8 @@
         "en": "Import",
         "zh": "导入"
       },
-      "file": "studio/features/market-items.tsx"
+      "file": "studio/features/market-items.tsx",
+      "features": ["market-import"]
     },
     {
       "id": "item-imported-*-*",
@@ -7453,13 +7525,6 @@
       "file": "studio/features/online.tsx"
     },
     {
-      "id": "online-download-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "View",
-      "file": "studio/features/online.tsx"
-    },
-    {
       "id": "online-grid",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -7475,7 +7540,8 @@
         "en": "Update to %{version}",
         "zh": "更新到 %{version}"
       },
-      "file": "studio/features/online.tsx"
+      "file": "studio/features/online.tsx",
+      "features": ["market-import"]
     },
     {
       "id": "online-imported-*",
@@ -7536,13 +7602,6 @@
       "file": "studio/features/online.tsx"
     },
     {
-      "id": "online-progress-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "LinearProgress",
-      "file": "studio/features/online.tsx"
-    },
-    {
       "id": "online-retry",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -7561,17 +7620,6 @@
       "label": {
         "en": "%{version} · imported %{imports} times · %{projects} projects",
         "zh": "%{version} · 导入 %{imports} 次 · %{projects} 个工程"
-      },
-      "file": "studio/features/online.tsx"
-    },
-    {
-      "id": "online-stop-*",
-      "panel": null,
-      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "IconButton",
-      "label": {
-        "en": "Stop download",
-        "zh": "停止下载"
       },
       "file": "studio/features/online.tsx"
     },

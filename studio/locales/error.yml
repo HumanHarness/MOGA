@@ -301,6 +301,16 @@ error.hub_offline:
   de: 'MOGA online ist nicht erreichbar: prüfe die Verbindung'
   fr: 'Impossible de joindre MOGA en ligne : vérifiez la connexion'
   pt: 'Não foi possível conectar ao MOGA online: verifique a conexão'
+error.download_gave_up:
+  en: 'Tried %{tries} times and the connection kept failing. Try again when the network is back'
+  zh: '试了 %{tries} 次都连不上，已停止下载。网络恢复后可以重试'
+  zh-Hant: '試了 %{tries} 次都連不上，已停止下載。網路恢復後可以重試'
+  ja: '%{tries} 回試しましたが接続できず、ダウンロードを止めました。接続が戻ったらもう一度お試しください'
+  ko: '%{tries}번 시도했지만 연결되지 않아 다운로드를 멈췄습니다. 네트워크가 돌아오면 다시 시도하세요'
+  es: 'La conexión falló en %{tries} intentos y la descarga se detuvo. Inténtalo de nuevo cuando vuelva la red'
+  de: 'Die Verbindung ist %{tries}-mal fehlgeschlagen, der Download wurde beendet. Versuche es erneut, wenn das Netz wieder da ist'
+  fr: 'La connexion a échoué %{tries} fois et le téléchargement s’est arrêté. Réessayez quand le réseau sera revenu'
+  pt: 'A conexão falhou em %{tries} tentativas e o download parou. Tente de novo quando a rede voltar'
 error.extension_denied:
   en: '“%{name}” is not allowed to do this in this project'
   zh: '“%{name}”没有获准在这个项目里做这件事'

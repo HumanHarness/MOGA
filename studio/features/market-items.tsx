@@ -18,8 +18,9 @@ import { LOOK } from '../ui/labels';
 import { rpc } from '../api';
 import { ask as cachedAsk, kept } from '../query';
 import { launching, mode, refresh, tell } from '../store';
-import { bind, here } from '../scope';
-import { importFromHub, importItemFromHub } from './imports';
+import { bind, here, scoped } from '../scope';
+import { CardImport } from './card-import';
+import { cardJob, cardKey, importFromHub, importItemFromHub } from './imports';
 import { placeLayer } from './timeline-add';
 import { heard, sounding, toggleSound } from './listen';
 import { openMarketPreview } from './market-preview-open';
@@ -80,7 +81,6 @@ export type Items = {
   failed: Signal<string>;
   more: Signal<boolean>;
   loadingMore: Signal<boolean>;
-  importing: Signal<string>;
   limit: number;
   asked: { n: number };
   /** Opens an item on its own (the detail view). */
@@ -153,7 +153,6 @@ export function useItems(props: {
     failed: signal(''),
     more: signal(false),
     loadingMore: signal(false),
-    importing: signal(''),
     limit: props.limit ?? 30,
     asked: { n: 0 },
     onOpen: props.onOpen,
@@ -178,7 +177,8 @@ export async function importItem(i: HubItem): Promise<boolean> {
     w.run(() => tell(tr('market.layer_placed', { title: i.title })));
     return true;
   }
-  await w.run(refresh);
+  // it is in, whether or not the project can be read again just now
+  await w.run(refresh).catch(() => {});
   w.run(() => tell(tr('library.online.imported_now', { title: i.title })));
   return true;
 }
@@ -188,20 +188,30 @@ const brought = signal<ReadonlySet<string>>(new Set());
 /** Whether this project has the item: as the Hub's answer said, or brought in since. */
 export const isIn = (i: HubItem) => !!i.imported || brought().has(keyOf(i));
 
+/** The items on their way in from this window, by keyOf: their download, then placing them or reading the project
+ * again. Every card and view of one shows it, and others can be brought in meanwhile. */
+const bringing = scoped<ReadonlySet<string>>(new Set());
+/** An item's download, while it goes or once it failed. */
+const itemJob = (i: HubItem) => cardJob(i.whole ? cardKey(i.package.name) : cardKey(i.package.name, `${i.kind}:${i.name}`));
+/** Whether an item's card shows its download rather than 导入: on its way in, or it failed. */
+export const inFlight = (i: HubItem) => bringing().has(keyOf(i)) || (!isIn(i) && itemJob(i)?.state === 'failed');
+
 /** Imports an item of a list and marks it in there (and in `also`, the list a detail view was opened from). */
-export async function importListed(m: Pick<Items, 'importing' | 'found'>, i: HubItem, also?: Pick<Items, 'found'>) {
+export async function importListed(m: Pick<Items, 'found'>, i: HubItem, also?: Pick<Items, 'found'>) {
   const w = here();
-  m.importing.set(keyOf(i));
-  const mark = (l: Pick<Items, 'found'>) => l.found.set((l.found() ?? []).map((x) => (keyOf(x) === keyOf(i) ? { ...x, imported: true } : x)));
+  const key = keyOf(i);
+  if (bringing().has(key)) return;
+  bringing.update((all) => new Set([...all, key]));
+  const mark = (l: Pick<Items, 'found'>) => l.found.set((l.found() ?? []).map((x) => (keyOf(x) === key ? { ...x, imported: true } : x)));
   try {
     if (await importItem(i))
       w.run(() => {
-        brought.set(new Set([...brought(), keyOf(i)]));
+        brought.set(new Set([...brought(), key]));
         mark(m);
         if (also) mark(also);
       });
   } finally {
-    w.run(() => m.importing.set(''));
+    w.run(() => bringing.update((all) => new Set([...all].filter((k) => k !== key))));
   }
 }
 
@@ -364,28 +374,19 @@ export function ItemChip(props: { i: Pick<HubItem, 'kind' | 'name' | 'media'> })
   return <Chip label={filterLabel(k)} icon={kindIcon(k)} look={kindLabel(k)} size="sm" />;
 }
 
-/** An item's 导入: in while it downloads, 已导入 once it is here. */
-export function ItemAction(props: { m: Pick<Items, 'importing' | 'found'>; i: HubItem; also?: Pick<Items, 'found'> }) {
+/** An item's 导入; its download while it comes in, or why it did not, with a retry; 已导入 once it is here. */
+export function ItemAction(props: { m: Pick<Items, 'found'>; i: HubItem; also?: Pick<Items, 'found'> }) {
   // read in the markup, so a view that keeps the item (its detail) follows it to 已导入
   const i = () => props.i;
-  const busy = () => props.m.importing() === keyOf(i());
-  // in braces, so it follows the import: 导入, its progress, then 已导入
+  const bring = () => void importListed(props.m, i(), props.also);
   return (
-    <View class="flex-row items-center">
-      {busy() ? (
-        <CircularProgress size={20} />
+    <View class={`flex-row items-center ${inFlight(i()) ? 'min-w-0 flex-1' : ''}`}>
+      {inFlight(i()) ? (
+        <CardImport job={() => itemJob(i())} on="item" name={`${i().kind}-${i().name}`} retry={bring} />
       ) : isIn(i()) ? (
         <Chip label={tr('market.media.imported')} icon="check" testID={`item-imported-${i().kind}-${i().name}`} />
       ) : (
-        <Button
-          label={tr('library.import')}
-          icon="download"
-          variant="tonal"
-          size="sm"
-          disabled={!!props.m.importing()}
-          onPress={() => void importListed(props.m, i(), props.also)}
-          testID={`item-import-${i().kind}-${i().name}`}
-        />
+        <Button label={tr('library.import')} icon="download" variant="tonal" size="sm" onPress={bring} testID={`item-import-${i().kind}-${i().name}`} />
       )}
     </View>
   );
@@ -396,7 +397,7 @@ export const previewable = (i: HubItem) =>
   i.kind === 'layer' || i.kind === 'component' || i.kind === 'composition' || (i.kind === 'media' && !!(i.file || i.audio || i.previews));
 
 /** One item's card: what it shows or sounds like, its kind and its package, its title and words, and 导入. */
-export function ItemCard(props: { m: Pick<Items, 'importing' | 'found' | 'onOpen'>; i: HubItem; width: number; from?: boolean }) {
+export function ItemCard(props: { m: Pick<Items, 'found' | 'onOpen'>; i: HubItem; width: number; from?: boolean }) {
   const i = props.i;
   const f = itemLook(i);
   const inner = props.width - 24;
@@ -449,10 +450,13 @@ export function ItemCard(props: { m: Pick<Items, 'importing' | 'found' | 'onOpen
         </Text>
       ) : null}
       <View class="flex-row items-center gap-(--space-2)">
-        <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {i.package.publisher?.name ?? ''}
-        </Text>
-        {previewable(i) ? (
+        {/* its download takes the whole foot: a card is narrow */}
+        {inFlight(i) ? null : (
+          <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
+            {i.package.publisher?.name ?? ''}
+          </Text>
+        )}
+        {previewable(i) && !inFlight(i) ? (
           <IconButton
             icon="eye"
             label={tr('market.preview.open_one', { title: i.title })}
@@ -470,13 +474,7 @@ export function ItemCard(props: { m: Pick<Items, 'importing' | 'found' | 'onOpen
 
 /** A grid of item cards that fits the width it has: a sound's card two to a row where pictures fit three. Only the
  * cards near the screen are made; `onLoadMore` asks for the next page as the end comes near. */
-export function ItemGrid(props: {
-  m: Pick<Items, 'importing' | 'found' | 'onOpen'>;
-  items: HubItem[];
-  from?: boolean;
-  onLoadMore?: () => void;
-  testID: string;
-}) {
+export function ItemGrid(props: { m: Pick<Items, 'found' | 'onOpen'>; items: HubItem[]; from?: boolean; onLoadMore?: () => void; testID: string }) {
   const sounds = () => props.items.length > 0 && props.items.every((i) => ['music', 'sfx'].includes(itemLook(i)));
   return (
     <CardList

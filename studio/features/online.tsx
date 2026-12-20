@@ -17,16 +17,17 @@ import { concentric } from '../ui/shape';
 import { rpc } from '../api';
 import { mode, refresh, tell } from '../store';
 import { settingsOpen } from './settings-open';
-import { bind, here } from '../scope';
+import { bind, here, scoped } from '../scope';
 import { account, Avatar, loadAccount, requireSignIn } from './account';
 import { loadOrgs, myOrgs } from './org-data';
 import { IconButton } from '../ui/button';
 import { section } from './settings';
-import { CircularProgress, LinearProgress } from '../ui/progress';
+import { CircularProgress } from '../ui/progress';
 import { CardSkeleton } from '../ui/skeleton';
 import { CardList, fit } from './card-list';
 import { ask as cachedAsk, kept } from '../query';
-import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
+import { CardImport } from './card-import';
+import { cardJob, cardKey, importFromHub, openProjectFromHub } from './imports';
 import { goTo } from './projects';
 import { filterLabel, hasLook, isItemFilter, isMediaFilter, kindIcon, kindLabel, type PackageFilter } from './package-kinds';
 import { copyMarketLink } from './market-link';
@@ -74,7 +75,6 @@ export const MARKET_SORTS = ['hot', 'rising', 'new', 'downloads', 'favorites'] a
 export type Online = {
   found: Signal<HubCard[] | null>;
   failed: Signal<string>;
-  importing: Signal<string>;
   /** 我的: what the signed-in person published, instead of the search. */
   mine: Signal<boolean>;
   /** With mine: whose space ('' one's own, else an organization of theirs, whose packages its members see). */
@@ -194,15 +194,25 @@ export async function loadMore(o: Online) {
 export async function importHubCard(c: HubCard): Promise<boolean> {
   const w = here();
   if (!(await importFromHub(c))) return false;
-  await w.run(refresh);
+  // it is in, whether or not the project can be read again just now
+  await w.run(refresh).catch(() => {});
   w.run(() => tell(tr('library.online.imported_now', { title: c.title })));
   return true;
 }
 
+/** The packages on their way in from this window: their download, then reading the project again. */
+const bringing = scoped<ReadonlySet<string>>(new Set());
+const landed = (c: HubCard) => bringing.update((all) => new Set([...all].filter((k) => k !== c.name)));
+/** The project being opened: one at a time, as opening it goes there. */
+const opening = scoped('');
+/** Whether a package's card shows its download rather than what it offers: on its way in, or it failed. */
+export const cardBusy = (c: HubCard) => bringing().has(c.name) || cardJob(cardKey(c.name))?.state === 'failed';
+
 /** Imports a card's package and marks it in on that card, the pages already loaded left as they are. */
 async function importCard(o: Online, c: HubCard) {
   const w = here();
-  o.importing.set(c.name);
+  if (bringing().has(c.name)) return;
+  bringing.update((all) => new Set([...all, c.name]));
   try {
     if (!(await importHubCard(c))) return;
     w.run(() => {
@@ -210,7 +220,7 @@ async function importCard(o: Online, c: HubCard) {
       o.onImported?.(c);
     });
   } finally {
-    w.run(() => o.importing.set(''));
+    w.run(() => landed(c));
   }
 }
 
@@ -218,40 +228,19 @@ async function importCard(o: Online, c: HubCard) {
  * the start screen's 素材市场 it goes in as a project row does (o.enter), so the start screen gives way to it. */
 async function openCard(o: Online, c: HubCard) {
   const w = here();
-  o.importing.set(c.name);
+  if (bringing().has(c.name)) return;
+  bringing.update((all) => new Set([...all, c.name]));
+  opening.set(c.name);
   try {
     const p = await openProjectFromHub(c);
     if (p) await w.run(() => (o.enter ? o.enter(p.id) : goTo(p.id)));
   } finally {
-    w.run(() => o.importing.set(''));
+    w.run(() => (opening.set(''), landed(c)));
   }
 }
 
 /** A card's mark: a project, a bundle (a folder) or a component. */
 export const iconOf = (c: HubCard) => kindIcon(c.kind, c.contents);
-
-/** The card's download: the import module's line for it (how far, what is happening) and stop. */
-function DownloadRow(props: { name: string }) {
-  const j = () => hubJob(props.name);
-  return (
-    <View class="flex-1 gap-(--space-1)" testID={`online-download-${props.name}`}>
-      <LinearProgress value={() => (j() ? fraction(j()!) : null)} testID={`online-progress-${props.name}`} />
-      <View class="flex-row items-center gap-(--space-2)">
-        <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {j() ? status(j()!) : tr('imports.starting')}
-        </Text>
-        <IconButton
-          icon="x"
-          label={tr('library.online.download_stop')}
-          size="sm"
-          disabled={!j()}
-          onPress={() => stopJob(j()!.id)}
-          testID={`online-stop-${props.name}`}
-        />
-      </View>
-    </View>
-  );
-}
 
 const CARD_PAD = 'space-3';
 const PICTURE_RADIUS = concentric('radius-lg', CARD_PAD);
@@ -266,8 +255,13 @@ export function CardAction(props: { o: Online; c: HubCard; mine?: boolean }) {
   const newer = () => !!c().imported && c().imported!.version !== c().version;
   return (
     <>
-      {props.o.importing() === c().name ? (
-        <DownloadRow name={c().name} />
+      {cardBusy(c()) ? (
+        <CardImport
+          job={() => cardJob(cardKey(c().name))}
+          on="online"
+          name={c().name}
+          retry={() => void (c().kind === 'project' ? openCard(props.o, c()) : importCard(props.o, c()))}
+        />
       ) : props.mine ? (
         <>
           {c().listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c().name}`} /> : null}
@@ -279,7 +273,7 @@ export function CardAction(props: { o: Online; c: HubCard; mine?: boolean }) {
           icon="folder-open"
           variant="tonal"
           size="sm"
-          disabled={!!props.o.importing()}
+          disabled={!!opening()}
           onPress={() => void openCard(props.o, c())}
           testID={`online-open-${c().name}`}
         />
@@ -291,7 +285,6 @@ export function CardAction(props: { o: Online; c: HubCard; mine?: boolean }) {
           icon={newer() ? 'refresh-cw' : 'download'}
           variant="tonal"
           size="sm"
-          disabled={!!props.o.importing()}
           onPress={() => void importCard(props.o, c())}
           testID={`online-import-${c().name}`}
         />
@@ -427,7 +420,7 @@ export function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?:
       )}
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
         <CardAction o={props.o} c={c} mine={props.mine} />
-        {props.o.importing() === c.name || c.listed === false ? null : (
+        {cardBusy(c) || c.listed === false ? null : (
           <>
             <View class="flex-1" />
             <IconButton icon="link" label={tr('market.copy_link')} size="sm" onPress={() => copyMarketLink(c)} testID={`online-link-${c.name}`} />
@@ -509,7 +502,6 @@ export function useOnline(props: OnlineProps): Online {
   const o: Online = {
     found: signal<HubCard[] | null>(null),
     failed: signal(''),
-    importing: signal(''),
     // 我的, until signing out leaves nobody's to list (and back to where it started on signing in)
     mine: linkedSignal(() => !signedOut() && !!props.mine),
     space: signal(''),

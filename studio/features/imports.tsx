@@ -74,6 +74,9 @@ export type Job = {
   path?: string;
   /** The project's base when this window started the download. */
   project?: string;
+  /** A download that started on a card (cardJob): what it fetches, as `followed` names it. The card shows it until it is
+   * in, and one that failed stays there, with why and a retry. */
+  card?: string;
   /** Via live: the device it comes from, while that device still uploads it. */
   from?: string;
 };
@@ -85,10 +88,11 @@ const allJobs = scoped<Job[]>([]);
 export const jobs = scopedComputed(() => allJobs().filter((j) => j.project === undefined || j.project === base()));
 /** The files on their way in, and those that did not come in (with why and a retry), for the library's placeholders. */
 export const incoming = () => jobs().filter((j) => (!settled(j) || j.state === 'failed') && isFile(j));
-const settled = (j: Job) => j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
+export const settled = (j: Job) => j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
 const isFile = (j: Job) => j.via === 'file' || j.via === 'path' || j.via === 'later';
-/** A file that did not come in stays (in the library, with a retry); a download or a copy says why where it started. */
-const kept = (j: Job) => j.state === 'failed' && isFile(j);
+/** One that did not come in stays with a retry: a file in the library, a download on its card. A copy says why where it
+ * started. */
+const kept = (j: Job) => j.state === 'failed' && (isFile(j) || !!j.card);
 /** How far everything coming in has got, 0 to 1, for the rail's ring: null while no size is known yet, undefined when
  * nothing is coming in. */
 export function overall(): number | null | undefined {
@@ -100,8 +104,8 @@ export function overall(): number | null | undefined {
   if (!total) return null;
   return Math.min(1, batch.reduce((n, j) => n + (j.state === 'done' ? j.bytes : j.done), 0) / total);
 }
-/** How many did not come in and wait on a retry or a dismiss. */
-export const failures = () => jobs().filter(kept).length;
+/** How many files did not come in and wait in the library on a retry or a dismiss. */
+export const failures = () => jobs().filter((j) => kept(j) && isFile(j)).length;
 /** What the rail's switch says to a screen reader while things come in or failed. */
 export function railNote() {
   const all = jobs();
@@ -143,7 +147,7 @@ function settle(w: Win) {
   );
 }
 /** Lists things before any starts, so a person sees at once everything they brought in. */
-function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: string }[]): string[] {
+function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: string; card?: string }[]): string[] {
   clearTimeout(lingering.get(w.key));
   const add = items.map((x) => ({
     id: newId(),
@@ -153,11 +157,20 @@ function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: s
     done: 0,
     state: 'waiting' as const,
     ...(x.path ? { path: x.path } : {}),
+    ...(x.card ? { card: x.card } : {}),
     ...(x.via !== 'project' && x.via !== 'live' ? { project: base.of(w)() } : {}),
   }));
   // while anything is still coming in, these join its batch (the ring counts them all, what already came in too); once
   // everything came in, that batch is done with: the batch is this one, and the failures still waiting on a retry
-  w.run(() => allJobs.update((all) => [...(all.some((j) => !settled(j)) ? all : all.filter(kept)), ...add]));
+  // a card asked again: its new job takes the failed one's place
+  const again = (j: Job) => j.state === 'failed' && !!j.card && items.some((x) => x.card === j.card);
+  w.run(() =>
+    allJobs.update((all) => {
+      all.filter(again).forEach((j) => retries.delete(j.id));
+      const left = all.filter((j) => !again(j));
+      return [...(left.some((j) => !settled(j)) ? left : left.filter(kept)), ...add];
+    }),
+  );
   return add.map((j) => j.id);
 }
 /** Stops a job that can be stopped (a download). */
@@ -199,7 +212,7 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
           ),
       ),
     );
-    patch(w, id, was?.state === 'cancelled' ? {} : { state: 'failed', error: (e as Error).message });
+    patch(w, id, was?.state === 'cancelled' ? {} : { state: 'failed', error: errorWords(e) });
     // stopped by the person: a caller says nothing about it
     throw was?.state === 'cancelled' ? Object.assign(new Error((e as Error).message), { cancelled: true }) : e;
   } finally {
@@ -338,13 +351,15 @@ export function chooseFiles() {
 
 /** Downloads under way in this project window, by what they fetch (later:<path>, hub:<package>, hub:<package>:<item>, cloud:<project>): their job, and
  * the server's download once it says which. */
-type Following = { w: Win; id: string; download?: string };
+type Following = { w: Win; id: string; download?: string; waiting?: boolean };
 const followed = scopedComputed(() => {
   base();
   return new Map<string, Following>();
 });
 const ended = (d: Download) => d.status === 'done' || d.status === 'failed' || d.status === 'cancelled';
 const apply = (f: Following, d: Download) => {
+  // the download under way is another job's, which this one waits for
+  if (f.waiting) return;
   // a job that ended (done, or stopped) hears nothing more: a late event must not move it back
   const j = f.w.run(jobs).find((x) => x.id === f.id);
   if (!j || over(j.state) || (f.download ? f.download !== d.id : ended(d))) return;
@@ -369,36 +384,67 @@ export const downloadJob = (key: string) => {
 };
 /** Runs a download as a job: its bar follows the server's download of key, heard as events (hub) or asked for (a whole
  * project, on the start screen, where no project's events are heard). */
-async function downloading<T>(key: string, name: string, bytes: number, work: () => Promise<T>, kind: Job['kind']): Promise<T> {
+async function downloading<T>(key: string, name: string, bytes: number, work: () => Promise<T>, kind: Job['kind'], pkg?: string): Promise<T> {
   const w = here();
-  const [id] = queue(w, [{ name, via: 'hub', bytes }]);
+  const [id] = queue(w, [{ name, via: 'hub', bytes, ...(pkg ? { card: key } : {}) }]);
   const project = base.of(w)();
-  return follow(
-    w,
-    id,
-    key,
-    work,
-    () => kind,
-    () => !w.closed && base.of(w)() === project,
-  );
+  const start = (turn?: Promise<unknown>) =>
+    follow(
+      w,
+      id,
+      key,
+      work,
+      () => kind,
+      () => !w.closed && base.of(w)() === project,
+      turn,
+    );
+  return pkg ? inTurn(`${w.key} ${project} ${pkg}`, start) : start();
+}
+/** The last import of each package under way. The server lists a package's download by the package alone, whichever item
+ * it is for, and two at once share its bytes: a bar could follow, and a stop could end, the other's. So a package's
+ * imports go one after another, the later ones waiting; different packages come in at the same time. */
+const turns = new Map<string, Promise<unknown>>();
+function inTurn<T>(pkg: string, start: (turn?: Promise<unknown>) => Promise<T>): Promise<T> {
+  const before = turns.get(pkg);
+  const mine = start(before);
+  // one stopped while it waited still leaves the next waiting for those before it
+  const last = Promise.allSettled([before, mine]);
+  turns.set(pkg, last);
+  void last.then(() => turns.get(pkg) === last && turns.delete(pkg));
+  return mine;
 }
 /** Runs a queued job whose work is the server's download of key: the bar follows it. */
-async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>, kindOf: (got: T) => Job['kind'], current: () => boolean): Promise<T> {
+async function follow<T>(
+  w: Win,
+  id: string,
+  key: string,
+  work: () => Promise<T>,
+  kindOf: (got: T) => Job['kind'],
+  current: () => boolean,
+  turn?: Promise<unknown>,
+): Promise<T> {
   if (!current()) throw new Error('The project changed during the download');
-  const f: Following = { w, id };
+  const f: Following = { w, id, ...(turn ? { waiting: true } : {}) };
   const downloads = followed.of(w)();
   downloads.set(key, f);
   let active = true;
   // A stop pressed before the server reports its id is sent once the next poll finds it.
   let stopRequested = false;
+  let leave = () => {};
+  const left = new Promise<void>((done) => (leave = done));
   const stop = () => {
+    if (f.waiting) {
+      // nothing is fetched for it yet: it is out of the line at once
+      patch(w, id, { state: 'cancelled' });
+      return leave();
+    }
     stopRequested = !f.download;
     if (f.download && active && current()) void rpc('downloads', { cancel: f.download }, w).catch(() => {});
   };
   // the server lists every download it is making (downloads): asked a few times a second, it moves the bar wherever
   // the event stream does not reach
   const timer = setInterval(() => {
-    if (!current()) return;
+    if (!current() || f.waiting) return;
     void rpc('downloads', {}, w)
       .then((all) => {
         // an earlier download of the same thing that already ended is not this one (its full bar would stay)
@@ -411,7 +457,22 @@ async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>
       .catch(() => {});
   }, ASK_EVERY);
   try {
-    return await run(w, id, (p) => (p.state('downloading'), w.run(work)), kindOf, stop);
+    return await run(
+      w,
+      id,
+      async (p) => {
+        if (f.waiting) {
+          await Promise.race([turn, left]);
+          if (w.run(jobs).find((j) => j.id === id)?.state === 'cancelled') throw new Error('the download was cancelled');
+          if (!current()) throw new Error('The project changed during the download');
+          f.waiting = false;
+        }
+        p.state('downloading');
+        return w.run(work);
+      },
+      kindOf,
+      stop,
+    );
   } catch (e) {
     // tried again, it is followed again, so its bar moves as the first time
     if (retries.has(id))
@@ -436,10 +497,10 @@ const ASK_EVERY = 300;
 /** Downloads a package from MOGA Hub into the project (hub_import). */
 export function importFromHub(c: { name: string; title: string }) {
   const w = here();
-  return downloading(`hub:${c.name}`, c.title, 0, () => rpc('hub_import', { name: c.name }, w), 'component').then(
+  return downloading(`hub:${c.name}`, c.title, 0, () => rpc('hub_import', { name: c.name }, w), 'component', c.name).then(
     () => true,
     (e: Error & { cancelled?: boolean }) => {
-      // stopped says nothing; a failure says why (its card's bar is gone)
+      // stopped says nothing; a failure says why here too: the person may have left its card
       if (!e.cancelled) w.run(() => tellError(errorWords(e), e));
       return false;
     },
@@ -449,7 +510,7 @@ export function importFromHub(c: { name: string; title: string }) {
  * job with its bar; true once it is in. */
 export function importItemFromHub(pkg: string, item: string, title: string) {
   const w = here();
-  return downloading(`hub:${pkg}:${item}`, title, 0, () => rpc('hub_import', { name: pkg, items: [item] }, w), undefined).then(
+  return downloading(`hub:${pkg}:${item}`, title, 0, () => rpc('hub_import', { name: pkg, items: [item] }, w), undefined, pkg).then(
     () => true,
     (e: Error & { cancelled?: boolean }) => {
       if (!e.cancelled) w.run(() => tellError(errorWords(e), e));
@@ -462,7 +523,7 @@ export function importItemFromHub(pkg: string, item: string, title: string) {
  * why; offline, `offline` says it instead of the error). */
 export function openProjectFromHub(c: { name: string; title: string }, o: { as?: string; offline?: string } = {}) {
   const w = here();
-  return downloading(`hub:${c.name}`, c.title, 0, () => rpc('hub_import', { name: c.name, ...(o.as ? { as: o.as } : {}) }, w), undefined).then(
+  return downloading(`hub:${c.name}`, c.title, 0, () => rpc('hub_import', { name: c.name, ...(o.as ? { as: o.as } : {}) }, w), undefined, c.name).then(
     // a project package opens as a project of its own; any other package went into this one, and opens nothing
     (r) => ('opened' in r ? r : null),
     (e: Error & { cancelled?: boolean }) => {
@@ -473,7 +534,11 @@ export function openProjectFromHub(c: { name: string; title: string }, o: { as?:
     },
   );
 }
-export const hubJob = (name: string) => downloadJob(`hub:${name}`);
+/** What a card's download fetches: a package, or one item of it. */
+export const cardKey = (pkg: string, item?: string) => (item ? `hub:${pkg}:${item}` : `hub:${pkg}`);
+/** The job a card shows: its download while it goes, as it comes in, or once it failed; none once stopped or let go. */
+export const cardJob = (key: string) => jobs().findLast((j) => j.card === key && j.state !== 'cancelled');
+export const hubJob = (name: string) => downloadJob(cardKey(name));
 /** Downloads a whole project from MOGA Hub onto this computer (cloud_open): its files, as one bar. */
 export const openFromHub = <T,>(c: { id: string; title: string; size: number }, open: () => Promise<T>) =>
   downloading(`cloud:${c.id}`, c.title, c.size, open, undefined);

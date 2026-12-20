@@ -25,6 +25,7 @@ import { home } from './projects.ts';
 import { mogaAgent } from './user-agent.ts';
 import { Duration, Effect, Schedule } from 'effect';
 
+import { coded } from '../core/error-code.ts';
 import type { Download } from '../core/library.ts';
 export type { Download, DownloadStatus } from '../core/library.ts';
 
@@ -382,10 +383,11 @@ async function run(d: Live, key: string, o: DownloadOptions): Promise<Uint8Array
     if (!keep) drop(key);
     emit(d, o);
     if (cancelled) throw e instanceof Error ? e : new CancelledError();
-    throw new Error(
-      e instanceof Transient
-        ? `could not download ${d.label} after ${d.attempt} tries: ${e.message}${keep ? ` (${mb(d.received)} kept: trying again continues from there)` : ''}`
-        : (e as Error).message,
+    if (!(e instanceof Transient)) throw new Error((e as Error).message);
+    throw coded(
+      'download/gave_up',
+      { tries: d.attempt },
+      `could not download ${d.label} after ${d.attempt} tries: ${e.message}${keep ? ` (${mb(d.received)} kept: trying again continues from there)` : ''}`,
     );
   }
 }
