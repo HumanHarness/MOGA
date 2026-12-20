@@ -1,6 +1,8 @@
 // Every operation declaring a write needs a decision. Paths below exercise a representative output
 // per family, not a claim to have called every operation. Actual writes are checked separately.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { agreedFile, copyFile, copyRecord, readAgreed, readCopy } from '../ops/live-owner.ts';
 import { test } from 'node:test';
 import { PROJECT_WRITES } from '../ops/cloud-sync.ts';
 import { manifestOf } from '../ops/cloud.ts';
@@ -56,4 +58,22 @@ test('the native sender lock and fenced files stay on the device', () => {
     assert.ok(!livePaths(dir, syncedNow).includes(f) && !livePaths(dir, syncedBytes).includes(f));
     assert.equal(manifest.files[f], undefined);
   }
+});
+
+test('a lease on first join survives a crash before the delayed agreement is saved', async () => {
+  const room = crypto.randomUUID();
+  const base = { rev: 1, files: { 'moga.json': { name: 'Test' } } };
+  const active = { ask: 'ask-one', epoch: 1, chat: 'chat', message: 'ask-one', since: new Date().toISOString() };
+  const record = copyRecord(
+    room,
+    async (file, text) => {
+      if (file === copyFile(room)) assert.deepEqual(readAgreed(agreedFile(room)), base);
+      fs.writeFileSync(file, text);
+    },
+    () => false,
+    () => base,
+  );
+  await record.keep({ id: 'copy-one', seq: 1, active });
+  assert.deepEqual(readCopy(copyFile(room))?.active, active);
+  assert.deepEqual(readAgreed(agreedFile(room)), base);
 });

@@ -1,5 +1,5 @@
 // What live sync's copy (ops/live-copy.ts) is given and what it tells: its socket, options and status.
-import type { Bytes, Change as Patch, Device, Files, Origin, ProjectSupport, RoomPresence } from '../core/sync-patch.ts';
+import type { Bytes, Change as Patch, Device, Files, Lease, Origin, ProjectSupport, RoomPresence } from '../core/sync-patch.ts';
 import type { Commit } from '../core/history.ts';
 import type { ErrorCode } from '../core/error-code.ts';
 import type { UndoState } from './live-undo.ts';
@@ -113,7 +113,7 @@ export type Agreed = ProjectSupport & {
  * a change, and the change on its way (`unsure`) when it was sent. A copy that starts again with it says hello as the
  * same copy, so the room's answer says whether that change landed, as after a dropped socket. ran: the chat asks this
  * device ran to their end as their home (the last RAN_KEPT, live-keep.ts), never run again after a restart. */
-export type CopyRecord = { id: string; seq: number; unsure?: Flight; ran?: string[] };
+export type CopyRecord = { id: string; seq: number; unsure?: Flight; ran?: string[]; active?: Run & Lease };
 
 export type LiveSyncOptions = {
   token: () => string | undefined;

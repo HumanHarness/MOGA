@@ -93,15 +93,12 @@ export class LiveSync {
   private full?: string;
   /** Why this copy only views (the room said so: 'read'), the plan's limit or taken over (moved); null when it edits. */
   private reading: { limit: number; moved?: true } | null = null;
-  /** The chat asks this copy sends, shows and, as their home, runs (live-asks.ts). */
   readonly asks: LiveAsks;
-  /** What chat asks' runs wrote here after their lease ended, kept aside (live-fence.ts). */
   private fences: Fences;
   private turns = new TurnStream();
-  /** The next hello while the room turned this copy away for access (live-rejoin.ts). */ private rejoining: Rejoin;
+  private rejoining: Rejoin;
   error?: string;
   /** the room's refusal as a code the Studio words (live-report.ts) */ private code: ReturnType<typeof roomErrorCode>;
-
   get state(): SyncState {
     return stateOf(this.link);
   }
@@ -116,6 +113,7 @@ export class LiveSync {
     if (!o.share) namesWithCopies(dir);
     this.asks = new LiveAsks(o, {
       send: (m) => this.send(m),
+      failed: (error) => this.queue(() => (this.state === 'live' ? this.receive({ t: 'error', error }) : undefined)),
       live: () => this.state === 'live' && this.reading === null && !o.share,
       pending: (file) => !!this.timer || this.dirty.has(file) || !!flightOf(this.link)?.changes.some((c) => c.file === file),
       finished: (done) => {
@@ -133,7 +131,7 @@ export class LiveSync {
       changed: () => (this.writes.touch(this.looked()), this.dirty),
       shadow: () => this.shadow ?? undefined,
       read: (files) => this.read(files, false),
-      unread: (f) => this.unread.has(f),
+      unread: (f) => this.unread.has(f) || this.tsx.held().includes(f),
       write: (files, values) => this.writeLocal(new Set(files), values, false, undefined, []),
       agree: (files) => files.forEach(this.writes.agree),
       wrote: (rel, files) => (this.noteWrite(path.join(dir, rel)), this.o.onRemote?.([rel, ...files]), this.emit()),
@@ -282,7 +280,9 @@ export class LiveSync {
 
   /** Sends what changed here since the room last agreed: read under the project's lock, so only whole operations. */
   private async flush(retry?: Retry) {
-    if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
+    if (!this.shadow || this.link.s !== 'idle' || this.o.share) return;
+    if (this.kept.interrupted && !(await this.fences.recover(this.kept))) return;
+    if (!this.dirty.size || this.link.s !== 'idle') return;
     const shadow = this.shadow;
     if (this.reading !== null) return; // a reader's changes wait until it edits again
     let ready = [...this.dirty].filter((f) => !this.o.holds?.(f) && !this.fences.waits(f));

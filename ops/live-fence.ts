@@ -7,6 +7,7 @@ import path from 'node:path';
 import { applyAll, same, touches, type Ask, type Change as Patch, type Files, type Landed, type LeaseWhy } from '../core/sync-patch.ts';
 import * as history from './history.ts';
 import type { Persons, Run } from './live-options.ts';
+import type { CopyKeep } from './live-keep.ts';
 import { syncedBytes } from './sync-kinds.ts';
 import { Unread } from './live-unread.ts';
 
@@ -72,6 +73,39 @@ export class Fences {
     timer?.unref?.();
     this.tries.set(again, timer);
   }
+  /** A new proc ends the old lease on hello. Reconcile against the joined
+   * shadow before the first upload, even when the ask replay comes later.
+   * The room alone says whether it waits again or needs confirmation. */
+  async recover(record: CopyKeep) {
+    const run = record.interrupted;
+    if (!run) return true;
+    const c = this.copy;
+    const restored = await c.lock(() => {
+      const shadow = c.shadow();
+      if (this.stopped || !shadow) return false;
+      // Other conversations have no history commits. They belong to their
+      // own turns even if they changed while this home was offline.
+      const chat = `chats/${run.chat}.json`;
+      const dirty = [...c.changed()].filter((f) => !f.startsWith('chats/') || f === chat);
+      const local = c.read(dirty);
+      if (dirty.some(c.unread)) return false;
+      const theirs = c.theirs?.(run, dirty) ?? new Set<string>();
+      const turns = turnsOf(this.dir, run);
+      if (turns) theirs.delete(chat);
+      else theirs.add(chat); // the request never wrote a message here
+      const aside = dirty.filter((f) => !theirs.has(f) && !same(local[f], shadow[f]));
+      // Include deletions: a missing local file has no entry in read().
+      for (const f of aside) if (!(f in local)) local[f] = undefined;
+      const kept = setAside(this.dir, { id: run.ask }, shadow, local, theirs, c.persons?.(run, aside));
+      if (turns && kept.files.includes(chat)) kept.back[chat] = personalConversation(local[chat], shadow[chat], run, turns);
+      c.write(kept.files, kept.back);
+      c.agree(kept.files.filter((f) => same(kept.back[f], shadow[f])));
+      if (kept.files.length) this.aside.push({ ask: run.ask, chat: run.chat, files: kept.files, dir: kept.dir });
+      return true;
+    });
+    if (restored) await record.endRun(run.ask);
+    return restored;
+  }
   /** A run lost its lease: what it changed here meanwhile is kept aside, its files go back to the room's (with the
    * person's edits to them since the run started), and the conversation says so; the person's own edits stay and sync
    * as usual. In the copy's turn, under its lock. */
@@ -109,6 +143,29 @@ export class Fences {
   }
 }
 
+// Restore the room's reply if it landed. Keep independent turns from this
+// conversation, without carrying the interrupted engine session with them.
+function personalConversation(local: unknown, agreed: unknown, run: Run, turns: Set<string>) {
+  const messages = (value: unknown): unknown[] =>
+    value && typeof value === 'object' && 'messages' in value && Array.isArray(value.messages) ? value.messages : [];
+  const id = (m: unknown) => (m && typeof m === 'object' && 'id' in m && typeof m.id === 'string' ? m.id : undefined);
+  const room = messages(agreed);
+  const seen = new Set(room.map(id));
+  const personal = messages(local).filter((m) => {
+    const key = id(m);
+    return key && key !== run.message && !turns.has(key) && !seen.has(key);
+  });
+  if (!personal.length && agreed) return agreed;
+  const base = agreed && typeof agreed === 'object' ? agreed : { id: run.chat, ...chatSettings(local) };
+  return { ...base, messages: [...room, ...personal] };
+}
+
+function chatSettings(value: unknown) {
+  if (!value || typeof value !== 'object') return {};
+  const settings = ['title', 'createdAt', 'home', 'engine', 'model', 'provider', 'mode', 'thinking', 'composition', 'orchestrator'];
+  return Object.fromEntries(Object.entries(value).filter(([key]) => settings.includes(key)));
+}
+
 /** What a run whose lease ended changed here, set aside: of the files changed here (local: as they are on disk), those
  * that differ from the room's (shadow) and are not a person's own edits (theirs: they sync as usual). Answers them,
  * with the values to write back over them: the room's, with the person's edits to that file since the run started
@@ -117,7 +174,7 @@ export class Fences {
  * file is kept aside beside the run's, under person/ (persons.whole, answered as person). */
 export function setAside(
   dir: string,
-  ask: Ask,
+  ask: Pick<Ask, 'id'>,
   shadow: Files,
   local: Files,
   theirs: Set<string>,
@@ -146,7 +203,7 @@ export function setAside(
 }
 
 /** Copies these project files (relative) aside for this ask; answers where (relative, with /) and which. */
-export function keepAside(dir: string, ask: Ask, files: string[]): { dir: string; files: string[] } {
+export function keepAside(dir: string, ask: Pick<Ask, 'id'>, files: string[]): { dir: string; files: string[] } {
   const aside = path.join('.moga', 'fenced', ask.id);
   for (const f of files) {
     const abs = path.join(dir, f);
@@ -187,10 +244,7 @@ export function noteFenced(
     // A first turn can lose its lease before the room ever saw the conversation. A confirmed retry still needs
     // its engine and settings, but must not resume the discarded session or publish its messages.
     const first = local[rel];
-    if (first && typeof first === 'object' && kept.files.includes(rel)) {
-      const settings = ['title', 'createdAt', 'home', 'engine', 'model', 'provider', 'mode', 'thinking', 'composition', 'orchestrator'];
-      Object.assign(chat, Object.fromEntries(Object.entries(first).filter(([key]) => settings.includes(key))));
-    }
+    if (kept.files.includes(rel)) Object.assign(chat, chatSettings(first));
   }
   chat.messages ??= [];
   if (!chat.messages.some((m) => m.id === ask.id)) chat.messages.push({ id: ask.id, role: 'user', text: String(ask.input.text ?? ''), at: ask.at });

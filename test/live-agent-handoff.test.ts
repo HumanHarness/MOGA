@@ -67,6 +67,7 @@ for (const at of ['executed', 'written'] as const)
     await until(() => home.state === 'live', 'home joins');
     const ask = browser.ask('caskc', mac, { text: 'make a title' });
     await until(() => runs(room, 'caskc') === 1 && (at === 'executed' || 'chats/caskc.json' in room.saved.files), 'the effect reached the room');
+    const landed = structuredClone(room.saved.files['chats/caskc.json']);
     await home.kill();
     assert.equal(waits(room, ask.id), true, 'the room still keeps the ask: no done');
     home.start();
@@ -76,6 +77,7 @@ for (const at of ['executed', 'written'] as const)
       await tick();
     }
     // what the person and the agents should see instead: the outcome is unknown, not "will run when online"
+    if (at === 'written') assert.deepEqual(room.saved.files['chats/caskc.json'], landed, 'an accepted reply stays');
     assert.equal(runs(room, 'caskc'), 1, `the tool ran ${runs(room, 'caskc')} times`);
   });
 
@@ -707,4 +709,89 @@ test('a first turn set aside keeps the conversation settings for a retry without
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+for (const at of ['executed', 'written'])
+  test('unknown ask after crash at ' + at, async (t) => {
+    const room = memoryRoom();
+    const browser = sender(t, room);
+    await until(() => browser.state === 'live', 'sender joins');
+    const home = homeDevice(t, room, ['took', 'executed', 'late', 'written']).start();
+    await until(() => home.state === 'live', 'home joins');
+    const shared = 'compositions/shared.json';
+    home.edit(shared, { title: 'original' });
+    await until(() => !!room.saved.files[shared], 'shared file landed');
+    const ask = browser.ask('caskg', mac, { text: 'make a title' });
+    await until(() => home.ran('caskg') === 1, 'took');
+    home.go();
+    await until(() => runs(room, 'caskg') === 1, 'the tool landed under the lease');
+    home.partition();
+    browser.stop();
+    browser.start();
+    await until(() => browser.state === 'live' && shown(browser, 'caskg').at(-1)?.status === 'error', 'the sender sees the outcome in doubt');
+    assert.deepEqual(browser.asks.takeBack('caskg'), [], 'a taken ask is never handed back');
+    assert.equal(browser.asks.abandon(ask.id), true);
+    await until(() => askState(room, ask.id) === 'unknown', 'given up: unknown, something landed under it');
+
+    home.edit('compositions/offline.json', { personal: true });
+    await until(() => home.ran('compositions/offline.json', 'edited') === 1, 'offline personal edit saved');
+    if (at === 'written') {
+      home.go();
+      await until(() => home.ran('caskg', 'late') === 1, 'the cut-off tool edits the shared file');
+      home.edit(shared, { person: 1 }, { merge: true });
+      await until(() => home.ran(shared, 'edited') === 2, 'the person edits the same file');
+      home.go();
+      await until(() => home.ran('caskg', 'written') === 1, 'reply saved');
+    }
+    await home.kill();
+    // A separate local conversation and a later turn in this very chat
+    // belong to the person. Neither goes under the abandoned request.
+    const chatFile = path.join(home.dir, 'chats/caskg.json');
+    const chat = JSON.parse(fs.readFileSync(chatFile, 'utf8'));
+    chat.messages.push({ id: 'personal', role: 'user', text: 'later' });
+    fs.writeFileSync(chatFile, JSON.stringify(chat));
+    fs.writeFileSync(path.join(home.dir, 'chats/other.json'), JSON.stringify({ id: 'other', messages: [] }));
+    home.heal();
+    home.start();
+    await until(() => home.state === 'live', 'back');
+    home.edit('compositions/personal.json', { mine: true });
+    await until(() => !!room.saved.files['compositions/personal.json'], 'personal edit lands');
+    await until(() => !!room.saved.files['compositions/offline.json'], 'offline personal edit lands');
+    if (at === 'written') {
+      await until(() => JSON.stringify(room.saved.files[shared]).includes('"person"'), 'the personal part arrived');
+      assert.deepEqual(room.saved.files[shared], { title: 'original', person: 1 });
+    }
+    await until(() => !!room.saved.files['chats/other.json'] && !!room.saved.files['chats/caskg.json'], 'personal conversations arrive');
+    assert.partialDeepStrictEqual(room.saved.files['chats/caskg.json'], { engine: 'claude', messages: [{ id: 'personal', text: 'later' }] });
+    assert.doesNotMatch(JSON.stringify(room.applied), /done by |"running"/);
+    assert.equal(askState(room, ask.id), 'unknown');
+    assert.equal(runs(room, 'caskg'), 1);
+    assert.ok(fs.existsSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'chats/caskg.json')));
+  });
+
+test('a persistent home saves who owns the turn before executing it, including after a storage failure', async (t) => {
+  const room = memoryRoom();
+  const browser = sender(t, room);
+  await until(() => browser.state === 'live', 'browser joined');
+  let full = true;
+  let calls = 0;
+  const home = new LiveSync(project({}), 'agents', {
+    device: mac,
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    keep: async (record) => {
+      if (full && record.active) throw new Error('disk full');
+    },
+    run: async () => {
+      calls++;
+    },
+  }).start();
+  t.after(() => home.stop());
+  await until(() => home.state === 'live', 'home joined');
+  browser.ask('csave', mac, { text: 'a turn' });
+  await until(() => home.state === 'error', 'storage failure reported');
+  assert.equal(calls, 0);
+  full = false;
+  home.rejoin();
+  await until(() => calls === 1, 'the same holder can retry the save');
 });

@@ -76,6 +76,7 @@ process.on('message', (m: { t: string; id?: string; data?: string }) => {
       : { author: { kind: 'person' as const, surface: 'studio' }, op: 'edit', message: 'the person edits' };
     void history
       .around(context().project, c, () => writeFile(e.file, e.merge ? { ...readJson(e.file), ...(e.value as object) } : e.value))
+      .then(() => stage('edited', e.file, ''))
       .catch((err: Error) => console.error('edit failed', err));
     return;
   }

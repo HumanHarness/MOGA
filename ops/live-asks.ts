@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import { logError } from '../core/log.ts';
 import type { Applied, Ask, AskState, Device, FromRoom, Landed, Lease, LeaseWhy, ToRoom } from '../core/sync-patch.ts';
+import type { CopyKeep } from './live-keep.ts';
 import type { LiveSyncOptions, Run } from './live-options.ts';
 
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
@@ -20,12 +21,13 @@ export const UNKNOWN = '无法确认是否已执行';
 type AskLink = {
   send: (message: ToRoom) => void;
   live: () => boolean;
+  failed: (error: string) => void;
   pending: (file: string) => boolean;
   finished: (done: () => void) => void;
   /** This copy's name in the room. */
   you: () => string;
   /** The copy record: which asks this device ran (kept across a restart), and keeping that it ran one. */
-  kept: () => { hasRun(id: string): boolean; keepRan(id: string): Promise<void> };
+  kept: () => CopyKeep;
   /** Keeps aside what the run wrote after its lease ended, and writes what happened into the conversation. */
   fence: (ask: Ask, why: LeaseWhy, landed: Landed[], run: Run) => Promise<void>;
 };
@@ -349,7 +351,7 @@ export class LiveAsks {
   }
   /** The run in progress lost its lease: what changes here is kept aside once it ends, not sent. */
   fencing(): boolean {
-    return !!this.running?.lost;
+    return this.settingAside || !!this.running?.lost;
   }
 
   /** Before a tool of a turn for this message in this chat: null when it may run (the room says the lease holds and its
@@ -411,9 +413,11 @@ export class LiveAsks {
     }
   }
 
+  private settingAside = false;
   /** Consult the current queue after each delivery. An ask taken back during an
    * earlier turn must never start. Complete only after the room has the chat. */
   advance() {
+    if (this.settingAside || this.link.kept().interrupted) return;
     if (!this.link.live() || !this.o.device || !this.o.run) return;
     if (this.running) {
       const r = this.running;
@@ -428,8 +432,19 @@ export class LiveAsks {
       if (r.lost) {
         const { ask, lost, landed } = r;
         // a fence that failed (a file it could not read or copy) is logged; what it had not set aside stays on disk
-        this.link.fence(ask, lost, landed, runOf(r)).catch((e) => logError('sync.fence', e));
-      } else this.link.send({ t: 'done', id: r.ask.id, ...(r.epoch !== undefined ? { epoch: r.epoch } : {}) });
+        this.settingAside = true;
+        this.link
+          .fence(ask, lost, landed, runOf(r))
+          .then(async () => {
+            await this.link.kept().endRun(ask.id);
+            this.settingAside = false;
+            this.link.finished(() => {});
+          })
+          .catch((e) => logError('sync.fence', e));
+        return;
+      }
+      void this.link.kept().endRun(r.ask.id);
+      this.link.send({ t: 'done', id: r.ask.id, ...(r.epoch !== undefined ? { epoch: r.epoch } : {}) });
     }
     if (this.taking) return;
     const me = this.o.device.id;
@@ -468,10 +483,22 @@ export class LiveAsks {
   }
 
   private async runAsk(run: Running) {
+    if (run.epoch !== undefined && this.o.keep) {
+      const saved = await this.link.kept().beginRun({ ...runOf(run), ask: run.ask.id, epoch: run.epoch });
+      if (!saved) {
+        const error = 'Unable to save the chat lease. Check local storage and reconnect.';
+        logError('sync.ask', new Error(error));
+        this.running = undefined;
+        this.link.failed(error);
+        return;
+      }
+    }
     try {
-      // the person's message keeps the ask's id; a run they confirmed after an unknown outcome is a message of its own
-      // (the first one's conversation stays as it was), so it is never taken for that one already answered
-      await this.o.run!(run.ask.chat, run.ask.input, messageOf(run));
+      if (!run.lost) {
+        // the person's message keeps the ask's id; a run they confirmed after an unknown outcome is a message of its own
+        // (the first one's conversation stays as it was), so it is never taken for that one already answered
+        await this.o.run!(run.ask.chat, run.ask.input, messageOf(run));
+      }
     } catch {}
     this.link.finished(() => {
       run.complete = true;

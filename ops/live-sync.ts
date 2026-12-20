@@ -356,6 +356,7 @@ function begin(dir: string, room: string): LiveSync {
 }
 function openCopy(dir: string, room: string, release: () => void): LiveSync {
   let closed = false;
+  const isClosed = () => closed;
   let saving: ReturnType<typeof setTimeout> | null = null;
   let last: Agreed | null = null;
   let offlineSince: number | null = null;
@@ -408,7 +409,7 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
       sent = history.head(project)!.id;
     },
     agreed: kept,
-    ...(keep ? copyRecord(room, keep, () => closed) : {}),
+    ...(keep ? copyRecord(room, keep, isClosed, () => last) : {}),
     onAgreed: (a) => {
       if (view || closed) return;
       last = a;

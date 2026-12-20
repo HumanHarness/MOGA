@@ -79,11 +79,30 @@ export class CopyKeep {
   /** The chat asks run here to their end, kept with the record. */
   private ran: string[];
   hasRun = (id: string) => this.ran.includes(id);
+  /** A new process cannot inherit the old one's lease. The marker travels only
+   * with the device record, including every flight and settlement. */
+  private active?: CopyRecord['active'];
+  interrupted?: CopyRecord['active'];
+  private checkpoint() {
+    return this.put({ id: this.id, seq: this.seq, ...(this.unsure ? { unsure: this.last } : {}) });
+  }
+  async beginRun(run: NonNullable<CopyRecord['active']>) {
+    this.active = run;
+    if (await this.checkpoint()) return true;
+    this.active = undefined;
+    return false;
+  }
+  async endRun(id: string) {
+    if (this.active?.ask !== id) return;
+    this.active = undefined;
+    this.interrupted = undefined;
+    await this.checkpoint();
+  }
   /** Keeps that this device ran an ask, so a process after a crash never runs it again. */
   async keepRan(id: string) {
     if (this.hasRun(id)) return;
     this.ran = [...this.ran, id].slice(-RAN_KEPT);
-    await this.put({ id: this.id, seq: this.seq, ...(this.unsure ? { unsure: this.last } : {}) });
+    await this.checkpoint();
   }
 
   /** Said on hello: the room names the copy by it and keeps the last of its numbers it applied. */
@@ -102,6 +121,7 @@ export class CopyKeep {
     this.id = copy?.id ?? crypto.randomUUID();
     this.seq = copy?.seq ?? 0;
     this.ran = copy?.ran ?? [];
+    this.active = this.interrupted = copy?.active;
     this.last = copy?.unsure;
     this.keep = keep;
     if (copy?.unsure) this.restored = copy.unsure;
@@ -125,7 +145,8 @@ export class CopyKeep {
   async next(changes: Change[], refactor?: Flight['refactor'], lease?: Lease): Promise<Flight> {
     const flight: Flight = { seq: ++this.seq, changes, ...(refactor ? { refactor } : {}), ...(lease ? { lease } : {}) };
     this.last = flight;
-    if (await this.put({ id: this.id, seq: flight.seq, unsure: flight })) this.unsure = true;
+    this.unsure = true;
+    await this.checkpoint();
     return flight;
   }
 
@@ -144,15 +165,24 @@ export class CopyKeep {
     await this.put({ id: this.id, seq: this.seq });
   }
 
-  /** True once kept; a failure stops keeping for as long as this copy runs. */
+  // The phone writes through asynchronously. A settlement or completion
+  // must never overtake the preceding write of the same record.
+  private writes = Promise.resolve();
+  /** A failed lease save can be tried again after the storage error is resolved. */
   private async put(c: CopyRecord): Promise<boolean> {
     if (!this.keep) return false;
-    try {
-      await this.keep(this.ran.length ? { ...c, ran: this.ran } : c);
-      return true;
-    } catch {
-      this.keep = undefined;
-      return false;
-    }
+    const next = { ...c, ...(this.ran.length && { ran: this.ran }), ...(this.active && { active: this.active }) };
+    const write = this.writes.then(async () => {
+      if (!this.keep) return false;
+      try {
+        await this.keep(next);
+        return true;
+      } catch {
+        if (!next.active) this.keep = undefined;
+        return false;
+      }
+    });
+    this.writes = write.then(() => {});
+    return write;
   }
 }
