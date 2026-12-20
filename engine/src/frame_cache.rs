@@ -190,6 +190,13 @@ impl FrameCache {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    /// Whether frames asked for ([`FrameCache::want`]) are still being read from disk: a host that rests draws again
+    /// once they are in, rather than draw (or fill) a frame the disk holds.
+    pub fn reading_back(&self) -> bool {
+        self.disk.as_ref().is_some_and(|d| d.reading())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     /// Takes in the frames read from disk since the last call, where there is room for them and the composition
     /// still stands as it did when they were asked for. A host calls it once a frame, before it shows one.
     pub fn tend(&mut self, gpu: &Renderer) {
@@ -953,9 +960,15 @@ mod tests {
         assert!(hit);
         assert_eq!(shown, drawn);
         // shown from what was read, it is not written again
-        let stamp = |f: &std::fs::DirEntry| f.metadata().unwrap().modified().unwrap();
+        // (std::fs::metadata, not DirEntry::metadata: on Windows that is the time when the folder was listed)
+        let stamp =
+            |f: &std::fs::DirEntry| std::fs::metadata(f.path()).unwrap().modified().unwrap();
         let before = stamp(&files[0]);
         std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
+        // nor when the project's files change and change back: the same stamp names the same file
+        cache.keep_on_disk(store.clone(), "stamp-b");
+        cache.keep_on_disk(store.clone(), "stamp-a");
         assert!(at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
         drop(cache);
         let now: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();

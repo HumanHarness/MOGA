@@ -9,7 +9,7 @@
 //! only, so writing never holds up the drawing thread or grows without bound, and is written the next time it is
 //! shown. Reads and decodes are on another.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
@@ -82,6 +82,9 @@ impl Store for Folder {
 /// Frames copied back from the GPU or queued to be written, at most: each holds a frame's pixels (33 MB at 4K).
 pub const IN_FLIGHT: usize = 3;
 
+/// The names [`Disk`] remembers as on disk at most (about 3 MB of them): far more frames than a bake budget holds.
+const WRITTEN_MOST: usize = 1 << 16;
+
 /// The file a frame kept under `key` is written to, for the project's files as `stamp` names them, at the texture's
 /// size and format.
 pub fn name(
@@ -118,6 +121,8 @@ struct Write {
 /// A frame to read: its key, where it shows, the composition it was asked in, its file, and its size.
 struct Read {
     key: u128,
+    /// the file was written whole under this name, as far as this cache knows when asking: missing, it was pruned
+    kept: bool,
     place: Place,
     edit: u128,
     name: String,
@@ -127,6 +132,8 @@ struct Read {
 /// A frame read: what was asked, and its pixels when the store had it whole.
 pub(crate) struct Loaded {
     pub key: u128,
+    /// see [`Read::kept`]
+    kept: bool,
     /// the file it was read from
     name: String,
     pub place: Place,
@@ -144,9 +151,15 @@ pub(crate) struct Disk {
     in_flight: Arc<AtomicUsize>,
     /// files asked for and not yet read, or found missing (asked again only under another stamp)
     asked: HashSet<String>,
-    /// files written under this stamp, by key: kept frames not to write again
-    written: HashMap<u128, String>,
+    /// files written or read whole, under any stamp: frames not to write again. A stamp the project's files come back
+    /// to (a file changed, then changed back) names the same files, so they are not forgotten when the stamp moves.
+    written: HashSet<String>,
     written_count: Arc<AtomicUsize>,
+    /// files queued to be written and not yet put, by name; the writer sends each name back once put (`put`)
+    writing: HashSet<String>,
+    put: Receiver<String>,
+    /// reads asked and not yet answered
+    pending: usize,
     pub stats: DiskStats,
     writer: Option<std::thread::JoinHandle<()>>,
 }
@@ -156,6 +169,7 @@ impl Disk {
         let (writes, write_rx) = channel::<Write>();
         let (reads, read_rx) = channel::<Read>();
         let (loaded_tx, loaded) = channel::<Loaded>();
+        let (put_tx, put) = channel::<String>();
         let in_flight = Arc::new(AtomicUsize::new(0));
         let written_count = Arc::new(AtomicUsize::new(0));
         let writer = {
@@ -171,6 +185,7 @@ impl Disk {
                             written.fetch_add(1, Ordering::Relaxed);
                         }
                         in_flight.fetch_sub(1, Ordering::Relaxed);
+                        let _ = put_tx.send(w.name);
                     }
                 })
                 .ok()
@@ -186,6 +201,7 @@ impl Disk {
                     });
                     let loaded = Loaded {
                         key: r.key,
+                        kept: r.kept,
                         name: r.name,
                         place: r.place,
                         edit: r.edit,
@@ -204,20 +220,21 @@ impl Disk {
             loaded,
             in_flight,
             asked: HashSet::new(),
-            written: HashMap::new(),
+            written: HashSet::new(),
             written_count,
+            writing: HashSet::new(),
+            put,
+            pending: 0,
             stats: DiskStats::default(),
             writer,
         }
     }
 
-    /// The project's files now stand as `stamp` names them: frames are named anew, and none written before is
-    /// counted as written.
+    /// The project's files now stand as `stamp` names them: frames are named anew, and asked for again.
     pub fn set_stamp(&mut self, stamp: &str) {
         if stamp != self.stamp {
             self.stamp = stamp.to_owned();
             self.asked.clear();
-            self.written.clear();
         }
     }
 
@@ -234,7 +251,7 @@ impl Disk {
             return;
         }
         let name = name(key, &self.stamp, width, height, format);
-        if self.written.get(&key) == Some(&name) {
+        if self.written.contains(&name) {
             return;
         }
         if self.in_flight.load(Ordering::Relaxed) >= IN_FLIGHT {
@@ -284,7 +301,19 @@ impl Disk {
             self.in_flight.fetch_sub(1, Ordering::Relaxed);
             return;
         }
-        self.written.insert(key, name);
+        // asked for before it was written (and found missing then): asked again once it goes from memory
+        self.asked.remove(&name);
+        self.writing.insert(name.clone());
+        self.mark_written(name);
+    }
+
+    /// Counts `name` as on disk: not written again. Past [`WRITTEN_MOST`] names the oldest are not told apart and all
+    /// are forgotten, a frame written again at worst.
+    fn mark_written(&mut self, name: String) {
+        if self.written.len() >= WRITTEN_MOST {
+            self.written.clear();
+        }
+        self.written.insert(name);
     }
 
     /// Asks for the frame kept under `key`, to show at `place` while the composition stands as `edit` names it, at
@@ -303,37 +332,64 @@ impl Disk {
         if !self.asked.insert(name.clone()) {
             return;
         }
-        let _ = self.reads.send(Read {
+        self.settle();
+        let kept = self.written.contains(&name) && !self.writing.contains(&name);
+        let read = Read {
             key,
+            kept,
             place,
             edit,
             name,
             size,
-        });
+        };
+        if self.reads.send(read).is_ok() {
+            self.pending += 1;
+        }
     }
 
-    /// The frames read since the last call, whole or missed.
+    /// Whether reads asked for are not answered yet.
+    pub fn reading(&self) -> bool {
+        self.pending > 0
+    }
+
+    /// Takes in the names the writer has put.
+    fn settle(&mut self) {
+        while let Ok(name) = self.put.try_recv() {
+            self.writing.remove(&name);
+        }
+    }
+
+    /// The frames read since the last call, whole or missed. A read asked under another stamp is left out: it is of
+    /// files since changed, and taken in it would show (and be written as) a frame of the files as they were.
     pub fn take_loaded(&mut self) -> Vec<Loaded> {
         self.stats.written = self.written_count.load(Ordering::Relaxed) as u64;
+        self.settle();
         let mut out = vec![];
         while let Ok(l) = self.loaded.try_recv() {
+            self.pending = self.pending.saturating_sub(1);
             let (w, h, f) = l.size;
             let file = name(l.key, &self.stamp, w, h, f);
+            if l.name != file {
+                continue;
+            }
             if l.px.is_some() {
                 self.stats.read += 1;
                 // read again if it goes from memory and is asked for again
                 self.asked.remove(&file);
                 // and not written again when it is shown: the file it came from is the one it would be written to
-                if l.name == file {
-                    self.written.insert(l.key, file);
-                }
+                self.mark_written(file);
             } else {
                 self.stats.missed += 1;
-                // one written here may only have been on its way: asked again later. Any other stays missing, so
-                // a stretch never kept is not asked for again every frame.
-                if self.written.get(&l.key) == Some(&file) {
+                if self.written.contains(&file) {
+                    // written here, if only on its way when asked: asked again later
                     self.asked.remove(&file);
+                    if l.kept && !self.writing.contains(&file) {
+                        // written whole before it was asked for, and gone: the folder let it go past its budget, so
+                        // it is written again the next time it is shown
+                        self.written.remove(&file);
+                    }
                 }
+                // any other stays missing, so a stretch never kept is not asked for again every frame
             }
             out.push(l);
         }
