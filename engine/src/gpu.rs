@@ -224,7 +224,7 @@ enum Kind {
     /// A blend that reads the backdrop, with source, optional mask and backdrop targets.
     Blend(usize, Option<usize>, usize),
     /// a picture, sampled from the texture of this picture id
-    Picture(u64, u64),
+    Picture(u64, u64, bool),
     /// one direction of a Gaussian blur, read from the texture at this target
     Blur(usize),
     /// a filter's shader over the layer it reads ([`FilterJob`]), drawn once in its bounds
@@ -331,6 +331,7 @@ pub struct Renderer {
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
     blend: wgpu::RenderPipeline,
+    srgb_pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
     pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
     with_picture: wgpu::PipelineLayout,
     blur: wgpu::RenderPipeline,
@@ -351,7 +352,7 @@ pub struct Renderer {
     observation: Option<Box<Observation>>,
     layout_budget_percent: u32,
     /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
-    presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    presents: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
     /// NVDEC's frames copied into this device's memory on the GPU (`linux_surface`); None when this device cannot take
     /// them, or once it failed to
     #[cfg(all(feature = "libav", target_os = "linux"))]
@@ -626,7 +627,13 @@ impl Renderer {
         let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
         let presents = [output, FORMAT]
             .into_iter()
-            .map(|f| (f, present_pipeline(&device, &shader, &with_layer, f)))
+            .filter(|_| !cfg!(target_arch = "wasm32"))
+            .map(|f| {
+                (
+                    (f, true),
+                    present_pipeline(&device, &shader, &with_layer, f, true),
+                )
+            })
             .collect();
         #[cfg(windows)]
         let opened = crate::windows_surface::enable(&device).then(HashMap::new);
@@ -646,6 +653,7 @@ impl Renderer {
             masked,
             blend,
             pictures,
+            srgb_pictures: Default::default(),
             with_picture,
             blur,
             group2,
@@ -721,12 +729,12 @@ impl Renderer {
     }
 
     /// The present pass for a target in `format`, made the first time a frame is presented into one.
-    fn present_for(&mut self, format: wgpu::TextureFormat) {
-        if self.presents.contains_key(&format) {
+    fn present_for(&mut self, format: wgpu::TextureFormat, full: bool) {
+        if self.presents.contains_key(&(format, full)) {
             return;
         }
-        let p = present_pipeline(&self.device, &self.shader, &self.with_layer, format);
-        self.presents.insert(format, p);
+        let p = present_pipeline(&self.device, &self.shader, &self.with_layer, format, full);
+        self.presents.insert((format, full), p);
     }
 
     fn texture(&self, width: u32, height: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -787,8 +795,11 @@ impl Renderer {
     }
 
     fn draw_into(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
+        // WebGPU compiles the entire reachable OCIO interpreter even when the
+        // uniform selects ordinary output. A view change must select a new pipeline.
+        let full_output = !cfg!(target_arch = "wasm32") || self.view.is_some();
         if let Some(view) = view {
-            self.present_for(view.texture().format());
+            self.present_for(view.texture().format(), full_output);
         }
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
@@ -1029,7 +1040,17 @@ impl Renderer {
                     } else {
                         id
                     };
-                    add(&mut passes, Kind::Picture(id, raw), boxes.len() as u32);
+                    // These producers supply sRGB samples (see uv_t below). Keep the
+                    // general conversion for any placement with a Log or CST node.
+                    let srgb = cfg!(target_arch = "wasm32")
+                        && b.picture & (crate::SHADER_PICTURE | crate::OUTSIDE_PICTURE) != 0
+                        && b.log.is_none()
+                        && b.cst.is_none();
+                    add(
+                        &mut passes,
+                        Kind::Picture(id, raw, srgb),
+                        boxes.len() as u32,
+                    );
                     grow(
                         &mut open,
                         clamp_bounds(
@@ -1633,14 +1654,19 @@ impl Renderer {
                         rp.set_bind_group(2, &surface(mask.unwrap_or(*d)).read, &[]);
                         rp.set_bind_group(3, &surface(*backdrop).read, &[]);
                     }
-                    Kind::Picture(id, raw) => {
-                        rp.set_pipeline(self.pictures.get_or_init(|| {
+                    Kind::Picture(id, raw, srgb) => {
+                        let (pipe, fs) = if *srgb {
+                            (&self.srgb_pictures, "srgb_picture_fs")
+                        } else {
+                            (&self.pictures, "picture_fs")
+                        };
+                        rp.set_pipeline(pipe.get_or_init(|| {
                             render_pipeline(
                                 &self.device,
                                 &self.shader,
                                 &self.with_picture,
                                 "picture_vs",
-                                "picture_fs",
+                                fs,
                                 WORK,
                                 Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                             )
@@ -1690,7 +1716,7 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            rp.set_pipeline(&self.presents[&format]);
+            rp.set_pipeline(&self.presents[&(format, full_output)]);
             rp.set_bind_group(0, group, &[0]);
             rp.set_bind_group(1, &surface(0).read, &[]);
             rp.draw(0..3, 0..1);
@@ -2633,9 +2659,15 @@ fn present_pipeline(
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
+    full: bool,
 ) -> wgpu::RenderPipeline {
+    let entry = if full {
+        "present_fs"
+    } else {
+        "present_output_fs"
+    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("present_fs"),
+        label: Some(entry),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
@@ -2645,7 +2677,7 @@ fn present_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("present_fs"),
+            entry_point: Some(entry),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: None,
