@@ -31,6 +31,7 @@ test('each card shows its own download, stops it, and keeps one that failed', as
     ...p,
   });
   const app = await open('./market-import-entry.tsx', {
+    clock: {},
     locale: 'zh-CN',
     platform: 'macos',
     width: 720,
@@ -48,12 +49,17 @@ test('each card shows its own download, stops it, and keeps one that failed', as
         const i = JSON.parse(body!) as { name: string; items?: string[] };
         imports.push([i.name, ...(i.items ?? [])].join(' '));
         if (i.name === '@moga/film') return filmWorks ? { delay: 100, body: { ok: true, result: {} } } : { delay: 100, status: 400, body: GAVE_UP };
-        if (i.name === '@moga/looks') return { delay: 15000, body: { ok: true, result: {} } };
-        return { delay: 3500, body: { ok: false, code: 'download/cancelled', error: 'the download was cancelled' } };
+        if (i.name === '@moga/looks') return { delay: 180000, body: { ok: true, result: {} } };
+        return { delay: 60000, body: { ok: false, code: 'download/cancelled', error: 'the download was cancelled' } };
       },
     },
   });
-  const said = (part: string) => app.waitUntil(() => app.texts().some((t) => t.includes(part)), { timeout: 15000 });
+  const clock = app.clock!;
+  clock.pause();
+  const said = async (part: string) => {
+    for (let n = 0; n < 20 && !app.texts().some((t) => t.includes(part)); n++) await clock.runFor(300);
+    expect(app.texts().some((t) => t.includes(part))).toBe(true);
+  };
 
   live.push(download('looks'));
   await app.press('id:item-import-lut-warm');
@@ -76,6 +82,8 @@ test('each card shows its own download, stops it, and keeps one that failed', as
   await app.press('id:card-stop-online-@moga/callouts');
   await app.waitUntil(() => cancelled.length > 0, { timeout: 12000 });
   expect(cancelled).toEqual(['d-callouts']);
+  await app.clock!.fastForward(60000);
+  await clock.runFor(500);
   await app.waitUntil(() => !app.texts().some((t) => t.includes('第 3 次')), { timeout: 12000 });
 
   await app.waitFor('id:online-import-@moga/callouts');
@@ -86,9 +94,14 @@ test('each card shows its own download, stops it, and keeps one that failed', as
   await said('试了 6 次');
   await app.press('id:card-dismiss-item-lut-film');
   await app.waitFor('id:item-import-lut-film');
+  await app.clock!.runFor(500);
   filmWorks = true;
   await app.press('id:item-import-lut-film');
+  await app.waitUntil(() => imports.filter((x) => x.startsWith('@moga/film')).length === 3, { timeout: 3000 });
+  await clock.runFor(500);
   await app.waitFor('id:item-imported-lut-film', { timeout: 15000 });
+  await app.clock!.fastForward(180000);
+  await clock.runFor(500);
   await app.waitFor('id:item-imported-lut-warm', { timeout: 15000 });
   expect(imports).not.toContain('@moga/looks lut:cool');
 }, 120000);
@@ -97,6 +110,7 @@ test('a stop can lose to a write or a failure, and the next item starts once', a
   const imports: string[] = [];
   const cancelled: string[] = [];
   const app = await open('./market-import-entry.tsx', {
+    clock: {},
     locale: 'zh-CN',
     platform: 'macos',
     width: 720,
@@ -119,8 +133,8 @@ test('a stop can lose to a write or a failure, and the next item starts once', a
       },
       ['POST ' + ops + 'hub_import']: ({ body }: StubRequest) => {
         imports.push(JSON.parse(body!).items[0]);
-        if (imports.length === 2) return { delay: 4000, status: 400, body: GAVE_UP };
-        return { delay: imports.length === 1 ? 4000 : 100, body: { ok: true, result: {} } };
+        if (imports.length === 2) return { delay: 60000, status: 400, body: GAVE_UP };
+        return { delay: imports.length === 1 ? 60000 : 100, body: { ok: true, result: {} } };
       },
     },
   });
@@ -129,9 +143,11 @@ test('a stop can lose to a write or a failure, and the next item starts once', a
   await app.press('id:card-stop-item-lut-warm');
   await app.waitUntil(() => cancelled.length > 0, { timeout: 3000 });
   expect(imports).toEqual(['lut:warm']);
+  await app.clock!.fastForward(60000);
   await app.waitFor('id:item-imported-lut-warm', { timeout: 12000 });
   await app.press('id:card-stop-item-lut-cool');
   await app.waitUntil(() => cancelled.length === 2, { timeout: 3000 });
+  await app.clock!.fastForward(60000);
   await app.waitFor('id:card-retry-item-lut-cool', { timeout: 12000 });
   expect(cancelled).toEqual(['d-1', 'd-2']);
   await app.press('id:card-retry-item-lut-cool');
