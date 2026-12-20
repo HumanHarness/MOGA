@@ -15,12 +15,13 @@
 //   - cancel: cancelDownload(id) or the caller's signal stops it and removes what it had.
 //   - clean: a finished, failed-for-good or cancelled download leaves nothing behind; a part kept for resuming is
 //     removed after a day.
-//   - priority: at most `tuning.slots` requests are open at once, across every caller, so one asked for is never
-//     starved by many going on behind it. Each download says how much someone waits for it (`priority`): `now` a person
-//     asked for it (导入, opening a project), `soon` something on screen needs it, `later` it comes in the background
-//     (a project's large media, Chromium, a model). A free connection goes to the most urgent waiting, first come
-//     first; one more urgent than a running one, with none free, pauses the least urgent (its request is stopped, its
-//     part kept) and it carries on from there once a connection is free. Paused is `queued`, never a failed try.
+//   - priority: each download says how much someone waits for it (`priority`): `now` a person asked for it (导入,
+//     opening a project, a model or Chromium they need, live sync), `soon` something on screen needs it, `later` it
+//     comes in the background (a project's large media). `now` and `soon` are never held here: their callers already
+//     bound how many they open (a project opens 48 files at once, cloud-parallel.ts), and a cap shared with them would
+//     make opening a project of many small files wait on round trips. Background ones only use what is left: at most
+//     `tuning.background` at once, and none while a more urgent one is open; one that starts pauses them (the request
+//     is stopped, its part kept) and they carry on from there once it ends. Paused is `queued`, never a failed try.
 // Nothing here touches a project: callers download in an operation's prepare, before the project's lock is taken, and
 // only write the result under it.
 import crypto from 'node:crypto';
@@ -65,7 +66,7 @@ export type DownloadOptions = {
 export type Priority = 'now' | 'soon' | 'later';
 
 /** The waits and limits; tests make them short. */
-export const tuning = { retries: 5, backoffMs: 500, maxBackoffMs: 8000, stallMs: 30_000, progressMs: 100, keepPartMs: 24 * 3600_000, slots: 4 };
+export const tuning = { retries: 5, backoffMs: 500, maxBackoffMs: 8000, stallMs: 30_000, progressMs: 100, keepPartMs: 24 * 3600_000, background: 2 };
 
 export const downloadEvents = new EventEmitter();
 downloadEvents.setMaxListeners(0);
@@ -170,22 +171,27 @@ export function cancelDownload(id: string): Download {
 
 const RANK: Record<Priority, number> = { now: 0, soon: 1, later: 2 };
 type Slot = { rank: number; order: number; pause: AbortController; grant: () => void };
-/** The open requests, and those waiting for one (most urgent first, then first come). */
+/** The open requests, and the background ones waiting for one (first come first). */
 const running = new Set<Slot>();
 const waiting: Slot[] = [];
 let arrivals = 0;
+const urgentOpen = () => [...running].some((r) => r.rank < RANK.later);
+/** Whether a request of this rank may open now: anything more urgent than background always may. */
+function fits(rank: number) {
+  if (rank < RANK.later) return true;
+  return !urgentOpen() && [...running].filter((r) => r.rank === RANK.later).length < tuning.background;
+}
 function give() {
   waiting.sort((a, b) => a.rank - b.rank || a.order - b.order);
-  while (waiting.length && running.size < tuning.slots) {
-    const s = waiting.shift()!;
+  for (const s of waiting.slice()) {
+    if (!fits(s.rank)) continue;
+    waiting.splice(waiting.indexOf(s), 1);
     running.add(s);
     s.grant();
   }
-  // still waiting, and more urgent than the least urgent running: that one pauses and gives its connection up
-  const first = waiting[0];
-  if (!first) return;
-  const least = [...running].filter((r) => !r.pause.signal.aborted).sort((a, b) => b.rank - a.rank || b.order - a.order)[0];
-  if (least && least.rank > first.rank) least.pause.abort(new Paused());
+  // something more urgent is open: background ones give their connections up until it ends
+  if (!urgentOpen()) return;
+  for (const r of running) if (r.rank === RANK.later && !r.pause.signal.aborted) r.pause.abort(new Paused());
 }
 /** Waits for a connection; its pause signal aborts when a more urgent download takes it over. Release it once done. */
 async function connection(d: Live, signal: AbortSignal): Promise<{ pause: AbortSignal; release: () => void }> {
@@ -400,7 +406,7 @@ async function run(d: Live, key: string, o: DownloadOptions): Promise<Uint8Array
   // one whole pass over the file: a Transient failure is tried again (backoff), anything else ends the download
   // each request holds one of the shared connections while it is open (the top of this file: priority)
   const request = async () => {
-    if (running.size >= tuning.slots && d.status !== 'queued') {
+    if (!fits(RANK[d.priority]) && d.status !== 'queued') {
       d.status = 'queued';
       d.rate = 0;
       emit(d, o);
