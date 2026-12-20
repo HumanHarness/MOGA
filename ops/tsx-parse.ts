@@ -28,13 +28,16 @@ const ready = () => {
 
 /** The reader's answers (its JSON) by the text read, newest last. One open of a composition reads the same file many
  * times over (read_tsx, its summary and notes, the preview's source, the timeline's rows): each read past the first
- * parses the answer, never the file, so callers still get a tree of their own to change. Bounded by the texts' and
- * answers' length together. */
+ * parses the answer, never the file, so callers still get a tree of their own to change. Only a file long enough that
+ * reading it costs more than parsing its answer (from 64 KB: a few ms) is kept; together bounded by the texts' and
+ * answers' length. */
 // sched: exempt the same module reads in the tab, which has no accounts; a few files' answers, read again moments later
 const READ_BUDGET = 64 * 2 ** 20;
+const KEPT_FROM = 64 * 1024;
 const answers = { tree: new Map<string, string>(), lines: new Map<string, string>() };
 let held = 0;
 function answer(kind: keyof typeof answers, text: string, read: () => string): string {
+  if (text.length < KEPT_FROM) return read();
   const kept = answers[kind];
   const got = kept.get(text);
   if (got !== undefined) {

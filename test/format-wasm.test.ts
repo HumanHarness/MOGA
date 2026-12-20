@@ -87,7 +87,10 @@ test("a copy's own keys ($born) are ignored by print, and a tree that is not one
 });
 
 test('a file read again is answered from the first read, as a tree of its own each time', () => {
-  const text = 'export default (\n  <Composition id="c" width={64} height={36} fps={30} duration={1}>\n    <Rect id="r" x={1} />\n  </Composition>\n);\n';
+  // long enough to be kept (a few ms to read)
+  const rects = Array.from({ length: 4000 }, (_, i) => `    <Rect id="r${i}" x={${i}} />\n`).join('');
+  const text = `export default (\n  <Composition id="c" width={64} height={36} fps={30} duration={1}>\n    <Rect id="r" x={1} />\n${rects}  </Composition>\n);\n`;
+  assert.ok(text.length > 64 * 1024);
   const first = treeOf(text);
   first.root[0]!.children[0]!.attrs.x = '{999}';
   // the same text as another string: a tree equal to the first as read, not as changed
