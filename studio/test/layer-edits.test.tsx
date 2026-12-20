@@ -3,7 +3,7 @@ import { expect, open, test } from 'nsh/test';
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`layer shortcuts, editing focus and undo (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', {
+    const app = await open('./tsx-nodes-entry.tsx', {
       width: 1600,
       height: 1000,
       locale: 'en-US',
@@ -24,6 +24,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     const gone = (id: string) => app.waitUntil(() => !app.shows(id), { timeout: 10000 });
     const present = (id: string) => app.waitFor(id, { timeout: 10000 });
     await app.waitFor('id:rail-timeline', { timeout: 30000 });
+    await press('f6');
+    await present('id:tsx-phase-ready');
     await app.press('id:rail-timeline');
     await present(title);
     if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
