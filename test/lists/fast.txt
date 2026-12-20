@@ -232,6 +232,7 @@ test/library-sort.test.ts
 test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
+test/listed-sample.test.ts
 test/listen-volume.test.ts
 test/live-agent-attribution.test.ts
 test/live-agent-handoff.test.ts
