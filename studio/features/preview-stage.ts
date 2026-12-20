@@ -442,7 +442,8 @@ scopeEffect(() => {
     st().helloAt = 0;
   }
   const set = (html: string) => {
-    if (untracked(current) !== at) return;
+    // nor for a page of a kind no longer shown: the DOM stage's HTML landing after the engine page's would put it back
+    if (untracked(current) !== at || untracked(stagePage) !== page) return;
     // a new page starts with this HTML: the watchdog measures its silence from here
     st().startedAt = now();
     stageHtml.set(html);
