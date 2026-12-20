@@ -32,6 +32,7 @@ import { home } from './projects.ts';
 import { mogaAgent } from './user-agent.ts';
 import { Duration, Effect, Schedule } from 'effect';
 
+import { coded } from '../core/error-code.ts';
 import type { Download } from '../core/library.ts';
 export type { Download, DownloadStatus } from '../core/library.ts';
 
@@ -82,6 +83,7 @@ const pub = (d: Live | Download): Download => {
   return { ...rest };
 };
 const emit = (d: Live, o: DownloadOptions) => {
+  d.revision = (d.revision ?? 0) + 1;
   const v = pub(d);
   o.onProgress?.(v);
   downloadEvents.emit('download', v);
@@ -103,8 +105,9 @@ export function downloadGroup(
   o: { project?: string; signal?: AbortSignal; onProgress?: (d: Download) => void } = {},
 ) {
   const abort = new AbortController();
-  if (o.signal?.aborted) abort.abort(o.signal.reason);
-  else o.signal?.addEventListener('abort', () => abort.abort(o.signal!.reason ?? new CancelledError()), { once: true });
+  const onAbort = () => abort.abort(o.signal!.reason ?? new CancelledError());
+  if (o.signal?.aborted) onAbort();
+  else o.signal?.addEventListener('abort', onAbort, { once: true });
   const d = {
     id: `d-${crypto.randomBytes(4).toString('hex')}`,
     url,
@@ -155,6 +158,7 @@ export function downloadGroup(
     },
     /** it ended: done, or failed (cancelled when its signal was aborted) */
     end(e?: unknown) {
+      o.signal?.removeEventListener('abort', onAbort);
       d.status = !e ? 'done' : abort.signal.aborted ? 'cancelled' : 'failed';
       if (e) d.error = (e as Error).message;
       live.delete(d.id);
@@ -173,7 +177,7 @@ export function cancelDownload(id: string): Download {
     if (e) return e;
     throw new Error(`no download ${id} (downloads lists them)`);
   }
-  d.abort.abort(new CancelledError());
+  d.abort.abort(coded('download/cancelled', {}, 'the download was cancelled'));
   return pub(d);
 }
 

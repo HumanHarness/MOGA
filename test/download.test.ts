@@ -174,7 +174,7 @@ test('a download can be cancelled, and the same file asked twice is one download
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(listDownloads().filter((d) => d.status === 'downloading' || d.status === 'retrying').length, 1);
   cancelDownload(id);
-  await assert.rejects(p, /cancelled/);
+  await assert.rejects(p, { code: 'download/cancelled' });
   await assert.rejects(twin, /cancelled/);
   assert.equal(listDownloads().find((d) => d.id === id)?.status, 'cancelled');
   assert.deepEqual(parts(), []);
@@ -252,7 +252,7 @@ test('a background path waits at zero bytes, can be cancelled by group id and fe
         if (d.status === 'queued') cancelDownload(d.id);
       },
     });
-    await assert.rejects(fetch, /cancelled/);
+    await assert.rejects(fetch, { code: 'download/cancelled' });
     assert.ok(events.some((d) => d.url === 'later:' + file && d.status === 'queued' && d.received === 0));
     assert.equal(events.at(-1)?.status, 'cancelled');
     assert.equal(requests.length, 1);

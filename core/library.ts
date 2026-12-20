@@ -163,6 +163,8 @@ export type Download = {
   /** the project it is for (its folder), so a window shows only its own */
   project?: string;
   status: DownloadStatus;
+  /** Orders progress events and list snapshots of this download. */
+  revision?: number;
   received: number;
   /** null until the server says */
   total: number | null;
