@@ -202,7 +202,7 @@ function Island(props: { it: Item; x: number; end: number | null; row: number; t
   const left = () => Math.max(0, Math.min(props.x - MARK / 2, props.row - w()));
   return (
     <RightMenu items={() => saidMenu(it())} class="absolute" style={{ left: left(), top: props.top, height: MARK }} testID={`tick-menu-${it().key}`}>
-      <View {...pointing(it())}>
+      <View {...pointing(it())} onStartShouldSetResponder={() => true}>
         <Press
           onPress={() => noteFocused.set(null)}
           selected
@@ -242,7 +242,7 @@ function Mark(props: { it: Item; x: number; end: number | null; top: number }) {
       style={{ left: props.x - MARK / 2, top: props.top, width: w(), height: MARK }}
       testID={`tick-menu-${it().key}`}
     >
-      <View {...pointing(it())}>
+      <View {...pointing(it())} onStartShouldSetResponder={() => true}>
         <Press
           onPress={() => openSaid(it())}
           class={`h-6 flex-row items-center rounded-(--radius-full) ${l().box} hover:opacity-80`}
@@ -288,7 +288,7 @@ function Cluster(props: { items: Item[]; x: number; top: number; picked: (it: It
   const l = () => look({ picked: props.items.some(props.picked), unread: unread(), open: props.items.some((it) => it.open) }, lead());
   const label = () => tr('timeline.said_here', { n: props.items.length });
   return (
-    <View class="absolute" style={{ left: props.x - CHIP / 2, top: props.top, width: CHIP, height: MARK }}>
+    <View class="absolute" style={{ left: props.x - CHIP / 2, top: props.top, width: CHIP, height: MARK }} onStartShouldSetResponder={() => true}>
       <Popover
         open={open.get()}
         onOpenChange={({ open: o }) => open.set(o)}

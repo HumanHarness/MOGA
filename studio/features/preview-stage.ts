@@ -8,6 +8,7 @@ import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks
 import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
+import { noteStageFormat } from './preview-format';
 import { previewMapping } from './held-mapping';
 import {
   asksItself,
@@ -45,14 +46,9 @@ export type { Hit, Near, Picked } from './geometry-queries';
 export const st = perScope(() => ({
   web: null as WebViewRef | null,
   lastView: null as string | null,
-  /** The web version's media files the stage page has (path → stamp): each handed over once per page, not per load. */
   handed: new Map<string, string>(),
-  /** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
   loadAt: 0,
-  /** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
   loadSeq: 0,
-  /** What the last load asks the stage to show (`target()`), and what the stage has drawn: while they are the same, a
-   * new load is a refresh, drawn over the frame on screen with no cover. */
   observedInputs: undefined as string | null | undefined,
   loadKey: '',
   drawnKey: '',
@@ -65,28 +61,21 @@ export const st = perScope(() => ({
   unionKey: '',
   unionWait: undefined as ReturnType<typeof setTimeout> | undefined,
   nowAt: -1,
-  /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
   helloAt: 0,
   /** The last page address requested. A different project needs a fresh hello even for the same kind. */
   page: '' as string,
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-  /** How many times in a row the stage page was started again for staying silent; back to 0 once it draws. */
   restarts: 0,
-  /** When the current stage page was started, when it last said anything, and the last load handed to it (its seq,
-   * and when): what the watchdog measures silence from. */
   startedAt: 0,
   heardAt: 0,
   sentSeq: 0,
   sentAt: 0,
-  /** Frames reported by the stage during the current playback run, and when the first landed (ms). */
   playFrames: 0,
   playAt: 0,
-  /** When the Studio's playhead last followed the playing stage (ms), the time it was set to, and the stage's last time. */
   headAt: 0,
   headT: -1,
   lastT: -1,
   record: null as null | ((t: number, ended: boolean) => boolean),
-  /** The stall last noted from the stage's heartbeat (its phase), so one stall is one log entry. */
   stalled: '',
 }));
 /** Stage start and playback stall thresholds in ms (#679). */
@@ -107,7 +96,16 @@ function sendView() {
   const f = stageFrame()?.();
   const own = st();
   if (!f || !own.web || comparing()) return;
-  const view = JSON.stringify({ type: 'view', ...f });
+  const q = (n: number) => Math.round(n * 1000) / 1000;
+  const view = JSON.stringify({
+    type: 'view',
+    x: q(f.x),
+    y: q(f.y),
+    width: q(f.width),
+    height: q(f.height),
+    viewportWidth: f.viewportWidth,
+    viewportHeight: f.viewportHeight,
+  });
   if (view === own.lastView) return;
   own.web.postMessage(view);
   own.lastView = view;
@@ -230,6 +228,7 @@ function forget() {
   own.lastView = null;
   own.drawnKey = '';
   own.componentTags = null;
+  noteStageFormat(null);
   clearTimeout(own.refreshTimer);
   refreshing.set(false);
   refreshSlow.set(false);
@@ -483,6 +482,7 @@ export function onMessage(data: string) {
     clearTimeout(st().slowTimer);
     slow.set(false);
     st().drawnKey = st().loadKey;
+    noteStageFormat(m as { width?: number; height?: number; fps?: number; duration?: number });
     stageTracks.set(!!(m as { tracks?: boolean }).tracks);
     const chosen = paceChoices()[target()];
     post({ type: 'pace', realTime: chosen ?? null });
