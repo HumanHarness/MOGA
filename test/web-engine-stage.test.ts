@@ -191,7 +191,7 @@ export default () => <Rect id="pulse" w={[{at:0,value:40},{at:3,value:500}]} h={
   const events = await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard);
   assert.deepEqual(
     events.filter((event) => event.startsWith('loading ') || event === 'loaded'),
-    ['loading source', 'loading draw', 'loaded'],
+    ['loading source', 'loading fonts', 'loading compile', 'loading draw', 'loaded'],
   );
   assert.ok(requests.includes('/v1/blobs/' + manifest.hash + '?preview=1'));
   assert.ok(!requests.some((url) => url.includes('/builds/')));

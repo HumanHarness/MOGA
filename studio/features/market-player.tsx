@@ -115,6 +115,7 @@ export function Player(props: {
   aspect: number;
   title: string;
   ready?: boolean;
+  progress?: () => number;
   children: JSX.Element;
   /** In a page that scrolls (an item's or a package's own view): the frame as wide as the page, its height from its
    * aspect, rather than the largest that fits the room. */
@@ -150,7 +151,7 @@ export function Player(props: {
       </View>
       {props.ready === false ? (
         <View class="h-10 justify-center">
-          <LinearProgress testID={`${props.testID}-progress`} />
+          <LinearProgress value={props.progress} testID={`${props.testID}-progress`} />
         </View>
       ) : (
         <MediaBar time={props.time} title={props.title} testID={props.testID} />

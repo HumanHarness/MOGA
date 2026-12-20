@@ -55,7 +55,7 @@ function mount(i = item, native = false, detail = {}) {
       body +
       `
     web = view;
-    return { ready, phase, failed, content, message, own, doc, idle: () => drawing === undefined && pending === undefined };
+    return { ready, phase, completed, failed, content, message, own, doc, idle: () => drawing === undefined && pending === undefined };
   })()`,
     {
       view: { postMessage: (data) => posts.push(JSON.parse(data)) },
@@ -193,6 +193,12 @@ test('loading follows the current layer until first paint and ignores late progr
   assert.equal(s.phase(), 'start');
   s.send({ type: 'loading', seq: 1, phase: 'source' });
   assert.equal(s.phase(), 'source');
+  assert.equal(s.completed(), 1);
+  s.send({ type: 'loading', seq: 1, phase: 'fonts' });
+  assert.equal(s.completed(), 2);
+  s.send({ type: 'loading', seq: 1, phase: 'compile' });
+  s.send({ type: 'loading', seq: 1, phase: 'source' });
+  assert.equal(s.completed(), 3);
   s.send({ type: 'loading', seq: 1, phase: 'draw' });
   assert.equal(s.phase(), 'draw');
   assert.equal(s.timers.size, 0);

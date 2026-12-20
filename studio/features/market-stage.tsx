@@ -46,7 +46,9 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   const doc = signal<{ doc: unknown; tokens: unknown; duration?: number } | null>(null);
   const failed = signal('');
   const ready = signal(false);
-  const phase = signal<'start' | 'source' | 'draw'>('start');
+  const steps = ['start', 'source', 'fonts', 'compile', 'draw'] as const;
+  const phase = signal<(typeof steps)[number]>('start');
+  const completed = () => steps.indexOf(phase());
   const { page, engine, target } = marketStageTarget(props.i, WEB, native());
   const layer = page === 'engine-stage';
   const content = layer ? signal('') : html;
@@ -157,9 +159,10 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       return;
     }
     if (m.type === 'loading') {
-      if (layer && listening() && !ready() && m.seq === seq && (m.phase === 'source' || m.phase === 'draw')) {
-        phase.set(m.phase);
-        props.onDraw?.(m.phase === 'draw');
+      const next = steps.find((step) => step === m.phase);
+      if (layer && listening() && !ready() && m.seq === seq && next && steps.indexOf(next) > completed()) {
+        phase.set(next);
+        props.onDraw?.(next === 'draw');
       }
       return;
     }
@@ -210,6 +213,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
           aspect={aspect()}
           title={props.i.title}
           ready={ready()}
+          progress={layer ? () => completed() / steps.length : undefined}
           inline={props.inline}
           bodyWheel={props.bodyWheel}
           testID="market-preview"
@@ -241,7 +245,18 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
                 testID="market-preview-loading"
               >
                 <Text class="text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="market-preview-phase">
-                  {phase() === 'draw' ? tr('market.preview.drawing') : phase() === 'source' ? tr('market.preview.layer') : tr('common.loading')}
+                  {layer ? `${completed() + 1}/${steps.length}  ` : ''}
+                  {phase() === 'draw'
+                    ? tr('market.preview.drawing')
+                    : phase() === 'compile'
+                      ? tr('market.preview.compile')
+                      : phase() === 'fonts'
+                        ? tr('market.preview.fonts')
+                        : phase() === 'source'
+                          ? tr('market.preview.layer')
+                          : layer
+                            ? tr('market.preview.engine')
+                            : tr('common.loading')}
                 </Text>
               </View>
             )}
