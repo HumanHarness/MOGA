@@ -21,16 +21,21 @@ export default () => (
     uRate={rate}
     uSeed={seed}
     frag={`uniform sampler2D uIn;
-// hash: a whole number from whole numbers (each below 2^24), the same on every GPU. Every step is exact in 32-bit
-// floats, so neither a fused multiply-add nor another order of the sums changes it; a hash like fract(p * 123.34)
-// turns a last-bit difference between two GPUs' arithmetic into another value. Permutation polynomial mod 289.
-float m289(float x) { return x - floor(x * 0.0034602077) * 289.0; }
-float perm(float x) { x = m289(x); return m289((x * 34.0 + 10.0) * x); }
+// hash: 0 to 1 from whole numbers (each below 2^24), the same on every GPU. Each step is exact in 32-bit floats (whole
+// numbers below 2^24, kept mod the prime 4091), so neither a fused multiply-add nor another order of the sums changes
+// it; a hash like fract(p * 123.34) turns a last-bit difference between two GPUs' arithmetic into another value. Each
+// number is added in, then scrambled by an affine map and a cube, both one-to-one mod 4091.
+float m4091(float x) { return x - floor(x * 0.00024443903) * 4091.0; }
+float mixIn(float h, float v) {
+  h = m4091(h + v);
+  h = m4091(h * 1031.0 + 17.0);
+  return m4091(m4091(h * h) * h + 911.0);
+}
 float hash(vec3 p) {
-  vec3 hi = floor(p * 0.0034602077);
-  vec3 lo = p - hi * 289.0;
-  float h = perm(perm(perm(perm(perm(perm(lo.x) + hi.x) + lo.y) + hi.y) + lo.z) + hi.z);
-  return (h + 289.0 * (step(h, -0.5) - step(288.5, h))) * 0.0034602077;
+  vec3 hi = floor(p * 0.00024443903);
+  vec3 lo = p - hi * 4091.0;
+  float h = mixIn(mixIn(mixIn(mixIn(mixIn(mixIn(0.0, lo.x), hi.x), lo.y), hi.y), lo.z), hi.z);
+  return (h + 4091.0 * (step(h, -0.5) - step(4090.5, h))) * 0.00024443903;
 }
 // floor(a / b) for b > 0, exactly: a GPU's division may land a hair under a whole quotient, and two GPUs differently
 float wholeDiv(float a, float b) {
