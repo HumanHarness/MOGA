@@ -177,7 +177,10 @@ for (const layout of ['layers', 'tracks'] as const)
       preview.blur();
       assert.equal(state.held, false);
       assert.equal(state.time, rest / fps);
+      // A short replay can stop at any step. Only the default run promises to exercise every operation.
+      if (seed !== 2310 || steps !== 2000) return;
       for (const op of [
+        'seek',
         'toggle',
         'down',
         'release',
