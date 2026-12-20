@@ -21,7 +21,7 @@ import { TurnStream } from './live-turn.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { LiveUndo } from './live-undo.ts';
 import { overlap, Overs } from './live-over.ts';
-import { ANSWER_MS, AnswerWatch, helloWait } from './live-answer.ts';
+import { ANSWER_MS } from './live-answer.ts';
 import { branchHash } from '../core/branch-file.ts';
 import { LiveBranches, SnapshotJoin, liveFile, livePaths, pickFiles } from './live-files.ts';
 import { publish } from './branch-migrate.ts';
@@ -30,7 +30,7 @@ import { FileStamps } from './live-stamps.ts';
 import { Dropped } from './live-dropped.ts';
 import { moving, refused, roomErrorCode, spaceFull, Writes } from './live-report.ts';
 import { Arrived, Unread } from './live-unread.ts';
-import { Rejoin } from './live-rejoin.ts';
+import { LiveSession } from './live-session.ts';
 import { SyncSteps } from './live-steps.ts';
 import * as lazy from './live-lazy.ts';
 
@@ -58,33 +58,12 @@ export class LiveSync {
   /** True while this copy writes what the room sent, so those writes are not sent back. */ private writing = false;
   /** Everything this copy does with the files, one after another: what the room says, what is sent. */
   private chain: Promise<void> = Promise.resolve();
-  private connection?: { socket: Socket; lifetime: AbortController };
-  private get socket() {
-    return this.connection?.socket ?? null;
-  }
-  private timer: ReturnType<typeof setTimeout> | null = null;
   private stamps = new FileStamps(() => [this.dir, this.localPaths()]);
   /** a file gone from disk by design (a lazy copy's file left in the cloud, one still on its way), not removed here */
   private byDesign = (f: string) => this.away.has(f) || this.fetching.has(f);
-  private retry = 0;
   /** the room's `retry` answers in a row */ private refusals = 0;
-  /** the wait for the room's answer to the change on its way (live-answer.ts) */ private watch = new AnswerWatch();
   /** where this copy's time goes, in the log (live-steps.ts) */ private readonly steps: SyncSteps;
-  // A pending start owns the first hello until the parser is ready.
-  private session?: { ready: boolean; timers: Set<ReturnType<typeof setTimeout>> };
-  private get stopped() {
-    return !this.session;
-  }
-  private later(ms: number, fn: () => void) {
-    const session = this.session;
-    if (!session) return;
-    const timer = setTimeout(() => {
-      session.timers.delete(timer);
-      if (this.session === session) fn();
-    }, ms);
-    session.timers.add(timer);
-    return timer;
-  }
+  private session?: LiveSession;
   private needState = false;
   private dropped = new Dropped(() => this.dir);
   /** TSX files: held while they do not parse, canonical bytes (live-tsx.ts) */ private readonly tsx = new TsxFiles();
@@ -98,7 +77,7 @@ export class LiveSync {
   /** Media changed here that wait for the project's key (live-sealed.ts). */ private readonly key = new KeyWait((rel) => void this.o.media?.held?.(rel));
   /** What each file on its way was on disk when its fetch began (live-sealed.ts). */ private arriving = new FetchStamps();
   /** Bytes that arrived for a file that cannot be read now (live-unread.ts). */ private readonly arrived = new Arrived(() => this.dir);
-  /** Files here that cannot be read now (live-unread.ts). */ private readonly unread = new Unread(this.dirty, () => !this.stopped && this.schedule());
+  /** Files here that cannot be read now (live-unread.ts). */ private readonly unread = new Unread(this.dirty, () => this.session && this.schedule());
   private uploading: SyncStatus['uploading'];
   private incoming: Record<string, { done: number; total: number; name?: string }> = {};
   private received = new Map<string, number>();
@@ -113,7 +92,6 @@ export class LiveSync {
   readonly asks: LiveAsks;
   private fences: Fences;
   private turns = new TurnStream();
-  private rejoining: Rejoin;
   error?: string;
   /** the room's refusal as a code the Studio words (live-report.ts) */ private code: ReturnType<typeof roomErrorCode>;
   get state(): SyncState {
@@ -125,14 +103,13 @@ export class LiveSync {
     this.room = room;
     this.o = o;
     this.steps = new SyncSteps(room);
-    this.rejoining = new Rejoin(() => this.rejoin(), o.recheck);
     // the files this copy brings in get ids no other copy can give (media-ids.ts)
     if (!o.share) namesWithCopies(dir);
     this.asks = new LiveAsks(o, {
       send: (m) => this.send(m),
       failed: (error) => this.queue(() => (this.state === 'live' ? this.receive({ t: 'error', error }) : undefined)),
       live: () => this.state === 'live' && this.reading === null && !o.share,
-      pending: (file) => !!this.timer || this.dirty.has(file) || !!flightOf(this.link)?.changes.some((c) => c.file === file),
+      pending: (file) => !!this.session?.gathering || this.dirty.has(file) || !!flightOf(this.link)?.changes.some((c) => c.file === file),
       finished: (done) => {
         this.poke();
         this.queue(done);
@@ -178,7 +155,7 @@ export class LiveSync {
     if (this.o.keep) this.release ??= ownCopy(path.join(this.dir, '.moga', 'sync.lock'));
     // started again (paused after LINK_GIVE_UP_MS offline): what was written while stopped is measured, as after a restart
     if (this.link.s !== 'connecting' && this.shadow) for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
-    const session = { ready: false, timers: new Set<ReturnType<typeof setTimeout>>() };
+    const session = new LiveSession(() => this.rejoin(), this.o.recheck);
     this.session = session;
     this.stamps.start(() => this.schedule());
     this.fences.start();
@@ -198,21 +175,18 @@ export class LiveSync {
   }
   stop() {
     if (!this.session) return;
-    for (const timer of this.session.timers) clearTimeout(timer);
+    this.session.stop();
     this.session = undefined;
-    this.timer = null;
     this.unread.stop();
     this.active.clear();
     this.release?.();
     this.release = undefined;
-    this.rejoining.clear();
     this.stamps.stop();
     this.key.stop();
     this.fences.stop();
     this.arrived.clear();
     this.turns.stop();
     this.gone();
-    this.detach(true);
   }
   status(): SyncStatus {
     return {
@@ -245,7 +219,7 @@ export class LiveSync {
 
   /** Something wrote this path (absolute): sent to the room once the writes around it are done. */
   noteWrite(abs: string) {
-    if (this.stopped || this.writing || this.o.share) return;
+    if (!this.session || this.writing || this.o.share) return;
     const rel = path.relative(this.dir, abs).split(path.sep).join('/');
     if (rel.startsWith('..') || path.isAbsolute(rel)) return;
     this.schedule(); // anything heard (a lock, a commit): every file's stamp is looked at again before the next send
@@ -290,13 +264,10 @@ export class LiveSync {
   /** Sends what is held back once nothing holds it (a turn ended). */
   poke = () => void (this.dirty.size && this.schedule());
   private schedule() {
-    if (this.timer) return;
-    this.timer =
-      this.later(this.o.gather ?? 30, () => {
-        this.timer = null;
-        if (!this.writing && !this.o.share) this.writes.touch(this.looked());
-        this.queue(() => this.flush());
-      }) ?? null;
+    this.session?.schedule(this.o.gather ?? 30, () => {
+      if (!this.writing && !this.o.share) this.writes.touch(this.looked());
+      this.queue(() => this.flush());
+    });
   }
   private queue(fn: () => void | Promise<void>) {
     this.chain = this.chain
@@ -328,7 +299,7 @@ export class LiveSync {
       else if (this.asks.fencing()) return;
       if (!ready.length) return;
       const local = this.read(ready);
-      const all = this.key.hold(this.dir, diffFiles(shadow, local, ready, { keys: this.keys }), ready, shadow, () => !this.stopped && this.schedule());
+      const all = this.key.hold(this.dir, diffFiles(shadow, local, ready, { keys: this.keys }), ready, shadow, () => this.session && this.schedule());
       for (const f of ready) if (same(shadow[f], local[f]) && !this.unread.held(f)) this.writes.agree(f);
       this.undo.observe(this.rev);
       const { changes, from: current } = this.kept.batch(all, this.o, this.snapshot.pending, run === undefined ? undefined : ready, shadow);
@@ -343,13 +314,13 @@ export class LiveSync {
     // the run's lease, as it is while this change is measured (a lease ends only in this copy's turn of messages)
     const flight = await this.kept.next(out.changes, refactor, theirs?.size ? undefined : this.asks.lease());
     // the socket dropped meanwhile: never sent (the kept record says so: the room never applied that number)
-    if (this.link.s !== 'idle' || !this.socket) return;
+    const s = this.session?.socket;
+    if (this.link.s !== 'idle' || !s) return;
     const send = () => {
       const sending: Link = { s: 'sending', flight };
       this.link = move(this.link, sending);
-      const s = this.socket!;
-      const still = () => this.link === sending && this.socket === s;
-      this.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => (this.steps.timeout(flight.seq), this.lost(s, true)));
+      const still = () => this.link === sending && this.session?.socket === s;
+      this.session?.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => (this.steps.timeout(flight.seq), this.lost(s, true)));
       this.writes.sent(seen); // pending again only once written again, a write since the read included
       const over = this.overs.take(out.changes, this.shadow!);
       const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
@@ -375,68 +346,43 @@ export class LiveSync {
       if (spaceFull(failed.error)) this.full = failed.file;
       this.link = move(this.link, { s: 'idle' });
       this.emit();
-      this.later(30_000, () => this.schedule());
+      this.session?.later(30_000, () => this.schedule());
       return;
     }
     // the socket dropped meanwhile: never sent, so nothing is unsure; the change is still on disk and measured again
     send();
   }
   private open() {
-    const l = this.link;
-    const unsure = l.s === 'offline' || l.s === 'connecting' || l.s === 'error' ? l.unsure : undefined;
+    const unsure = this.link.s === 'error' ? this.link.unsure : unsureOf(this.link);
     this.link = move(this.link, { s: 'connecting', ...(unsure ? { unsure } : {}) });
     const opening = this.link;
     this.emit();
     if (this.link !== opening) return;
-    const lifetime = new AbortController();
-    const s = this.o.connect(lifetime.signal);
-    this.connection = { socket: s, lifetime };
-    s.onopen = () => {
-      if (lifetime.signal.aborted) return;
-      this.retry = 0;
-      this.send(this.kept.hello(this.o, this.shadow && !this.needState ? this.rev : undefined));
-    };
-    s.onmessage = (e) => {
-      if (lifetime.signal.aborted) return;
-      let m: FromRoom;
-      try {
-        m = JSON.parse(String(e.data)) as FromRoom;
-      } catch {
-        return;
-      }
-      // what a socket this copy gave up said is not heard: the next hello's answer has it
-      this.queue(() => (!lifetime.signal.aborted ? (this.steps.in(m), this.receive(m)) : undefined));
-    };
-    s.onerror = () => {};
-    s.onclose = () => !lifetime.signal.aborted && this.lost(s);
+    this.session?.open(
+      this.o,
+      () => this.send(this.kept.hello(this.o, this.shadow && !this.needState ? this.rev : undefined)),
+      (fn) => this.queue(fn),
+      (m) => (this.steps.in(m), this.receive(m)),
+      (s) => this.lost(s),
+    );
   }
 
   /** Asks the room again after it turned this copy away (live_sync_reconnect, or the backoff in live-rejoin.ts). */
   rejoin() {
     if (!this.session?.ready || this.link.s !== 'error') return;
-    this.rejoining.clear();
-    this.detach(true);
+    this.session.rejoining.clear();
+    this.session.detach(true);
     this.open();
-  }
-
-  private detach(close: boolean) {
-    this.watch.clear();
-    if (!this.connection) return;
-    const { socket: s, lifetime } = this.connection;
-    this.connection = undefined;
-    lifetime.abort();
-    s.onopen = s.onmessage = s.onclose = s.onerror = null;
-    if (close) s.close();
   }
 
   /** The socket is lost (close: let go here, the room having applied none of the change on its way, `retry`, or never
    * answered): offline, and hello again later; what is still changed here is sent then (its answer says what landed). */
   private lost(s: Socket, close = false) {
-    if (this.socket !== s) return;
-    this.detach(close);
-    if (this.stopped || this.link.s === 'error') return;
+    if (this.session?.socket !== s) return;
+    this.session.detach(close);
+    if (!this.session || this.link.s === 'error') return;
     this.gone();
-    this.later(helloWait(this.retry++, this.refusals), () => this.open());
+    this.session?.retryHello(this.refusals, () => this.open());
     this.emit();
   }
 
@@ -456,8 +402,8 @@ export class LiveSync {
   private send(m: ToRoom) {
     if (m.t === 'change' || m.t === 'resync') Object.assign(m, support(this.o));
     if (m.t === 'change' && this.snapshot.pending.size) m.recover = [...this.snapshot.pending];
-    if (this.socket) this.steps.out(m);
-    this.socket?.send(JSON.stringify(m));
+    if (this.session?.socket) this.steps.out(m);
+    this.session?.socket?.send(JSON.stringify(m));
   }
   private emit() {
     this.steps.state(this.state);
@@ -488,7 +434,7 @@ export class LiveSync {
     }
     if (m.t === 'error' && m.code === 'retry') {
       this.refusals++;
-      if (this.socket) this.lost(this.socket, true);
+      if (this.session?.socket) this.lost(this.session.socket, true);
       return;
     }
     if (m.t === 'error' && m.code === 'read') {
@@ -503,8 +449,8 @@ export class LiveSync {
       this.error = m.error;
       this.code = roomErrorCode(m);
       // a member let go may be added back, and nothing tells this copy: it asks again, less and less often
-      if (m.code === 'access') this.rejoining.refused(this.socket);
-      this.detach(true);
+      if (m.code === 'access') this.session?.rejoining.refused(this.session.socket);
+      this.session?.detach(true);
       this.emit();
       return;
     }
@@ -569,7 +515,7 @@ export class LiveSync {
       await this.kept.settle(joined);
       if (this.link !== joined) return;
       this.error = this.code = undefined;
-      this.rejoining.joined();
+      this.session?.rejoining.joined();
       if (l.s === 'connecting') this.asks.joined();
       this.emit();
       this.agreed();
@@ -634,7 +580,7 @@ export class LiveSync {
       }
       this.link = move(this.link, { s: 'idle' });
       this.error = this.code = undefined;
-      this.rejoining.joined();
+      this.session?.rejoining.joined();
       this.asks.joined();
       this.emit();
       this.agreed();
@@ -734,8 +680,8 @@ export class LiveSync {
     const going = this.active.get(key);
     if (going) return going;
     const session = this.session;
-    const again = () => (this.arrived.sweep(this.fetching), !this.stopped && same(this.fetching.get(f), want) && this.fetch(f, want, from));
-    const later = (ms: number) => this.session === session && this.later(ms, again)?.unref?.();
+    const again = () => (this.arrived.sweep(this.fetching), this.session && same(this.fetching.get(f), want) && this.fetch(f, want, from));
+    const later = (ms: number) => this.session === session && this.session?.later(ms, again)?.unref?.();
     const job = (async () => {
       // none: kept from a try before (Arrived), not fetched again; null: tried again soon (a cut download resumes)
       const progress = (done: number) => this.session === session && (this.received.set(f, done), this.emit());

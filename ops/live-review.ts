@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkedPath } from './branch-migrate.ts';
-import type { SyncStatus } from './live-options.ts';
+import type { Fenced } from '../core/sync-ask.ts';
 
 const root = ['.moga', 'fence-review'];
 export function markReview(dir: string, ask: string, chat: string, files: string[]) {
@@ -15,10 +15,10 @@ export function markReview(dir: string, ask: string, chat: string, files: string
   }
 }
 
-export function pendingReview(dir: string): NonNullable<SyncStatus['fenced']> {
+export function pendingReview(dir: string): Fenced[] {
   const base = checkedPath(dir, ...root);
   if (!fs.existsSync(base)) return [];
-  const entries = new Map<string, NonNullable<SyncStatus['fenced']>[number]>();
+  const entries = new Map<string, Fenced>();
   function walk(parts: string[]) {
     for (const item of fs.readdirSync(path.join(base, ...parts), { withFileTypes: true })) {
       if (item.isDirectory()) {
