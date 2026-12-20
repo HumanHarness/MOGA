@@ -1,4 +1,5 @@
 ------------------------ MODULE DeleteKeys ------------------------
+\* ops/registry/tsx-timeline.ts and core/tsx-time.ts guard deletion together.
 EXTENDS Integers
 CONSTANT Fault
 VARIABLES reason, curve, picked, doc, phase

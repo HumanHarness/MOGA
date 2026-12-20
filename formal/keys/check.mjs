@@ -1,9 +1,9 @@
 // Model-checks formal/keys/Keyframes.tla (an element's keyframes edited on several copies at once under live sync) with
 // TLC, once per config, and compares each result with what the config is expected to give; formal/tlc.mjs runs it.
-import path from 'node:path';
+import { deletion } from './check-delete.mjs';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 /** What each config gives on the code (see .agents/skills/verify-live-sync, Keyframes). */
 const EXPECT = {
@@ -41,6 +41,7 @@ const INTERLEAVED = {
 };
 
 check(here, 'Keyframes', EXPECT, [
+  { module: 'DeleteKeys', expect: deletion },
   { module: 'Ranges', expect: { Ranges: 'pass', WholeCurve: 'Kept violated', WholeUndo: 'Kept violated' } },
   { module: 'Interleaved', expect: INTERLEAVED },
 ]);
