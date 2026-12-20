@@ -412,8 +412,8 @@ function show(i: number) {
 }
 readIdentity.advertised = () => !!info()?.tsxOrigins;
 readIdentity.confirm = (path, origin) => {
-  const tab = tabs()[active()];
-  if (tab?.kind === 'tsx' && tab.name === path && !tab.origin) tabs.update((list) => list.map((x) => (x === tab ? { ...x, origin } : x)));
+  const tab = activeTab();
+  if (tab?.kind === 'tsx' && tab.name === path && tab.origin !== origin) tabs.update((list) => list.map((x) => (x === tab ? { ...x, origin } : x)));
 };
 
 /** Opens a composition or an asset in a tab, or goes to its tab when it is open already. */

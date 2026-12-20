@@ -12,9 +12,8 @@ import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { afterYes } from '../ui/ask';
 import { RENAMED, renameItem } from './rename-item';
 import { copy } from './copy';
-import { dropGone } from './drop-gone';
+import { dropGone, dropMissing } from './drop-gone';
 import { missingFiles, openMissing, refetch, relink } from './missing';
-import type { Gone } from './tabs-gone';
 import { startPublishFolder, startPublish, startPublishItems } from './publish';
 import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
@@ -255,8 +254,10 @@ async function deleteRows(rows: Row[], w: Win) {
   try {
     for (const r of rows) {
       await w.run(() => DELETE[r.kind]!(r, w));
-      // what it was is gone from the preview too: its tabs close, its pins go
-      if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') w.run(() => dropGone([{ kind: r.kind as Gone['kind'], name: r.name }]));
+      // Another composition may already have taken the deleted one's name.
+      const kind = r.kind;
+      if (kind === 'composition') await w.run(dropMissing);
+      else if (kind === 'asset' || kind === 'reference') w.run(() => dropGone([{ kind, name: r.name }]));
     }
     w.run(() => tell(rows.length > 1 ? tr('menu.library.deleted_n', { n: rows.length }) : tr('menu.library.deleted', { name: rows[0]!.title })));
   } catch (e) {

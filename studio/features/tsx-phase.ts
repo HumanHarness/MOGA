@@ -157,6 +157,11 @@ export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
     return [{ ...front, asked: next.asked, draining: keep }, out];
   }
   if (e.type === 'rename' && e.from && (front.path !== e.from || !matches(front, e))) return [s, []];
+  // A library open can discover only on read that this file already has a save in flight.
+  if (e.type === 'read' && e.origin && front.flight?.read && e.n === front.flight.n && !front.origin) {
+    const back = draining.find((x) => x.origin === e.origin);
+    if (back) return [{ ...back, path: front.path, asked: s.asked, owed: true, draining: draining.filter((x) => x !== back) }, []];
+  }
   if (e.type === 'close' || (e.type === 'open' && (e.path !== front.path || !matches(front, e)))) {
     const back = e.type === 'open' ? draining.find((x) => x.path === e.path && matches(x, e)) : undefined;
     const keep = draining.filter((x) => x !== back);

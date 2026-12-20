@@ -9,13 +9,11 @@ import { here, perScope } from '../scope';
 import { active, closeTabsWhere, info, moveTabView, switchTab, tabs, type Tab } from '../store';
 import { pinKey, pins, renamePins, unpin } from './pins';
 import { compositionOf } from './history-list';
-import { type Commit, missing, destinations, sameVersion, showsAny, trackedItem, type Gone } from './tabs-gone';
+import { type Commit, missing, destinations, sameVersion, showsAny, trackedItem } from './tabs-gone';
 
 /** Closes the tabs that show what `gone` names, and takes off its pins. */
-export function dropGone(gone: Gone[]) {
+export function dropGone(gone: { kind: 'asset' | 'reference'; name: string }[]) {
   if (!gone.length) return;
-  for (const file of [tsxState(), ...(tsxState().draining ?? [])])
-    if (file.path && showsAny({ kind: 'tsx', name: file.path }, gone)) tsxEvent({ type: 'abandon', path: file.path, origin: file.origin });
   closeTabsWhere((t) => showsAny(t, gone));
   for (const p of pins()) if (showsAny(p, gone)) unpin(p);
 }

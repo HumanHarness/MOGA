@@ -37,7 +37,7 @@ function publish(shelf: Shelf, restore = false) {
     }
 }
 function report(shelf: Shelf, error: unknown) {
-  for (const w of untracked(scopes)) if (loaded(w).shelf === shelf) w.run(() => tellError(tr('error.pins_storage'), error));
+  for (const w of untracked(scopes)) if (loaded(w).shelf === shelf) w.run(() => tellError(tr('preview.pins_storage'), error));
 }
 function persist(shelf: Shelf) {
   const { key, list } = shelf;
