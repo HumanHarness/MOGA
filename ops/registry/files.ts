@@ -2,6 +2,7 @@
 // few MB at a time (upload_part), so the person sees its bytes go in and no request holds a whole video as text, then
 // import_file (upload=<id>) takes the whole file. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
+import { cachedFrames } from '../engine-baked.ts';
 import { sourceUses } from './source-uses.ts';
 import os from 'node:os';
 import path from 'node:path';
@@ -153,6 +154,11 @@ export const FILE_OPERATIONS: Operation[] = [
       'List each placement of one media file by composition and element. Includes literal TSX sources with their node when applicable. Skips unreadable compositions.',
     positional: ['path'],
     run: (ctx, i) => sourceUses(ctx.project, i.path),
+  }),
+  rpcOperation('cached_frames', {
+    fr: 'FR1',
+    description: 'Which of up to 256 native preview frame files are present on disk, without changing their eviction order.',
+    run: (ctx, i) => cachedFrames(ctx.project.dir, i.names),
   }),
   rpcOperation('media_state', {
     fr: 'FR1',

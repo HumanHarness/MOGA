@@ -34,6 +34,20 @@ export function bakedFramePath(projectDir: string, name: string, kind: BakedKind
   return NAME.test(name) ? path.join(projectDir, FOLDER[kind], name) : null;
 }
 
+// Check only final names, off the drawing thread. A queued write, a .part or a directory is no evidence.
+export async function cachedFrames(projectDir: string, names: string[]): Promise<string[]> {
+  if (names.length > 256) throw new Error('Too many frame names');
+  const found = await Promise.all(
+    names.map(async (name) => {
+      const file = bakedFramePath(projectDir, name);
+      if (!file) return false;
+      const stat = await fs.promises.lstat(file).catch(() => null);
+      return stat?.isFile() && stat.size > 32;
+    }),
+  );
+  return names.filter((_, i) => found[i]);
+}
+
 /** Which of `names` (without `.rgba.z`) are kept, for a baker that skips frames it has already. */
 export function keptFrames(projectDir: string, names: string[], kind: BakedKind = 'engine'): string[] {
   return names.filter((n) => {
