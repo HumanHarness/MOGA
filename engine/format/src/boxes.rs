@@ -350,9 +350,13 @@ pub fn boxes(
         if !ids.contains(&m.id.as_str()) {
             continue;
         }
-        // Repeated draws of one node share a box, but two layers may each own a node with the same id.
+        // A Glow or Shadow draws its input through multiple inner groups. Only the outermost owner
+        // distinguishes two copies of a layer, even when each also draws its nodes repeatedly.
         let within = holding(every, m);
-        if out.iter().any(|b| b.id == m.id && b.within == within) {
+        if out
+            .iter()
+            .any(|b| b.id == m.id && b.within.last() == within.last())
+        {
             continue;
         }
         let run = &frame.items[m.start..m.end];

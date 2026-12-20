@@ -79,18 +79,28 @@ async function compiled(ctx: Context, rel: string) {
  * one with no length of its own ends with its parent. */
 function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
-  const walk = (list: TsxElement[], parent: string | undefined, at: number | undefined, until: number | undefined) => {
+  // Bare ids stay stable unless the same node occurs under different top-level owners.
+  const owner = new Map<string, string>();
+  const shared = new Set<string>();
+  const collect = (e: TsxElement, root: string) => {
+    if (owner.has(e.id) && owner.get(e.id) !== root) shared.add(e.id);
+    owner.set(e.id, root);
+    for (const c of e.children ?? []) collect(c, root);
+  };
+  for (const e of els) collect(e, e.id);
+  const walk = (list: TsxElement[], parent: string | undefined, at: number | undefined, until: number | undefined, root?: string) => {
     for (const e of list) {
       const start = at === undefined ? undefined : at + (e.start ?? 0);
       const end = start !== undefined && e.duration !== undefined ? start + e.duration : e.start === undefined ? until : undefined;
-      by.set(e.id, {
+      const layer = root && shared.has(e.id) ? root : undefined;
+      by.set(layer ? layer + '/' + e.id : e.id, {
         kind: e.kind,
-        ...(parent ? { in: parent } : {}),
+        ...(parent ? { in: layer ?? parent } : {}),
         ...(start !== undefined ? { start } : {}),
         ...(end !== undefined ? { end } : {}),
         ...(e.composition ? { composition: e.composition } : {}),
       });
-      walk(e.children ?? [], e.id, start, end);
+      walk(e.children ?? [], e.id, start, end, root ?? e.id);
     }
   };
   walk(els, undefined, 0, duration);
@@ -118,7 +128,11 @@ async function drawn(ctx: Context, rel: string, c: Compiled, by: ReturnType<type
   const shown = (frame: TsxBox[]) =>
     frame
       .filter((b) => b.visible)
-      .map((b) => ({ element: b.id, ...(by.get(b.id)?.in ? { in: by.get(b.id)!.in } : {}), box: boxOf(b), asset: null, good: [], bad: [] }))
+      .map((b) => {
+        const owner = b.within.at(-1);
+        const parent = (owner && by.get(owner + '/' + b.id)?.in) || by.get(b.id)?.in;
+        return { element: b.id, ...(parent ? { in: parent } : {}), box: boxOf(b), asset: null, good: [], bad: [] };
+      })
       .filter((e) => !i.region || overlaps(e.box, i.region));
   const placed = <E extends { box: NearBox }>(e: E) => ({ ...e, ...geometry(e.box, c.width, c.height) });
   const framesAt = async (times: number[]) => {
@@ -142,8 +156,9 @@ async function drawn(ctx: Context, rel: string, c: Compiled, by: ReturnType<type
     (await framesAt(times)).forEach((frame, k) => {
       const at = +times[k]!.toFixed(3);
       for (const e of shown(frame)) {
-        const had = seen.get(e.element);
-        if (!had) seen.set(e.element, { ...e, from: at, to: at });
+        const key = e.in ? e.in + '/' + e.element : e.element;
+        const had = seen.get(key);
+        if (!had) seen.set(key, { ...e, from: at, to: at });
         else {
           had.to = at;
           const moved = e.box.x !== had.box.x || e.box.y !== had.box.y || e.box.w !== had.box.w || e.box.h !== had.box.h;
@@ -188,7 +203,10 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
     const tree = readTsx(ctx.project.dir, rel).tree;
     const found = findElement(tree, i.element);
     if ('why' in found) throw refused(found);
-    whole = { path: found.path.join('/'), tsx: { id: found.el.id, tag: found.el.tag, attrs: found.el.attrs, ...by.get(found.el.id) } };
+    whole = {
+      path: found.path.join('/'),
+      tsx: { id: found.el.id, tag: found.el.tag, attrs: found.el.attrs, ...(by.get(found.path.slice(1).join('/')) ?? by.get(found.el.id)) },
+    };
   }
   // an element alone: where it sits half-way through its time, so one call answers "where is it"
   const t = i.t ?? (whole ? +(((whole.tsx.start ?? 0) + (whole.tsx.end ?? c.duration)) / 2).toFixed(3) : undefined);
@@ -287,8 +305,9 @@ export async function tsxElementParams(
   const found = findElement(tree, i.element);
   if ('why' in found) throw refused(found);
   const el = found.el;
-  const known = index(c.elements, c.duration).get(el.id);
   const path = found.path.slice(1).join('/');
+  const by = index(c.elements, c.duration);
+  const known = by.get(path) ?? by.get(el.id);
   // A split keeps the node ids of both layers. Only the full path identifies which clock and values to read.
   const shared = found.path.length > 2 && 'why' in findElement(tree, el.id);
   const span = shared ? windowOf(tree, found.path) : null;

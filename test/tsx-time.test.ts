@@ -380,7 +380,7 @@ test('a split refuses a keyframe lookup it cannot retime before writing either p
   assert.equal(fs.readFileSync(file, 'utf8'), source);
 });
 
-function splitFixture(x: string) {
+function splitFixture(x: string, glow = true) {
   const rel = 'compositions/layers.tsx';
   const dir = tmpProject();
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
@@ -390,8 +390,8 @@ function splitFixture(x: string) {
     <Layer id="card" x={${x}} y={120}>
       <Rect id="r" w={[{at:0,value:40},{at:2,value:240}]} h={30} fill="#ffddee" />
       <Draw id="draw" in={[ref("r")]} />
-      <Glow id="glow" in={ref("draw")} radius={(t)=>4 + t * 6} />
-      <Output id="out" in={ref("glow")} />
+      ${glow ? '<Glow id="glow" in={ref("draw")} radius={(t)=>4 + t * 6} />' : ''}
+      <Output id="out" in={ref("${glow ? 'glow' : 'draw'}")} />
     </Layer>
   </Composition>`,
   );
@@ -427,16 +427,27 @@ test('a split refuses wiggle because the expression reads time implicitly', asyn
   await assert.rejects(split('30f'), /wiggle/);
   assert.deepEqual(await box(84), before);
 });
-test('overlapping pasted layers each have a child box and the same local node ids', async () => {
-  const { ctx, dir, rel } = splitFixture('100');
-  await registry.run('paste_elements', { composition: 'layers', elements: ['card'], at: 1 }, ctx);
-  const result = await tsxBoxesAt(dir, rel, [1.5]);
-  assert.ok('frames' in result);
-  assert.deepEqual(
-    result.frames[0]!.filter((b) => b.id === 'r').map((b) => b.w),
-    [190, 90],
-  );
-});
+for (const glow of [false, true])
+  test(`overlapping layers each have one box for the same node id (glow=${glow})`, async () => {
+    const { ctx, dir, rel } = splitFixture('100', glow);
+    await registry.run('paste_elements', { composition: 'layers', elements: ['card'], at: 1 }, ctx);
+    const result = await tsxBoxesAt(dir, rel, [1.5]);
+    assert.ok('frames' in result);
+    assert.deepEqual(
+      result.frames[0]!.filter((b) => b.id === 'r').map((b) => b.w),
+      [190, 90],
+    );
+    const frame = (await registry.run('elements_at', { composition: 'layers', t: 1.5 }, ctx)) as {
+      elements: { element: string; in?: string; box: { w: number } }[];
+    };
+    assert.deepEqual(
+      frame.elements.filter((e) => e.element === 'r').map((e) => [e.in, e.box.w]),
+      [
+        ['card', 190],
+        ['card-2', 90],
+      ],
+    );
+  });
 
 test('a child on its group’s clock keeps the expression time after a split', async () => {
   const dir = tmpProject(),

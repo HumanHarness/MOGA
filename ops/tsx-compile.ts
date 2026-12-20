@@ -41,6 +41,7 @@ export type TsxSummary = {
  * box's corners in frame pixels (top left, top right, bottom right, bottom left). */
 export type TsxBox = {
   id: string;
+  within: string[];
   w: number;
   h: number;
   anchorX: number;
