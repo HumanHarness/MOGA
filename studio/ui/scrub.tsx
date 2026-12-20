@@ -5,20 +5,7 @@
 // Slider out of the rest of the Studio.
 import { inContent } from './zoom';
 import { scrubCursor, VALUE_DRAG } from './cursors';
-import {
-  Animated,
-  cleanup,
-  computed,
-  createAnimatedValue,
-  Easing,
-  effect,
-  signal,
-  Text,
-  untracked,
-  View,
-  type GestureResponderEvent,
-  type KeyEvent,
-} from 'nsh';
+import { computed, signal, Text, View, type GestureResponderEvent, type KeyEvent } from 'nsh';
 import { Input, Slider as BaseSlider } from 'nsh/base';
 import { LOOK, type Label } from './labels';
 import { Dashed } from './dashed';
@@ -138,52 +125,6 @@ function adjustable(s: () => Scrub) {
  * pointer's travel (a swipe across the track is the whole range). lg is the play bar's height, sm a row in a list.
  * `time`: it moves time (a play bar), under the hand cursor (cursors.ts scrubCursor).
  */
-/** The played position (px) of a bar whose value advances by itself, one unit a second (a film playing), as one
- * animated value: the native animation moves it with no render, at `rate` frames a second when given (the film's: the
- * handle moves with the picture, and the screen is not redrawn at its own rate for it alone). The values coming in (a few
- * a second) only set it again when it drifted from them by more than two frames, when it starts and when the bar changes
- * width. */
-function glider(
-  value: () => number,
-  on: () => boolean,
-  max: () => number,
-  width: () => number,
-  x: (v: number) => number,
-  min: () => number,
-  rate: () => number | undefined,
-) {
-  const glide = createAnimatedValue(0);
-  let run: { stop(): void } | null = null;
-  let from = 0,
-    since = 0,
-    w = 0,
-    range = '';
-  const go = (v: number) => {
-    run?.stop();
-    from = v;
-    w = width();
-    range = `${min()}:${max()}`;
-    since = performance.now();
-    glide.set(x(v));
-    const anim = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear, frameRate: rate() });
-    run = anim;
-    void anim.start();
-  };
-  effect(() => {
-    const v = value();
-    if (!on() || !width()) {
-      run?.stop();
-      run = null;
-      return;
-    }
-    // a bar whose ends moved (the timeline zoomed, or turned to its next page) glides from where the value is on it now
-    const ends = `${min()}:${max()}`;
-    if (!run || width() !== w || ends !== range || Math.abs(v - (from + (performance.now() - since) / 1000)) > 2 / 30) untracked(() => go(v));
-  });
-  cleanup(() => run?.stop());
-  return glide;
-}
-
 export function Slider(
   props: Scrub & {
     label: string;
@@ -199,9 +140,6 @@ export function Slider(
     ranges?: { from: number; to: number; look?: Label; dashed?: boolean }[];
     testID?: string;
     handleTestID?: string;
-    /** The value is advancing by itself, one unit a second (a film playing): the handle and track glide there on every
-     * frame by themselves, drawn by the native animation, not by each value they are given. */
-    playing?: boolean;
     /** How fast a drag moves the value with these modifiers held, against the pointer's travel (1: under the pointer):
      * the play bar's Alt slow and Shift fast (time-view.ts timeSpeed). Read on every move, so a key pressed mid-drag
      * changes the speed from there on. */
@@ -261,17 +199,6 @@ export function Slider(
     ));
   };
   const s = (): Scrub => props;
-  const glide = glider(
-    () => props.value,
-    () => !!props.playing,
-    () => props.max,
-    width,
-    x,
-    () => props.min,
-    // a play bar's step is a film frame
-    () => (props.time && props.step > 0 ? 1 / props.step : undefined),
-  );
-  const clip = `absolute left-0 right-0 ${lg ? 'h-4' : 'h-2'} overflow-hidden ${lg ? 'rounded-(--radius-sm)' : 'rounded-(--radius-full)'}`;
   return (
     <View
       class={`${lg ? 'h-11' : 'h-7'} min-w-0 flex-1 justify-center rounded-(--radius-xs) focus-visible:bg-surface-container-high`}
@@ -316,40 +243,13 @@ export function Slider(
       onResponderTerminate={() => held.set(false)}
       testID={props.testID}
     >
-      <If
-        when={props.playing && width() > 0}
-        else={
-          <>
-            {seg(0, x(props.value) - gap(), true)}
-            {seg(x(props.value) + gap(), width(), false)}
-            {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to), r.look, r.dashed))}
-          </>
-        }
-      >
-        {/* each part a whole track's width, slid by the animated x and cut by the track's outline: the played part ends
-            a gap before the handle, the rest starts a gap after it */}
-        <View class={clip} style={{ pointerEvents: 'none' }}>
-          <View
-            class={`absolute top-0 bottom-0 rounded-r-(--radius-xs) bg-primary`}
-            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(-gap() - width()) }] }}
-          />
-          <View
-            class={`absolute top-0 bottom-0 rounded-l-(--radius-xs) bg-surface-container-highest`}
-            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(gap()) }] }}
-          />
-        </View>
-        {(props.ranges ?? []).map((r) => (
-          <View
-            class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) ${!r.look ? 'bg-tertiary' : r.dashed ? '' : LOOK[r.look].fill}`}
-            style={{ left: x(r.from), width: Math.max(2, x(r.to) - x(r.from)), opacity: r.look ? 1 : 0.85, pointerEvents: 'none' }}
-          />
-        ))}
-      </If>
+      {seg(0, x(props.value) - gap(), true)}
+      {seg(x(props.value) + gap(), width(), false)}
+      {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to), r.look, r.dashed))}
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{
-          left: props.playing && width() > 0 ? 0 : x(props.value),
-          transform: props.playing && width() > 0 ? [{ translateX: glide }] : undefined,
+          left: x(props.value),
           // a value outside the range shown (the play bar zoomed in away from the playhead) has no handle on it
           opacity: handleVisible() ? 1 : 0,
           pointerEvents: 'none',

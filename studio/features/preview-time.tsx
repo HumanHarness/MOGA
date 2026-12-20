@@ -116,6 +116,7 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           <RangeBand from={from()} to={end()} width={width()} fps={previewTime.fps()} />
         </If>
         <Slider
+          // Follow the same samples as the ruler. Exact playback can hold or slow between them.
           value={Math.max(full().from, Math.min(playhead(), full().to))}
           min={from()}
           max={end()}
@@ -135,8 +136,6 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           ranges={changedRanges()}
           testID="playbar"
           handleTestID="playbar-handle"
-          // a layer's tab plays its element's stretch over and over: the bar glides there too
-          playing={playing()}
         />
         <TrimBar from={from()} to={end()} />
         {/* the selection toolbar's start and end: handles of their own on the track, each dragged along (time-chips.tsx) */}
