@@ -54,6 +54,13 @@ export class FfmpegError extends Error {
  * is asked for progress lines (`-progress pipe:2`), so a long encode that is moving is never taken for a stalled one. */
 export const runFfmpeg = (cmd: string, args: string[], o: RunOptions = {}): Promise<string> => runFfmpegBytes(cmd, args, o).then((b) => b.toString());
 
+let placed: ((pid: number) => void) | undefined;
+/** Has every ffmpeg this process starts from now on placed by `place` as it starts: the speech process keeps its
+ * decoders off the efficiency cores as it keeps itself (ops/speech/priority.ts), which Windows does not pass on. */
+export function placeChildren(place: (pid: number) => void): void {
+  placed = place;
+}
+
 type RunOptions = {
   signal?: AbortSignal;
   stallMs?: number;
@@ -92,6 +99,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
   live.add(p);
   // it may stop reading once it has what it needs (one picture): how it ends says whether that went well
   p.stdin?.on('error', () => {}).end(o.input);
+  if (p.pid) placed?.(p.pid);
   if (o.background && p.pid) {
     try {
       os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW);

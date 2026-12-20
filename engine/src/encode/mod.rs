@@ -179,6 +179,9 @@ pub struct Settings {
     pub ten_bit: bool,
     /// Ask VideoToolbox to favour speed over quality for HEVC when supported.
     pub prioritize_speed: bool,
+    /// Threads a software encoder runs on: the export's share of the device's cores (`ops/cores.ts`, #2103). None:
+    /// the encoder's own choice (libx264's is 1.5 per core, past what the computer has beside anything else).
+    pub threads: Option<u32>,
 }
 
 impl Settings {
@@ -198,6 +201,7 @@ impl Settings {
             encoded: false,
             ten_bit: false,
             prioritize_speed: false,
+            threads: None,
         }
     }
 
