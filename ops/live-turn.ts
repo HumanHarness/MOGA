@@ -10,9 +10,8 @@ export class TurnStream {
 
   /** A chat's file was written (`abs`) while its turn runs here (`held` says whether it still does): goes out within a
    * second. */
-  note(rel: string, abs: string, holds: ((rel: string) => boolean) | undefined, send: (chat: string, messages: unknown[]) => void) {
+  note(rel: string, abs: string, held: () => boolean, send: (chat: string, messages: unknown[]) => void) {
     const chat = /^chats\/([^/]+)\.json$/.exec(rel)?.[1];
-    const held = () => !!holds?.(rel);
     if (chat && held()) this.wrote(chat, abs, held, (messages) => send(chat, messages));
   }
   wrote(chat: string, abs: string, held: () => boolean, send: (messages: unknown[]) => void) {

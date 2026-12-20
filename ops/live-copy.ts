@@ -225,7 +225,8 @@ export class LiveSync {
     if (rel.startsWith('..') || path.isAbsolute(rel)) return;
     this.schedule(); // anything heard (a lock, a commit): every file's stamp is looked at again before the next send
     this.writes.touchPath(rel, this.localPaths(), this.shadow, this.carries);
-    this.turns.note(rel, abs, this.o.holds, (chat, messages) => this.send({ t: 'turn', chat, messages }));
+    const held = () => !!this.o.holds?.(rel);
+    this.turns.note(rel, abs, held, (chat, messages) => this.send({ t: 'turn', chat, messages }));
   }
 
   ask(chat: string, home: Device, input: Record<string, unknown>): Ask {
