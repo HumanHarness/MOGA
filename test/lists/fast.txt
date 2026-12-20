@@ -387,6 +387,7 @@ test/server-unblocked.test.ts
 test/settings-rpc.test.ts
 test/setup-nsh.test.ts
 test/sfx.test.ts
+test/shape-tool-monkey.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
 test/sound-heard.test.ts

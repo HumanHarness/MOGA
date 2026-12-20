@@ -22,7 +22,7 @@ export type Lane = { id: string; number: number; locked: boolean; sync: boolean;
 /** What sits in a track and is never drawn, so it has no place in time on it. */
 const UNTIMED = new Set(['Note', 'Section', 'Marker']);
 
-export const isTrackTree = (tree: TsxTree): boolean => {
+export const isTrackTree = (tree: Pick<TsxTree, 'root'>): boolean => {
   const src = tree.root[0]?.attrs.timeline;
   if (src === undefined) return false;
   const v = valueOf(src);
@@ -131,7 +131,7 @@ export function unlocked(lane: Lane, clip?: string, what = 'it'): void {
 }
 
 /** Every id in the composition, so a new clip's is unique in it (I2). */
-export function idsIn(tree: TsxTree): Set<string> {
+export function idsIn(tree: Pick<TsxTree, 'root'>): Set<string> {
   const out = new Set<string>();
   const walk = (els: TsxEl[]) => {
     for (const e of els) {
