@@ -222,7 +222,12 @@ function forget() {
   refreshSlow.set(false);
   ready.set(false);
 }
-export const stageHtml = scoped('');
+// A TSX tab can mount its frame before the engine page arrives. Never mount the previous page under the new base URL.
+const fetchedStage = scoped<{ at: string; page: string; html: string } | null>(null);
+export const stageHtml = scopedComputed(() => {
+  const fetched = fetchedStage();
+  return fetched && fetched.at === base() && fetched.page === stagePage() ? fetched.html : '';
+});
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
 export const playbackFps = scoped<number | null>(null);
 /** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
@@ -352,9 +357,13 @@ export function retry() {
   if (!st().helloAt) {
     st().startedAt = now();
     const w = here();
-    const html = untracked(stageHtml);
-    stageHtml.set('');
-    queueMicrotask(() => w.run(() => stageHtml.set(html)));
+    const fetched = untracked(fetchedStage);
+    fetchedStage.set(null);
+    queueMicrotask(() =>
+      w.run(() => {
+        if (!untracked(fetchedStage)) fetchedStage.set(fetched);
+      }),
+    );
     forget();
   }
   reload();
@@ -445,7 +454,7 @@ scopeEffect(() => {
     if (untracked(current) !== at || untracked(stagePage) !== page) return;
     // a new page starts with this HTML: the watchdog measures its silence from here
     st().startedAt = now();
-    stageHtml.set(html);
+    fetchedStage.set({ at, page, html });
   };
   const w = here();
   // MOGA in the phone app: the stage opens as a page of the engine's site (stageSrc), not as this HTML
@@ -475,8 +484,7 @@ export function onMessage(data: string) {
   if (m.seq === undefined || m.seq === st().loadSeq) proxyFeedback(m);
   if (unplayable(m)) return;
   if (m.type === 'hello') {
-    // a page of the other kind is the one the web view is leaving (stage-view.tsx keeps it until the new page's HTML
-    // arrives): what it would be handed it cannot draw. The page that replaces it says hello in its turn.
+    // A late hello from the previous page cannot authorize a load on its replacement.
     if ((m.engine ? 'engine-stage' : 'stage') !== untracked(stagePage)) return;
     st().helloAt = now();
     // a new page has none of the files the one before was handed
