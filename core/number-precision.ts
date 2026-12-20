@@ -167,6 +167,13 @@ export function shownNumber(v: number, decimals: number): string {
   return String(n === 0 ? 0 : n);
 }
 
+/** How many characters the longest number from min to max takes, with `decimals` decimals: what a field beside a slider
+ * keeps room for, so it never resizes the slider while a drag changes the number. */
+export function longestNumber(min: number, max: number, decimals: number): number {
+  const whole = (n: number) => String(Math.trunc(Math.abs(n))).length + (n < 0 ? 1 : 0);
+  return Math.max(whole(min), whole(max)) + (decimals > 0 ? 1 + decimals : 0);
+}
+
 /** A number as a field being typed in shows it: as written, without float dust (0.1 + 0.2 is 0.3). */
 export function typedNumber(v: number): string {
   return Number.isFinite(v) ? String(+v.toPrecision(12)) : '';
