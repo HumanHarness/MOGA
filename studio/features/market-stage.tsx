@@ -244,7 +244,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
                 style={{ pointerEvents: 'none' }}
                 testID="market-preview-loading"
               >
-                <Text class="text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="market-preview-phase">
+                <Text class="tabular-nums text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="market-preview-phase">
                   {layer ? `${completed() + 1}/${steps.length}  ` : ''}
                   {phase() === 'draw'
                     ? tr('market.preview.drawing')
