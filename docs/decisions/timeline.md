@@ -862,7 +862,12 @@ desktop preview is now drawn natively by the engine, so the bar went with the DO
 - **A layer may start before 0 and end after the composition's end.** A 10 s layer at `start: -2s` shows its own 2 s at
   the composition's 0. `I1` becomes `start < end` (with `0 ≤ in`); what lies outside `[0, duration)` is never drawn or
   heard. The lanes scroll a little past both ends so such a bar is seen, and its part outside is drawn on the lane's
-  outside tone.
+  outside tone. Past the end, the lanes and the ruler run on to the last clip's end, so a clip moved or trimmed
+  wholly past the end is still seen and dragged back: the zoom that fits the composition stays (it does not jump as a
+  clip goes out there), and the scrollbar shows and scrolls to the rest; what lies past the end is drawn under the
+  outside tone (`PastEndBand`), and the playhead and the work area stay in the composition. At minimum zoom a scroll
+  away from zero still leaves Fit the whole composition available. Playback follows an offscreen playhead again on the
+  next play, including at that zoom.
 - **Source range.** Unchanged from [§7.4](#interactions): a composition, video or sound layer shows its whole source,
   the part it plays solid and the rest translucent (a nested composition B of 0–10 s used for its 2–3 s at A's 4–5 s
   shows 2–3 s solid at 4–5 s, and B's 0–2 s and 3–10 s translucent either side).

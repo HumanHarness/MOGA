@@ -48,7 +48,7 @@ import { iconOfClip, iconOfRow, isFolder, labelOfClip, labelOfRow, lookOfRow } f
 import { KEY_ROW, KeyChip, keyItemsOf, KeyPopover, keyRowOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
-import { WorkAreaBand } from './timeline-range';
+import { PastEndBand, WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { keyedElements, opened, pickedClip, rows, type RowEdit } from './timeline-rows';
 import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
@@ -120,10 +120,9 @@ const nameOf = (r: TimelineRow) => r.name ?? r.label;
 
 function TimelinePane() {
   const tall = signal(0);
-  const length = timeLength;
   // time on the lanes (timeline-view.ts): their content is the whole composition at the zoom, `width` points wide, and
   // is scrolled `scrollPx` points left inside the lanes' window, so a point inside it is a moment at any zoom
-  const width = () => length() * pps();
+  const width = () => timeLength() * pps();
   const x = (t: number) => t * pps();
   const shown = (): PanelRow[] => {
     const q = query().trim().toLowerCase();
@@ -172,7 +171,7 @@ function TimelinePane() {
             <ColumnHeads />
           </View>
           <View style={{ width: GAP }} />
-          <TimeRuler length={length} fps={() => rows()?.fps ?? 30} width={width} x={x} scroll={scrollPx} />
+          <TimeRuler length={timeLength} fps={() => rows()?.fps ?? 30} width={width} x={x} scroll={scrollPx} />
         </View>
         {/* a wheel here zooms or scrolls time (§7.16); it only listens around the rows' scroll, which still scrolls them */}
         <View
@@ -224,6 +223,7 @@ function TimelinePane() {
                       );
                     }}
                   </Each>
+                  <PastEndBand x={x} testID="timeline-lanes-past-end" />
                   <NewTrackLine />
                   {/* a box being drawn to pick the keyframes inside it, or from a lane's empty space the elements it touches */}
                   <If when={drawnBox()}>

@@ -16314,6 +16314,12 @@
       "file": "studio/features/timeline-panel.tsx"
     },
     {
+      "id": "timeline-lanes-past-end",
+      "panel": "timeline",
+      "kind": "PastEndBand",
+      "file": "studio/features/timeline-panel.tsx"
+    },
+    {
       "id": "timeline-lanes-window",
       "panel": "timeline",
       "kind": "View",
