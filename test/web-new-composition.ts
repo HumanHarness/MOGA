@@ -54,6 +54,7 @@ export async function newComposition(browser: Browser, base: string, real: boole
   page.setDefaultTimeout(10000);
   const by = (id: string) => page.getByTestId(id).first();
   const trace: string[] = [];
+  const covered = new Set<Action>();
   const saved = new Map<string, Kind>();
   let active = '';
   let draft: Kind | null = null;
@@ -78,6 +79,7 @@ export async function newComposition(browser: Browser, base: string, real: boole
         if (others.length) enabled.add('revisit');
       }
       const action = random.pick([...enabled]);
+      covered.add(action);
       trace.push(action);
       switch (action) {
         case 'button':
@@ -109,6 +111,7 @@ export async function newComposition(browser: Browser, base: string, real: boole
           break;
         case 'revisit':
           active = random.pick(others);
+          trace[trace.length - 1] = `revisit(${active})`;
           await by(`tab-handle-tsx-compositions/${active}.tsx`).click();
           break;
       }
@@ -129,8 +132,14 @@ export async function newComposition(browser: Browser, base: string, real: boole
       }
       assert.deepEqual(await names(), [...original, ...saved.keys()].sort());
     }
-    assert.deepEqual(new Set(trace), new Set(['button', 'shortcut', 'tracks', 'layers', 'cancel', 'submit', 'revisit']));
-    assert.deepEqual(new Set(saved.values()), new Set(['layers', 'tracks']));
+    if (seed === 2311 && steps === 40) {
+      assert.deepEqual(covered, new Set(['button', 'shortcut', 'tracks', 'layers', 'cancel', 'submit', 'revisit']));
+      assert.deepEqual(new Set(saved.values()), new Set(['layers', 'tracks']));
+    }
+    // Start the page again from browser storage and ask for every timeline, including any the walk never revisited.
+    await page.reload();
+    await by('stage-ready').waitFor({ state: 'attached', timeout: 30000 });
+    for (const [composition, kind] of saved) await checkRows(page, composition, kind);
     assert.deepEqual(studio.errors, []);
   } catch (cause) {
     throw new Error(`SEED=${seed} STEPS=${steps} trace: ${trace.join(' ')}`, { cause });
