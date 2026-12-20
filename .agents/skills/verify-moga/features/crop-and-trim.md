@@ -35,6 +35,7 @@ frame during a trim and returns on release. Hold **R** during a drag to reverse 
 before the pointer, then try the other order. Repeat with the switch off. Escape or switching windows cancels a trim.
 Check that pressing R in the search field types the letter.
 
-Run `nsh test --target web test/edge-follow.test.tsx` from `studio` for the panel in both layouts without a server.
+From `studio`, run `node -e "require('node:fs').mkdirSync('../out/studio-nsh', { recursive: true })"` to prepare the screenshot folder.
+Then run `nsh test --target web test/edge-follow.test.tsx` for the panel in both layouts without a server.
 From the root run `node formal/edge-follow/check.mjs` and
 `SEED=2310 STEPS=2000 node --import ./test/home.ts --test test/edge-follow.test.ts test/key-presets.test.ts`.
