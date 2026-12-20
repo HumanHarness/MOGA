@@ -301,7 +301,7 @@ export const reviewed = {
   membership: {
     person: [
       'hub_org_create hub_org_checkout hub_org_cancel hub_org_rename hub_org_delete hub_org_invite',
-      'hub_org_revoke hub_org_role hub_org_remove hub_org_leave',
+      'hub_org_revoke hub_org_role hub_org_remove hub_org_leave hub_org_ending',
     ].join(' '),
   },
   participants: { person: 'presence presence_set' },

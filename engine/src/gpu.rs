@@ -224,7 +224,7 @@ enum Kind {
     /// A blend that reads the backdrop, with source, optional mask and backdrop targets.
     Blend(usize, Option<usize>, usize),
     /// a picture, sampled from the texture of this picture id
-    Picture(u64, u64),
+    Picture(u64, u64, bool),
     /// one direction of a Gaussian blur, read from the texture at this target
     Blur(usize),
     /// a filter's shader over the layer it reads ([`FilterJob`]), drawn once in its bounds
@@ -331,7 +331,9 @@ pub struct Renderer {
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
     blend: wgpu::RenderPipeline,
-    pictures: wgpu::RenderPipeline,
+    srgb_pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
+    pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
+    with_picture: wgpu::PipelineLayout,
     blur: wgpu::RenderPipeline,
     group2: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -350,7 +352,7 @@ pub struct Renderer {
     observation: Option<Box<Observation>>,
     layout_budget_percent: u32,
     /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
-    presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    presents: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
     /// NVDEC's frames copied into this device's memory on the GPU (`linux_surface`); None when this device cannot take
     /// them, or once it failed to
     #[cfg(all(feature = "libav", target_os = "linux"))]
@@ -422,6 +424,19 @@ impl Renderer {
     /// an encoder takes them as they are (`encode::Convert::new` `encoded`).
     pub fn delivers_codes(&self) -> bool {
         self.view.is_some()
+    }
+
+    /// [`Renderer::with_output`], or what the device refused while making it: a shader or pipeline its backend could
+    /// not build (D3D12's compiler refusing a shader, #2262). Made with [`Renderer::with_output`] alone, such a
+    /// renderer is handed to the device's uncaptured-error handler and draws nothing, so a window that keeps it shows
+    /// an empty frame and no reason.
+    pub async fn checked(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        output: wgpu::TextureFormat,
+    ) -> Result<Self, Refused> {
+        let made = device.clone();
+        refused_while(&made, move || Self::with_output(device, queue, output)).await
     }
 
     /// A renderer whose frames go out in `output`, the format of a window's surface (Bgra8Unorm on most), rather than
@@ -542,36 +557,8 @@ impl Renderer {
             bind_group_layouts: &[Some(&group0), Some(&group2), Some(&group2)],
             immediate_size: 0,
         });
-        let pipeline = |layout: &wgpu::PipelineLayout,
-                        vs: &str,
-                        fs: &str,
-                        format: wgpu::TextureFormat,
-                        blend: Option<wgpu::BlendState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(fs),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(vs),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fs),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+        let pipeline = |layout, vs, fs, format, blend| {
+            render_pipeline(&device, &shader, layout, vs, fs, format, blend)
         };
         let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         // a `<Shader>`: one triangle over its texture, its fragment shader reading one uniform block
@@ -632,11 +619,21 @@ impl Renderer {
             immediate_size: 0,
         });
         let blend = pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None);
-        let pictures = pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over);
+        // Cold WebGPU compilation of the colour transforms in picture_fs can stall
+        // even a vector-only preview. Keep native startup behaviour unchanged.
+        let pictures = std::sync::OnceLock::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        pictures.get_or_init(|| pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over));
         let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
         let presents = [output, FORMAT]
             .into_iter()
-            .map(|f| (f, present_pipeline(&device, &shader, &with_layer, f)))
+            .filter(|_| !cfg!(target_arch = "wasm32"))
+            .map(|f| {
+                (
+                    (f, true),
+                    present_pipeline(&device, &shader, &with_layer, f, true),
+                )
+            })
             .collect();
         #[cfg(windows)]
         let opened = crate::windows_surface::enable(&device).then(HashMap::new);
@@ -656,6 +653,8 @@ impl Renderer {
             masked,
             blend,
             pictures,
+            srgb_pictures: Default::default(),
+            with_picture,
             blur,
             group2,
             sampler,
@@ -730,12 +729,12 @@ impl Renderer {
     }
 
     /// The present pass for a target in `format`, made the first time a frame is presented into one.
-    fn present_for(&mut self, format: wgpu::TextureFormat) {
-        if self.presents.contains_key(&format) {
+    fn present_for(&mut self, format: wgpu::TextureFormat, full: bool) {
+        if self.presents.contains_key(&(format, full)) {
             return;
         }
-        let p = present_pipeline(&self.device, &self.shader, &self.with_layer, format);
-        self.presents.insert(format, p);
+        let p = present_pipeline(&self.device, &self.shader, &self.with_layer, format, full);
+        self.presents.insert((format, full), p);
     }
 
     fn texture(&self, width: u32, height: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -796,8 +795,11 @@ impl Renderer {
     }
 
     fn draw_into(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
+        // WebGPU compiles the entire reachable OCIO interpreter even when the
+        // uniform selects ordinary output. A view change must select a new pipeline.
+        let full_output = !cfg!(target_arch = "wasm32") || self.view.is_some();
         if let Some(view) = view {
-            self.present_for(view.texture().format());
+            self.present_for(view.texture().format(), full_output);
         }
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
@@ -1038,7 +1040,17 @@ impl Renderer {
                     } else {
                         id
                     };
-                    add(&mut passes, Kind::Picture(id, raw), boxes.len() as u32);
+                    // These producers supply sRGB samples (see uv_t below). Keep the
+                    // general conversion for any placement with a Log or CST node.
+                    let srgb = cfg!(target_arch = "wasm32")
+                        && b.picture & (crate::SHADER_PICTURE | crate::OUTSIDE_PICTURE) != 0
+                        && b.log.is_none()
+                        && b.cst.is_none();
+                    add(
+                        &mut passes,
+                        Kind::Picture(id, raw, srgb),
+                        boxes.len() as u32,
+                    );
                     grow(
                         &mut open,
                         clamp_bounds(
@@ -1642,8 +1654,23 @@ impl Renderer {
                         rp.set_bind_group(2, &surface(mask.unwrap_or(*d)).read, &[]);
                         rp.set_bind_group(3, &surface(*backdrop).read, &[]);
                     }
-                    Kind::Picture(id, raw) => {
-                        rp.set_pipeline(&self.pictures);
+                    Kind::Picture(id, raw, srgb) => {
+                        let (pipe, fs) = if *srgb {
+                            (&self.srgb_pictures, "srgb_picture_fs")
+                        } else {
+                            (&self.pictures, "picture_fs")
+                        };
+                        rp.set_pipeline(pipe.get_or_init(|| {
+                            render_pipeline(
+                                &self.device,
+                                &self.shader,
+                                &self.with_picture,
+                                "picture_vs",
+                                fs,
+                                WORK,
+                                Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                            )
+                        }));
                         let t = &self.textures[id];
                         if let Some(o) = self.observation.as_deref_mut() {
                             o.mip_bindings += usize::from(t.mips.is_some());
@@ -1689,7 +1716,7 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            rp.set_pipeline(&self.presents[&format]);
+            rp.set_pipeline(&self.presents[&(format, full_output)]);
             rp.set_bind_group(0, group, &[0]);
             rp.set_bind_group(1, &surface(0).read, &[]);
             rp.draw(0..3, 0..1);
@@ -2587,6 +2614,42 @@ fn texels_per_pixel(b: &PicturePrim, width: u32, height: u32) -> f64 {
     (a * w).hypot(bb * h).max((c * w).hypot(d * h)) / scale
 }
 
+fn render_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    vs: &str,
+    fs: &str,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(fs),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fs),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 /// Pictures (not shaders' or pages') the frame draws at under half their size somewhere: they are sampled from a mip
 /// chain, as a browser samples a picture it shrinks, rather than shimmering as every other texel is skipped.
 /// The present pass into a target in `format`, dithered at the target's own depth (colour.wgsl dither): an
@@ -2596,9 +2659,15 @@ fn present_pipeline(
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
+    full: bool,
 ) -> wgpu::RenderPipeline {
+    let entry = if full {
+        "present_fs"
+    } else {
+        "present_output_fs"
+    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("present_fs"),
+        label: Some(entry),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
@@ -2608,7 +2677,7 @@ fn present_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("present_fs"),
+            entry_point: Some(entry),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: None,
@@ -3240,6 +3309,67 @@ mod tests {
         assert!((mid - c).abs() < 2., "{mid} vs {c}");
         drop(painter);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// What a device refuses while something is made reaches the caller, not the uncaptured-error handler.
+    #[test]
+    fn checked_returns_what_the_device_refused() {
+        let instance = wgpu::Instance::default();
+        let (_, device, _) = pollster::block_on(device(&instance, None)).unwrap();
+        let refused = pollster::block_on(refused_while(&device, || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("refused"),
+                source: wgpu::ShaderSource::Wgsl("fn f() -> f32 { return nothing; }".into()),
+            })
+        }))
+        .expect_err("an unparsable shader is refused");
+        assert!(
+            refused.message.contains("create_shader_module")
+                && refused.message.contains("'refused'"),
+            "{refused}"
+        );
+        let made = pollster::block_on(refused_while(&device, || 7));
+        assert_eq!(made.unwrap(), 7);
+    }
+
+    /// Every backend this machine has makes the renderer without an error and draws a picture with it: D3D12 on
+    /// Windows too, which the Studio's preview takes there and once drew nothing on (#2262).
+    #[test]
+    fn a_renderer_draws_on_every_backend_this_machine_has() {
+        let mut drew = vec![];
+        for backends in [
+            wgpu::Backends::VULKAN,
+            wgpu::Backends::DX12,
+            wgpu::Backends::METAL,
+        ] {
+            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                backends,
+                ..wgpu::InstanceDescriptor::new_without_display_handle()
+            });
+            let Ok((adapter, device, queue)) = pollster::block_on(device(&instance, None)) else {
+                eprintln!("skipped {backends:?}: no device");
+                continue;
+            };
+            let name = adapter.get_info().name;
+            let mut r = pollster::block_on(Renderer::checked(device, queue, FORMAT))
+                .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the renderer: {e}"));
+            let red = crate::media::Picture::new(
+                4,
+                4,
+                crate::media::Layout::Rgba8,
+                [255, 0, 0, 255].repeat(16),
+                0,
+            );
+            let rgba = drawn_by(&mut r, red, 2.0, 8, [0.0, 0.0, 0.0, 1.0]);
+            let middle = &rgba[(4 * 8 + 4) * 4..][..3];
+            assert!(
+                middle[0] > 240 && middle[1] < 15 && middle[2] < 15,
+                "{backends:?} ({name}) drew {middle:?}"
+            );
+            drew.push(format!("{backends:?} ({name})"));
+        }
+        eprintln!("drew on {drew:?}");
+        assert!(!drew.is_empty(), "no backend had a device");
     }
 
     /// Black and white columns a texel wide: what shimmers most when shrunk.
@@ -3956,6 +4086,43 @@ pub fn taken(
     what: &str,
 ) -> Result<wgpu::SubmissionIndex, String> {
     index.ok_or_else(|| format!("the GPU did not take {what}"))
+}
+
+/// What a device refused while something was made on it ([`Renderer::checked`]): wgpu's own words, the backend's
+/// compiler output included.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Refused {
+    pub message: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// `make`'s result, or the first error the device reported while it ran: out of memory, an internal error (a backend
+/// compiler's) or a validation error, caught in error scopes so they never reach the uncaptured-error handler.
+async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Refused> {
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let made = make();
+    // scopes pop innermost first
+    let errors = [
+        memory.pop().await,
+        internal.pop().await,
+        validation.pop().await,
+    ];
+    match errors.into_iter().flatten().next() {
+        None => Ok(made),
+        Some(error) => Err(Refused {
+            message: error.to_string(),
+        }),
+    }
 }
 
 pub async fn device(

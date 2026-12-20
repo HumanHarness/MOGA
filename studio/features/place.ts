@@ -18,6 +18,7 @@ import { focusedMap } from './graph-focus';
 import { openProperty } from './open-property';
 import { RELEASES } from './download';
 import { errorWords } from './error-words';
+import { homeHref, readHome } from '../../core/home-link.ts';
 
 /** The address this page was opened at: what it names is opened as the app starts (App.tsx start). */
 export const incoming: Place = WEB ? parsePlace(UrlScheme.url() ?? (globalThis as unknown as { top?: { location: { href: string } } }).top?.location.href) : {};
@@ -59,9 +60,11 @@ let last = '';
 /** Puts where the first window is into the web page's address (launch.ts calls it as that changes). */
 export function writeAddress(p: Place) {
   if (!WEB || !ready()) return;
-  const now = UrlScheme.url();
+  const now = globalThis.top?.location.href ?? UrlScheme.url();
   if (!now) return;
-  const href = placeHref(now, p);
+  const home = readHome(now);
+  if (home && !opensProject(p)) return void (last = now);
+  const href = placeHref(home && home !== 'home' ? homeHref(now, 'home') : now, p);
   if (href === last || href === now) return void (last = href);
   last = href;
   void UrlScheme.setUrl(href);
