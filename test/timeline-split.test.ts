@@ -128,3 +128,27 @@ test('split_element: refused on a locked element, and on a stale base when the e
   await run('set_layers', { composition: 'lk', elements: ['a'], label: 'red' });
   assert.equal((await run('split_element', { composition: 'lk', element: 'b', at: 1, base: now })).added, 'b-2');
 });
+
+test('split preserves named curves and settling springs on every JSON frame', async () => {
+  await put('eased', {
+    version: 2,
+    meta,
+    elements: [
+      {
+        id: 'motion',
+        type: 'shape',
+        start: 1,
+        end: 7,
+        props: { x: 10, y: 30 },
+        anim: [
+          { prop: 'x', at: 0, from: 10, to: 80, ease: 'outCubic', dur: 4 },
+          { prop: 'y', at: 1, from: 30, to: 10, ease: '{md.sys.motion.spring.expressive.spatial.fast}', dur: 2 },
+        ],
+      },
+    ],
+  });
+  const before = frames('eased', 'motion');
+  await run('split_element', { composition: 'eased', element: 'motion', at: '21f' });
+  const after = new Map([...frames('eased', 'motion'), ...frames('eased', 'motion-2')]);
+  for (const [f, v] of before) assert.ok(close(after.get(f)!, v), `frame ${f}: ${after.get(f)} != ${v}`);
+});
