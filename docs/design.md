@@ -258,6 +258,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/batch.ts`
   - `runtime/props.ts`
   - `runtime/fonts-load.ts`
+  - `runtime/stage-fonts.ts`
   - `runtime/window-dom.ts`
   - `runtime/clip-video.ts`
   - `runtime/preview-clips.ts`

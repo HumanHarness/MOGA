@@ -3,7 +3,7 @@
 // cloud projects (cloud_projects: open the one on this computer, or download it) and the Marketplace's projects to
 // explore (hub_search kind project, MOGA's own first), each opened as a new project of one's own (hub_import). Offline,
 // or with nothing to show, those sections are not there.
-import { computed, effect, signal, Text, untracked, View, type JSX } from 'nsh';
+import { computed, signal, Text, View, type JSX } from 'nsh';
 import { cached, paged } from '../query';
 import { CardSkeleton, RowSkeleton } from '../ui/skeleton';
 import { t as tr } from 'nsh/i18n';
@@ -207,9 +207,11 @@ export type Mine = { projects: OwnCard[]; used: number; quota: number | null };
 const exploreKey = () => ['hub_search', 'project', discover(), exploreTag()] as const;
 /** One page of the Marketplace's projects in the order picked; the official samples are pinned apart (below). */
 const explorePage = (by: Discover, tag: string) => (offset: number) =>
-  rpc('hub_search', { kind: 'project', sort: SORT[by], limit: PAGE, ...(offset ? { offset } : {}), ...(tag ? { tag } : {}) }).then(
-    (r) => (r.packages.length && (hubHas.set(true), 0), r.packages),
-  );
+  rpc('hub_search', { kind: 'project', sort: SORT[by], limit: PAGE, ...(offset ? { offset } : {}), ...(tag ? { tag } : {}) }).then(({ packages }) => {
+    if (packages.length) hubHas.set(true);
+    if (!offset && !tag && !exploreTag() && by === discover()) loadSample(officialSample(), packages, packages.length === PAGE);
+    return packages;
+  });
 /** The Marketplace's projects, page by page, kept per filter: a filter picked again shows its pages at once. */
 const explore = paged<HubCard>(exploreKey(), explorePage('picks', ''), PAGE);
 /** The official sample in the Studio's language, pinned first to the whole list (not to a tag's). */
@@ -228,9 +230,19 @@ const exploreList = computed(() => {
   return sample ? [sample, ...ranked] : ranked;
 });
 
-function loadExplore() {
+function loadSample(name: string, projects: HubCard[], more: boolean) {
+  if (listedSample(projects, name, more, discover() === 'rising') !== undefined) return;
+  pinnedSample.to(['sample', name], () =>
+    searchSample(name, PAGE, (offset) => rpc('hub_search', { kind: 'project', query: name, limit: PAGE, offset }).then((r) => r.packages)),
+  );
+  pinnedSample.fresh();
+}
+
+function loadExplore(name = officialSample()) {
   explore.to(exploreKey(), explorePage(discover(), exploreTag()));
   explore.fresh();
+  const projects = explore.data();
+  if (projects && !exploreTag()) loadSample(name, projects, explore.more());
 }
 
 /** Asks the Hub again for the projects to explore when what is shown is older than a minute (the start screen does,
@@ -266,18 +278,6 @@ export function ProjectShelves(props: {
   /** how many of the Marketplace's projects to show (default 8) */
   max?: number;
 }) {
-  // A short unfiltered list is complete. Only search separately when the sample might be elsewhere.
-  // A missing public sample is an empty search, and never a null answer in a package detail's cache.
-  effect(() => {
-    if (props.only === 'mine' || sampleInList() !== undefined) return;
-    const name = officialSample();
-    untracked(() => {
-      pinnedSample.to(['sample', name], () =>
-        searchSample(name, PAGE, (offset) => rpc('hub_search', { kind: 'project', query: name, limit: PAGE, offset }).then((r) => r.packages)),
-      );
-      pinnedSample.fresh();
-    });
-  });
   const open = async (id: string, c?: HubCard) => {
     const w = here();
     morphNext();

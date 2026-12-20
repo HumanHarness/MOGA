@@ -307,6 +307,7 @@
         "runtime/batch.ts",
         "runtime/props.ts",
         "runtime/fonts-load.ts",
+        "runtime/stage-fonts.ts",
         "runtime/window-dom.ts",
         "runtime/clip-video.ts",
         "runtime/preview-clips.ts",
