@@ -10,7 +10,7 @@ import type { ExportedBundle } from '../core/export-rpc.ts';
 import type { ImportedItem } from '../core/composition-rpc.ts';
 import type { OpenedRef } from '../core/frame-rpc.ts';
 import type { Doc } from '../core/types.ts';
-import { requestOperation } from './operation-client.ts';
+import { operationBody, requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
@@ -87,7 +87,12 @@ export async function projectForOpen(s: Win, current = stillInProject(s)) {
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
 export async function op<T>(name: string, input: object = {}, s: Win = here(), signal?: AbortSignal): Promise<T> {
   return observeOp<T>(name, s, signal, (at) =>
-    fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal }),
+    fetch(`${at}/api/ops/${name}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(operationBody(name, input)),
+      signal,
+    }),
   );
 }
 
@@ -139,6 +144,7 @@ export function rpc(
 export function rpc(name: 'lookup', input: { ref: string }, s?: Win, signal?: AbortSignal): Promise<OpenedRef>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, signal?: AbortSignal): Promise<RpcResults[N]>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
+  if (input && typeof input === 'object' && 'ifOrigin' in input) return op<RpcResults[N]>(name, input, s, signal);
   return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
 }
 

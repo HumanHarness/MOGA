@@ -142,3 +142,23 @@ test('old A follows its origin, new A stays put, and actual deletion ends that l
   assert.equal(to(next), next);
   assert.equal(destinations({ ...has(['a']), tsxOrigins: { [a]: 'second' } }, [])(old), null);
 });
+
+test('a failed identity read follows only later moves, even when the old name is already reused', () => {
+  const a = 'compositions/a.tsx';
+  const b = 'compositions/b.tsx';
+  const tab = { kind: 'tsx', name: a, unverifiedSince: 'opened' };
+  const move = {
+    id: 'move',
+    op: 'rename',
+    changes: [
+      { path: a, before: 'old', after: null },
+      { path: b, before: null, after: 'moved' },
+    ],
+  };
+  const at = { id: 'opened', changes: [] };
+  const listing = has(['a', 'b']);
+  assert.deepEqual(destinations(listing, [move, at])(tab), { ...tab, name: b });
+  assert.equal(destinations(listing, [at, move])(tab), tab);
+  assert.equal(destinations(listing, [move])(tab), null);
+  assert.equal(destinations(listing, [{ changes: [move.changes[0]!] }, at])(tab), null);
+});

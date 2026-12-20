@@ -7,9 +7,10 @@ import { t as tr } from 'nsh/i18n';
 import { tellError } from '../error-notice';
 import { projectId } from '../api';
 import { perScope, scoped, scopeEffect, scopes } from '../scope';
+import { readIdentity } from './tsx-open';
 import { info, tabs, type Tab } from '../store';
 
-export type Pin = Pick<Tab, 'kind' | 'name' | 'origin'>;
+export type Pin = Pick<Tab, 'kind' | 'name' | 'origin' | 'unverifiedSince'>;
 export const pinKey = (t: Pin) => `${t.kind}:${t.name}`;
 /** What can be pinned: whatever a tab opens on its own. */
 export const pinnable = (t: Tab) => t.kind !== 'market';
@@ -69,7 +70,14 @@ async function restore(shelf: Shelf) {
     const parsed: unknown = raw == null ? [] : JSON.parse(raw);
     if (
       !Array.isArray(parsed) ||
-      !parsed.every((p) => p && typeof p.kind === 'string' && typeof p.name === 'string' && (p.origin === undefined || typeof p.origin === 'string'))
+      !parsed.every(
+        (p) =>
+          p &&
+          typeof p.kind === 'string' &&
+          typeof p.name === 'string' &&
+          (p.origin === undefined || typeof p.origin === 'string') &&
+          (p.unverifiedSince == null || typeof p.unverifiedSince === 'string'),
+      )
     )
       throw new Error('Invalid pinned tabs');
     list = parsed;
@@ -132,7 +140,10 @@ function changePins(change: Change) {
 /** Pins t at spot at among the pins, moving an existing pin to that spot. */
 export function pin(t: Tab, at?: number) {
   if (!pinnable(t)) return;
-  const item = { kind: t.kind, name: t.name, origin: t.origin ?? (t.kind === 'tsx' ? info()?.tsxOrigins?.[t.name] : undefined) };
+  const tab = t.kind === 'tsx' ? tabs().find((x) => pinKey(x) === pinKey(t)) : undefined;
+  const unverifiedSince = tab ? tab.unverifiedSince : t.unverifiedSince;
+  const origin = t.origin ?? tab?.origin ?? (t.kind === 'tsx' && unverifiedSince === undefined ? info()?.tsxOrigins?.[t.name] : undefined);
+  const item = { kind: t.kind, name: t.name, origin, unverifiedSince };
   changePins((before) => {
     const list = before.filter((p) => pinKey(p) !== pinKey(item));
     list.splice(Math.max(0, Math.min(list.length, at ?? list.length)), 0, item);
@@ -149,6 +160,9 @@ export function renamePins(to: (p: Pin) => Pin | null) {
     return list.filter((p, j) => list.findIndex((x) => pinKey(x) === pinKey(p)) === j);
   });
 }
+readIdentity.markPins = (path, unverifiedSince) => {
+  renamePins((p) => (p.kind === 'tsx' && p.name === path && !p.origin && p.unverifiedSince == null ? { ...p, unverifiedSince } : p));
+};
 /** The tab a pin opens, when it is open now. */
 export const openIndex = (p: Pin) => tabs().findIndex((t) => pinKey(t) === pinKey(p));
 

@@ -30,7 +30,7 @@ function reconcile(to: ReturnType<typeof destinations>) {
   const files = [tsxState(), ...(tsxState().draining ?? [])];
   for (const file of files) {
     if (!file.path) continue;
-    const next = to({ kind: 'tsx', name: file.path, origin: file.origin });
+    const next = to(file === files[0] && front?.kind === 'tsx' && front.name === file.path ? front : { kind: 'tsx', name: file.path, origin: file.origin });
     if (!next) tsxEvent({ type: 'abandon', path: file.path, origin: file.origin });
     else if (next.name !== file.path) tsxEvent({ type: 'rename', from: file.path, path: next.name, origin: file.origin });
   }
@@ -57,7 +57,11 @@ function reconcile(to: ReturnType<typeof destinations>) {
 }
 
 const checks = perScope(() => ({ n: 0 }));
-const items = () => [...tabs(), ...pins(), ...(tsxState().draining ?? []).map((x) => ({ kind: 'tsx', name: x.path ?? '', origin: x.origin }))];
+const items = (): Pick<Tab, 'name' | 'kind' | 'origin' | 'unverifiedSince'>[] => [
+  ...tabs(),
+  ...pins(),
+  ...(tsxState().draining ?? []).map((x) => ({ kind: 'tsx' as const, name: x.path ?? '', origin: x.origin })),
+];
 
 /** Asks the project what it still has and drops the tabs and pins of compositions and assets it no longer lists (one
  * an agent or another device deleted); one the last changes renamed (history) keeps its tabs and pins, under its new
@@ -79,7 +83,8 @@ export async function dropMissing() {
       i,
     );
     const direct = destinations(i, []);
-    const changed = openNow.some((t) => direct(t) !== t);
+    const anchors = new Set(openNow.flatMap((t) => (typeof t.unverifiedSince === 'string' ? [t.unverifiedSince] : [])));
+    const changed = anchors.size || openNow.some((t) => direct(t) !== t);
     if (!changed) {
       s.run(() => {
         if (JSON.stringify(i) !== JSON.stringify(untracked(info))) info.set(i);
@@ -93,7 +98,7 @@ export async function dropMissing() {
     const commits: Commit[] = [];
     const unseen = new Set(gone.map((g) => `${g.kind}:${g.name}`));
     let before: string | undefined;
-    while (unseen.size) {
+    while (unseen.size || anchors.size) {
       if (before) {
         await new Promise((resolve) => setTimeout(resolve, 50));
         if (!current()) return;
@@ -103,7 +108,7 @@ export async function dropMissing() {
       if (!before) head = page[0]?.id ?? null;
       for (const c of page) {
         const removed = c.changes.filter((x) => x.after === null);
-        if (!removed.length) continue;
+        if (!anchors.delete(c.id) && !removed.length) continue;
         commits.push(c);
         for (const x of removed) {
           const name = compositionOf(x.path);
@@ -126,7 +131,8 @@ export async function dropMissing() {
     if (!fresh || !current()) return;
     if (JSON.stringify(i) !== JSON.stringify(fresh)) continue;
     const now = s.run(items);
-    if (now.some((t) => !openNow.some((x) => x.kind === t.kind && x.name === t.name && x.origin === t.origin))) continue;
+    if (now.some((t) => !openNow.some((x) => x.kind === t.kind && x.name === t.name && x.origin === t.origin && x.unverifiedSince === t.unverifiedSince)))
+      continue;
     s.run(() =>
       batch(() => {
         if (JSON.stringify(i) !== JSON.stringify(untracked(info))) info.set(i);

@@ -34,7 +34,7 @@ export function missing(open: Item[], has: { compositions: { name: string }[]; a
 }
 
 /** A commit as `history` lists it, newest first: the files it changed, each by its content's hash before and after. */
-export type Commit = { op?: string; changes?: { path: string; before: string | null; after: string | null }[] };
+export type Commit = { id?: string; op?: string; changes?: { path: string; before: string | null; after: string | null }[] };
 
 /** Follow the latest removal, then only newer moves. A TSX rename also rewrites the root id,
  * so require an explicit rename with one source and one destination when the bytes differ. */
@@ -84,10 +84,22 @@ export function frontAfter(count: number, front: number, stays: (j: number) => b
  * belong to a different composition by the time a window reconnects. */
 export function destinations(has: { compositions: { name: string }[]; assets: string[]; tsxOrigins?: Record<string, string> }, commits: Commit[]) {
   const paths = new Map(Object.entries(has.tsxOrigins ?? {}).map(([path, id]) => [id, path]));
-  return function destination<T extends Item & { origin?: string }>(item: T): T | null {
+  return function destination<T extends Item & { origin?: string; unverifiedSince?: string | null }>(item: T): T | null {
     if (item.kind === 'tsx' && item.origin && has.tsxOrigins) {
       const name = paths.get(item.origin);
       return !name ? null : name === item.name ? item : { ...item, name };
+    }
+    if (item.kind === 'tsx' && item.unverifiedSince !== undefined) {
+      const since = item.unverifiedSince;
+      if (since === null) return item;
+      const end = since === '' ? commits.length : commits.findIndex((c) => c.id === since);
+      if (end < 0) return null;
+      const later = commits.slice(0, end);
+      if (!later.some((c) => c.changes?.some((x) => x.path === item.name && x.after === null))) return missing([item], has).length ? null : item;
+      const name = tabComposition(item);
+      if (!name) return null;
+      const to = renamedTo({ kind: 'composition', name }, later, has);
+      return to ? renamedTab(item, 'composition', name, to) : null;
     }
     const gone = missing([item], has)[0];
     const to = gone && renamedTo(gone, commits, has);

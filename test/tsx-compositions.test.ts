@@ -1,3 +1,4 @@
+import { operationBody } from '../studio/operation-client.ts';
 import { runRpcOperation } from '../ops/operation.ts';
 // get_composition, set_format and delete_composition on a TSX composition (ops/registry/tsx-compositions.ts).
 import { test } from 'node:test';
@@ -101,9 +102,12 @@ test('read_tsx confirms a library open before info and guarded HTTP edits surviv
   await registry.run('rename', { kind: 'composition', from: 'film', to: 'intro' }, ctx);
   await registry.run('new_composition', { name: 'film', tsx: true }, ctx);
   const replacement = fs.readFileSync(path.join(dir, file), 'utf8');
-  await assert.rejects(registry.run('set_tsx_attr', { ...edit, ifOrigin: read.origin }, http), /changed/);
+  const guarded = operationBody('set_tsx_attr', { ...edit, ifOrigin: read.origin });
+  assert.equal('path' in guarded, false);
+  await assert.rejects(registry.run('set_tsx_attr', guarded, http), /changed/);
+  await assert.rejects(registry.run('set_tsx_attr', { tsxEdit: edit }, http), /Update Studio/);
   assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), replacement);
-  await registry.run('set_tsx_attr', { ...edit, value: '{30}', path: 'compositions/intro.tsx', ifOrigin: read.origin }, http);
+  await registry.run('set_tsx_attr', operationBody('set_tsx_attr', { ...edit, value: '{30}', path: 'compositions/intro.tsx', ifOrigin: read.origin }), http);
   assert.match(fs.readFileSync(path.join(dir, 'compositions/intro.tsx'), 'utf8'), /x=\{30\}/);
 });
 

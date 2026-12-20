@@ -103,9 +103,13 @@ function flash(before: TsxState, after: TsxState) {
   setTimeout(() => s.run(() => tsxFlash()?.revision === revision && tsxFlash.set(null)), FLASH_MS);
 }
 
-// A pin may outlive the Host that issued it. Only trust a guarded read
-// on a Host advertising origins, or an origin returned with the file itself.
-export const readIdentity: { advertised?: () => boolean; confirm?: (path: string, origin: string) => void } = {};
+// A listing or pin can constrain a read, but only the file's own reply can authorize edits.
+export const readIdentity: {
+  markPins?: (path: string, since: string | null) => void;
+  unverified?: (path: string, since: string | null) => void;
+  blocked?: () => boolean;
+  confirm?: (path: string, origin: string) => void;
+} = {};
 const unavailable = () => tr('error.tsx_identity') || 'Cannot confirm the composition. Update Studio and the Host, then reopen it.';
 
 export function editOrigin(path: string, s: Win = here()) {
@@ -118,17 +122,43 @@ export function editOrigin(path: string, s: Win = here()) {
 function send(o: TsxSend, s: Win) {
   const state = tsxState.of(s)();
   const origin = [state, ...(state.draining ?? [])].find((x) => x.flight?.n === o.n)?.origin;
-  const advertised = s.run(() => readIdentity.advertised?.());
   const guard = origin ? { ifOrigin: origin } : {};
-  const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
+  const why = (err: unknown) => {
+    const code = err instanceof Error && 'code' in err ? err.code : undefined;
+    const message = code === 'timeline/changed' ? tr('error.timeline_changed') : code === 'tsx/identity' ? unavailable() : undefined;
+    if (message && !s.closed) s.run(() => tellError(message, err));
+    return message || (err instanceof Error ? err.message : String(err));
+  };
   if (o.type === 'read')
     void op<{ origin?: string; tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { ...guard, path: o.path }, s).then(
       (r) =>
         s.run(() => {
           if (tsxState().flight?.n !== o.n) return;
-          const confirmed = r.origin ?? (advertised ? origin : undefined);
-          if (typeof confirmed !== 'string' || !confirmed || (origin && origin !== confirmed))
-            return tsxEvent({ type: 'unread', n: o.n, why: unavailable() }, s);
+          const confirmed = r.origin;
+          if (readIdentity.blocked?.() || typeof confirmed !== 'string' || !confirmed.trim() || (origin !== undefined && origin !== confirmed)) {
+            const message = unavailable();
+            if (!s.closed) {
+              tellError(message);
+              if (!origin && !readIdentity.blocked?.()) {
+                // A legacy listing can reuse a name without ever showing it missing.
+                // Remember where to start following removals, never as authority to edit.
+                readIdentity.unverified?.(o.path, null);
+                readIdentity.markPins?.(o.path, null);
+                void rpc('history', { limit: 1 }, s).then(
+                  (page) => {
+                    if (!s.closed)
+                      s.run(() => {
+                        if (tsxState().lastRead !== o.n) return;
+                        readIdentity.unverified?.(o.path, page[0]?.id ?? '');
+                        readIdentity.markPins?.(o.path, page[0]?.id ?? '');
+                      });
+                  },
+                  () => {},
+                );
+              }
+            }
+            return tsxEvent({ type: 'unread', n: o.n, why: message }, s);
+          }
           tsxLines.set({ text: r.text, lines: r.lines });
           readIdentity.confirm?.(o.path, confirmed);
           tsxEvent({ type: 'read', n: o.n, origin: confirmed, tree: r.tree, text: r.text, places: r.places ?? null }, s);
@@ -140,7 +170,12 @@ function send(o: TsxSend, s: Win) {
     const written =
       'parent' in o.edit
         ? op('set_parent', { ...guard, composition: o.path.slice('compositions/'.length, -4), ...o.edit.parent }, s).then(() =>
-            op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { ...guard, path: o.path }, s),
+            op<{ origin?: string; tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { ...guard, path: o.path }, s).then(
+              (r) => {
+                if (r.origin !== origin) throw new Error(unavailable());
+                return r;
+              },
+            ),
           )
         : 'take' in o.edit
           ? rpc('apply_take', { ...guard, path: o.path, ...o.edit }, s)

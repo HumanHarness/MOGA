@@ -57,6 +57,17 @@ const edits = new Set([
   'place_nodes',
 ]);
 
+/** Only unwrap for operations that check the guard inside the project lock. */
+export function guardedInput(name: string, input: unknown) {
+  if (edits.has(name) && name !== 'read_tsx' && input && typeof input === 'object' && 'tsxEdit' in input) {
+    const edit = input.tsxEdit;
+    if (!edit || typeof edit !== 'object' || !('ifOrigin' in edit) || typeof edit.ifOrigin !== 'string' || !edit.ifOrigin.trim())
+      throw coded('tsx/identity', {}, 'Cannot confirm the composition. Update Studio and the Host, then reopen the composition.');
+    return edit;
+  }
+  return input;
+}
+
 /** Checked inside the same project lock as the edit, including edits already on the wire at rename time. */
 export function guardOrigin(op: Operation): Operation {
   if (!edits.has(op.name)) return op;

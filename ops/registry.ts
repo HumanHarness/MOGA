@@ -1,5 +1,5 @@
 import { projectInfo } from './registry/info.ts';
-import { guardOrigin } from './registry/tsx-origin.ts';
+import { guardedInput, guardOrigin } from './registry/tsx-origin.ts';
 import { graphKinds } from '../core/node-edits.ts';
 import { curvePresets, graphPresets } from './search-graph.ts';
 // The single source of every MOGA capability. Each operation is a name, a description, a JSON Schema
@@ -2936,6 +2936,7 @@ export const registry = {
       ...(ctx.client ? { client: ctx.client } : {}),
     };
     const step = async () => {
+      if (ctx.surface === 'http') input = guardedInput(name, input);
       // an extension's call is refused before it can make the project recover or convert, or leave its input in the log
       admit(ctx, named(name), input);
       const t0 = performance.now();

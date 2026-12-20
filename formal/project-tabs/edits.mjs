@@ -1,6 +1,7 @@
 import { registerHooks } from 'node:module';
 import '../../test/home.ts';
 import assert from 'node:assert/strict';
+import { operationBody } from '../../studio/operation-client.ts';
 import { registry } from '../../ops/registry.ts';
 import { createContext } from '../../ops/context.ts';
 import { tmpProject } from '../../test/helpers.ts';
@@ -87,7 +88,7 @@ const baseline = resources();
 const timeout = setTimeout(() => {
   throw Error('Unsettled request or edit promise');
 }, 20000);
-for (const mode of ['missing', 'rejoin', 'collision', 'window', 'refused', 'old-host', 'pins']) {
+for (const mode of ['missing', 'rejoin', 'collision', 'window', 'refused', 'old-host', 'cached-info', 'mismatch', 'blank', 'pins']) {
   const dir = tmpProject();
   const ctx = { ...createContext(dir), surface: 'http' };
   const run = (name, input = {}) => registry.run(name, input, ctx);
@@ -104,7 +105,12 @@ for (const mode of ['missing', 'rejoin', 'collision', 'window', 'refused', 'old-
       writes.push(input);
       if (mode === 'refused' && writes.length === 2) throw Error('disk full');
     }
-    const result = await run(name, input);
+    const result = await run(name, operationBody(name, input));
+    if (name === 'read_tsx') {
+      if (mode === 'cached-info') delete result.origin;
+      if (mode === 'mismatch') result.origin = 'different';
+      if (mode === 'blank') result.origin = '  ';
+    }
     if (mode === 'old-host') {
       if (name === 'read_tsx') delete result.origin;
       if (name === 'info') delete result.tsxOrigins;
@@ -183,8 +189,9 @@ for (const mode of ['missing', 'rejoin', 'collision', 'window', 'refused', 'old-
       open('B');
       await ready();
     } else open('A');
-    if (mode === 'old-host') {
+    if (['old-host', 'cached-info', 'mismatch', 'blank'].includes(mode)) {
       await wait(() => a.run(tsx.tsxState).phase === 'failed');
+      assert.ok(errors.some(([message]) => /confirm/.test(message)));
       assert.equal(await edit(10), false);
       assert.match(a.run(tsx.tsxState).refused, /confirm/);
       assert.equal(writes.length, 0);

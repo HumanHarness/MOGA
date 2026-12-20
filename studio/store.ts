@@ -64,6 +64,8 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 export const info = scoped<Info | null>(null);
 export type Tab = {
   origin?: string;
+  /** Known identity failure. Follow only moves after this history version. Null until known. */
+  unverifiedSince?: string | null;
   /** tsx: a composition written in TSX, by its file (compositions/<name>.tsx), read and edited by its layers' nodes. */
   kind: 'composition' | 'asset' | 'reference' | 'media' | 'doc' | 'market' | 'tsx';
   /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
@@ -410,7 +412,11 @@ function show(i: number) {
   // a TSX tab brought forward has just asked for its file (the open above): not asked again
   void refresh({ after: asked });
 }
-readIdentity.advertised = () => !!info()?.tsxOrigins;
+readIdentity.blocked = () => activeTab()?.unverifiedSince !== undefined;
+readIdentity.unverified = (path, unverifiedSince) => {
+  const tab = activeTab();
+  if (tab?.kind === 'tsx' && tab.name === path && !tab.origin) tabs.update((list) => list.map((x) => (x === tab ? { ...x, unverifiedSince } : x)));
+};
 readIdentity.confirm = (path, origin) => {
   const tab = activeTab();
   if (tab?.kind === 'tsx' && tab.name === path && tab.origin !== origin) tabs.update((list) => list.map((x) => (x === tab ? { ...x, origin } : x)));
@@ -421,7 +427,7 @@ export function openTab(t: Tab) {
   keep();
   const i = tabs().findIndex((x) => keyOf(x) === keyOf(t));
   if (i >= 0) return i === active() ? undefined : show(i);
-  if (t.kind === 'tsx' && !t.origin) t = { ...t, origin: info()?.tsxOrigins?.[t.name] };
+  if (t.kind === 'tsx' && !t.origin && t.unverifiedSince === undefined) t = { ...t, origin: info()?.tsxOrigins?.[t.name] };
   tabs.set([...tabs(), t]);
   show(tabs().length - 1);
 }
