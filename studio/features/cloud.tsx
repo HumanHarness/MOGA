@@ -3,7 +3,7 @@
 // cloud projects (cloud_projects: open the one on this computer, or download it) and the Marketplace's projects to
 // explore (hub_search kind project, MOGA's own first), each opened as a new project of one's own (hub_import). Offline,
 // or with nothing to show, those sections are not there.
-import { computed, effect, signal, Text, untracked, View, type JSX } from 'nsh';
+import { computed, signal, Text, untracked, View, type JSX } from 'nsh';
 import { cached, paged } from '../query';
 import { CardSkeleton, RowSkeleton } from '../ui/skeleton';
 import { t as tr } from 'nsh/i18n';
@@ -235,7 +235,19 @@ function loadExplore() {
 
 /** Asks the Hub again for the projects to explore when what is shown is older than a minute (the start screen does,
  * each time it shows): shown again sooner, it asks nothing and shows what it had at once. */
-export const loadDiscover = loadExplore;
+export function loadDiscover() {
+  untracked(loadExplore);
+  // A short unfiltered list is complete. Only search separately when the sample might be elsewhere.
+  // A missing public sample is an empty search, and never a null answer in a package detail's cache.
+  if (sampleInList() !== undefined) return;
+  const name = officialSample();
+  untracked(() => {
+    pinnedSample.to(['sample', name], () =>
+      searchSample(name, PAGE, (offset) => rpc('hub_search', { kind: 'project', query: name, limit: PAGE, offset }).then((r) => r.packages)),
+    );
+    pinnedSample.fresh();
+  });
+}
 
 /** The person's cloud projects, one's own and one's organizations' (each with its space), with what the space keeps. */
 const mineQuery = cached<Mine | null>(['cloud_projects', 'all', ''], () => Promise.resolve(null));
@@ -266,18 +278,6 @@ export function ProjectShelves(props: {
   /** how many of the Marketplace's projects to show (default 8) */
   max?: number;
 }) {
-  // A short unfiltered list is complete. Only search separately when the sample might be elsewhere.
-  // A missing public sample is an empty search, and never a null answer in a package detail's cache.
-  effect(() => {
-    if (props.only === 'mine' || sampleInList() !== undefined) return;
-    const name = officialSample();
-    untracked(() => {
-      pinnedSample.to(['sample', name], () =>
-        searchSample(name, PAGE, (offset) => rpc('hub_search', { kind: 'project', query: name, limit: PAGE, offset }).then((r) => r.packages)),
-      );
-      pinnedSample.fresh();
-    });
-  });
   const open = async (id: string, c?: HubCard) => {
     const w = here();
     morphNext();

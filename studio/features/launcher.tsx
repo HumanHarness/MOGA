@@ -104,7 +104,7 @@ function Page() {
   });
   // public projects to explore, asked again each time the screen shows (a filter picked asks by itself)
   effect(() => {
-    if (showing()) untracked(loadDiscover);
+    if (showing()) loadDiscover();
   });
   // the person's cloud projects, asked again each time the screen shows and on signing in
   effect(() => {

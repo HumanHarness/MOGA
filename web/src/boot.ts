@@ -41,8 +41,9 @@ async function run() {
     return;
   }
   if (engine) {
-    window.addEventListener('message', (event) => answerEngine(event, engine.path, engine.load));
-    void engine.load().catch(() => log('warn', 'engine.prefetch', { msg: 'Will retry on demand' }));
+    const { path, load } = engine;
+    window.addEventListener('message', (event) => answerEngine(event, path, load));
+    void load().catch(() => log('warn', 'engine.prefetch', { msg: 'Will retry on demand' }));
   }
   // the projects live in this site's storage: asked to be kept, the browser does not clear it when the disk runs short
   // (only the person can); what is kept within its share is budget.ts's part
