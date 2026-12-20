@@ -189,6 +189,7 @@ const models = [
     },
   },
   { module: 'Fence', expect: { Fence: 'pass', FenceClock: 'Safe violated', FenceMemory: 'Review violated' } },
+  { module: 'Wake', expect: { Wake: 'pass', WakeBefore: 'Own violated', WakeReplay: 'Own violated', WakeDrop: 'Kept violated' } },
   { module: 'Busy', expect: { Busy: 'pass', BusyEnglish: 'Actionable violated', BusyStorm: 'Manual violated' } },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },

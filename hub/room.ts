@@ -43,12 +43,12 @@ import { relocate } from '../core/tsx-refactor.ts';
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
-import { ACCESS_ENDED, RoomAccess, hereIn, competingSender, type Socket, type Attachment, type Viewer } from './room-access.ts';
+import { ACCESS_ENDED, RoomAccess, hereIn, sameSender, competingSender, type Socket, type Attachment, type Viewer } from './room-access.ts';
 import { DELETED } from './project-life.ts';
 import { alive, devicesOf } from './plans.ts';
 import { keepRoomBytes } from './space.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
-import { projectDependency, sourceGroups, requiresUpgrade, UPGRADE } from '../ops/sync-kinds.ts';
+import { projectDependency, sourceGroups, requiresUpgrade, COPY_BUSY, UPGRADE } from '../ops/sync-kinds.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
@@ -147,6 +147,19 @@ export class RoomCore {
     }));
   }
 
+  /** Before either old sender can reconnect, reserve the one number still in flight.
+   * Already committed numbers have no trustworthy process identity in the old log. */
+  async separate(copy: string, who: string) {
+    await this.load();
+    const was = this.seen.get(copy);
+    if (was && was.who !== who) return;
+    const through = Math.min(Number.MAX_SAFE_INTEGER, (was?.seq ?? 0) + 1);
+    const landed = Math.max(was?.collision?.landed ?? 0, was?.forgot ? was.seq : (doneOf(was) ?? 0));
+    const seen: Seen = { who, seq: through, done: 0, at: Date.now(), collision: { through, landed, rev: this.rev } };
+    await this.store.save(this.rev, this.owner, {}, undefined, [copy, seen]);
+    this.seen.set(copy, seen);
+  }
+
   /** The project as the room has it now (a public link's viewer reads it, filtered: shares.ts). */
   async view(): Promise<{ rev: number; files: Files }> {
     await this.load();
@@ -197,17 +210,28 @@ export class RoomCore {
       const was = id ? this.seen.get(id) : undefined;
       // forgot before and a number past its fence: the copy heard that answer, and none of its later numbers landed
       const last = was?.forgot && seq > was.seq ? was.seq : doneOf(was);
-      const joined = await this.join(name, m.rev, last, m, !!id);
+      const conflict = was?.collision;
+      // Never replay an ambiguous by/seq. An edit known absent is remeasured;
+      // an uncertain one follows the existing keep-aside path, even on repeated hello.
+      // Failed media uploads can consume numbers without reaching the room.
+      // A pre-wake agreement can therefore also claim a later sender's number.
+      const proc = processId(m.proc);
+      const reserved = conflict && seq <= conflict.through;
+      const stale = conflict && (m.rev === undefined || m.rev <= conflict.rev) && (!proc || proc !== conflict.writer);
+      const ambiguous = reserved || (stale && seq <= (last ?? 0));
+      const uncertain = seq > 0 && (!reserved || seq <= conflict.landed);
+      const joined = ambiguous
+        ? { ...this.state(name, 0), skipped: undefined, ...(uncertain && { forgot: true as const }) }
+        : await this.join(name, m.rev, last, m, !!id);
       if (id) {
         // what it answers (the last number applied, or forgot) is kept, so a copy whose answer was lost hears it again; every
         // number it gave so far is fenced: one still on its way on a socket it gave up never lands, and is measured again
         const told = joined.t === 'state' || joined.t === 'catchup' ? joined : undefined;
         const forgot = told?.t === 'state' ? told.forgot : undefined;
-        const seen: Seen = { ...was, seq: Math.max(was?.seq ?? 0, seq), done: told?.last ?? 0, who: who.id, at: Date.now(), forgot };
+        const seen: Seen = { ...was, seq: Math.max(was?.seq ?? 0, seq), who: who.id, at: Date.now(), ...(!ambiguous && { done: told?.last ?? 0, forgot }) };
         this.seen.set(id, seen);
         await this.store.save(this.rev, this.owner, {}, undefined, [id, seen]);
       }
-      const proc = processId(m.proc);
       this.asks.joined(name, m.device?.id, proc);
       const pending = await this.asks.pending(this.owner, copy, m.device?.id, online, proc);
       const fence = id && (joined.t === 'state' || joined.t === 'catchup') ? this.seen.get(id)!.seq : 0;
@@ -256,7 +280,7 @@ export class RoomCore {
         }
         return back({ t: 'fenced', seq: m.seq, id: lease.ask, why: lost });
       }
-      const out = await this.take(copy, who, m, had);
+      const out = await this.take(copy, who, m, had, peer.proc);
       const applied = out[0]?.msg;
       if (lease && applied?.t === 'applied') await this.asks.landed(lease, applied.rev, applied.from);
       return out;
@@ -268,7 +292,7 @@ export class RoomCore {
    * space) or the room's own write fails, applies none of it: files, revision and record of the copy put back, so memory
    * is storage, and the copy hears `retry` (it says hello again). Before, the change stayed in memory with no revision
    * and no answer, and a restart lost it (formal/sync Ghost.cfg, NoWatchdog.cfg). */
-  private async take(copy: string, who: Who, m: Extract<ToRoom, { t: 'change' }>, had: Seen | undefined): Promise<Out[]> {
+  private async take(copy: string, who: Who, m: Extract<ToRoom, { t: 'change' }>, had: Seen | undefined, proc?: string): Promise<Out[]> {
     const rev = this.rev;
     const before = new Map(m.changes.map((c) => [c.file, c.file in this.files ? { v: structuredClone(this.files[c.file]) } : null]));
     const media = m.changes.some((c) => isBytes(this.files[c.file]) || ('value' in c && isBytes(c.value)));
@@ -315,7 +339,14 @@ export class RoomCore {
         ...(dropped ? { dropped, ...(skipped.length && { skipped }) } : {}),
         ...told.fields,
       };
-      const seen: Seen | undefined = had && { who: had.who, seq: m.seq, done: m.seq, at: Date.now(), ...(skipped.length && { skipped }) };
+      const seen: Seen | undefined = had && {
+        who: had.who,
+        ...(had.collision && { collision: { ...had.collision, writer: proc } }),
+        seq: m.seq,
+        done: m.seq,
+        at: Date.now(),
+        ...(skipped.length && { skipped }),
+      };
       await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg, seen && [copy, seen], told.save);
       told.commit();
       this.dependencies ||= applied.some((c) => projectDependency(c.file));
@@ -352,10 +383,12 @@ export class RoomCore {
     if (named) last ??= 0;
     if (typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 && rev <= this.rev) {
       const applied = rev === this.rev ? [] : await this.store.since(rev);
+      const collision = this.seen.get(copy)?.collision;
       if (forgot && applied) [last, forgot] = [Math.max(0, ...applied.filter((a) => a.by === copy).map((a) => a.seq ?? 0)), false];
       // a copy from before cannot apply a prop's keyframes changed alone: it gets the whole project instead
       if (
         applied &&
+        !(collision && applied.some((a) => a.by === copy && (a.seq ?? 0) <= collision.through)) &&
         JSON.stringify(applied).length <= MAX_CATCHUP &&
         (hello.keys === true || !applied.some((a) => a.changes.some(byProp))) &&
         !applied.some((a) => incompatible(a.changes, hello))
@@ -445,14 +478,58 @@ export class Room {
         if (m?.life === 'live' && env.DB) await keepRoomBytes(env, m.id, m.owner, added, gone);
       },
       ownerOf: async () => ((m) => (m?.life === 'live' ? m.owner : false))(await meta.get()),
-      ...durableStore(sealed, waiting),
+      ...durableStore(sealed, waiting, () => {
+        const active = new Set<string>();
+        for (const ws of state.getWebSockets()) {
+          const a = ws.deserializeAttachment() as Attachment | null;
+          if (a?.who && a.copy) active.add(a.copy);
+        }
+        return active;
+      }),
     };
     this.core = new RoomCore(this.store);
     this.share = new ShareCore(s);
+    this.restored = state.getWebSockets().slice();
+  }
+
+  // Capture the whole inherited set, including sockets whose close wakes us.
+  // Run before the first turn, even if it is a broadcast or a close. On a
+  // storage failure no turn may proceed until the fence is durable.
+  private restored: Socket[];
+  private async recoverSenders() {
+    const groups = new Map<string, { ws: Socket; a: Attachment }[]>();
+    for (const ws of this.restored) {
+      const a = ws.deserializeAttachment() as Attachment | null;
+      if (!a?.who || !a.copy || a.departed || a.view) continue;
+      const key = JSON.stringify([a.who.id, a.copy]);
+      const group = groups.get(key) ?? [];
+      group.push({ ws, a });
+      groups.set(key, group);
+    }
+    for (const group of groups.values()) {
+      const first = group[0]!.a;
+      if (group.every(({ a }) => a === first || sameSender(first, a))) continue;
+      await this.core.separate(first.copy!, first.who!.id);
+      for (const { ws, a } of group) {
+        ws.serializeAttachment({ ...a, who: null, departed: true });
+        try {
+          ws.send(JSON.stringify(COPY_BUSY));
+        } catch {
+          // Already closing.
+        }
+        try {
+          ws.close(4409, 'copy busy');
+        } catch {
+          // Still revoke every other socket in the group.
+        }
+      }
+    }
+    this.restored = [];
   }
 
   private inTurn<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.turn.then(() => {
+    const run = this.turn.then(async () => {
+      if (this.restored.length) await this.recoverSenders();
       this.access.begin();
       return fn();
     });
@@ -567,7 +644,9 @@ export class Room {
     // keys: the copy reads a prop's keyframes changed alone (its hello said so)
     // view: a public link's viewer, with the parts it shows and when it was last checked (shares.ts)
     const a = ws.deserializeAttachment() as Attachment;
-    if (a.departed) return;
+    if (a.departed || this.closed.has(ws)) return;
+    // A detached sender is absent from admission checks, even before its close callback.
+    if (a.who && !this.state.getWebSockets().includes(ws)) return;
     a.seen = Date.now();
     ws.serializeAttachment(a);
     let m: ToRoom;
@@ -599,9 +678,11 @@ export class Room {
     if (m.t === 'hello') {
       a.who = m.token ? await whoIs(new Request('https://room/', { headers: { authorization: `Bearer ${m.token}` } }), this.env) : null;
       if (a.who && !(await this.access.admitted(ws, a))) return;
+      if (this.closed.has(ws) || !this.state.getWebSockets().includes(ws)) return;
       // a hello that names no device is a device of its own: together, such copies would edit as one (formal/access)
       a.device = typeof m.device?.id === 'string' ? m.device.id : `anon:${a.id}`;
       a.proc = processId(m.proc);
+      a.fullProc = true;
       const others = this.editing().filter((o) => o.ws !== ws);
       if (competingSender(ws, a, m.copy, others)) return;
       a.fp = typeof m.fp === 'string' ? m.fp.slice(0, 64) : '';
@@ -615,6 +696,7 @@ export class Room {
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
       const limit = a.who ? await this.limit() : null;
+      if (this.closed.has(ws) || !this.state.getWebSockets().includes(ws)) return;
       // one more device than the plan allows joins as a reader: it sees every change but changes
       // nothing, notes included, so the person reviewing in a browser while their agent edits elsewhere is never shut out
       a.read = !fits(
@@ -683,7 +765,7 @@ export class Room {
     const direct = !a.who || !out.some((o) => o.to !== 'all') || (await this.access.admitted(ws, a));
     for (const o of out) {
       if (o.to === 'all') await this.fanOut([o]);
-      else if (direct) ws.send(JSON.stringify(unbornFor(a.keys ? o.msg : (o.legacy ?? o.msg), a.born)));
+      else if (direct && !this.closed.has(ws)) ws.send(JSON.stringify(unbornFor(a.keys ? o.msg : (o.legacy ?? o.msg), a.born)));
     }
   }
 
@@ -693,7 +775,7 @@ export class Room {
       for (const s of this.state.getWebSockets()) {
         const x = s.deserializeAttachment() as Attachment;
         if (x.who) {
-          if (!(await this.access.admitted(s, x))) continue;
+          if (!(await this.access.admitted(s, x)) || this.closed.has(s)) continue;
           if (forProject(msg, x) === UPGRADE) {
             s.serializeAttachment({ ...x, who: null });
             s.send(JSON.stringify(UPGRADE));
@@ -776,15 +858,17 @@ export class Room {
     s.send(JSON.stringify({ ...rest, by: 'owner', seq: 0, changes: publicChanges(msg.changes, files, x.view.include) } satisfies FromRoom));
   }
 
+  private closed = new WeakSet<Socket>();
   async webSocketClose(ws: Socket) {
-    ws.close();
-    // its device's place may be free now: a reader takes it, in turn with the room's other messages
-    const x = ws.deserializeAttachment() as Attachment;
-    ws.serializeAttachment({ ...x, who: null, departed: false });
-    // the others drop who was on the project through it
-    // (unless the copy is back already on a new socket, the old one closing late)
-    if (!x.who && !x.departed) return;
+    if (this.closed.has(ws)) return;
+    this.closed.add(ws);
+    // Serialize attachment updates too. A hello awaiting membership or a
+    // plan must never write a stale signed-in attachment over a close.
     await this.inTurn(async () => {
+      const x = ws.deserializeAttachment() as Attachment;
+      ws.serializeAttachment({ ...x, who: null, departed: false });
+      if (!x.departed) ws.close();
+      if (!x.who && !x.departed) return;
       const joined = this.state.getWebSockets().filter((s) => s !== ws && (s.deserializeAttachment() as Attachment).who);
       if (x.copy && !joined.some((s) => (s.deserializeAttachment() as Attachment).copy === x.copy)) {
         const gone = JSON.stringify({ t: 'presence', by: x.copy, list: [] } satisfies FromRoom);

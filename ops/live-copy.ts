@@ -147,7 +147,8 @@ export class LiveSync {
       for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     }
     if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => (!syncedBytes(f) || needsProjectFiles(f)) && !branchHash(f)));
-    if (this.kept.restored && this.shadow) this.link = { s: 'connecting', unsure: this.kept.restored };
+    // A first upload can be unsure too. A forgot answer must preserve it before replacing local files.
+    if (this.kept.restored) this.link = { s: 'connecting', unsure: this.kept.restored };
   }
   private release?: () => void;
   start() {
@@ -473,6 +474,9 @@ export class LiveSync {
         const lost = this.undo.restore(this.rev, inState ? flight : undefined, m);
         this.dropped.undone(lost, m.rev);
         this.you = m.you;
+        // Without a saved base, startup read the pending upload itself as
+        // the base. A different first upload would otherwise erase it.
+        const unbased = !this.shadow && !this.o.agreed?.base && retry;
         // The room's project with local edits since startup on top (formal/system, KeepBase).
         if (this.base && (m.rev > 0 || Object.keys(m.files).length) && !Object.keys(this.shadow ?? {}).length) {
           this.shadow = this.o.share ? this.base : this.snapshot.base(this.dir, this.room, this.base, m);
@@ -500,7 +504,7 @@ export class LiveSync {
           this.overs.note(overlap(this.undo.ordinary(mine), theirs, undefined));
           // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, counted, its file kept aside
           this.dropped.apply(next, mine, m.rev);
-          if (forgot) this.dropped.forgotten(flight.changes, m.files, m.rev);
+          if (flight && (forgot || unbased)) this.dropped.forgotten(flight.changes, m.files, m.rev);
           this.writeLocal(files, next, true, undefined, theirs, lost);
         }
         this.rev = m.rev;

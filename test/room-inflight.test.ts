@@ -4,6 +4,7 @@ import { LiveSync, type Socket } from '../ops/live-copy.ts';
 import { project } from './live-room.ts';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { gate } from './live-ask-devices.ts';
 import { schedules } from './collaboration-seeds.ts';
 import type { Env } from '../hub/base.ts';
 import { Room, type FromRoom, type ToRoom } from '../hub/room.ts';
@@ -42,6 +43,7 @@ async function fixture() {
   let member = true,
     outage = false;
   let interrupt: string | undefined;
+  let pause: (() => Promise<void>) | undefined;
   const linked = new Set<string>();
   const storage = memoryStore();
   await storage.put({ meta: { id: 'project', owner: org, name: 'Film', life: 'live', latest: null, updated: '' } });
@@ -62,6 +64,7 @@ async function fixture() {
           const active = (id: string) => id === owner || member;
           switch (a.op) {
             case 'org':
+              await pause?.();
               invalidate('limit');
               return Response.json({ org: { state: 'active', owner, plan: 'team', seats: 2 } });
             case 'member':
@@ -106,7 +109,9 @@ async function fixture() {
     if (Object.keys(entries).some((k) => k.startsWith('l:'))) invalidate('saved');
   };
   const sockets: ReturnType<typeof socket>[] = [];
-  const wake = () => new Room({ storage, getWebSockets: () => sockets } as never, env);
+  const pings = new Map<ReturnType<typeof socket>, Date>();
+  const wake = () =>
+    new Room({ storage, getWebSockets: () => sockets, getWebSocketAutoResponseTimestamp: (s: ReturnType<typeof socket>) => pings.get(s) } as never, env);
   let room = wake();
   const say = (s: ReturnType<typeof socket>, m: ToRoom) => room.webSocketMessage(s, JSON.stringify(m));
   const join = async (user = editor, device?: string) => {
@@ -119,6 +124,9 @@ async function fixture() {
   assert.equal(a.messages.at(-1)?.t, 'state');
   return {
     a,
+    sockets,
+    pings,
+    close: (s: ReturnType<typeof socket>) => room.webSocketClose(s),
     attach() {
       const s = socket('tab' + crypto.randomUUID());
       sockets.push(s);
@@ -133,6 +141,16 @@ async function fixture() {
     linked,
     wake() {
       room = wake();
+    },
+    pausePlan() {
+      const entered = gate();
+      const resume = gate();
+      pause = () => {
+        pause = undefined;
+        entered.resolve();
+        return resume.promise;
+      };
+      return { entered: entered.promise, resume: resume.resolve };
     },
     interrupt(at: string) {
       interrupt = at;
@@ -573,4 +591,283 @@ test('manual reconnect while restarting a refused copy opens only one socket', a
   assert.equal(sockets.length, 2);
   sync.stop();
   assert.ok(sockets.every((s) => !s.onmessage));
+});
+
+const shared = 'copy-xxxxxxxx';
+const greet = (proc?: string, seq = 0, copy = shared, user = editor): ToRoom => ({
+  t: 'hello',
+  token: 'mh_' + user + '.' + 'a'.repeat(64),
+  copy,
+  proc,
+  seq,
+  keys: true,
+  rev: 0,
+});
+const write = (name: string, seq = 1): ToRoom => ({
+  t: 'change',
+  seq,
+  changes: [{ file: 'moga.json', path: [], value: { name } }],
+});
+
+// Obtain two real admissions, then restore the proc fields as written by the
+// old Worker, which allowed both hellos. Nothing else in storage is mocked.
+async function inherited(landed = false, procs: (string | undefined)[] = ['old', 'new']) {
+  const x = await fixture();
+  const twins = procs.map(() => x.attach());
+  for (const s of twins) await x.say(s, greet('old'));
+  if (landed) await x.say(twins[0]!, write('old'));
+  for (const [i, s] of twins.entries()) {
+    s.serializeAttachment({ ...s.deserializeAttachment(), proc: procs[i], fullProc: undefined });
+    s.messages.length = 0;
+  }
+  x.wake();
+  return { ...x, twins };
+}
+
+for (const procs of [
+  ['old', 'new'],
+  [undefined, undefined],
+  ['old', undefined],
+  ['old', 'old', 'new'],
+  ['x'.repeat(64), 'x'.repeat(64)],
+])
+  test('wake refuses every ambiguous sender before its first message ' + JSON.stringify(procs), async () => {
+    const x = await inherited(false, procs);
+    await Promise.all(x.twins.map((s, i) => x.say(s, write('edit' + i))));
+    x.wake();
+    for (const s of x.twins) {
+      await x.say(s, greet('again', 99));
+      await x.say(s, { t: 'resync' });
+      assert.equal(s.closed, 4409);
+      assert.equal(s.deserializeAttachment().who, null);
+      assert.equal(s.messages.length, 1);
+      assert.partialDeepStrictEqual(s.messages[0], { t: 'error', code: 'busy' });
+    }
+    const next = x.attach();
+    await x.say(next, greet('next', 1));
+    assert.partialDeepStrictEqual(next.messages.at(-1), { t: 'state', last: 0, rev: 0 });
+    await x.say(next, write('recovered', 2));
+    assert.partialDeepStrictEqual(next.messages.at(-1), { t: 'applied', seq: 2, rev: 1 });
+  });
+
+test('first broadcast, replays and repeated wake cannot settle another process’s edit', async () => {
+  const x = await inherited(true);
+  await x.say(x.a, write('independent'));
+  assert.partialDeepStrictEqual(x.a.messages.at(-1), { t: 'applied', rev: 2 });
+  for (const s of x.twins) {
+    assert.equal(s.messages.length, 1);
+    assert.partialDeepStrictEqual(s.messages[0], { t: 'error', code: 'busy' });
+    await x.close(s);
+  }
+  const seen = x.storage.all.get('s:' + shared);
+  assert.ok(seen && typeof seen === 'object');
+  await x.storage.put({ ['s:' + shared]: { ...seen, at: 1 } });
+  for (const proc of ['new', 'old']) {
+    x.wake();
+    const s = x.attach();
+    await x.say(s, greet(proc, 1));
+    assert.partialDeepStrictEqual(s.messages.at(-1), { t: 'state', last: 0, forgot: true, files: { 'moga.json': { name: 'independent' } } });
+    if (proc === 'old') await x.say(s, write('later', 3));
+    await x.close(s);
+    x.drop(s);
+  }
+  x.wake();
+  const back = x.attach();
+  await x.say(back, greet('new', 1));
+  assert.partialDeepStrictEqual(back.messages.at(-1), { t: 'state', last: 0, forgot: true, fence: 3 });
+});
+
+test('wake keeps a proven reconnect, independent copies, other members and automatic heartbeats', async () => {
+  const x = await inherited(false, ['same', 'same']);
+  for (const s of x.twins) {
+    s.serializeAttachment({ ...s.deserializeAttachment(), seen: 1 });
+    x.pings.set(s, new Date());
+  }
+  const other = x.attach(),
+    member = x.attach(),
+    rival = x.attach();
+  await x.say(other, greet('other', 0, 'copy-independent'));
+  await x.say(member, greet('other', 0, shared, owner));
+  assert.notEqual(member.deserializeAttachment().copy, shared);
+  await x.say(rival, greet('rival', 99));
+  assert.partialDeepStrictEqual(rival.messages.at(-1), { t: 'error', code: 'busy' });
+  await x.say(x.twins[0]!, write('ok'));
+  for (const s of [...x.twins, other, member]) assert.partialDeepStrictEqual(s.messages.at(-1), { t: 'applied', seq: 1 });
+});
+
+schedules('wake, race admission and close, replay, ping and release', async (_, random) => {
+  const x = await inherited(random() < 0.5);
+  const live = new Set(x.twins);
+  const retired = new Set<ReturnType<typeof socket>>();
+  const pick = () => [...live][Math.floor(random() * live.size)]!;
+  const close = async (s: ReturnType<typeof socket>) => {
+    await x.close(s);
+    live.delete(s);
+    retired.add(s);
+    x.drop(s);
+  };
+  for (let i = 0; i < 36; i++) {
+    const s = pick();
+    const op = live.size ? Math.floor(random() * 7) : 0;
+    if (op === 0 || op === 1) {
+      const next = x.attach();
+      live.add(next);
+      const admission = x.say(next, greet(random() < 0.5 ? 'A' : 'B', 1));
+      if (op === 1) await Promise.all([admission, close(next)]);
+      else await admission;
+    } else if (op === 2) x.wake();
+    else if (op === 3) await close(s);
+    else if (op === 4) await x.say(s, { t: 'resync' });
+    else if (op === 5) await x.say(s, write('edit' + i, i + 3));
+    else {
+      x.pings.set(s, new Date());
+      await x.say(x.a, write('broadcast' + i, i + 1));
+    }
+    if (op === 2) continue;
+    const active = [...live].map((s) => s.deserializeAttachment()).filter((a) => a.who);
+    assert.ok(new Set(active.map((a) => a.proc)).size <= 1);
+    for (const old of retired) assert.equal(old.deserializeAttachment().who, null);
+    for (const old of x.twins) assert.ok(!old.messages.some((m) => m.t === 'applied' || m.t === 'ignored' || m.t === 'catchup' || m.t === 'state'));
+  }
+  for (const s of live) await close(s);
+  assert.deepEqual(x.sockets, [x.a]);
+  const final = x.attach();
+  await x.say(final, greet('final', 1));
+  assert.equal(final.messages.at(-1)?.t, 'state');
+  await close(final);
+  assert.deepEqual(x.sockets, [x.a]);
+});
+
+for (const prior of ['empty', 'twin', 'independent'])
+  test('LiveSync preserves an unsure first upload through a legacy collision, room=' + prior, async (t) => {
+    const x = await inherited(prior === 'twin');
+    if (prior === 'independent') await x.say(x.a, write('different initial project'));
+    const remote = x.attach();
+    const file = 'moga.json';
+    const value = { name: 'my local edit' };
+    const dir = project({ [file]: value });
+    const sent: ToRoom[] = [];
+    const s: Socket = {
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+      send(text) {
+        sent.push(JSON.parse(text));
+      },
+      close() {},
+    };
+    const sync = new LiveSync(dir, 'room-test', {
+      token: () => 'mh_' + editor + '.' + 'a'.repeat(64),
+      connect: () => s,
+      copy: { id: shared, seq: 1, unsure: { seq: 1, changes: [{ file, path: [], value }] } },
+      agreed: { rev: 0, files: {} },
+    });
+    t.after(() => {
+      sync.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    sync.start();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    s.onopen!();
+    await x.say(remote, sent.shift()!);
+    for (const m of remote.messages.splice(0)) s.onmessage!({ data: JSON.stringify(m) });
+    await sync.idle();
+    if (prior !== 'empty') {
+      assert.equal(sync.status().dropped, 1);
+      assert.deepEqual(JSON.parse(fs.readFileSync(dir + '/.moga/dropped/1/' + file, 'utf8')), value);
+      assert.equal(
+        sent.some((m) => m.t === 'change'),
+        false,
+      );
+    } else {
+      const retry = sent.find((m) => m.t === 'change');
+      assert.ok(retry);
+      assert.equal(retry.seq, 2);
+      await x.say(remote, retry);
+      assert.partialDeepStrictEqual(remote.messages.at(-1), { t: 'applied', seq: 2, changes: [{ file, value }] });
+    }
+  });
+
+test('a close during the plan check cannot revive the socket or fence a queued sender', async () => {
+  const x = await inherited(false);
+  const a = x.attach(),
+    b = x.attach();
+  const plan = x.pausePlan();
+  const admitting = x.say(a, greet('A', 99));
+  await plan.entered;
+  const close = x.close(a);
+  const second = x.say(b, greet('B', 1));
+  const delayed = x.say(a, write('stale', 2));
+  plan.resume();
+  await Promise.all([admitting, close, second, delayed]);
+  assert.equal(a.deserializeAttachment().who, null);
+  assert.deepEqual(a.messages, []);
+  await x.say(b, write('fresh', 2));
+  assert.partialDeepStrictEqual(b.messages.at(-1), { t: 'applied', seq: 2, rev: 1 });
+  assert.deepEqual(a.messages, []);
+});
+
+test('failure to persist the collision blocks the first broadcast and retries before admission', async () => {
+  const x = await inherited();
+  const put = x.storage.put;
+  x.storage.put = async (entries) => {
+    if ('s:' + shared in entries) throw Error('storage offline');
+    await put(entries);
+  };
+  await assert.rejects(x.say(x.a, write('blocked')), /storage offline/);
+  assert.ok(x.twins.every((s) => !s.messages.length));
+  x.storage.put = put;
+  const s = x.attach();
+  await x.say(s, greet('single', 1));
+  assert.partialDeepStrictEqual(s.messages.at(-1), { t: 'state', rev: 0, last: 0 });
+  for (const old of x.twins) assert.partialDeepStrictEqual(old.messages.at(-1), { t: 'error', code: 'busy' });
+});
+
+test('a detached sender cannot write after the replacement has joined, even before the close callback', async () => {
+  const x = await fixture();
+  const old = x.attach(),
+    next = x.attach();
+  await x.say(old, greet('old'));
+  x.drop(old);
+  await x.say(next, greet('next'));
+  await x.say(old, write('stale'));
+  assert.equal(next.messages.at(-1)?.t, 'catchup');
+  await x.close(old);
+  await x.say(next, write('fresh'));
+  assert.partialDeepStrictEqual(next.messages.at(-1), { t: 'applied', rev: 1, seq: 1, changes: [{ value: { name: 'fresh' } }] });
+});
+
+test('failed uploads can skip numbers beyond the fence before wake', async () => {
+  const x = await inherited();
+  const a = x.attach();
+  await x.say(a, greet('writer', 1));
+  await x.say(a, write('new edit', 4));
+  await x.close(a);
+  x.wake();
+  const b = x.attach();
+  await x.say(b, greet('old', 4));
+  assert.partialDeepStrictEqual(b.messages.at(-1), { t: 'state', last: 0, forgot: true });
+  await x.close(b);
+  const back = x.attach();
+  await x.say(back, greet('writer', 4));
+  assert.partialDeepStrictEqual(back.messages.at(-1), { t: 'catchup', last: 4 });
+});
+
+test('a close waking the room frees the seat and starts the lease holder’s time away once', async () => {
+  const x = await inherited();
+  const [holder, rival] = x.twins;
+  holder.serializeAttachment({ ...holder.deserializeAttachment(), device: 'home' });
+  x.a.serializeAttachment({ ...x.a.deserializeAttachment(), read: true });
+  const taken = { copy: shared, device: 'home', proc: 'old', epoch: 1, at: Date.now() };
+  await x.storage.put({ 'a:request': { ...ask, state: 'taken', epoch: 1, taken } });
+  await x.close(holder);
+  assert.equal(x.a.deserializeAttachment().read, false);
+  assert.partialDeepStrictEqual(rival.messages.at(-1), { t: 'error', code: 'busy' });
+  const kept = await x.storage.get<{ taken: { away?: number } }>('a:request');
+  assert.ok(kept?.taken.away);
+  await x.close(rival);
+  await x.close(holder);
+  assert.equal(x.a.messages.filter((m) => m.t === 'ask' && !m.online).length, 1);
+  assert.deepEqual(x.storage.all.get('a:request'), kept);
 });
