@@ -8,7 +8,7 @@
 // as a double click in the library does; Shift+Enter puts it into the message being written, as @ does (a skill as its
 // /skill). Without keys (a touch screen) a tap previews, each card's quote button puts it into the message, and a held
 // finger (or a right click) opens its menu.
-import { effect, Image, keymap, Overlay, Storage, Text, untracked, View, type InputRef, type ViewRef } from 'nsh';
+import { effect, keymap, Overlay, Storage, Text, untracked, View, type InputRef, type ViewRef } from 'nsh';
 import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
