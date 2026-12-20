@@ -9,7 +9,7 @@ import { encodeFrame } from '../ops/preview-rgba.ts';
 import { BAKED_ENGINE, cachedFrames, frameScanner } from '../ops/engine-baked.ts';
 import { home } from '../ops/projects.ts';
 import { frameReadBudget } from '../ops/disk-budget.ts';
-import { watchCache, spans, type CacheStrip } from '../studio/features/cache-strip.ts';
+import { closeCache, watchCache, spans, type CacheStrip } from '../studio/features/cache-strip.ts';
 
 test('cached_frames follows final files through publication and eviction', async () => {
   const root = tmpProject(),
@@ -211,8 +211,9 @@ test('a replacement owns its window even if the previous stage reports or closes
   assert.ok(oldSignal?.aborted);
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.deepEqual(seen.at(-1), { fps: 30, memory: [3], disk: [3] });
-  next.close();
+  closeCache(owner);
   assert.equal(seen.at(-1), null);
+  next.close();
 });
 
 test('abandoned batches cannot queue unbounded file checks', async (t) => {

@@ -15,6 +15,10 @@ export function spans(frames: number[], fps: number, length: number, x: (t: numb
 
 const owners = new WeakMap<object, { close(): void }>();
 
+export function closeCache(owner: object) {
+  owners.get(owner)?.close();
+}
+
 // One batch in flight. A later snapshot replaces every place, even when empty.
 // Recheck while paused so a completed write or a prune needs no redraw.
 export function watchCache(
@@ -73,7 +77,7 @@ export function watchCache(
     },
   };
   if (owner) {
-    owners.get(owner)?.close();
+    closeCache(owner);
     owners.set(owner, watch);
   }
   return watch;

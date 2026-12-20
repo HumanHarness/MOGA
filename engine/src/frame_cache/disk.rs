@@ -496,8 +496,8 @@ fn submission_done_before_the_map_callback() {
     assert!(ready.recv_timeout(wait).unwrap());
     // The submission is complete. Hold back delivery to the writer until it has started waiting.
     let (tx, rx) = channel();
+    // sched: exempt test-only worker simulating delayed map delivery
     std::thread::scope(|scope| {
-        // sched: exempt simulate another poll delivering the map result
         scope.spawn(move || tx.send(encode(&mut write, wait)).unwrap());
         assert_eq!(
             rx.recv_timeout(Duration::from_millis(50)),
