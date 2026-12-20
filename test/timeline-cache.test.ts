@@ -131,7 +131,7 @@ test('bounded model: load, replace media, stale event, reply out of order, evict
           active = queued && hasNames ? id + 1 : -1;
           requested = original;
           queued = false;
-          expected = { ...expected, disk: verified ? [2, 3] : [] };
+          expected.disk = verified ? [2, 3] : [];
         }
       } else {
         const next = {
@@ -218,17 +218,20 @@ test('a replacement owns its window even if the previous stage reports or closes
 
 test('abandoned batches cannot queue unbounded file checks', async (t) => {
   let calls = 0;
-  const gate = Promise.withResolvers<never>();
+  let remove!: (error: Error) => void;
+  const gate = new Promise<never>((_, reject) => {
+    remove = reject;
+  });
   const paths: string[] = [];
   t.mock.method(fs.promises, 'lstat', (file: string) => {
     paths.push(file);
     calls++;
-    return gate.promise;
+    return gate;
   });
   const name = 'a'.repeat(32) + '.rgba.z';
   const scans = Array.from({ length: 12 }, (_, i) => cachedFrames(String(i), Array(256).fill(name)));
   assert.equal(calls, 2);
-  gate.reject(new Error('removed'));
+  remove(new Error('removed'));
   await Promise.all(scans);
   assert.deepEqual(
     paths.map((file) => file.split(path.sep)[0]),
@@ -397,11 +400,14 @@ test('seeded cold reads across windows stay within one burst plus elapsed credit
 
 test('a slow scroll retains only the verified overlap until the next reply', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const reply = Promise.withResolvers<string[]>();
+  let confirm!: (names: string[]) => void;
+  const reply = new Promise<string[]>((resolve) => {
+    confirm = resolve;
+  });
   const seen: (CacheStrip | null)[] = [];
   const watch = watchCache(
     1,
-    (names) => (names[0] === 'a' ? Promise.resolve(names) : reply.promise),
+    (names) => (names[0] === 'a' ? Promise.resolve(names) : reply),
     (value) => seen.push(value),
   );
   watch.sample(batch);
@@ -409,7 +415,7 @@ test('a slow scroll retains only the verified overlap until the next reply', asy
   watch.sample({ ...batch, from: 3, names: ['b', 'c'] });
   t.mock.timers.tick(3000);
   assert.deepEqual(seen.at(-1)?.disk, [3]);
-  reply.resolve(['c']);
+  confirm(['c']);
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.deepEqual(seen.at(-1)?.disk, [4]);
   watch.close();

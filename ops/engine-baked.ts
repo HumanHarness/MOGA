@@ -53,14 +53,17 @@ export function frameScanner(budget = frameReadBudget()) {
     // Only the latest request waits. The oldest scan yields after its current I/O.
     while (active.size >= 2) {
       waiting?.(false);
-      const next = Promise.withResolvers<boolean>();
-      waiting = next.resolve;
+      let resume!: (start: boolean) => void;
+      const next = new Promise<boolean>((resolve) => {
+        resume = resolve;
+      });
+      waiting = resume;
       active.values().next().value!.stopped = true;
-      const cancel = () => next.resolve(false);
+      const cancel = () => resume(false);
       signal?.addEventListener('abort', cancel, { once: true });
-      const start = await next.promise;
+      const start = await next;
       signal?.removeEventListener('abort', cancel);
-      if (waiting === next.resolve) waiting = undefined;
+      if (waiting === resume) waiting = undefined;
       if (!start || signal?.aborted) return [];
     }
     const scan = { stopped: false };
