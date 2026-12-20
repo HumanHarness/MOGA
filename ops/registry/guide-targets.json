@@ -8892,7 +8892,7 @@
       "id": "preset-shot-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Image",
+      "kind": "View",
       "file": "studio/features/setup.tsx"
     },
     {

@@ -2,11 +2,7 @@
 // system's appearance, the colour the Studio is tinted with, and which layout to start from. The start screen and the
 // invite-code screen offer the language; the rest is asked when the first project opens (LayoutDialog); Settings shows
 // the same controls.
-import { Image, signal, Storage, Text, View } from 'nsh';
-import simpleLight from '../presets/simple-light.webp';
-import simpleDark from '../presets/simple-dark.webp';
-import proLight from '../presets/pro-light.webp';
-import proDark from '../presets/pro-dark.webp';
+import { Image, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Button as Press, Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
@@ -179,15 +175,70 @@ export function SeedPick() {
   );
 }
 
-/** Each layout as it really looks (test/layout-shots.test.tsx makes them), in the light or dark it is seen in. */
-const SHOTS: Record<Preset, { light: typeof simpleLight; dark: typeof simpleLight }> = {
-  simple: { light: simpleLight, dark: simpleDark },
-  pro: { light: proLight, dark: proDark },
-};
+/** A panel drawn small: its place in the window, with `children` as a sketch of what it holds. */
+function Pane(props: { grow: number; children: JSX.Element }) {
+  return (
+    <View class="min-h-0 min-w-0 gap-[3px] rounded-[4px] bg-surface-container-low p-[5px]" style={{ flexGrow: props.grow, flexBasis: 0 }}>
+      {props.children}
+    </View>
+  );
+}
+const Bar = (props: { w: string; tone?: string; h?: number }) => (
+  <View class={`rounded-full ${props.tone ?? 'bg-surface-container-highest'}`} style={{ width: props.w, height: props.h ?? 3 }} />
+);
+/** Each layout drawn as a sketch of its window in the theme's own colours, so it reads the same in light and dark and
+ * with any seed colour: the rail, the conversation, the preview, and in 对话 + 预览 + 时间线 the tracks under it. */
 function Shot(props: { id: Preset }) {
   return (
-    <View class="w-full overflow-hidden rounded-(--radius-sm) bg-surface-container-highest" style={{ aspectRatio: 1.6 }}>
-      <Image src={SHOTS[props.id][mode()]} class="h-full w-full object-cover" testID={`preset-shot-${props.id}`} />
+    <View
+      class="w-full flex-row gap-[3px] overflow-hidden rounded-(--radius-sm) bg-surface-container-highest p-[3px]"
+      style={{ aspectRatio: 1.6 }}
+      testID={`preset-shot-${props.id}`}
+    >
+      <View class="w-[14px] items-center gap-[4px] pt-[5px]">
+        <View class="h-[6px] w-[6px] rounded-full bg-primary" />
+        <View class="h-[5px] w-[5px] rounded-full bg-primary/40" />
+        <View class="h-[5px] w-[5px] rounded-full bg-surface-container-high" />
+        <View class="h-[5px] w-[5px] rounded-full bg-surface-container-high" />
+      </View>
+      <Pane grow={2}>
+        <Bar w="40%" tone="bg-surface-container-high" />
+        <View class="mt-[4px] items-end">
+          <View class="h-[10px] w-[70%] rounded-[3px] bg-primary/25" />
+        </View>
+        <Bar w="85%" />
+        <Bar w="70%" />
+        <Bar w="55%" />
+        <View class="flex-1" />
+        <View class="h-[12px] w-full rounded-[3px] bg-surface-container-high" />
+      </Pane>
+      <View class="min-w-0 gap-[3px]" style={{ flexGrow: 3, flexBasis: 0 }}>
+        <Pane grow={3}>
+          <Bar w="25%" tone="bg-surface-container-high" />
+          <View class="flex-1 items-center justify-center gap-[3px] rounded-[3px] bg-primary/20">
+            <Bar w="40%" tone="bg-primary/70" h={5} />
+            <Bar w="25%" tone="bg-primary/40" />
+          </View>
+          <Bar w="100%" tone="bg-surface-container-high" />
+        </Pane>
+        {props.id === 'pro' ? (
+          <Pane grow={2}>
+            <Bar w="100%" tone="bg-surface-container-high" h={2} />
+            <View class="flex-1 justify-around">
+              <View class="flex-row gap-[2px] pl-[30%]">
+                <View class="h-[6px] w-[35%] rounded-[2px] bg-secondary-container" />
+              </View>
+              <View class="flex-row gap-[2px] pl-[8%]">
+                <View class="h-[6px] w-[30%] rounded-[2px] bg-tertiary-container" />
+              </View>
+              <View class="flex-row gap-[2px]">
+                <View class="h-[6px] w-[50%] rounded-[2px] bg-primary/40" />
+                <View class="h-[6px] w-[45%] rounded-[2px] bg-primary/40" />
+              </View>
+            </View>
+          </Pane>
+        ) : null}
+      </View>
     </View>
   );
 }
