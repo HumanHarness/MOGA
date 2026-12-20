@@ -3,8 +3,8 @@
 import { PROXY_OPERATIONS } from './proxy.ts';
 import { WAVEFORM_OPERATIONS } from './waveform.ts';
 import { CUT_STILL_OPERATIONS } from './cut-still.ts';
+import { ffmpegSync } from '../ffmpeg.ts';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { MG, Project, type Target } from '../project.ts';
@@ -180,7 +180,7 @@ export const RENDER_OPERATIONS: Operation[] = [
 
 /** What the written file holds, as ffprobe reads it back, so no one probes it again; and how to see its frames. */
 function fileCheck(file: string, shown: string): FileCheck {
-  const r = spawnSync('ffprobe', [
+  const r = ffmpegSync('ffprobe', [
     '-v',
     'error',
     '-show_entries',

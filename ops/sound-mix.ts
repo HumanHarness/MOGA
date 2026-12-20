@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { Sound } from '../core/types.ts';
 import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/sound-track.ts';
-import { ffmpeg } from './ffmpeg.ts';
+import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
 import { engineBinary } from './engine-render.ts';
 import { CHANNELS, RATE } from './sound-conform.ts';
 import { soundSamples } from './denoise-job.ts';
@@ -37,7 +37,7 @@ export function hasSound(f: string): boolean {
   const key = `${f}|${st.size}|${st.mtimeMs}`;
   let v = heard.get(key);
   if (v === undefined) {
-    const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', f], { encoding: 'utf8' });
+    const r = ffmpegSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', f], { encoding: 'utf8' });
     v = !r.status && r.stdout.trim().length > 0;
     heard.set(key, v);
   }
@@ -101,7 +101,7 @@ export async function writeSoundFile(
   const lossy = !LOSSLESS_SOUND.includes(file.format);
   const m = lossy ? lowered(master, file.kbps ?? SOUND_DEFAULTS.kbps[file.format as keyof typeof SOUND_DEFAULTS.kbps]) : master;
   const write = (input: string[], maps: string[]) => {
-    const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', ...input, ...maps, ...soundFileArgs(file), '-f', MUXER[file.format], out]);
+    const p = ffmpegSync(ffmpeg(), ['-v', 'error', '-y', ...input, ...maps, ...soundFileArgs(file), '-f', MUXER[file.format], out]);
     if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
   };
   if (!fs.existsSync(engineBinary())) {
@@ -180,7 +180,7 @@ export function muxFilmSound(video: string, wav: string, kbps: number) {
 function mux(video: string, input: string[], maps: string[], args: string[]) {
   const ext = path.extname(video) || '.mp4';
   const tmp = video.slice(0, video.length - path.extname(video).length) + '.sound' + ext;
-  const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', '-i', video, ...input, ...maps, '-c:v', 'copy', ...args, '-shortest', tmp]);
+  const p = ffmpegSync(ffmpeg(), ['-v', 'error', '-y', '-i', video, ...input, ...maps, '-c:v', 'copy', ...args, '-shortest', tmp]);
   if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
   fs.renameSync(tmp, video);
 }
@@ -235,7 +235,9 @@ function masterChain(m: SoundMaster): string {
 
 /** A file's sound as ffmpeg's ebur128 filter measures it (BS.1770, its true peak 4× oversampled). */
 export function measureWithFfmpeg(file: string): Loudness {
-  const r = spawnSync(ffmpeg(), ['-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8' });
+  const r = ffmpegSync(ffmpeg(), ['-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-af', 'ebur128=peak=true', '-f', 'null', '-'], {
+    encoding: 'utf8',
+  });
   if (r.status) throw new Error('ffmpeg: ' + r.stderr.trim());
   const summary = r.stderr.slice(r.stderr.lastIndexOf('Summary:'));
   const read = (label: string) => {

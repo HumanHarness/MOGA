@@ -1,10 +1,9 @@
 // The sheets an agent and a check look at: stills tiled into one image with ffmpeg (xstack). The tab draws the same
 // on a canvas (web/src/sheet.ts).
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ANNOTATION } from '../core/labels.ts';
-import { ffmpeg } from './ffmpeg.ts';
+import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
 
 /** A rendered frame, as a sheet tiles it. */
 export type Still = {
@@ -36,7 +35,7 @@ export async function contactSheet(files: Still[], out: string, cols = 4): Promi
   const layout = Array.from({ length: cells }, (_, i) => `${(i % cols) * 480}_${Math.floor(i / cols) * 270}`).join('|');
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const tile = (labels: boolean) =>
-    spawnSync(ffmpeg(), [
+    ffmpegSync(ffmpeg(), [
       '-y',
       '-v',
       'error',
@@ -108,7 +107,7 @@ export async function lookSheet(files: Still[], out: string, o: { cols: number; 
     return [...tiles, ...pad, `${all}xstack=inputs=${cells}:layout=${layout}:fill=0x1c1b1f`].join(';');
   };
   const tile = (labels: boolean) =>
-    spawnSync(ffmpeg(), ['-y', '-v', 'error', ...inputs, '-filter_complex', filter(labels), '-frames:v', '1', '-q:v', '4', out]);
+    ffmpegSync(ffmpeg(), ['-y', '-v', 'error', ...inputs, '-filter_complex', filter(labels), '-frames:v', '1', '-q:v', '4', out]);
   let r = tile(true);
   // an ffmpeg built without freetype has no drawtext: the grid is then made without the captions
   if (r.status && r.stderr.toString().includes('drawtext')) r = tile(false);

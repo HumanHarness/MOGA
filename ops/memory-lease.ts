@@ -16,15 +16,16 @@
 // Only this layer uses Effect: holdPages is the same lease for code outside it (an object with release).
 import { Effect, Exit, Scope, Semaphore } from 'effect';
 import { availableGiB, COST, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
-import { holdingNow, othersMiB } from './memory-ledger.ts';
+import { holdingNow, othersMiB, reservedMiB } from './memory-ledger.ts';
 
 const MIB_PER_GIB = 1024;
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
 
+const localMiB = (budget: number) => Math.max(0, mib(budget - UI_GIB) - othersMiB());
 let pool: { sem: Semaphore.Semaphore; total: number } | null = null;
 /** The pool, sized to the budget now less what the device's other MOGA processes hold. */
 function current(budget = memoryBudget()) {
-  const total = Math.max(0, mib(budget - UI_GIB) - othersMiB());
+  const total = Math.max(0, localMiB(budget) - reservedMiB());
   if (!pool) pool = { sem: Semaphore.makeUnsafe(total), total };
   else if (pool.total !== total) {
     Effect.runSync(pool.sem.resize(total));
@@ -135,7 +136,7 @@ export function holdPages(kind: PageKind, want: number, budget?: number): { n: n
 
 /** The pool and what is held of it, and what the device's other MOGA processes hold, in GiB. */
 export const poolState = () => {
-  const total = current().total;
+  const total = localMiB(memoryBudget());
   const gib = (m: number) => Math.round((m / MIB_PER_GIB) * 10) / 10;
-  return { pool: gib(total), held: gib(held), others: gib(othersMiB()) };
+  return { pool: gib(total), held: gib(held + reservedMiB()), others: gib(othersMiB()) };
 };

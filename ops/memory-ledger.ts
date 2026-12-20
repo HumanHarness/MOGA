@@ -93,17 +93,34 @@ export const othersMiB = (now = Date.now()): number => read(now).mib;
 /** Threads the other processes' heavy work runs on, read at most once a second. */
 export const othersCores = (now = Date.now()): number => read(now).cores;
 
+// Reservations for work that must proceed even when no permits remain. Keep estimates
+// separate from pool permits so a later release cannot return permits it never took.
+let reserved = 0;
+export const reservedMiB = () => reserved;
+export function reserveChild(mib: number): () => void {
+  reserved += mib;
+  say();
+  let live = true;
+  return () => {
+    if (!live) return;
+    live = false;
+    reserved -= mib;
+    say();
+  };
+}
+
 const mine = { mib: 0, cores: 0, what: 'node' };
 let written = '';
 let exiting = false;
 function say(): void {
-  const text = mine.mib > 0 || mine.cores > 0 ? JSON.stringify({ ...mine, cores: mine.cores || undefined }) : '';
+  const mib = mine.mib + reserved;
+  const text = mib > 0 || mine.cores > 0 ? JSON.stringify({ ...mine, mib, cores: mine.cores || undefined }) : '';
   if (text === written || exiting) return;
   written = text;
   try {
     if (text) {
       fs.mkdirSync(dir(), { recursive: true });
-      const h: Holding = { pid: process.pid, mib: mine.mib, ...(mine.cores ? { cores: mine.cores } : {}), what: mine.what, at: Date.now() };
+      const h: Holding = { pid: process.pid, mib, ...(mine.cores ? { cores: mine.cores } : {}), what: mine.what, at: Date.now() };
       writeFileAtomic(own(), JSON.stringify(h) + '\n');
     } else fs.rmSync(own(), { force: true });
   } catch {

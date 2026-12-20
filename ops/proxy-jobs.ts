@@ -6,6 +6,8 @@ import os from 'node:os';
 import { Effect, Exit } from 'effect';
 import { log, logError } from '../core/log.ts';
 import { MIB } from './disk-budget.ts';
+import { reserveChild } from './memory-ledger.ts';
+import { withFfmpegBudget } from './ffmpeg.ts';
 import { holdMemory } from './memory-lease.ts';
 import type { ProxyControl, ProxyDemand, ProxyWork } from './proxy-work.ts';
 import { RenderError, type JobRunner, type Job, type JobProgress, type JobStage, type QueueReason } from './render-jobs.ts';
@@ -148,7 +150,7 @@ function admit() {
     if (proxy && (disk.get(dir) ?? Infinity) < (ahead.length + 1) * 256 * MIB) return 'disk';
     if (!memoryFull) request.release = holdMemory(request.gib, extra ? { class: 'later', giveBack: () => askBack(request) } : {});
     // Asked for by a person and with nothing else to wait on, it goes on as a render's first page does.
-    if (!request.release && !proxy && !extra && !ahead.length) request.release = () => {};
+    if (!request.release && !proxy && !extra && !ahead.length) request.release = reserveChild(Math.round(request.gib * 1024));
     if (!request.release) {
       memoryFull = true;
       return 'memory';
@@ -228,16 +230,18 @@ async function execute(request: ProxyRequest, signal: AbortSignal) {
   };
   progress('probing');
   try {
-    return await request.work.run({
-      signal,
-      progress,
-      beforeEncode: reenter,
-      software: async (run) => {
-        request.software = true;
-        await reenter();
-        return run();
-      },
-    });
+    return await withFfmpegBudget(() =>
+      request.work.run({
+        signal,
+        progress,
+        beforeEncode: reenter,
+        software: async (run) => {
+          request.software = true;
+          await reenter();
+          return run();
+        },
+      }),
+    );
   } finally {
     clearTimeout(timer);
   }

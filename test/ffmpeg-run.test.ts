@@ -2,12 +2,16 @@
 // holding its queue for ever, a stopped one is killed, its error says what ffmpeg said (never its progress lines), and a
 // long encode that is moving is never taken for a stalled one. Read as a stream (streamFfmpeg), its output waits for
 // its reader instead of piling up in memory, and a reader that stops early ends it.
+import { ChildProcess } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg } from '../ops/ffmpeg.ts';
+import { home } from '../ops/projects.ts';
+import { reservedMiB } from '../ops/memory-ledger.ts';
+import { holdMemory, holdPages, poolState } from '../ops/memory-lease.ts';
+import { trackFfmpeg, ffmpegSync, withFfmpegBudget, FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg } from '../ops/ffmpeg.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-run-'));
 /** A silent ffprobe double, even on machines with no shell or /proc. */
@@ -136,4 +140,98 @@ test('a stream that fails says so after what it gave', async () => {
     (e: Error) => e instanceof FfmpegError && /broken input/.test(e.message),
   );
   assert.equal(Buffer.concat(got).toString(), 'partial');
+});
+
+test.afterEach(() => assert.equal(reservedMiB(), 0));
+
+test('independent calls overlap a prepaid decoder and release on close or failed start', async () => {
+  const own = path.join(home(), 'memory', process.pid + '.json');
+  const release = holdMemory(0.5)!;
+  const stop = new AbortController();
+  const run = () => runFfmpeg(silent, wait, { signal: stop.signal });
+  const runs = [withFfmpegBudget(run), run(), run()];
+  try {
+    assert.equal(reservedMiB(), 204);
+    assert.equal(poolState().held, 0.7);
+    assert.equal(JSON.parse(fs.readFileSync(own, 'utf8')).mib, 716);
+    await assert.rejects(runFfmpeg(path.join(dir, 'missing'), []), /ENOENT/);
+    assert.equal(reservedMiB(), 204);
+  } finally {
+    stop.abort();
+    await Promise.allSettled(runs);
+    release();
+  }
+  assert.equal(fs.existsSync(own), false);
+});
+
+test('a synchronous child sees its reservation until it exits', () => {
+  const own = path.join(home(), 'memory', process.pid + '.json');
+  const result = ffmpegSync(process.execPath, ['-e', "console.log(require('fs').readFileSync(process.argv[1], 'utf8'))", own], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).mib, 512);
+  assert.throws(() => ffmpegSync('bad\0path', []));
+  assert.equal(fs.existsSync(own), false);
+});
+
+test('child accounting monkey covers start, probe, prepaid, error, close and repeated close', async () => {
+  const actions = ['start', 'probe', 'prepaid', 'error', 'close', 'repeat'] as const;
+  const seen = new Set<string>();
+  let seed = 2102;
+  const pick = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) % n;
+  const live: { child: ChildProcess; cost: number }[] = [];
+  const own = path.join(home(), 'memory', process.pid + '.json');
+  const check = () => {
+    const expected = live.reduce((sum, x) => sum + x.cost, 0);
+    assert.equal(reservedMiB(), expected);
+    assert.equal(fs.existsSync(own) ? JSON.parse(fs.readFileSync(own, 'utf8')).mib : 0, expected);
+  };
+  try {
+    for (let i = 0; i < 96; i++) {
+      const action = actions[pick(live.length ? actions.length : 3)];
+      seen.add(action);
+      if (action === 'error') live[pick(live.length)].child.emit('error', new Error('kill failed'));
+      else if (action === 'close' || action === 'repeat') {
+        const [{ child }] = live.splice(pick(live.length), 1);
+        child.emit('close', 1);
+        if (action === 'repeat') child.emit('close', 1);
+      } else {
+        const child = new ChildProcess();
+        child.on('error', () => {});
+        const start = async () => trackFfmpeg(child, action === 'probe' ? 'ffprobe' : 'ffmpeg');
+        if (action === 'prepaid') await withFfmpegBudget(start);
+        else await start();
+        live.push({ child, cost: action === 'prepaid' ? 0 : action === 'probe' ? 102 : 512 });
+      }
+      check();
+    }
+    assert.deepEqual(seen, new Set(actions));
+  } finally {
+    while (live.length) live.pop()!.child.emit('close', 0);
+    check();
+  }
+});
+
+test('the Web alias preserves the job and refuses native media work', async () => {
+  const web = await import('../web/src/ffmpeg.ts');
+  assert.equal(await web.withFfmpegBudget(async () => 42), 42);
+  assert.throws(() => web.ffmpegSync('ffprobe', []), /browser tab/);
+  await assert.rejects(web.runFfmpeg('ffmpeg', []), /browser tab/);
+  assert.equal(web.trackFfmpeg('unused', 'ffmpeg'), 'unused');
+});
+
+test('a running encoder reduces local page grants and close restores the same capacity', () => {
+  const pages = () => {
+    const lease = holdPages('page', 10, 3.5);
+    lease.release();
+    return lease.n;
+  };
+  const before = pages();
+  const encoder = trackFfmpeg(new ChildProcess(), 'ffmpeg');
+  try {
+    assert.equal(pages(), 3);
+  } finally {
+    encoder.emit('close', 0);
+  }
+  assert.equal(pages(), before);
+  assert.equal(poolState().held, 0);
 });
