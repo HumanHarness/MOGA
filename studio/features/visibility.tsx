@@ -165,7 +165,7 @@ const icon = () => (inEffect().hidden.length ? 'eye-off' : 'scan');
 export function VisibilityBadge(props: { height: number }) {
   return (
     <If when={shown()}>
-      <View class="absolute right-0 flex-row" style={{ bottom: props.height + ABOVE }} testID="visibility-badge">
+      <View class="absolute right-0 flex-row" style={{ bottom: props.height + ABOVE }} onStartShouldSetResponder={() => true} testID="visibility-badge">
         <Chip label={label()} icon={icon()} tone="primary" size="sm" hint={hint()} onPress={showAll} onRemove={showAll} testID="visibility" />
       </View>
     </If>

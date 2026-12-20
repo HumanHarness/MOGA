@@ -47,8 +47,16 @@ fn layer_cst(w: vec3<f32>, ends: vec4<f32>, strength: f32) -> vec3<f32> {
   return mix(w, conv, strength);
 }
 
-@fragment
-fn picture_fs(in: Out) -> @location(0) vec4<f32> {
+struct PictureSample {
+  uv: vec2<f32>,
+  level: f32,
+  inner: f32,
+  outer: f32,
+  dest: f32,
+  straight: vec4<f32>,
+}
+
+fn picture_sample(in: Out) -> PictureSample {
   let b = boxes[in.index];
   let p = to_local(b.inv, b.inv_t, in.pos.xy + view.origin);
   let aa = b.inv_t.z;
@@ -76,22 +84,42 @@ fn picture_fs(in: Out) -> @location(0) vec4<f32> {
   // into the working space from the picture's own colour (uv_t.zw: its transfer and primaries, colour.rs
   // Source::ids); an sRGB one is linearised. The curves are of straight values: unpremultiplied first, and
   // premultiplied again in linear light below
-  let src = b.uv_t.zw;
   var rgb = vec3(0.0);
   if (c.a > 0.0) {
     rgb = c.rgb / c.a;
   }
-  rgb = picture_to_working(rgb, src);
+  return PictureSample(uv, level, inner, outer, dest, vec4(rgb, c.a));
+}
+
+@fragment
+fn srgb_picture_fs(in: Out) -> @location(0) vec4<f32> {
+  let s = picture_sample(in);
+  return picture_paint(in, s, into_working(to_linear(s.straight.rgb)));
+}
+
+@fragment
+fn picture_fs(in: Out) -> @location(0) vec4<f32> {
+  let b = boxes[in.index];
+  let s = picture_sample(in);
+  var rgb = picture_to_working(s.straight.rgb, b.uv_t.zw);
   if (b.original.z < 1.0) {
     // Group 2 holds the original frame for pictures (a mask for masked layers).
-    let raw = textureSampleLevel(mask_tex, picture_sampler, uv, level);
+    let raw = textureSampleLevel(mask_tex, picture_sampler, s.uv, s.level);
     let codes = raw.rgb / max(raw.a, 1e-8);
     rgb = mix(picture_to_working(codes, b.original.xy), rgb, b.original.z);
   }
   if (b.original.w > 0.0) {
     rgb = layer_cst(rgb, b.cst, b.original.w);
   }
-  let pic = blend_colour(vec4(rgb * c.a, c.a)) * inner * dest;
+  return picture_paint(in, s, rgb);
+}
+
+fn picture_paint(in: Out, s: PictureSample, rgb: vec3<f32>) -> vec4<f32> {
+  let b = boxes[in.index];
+  let inner = s.inner;
+  let outer = s.outer;
+  let border = b.size.w;
+  let pic = blend_colour(vec4(rgb * s.straight.a, s.straight.a)) * inner * s.dest;
   let fill = paint(b.fill, b.paints.x, in.pos.xy + view.origin);
   var color = pic + fill * inner * (1.0 - pic.a);
   if (border > 0.0) {
