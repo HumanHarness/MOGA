@@ -1270,15 +1270,17 @@ impl GpuRenderer for Stage {
             // remake the preview after 16 s
             "load" => match value.and_then(JsonValue::as_str) {
                 Some(load) if self.source.as_deref() != Some(load) => {
-                    let (seq, url) = load
-                        .split_once(' ')
-                        .map_or((0, load), |(n, url)| (n.parse().unwrap_or(0), url));
+                    let url = load.split_once(' ').map_or(load, |(_, url)| url);
                     if let Some((origin, _)) = url.split_once("/api/engine-source") {
                         self.origin = origin.to_owned();
                     }
                     let tuned = url
                         .split_once('?')
                         .is_some_and(|(_, q)| q.split('&').any(|p| p.starts_with("tune=")));
+                    let seq = load
+                        .split_once(' ')
+                        .and_then(|(n, _)| n.parse().ok())
+                        .unwrap_or(0);
                     self.ask(Ask::Load {
                         seq,
                         url: url.to_owned(),

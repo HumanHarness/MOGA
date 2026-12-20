@@ -65,16 +65,16 @@ export const st = perScope(() => ({
   heardAt: 0,
   sentSeq: 0,
   sentAt: 0,
-  /** Each play, including a loop within the same load, owns its reports. */
-  playId: 0,
   /** Frames reported by the stage during the current playback run, and when the first landed (ms). */
   playFrames: 0,
   playAt: 0,
-  seeksAtPlay: 0,
   /** When the Studio's playhead last followed the playing stage (ms), the time it was set to, and the stage's last time. */
   headAt: 0,
   headT: -1,
   lastT: -1,
+  /** Each play, including a loop within the same load, owns its reports. */
+  playId: 0,
+  seeksAtPlay: 0,
   record: null as null | ((t: number, ended: boolean) => boolean),
   /** The stall last noted from the stage's heartbeat (its phase), so one stall is one log entry. */
   stalled: '',
