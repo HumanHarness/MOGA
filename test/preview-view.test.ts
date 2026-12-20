@@ -110,3 +110,13 @@ test('the zoom buttons step through stops, and never past the ends', () => {
   assert.equal(stepZoom(MIN_ZOOM, -1), MIN_ZOOM);
   assert.equal(stepZoom(2.5, -1), 2);
 });
+
+test('an inset fits 1× inside the margins while panning reaches edge-to-edge of the full canvas', () => {
+  const inset = { top: 16, left: 24, right: 16 };
+  const whole = frame(body, film, WHOLE, inset);
+  assert.deepEqual(round(whole.image), { x: 24, y: 16, width: 960, height: 540 });
+  // panning up and left moves smoothly into the inset margins (and past 0) without clipping at x=24 / y=16
+  const panned = frame(body, film, panBy(body, film, WHOLE, -20, -16, inset), inset);
+  assert.deepEqual(round(panned.image), { x: 4, y: 0, width: 960, height: 540 });
+  assert.deepEqual(panned.mask, { left: 4, top: 0, width: 960, height: 540 });
+});
