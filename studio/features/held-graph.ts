@@ -25,7 +25,7 @@ export function graphHeld(
   node: string,
   shown: () => At,
   rest: () => Record<string, At> = () => ({}),
-  splice?: () => NodeEdit | undefined,
+  splice?: (at: At) => { edit: NodeEdit; places: Record<string, At> } | undefined,
 ): Adapter {
   const key = keyOf(layer, node);
   const forget = () =>
@@ -40,8 +40,8 @@ export function graphHeld(
     draw: (v) => placeDrafts.update((d) => ({ ...d, [key]: v as At })),
     write: (v) => {
       const at = { ...rest(), [node]: v as At };
-      const edit = splice?.();
-      return edit ? editTsx({ layer, edit, at }) : placeTsx(layer, { at });
+      const drop = splice?.(v as At);
+      return drop ? editTsx({ layer, edit: drop.edit, at: { ...at, ...drop.places } }) : placeTsx(layer, { at });
     },
     // the places come back with the write's own answer: nothing else to wait for
     settle: (written) => written.then(() => undefined),

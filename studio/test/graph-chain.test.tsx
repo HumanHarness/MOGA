@@ -81,6 +81,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(sent(app, 'write_tsx_nodes') - writes0).toBe(1);
     expect(sent(app, 'place_nodes')).toBe(places0);
     await app.wait(400);
+    const chain = ['draw', 'glow', 'shadow', 'out'].map((id) => app.layout(`id:graph-box-title-${id}`)!);
+    expect(chain.every((b, i) => !i || chain[i - 1]!.x + chain[i - 1]!.width <= b.x)).toBe(true);
     await app.screenshot(out(`graph-chain-after-${colorScheme}`));
 
     await app.keyboard.press('mod+z');

@@ -37,6 +37,7 @@ import { graphEffectDrop } from './graph-effect-drop';
 import { NodeFind, openFind } from './graph-search';
 import {
   BOX_W,
+  splicePlaces,
   NOTE_H,
   NOTE_W,
   boxHeight,
@@ -629,7 +630,7 @@ function NodeBox(props: {
       b().id,
       () => ({ x: props.shown().x, y: props.shown().y }),
       () => unplaced(props.layer),
-      () => into?.edit,
+      (at) => (into ? { edit: into.edit, places: splicePlaces(props.boxes(), b().id, into.wire.from, at) } : undefined),
     );
   let at0: XY = { x: 0, y: 0 };
   let a = adapter();

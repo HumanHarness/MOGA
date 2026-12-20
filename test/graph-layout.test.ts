@@ -9,7 +9,7 @@ import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import type { Frame } from '../core/node-places.ts';
-import { BOX_W, boxHeight, layerGraph, type Box } from '../studio/features/graph-model.ts';
+import { BOX_W, boxHeight, layerGraph, splicePlaces, type Box } from '../studio/features/graph-model.ts';
 import { layOut, members, sideLink } from '../studio/features/graph-layout.ts';
 
 const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
@@ -31,6 +31,25 @@ function scattered(l: TsxEl): { boxes: Box[]; wires: ReturnType<typeof layerGrap
   const boxes = g.boxes.map((b, i) => ({ ...b, x: i < 2 ? 1000 + i * 10 : Math.round(r() * 800), y: i < 2 ? 1000 + i * 10 : Math.round(r() * 800) }));
   return { boxes, wires: g.wires, frames: [{ id: 'f', title: 'f', x: 990, y: 990, w: 300, h: 300 }] };
 }
+
+test('a splice in scattered rows never moves the source or puts a moved box over another', () => {
+  let state = 2292;
+  const point = () => Math.round(((state = (state * 16807) % 2147483647) / 2147483647) * 800);
+  for (const { name, l } of layers) {
+    const boxes = layerGraph(l, null).boxes;
+    if (boxes.length < 3) continue;
+    for (let i = 0; i < 12; i++) {
+      const row = boxes.map((b) => ({ ...b, x: point(), y: point() }));
+      const source = row[0]!;
+      const node = row[1]!;
+      const changes = splicePlaces(row, node.id, source.id, { x: source.x + i, y: source.y });
+      assert.ok(changes[node.id]);
+      assert.equal(changes[source.id], undefined);
+      const result = row.map((b) => ({ ...b, ...changes[b.id], w: BOX_W, h: boxHeight(b) }));
+      for (const a of result) if (changes[a.id]) for (const b of result) if (a !== b) assert.ok(!overlap(a, b), name);
+    }
+  }
+});
 
 test('a layout of everything keeps each box in or out of its group, overlaps nothing and fits the group', () => {
   assert.ok(layers.length > 5, `layers: ${layers.length}`);

@@ -205,6 +205,33 @@ export function unquote(src: string | undefined): string | undefined {
 
 const COL = 248;
 const GAP = 24;
+
+/** Make room only for a splice that would cover another box. Keep the upstream box fixed.
+ * Walk right in the original order so a box pushed into its neighbour makes room there too. */
+export function splicePlaces(boxes: Box[], node: string, from: string, at: { x: number; y: number }): Record<string, { x: number; y: number }> {
+  const held = boxes.find((b) => b.id === node);
+  const source = boxes.find((b) => b.id === from);
+  if (!held || !source) return {};
+  const insert = { ...held, ...at };
+  const overlaps = (a: Box, b: Box) => Math.abs(a.x - b.x) < BOX_W && a.y < b.y + boxHeight(b) && b.y < a.y + boxHeight(a);
+  const others = boxes.filter((b) => b.id !== node);
+  if (!others.some((b) => overlaps(insert, b))) return {};
+  insert.x = Math.max(source.x + COL, insert.x);
+  const moved = [insert];
+  const settled = [insert];
+  for (const box of others.sort((a, b) => a.x - b.x)) {
+    if (!moved.some((b) => overlaps(box, b))) {
+      settled.push(box);
+      continue;
+    }
+    const next = { ...box };
+    for (const b of settled.sort((a, b) => a.x - b.x)) if (overlaps(next, b)) next.x = b.x + COL;
+    moved.push(next);
+    settled.push(next);
+  }
+  return Object.fromEntries(moved.map(({ id, x, y }) => [id, { x, y }]));
+}
+
 /** Places for the boxes the file gives none, as the automatic layout of core/node-places.ts does (a column per step
  * from the nodes that take nothing; Draw, then each effect in its chain, then Output after them), stepping down a column
  * by each box's own height so none overlaps. A box placed keeps its place; this never moves one. */

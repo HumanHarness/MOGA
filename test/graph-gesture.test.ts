@@ -34,7 +34,7 @@ import {
   wireChoices,
   type Gesture,
 } from '../studio/features/graph-gesture.ts';
-import { compLayers, layerGraph } from '../studio/features/graph-model.ts';
+import { BOX_W, boxHeight, compLayers, layerGraph, splicePlaces } from '../studio/features/graph-model.ts';
 
 const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
 const layers = fs
@@ -266,6 +266,24 @@ test('Escape ends the drag once, ignores a late release and leaves the next drag
   hand.release();
   assert.equal(escape, undefined);
   assert.deepEqual(finishes, [true, false]);
+});
+
+test('a short wire makes room through the next boxes, leaving the source and other rows in place', () => {
+  const layer = layers.find(({ name }) => name === 'layers.tsx title')!.l;
+  const boxes = layerGraph(layer, null).boxes;
+  const source = boxes.find((b) => b.id === 'title-draw')!;
+  const node = 'title-glow';
+  const row = [node, 'title-shadow', 'title-out'];
+  const next = boxes.map((b) => (b.id === 'title-out' ? { ...b, x: source.x + 2 * (BOX_W + 40) } : b));
+  const other = { ...source, id: 'other', x: source.x + BOX_W, y: source.y + 2 * Math.max(...boxes.map(boxHeight)) };
+  const changes = splicePlaces([...next, other], node, source.id, { x: source.x + BOX_W / 2, y: source.y });
+  assert.deepEqual(Object.keys(changes), row);
+  let x = source.x;
+  for (const id of row) {
+    assert.ok(changes[id]!.x >= x + BOX_W);
+    x = changes[id]!.x;
+  }
+  assert.deepEqual(splicePlaces(next, node, source.id, { x: x + BOX_W, y: source.y }), {});
 });
 
 test('every fixture: an effect let go over each wire moves into the chain there, or the wire takes none', () => {
