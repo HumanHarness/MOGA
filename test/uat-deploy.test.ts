@@ -1,6 +1,7 @@
 // UAT deployment isolation, config guards, Hub/Web UAT headers, CORS, and workflow invariants.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -364,9 +365,9 @@ test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to t
   }
 });
 
-test('UAT verifies push CI and the live branch after building, before either Worker changes', async () => {
+test('UAT verifies push CI and the live branch after building, before either Worker changes', (t) => {
   const raw = fs.readFileSync(path.join(REPO, '.github/workflows/deploy-uat.yml'), 'utf8');
-  const steps: { id?: string; if?: string; run?: string }[] = parseYaml(raw).jobs.deploy.steps;
+  const steps: { id?: string; if?: string; shell?: string; run?: string }[] = parseYaml(raw).jobs.deploy.steps;
   const gate = steps.findIndex((step) => step.id === 'gate');
   assert.ok(gate > 0);
   assert.match(steps[gate - 1].run!, /deploy-web --dry-run/);
@@ -384,30 +385,64 @@ test('UAT verifies push CI and the live branch after building, before either Wor
     status: 'completed',
     conclusion: 'success',
   };
-  async function check(head: string, run: object | null, env = {}) {
-    const calls: string[] = [];
-    let output = '';
-    const { runInNewContext } = await import('node:vm');
-    await runInNewContext(steps[gate].run!, {
-      process: { env: { GITHUB_REPOSITORY: repo, TARGET_SHA: SHA_A, TRIGGER: 'workflow_run', ...env } },
-      require: () => ({ appendFileSync: (_file: string, line: string) => (output = line.trim()) }),
-      AbortSignal,
-      fetch: async (url: string) => {
-        calls.push(url);
-        return Response.json(url.endsWith('/git/ref/heads/feature/wgpu') ? { object: { sha: head } } : { workflow_runs: run ? [run] : [] });
+  assert.match(steps[gate + 4].run!, /smoke .*--sha "\$TARGET_SHA"/);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uat-gate-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const script = path.join(tmp, 'gate');
+  const output = path.join(tmp, 'output');
+  const stub = path.join(tmp, 'github.cjs');
+  assert.equal(steps[gate].shell, 'node --unhandled-rejections=strict {0}');
+  fs.writeFileSync(script, steps[gate].run!);
+  fs.writeFileSync(
+    stub,
+    `
+    const { head, run, failure } = JSON.parse(process.env.FIXTURE);
+    const base = 'https://api.github.com/repos/test/moga/';
+    global.fetch = async url => {
+      if (url === base + 'git/ref/heads/feature/wgpu') return Response.json({ object: { sha: head } });
+      if (url === base + 'compare/' + process.env.TARGET_SHA + '...' + head + '?per_page=1')
+        return Response.json({ status: failure === 'diverged' ? 'diverged' : 'ahead', merge_base_commit: { sha: process.env.TARGET_SHA } });
+      if (url !== base + 'actions/workflows/ci.yml/runs?branch=feature%2Fwgpu&event=push&head_sha=' + process.env.TARGET_SHA + '&per_page=1')
+        throw Error('Unexpected URL: ' + url);
+      if (failure === 'api') return new Response(null, { status: 403 });
+      return Response.json({ workflow_runs: run ? [run] : [] });
+    };
+  `,
+  );
+  function check(head: string, run: object | null, env = {}, failure = '') {
+    fs.writeFileSync(output, '');
+    const result = spawnSync(process.execPath, ['--unhandled-rejections=strict', script], {
+      cwd: tmp,
+      encoding: 'utf8',
+      env: {
+        NODE_OPTIONS: '--require ./github.cjs',
+        GITHUB_REPOSITORY: repo,
+        GITHUB_OUTPUT: output,
+        TARGET_SHA: SHA_A,
+        TRIGGER: 'workflow_run',
+        FIXTURE: JSON.stringify({ head, run, failure }),
+        ...env,
       },
     });
-    assert.ok(calls.at(-1)?.endsWith('/git/ref/heads/feature/wgpu'));
-    return output;
+    if (failure === 'api' || head === 'invalid') {
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /GitHub returned 403|Invalid branch head/);
+    } else assert.equal(result.status, 0, result.stderr);
+    return fs.readFileSync(output, 'utf8').trim();
   }
-  assert.equal(await check(SHA_A, green), 'decision=deploy');
-  assert.equal(await check(SHA_B, green), 'decision=stale');
+  assert.equal(check(SHA_A, green, {}, 'api'), '');
+  assert.equal(check('invalid', green), '');
+  assert.equal(check(SHA_A, green, { TRIGGER: 'workflow_dispatch' }), 'decision=deploy');
+  assert.equal(check(SHA_A, green), 'decision=deploy');
+  assert.equal(check(SHA_B, green), 'decision=stale');
   for (const change of [{ status: 'in_progress' }, { conclusion: 'failure' }, { head_sha: SHA_B }, { event: 'pull_request' }, { head_repository: null }]) {
-    assert.equal(await check(SHA_A, { ...green, ...change }), 'decision=unverified');
+    assert.equal(check(SHA_A, { ...green, ...change }), 'decision=unverified');
   }
   const manual = { TRIGGER: 'workflow_dispatch', ALLOW_ROLLBACK: 'true' };
-  assert.equal(await check(SHA_A, null), 'decision=unverified');
-  assert.equal(await check(SHA_B, null, manual), 'decision=stale');
-  assert.equal(await check(SHA_B, null, { ...manual, INPUT_REF: SHA_A }), 'decision=rollback');
-  assert.equal(await check(SHA_A, null, { ...manual, INPUT_REF: SHA_A }), 'decision=unverified');
+  assert.equal(check(SHA_A, null), 'decision=unverified');
+  assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A }, 'diverged'), 'decision=unverified');
+  assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A.slice(0, 8) }), 'decision=stale');
+  assert.equal(check(SHA_B, null, manual), 'decision=stale');
+  assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A }), 'decision=rollback');
+  assert.equal(check(SHA_A, null, { ...manual, INPUT_REF: SHA_A }), 'decision=unverified');
 });
