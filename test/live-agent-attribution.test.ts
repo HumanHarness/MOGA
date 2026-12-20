@@ -189,7 +189,7 @@ test("a whole value the person set over the run's edit is kept aside, not writte
     history.record(p, { author: { kind: 'person', surface: 'studio' }, op: 'edit', message: 'the person' });
     const files = Object.keys(room);
     const local = { 'TASTE.md': 'base\nrun\nperson\n', 'compositions/a.json': person };
-    const ask = { id: 'ask-f', chat: 'cf' } as Parameters<typeof setAside>[1];
+    const ask = { id: 'ask-f', chat: 'cf' };
     const kept = setAside(dir, ask, room, local, new Set(), personsEdits({ dir }, run, files));
     assert.deepEqual(kept.files.sort(), files.sort());
     assert.equal(kept.back['TASTE.md'], 'base\n', "the person's text holds the run's line: the room's stays");
@@ -252,9 +252,7 @@ test("a fenced run whose person's version is missing is still set aside, and set
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-fence-'));
   try {
     fs.writeFileSync(path.join(dir, 'TASTE.md'), 'base\nrun\nperson\n');
-    const ask = { id: 'ask-m', chat: 'cm', home: { id: 'mac', name: 'Mac' }, input: { text: 'x' }, at: new Date().toISOString() } as Parameters<
-      typeof setAside
-    >[1];
+    const ask = { id: 'ask-m', chat: 'cm', home: { id: 'mac', name: 'Mac' }, input: { text: 'x' }, at: new Date().toISOString() };
     const room = { 'TASTE.md': 'base\n' };
     const local = { 'TASTE.md': 'base\nrun\nperson\n' };
     const missing = { edits: new Map(), whole: new Map([['TASTE.md', path.join(dir, 'no-such-object')]]) };
