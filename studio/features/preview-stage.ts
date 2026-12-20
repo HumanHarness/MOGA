@@ -9,7 +9,20 @@ import { activeTab, asset, composition, lang, reference, mode, playhead, playing
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
 import { previewMapping } from './held-mapping';
-import { asksItself, loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
+import {
+  asksItself,
+  fetchStageHtml,
+  loadRevision,
+  loadWhat,
+  nativeStageShown,
+  refusedByEngine,
+  remountStage,
+  stageAddress,
+  stageHtml,
+  stagePage,
+  tsxShown,
+  unplayable,
+} from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, playFrom, workArea } from './feedback';
 import { drawnId, followed, followList, onBoxes, picksKey, type FollowedBox } from './stage-follow';
@@ -54,7 +67,7 @@ export const st = perScope(() => ({
   nowAt: -1,
   /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
   helloAt: 0,
-  /** The kind of page the preview last asked its web view for (`stagePage`): a hello counts only from that kind. */
+  /** The last page address requested. A different project needs a fresh hello even for the same kind. */
   page: '' as string,
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   /** How many times in a row the stage page was started again for staying silent; back to 0 once it draws. */
@@ -222,7 +235,6 @@ function forget() {
   refreshSlow.set(false);
   ready.set(false);
 }
-export const stageHtml = scoped('');
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
 export const playbackFps = scoped<number | null>(null);
 /** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
@@ -351,10 +363,7 @@ export function copyDiagnosis() {
 export function retry() {
   if (!st().helloAt) {
     st().startedAt = now();
-    const w = here();
-    const html = untracked(stageHtml);
-    stageHtml.set('');
-    queueMicrotask(() => w.run(() => stageHtml.set(html)));
+    remountStage();
     forget();
   }
   reload();
@@ -389,7 +398,7 @@ export function owed(): 'hello' | 'load' | null {
   const t = untracked(trace);
   return t && own.sentSeq === t.seq && (!untracked(ready) || untracked(refreshing)) && !t.error ? 'load' : null;
 }
-scopeEffect(() => {
+scopeEffect(function watchStage() {
   if (!stageHtml()) return;
   const w = here();
   const own = st();
@@ -429,39 +438,16 @@ scopeEffect(() => {
   post({ type: 'follow', picks: picks.map((p) => ({ ...p, layer: drawnId(p.layer) })) });
 });
 
-// the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
-// only the answer for the server the window uses now, and the page kind it shows now, counts: an older one (the server
-// it started with, before Storage was read; the DOM stage's left for the engine page's) can land later and replace it
-scopeEffect(() => {
-  const at = base();
-  const current = base.of(here());
-  // a page of another kind is coming: the one there now no longer counts as listening (see `send` in load)
-  const page = stagePage();
-  if (page !== st().page) {
-    st().page = page;
+// A new address needs its own hello. Start the watchdog only when its page arrives.
+scopeEffect(function fetchStage() {
+  const url = stageAddress();
+  if (url !== st().page) {
+    st().page = url;
     st().helloAt = 0;
   }
-  const set = (html: string) => {
-    if (untracked(current) !== at || untracked(stagePage) !== page) return;
-    // a new page starts with this HTML: the watchdog measures its silence from here
+  return fetchStageHtml(() => {
     st().startedAt = now();
-    stageHtml.set(html);
-  };
-  const w = here();
-  // MOGA in the phone app: the stage opens as a page of the engine's site (stageSrc), not as this HTML
-  if (inAppStage(at)) {
-    set('in-app');
-    return;
-  }
-  // a desktop draws natively (stage-view.tsx), with no page to fetch
-  if (nativeStageShown()) {
-    set('native');
-    return;
-  }
-  fetch(`${at}/runtime/${stagePage()}.html`)
-    .then((r) => r.text())
-    .then((html) => w.run(() => set(html)))
-    .catch(() => w.run(() => set('')));
+  });
 });
 
 export function onMessage(data: string) {
@@ -475,8 +461,7 @@ export function onMessage(data: string) {
   if (m.seq === undefined || m.seq === st().loadSeq) proxyFeedback(m);
   if (unplayable(m)) return;
   if (m.type === 'hello') {
-    // a page of the other kind is the one the web view is leaving (stage-view.tsx keeps it until the new page's HTML
-    // arrives): what it would be handed it cannot draw. The page that replaces it says hello in its turn.
+    // A late hello from the previous page cannot authorize a load on its replacement.
     if ((m.engine ? 'engine-stage' : 'stage') !== untracked(stagePage)) return;
     st().helloAt = now();
     // a new page has none of the files the one before was handed

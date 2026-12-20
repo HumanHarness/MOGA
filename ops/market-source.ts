@@ -28,7 +28,7 @@ export async function marketSource(
   name: string,
   item: string,
   theme?: string,
-): Promise<{ source: EngineFiles; dir: string; fonts?: ReturnType<typeof marketFonts> }> {
+): Promise<{ source: EngineFiles; dir: string; publicHash?: string; fonts?: ReturnType<typeof marketFonts> }> {
   const [kind, ...rest] = item.split(':');
   const what = rest.join(':');
   if ((kind !== 'component' && kind !== 'composition') || !what) throw new Error(`item is component:<tag> or composition:<name>, not "${item}"`);
@@ -39,6 +39,7 @@ export async function marketSource(
     return {
       source: sourceFiles(path.join(dir, 'compositions', composition + '.tsx')),
       dir,
+      ...(pkg.kind === 'source' && pkg.visibility === 'public' && pkg.listed ? { publicHash: pkg.hash } : {}),
       fonts: pkg.kind === 'source' ? marketFonts(dir, pkg.name) : undefined,
     };
   return { source: enginePreview(dir, composition, p.compiled({ composition }), theme), dir };

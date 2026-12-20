@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { marketStageTarget } from '../../studio/features/market-stage-target.ts';
+import { marketStageTarget, readLayer } from '../../studio/features/market-stage-target.ts';
 
 // Execute the real controller up to the JSX boundary. Fake time and the WebView only.
 function fragment(file, start, end) {
@@ -17,7 +17,7 @@ function fragment(file, start, end) {
 }
 const body = fragment('studio/features/market-stage.tsx', '  let web: WebViewRef', '  const meta =');
 const item = { package: { name: '@moga/backgrounds' }, kind: 'layer', name: 'dot-field' };
-function mount(i = item, native = false, detail = {}) {
+function mount(i = item, native = false, detail = {}, frames = {}) {
   const cleanup = [],
     posts = [],
     timers = new Set(),
@@ -55,7 +55,7 @@ function mount(i = item, native = false, detail = {}) {
       body +
       `
     web = view;
-    return { ready, phase, failed, content, message, own, doc, idle: () => drawing === undefined && pending === undefined };
+    return { ready, phase, completed, failed, content, message, own, doc, idle: () => drawing === undefined && pending === undefined };
   })()`,
     {
       view: { postMessage: (data) => posts.push(JSON.parse(data)) },
@@ -64,6 +64,8 @@ function mount(i = item, native = false, detail = {}) {
       mode,
       cleanup: (fn) => cleanup.push(fn),
       marketStageTarget,
+      readLayer,
+      ...frames,
       WEB: !native,
       native: () => native,
       html: signal('stage'),
@@ -193,6 +195,12 @@ test('loading follows the current layer until first paint and ignores late progr
   assert.equal(s.phase(), 'start');
   s.send({ type: 'loading', seq: 1, phase: 'source' });
   assert.equal(s.phase(), 'source');
+  assert.equal(s.completed(), 1);
+  s.send({ type: 'loading', seq: 1, phase: 'fonts' });
+  assert.equal(s.completed(), 2);
+  s.send({ type: 'loading', seq: 1, phase: 'compile' });
+  s.send({ type: 'loading', seq: 1, phase: 'source' });
+  assert.equal(s.completed(), 3);
   s.send({ type: 'loading', seq: 1, phase: 'draw' });
   assert.equal(s.phase(), 'draw');
   assert.equal(s.timers.size, 0);
@@ -238,7 +246,7 @@ test('failed frame releases playback timer', () => {
 test('late frame failure cannot replace the next theme', async () => {
   const draw = Promise.withResolvers();
   let deliver, answer;
-  const listener = fragment('runtime/engine-stage.ts', "addEventListener('message'", "reply({ type: 'hello'");
+  const listener = fragment('runtime/engine-stage.ts', "addEventListener('message'", 'void boot();');
   runInNewContext(listener, {
     boot: async () => ({}),
     addEventListener: (_, fn) => {
@@ -574,4 +582,80 @@ test('the package load brackets its first engine draw so Back can release withou
   assert.equal(s.posts.length, 1);
   s.dispose();
   s.cleanup();
+});
+
+test('fresh and cached opens present frame zero before ticking, and cancel both pending paints', () => {
+  for (const closeAt of [0, 1, 2]) {
+    const paints = new Set();
+    const s = mount(
+      item,
+      false,
+      {},
+      {
+        requestAnimationFrame: (fn) => paints.add(fn) && fn,
+        cancelAnimationFrame: (fn) => paints.delete(fn),
+      },
+    );
+    s.send({ type: 'hello' });
+    s.send({ type: 'loaded', seq: 1, t: 0, duration: 4.5 });
+    for (let i = 0; i < closeAt; i++) {
+      assert.equal(s.own.at(), 0);
+      assert.equal(s.timers.size, 0);
+      const [paint] = paints;
+      paints.delete(paint);
+      paint();
+    }
+    if (closeAt === 2) {
+      assert.equal(s.posts.length, 1);
+      [...s.timers][0]();
+      assert.equal(s.posts.at(-1).t, 1 / 30);
+    }
+    s.dispose();
+    assert.equal(paints.size + s.timers.size, 0);
+  }
+});
+
+test('reuse only verified public sources of the same version, layer and theme, with bounded storage', async (t) => {
+  const entries = new Map();
+  const cache = {
+    match: async (key) => entries.get(key)?.clone(),
+    put: async (key, value) => entries.set(key, value),
+    keys: async () => [...entries.keys()],
+    delete: async (key) => entries.delete(key),
+  };
+  const card = { visibility: 'public', listed: true, hash: 'a' };
+  const url = '/api/engine-source?package=p&item=component%3Aa&theme=dark';
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, 'caches', before);
+    else delete globalThis.caches;
+  });
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => cache } });
+  let calls = 0,
+    actual = 'a',
+    status = 200;
+  t.mock.method(globalThis, 'fetch', async () => new Response(String(++calls), { status, headers: { 'x-moga-preview-hash': actual } }));
+  const read = async (c = card, u = url) => (await readLayer(c, u, {})).text();
+  assert.equal(await read(), '1');
+  assert.equal(await read(), '1');
+  await read(card, url.replace('dark', 'light'));
+  await read(card, url.replace('3Aa', '3Ab'));
+  await read({ ...card, visibility: 'private' });
+  await read({ ...card, listed: false });
+  assert.equal(calls, 5);
+  card.hash = 'b';
+  await read();
+  actual = 'b';
+  status = 503;
+  await read();
+  status = 200;
+  assert.equal(await read(), '8');
+  assert.equal(await read(), '8');
+  for (let n = 0; n < 12; n++) await read(card, url + '&n=' + n);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(entries.size, 8);
+  cache.match = async () => {
+    throw Error('unavailable');
+  };
+  assert.equal(await read(), '21');
 });

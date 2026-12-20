@@ -324,7 +324,11 @@ let untuned: {
 } | null = null;
 
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
-async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
+async function source(
+  e: EngineClient,
+  gen: () => boolean,
+  progress?: (phase: 'fonts' | 'compile') => void,
+): Promise<{ pickable?: Record<string, string> } | false> {
   const s = shown!;
   if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
@@ -357,6 +361,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
   // An older server can ignore the requested version and hand back the working file.
   if (s.version !== undefined && (got.version !== s.version || got.branch !== s.branch)) throw new Error('version not found: ' + s.version);
+  progress?.('fonts');
   await addFonts(e, got.sheets ?? [], got.files);
   if (got.fonts) await addSheet(e, got.entry, got.fonts);
   // A later version can finish loading while this one still waits for its fonts.
@@ -369,6 +374,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   if (working) await e.ask(working);
   // the spans the engine keeps are this load's from here on: a tune meanwhile loads again rather than set them
   untuned = null;
+  progress?.('compile');
   await compile(e, got.entry, got.files);
   if (!gen()) return false;
   untuned = s.tune ? null : { entry: got.entry, files: got.files, spans: new Map() };
@@ -443,7 +449,7 @@ async function load(m: Msg) {
   };
   held = m.tune?.$look ? { $look: m.tune.$look } : null;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'source' });
-  const got = await source(e, () => gen === loadGen);
+  const got = await source(e, () => gen === loadGen, m.package ? (phase) => reply({ type: 'loading', seq: m.seq, phase }) : undefined);
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
   // its sound track as the engine places it, what an export mixes (engine/format/src/sounds.rs)
@@ -687,4 +693,8 @@ addEventListener('message', (e) => {
     }),
   );
 });
+// The engine starts now, not at the first load: its Wasm is fetched and compiled while the Studio still reads what it
+// will ask for (a TSX tab's file is read in full before its load is sent). A start that fails is tried again, and its
+// error said, by that load (boot).
+void boot();
 reply({ type: 'hello', engine: true });
