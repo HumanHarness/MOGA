@@ -26,7 +26,6 @@ import {
   type Note,
   type Quote,
   type Ref,
-  type Region,
   type Skill,
   type Template,
   type Timeline,
@@ -35,7 +34,8 @@ import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { tabComposition } from './features/history-list';
-import { keyOf, views } from './features/tab-views';
+import { keyOf, views, type Selection, type Tab } from './features/tab-views';
+export type { ElementPick, Selection, Tab } from './features/tab-views';
 import { frontAfter } from './features/tabs-gone';
 import { readIdentity, tsxEvent, tsxFormat, tsxState } from './features/tsx-open';
 import { leaveFront } from './features/frame-owner';
@@ -63,18 +63,6 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = scoped<Info | null>(null);
-export type Tab = {
-  origin?: string;
-  /** Known identity failure. Follow only moves after this history version. Null until known. */
-  unverifiedSince?: string | null;
-  /** tsx: a composition written in TSX, by its file (compositions/<name>.tsx), read and edited by its layers' nodes. */
-  kind: 'composition' | 'asset' | 'reference' | 'media' | 'doc' | 'market' | 'tsx';
-  /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
-  name: string;
-  /** Its compare mode: the change it shows before and after (features/review.tsx openCompare), until the compare bar's ✕. */
-  compare?: import('./api').CompareView;
-  market?: { kind: string; name: string; title: string }; // the market preview tab's Hub item (features/market-preview.tsx)
-};
 export const tabs = scoped<Tab[]>([]);
 export const active = scoped(0);
 /** The composition on screen ('' when the tab shows an asset), and the asset on screen alone ('' for a composition). */
@@ -467,29 +455,6 @@ export const closeTabsRight = (i: number) => closeTabs((j) => j <= i, i);
 export const playhead = scoped(0);
 export const playing = scoped(false);
 
-// ---- what a person points at: a selection on the timeline, or a circled region of a frame
-export type Selection = {
-  label: string;
-  scene?: string;
-  track?: string;
-  layer?: string;
-  t?: number;
-  from?: number;
-  to?: number;
-  region?: Region;
-  /** The region as drawn from where the drag began (a box's corners, or the lasso), in composition pixels; `region`: its box. */
-  path?: [number, number][];
-  layers?: string[];
-  /** Where a picked component is drawn, in composition pixels: the outline on the preview (several: around them all). */
-  box?: Region;
-  /** Several components picked together (shift-click): where each is drawn. */
-  boxes?: Record<string, Region>;
-  /** The elements picked, each in its own scene: a shift-click or a brush on the timeline can take them from several
-   * tracks and scenes. The preview outlines each where it is drawn on the frame shown. */
-  picks?: ElementPick[];
-} & ({ scope: 'layer'; layer: string } | { scope: 'scene'; scene: string } | { scope: 'track'; track: string } | { scope: 'composition' | 'range' | 'frame' });
-/** One element on the timeline: a layer in a scene (the same layer name can be in several scenes). */
-export type ElementPick = { scene: string; layer: string };
 export const selection = scoped<Selection | null>(null);
 /** What feedback @-mentions (kind:id); quote false: it is not quoted in the composer. */
 export type Rating = { mentions?: string[]; quote?: false; held?: boolean }; // held: for the batch hand_feedback hands over
