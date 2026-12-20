@@ -144,7 +144,7 @@ test('package font bytes travel through the media mover even on a lazy copy', as
     upload: async (abs, rel) => {
       data.set(rel, fs.readFileSync(abs));
     },
-    fetch: async (rel) => data.get(rel)!,
+    fetch: async (rel, _f, into) => (fs.writeFileSync(into, data.get(rel)!), 'fetched'),
   };
   const font = 'packages/@moga/test/fonts/title.woff2';
   const bytes = Buffer.from([0xff, 0, 0xfe, 1]);
@@ -279,7 +279,7 @@ test('a first join downloads a newer package binary instead of uploading stale s
     upload: async (abs) => {
       bytes = fs.readFileSync(abs);
     },
-    fetch: async () => bytes,
+    fetch: async (_rel, _f, into) => (fs.writeFileSync(into, bytes), 'fetched'),
   };
   const join = async (value: string) => {
     const dir = project({ 'moga.json': config, [font]: value });
