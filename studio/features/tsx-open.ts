@@ -172,7 +172,7 @@ function send(o: TsxSend, s: Win) {
         ? op('set_parent', { ...guard, composition: o.path.slice('compositions/'.length, -4), ...o.edit.parent }, s).then(() =>
             op<{ origin?: string; tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { ...guard, path: o.path }, s).then(
               (r) => {
-                if (r.origin !== origin) throw new Error(unavailable());
+                if (r.origin !== origin) throw Object.assign(new Error(unavailable()), { code: 'tsx/identity' });
                 return r;
               },
             ),

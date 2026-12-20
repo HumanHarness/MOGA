@@ -100,6 +100,16 @@ export async function op<T>(name: string, input: object = {}, s: Win = here(), s
     );
     written = true;
     return result;
+  } catch (error) {
+    // A pre-guard Host sees none of the required fields inside tsxEdit.
+    if (
+      release &&
+      error instanceof Error &&
+      error.message.startsWith('invalid input for ' + name + ':') &&
+      /must have required property '(path|composition)'/.test(error.message)
+    )
+      Object.assign(error, { code: 'tsx/identity', args: {} });
+    throw error;
   } finally {
     release?.(written);
   }

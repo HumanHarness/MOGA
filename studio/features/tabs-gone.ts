@@ -94,12 +94,22 @@ export function destinations(has: { compositions: { name: string }[]; assets: st
       if (since === null) return item;
       const end = since === '' ? commits.length : commits.findIndex((c) => c.id === since);
       if (end < 0) return null;
-      const later = commits.slice(0, end);
-      if (!later.some((c) => c.changes?.some((x) => x.path === item.name && x.after === null))) return missing([item], has).length ? null : item;
-      const name = tabComposition(item);
-      if (!name) return null;
-      const to = renamedTo({ kind: 'composition', name }, later, has);
-      return to ? renamedTab(item, 'composition', name, to) : null;
+      // We know when this tab was opened. Follow the first removal after that
+      // point, even if several other compositions subsequently used its name.
+      let path = item.name;
+      let moved = since;
+      for (let j = end - 1; j >= 0; --j) {
+        const c = commits[j]!;
+        const changes = c.changes?.filter((x) => x.path.endsWith('.tsx') && compositionOf(x.path) !== undefined) ?? [];
+        const from = changes.filter((x) => x.after === null);
+        if (!from.some((x) => x.path === path)) continue;
+        const added = changes.filter((x) => x.before === null && x.after !== null);
+        if (from.length !== 1 || added.length !== 1 || (c.op !== 'rename' && from[0]!.before !== added[0]!.after)) return null;
+        path = added[0]!.path;
+        moved = c.id ?? moved;
+      }
+      const next = path === item.name && moved === since ? item : { ...item, name: path, unverifiedSince: moved };
+      return missing([next], has).length ? null : next;
     }
     const gone = missing([item], has)[0];
     const to = gone && renamedTo(gone, commits, has);
