@@ -21,7 +21,14 @@ test('a slice reads as Node reads it, out-of-range bounds clamped, crossed ones 
   const text = 'héllo 世界';
   const p = Polyfill.from(text);
   const n = Buffer.from(text);
-  for (const [s, e] of [[0, 3], [1, 2], [2, 100], [-5, 4], [5, 2], [undefined, 6]] as [number | undefined, number | undefined][])
+  for (const [s, e] of [
+    [0, 3],
+    [1, 2],
+    [2, 100],
+    [-5, 4],
+    [5, 2],
+    [undefined, 6],
+  ] as [number | undefined, number | undefined][])
     assert.equal(p.toString('utf8', s, e), n.toString('utf8', s, e), `${s}..${e}`);
 });
 

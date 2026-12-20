@@ -14,7 +14,23 @@ import { middleHeld, previewZoom, ZoomedFrame, type FrameZoom } from './preview-
 import { frameLayout, noteFrame } from './pick-toolbar';
 import type { Region } from '../api';
 import { rpc, WEB } from '../api';
-import { activeTab, asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
+import {
+  activeTab,
+  asset,
+  composition,
+  info,
+  reference,
+  mediaFile,
+  docItem,
+  noteOn,
+  playhead,
+  playing,
+  quote,
+  selection,
+  timeline,
+  duration,
+  refresh,
+} from '../store';
 import { CommentButton, StillPane } from './item-notes';
 import { viewOnlyNow } from './read-only';
 import { TsxCode } from './tsx-code-panel';
