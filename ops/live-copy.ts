@@ -454,7 +454,7 @@ export class LiveSync {
       this.error = m.error;
       this.code = roomErrorCode(m.code);
       // a member let go may be added back, and nothing tells this copy: it asks again, less and less often
-      if (m.code === 'access') this.rejoining.refused();
+      if (m.code === 'access') this.rejoining.refused(this.socket);
       this.emit();
       this.socket?.close();
       return;
