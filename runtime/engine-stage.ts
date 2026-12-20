@@ -272,11 +272,12 @@ let shown: {
   theme?: string;
   tune: Tune | null;
 } | null = null;
-/** The source last loaded untuned, with the spans the engine can edit in it: a tune of a placing number is set there. */
+/** The source last loaded untuned, with the spans the engine can edit in it, by `id/prop` as tunes have asked for them
+ * (`editable`, kept by the engine from that load): a tune of a placing number is set there. */
 let untuned: {
   entry: string;
   files: Record<string, string>;
-  editable: Editable[];
+  spans: Map<string, Editable[]>;
 } | null = null;
 
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
@@ -319,14 +320,17 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   for (const req of colourChanges(e, got.colours ?? {})) await e.ask(req);
   const working = workingChange(e, got.working ?? null);
   if (working) await e.ask(working);
-  const editable = await compile(e, got.entry, got.files);
+  // the spans the engine keeps are this load's from here on: a tune meanwhile loads again rather than set them
+  untuned = null;
+  await compile(e, got.entry, got.files);
   if (!gen()) return false;
-  untuned = s.tune ? null : { entry: got.entry, files: got.files, editable };
+  untuned = s.tune ? null : { entry: got.entry, files: got.files, spans: new Map() };
   return got;
 }
 
-/** Compiles the files into the engine; answers the spans it can edit, or throws its errors. */
-async function compile(e: EngineClient, entry: string, files: Record<string, string>): Promise<Editable[]> {
+/** Compiles the files into the engine, or throws its errors. `tune`: the last load's source with values set in place,
+ * whose spans the engine keeps as they were. */
+async function compile(e: EngineClient, entry: string, files: Record<string, string>, tune = false): Promise<void> {
   const checked = (
     await e.ask<{
       diagnostics: {
@@ -335,12 +339,28 @@ async function compile(e: EngineClient, entry: string, files: Record<string, str
         column: number;
         message: string;
       }[];
-      editable?: Editable[];
-    }>({ op: 'load', entry, files })
+    }>({ op: 'load', entry, files, ...(tune ? { tune } : {}) })
   ).answer;
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
-  return checked.editable ?? [];
+}
+
+const tunedProps = (over: Tune) => Object.entries(over).flatMap(([id, ps]) => Object.keys(ps).map((prop) => id + '/' + prop));
+
+/** Asks the engine for the spans of the untuned load that the tune sets and were not asked for before; false when
+ * none was missing. */
+async function askSpans(e: EngineClient, u: NonNullable<typeof untuned>, over: Tune): Promise<boolean> {
+  const missing = tunedProps(over).filter((p) => !u.spans.has(p));
+  if (!missing.length) return false;
+  // a prop is its id and its name, split at the last '/' (an id can hold '/', a prop cannot)
+  const props = missing.map((p) => [p.slice(0, p.lastIndexOf('/')), p.slice(p.lastIndexOf('/') + 1)]);
+  const got = (await e.ask<Editable[]>({ op: 'editable', props })).answer;
+  for (const p of missing) u.spans.set(p, []);
+  for (const span of got) {
+    const p = missing.find((p) => span.path === p || span.path.startsWith(p + '/keys/'));
+    if (p) u.spans.get(p)!.push(span);
+  }
+  return true;
 }
 
 async function stop(e: EngineClient | null) {
@@ -415,12 +435,34 @@ async function tune(tuned: Tune | null) {
   const e = ready;
   shown = { ...shown, tune: over };
   if (tuning) return;
-  const fast = untuned && (over ? tunedSource(untuned.files[untuned.entry]!, untuned.editable, over, !!shown.tsx) : untuned.files[untuned.entry]!);
-  if (untuned && fast) {
-    await compile(e, untuned.entry, {
-      ...untuned.files,
-      [untuned.entry]: fast,
-    });
+  const u = untuned;
+  // the spans the tune sets, asked for until none is missing; a tune that comes meanwhile is taken with them, the
+  // newest written last (each is compiled as it stands when its spans are in)
+  while (u && untuned === u && shown?.tune && (await askSpans(e, u, shown.tune)));
+  if (!shown) return;
+  const now = shown.tune;
+  // a load that came meanwhile has spans of its own: the tune loads again with it
+  const fast =
+    u &&
+    untuned === u &&
+    (now
+      ? tunedSource(
+          u.files[u.entry]!,
+          tunedProps(now).flatMap((p) => u.spans.get(p) ?? []),
+          now,
+          !!shown.tsx,
+        )
+      : u.files[u.entry]!);
+  if (u && fast) {
+    await compile(
+      e,
+      u.entry,
+      {
+        ...u.files,
+        [u.entry]: fast,
+      },
+      true,
+    );
     if (!running) await draw(e);
     return;
   }

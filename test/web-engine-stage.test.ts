@@ -52,6 +52,7 @@ globalThis.standIn = (async () => {
       const m = JSON.parse(e.data);
       heard.push(m.type === 'fetch' ? 'fetch ' + m.url : m.type);
       const post = (r) => frame.contentWindow.postMessage(JSON.stringify(r), '*');
+      globalThis.post = post;
       if (m.type === 'hello') post({ type: 'load', tsx: 'compositions/card.tsx', theme: 'light', seq: 1 });
       else if (m.type === 'fetch') {
         const r = await fetch('/' + m.url, { cache: 'no-store', ...(m.range ? { headers: { range: m.range } } : {}) });
@@ -103,15 +104,28 @@ test("the engine's page in a frame of no origin loads a composition through the 
     heard.some((h) => h.startsWith('fetch api/engine-source')),
     heard.join(', '),
   );
-  // drawn: the card's yellow in the middle of the frame, the background's blue at its corner
-  await page.waitForTimeout(500);
-  const shot = await page.screenshot({ clip: { x: 0, y: 0, width: 640, height: 360 } });
+  // drawn: the card's yellow in the middle of the frame, the background's blue at its corner (the first frame lands
+  // a moment after loaded, longer on a busy machine)
   const { PNG } = await import('pngjs');
-  const png = PNG.sync.read(shot);
-  const at = (x: number, y: number) => Array.from(png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 3));
-  const [r, g, b] = at(320, 180);
-  assert.ok(r! > 200 && g! > 150 && b! < 100, `the card is drawn at the middle: ${at(320, 180)}`);
+  const pixels = async () => {
+    const png = PNG.sync.read(await page.screenshot({ clip: { x: 0, y: 0, width: 640, height: 360 } }));
+    return (x: number, y: number) => Array.from(png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 3));
+  };
+  const isYellow = ([r, g, b]: number[]) => r! > 200 && g! > 150 && b! < 100;
+  const yellow = async (x: number, y: number) => isYellow((await pixels())(x, y));
+  for (let i = 0; i < 100 && !(await yellow(320, 180)); i++) await page.waitForTimeout(100);
+  const at = await pixels();
+  assert.ok(isYellow(at(320, 180)), `the card is drawn at the middle: ${at(320, 180)}`);
   const [r2, , b2] = at(10, 10);
   assert.ok(b2! > r2!, `the background is drawn at the corner: ${at(10, 10)}`);
+  // a value tuned in the Studio is set in the source at the span the engine keeps for it and drawn at once, without
+  // the source asked for again
+  const sources = heard.filter((h) => h.startsWith('fetch api/engine-source')).length;
+  await page.evaluate(() => (globalThis as unknown as { post(m: object): void }).post({ type: 'tune', tune: { card: { x: 120 } } }));
+  for (let i = 0; i < 50 && (await yellow(420, 180)); i++) await page.waitForTimeout(100);
+  assert.ok(!(await yellow(420, 180)), 'the card has left where it was');
+  assert.ok(await yellow(100, 180), 'the card is drawn where it was tuned to');
+  const after = await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard);
+  assert.equal(after.filter((h) => h.startsWith('fetch api/engine-source')).length, sources, after.join(', '));
   await page.close();
 });

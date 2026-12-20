@@ -214,7 +214,11 @@ preview and choose the page:
    lands, and tunes that come meanwhile are taken together. A tuned placing number (`x`, `y`, `rotate`, `scale`,
    `opacity`, `z`, `blur`), which the converter writes as the value itself, is instead set in the untuned source at
    the spans the engine reports as editable, every key of a keyed one, and compiled again in the page
-   (`runtime/engine-tune.ts`): within a frame or two rather than a second.
+   (`runtime/engine-tune.ts`): within a frame or two rather than a second. The engine keeps a load's spans and
+   answers them by element and prop as a tune asks (`editable`; a tuned load, `tune: true`, keeps them), rather than
+   all of them with every load: a composition keyed at every frame has hundreds of thousands, and answering them whole
+   built a JSON tree of their own that set the Wasm memory's high mark (the 1,349-shape poster of `pnpm ui:heavy`:
+   378 MB at its peak natively against 208 MB for the compile, 328 MB kept by the page's Wasm against 148 MB without).
 5. **Sound, video and baked frames**: the media thread's decoders feed the engine's pictures; sound stays in the
    page's audio, timed by the engine's clock.
 6. **The native surface on the desktop**, when the Wasm page measures slower than native by more than the frame
