@@ -390,7 +390,14 @@ function Canvas(props: {
         onWheel={bind((e) => {
           // with a camera tool on, Alt + the wheel up and down dollies (camera-tool.tsx)
           if (cameraWheel(atFrame(e), k(), props.width)) return;
-          if (props.zoom?.wheel(atFrame(e))) return;
+          if (props.zoom?.wheel(atFrame(e))) {
+            // refresh hover under the pointer after wheel pan/zoom
+            if (!playing() && !from()) {
+              const p = atFrame(e).position;
+              hover.move(p.x, p.y);
+            }
+            return;
+          }
           const t = wheelScrub(e, playhead(), duration(), props.width, previewFormat()?.fps ?? 30);
           if (t === null) return;
           playing.set(false);
@@ -575,6 +582,7 @@ const FRAME_TOP = 16;
  * it is --space-5 here and the body's --space-3, or the column's own --space-3 (tab-column.tsx). */
 const FRAME_LEFT = 24;
 const FRAME_RIGHT = 16;
+const CANVAS_INSET = { top: FRAME_TOP, left: FRAME_LEFT, right: FRAME_RIGHT };
 /** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
 const ROW_WORDS = 480;
 
@@ -587,10 +595,15 @@ export function PreviewPane() {
   const jump = signal('');
   const rowWidth = signal(0);
   /** The right group's free room at its left (its controls sit at its right end). */
-  // the frame fits the room it has, by width and by height, at the composition's aspect
-  const room = signal({ width: 0, height: 0 });
+  // the upper preview area: the canvas fills it edge-to-edge while fitted 1× starts inset by CANVAS_INSET
+  const fullRoom = signal({ width: 0, height: 0 });
+  const room = computed(() => ({
+    width: Math.max(0, fullRoom().width - FRAME_LEFT - FRAME_RIGHT),
+    height: Math.max(0, fullRoom().height - FRAME_TOP),
+  }));
+  const canvasMode = () => showing() && !comparing() && !soundTab();
   // the room is a canvas the frame sits on, zoomed and moved (preview-zoom.tsx)
-  const zoom = previewZoom(room, () => comparing() || !showing());
+  const zoom = previewZoom(fullRoom, () => !canvasMode(), CANVAS_INSET);
   const shown = zoom.shown;
   /** The canvas: the preview's whole room, in the frame's points from its top left (negative where it reaches past it). */
   const canvasArea = () => ({ x: -shown().image.x, y: -shown().image.y, w: shown().room.width, h: shown().room.height });
@@ -631,11 +644,9 @@ export function PreviewPane() {
               {/* the canvas fills this room (preview-zoom.tsx); around compare mode's frames, held and dragged sideways, time
             moves (a drag across a frame's width is the whole film) and a tap plays or pauses; a frame keeps its presses */}
               <View
-                class={`flex-1 items-center pl-(--space-7) pr-(--space-5) pt-(--space-5) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
+                class={canvasMode() ? 'flex-1 items-start justify-start' : 'flex-1 items-center justify-center pl-(--space-7) pr-(--space-5) pt-(--space-5)'}
                 style={{ cursor: showing() && comparing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind((e) =>
-                  room.set({ width: Math.max(0, e.bounds.size.width - FRAME_LEFT - FRAME_RIGHT), height: Math.max(0, e.bounds.size.height - FRAME_TOP) }),
-                )}
+                onLayout={bind((e) => fullRoom.set({ width: Math.max(0, e.bounds.size.width), height: Math.max(0, e.bounds.size.height) }))}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
@@ -683,7 +694,7 @@ export function PreviewPane() {
               <If when={showing() && !recording()}>
                 <View
                   class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)"
-                  style={{ visibility: layerSource() ? 'hidden' : 'visible', cursor: scrubCursor(below.held()) }}
+                  style={{ visibility: layerSource() ? 'hidden' : 'visible', cursor: ARROW }}
                   {...below.props}
                   testID="preview-below"
                 >
@@ -698,7 +709,7 @@ export function PreviewPane() {
                   {/* under it the controls: what plays and what is said at the left, where the playhead is and how it is
                   heard at the right; a row too narrow for both puts the right group on a line of its own, still at the right */}
                   <View class="flex-row flex-wrap items-center gap-(--space-3)" onLayout={(e) => rowWidth.set(e.bounds.size.width)} testID="tool-row">
-                    <View class="flex-row items-center gap-(--space-3)" testID="tool-row-start">
+                    <View class="flex-row items-center gap-(--space-3)" onStartShouldSetResponder={() => true} testID="tool-row-start">
                       <IconButton
                         icon={playing() ? 'pause' : 'play'}
                         label={playing() ? tr('preview.pause') : tr('preview.play')}
@@ -738,7 +749,7 @@ export function PreviewPane() {
                       </If>
                     </View>
                     <View class="min-w-0 shrink grow flex-row items-center justify-end" testID="tool-row-rest">
-                      <View class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)">
+                      <View class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)" onStartShouldSetResponder={() => true}>
                         {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
                         <SnapToggle />
                         {/* the curve area under the track opened and shut (curve-area.tsx) */}
