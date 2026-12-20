@@ -20,8 +20,9 @@ import { base64 } from '../file-url';
 import { here, scoped, scopedComputed, type Win } from '../scope';
 import { tellError } from '../error-notice';
 import { tell } from '../store';
-import { follows } from './download-key';
-import { moveJob, over, type JobState } from './import-job';
+import { watchDownload } from './watch-download';
+import { coded, errorCode } from '../../core/error-code.ts';
+import { moveJob, type JobState } from './import-job';
 import { errorWords } from './error-words';
 import { size } from './sizes';
 
@@ -137,18 +138,23 @@ const lingering = new Map<string, ReturnType<typeof setTimeout>>();
 /** Once nothing is coming in, what came in is let go a moment later (failures stay, in the library). */
 function settle(w: Win) {
   clearTimeout(lingering.get(w.key));
+  lingering.delete(w.key);
   const batch = w.run(jobs);
   if (batch.some((j) => !settled(j))) return;
   const finished = new Set(batch.filter((j) => !kept(j)).map((j) => j.id));
   if (!finished.size) return;
   lingering.set(
     w.key,
-    setTimeout(() => w.run(() => allJobs.update((all) => all.filter((j) => !finished.has(j.id)))), LINGER),
+    setTimeout(() => {
+      lingering.delete(w.key);
+      if (!w.closed) w.run(() => allJobs.update((all) => all.filter((j) => !finished.has(j.id))));
+    }, LINGER),
   );
 }
 /** Lists things before any starts, so a person sees at once everything they brought in. */
 function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: string; card?: string }[]): string[] {
   clearTimeout(lingering.get(w.key));
+  lingering.delete(w.key);
   const add = items.map((x) => ({
     id: newId(),
     name: x.name,
@@ -163,7 +169,7 @@ function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: s
   // while anything is still coming in, these join its batch (the ring counts them all, what already came in too); once
   // everything came in, that batch is done with: the batch is this one, and the failures still waiting on a retry
   // a card asked again: its new job takes the failed one's place
-  const again = (j: Job) => j.state === 'failed' && !!j.card && items.some((x) => x.card === j.card);
+  const again = (j: Job) => j.project === base.of(w)() && j.state === 'failed' && !!j.card && items.some((x) => x.card === j.card);
   w.run(() =>
     allJobs.update((all) => {
       all.filter(again).forEach((j) => retries.delete(j.id));
@@ -194,14 +200,19 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
   patch(w, id, { error: undefined, done: 0 });
   try {
     const got = await work(p);
-    // stopped meanwhile (its work came back anyway): it stays cancelled
-    if (w.run(jobs).find((j) => j.id === id)?.state !== 'cancelled') patch(w, id, { state: 'done', kind: kindOf(got) });
+    if (!stop || current()) patch(w, id, { state: 'done', kind: kindOf(got) });
     retries.delete(id);
     stops.delete(id);
     return got;
   } catch (e) {
-    const was = w.run(jobs).find((j) => j.id === id);
     stops.delete(id);
+    if (stop && !current()) {
+      throw Object.assign(new Error('The project changed during the download', { cause: e }), { stale: true });
+    }
+    if (stop && errorCode(e)?.code === 'download/cancelled') {
+      patch(w, id, { state: 'cancelled' });
+      throw Object.assign(new Error((e as Error).message), { cancelled: true });
+    }
     retries.set(id, () =>
       run(w, id, work, kindOf, stop).then(
         async (got) =>
@@ -212,11 +223,12 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
           ),
       ),
     );
-    patch(w, id, was?.state === 'cancelled' ? {} : { state: 'failed', error: errorWords(e) });
-    // stopped by the person: a caller says nothing about it
-    throw was?.state === 'cancelled' ? Object.assign(new Error((e as Error).message), { cancelled: true }) : e;
+    patch(w, id, { state: 'failed', error: errorWords(e) });
+    throw e;
   } finally {
-    settle(w);
+    if (stop && !current()) {
+      if (!w.closed) allJobs.of(w).update((all) => all.filter((j) => j.id !== id));
+    } else settle(w);
   }
 }
 async function tellImported(w: Win, got: Imported[]) {
@@ -351,31 +363,14 @@ export function chooseFiles() {
 
 /** Downloads under way in this project window, by what they fetch (later:<path>, hub:<package>, hub:<package>:<item>, cloud:<project>): their job, and
  * the server's download once it says which. */
-type Following = { w: Win; id: string; download?: string; waiting?: boolean };
+type Following = { id: string; watch?: ReturnType<typeof watchDownload> };
 const followed = scopedComputed(() => {
   base();
   return new Map<string, Following>();
 });
-const ended = (d: Download) => d.status === 'done' || d.status === 'failed' || d.status === 'cancelled';
-const apply = (f: Following, d: Download) => {
-  // the download under way is another job's, which this one waits for
-  if (f.waiting) return;
-  // a job that ended (done, or stopped) hears nothing more: a late event must not move it back
-  const j = f.w.run(jobs).find((x) => x.id === f.id);
-  if (!j || over(j.state) || (f.download ? f.download !== d.id : ended(d))) return;
-  f.download = d.id;
-  if (d.status === 'cancelled') patch(f.w, f.id, { state: 'cancelled' });
-  else if (d.status !== 'failed')
-    patch(f.w, f.id, {
-      state: d.status === 'retrying' || d.status === 'queued' ? d.status : d.status === 'checking' || d.status === 'done' ? 'saving' : 'downloading',
-      attempt: d.attempt,
-      done: d.received,
-      bytes: d.total ?? 0,
-    });
-};
 /** From this project's event stream (live.ts): a download moves its job's bar. */
 export function downloadHeard(d: Download) {
-  for (const [key, f] of followed()) if (follows(key, d.url)) apply(f, d);
+  for (const f of followed().values()) f.watch?.hear(d);
 }
 /** The job a download is, while it is one: the card that started it shows the same line. */
 export const downloadJob = (key: string) => {
@@ -424,50 +419,45 @@ async function follow<T>(
   turn?: Promise<unknown>,
 ): Promise<T> {
   if (!current()) throw new Error('The project changed during the download');
-  const f: Following = { w, id, ...(turn ? { waiting: true } : {}) };
+  const f: Following = { id };
   const downloads = followed.of(w)();
   downloads.set(key, f);
-  let active = true;
-  // A stop pressed before the server reports its id is sent once the next poll finds it.
-  let stopRequested = false;
+  let stopped = false;
   let leave = () => {};
   const left = new Promise<void>((done) => (leave = done));
   const stop = () => {
-    if (f.waiting) {
-      // nothing is fetched for it yet: it is out of the line at once
-      patch(w, id, { state: 'cancelled' });
-      return leave();
-    }
-    stopRequested = !f.download;
-    if (f.download && active && current()) void rpc('downloads', { cancel: f.download }, w).catch(() => {});
+    if (f.watch) return f.watch.stop();
+    stopped = true;
+    leave();
   };
-  // the server lists every download it is making (downloads): asked a few times a second, it moves the bar wherever
-  // the event stream does not reach
-  const timer = setInterval(() => {
-    if (!current() || f.waiting) return;
-    void rpc('downloads', {}, w)
-      .then((all) => {
-        // an earlier download of the same thing that already ended is not this one (its full bar would stay)
-        const d = all.find((x) => follows(key, x.url) && (f.download ? x.id === f.download : !ended(x)));
-        if (d && active && current()) {
-          apply(f, d);
-          if (stopRequested && !ended(d)) stop();
-        }
-      })
-      .catch(() => {});
-  }, ASK_EVERY);
   try {
     return await run(
       w,
       id,
       async (p) => {
-        if (f.waiting) {
-          await Promise.race([turn, left]);
-          if (w.run(jobs).find((j) => j.id === id)?.state === 'cancelled') throw new Error('the download was cancelled');
-          if (!current()) throw new Error('The project changed during the download');
-          f.waiting = false;
-        }
+        if (turn) await Promise.race([turn, left]);
+        if (stopped) throw coded('download/cancelled', {}, 'the download was cancelled');
+        if (!current()) throw new Error('The project changed during the download');
         p.state('downloading');
+        f.watch = watchDownload(key, {
+          current,
+          list: (signal) => rpc('downloads', {}, w, signal),
+          cancel: async (cancel, signal) => {
+            const reply = await rpc('downloads', { cancel }, w, signal);
+            if (Array.isArray(reply)) throw new Error('Missing download id');
+            return reply;
+          },
+          progress: (d) => {
+            const j = w.run(jobs).find((x) => x.id === id);
+            if (!j || settled(j) || j.state === 'saving') return;
+            patch(w, id, {
+              state: d.status === 'retrying' || d.status === 'queued' ? d.status : d.status === 'checking' || d.status === 'done' ? 'saving' : 'downloading',
+              attempt: d.attempt,
+              done: d.received,
+              bytes: d.total ?? 0,
+            });
+          },
+        });
         return w.run(work);
       },
       kindOf,
@@ -487,21 +477,18 @@ async function follow<T>(
       );
     throw e;
   } finally {
-    clearInterval(timer);
-    active = false;
+    f.watch?.close();
     if (downloads.get(key) === f) downloads.delete(key);
   }
 }
-/** How often a download's bar asks how far it has got. */
-const ASK_EVERY = 300;
 /** Downloads a package from MOGA Hub into the project (hub_import). */
 export function importFromHub(c: { name: string; title: string }) {
   const w = here();
   return downloading(`hub:${c.name}`, c.title, 0, () => rpc('hub_import', { name: c.name }, w), 'component', c.name).then(
     () => true,
-    (e: Error & { cancelled?: boolean }) => {
+    (e: Error & { cancelled?: boolean; stale?: boolean }) => {
       // stopped says nothing; a failure says why here too: the person may have left its card
-      if (!e.cancelled) w.run(() => tellError(errorWords(e), e));
+      if (!e.cancelled && !e.stale) w.run(() => tellError(errorWords(e), e));
       return false;
     },
   );
@@ -512,8 +499,8 @@ export function importItemFromHub(pkg: string, item: string, title: string) {
   const w = here();
   return downloading(`hub:${pkg}:${item}`, title, 0, () => rpc('hub_import', { name: pkg, items: [item] }, w), undefined, pkg).then(
     () => true,
-    (e: Error & { cancelled?: boolean }) => {
-      if (!e.cancelled) w.run(() => tellError(errorWords(e), e));
+    (e: Error & { cancelled?: boolean; stale?: boolean }) => {
+      if (!e.cancelled && !e.stale) w.run(() => tellError(errorWords(e), e));
       return false;
     },
   );
@@ -526,8 +513,8 @@ export function openProjectFromHub(c: { name: string; title: string }, o: { as?:
   return downloading(`hub:${c.name}`, c.title, 0, () => rpc('hub_import', { name: c.name, ...(o.as ? { as: o.as } : {}) }, w), undefined, c.name).then(
     // a project package opens as a project of its own; any other package went into this one, and opens nothing
     (r) => ('opened' in r ? r : null),
-    (e: Error & { cancelled?: boolean }) => {
-      if (e.cancelled) return null;
+    (e: Error & { cancelled?: boolean; stale?: boolean }) => {
+      if (e.cancelled || e.stale) return null;
       if (o.offline && /unreachable|offline|fetch failed|network/i.test(e.message)) w.run(() => tell(o.offline!));
       else w.run(() => tellError(errorWords(e), e));
       return null;
@@ -551,7 +538,7 @@ export async function importLater(all: PendingMedia[], retry: boolean) {
   const current = () => !w.closed && base.of(w)() === origin;
   const files: { id: string; file: PendingMedia }[] = [];
   for (const file of all) {
-    const job = jobs().find((j) => j.via === 'later' && j.path === file.path);
+    const job = jobs().find((j) => j.via === 'later' && j.path === file.path && j.state !== 'cancelled');
     if (job) {
       if (!retry || job.state !== 'failed') continue;
       retries.delete(job.id);
@@ -582,7 +569,7 @@ export async function importLater(all: PendingMedia[], retry: boolean) {
       );
       got.push(...received);
     } catch (e) {
-      error ??= e;
+      if (!(e as { cancelled?: boolean })?.cancelled) error ??= e;
     }
   }
   if (!current()) {

@@ -14,10 +14,10 @@ import { Chip } from '../ui/chip';
 import { Empty, Picture } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { concentric } from '../ui/shape';
-import { rpc } from '../api';
+import { base, rpc, stillInProject } from '../api';
 import { mode, refresh, tell } from '../store';
 import { settingsOpen } from './settings-open';
-import { bind, here, scoped } from '../scope';
+import { bind, here, scopedLinked } from '../scope';
 import { account, Avatar, loadAccount, requireSignIn } from './account';
 import { loadOrgs, myOrgs } from './org-data';
 import { IconButton } from '../ui/button';
@@ -193,34 +193,43 @@ export async function loadMore(o: Online) {
  * the download); true once it is in. */
 export async function importHubCard(c: HubCard): Promise<boolean> {
   const w = here();
-  if (!(await importFromHub(c))) return false;
+  const current = stillInProject(w);
+  if (!(await importFromHub(c)) || !current()) return false;
   // it is in, whether or not the project can be read again just now
   await w.run(refresh).catch(() => {});
+  if (!current()) return false;
   w.run(() => tell(tr('library.online.imported_now', { title: c.title })));
   return true;
 }
 
 /** The packages on their way in from this window: their download, then reading the project again. */
-const bringing = scoped<ReadonlySet<string>>(new Set());
+const bringing = scopedLinked<ReadonlySet<string>>(() => {
+  base();
+  return new Set();
+});
 const landed = (c: HubCard) => bringing.update((all) => new Set([...all].filter((k) => k !== c.name)));
 /** The project being opened: one at a time, as opening it goes there. */
-const opening = scoped('');
+const opening = scopedLinked(() => {
+  base();
+  return '';
+});
 /** Whether a package's card shows its download rather than what it offers: on its way in, or it failed. */
 export const cardBusy = (c: HubCard) => bringing().has(c.name) || cardJob(cardKey(c.name))?.state === 'failed';
 
 /** Imports a card's package and marks it in on that card, the pages already loaded left as they are. */
 async function importCard(o: Online, c: HubCard) {
   const w = here();
+  const current = stillInProject(w);
   if (bringing().has(c.name)) return;
   bringing.update((all) => new Set([...all, c.name]));
   try {
-    if (!(await importHubCard(c))) return;
+    if (!(await importHubCard(c)) || !current()) return;
     w.run(() => {
       o.found.set((o.found() ?? []).map((x) => (x.name === c.name ? { ...x, imported: { tag: x.imported?.tag ?? x.tag, version: x.version } } : x)));
       o.onImported?.(c);
     });
   } finally {
-    w.run(() => landed(c));
+    if (current()) w.run(() => landed(c));
   }
 }
 
@@ -228,14 +237,15 @@ async function importCard(o: Online, c: HubCard) {
  * the start screen's 素材市场 it goes in as a project row does (o.enter), so the start screen gives way to it. */
 async function openCard(o: Online, c: HubCard) {
   const w = here();
+  const current = stillInProject(w);
   if (bringing().has(c.name)) return;
   bringing.update((all) => new Set([...all, c.name]));
   opening.set(c.name);
   try {
     const p = await openProjectFromHub(c);
-    if (p) await w.run(() => (o.enter ? o.enter(p.id) : goTo(p.id)));
+    if (p && current()) await w.run(() => (o.enter ? o.enter(p.id) : goTo(p.id)));
   } finally {
-    w.run(() => (opening.set(''), landed(c)));
+    if (current()) w.run(() => (opening.set(''), landed(c)));
   }
 }
 

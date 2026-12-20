@@ -15,10 +15,10 @@ import { Icon } from '../ui/icon';
 import { concentric } from '../ui/shape';
 import { CircularProgress } from '../ui/progress';
 import { LOOK } from '../ui/labels';
-import { rpc } from '../api';
+import { base, rpc, stillInProject } from '../api';
 import { ask as cachedAsk, kept } from '../query';
 import { launching, mode, refresh, tell } from '../store';
-import { bind, here, scoped } from '../scope';
+import { bind, here, scopedLinked } from '../scope';
 import { CardImport } from './card-import';
 import { cardJob, cardKey, importFromHub, importItemFromHub } from './imports';
 import { placeLayer } from './timeline-add';
@@ -171,26 +171,35 @@ export function useItems(props: {
  * True once it is in. */
 export async function importItem(i: HubItem): Promise<boolean> {
   const w = here();
+  const current = stillInProject(w);
   const ok = i.whole ? await importFromHub({ name: i.package.name, title: i.title }) : await importItemFromHub(i.package.name, `${i.kind}:${i.name}`, i.title);
-  if (!ok) return false;
+  if (!ok || !current()) return false;
   if (i.kind === 'layer' && (await placeLayer(`${i.package.name}/${i.name}`, w))) {
+    if (!current()) return false;
     w.run(() => tell(tr('market.layer_placed', { title: i.title })));
     return true;
   }
   // it is in, whether or not the project can be read again just now
   await w.run(refresh).catch(() => {});
+  if (!current()) return false;
   w.run(() => tell(tr('library.online.imported_now', { title: i.title })));
   return true;
 }
 
 /** The items brought in from this window since it opened, by keyOf: every card and view of one says 已导入 at once. */
-const brought = signal<ReadonlySet<string>>(new Set());
+const brought = scopedLinked<ReadonlySet<string>>(() => {
+  base();
+  return new Set();
+});
 /** Whether this project has the item: as the Hub's answer said, or brought in since. */
 export const isIn = (i: HubItem) => !!i.imported || brought().has(keyOf(i));
 
 /** The items on their way in from this window, by keyOf: their download, then placing them or reading the project
  * again. Every card and view of one shows it, and others can be brought in meanwhile. */
-const bringing = scoped<ReadonlySet<string>>(new Set());
+const bringing = scopedLinked<ReadonlySet<string>>(() => {
+  base();
+  return new Set();
+});
 /** An item's download, while it goes or once it failed. */
 const itemJob = (i: HubItem) => cardJob(i.whole ? cardKey(i.package.name) : cardKey(i.package.name, `${i.kind}:${i.name}`));
 /** Whether an item's card shows its download rather than 导入: on its way in, or it failed. */
@@ -200,18 +209,19 @@ export const inFlight = (i: HubItem) => bringing().has(keyOf(i)) || (!isIn(i) &&
 export async function importListed(m: Pick<Items, 'found'>, i: HubItem, also?: Pick<Items, 'found'>) {
   const w = here();
   const key = keyOf(i);
+  const current = stillInProject(w);
   if (bringing().has(key)) return;
   bringing.update((all) => new Set([...all, key]));
   const mark = (l: Pick<Items, 'found'>) => l.found.set((l.found() ?? []).map((x) => (keyOf(x) === key ? { ...x, imported: true } : x)));
   try {
-    if (await importItem(i))
+    if ((await importItem(i)) && current())
       w.run(() => {
         brought.set(new Set([...brought(), key]));
         mark(m);
         if (also) mark(also);
       });
   } finally {
-    w.run(() => bringing.update((all) => new Set([...all].filter((k) => k !== key))));
+    if (current()) w.run(() => bringing.update((all) => new Set([...all].filter((k) => k !== key))));
   }
 }
 
