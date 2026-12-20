@@ -334,3 +334,49 @@ test('the TSX evaluator draws the same motion before, at and after a split insid
     for (const [k, value] of after.entries()) assert.ok(Math.abs(value - before[i]![k]!) < 0.002, `frame ${f}: ${after} vs ${before[i]}`);
   }
 });
+
+test('splitting the layers fixture keeps expression clocks, repeat indices, text and keyed values', async () => {
+  const dir = tmpProject();
+  const rel = 'compositions/layers.tsx';
+  const file = path.join(dir, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const fixture = fs
+    .readFileSync('engine/fixture/source/layers.tsx', 'utf8')
+    .replace('14 + i * 4', '14 + i * 4 + t')
+    .replace('x={420}', 'x={{keys:[{at:0,value:420},{at:2,value:520}],expr:(value,t)=>value + t * 3}}');
+  fs.writeFileSync(file, fixture);
+  const ctx = createContext(dir);
+  const read = async (id: string, attr: string) => {
+    const values = await tsxProps(dir, rel, id, 1.5);
+    assert.ok(Array.isArray(values), id + JSON.stringify(values));
+    const n = values.find((p) => p.name === attr)?.value;
+    assert.ok(typeof n === 'number', id + '.' + attr + JSON.stringify(values));
+    return n;
+  };
+  assert.equal(await read('badge', 'rotate'), 30);
+  assert.equal(await read('badge', 'x'), 499.5);
+  for (const element of ['badge', 'title', 'dots']) await registry.run('split_element', { composition: 'layers', element, at: 1 }, ctx);
+  assert.equal(await read('badge-2', 'rotate'), 30);
+  assert.equal(await read('badge-2', 'x'), 499.5);
+  const tree = parseTsx(fs.readFileSync(file, 'utf8'));
+  const node = (id: string) => el(tree, 'layers/' + id).el.attrs;
+  assert.equal(node('title-2/words').text, '"Layers and nodes"');
+  assert.match(node('title-2/title-glow').radius!, /4 \+ \(t \+ 1\) \* 6/);
+  assert.match(node('dots-2/dot').w!, /\(t, i\) => 14 \+ i \* 4 \+ \(t \+ 1\)/);
+  assert.equal(node('dots-2/dot').h, node('dots/dot').h);
+  // The evaluator looks up nodes by id. Leave only the second title so its Glow (compiled to blur) is unambiguous.
+  await registry.run('delete_elements', { composition: 'layers', elements: ['title'] }, ctx);
+  assert.equal(await read('title-glow', 'blur'), 13);
+});
+
+test('a split refuses a keyframe lookup it cannot retime before writing either part', async () => {
+  const dir = tmpProject();
+  const file = path.join(dir, 'compositions/film.tsx');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const source = `export default <Composition id="film" width={640} height={480} duration={3} fps={30}>
+    <Rect id="bar" w={40} h={20} x={{keys:[{at:0,value:10},{at:1,value:50}],expr:(value,t)=>value-valueAt(t-0.5)}} />
+  </Composition>`;
+  fs.writeFileSync(file, source);
+  await assert.rejects(registry.run('split_element', { composition: 'film', element: 'bar', at: 1 }, createContext(dir)), /valueAt/);
+  assert.equal(fs.readFileSync(file, 'utf8'), source);
+});

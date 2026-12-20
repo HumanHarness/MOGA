@@ -272,7 +272,9 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const layer = !isTrackTree(tree);
   const time = (n: number) => (layer ? `{${n}}` : clipTime(el, n));
   const nodes = layer && el.tag !== 'Group' && el.attrs.time === undefined;
-  const [first, second] = layer ? splitMotion(el, cut, nodes) : [el, { ...el, attrs: shiftKeys(el, -cut) }];
+  const parts = layer ? splitMotion(el, cut, nodes) : ([el, { ...el, attrs: shiftKeys(el, -cut) }] as const);
+  if ('why' in parts) return refuse(parts);
+  const [first, second] = parts;
   const head: TsxEl = { ...first, attrs: { ...first.attrs, duration: time(cut) } };
   const tailAttrs = playedIn(el, second.attrs, cut);
   if ('why' in tailAttrs) return refuse(tailAttrs.why as string);

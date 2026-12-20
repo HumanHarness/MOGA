@@ -1,5 +1,6 @@
 // A layer and its nodes share a clock. Split the stretches that have an exact representation on both sides.
 // A named curve, a spring or an interpolated colour needs its original endpoints to keep drawing the same motion.
+import { earlier } from './tsx-retime.ts';
 import { splitBezier } from './params.ts';
 import { canonValue, type TsxEl } from './tsx-tree.ts';
 import { literalKeys, sourceOf, valueOf, type Stop } from './tsx-values.ts';
@@ -44,7 +45,7 @@ function divide(stops: Stop[], cut: number, geometric: boolean): Halves {
   ];
 }
 
-export function splitMotion(el: TsxEl, cut: number, nodes: boolean): [TsxEl, TsxEl] {
+export function splitMotion(el: TsxEl, cut: number, nodes: boolean): [TsxEl, TsxEl] | { why: string } {
   const first = { ...el, attrs: { ...el.attrs } },
     second = { ...el, attrs: { ...el.attrs } };
   for (const [name, src] of Object.entries(el.attrs)) {
@@ -53,6 +54,12 @@ export function splitMotion(el: TsxEl, cut: number, nodes: boolean): [TsxEl, Tsx
       // Vector paths, custom handles and springs must keep their control points. Only translate their clock.
       const keys = v.kind === 'source' ? literalKeys(src) : null;
       if (keys) second.attrs[name] = '{' + JSON.stringify(keys.map((k) => ({ ...k, at: +(k.at - cut).toFixed(12) }))) + '}';
+      else if (v.kind === 'source' && (src.includes('=>') || /\bkeys\s*:/.test(src))) {
+        // Move reads of the layer's clock, leaving arrow parameters, repeat indices and strings alone.
+        const next = earlier(src, cut);
+        if ('why' in next) return { why: `cannot split ${el.id}.${name}: ${next.why}` };
+        second.attrs[name] = next.src;
+      }
       continue;
     }
     const [before, after] = divide(v.stops, cut, el.tag === 'Camera' && name === 'zoom');
@@ -61,9 +68,14 @@ export function splitMotion(el: TsxEl, cut: number, nodes: boolean): [TsxEl, Tsx
     second.attrs[name] = write(after.map((s) => ({ ...s, at: +(s.at - cut).toFixed(12) })));
   }
   if (nodes) {
-    const children = el.children.map((c) => splitMotion(c, cut, true));
-    first.children = children.map(([a]) => a);
-    second.children = children.map(([, b]) => b);
+    first.children = [];
+    second.children = [];
+    for (const child of el.children) {
+      const parts = splitMotion(child, cut, true);
+      if ('why' in parts) return parts;
+      first.children.push(parts[0]);
+      second.children.push(parts[1]);
+    }
   }
   return [first, second];
 }
