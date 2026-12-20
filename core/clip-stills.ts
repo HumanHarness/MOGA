@@ -99,9 +99,9 @@ export function slotsOf(
  * intra when every packet is a key frame. */
 export function ladderOf(times: number[], keyed: boolean[], duration: number, fps?: number): FileLadder {
   const all = keyed.length > 0 && keyed.every(Boolean);
-  if (all && fps) return { intra: fps, duration };
-  const keys = times.filter((_, i) => keyed[i]).sort((a, b) => a - b);
   // Packets may arrive in decode order, and the last frame can have a different duration.
   const lastFrame = times.reduce((latest, t) => Math.max(latest, t), 0);
+  if (all && fps) return { intra: fps, duration, lastFrame };
+  const keys = times.filter((_, i) => keyed[i]).sort((a, b) => a - b);
   return { keys, duration, ...(times.length ? { lastFrame } : {}) };
 }

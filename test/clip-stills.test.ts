@@ -62,9 +62,21 @@ test('an exact seek at the end stops at the last presentation timestamp', () => 
   assert.deepEqual(askedFor(ladderOf([0], [true], 1 / 30), 1, 0.01), { t: 0, key: true });
 });
 
+test('seed 2164: zoom and scroll near a held last frame never seek past its timestamp', () => {
+  let seed = 2164;
+  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const intra of [true, false]) {
+    const ladder = ladderOf([0, 0.08, 0.04], [true, intra, intra], 0.8, 25);
+    for (let i = 0; i < 128; i++) {
+      const { t } = askedFor(ladder, next() * ladder.duration, LADDER_BASE * 2 ** (Math.floor(next() * 8) - 4));
+      assert.ok(t >= 0 && t <= 0.08, String(t));
+    }
+  }
+});
+
 test('the ladder reads key frames, or an intra-only file', () => {
   assert.deepEqual(ladderOf([0, 1, 2, 3], [true, false, true, false], 4, 1), { keys: [0, 2], duration: 4, lastFrame: 3 });
-  assert.deepEqual(ladderOf([0, 1, 2], [true, true, true], 3, 1), { intra: 1, duration: 3 });
+  assert.deepEqual(ladderOf([0, 1, 2], [true, true, true], 3, 1), { intra: 1, duration: 3, lastFrame: 2 });
 });
 
 /** A 20-second clip with a key frame every 2 s, under a project's media/. */

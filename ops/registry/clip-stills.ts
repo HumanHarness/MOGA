@@ -22,7 +22,8 @@ export const CLIP_STILLS = rpcOperation('clip_stills', {
     if (!i.stills)
       return {
         ...facts,
-        ...(strip.ladder.intra ? { intra: strip.ladder.intra } : { keys: strip.ladder.keys ?? [], lastFrame: strip.ladder.lastFrame }),
+        lastFrame: strip.ladder.lastFrame,
+        ...(strip.ladder.intra ? { intra: strip.ladder.intra } : { keys: strip.ladder.keys ?? [] }),
         stills: [],
       };
     const tab = tabStill(ctx);
