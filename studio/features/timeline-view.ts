@@ -1,7 +1,7 @@
 // The stretch of time the timeline panel's lanes show (docs/decisions/timeline.md §7.16): a zoom, in points a second,
 // and where the shown stretch starts. The ruler, the range bar, the lanes and the curve plots under them
-// all draw time from it. Fit (the zoom unset) shows the whole composition across the lanes; zoomed in, at most
-// 32 points a frame. It is the device's, not the document's: each window keeps its own.
+// all draw time from it. Fit (the zoom unset) shows the whole composition across the lanes, and they scroll on to any
+// clip past its end; zoomed in, at most 32 points a frame. It is the device's, not the document's: each window keeps its own.
 import { untracked } from 'nsh';
 import { scoped, scopedComputed } from '../scope';
 import { playhead, playing } from '../store';
@@ -22,10 +22,16 @@ const view = scoped<{ pps: number | null; from: number; at: number; hand: boolea
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const room = () => Math.max(1, lanesRoom());
 /** The composition's length (seconds). */
-export const timeLength = () => Math.max(rows()?.duration ?? 0, 1e-3);
+export const compositionLength = () => Math.max(rows()?.duration ?? 0, 1e-3);
+/** How far the lanes run (seconds): the composition, and on past its end to the last clip that runs past it (§7.11),
+ * so a clip moved or trimmed out there is still seen, reached and dragged back. */
+export const timeLength = scopedComputed(() =>
+  Math.max(compositionLength(), ...(rows()?.rows ?? []).flatMap((r) => r.clips.map((c) => c.end))),
+);
 const fps = () => rows()?.fps ?? 30;
-/** The zoom at which the whole composition fits the lanes, and the most it may be. */
-const fit = () => room() / timeLength();
+/** The zoom at which the whole composition fits the lanes, and the most it may be. A clip past its end does not change
+ * it (the zoom does not jump as one is moved out there): the lanes scroll on to it instead. */
+const fit = () => room() / compositionLength();
 const most = () => Math.max(fit(), MOST_PX_A_FRAME * fps());
 
 /** Points a second, as drawn: the zoom set, held between fit and the most (a lane widened or a composition lengthened
@@ -54,12 +60,15 @@ export const viewFrom = () => clamp(paged().from, 0, Math.max(0, timeLength() - 
 export const scrollPx = () => viewFrom() * pps();
 /** Whether the lanes show the whole composition. */
 export const fitted = () => pps() <= fit() * (1 + 1e-6);
+/** Whether there is more time than the lanes show to scroll to: zoomed in, or a clip past the composition's end. */
+export const scrollable = () => shownLength() < timeLength() * (1 - 1e-6);
 
 /** Shows from `from` seconds at `p` points a second (null: fit, the whole composition). */
 export function setView(p: number | null, from: number, hand = false) {
   const z = p === null ? null : clamp(p, fit(), most());
   const at = untracked(view).at + 1;
-  view.set({ pps: z === null || z <= fit() * (1 + 1e-6) ? null : z, from: z === null ? 0 : Math.max(0, from), at, hand: hand && untracked(playing) });
+  // at fit too it keeps where it starts: the lanes scroll on to a clip past the composition's end
+  view.set({ pps: z === null || z <= fit() * (1 + 1e-6) ? null : z, from: Math.max(0, from), at, hand: hand && untracked(playing) });
 }
 
 /** Zooms by `k` about a point `at` points into the lanes' window (default its middle): the moment under it stays. */

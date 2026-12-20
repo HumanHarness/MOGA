@@ -1,5 +1,5 @@
 // A track composition's clip halves on the web target (docs/decisions/timeline.md#halves), as Avid's Smart Tool: on by
-// default under MOGA's keys, each clip shows its upper half tinted red and its lower half amber under the pointer, with a mark of that colour at
+// default under MOGA's keys (chosen here), each clip shows its upper half tinted red and its lower half amber under the pointer, with a mark of that colour at
 // its end. A drag
 // by shot-b's upper half 1 s earlier lands over shot-a, trimming it (move_elements overwrite); a drag by shot-a's lower
 // half to shot-b's end takes it out and splices it in there, so the two trade places (insert and ripple); shot-a's tail
@@ -11,7 +11,8 @@ import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
-const STORAGE = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' };
+// MOGA's track keys, under which the halves are on (剪映's, the default, has none)
+const STORAGE = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.keys.presets': JSON.stringify({ tracks: 'moga' }) };
 
 type App = Awaited<ReturnType<typeof open>>;
 /** Opens `cut` and its timeline. The timeline reads the project, not the preview's stage, so a machine without a GPU

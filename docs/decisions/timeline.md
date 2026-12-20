@@ -826,8 +826,8 @@ still slips, and the Ripple trim tool ripples at both halves. Where it lands is 
 past its own end, a clip taken out lands its length earlier, so the drop point the person sees is the edit point it
 goes to; dropped inside its own stretch it stays. Onto another track that syncs, the place moves the same way with what
 is there (the gap closes on it too), so a clip dropped at a cut lands at that cut; a track that does not sync keeps its
-places. Halves are on under MOGA's track keys and off under Premiere's and
-Resolve's, which have none; Settings › 快捷键 turns them on or off (kept on this device). With them off, a drag stops
+places. Halves are on under MOGA's track keys and off under the others (剪映's, the default when none is chosen,
+Premiere's, Resolve's and Final Cut Pro's), which have none; Settings › 快捷键 turns them on or off (kept on this device). With them off, a drag stops
 against its neighbours and Ctrl/⌘ inserts or ripples, as before. The pointer keeps its shapes: NSH has no coloured
 cursors yet, so the half says what it does by its tint before the press. Roll (Avid's dual roller at the cut between two
 clips) stays out, as for the tools ([§7.8](#tools)).
@@ -861,7 +861,10 @@ desktop preview is now drawn natively by the engine, so the bar went with the DO
 - **A layer may start before 0 and end after the composition's end.** A 10 s layer at `start: -2s` shows its own 2 s at
   the composition's 0. `I1` becomes `start < end` (with `0 ≤ in`); what lies outside `[0, duration)` is never drawn or
   heard. The lanes scroll a little past both ends so such a bar is seen, and its part outside is drawn on the lane's
-  outside tone.
+  outside tone. Past the end, the lanes and the ruler run on to the last clip's end, so a clip moved or trimmed
+  wholly past the end is still seen and dragged back: the zoom that fits the composition stays (it does not jump as a
+  clip goes out there), and the scrollbar shows and scrolls to the rest; what lies past the end is drawn under the
+  outside tone (`PastEndBand`), and the playhead and the work area stay in the composition.
 - **Source range.** Unchanged from [§7.4](#interactions): a composition, video or sound layer shows its whole source,
   the part it plays solid and the rest translucent (a nested composition B of 0–10 s used for its 2–3 s at A's 4–5 s
   shows 2–3 s solid at 4–5 s, and B's 0–2 s and 3–10 s translucent either side).
