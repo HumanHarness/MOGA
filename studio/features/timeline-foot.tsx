@@ -11,7 +11,19 @@ import { inContent } from '../ui/zoom';
 import { GAP, headWidth } from './timeline-gap';
 import { rows } from './timeline-rows';
 import { ColumnPicker } from './timeline-columns';
-import { fitted, fitTime, scrollable, scrollTimeTo, setZoomLevel, shownLength, timeLength, viewFrom, zoomLevel, zoomTimeIn, zoomTimeOut } from './timeline-view';
+import {
+  fitted,
+  fitTime,
+  scrollable,
+  scrollTimeTo,
+  setZoomLevel,
+  shownLength,
+  timeLength,
+  viewFrom,
+  zoomLevel,
+  zoomTimeIn,
+  zoomTimeOut,
+} from './timeline-view';
 
 /** The bar's height (px). */
 const FOOT = 32;

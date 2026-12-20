@@ -25,9 +25,7 @@ const room = () => Math.max(1, lanesRoom());
 export const compositionLength = () => Math.max(rows()?.duration ?? 0, 1e-3);
 /** How far the lanes run (seconds): the composition, and on past its end to the last clip that runs past it (§7.11),
  * so a clip moved or trimmed out there is still seen, reached and dragged back. */
-export const timeLength = scopedComputed(() =>
-  Math.max(compositionLength(), ...(rows()?.rows ?? []).flatMap((r) => r.clips.map((c) => c.end))),
-);
+export const timeLength = scopedComputed(() => Math.max(compositionLength(), ...(rows()?.rows ?? []).flatMap((r) => r.clips.map((c) => c.end))));
 const fps = () => rows()?.fps ?? 30;
 /** The zoom at which the whole composition fits the lanes, and the most it may be. A clip past its end does not change
  * it (the zoom does not jump as one is moved out there): the lanes scroll on to it instead. */
