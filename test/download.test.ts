@@ -1,3 +1,4 @@
+import type { Download } from '../ops/download.ts';
 // Downloads (ops/download.ts): progress, resuming a cut connection with a Range request, retries, the integrity check,
 // cancelling and leaving nothing behind, against a server on this computer that misbehaves on purpose.
 import { test, after, beforeEach } from 'node:test';
@@ -9,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+const { addLater, fetchLater } = await import('../ops/media-later.ts');
 const { download, cancelDownload, listDownloads, tuning } = await import('../ops/download.ts');
 Object.assign(tuning, { backoffMs: 5, maxBackoffMs: 20, stallMs: 300, progressMs: 0 });
 
@@ -172,7 +174,7 @@ test('a download can be cancelled, and the same file asked twice is one download
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(listDownloads().filter((d) => d.status === 'downloading' || d.status === 'retrying').length, 1);
   cancelDownload(id);
-  await assert.rejects(p, /cancelled/);
+  await assert.rejects(p, { code: 'download/cancelled' });
   await assert.rejects(twin, /cancelled/);
   assert.equal(listDownloads().find((d) => d.id === id)?.status, 'cancelled');
   assert.deepEqual(parts(), []);
@@ -181,4 +183,104 @@ test('a download can be cancelled, and the same file asked twice is one download
   setTimeout(() => ac.abort(), 30);
   await assert.rejects(q, /cancelled|abort/i);
   assert.deepEqual(parts(), []);
+});
+
+test('one a person asks for pauses a background one, which then goes on from where it stopped', async () => {
+  plan.slow = [4096, 5];
+  const order: string[] = [];
+  const statuses: string[] = [];
+  const later = download(`${base}/bg`, { sha256: SHA, priority: 'later', onProgress: (d) => statuses.push(d.status) }).then((b) => {
+    order.push('later');
+    return b;
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  const now = download(`${base}/fg`, { sha256: SHA, priority: 'now' }).then((b) => {
+    order.push('now');
+    return b;
+  });
+  const [a, b] = await Promise.all([later, now]);
+  assert.deepEqual(order, ['now', 'later'], 'the one asked for ends first');
+  assert.equal(Buffer.compare(Buffer.from(a), FILE), 0);
+  assert.equal(Buffer.compare(Buffer.from(b), FILE), 0);
+  assert.ok(statuses.includes('queued'), 'the background one says it waits');
+  assert.ok(
+    requests.some((r) => r.range && r.range !== 'bytes=0-'),
+    'it went on with a Range request, keeping what it had',
+  );
+  assert.deepEqual(parts(), []);
+});
+
+test('downloads a person waits for are never held behind each other: opening a project of many files stays one round trip deep', async () => {
+  const statuses: string[] = [];
+  const all = Array.from({ length: 12 }, (_, i) => download(`${base}/many-${i}`, { sha256: SHA, onProgress: (d) => statuses.push(d.status) }));
+  for (const b of await Promise.all(all)) assert.equal(Buffer.compare(Buffer.from(b), FILE), 0);
+  assert.ok(!statuses.includes('queued'), 'none of them waited for another');
+  assert.deepEqual(parts(), []);
+});
+
+function pendingClip() {
+  const dir = fs.mkdtempSync(path.join(process.env.MOGA_HOME!, 'later-'));
+  const file = 'media/clip.mp4';
+  addLater(dir, [{ path: file, size: FILE.length, from: { hub: base, package: 'sample', sha256: SHA, chunks: ['sha256-' + SHA] } }]);
+  return { dir, file };
+}
+
+test('a background path waits at zero bytes, can be cancelled by group id and fetched manually while busy', async (t) => {
+  const stall = tuning.stallMs;
+  tuning.stallMs = 5000;
+  t.after(() => {
+    tuning.stallMs = stall;
+  });
+  const { dir, file } = pendingClip();
+  plan.stallAt = 1024;
+  let ready!: (id: string) => void;
+  const busy = new Promise<string>((resolve) => (ready = resolve));
+  const urgent = download(base + '/busy', {
+    onProgress: (d) => {
+      if (d.received) ready(d.id);
+    },
+  });
+  const stopped = assert.rejects(urgent, /cancelled/);
+  const id = await busy;
+  try {
+    const events: Download[] = [];
+    const fetch = fetchLater(dir, {
+      only: file,
+      background: true,
+      onProgress: (d) => {
+        events.push(d);
+        if (d.status === 'queued') cancelDownload(d.id);
+      },
+    });
+    await assert.rejects(fetch, { code: 'download/cancelled' });
+    assert.ok(events.some((d) => d.url === 'later:' + file && d.status === 'queued' && d.received === 0));
+    assert.equal(events.at(-1)?.status, 'cancelled');
+    assert.equal(requests.length, 1);
+    assert.equal(fs.existsSync(path.join(dir, file)), false);
+    await fetchLater(dir, { only: file });
+    assert.deepEqual(fs.readFileSync(path.join(dir, file)), FILE);
+  } finally {
+    cancelDownload(id);
+    await stopped;
+  }
+});
+
+test('a paused media group reports queued and resumes at its saved byte', async () => {
+  const { dir, file } = pendingClip();
+  plan.stallAt = 4096;
+  const events: Download[] = [];
+  let urgent: Promise<Uint8Array> | undefined;
+  await fetchLater(dir, {
+    onProgress: (d) => {
+      events.push(d);
+      if (d.received && !urgent) urgent = download(base + '/foreground');
+    },
+  });
+  await urgent;
+  const paused = events.findIndex((d) => d.status === 'queued' && d.received === 4096 && d.rate === 0);
+  assert.ok(paused >= 0);
+  assert.ok(events.slice(paused + 1).some((d) => d.status === 'downloading' && d.received === 4096));
+  assert.equal(requests.at(-1)?.range, 'bytes=4096-');
+  assert.equal(events.at(-1)?.received, FILE.length);
+  assert.deepEqual(fs.readFileSync(path.join(dir, file)), FILE);
 });

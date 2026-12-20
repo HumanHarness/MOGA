@@ -73,7 +73,7 @@ export function mediaStates(dir: string, paths?: Iterable<string>): MediaState[]
     } else {
       // the newest download of it says how it goes (a list keeps the running ones first, then the ended ones)
       const d = downloads.find((x) => x.url === laterKey(rel));
-      const running = d && (d.status === 'downloading' || d.status === 'retrying' || d.status === 'checking');
+      const running = d && (d.status === 'queued' || d.status === 'downloading' || d.status === 'retrying' || d.status === 'checking');
       [cloud, device, size] = ['in-cloud', running ? 'downloading' : d?.status === 'failed' ? 'failed' : 'none', coming.size];
       if (running) received = Math.min(d!.received, coming.size);
       if (d?.status === 'failed' && d.error) error = d.error;

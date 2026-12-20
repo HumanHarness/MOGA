@@ -112,6 +112,8 @@ async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make
     const bytes = await download(`${hubUrl()}/v1/blobs/${pkg.hash}?preview=1`, {
       label: `${pkg.name}@${pkg.version}`,
       key: `hub-preview-${pkg.hash.slice(7, 39)}`,
+      // on screen (the market's preview), behind what a person imports
+      priority: 'soon',
     });
     const { manifest } = readAny(bytes);
     if (manifest.hash !== pkg.hash || manifest.name !== pkg.name) throw new Error(`${pkg.name} came back as another version`);
