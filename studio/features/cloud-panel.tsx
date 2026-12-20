@@ -511,6 +511,8 @@ function waitingLines(x: Exclude<LiveStatus, { state: 'off' }>): string[] {
     ...(p.length ? [tr('cloud.pending_body', { n: p.length, files: named(p) })] : []),
   ];
 }
+/** Whether 重新连接 may let this copy in again: the room turned it away for access (live_sync_reconnect asks at once). */
+const rejoins = (x: { state: string; code?: string }) => x.state === 'error' && x.code === 'sync/access_ended';
 /** A sync error in the person's language with its next step when the room gave it a code; its English otherwise. */
 export const syncError = (x: { error?: string; code?: string }) => (x.code ? errorWords({ code: x.code, args: {} }) : (x.error ?? ''));
 
@@ -521,7 +523,14 @@ function LivePanel() {
   /** said: how many of waitingLines the body already says (the rest show under it). */
   const head = (): { icon: IconName; title: string; body: string; tone?: 'bad' | 'good'; said?: number } => {
     const x = l();
-    if (x.state === 'error') return { icon: 'cloud-alert', title: tr('cloud.status_error'), body: syncError(x), tone: 'bad' };
+    // turned away for access: it asks again by itself, and 重新连接 asks now (a member added back, sync.md#rejoin)
+    if (x.state === 'error')
+      return {
+        icon: 'cloud-alert',
+        title: tr('cloud.status_error'),
+        body: [syncError(x), ...(rejoins(x) ? [tr('sync.access_again')] : [])].join('\n'),
+        tone: 'bad',
+      };
     if (x.state === 'offline') return { icon: 'cloud-off', title: tr('cloud.status_offline'), body: tr(x.paused ? 'sync.paused_body' : 'cloud.offline_body') };
     if (x.state === 'connecting' || x.joining) return { icon: 'cloud', title: tr('cloud.status_syncing'), body: tr('cloud.joining_body') };
     if (x.full) return { icon: 'cloud-alert', title: tr('cloud.status_full'), body: tr('cloud.full_body'), tone: 'bad' };
@@ -557,7 +566,7 @@ function LivePanel() {
           </Each>
         </View>
       </If>
-      <If when={l().state === 'offline' && l().paused}>
+      <If when={(l().state === 'offline' && l().paused) || rejoins(l())}>
         <View class="flex-row">
           <Button
             label={tr('sync.reconnect')}

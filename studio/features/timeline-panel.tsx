@@ -54,7 +54,8 @@ import { keyedElements, opened, pickedClip, rows, type RowEdit } from './timelin
 import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { hasFader, TrackFader } from './timeline-track-volume';
-import { Grip } from './timeline-grip';
+import { ClipGrips } from './timeline-grip';
+import { clipHalves, landing, type Half } from './timeline-halves';
 import { pickedTrack, pickTrack } from './timeline-track-pick';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
@@ -613,8 +614,10 @@ function Clip(props: {
   // Shift on a press that does not move adds it to the pick or takes it out (⌘G groups the picked)
   let shiftHeld = false;
   let tooled: { tool: Tool; at: number } | null = null; // Blade or Pick forward (timeline-tools.tsx): acts on release
-  const grant = (e: GestureResponderEvent) => {
+  let pressed: Half | null = null; // the half pressed, with its halves on (timeline-halves.tsx)
+  const grant = (e: GestureResponderEvent, half?: Half) => {
     const r = rows();
+    pressed = half ?? null;
     shiftHeld = !!e.modifiers?.shift;
     const tool = toolNow();
     tooled = !props.locked && (tool === 'blade' || tool === 'pick') ? { tool, at: start() + e.locationX * props.per() } : null;
@@ -656,8 +659,8 @@ function Clip(props: {
     const by =
       head !== null && (tail === null || Math.abs(head - c.start - raw) <= Math.abs(tail - c.end - raw)) ? head - c.start : tail !== null ? tail - c.end : raw;
     snapLine.set(head !== null && by === head - c.start ? head : tail !== null && by === tail - c.end ? tail : null);
-    // whole frames, never before the composition's start; with Ctrl/⌘ held it pushes what it lands on later (insert),
-    // else it stops against the clip it runs into, never covering one (a gap too small for it: it stays)
+    // whole frames, never before the composition's start; a half pressed (timeline-halves.tsx) overwrites or inserts, else
+    // Ctrl/⌘ inserts, or it stops against the clip it runs into, never covering one (a gap too small for it: it stays)
     const to = props.trackAt(dy);
     // onto a new track: it is empty, so nothing stops it; off the magnetic main track, the gap it leaves closes
     if (to.newTrack !== undefined)
@@ -667,9 +670,10 @@ function Clip(props: {
         ...(magneticOn(props.row) ? { ripple: true } : {}),
       });
     // with the magnetic main track on, what lands on track 1 always inserts (timeline-gaps.ts)
-    const insert = togglesOne(e.modifiers) || (drag.tracks && magneticOn(to.track ?? props.row));
+    const { half, insert } = landing(drag.tracks ? pressed : null, togglesOne(e.modifiers), drag.tracks && magneticOn(to.track ?? props.row));
     let at = Math.max(0, c.start + Math.round(by * drag.fps) / drag.fps);
-    if (drag.tracks && !insert) {
+    if (half === 'in' && (to.track ?? props.row) === props.row && at > c.start && at < c.end) at = c.start; // back in its own stretch: stays
+    if (drag.tracks && !insert && half !== 'over') {
       const others = (rows()?.rows.find((r) => r.id === (to.track ?? props.row))?.clips ?? []).filter((x) => x.element !== c.element);
       const stop = stopAtNeighbours(at, c.end - c.start, others, drag.fps);
       if (stop === null) return holdMove(drag, { by: 0, track: null, dy: 0 });
@@ -677,7 +681,7 @@ function Clip(props: {
     }
     // off the magnetic main track onto another, the gap it leaves closes
     const leaves = drag.tracks && !!to.track && to.track !== props.row && magneticOn(props.row);
-    holdMove(drag, { by: at - c.start, ...to, insert, ...(leaves ? { ripple: true } : {}) });
+    holdMove(drag, { by: at - c.start, ...to, insert, overwrite: half === 'over' && !insert, ripple: leaves || half === 'in' });
   };
   const release = () => {
     if (tooled) pressWithTool(tooled.tool, c.element, props.row, tooled.at, shiftHeld, w);
@@ -788,12 +792,8 @@ function Clip(props: {
       {/* a track's keyed clip's keyframe count, at its bottom right */}
       <If when={props.track}>{(t) => <ClipKeyChip clip={c} track={t()} width={props.x(end()) - props.x(start())} />}</If>
       <If when={props.folder}>{(f) => <FolderStripes folder={f()} x={props.x} from={c.start} />}</If>
-      {/* a composition nested inline trims only at its tail (trim_elements) */}
       <If when={!props.locked}>
-        <If when={!props.inline}>
-          <Grip clip={c} edge="head" per={props.per} />
-        </If>
-        <Grip clip={c} edge="tail" per={props.per} />
+        <ClipGrips clip={c} per={props.per} inline={props.inline} halves={clipHalves(props.lane, !!props.folder)} press={{ grant, move, release, terminate }} />
       </If>
     </View>
   );

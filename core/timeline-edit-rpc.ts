@@ -113,7 +113,7 @@ export const timelineEditInputs = {
       ripple: {
         type: 'boolean',
         description:
-          'Track compositions (TSX), one element moved onto another track: what came after it on the track it leaves, and on the tracks that sync, moves earlier by its length, closing the gap it leaves (the magnetic main track)',
+          'Track compositions (TSX), one element: what came after it on its track, and on the tracks that sync, moves earlier by its length, closing the gap it leaves. Onto another track (the magnetic main track) it lands by along as given; on its own track with insert it is taken out and spliced back in (extract/splice-in): by is where it lands on the track as it was, so landing past its own end it lands its length earlier, and landing inside its own stretch it stays; on its own track without insert it does nothing more',
       },
       row: {
         type: 'string',

@@ -245,6 +245,7 @@ test/live-project-fonts.test.ts
 test/live-project-sources.test.ts
 test/live-read.test.ts
 test/live-refusal.test.ts
+test/live-rejoin.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
 test/live-sync-key-order.test.ts

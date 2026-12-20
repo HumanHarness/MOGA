@@ -214,6 +214,13 @@ function move(tree: TsxTree, e: Extract<TimeEdit, { edit: 'move' }>): AttrWritte
   return { ok: true, tree: { ...tree, root } };
 }
 
+/** Where an element ends by its own duration, not its window's: a clip that runs past its composition's (or group's) end
+ * keeps what it runs past when it is trimmed or cut, rather than losing it. */
+function ownEnd(el: TsxEl, w: Window): number {
+  const d = numberOf(el, 'duration');
+  return d === null || d === undefined ? w.end : w.start + d;
+}
+
 function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritten {
   const els = found(tree, e.elements);
   if ('why' in els) return refuse(els);
@@ -222,7 +229,7 @@ function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritte
   for (const { path, el } of els) {
     const w = windowOf(tree, path);
     if ('why' in w) return refuse(w);
-    const [start, end] = e.edge === 'head' ? [w.start + e.by, w.end] : [w.start, w.end + e.by];
+    const [start, end] = e.edge === 'head' ? [w.start + e.by, ownEnd(el, w)] : [w.start, ownEnd(el, w) + e.by];
     if (end - start < frame - SAME) return refuse(`\`${el.id}\` would last less than a frame`);
     if (start < -SAME) return refuse(`\`${el.id}\` would start before the composition`);
     // a head trim: what was on screen stays at its time; a clip shows from further in
@@ -245,7 +252,8 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const w = windowOf(tree, path);
   if ('why' in w) return refuse(w);
   const frame = 1 / fpsOf(tree);
-  if (e.at - w.start < frame - SAME || w.end - e.at < frame - SAME) return refuse(`a cut is inside \`${el.id}\`, at least a frame from either end`);
+  const end = ownEnd(el, w);
+  if (e.at - w.start < frame - SAME || end - e.at < frame - SAME) return refuse(`a cut is inside \`${el.id}\`, at least a frame from either end`);
   const parent = path.slice(0, -1);
   const siblings = parent.length ? findElement(tree, parent.join('/')) : null;
   const taken = new Set((siblings && !('why' in siblings) ? siblings.el.children : tree.root).map((c) => c.id));
@@ -256,7 +264,7 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const tailAttrs = playedIn(el, shiftKeys(el, -cut), cut);
   if ('why' in tailAttrs) return refuse(tailAttrs.why as string);
   tailAttrs.start = clipTime(el, e.at - w.parentStart);
-  if (el.attrs.duration !== undefined) tailAttrs.duration = clipTime(el, w.end - e.at);
+  if (el.attrs.duration !== undefined) tailAttrs.duration = clipTime(el, end - e.at);
   // its children keep their ids: they are told apart by their path (core/tsx-attr.ts findElement)
   const tail: TsxEl = { ...el, id, attrs: tailAttrs, children: shiftChildren(el, -cut) };
   const place = (list: TsxEl[]) => list.flatMap((c) => (c.id === el.id ? [head, tail] : [c]));

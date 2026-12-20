@@ -28,10 +28,14 @@ export function waiting(link: Link, dirty: ReadonlySet<string>, wrote: Seen, hel
   };
 }
 
-/** The files of the change sent that the room has not answered, or that was on its way when the socket dropped. Not a
- * catchup's (catching): the room said it applied that one, and a refusal then leaves it out of what waits here; one
- * uploading was never sent, and its files are still written here (Writes). */
-export const unconfirmedOf = (link: Link): string[] => (link.s === 'catching' ? [] : (unsureOf(link)?.changes.map((c) => c.file) ?? []));
+/** The files of the change sent that the room has not answered, or that was on its way when the socket dropped or the
+ * room turned this copy away (the next hello's answer says whether it landed). Not a catchup's (catching, or applied
+ * when turned away): the room said it applied that one; one uploading was never sent, and its files are still written
+ * here (Writes). */
+export function unconfirmedOf(link: Link): string[] {
+  const unsure = link.s === 'catching' ? undefined : link.s === 'error' ? (link.applied ? undefined : link.unsure) : unsureOf(link);
+  return unsure?.changes.map((c) => c.file) ?? [];
+}
 
 /** After a restart (or a pause) every file is changed here (dirty) until measured, since which were written is kept
  * in memory only. Of those not seen written, the ones that differ from what the room agreed (shadow) were written while
