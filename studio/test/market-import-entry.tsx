@@ -14,6 +14,7 @@ const pack = (name: string, title: string, kind = 'media'): HubCard => ({
   name,
   tag: name.split('/')[1]!,
   title,
+  description: '',
   version: '1.0.0',
   imports: 12,
   kind,
