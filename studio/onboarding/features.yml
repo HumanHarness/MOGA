@@ -312,9 +312,9 @@ features:
     keywords: [字幕, captions, subtitles, 生成字幕]
   - id: timeline-time
     panel: timeline
-    en: { title: 'Move through time', what: 'Drag on the ruler to scrub, with snapping.' }
-    zh: { title: '拖动时间', what: '在时间尺上拖动来回看，可以吸附。' }
-    controls: [timeline-ruler, timeline-playhead, timeline-snap]
+    en: { title: 'Move through time', what: 'Scrub on the ruler with snapping. Choose whether the playhead follows an edge while trimming.' }
+    zh: { title: '拖动时间', what: '在时间尺上拖动来回看，可以吸附。选择修剪时播放头是否跟随边缘。' }
+    controls: [timeline-ruler, timeline-playhead, timeline-snap, timeline-edge-follow]
   - id: timeline-curves
     panel: timeline
     en: { title: 'Curves', what: 'See and edit the speed curves between keyframes.' }

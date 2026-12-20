@@ -110,6 +110,7 @@ test/e2ee-devices.test.ts
 test/e2ee-live.test.ts
 test/e2ee-locked.test.ts
 test/e2ee.test.ts
+test/edge-follow.test.ts
 test/edit-rpc.test.ts
 test/effect-presets.test.ts
 test/effects-lint.test.ts

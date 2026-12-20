@@ -652,13 +652,13 @@
       "panel": "timeline",
       "en": {
         "title": "Move through time",
-        "what": "Drag on the ruler to scrub, with snapping."
+        "what": "Scrub on the ruler with snapping. Choose whether the playhead follows an edge while trimming."
       },
       "zh": {
         "title": "拖动时间",
-        "what": "在时间尺上拖动来回看，可以吸附。"
+        "what": "在时间尺上拖动来回看，可以吸附。选择修剪时播放头是否跟随边缘。"
       },
-      "controls": ["timeline-ruler", "timeline-playhead", "timeline-snap"]
+      "controls": ["timeline-ruler", "timeline-playhead", "timeline-snap", "timeline-edge-follow"]
     },
     {
       "id": "timeline-curves",
@@ -16163,6 +16163,17 @@
         "zh": "改为平面（2D）"
       },
       "file": "studio/features/timeline-depth.tsx"
+    },
+    {
+      "id": "timeline-edge-follow",
+      "panel": "timeline",
+      "kind": "IconButton",
+      "label": {
+        "en": "Move the playhead with the trim edge",
+        "zh": "修剪时播放头跟随边缘"
+      },
+      "file": "studio/features/timeline-header.tsx",
+      "features": ["timeline-time"]
     },
     {
       "id": "timeline-fader-*",
