@@ -37,12 +37,9 @@ export function watchCache(
     clearTimeout(timer);
     const request = (current = new AbortController());
     const sent = latest;
-    timer = setTimeout(() => {
-      confirmed.clear();
-      publish();
-      // A stalled transport must eventually release this slot. Slow scans can still finish.
-      timer = setTimeout(() => request.abort(), 28_000);
-    }, 2000);
+    // Keep the verified overlap while a scroll is being checked. A timeout still
+    // aborts the request and its rejection clears the sample.
+    timer = setTimeout(() => request.abort(), 30_000);
     void check(sent.names, request.signal)
       .catch(() => [])
       .then((found) => {

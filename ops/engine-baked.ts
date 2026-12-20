@@ -11,9 +11,9 @@
 // the page was drawn. Their budget is PAGE_FRAME_BUDGET.
 import fs from 'node:fs';
 import path from 'node:path';
-import { xxh128 } from './frame-decode.ts';
+import { createXXHash128 } from 'hash-wasm';
 import crypto from 'node:crypto';
-import { bakeBudget, noteHeld, PAGE_FRAME_BUDGET, TAB_BUDGET, within } from './disk-budget.ts';
+import { frameReadBudget, GIB, MIB, bakeBudget, noteHeld, PAGE_FRAME_BUDGET, TAB_BUDGET, within } from './disk-budget.ts';
 
 export const BAKED_ENGINE = path.join('out', 'baked', 'engine');
 /** Which baked frames: the engine preview's whole frames, or `<Html>` pages' own. */
@@ -35,39 +35,124 @@ export function bakedFramePath(projectDir: string, name: string, kind: BakedKind
   return NAME.test(name) ? path.join(projectDir, FOLDER[kind], name) : null;
 }
 
-// A cancelled HTTP call can still be reading. Bound work across windows and abandoned loads.
-// Only remember metadata for two windows of frames. Playback checks the pixels on decode.
-const checked = new Map<string, string>();
-let scans = 0;
-async function present(file: string, name: string) {
-  const stat = await fs.promises.lstat(file, { bigint: true });
-  if (!stat.isFile() || stat.size <= 36n || stat.size > MOST) return false;
-  const stamp = [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
-  if (checked.get(file) === stamp) return true;
-  const bytes = await fs.promises.readFile(file);
-  if (BigInt(bytes.length) !== stat.size || bytes.toString('latin1', 0, 4) !== 'MOG2') return false;
-  const hash = (await xxh128())([Buffer.from(name), bytes.subarray(20)]);
-  if (!bytes.subarray(4, 20).equals(hash)) return false;
-  if (checked.size >= 512) checked.delete(checked.keys().next().value!);
-  checked.set(file, stamp);
-  return true;
+type Progress = { offset: number; state: Uint8Array; expected: Buffer };
+type Check = { stamp: string; result: boolean | Progress };
+const stampOf = (s: fs.BigIntStats) => [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join('/');
+const chunk = MIB / 4; // sched: upkeep via holdMemory, leaving room for the hash and its saved state
+
+// A scan checks metadata even after spending its allowance. Keep two windows, including failed
+// checks and unfinished hashes, so neither a corrupt file nor a timeout pins us at the start.
+export function frameScanner(budget = frameReadBudget()) {
+  const checked = new Map<string, Check>();
+  const active = new Set<{ stopped: boolean }>();
+  let waiting: ((start: boolean) => void) | undefined;
+
+  return async function cachedFrames(projectDir: string, names: string[], signal?: AbortSignal): Promise<string[]> {
+    if (names.length > 256) throw new Error('Too many frame names');
+    if (signal?.aborted) return [];
+    // Only the latest request waits. The oldest scan yields after its current I/O.
+    while (active.size >= 2) {
+      waiting?.(false);
+      const next = Promise.withResolvers<boolean>();
+      waiting = next.resolve;
+      active.values().next().value!.stopped = true;
+      const cancel = () => next.resolve(false);
+      signal?.addEventListener('abort', cancel, { once: true });
+      const start = await next.promise;
+      signal?.removeEventListener('abort', cancel);
+      if (waiting === next.resolve) waiting = undefined;
+      if (!start || signal?.aborted) return [];
+    }
+    const scan = { stopped: false };
+    active.add(scan);
+    const stopped = () => scan.stopped || signal?.aborted;
+    const claim = budget();
+    let release: (() => void) | undefined;
+    let buffer: Buffer | undefined;
+    let hash: Awaited<ReturnType<typeof createXXHash128>> | undefined;
+
+    async function present(file: string, name: string) {
+      const stat = await fs.promises.lstat(file, { bigint: true });
+      if (stopped() || !stat.isFile() || stat.size <= 36n || stat.size > MOST) return false;
+      const stamp = stampOf(stat);
+      const prior = checked.get(file);
+      const known = prior?.stamp === stamp ? prior.result : undefined;
+      if (known !== undefined) {
+        checked.delete(file);
+        checked.set(file, prior!);
+        if (typeof known === 'boolean') return known;
+      }
+      const size = Number(stat.size);
+      let offset = known?.offset ?? 0;
+      const take = () => claim(Math.min(chunk, size - offset), offset ? 1 : 20);
+      let count = take();
+      if (!count) return false;
+      if (!release) {
+        // The web store uses bakedFramePath too, without the desktop's memory ledger.
+        const { holdMemory } = await import('./memory-lease.ts');
+        if (stopped()) return false;
+        release = holdMemory(MIB / GIB, { class: 'upkeep' });
+        if (!release) return false;
+      }
+      buffer ??= Buffer.allocUnsafe(chunk);
+      hash ??= await createXXHash128();
+      if (stopped()) return false;
+      const handle = await fs.promises.open(file, 'r');
+      try {
+        if (stopped() || stampOf(await handle.stat({ bigint: true })) !== stamp) return false;
+        let expected = known?.expected;
+        if (known) hash.load(known.state);
+        else hash.init().update(name);
+        if (stopped()) return false;
+        while (count) {
+          const { bytesRead } = await handle.read(buffer, 0, count, offset);
+          if (bytesRead !== count) return false;
+          if (!offset) {
+            if (buffer.toString('latin1', 0, 4) !== 'MOG2') return remember(false);
+            expected = Buffer.from(buffer.subarray(4, 20));
+          }
+          hash.update(buffer.subarray(offset ? 0 : 20, count));
+          offset += count;
+          if (offset === size) {
+            if (!stopped() && stampOf(await fs.promises.lstat(file, { bigint: true })) !== stamp) return false;
+            return remember(expected!.equals(hash.digest('binary')));
+          }
+          if (stopped()) break;
+          count = take();
+        }
+        return remember({ offset, expected: expected!, state: hash.save() });
+      } finally {
+        await handle.close();
+      }
+
+      function remember(result: Check['result']) {
+        if (checked.get(file) === prior) {
+          checked.delete(file);
+          if (checked.size >= 512) checked.delete(checked.keys().next().value!);
+          checked.set(file, { stamp, result });
+        }
+        return result === true;
+      }
+    }
+
+    try {
+      const found = new Set<string>();
+      for (const name of new Set(names)) {
+        if (stopped()) break;
+        const file = bakedFramePath(projectDir, name);
+        if (file && (await present(file, name).catch(() => false))) found.add(name);
+      }
+      return stopped() ? [] : names.filter((name) => found.has(name));
+    } finally {
+      release?.();
+      active.delete(scan);
+      waiting?.(true);
+      waiting = undefined;
+    }
+  };
 }
 
-export async function cachedFrames(projectDir: string, names: string[]): Promise<string[]> {
-  if (names.length > 256) throw new Error('Too many frame names');
-  if (scans >= 2) return [];
-  scans++;
-  try {
-    const found = new Set<string>();
-    for (const name of new Set(names)) {
-      const file = bakedFramePath(projectDir, name);
-      if (file && (await present(file, name).catch(() => false))) found.add(name);
-    }
-    return names.filter((name) => found.has(name));
-  } finally {
-    scans--;
-  }
-}
+export const cachedFrames = frameScanner();
 
 /** Which of `names` (without `.rgba.z`) are kept, for a baker that skips frames it has already. */
 export function keptFrames(projectDir: string, names: string[], kind: BakedKind = 'engine'): string[] {

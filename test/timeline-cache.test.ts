@@ -6,7 +6,9 @@ import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { encodeFrame } from '../ops/preview-rgba.ts';
-import { BAKED_ENGINE, cachedFrames } from '../ops/engine-baked.ts';
+import { BAKED_ENGINE, cachedFrames, frameScanner } from '../ops/engine-baked.ts';
+import { home } from '../ops/projects.ts';
+import { frameReadBudget } from '../ops/disk-budget.ts';
 import { watchCache, spans, type CacheStrip } from '../studio/features/cache-strip.ts';
 
 test('cached_frames follows final files through publication and eviction', async () => {
@@ -216,16 +218,21 @@ test('a replacement owns its window even if the previous stage reports or closes
 test('abandoned batches cannot queue unbounded file checks', async (t) => {
   let calls = 0;
   const gate = Promise.withResolvers<never>();
-  t.mock.method(fs.promises, 'lstat', () => {
+  const paths: string[] = [];
+  t.mock.method(fs.promises, 'lstat', (file: string) => {
+    paths.push(file);
     calls++;
     return gate.promise;
   });
   const name = 'a'.repeat(32) + '.rgba.z';
-  const scans = Array.from({ length: 12 }, () => cachedFrames('.', Array(256).fill(name)));
+  const scans = Array.from({ length: 12 }, (_, i) => cachedFrames(String(i), Array(256).fill(name)));
   assert.equal(calls, 2);
   gate.reject(new Error('removed'));
   await Promise.all(scans);
-  assert.equal(calls, 2);
+  assert.deepEqual(
+    paths.map((file) => file.split(path.sep)[0]),
+    ['0', '1', '11'],
+  );
 });
 
 test('a stalled request yields its slot and closing cancels the retry', async (t) => {
@@ -249,4 +256,160 @@ test('a stalled request yields its slot and closing cancels the retry', async (t
   assert.equal(signals.length, 2);
   watch.close();
   assert.ok(signals[1]?.aborted);
+});
+
+test('cold windows share a byte allowance, resume inside MOG2 and retain verified overlaps', async (t) => {
+  const root = tmpProject();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, BAKED_ENGINE);
+  fs.mkdirSync(dir, { recursive: true });
+  const names = Array.from({ length: 300 }, (_, i) => i.toString(16).padStart(32, '0') + '.rgba.z');
+  const files = names.map((name) => path.join(dir, name));
+  for (const i of [0, 1, 2, 255, 299]) {
+    const bytes = await encodeFrame(files[i]!, Buffer.alloc(4096), 32);
+    if (i === 0) bytes[20] ^= 1;
+    fs.writeFileSync(files[i]!, bytes);
+  }
+  const size = fs.statSync(files[1]!).size;
+  let now = 0;
+  const burst = Math.floor(size / 2);
+  const scan = frameScanner(frameReadBudget(burst, () => now));
+  let read = 0,
+    open = 0;
+  const offsets: number[] = [];
+  const original = fs.promises.open;
+  t.mock.method(fs.promises, 'open', async (file: string) => {
+    const handle = await original(file, 'r');
+    open++;
+    return {
+      stat: () => handle.stat({ bigint: true }),
+      async read(buffer: Buffer, start: number, count: number, position: number) {
+        read += count;
+        if (file === files[0]) offsets.push(position);
+        return handle.read(buffer, start, count, position);
+      },
+      async close() {
+        await handle.close();
+        open--;
+      },
+    };
+  });
+  const first = names.slice(0, 256);
+  for (let i = 0; i < 12; i++) {
+    const before = read;
+    const found = await scan(root, first);
+    assert.ok(read - before <= burst);
+    assert.ok(read <= burst * (1 + now / 1000));
+    assert.equal(open, 0);
+    assert.ok(!found.includes(names[0]!));
+    if (read < size * 2) assert.deepEqual(found, []);
+    if (i === 11) assert.deepEqual(found, [names[1], names[2], names[255]]);
+    now += i === 0 ? 0 : 1000;
+  }
+  assert.deepEqual(offsets, [0, burst]);
+  assert.equal(read, size * 4);
+  const last = names.slice(-256);
+  assert.deepEqual(await scan(root, last), [names[255]]);
+  now += 1000;
+  assert.deepEqual(await scan(root, last), [names[255], names[299]]);
+  fs.unlinkSync(files[255]!);
+  assert.deepEqual(await scan(root, last), [names[299]]);
+
+  // Replace the first half after it was hashed, leaving the unread suffix unchanged.
+  const file = files[1]!;
+  const resume = frameScanner(frameReadBudget(burst, () => now));
+  assert.deepEqual(await resume(root, [names[1]!]), []);
+  const changed = fs.readFileSync(file);
+  changed[20] ^= 1;
+  fs.writeFileSync(file + '.part', changed);
+  fs.renameSync(file + '.part', file);
+  for (let i = 0; i < 2; i++) {
+    now += 1000;
+    assert.deepEqual(await resume(root, [names[1]!]), []);
+  }
+  assert.equal(open, 0);
+});
+
+test('HTTP cancellation during a read closes the file and stops the rest of the window', async (t) => {
+  const root = tmpProject();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, BAKED_ENGINE);
+  fs.mkdirSync(dir, { recursive: true });
+  const names = ['a', 'b'].map((x) => x.repeat(32) + '.rgba.z');
+  for (const name of names) {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, await encodeFrame(file, Buffer.alloc(4096), 32));
+  }
+  const ctx = createContext(root);
+  const controller = new AbortController();
+  const ledger = path.join(home(), 'memory', `${process.pid}.json`);
+  let borrowed = false;
+  const original = fs.promises.open;
+  let reads = 0,
+    closed = 0;
+  t.mock.method(fs.promises, 'open', async (file: string) => {
+    const handle = await original(file, 'r');
+    return {
+      stat: () => handle.stat({ bigint: true }),
+      read(buffer: Buffer, start: number, count: number, position: number) {
+        reads++;
+        borrowed = fs.existsSync(ledger);
+        controller.abort();
+        return handle.read(buffer, start, count, position);
+      },
+      async close() {
+        await handle.close();
+        closed++;
+      },
+    };
+  });
+  assert.deepEqual(await registry.run('cached_frames', { names }, { ...ctx, signal: controller.signal }), []);
+  assert.equal(reads, 1);
+  assert.equal(closed, 1);
+  assert.ok(borrowed);
+  assert.equal(fs.existsSync(ledger), false);
+  assert.deepEqual(await cachedFrames(root, names), names);
+  assert.equal(closed, 2);
+});
+
+test('seeded cold reads across windows stay within one burst plus elapsed credit', () => {
+  let now = 0,
+    total = 0,
+    seed = 2284;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+  const burst = 8 * 2 ** 20;
+  const begin = frameReadBudget(undefined, () => now);
+  const windows = Array.from({ length: 2 }, () => ({ claim: begin(), read: 0 }));
+  for (let i = 0; i < 5000; i++) {
+    now += random() % 17;
+    const w = windows[random() >>> 31]!;
+    if (random() % 7 === 0) {
+      w.claim = begin();
+      w.read = 0;
+    }
+    const bytes = w.claim(1 + (random() % (64 * 2 ** 20)), 20);
+    assert.ok((w.read += bytes) <= burst);
+    assert.ok((total += bytes) <= burst * (1 + now / 1000));
+  }
+  assert.ok(total > burst);
+});
+
+test('a slow scroll retains only the verified overlap until the next reply', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const reply = Promise.withResolvers<string[]>();
+  const seen: (CacheStrip | null)[] = [];
+  const watch = watchCache(
+    1,
+    (names) => (names[0] === 'a' ? Promise.resolve(names) : reply.promise),
+    (value) => seen.push(value),
+  );
+  watch.sample(batch);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  watch.sample({ ...batch, from: 3, names: ['b', 'c'] });
+  t.mock.timers.tick(3000);
+  assert.deepEqual(seen.at(-1)?.disk, [3]);
+  reply.resolve(['c']);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(seen.at(-1)?.disk, [4]);
+  watch.close();
 });

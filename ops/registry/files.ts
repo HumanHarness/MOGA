@@ -157,8 +157,8 @@ export const FILE_OPERATIONS: Operation[] = [
   }),
   rpcOperation('cached_frames', {
     fr: 'FR1',
-    description: 'Which of up to 256 native preview frame files are present on disk, without changing their eviction order.',
-    run: (ctx, i) => cachedFrames(ctx.project.dir, i.names),
+    description: 'Which of up to 256 native preview frame files have been verified on disk so far (repeat to continue), without changing their eviction order.',
+    run: (ctx, i) => cachedFrames(ctx.project.dir, i.names, ctx.signal),
   }),
   rpcOperation('media_state', {
     fr: 'FR1',

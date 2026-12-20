@@ -7,7 +7,7 @@
 // (`asks`, answered with `answer`), as the engine page asks its worker: `follow`, `pick`, `hit`, `drawn`, `near`,
 // `values` and `solo`. A tune is set in the source the renderer loaded, as the engine page sets it. The
 // composition's sound plays from the renderer too (ext/moga-native/src/sound.rs), at the listening volume (`volume`).
-import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
+import { cleanup, effect, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
 import type { PreviewBox } from '../../core/preview-boxes.ts';
@@ -191,6 +191,14 @@ export function EngineView(props: {
 }) {
   const w = here();
   let strip: ReturnType<typeof watchCache> | undefined;
+  let stripProject: string | undefined;
+  effect(() => {
+    const project = base.of(w)();
+    if (strip && stripProject !== project) {
+      strip.close();
+      strip = undefined;
+    }
+  });
   let disposed = false;
   const load = signal<string | null>(null);
   const t = signal(0);
@@ -412,6 +420,7 @@ export function EngineView(props: {
         const composition = m.composition;
         if (props.viewpoint && composition && !m.reference && !m.package && !m.version && !m.branch) {
           const project = base.of(w)();
+          stripProject = project;
           const id = ++generation;
           cacheStrip.of(w).set(null);
           const active = () => !w.closed && project === base.of(w)();
