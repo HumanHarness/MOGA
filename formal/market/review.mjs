@@ -205,6 +205,7 @@ test('late frame failure cannot replace the next theme', async () => {
   let deliver, answer;
   const listener = fragment('runtime/engine-stage.ts', "addEventListener('message'", "reply({ type: 'hello'");
   runInNewContext(listener, {
+    boot: async () => ({}),
     addEventListener: (_, fn) => {
       deliver = fn;
     },
