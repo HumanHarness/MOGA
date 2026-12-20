@@ -178,46 +178,46 @@ export function SeedPick() {
 /** A panel drawn small: its place in the window, with `children` as a sketch of what it holds. */
 function Pane(props: { grow: number; children: JSX.Element }) {
   return (
-    <View class="min-h-0 min-w-0 gap-[3px] rounded-[4px] bg-surface-container-low p-[5px]" style={{ flexGrow: props.grow, flexBasis: 0 }}>
+    <View class="min-h-0 min-w-0 gap-(--space-1) rounded-(--radius-xs) bg-surface-container-low p-(--space-1)" style={{ flexGrow: props.grow, flexBasis: 0 }}>
       {props.children}
     </View>
   );
 }
 const Bar = (props: { w: string; tone?: string; h?: number }) => (
-  <View class={`rounded-full ${props.tone ?? 'bg-surface-container-highest'}`} style={{ width: props.w, height: props.h ?? 3 }} />
+  <View class={`rounded-(--radius-full) ${props.tone ?? 'bg-surface-container-highest'}`} style={{ width: props.w, height: props.h ?? 3 }} />
 );
 /** Each layout drawn as a sketch of its window in the theme's own colours, so it reads the same in light and dark and
  * with any seed colour: the rail, the conversation, the preview, and in 对话 + 预览 + 时间线 the tracks under it. */
 function Shot(props: { id: Preset }) {
   return (
     <View
-      class="w-full flex-row gap-[3px] overflow-hidden rounded-(--radius-sm) bg-surface-container-highest p-[3px]"
+      class="w-full flex-row gap-(--space-1) overflow-hidden rounded-(--radius-sm) bg-surface-container-highest p-(--space-2)"
       style={{ aspectRatio: 1.6 }}
       testID={`preset-shot-${props.id}`}
     >
-      <View class="w-[14px] items-center gap-[4px] pt-[5px]">
-        <View class="h-[6px] w-[6px] rounded-full bg-primary" />
-        <View class="h-[5px] w-[5px] rounded-full bg-primary/40" />
-        <View class="h-[5px] w-[5px] rounded-full bg-surface-container-high" />
-        <View class="h-[5px] w-[5px] rounded-full bg-surface-container-high" />
+      <View class="w-4 items-center gap-(--space-1) pt-(--space-1)">
+        <View class="h-1.5 w-1.5 rounded-(--radius-full) bg-primary" />
+        <View class="h-1 w-1 rounded-(--radius-full) bg-primary/40" />
+        <View class="h-1 w-1 rounded-(--radius-full) bg-surface-container-high" />
+        <View class="h-1 w-1 rounded-(--radius-full) bg-surface-container-high" />
       </View>
       <Pane grow={2}>
         <Bar w="40%" tone="bg-surface-container-high" />
-        <View class="mt-[4px] items-end">
-          <View class="h-[10px] w-[70%] rounded-[3px] bg-primary/25" />
+        <View class="mt-(--space-1) items-end">
+          <View class="h-2.5 rounded-(--radius-xs) bg-primary/40" style={{ width: '70%' }} />
         </View>
         <Bar w="85%" />
         <Bar w="70%" />
         <Bar w="55%" />
         <View class="flex-1" />
-        <View class="h-[12px] w-full rounded-[3px] bg-surface-container-high" />
+        <View class="h-3 w-full rounded-(--radius-xs) bg-surface-container-high" />
       </Pane>
-      <View class="min-w-0 gap-[3px]" style={{ flexGrow: 3, flexBasis: 0 }}>
+      <View class="min-w-0 gap-(--space-1)" style={{ flexGrow: 3, flexBasis: 0 }}>
         <Pane grow={3}>
           <Bar w="25%" tone="bg-surface-container-high" />
-          <View class="flex-1 items-center justify-center gap-[3px] rounded-[3px] bg-primary/20">
-            <Bar w="40%" tone="bg-primary/70" h={5} />
-            <Bar w="25%" tone="bg-primary/40" />
+          <View class="flex-1 items-center justify-center gap-(--space-1) rounded-(--radius-xs) bg-primary/30">
+            <Bar w="40%" tone="bg-primary" h={5} />
+            <Bar w="25%" tone="bg-primary/60" />
           </View>
           <Bar w="100%" tone="bg-surface-container-high" />
         </Pane>
@@ -225,15 +225,15 @@ function Shot(props: { id: Preset }) {
           <Pane grow={2}>
             <Bar w="100%" tone="bg-surface-container-high" h={2} />
             <View class="flex-1 justify-around">
-              <View class="flex-row gap-[2px] pl-[30%]">
-                <View class="h-[6px] w-[35%] rounded-[2px] bg-secondary-container" />
+              <View class="flex-row gap-(--space-1)" style={{ paddingLeft: '30%' }}>
+                <View class="h-1.5 rounded-(--radius-xs) bg-secondary-container" style={{ width: '35%' }} />
               </View>
-              <View class="flex-row gap-[2px] pl-[8%]">
-                <View class="h-[6px] w-[30%] rounded-[2px] bg-tertiary-container" />
+              <View class="flex-row gap-(--space-1)" style={{ paddingLeft: '8%' }}>
+                <View class="h-1.5 rounded-(--radius-xs) bg-tertiary-container" style={{ width: '30%' }} />
               </View>
-              <View class="flex-row gap-[2px]">
-                <View class="h-[6px] w-[50%] rounded-[2px] bg-primary/40" />
-                <View class="h-[6px] w-[45%] rounded-[2px] bg-primary/40" />
+              <View class="flex-row gap-(--space-1)">
+                <View class="h-1.5 rounded-(--radius-xs) bg-primary/60" style={{ width: '50%' }} />
+                <View class="h-1.5 rounded-(--radius-xs) bg-primary/60" style={{ width: '45%' }} />
               </View>
             </View>
           </Pane>
