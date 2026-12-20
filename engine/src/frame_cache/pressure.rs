@@ -146,11 +146,16 @@ fn pressure_reopens_every_window() {
     let mut bytes = 0;
     let mut names = std::collections::HashSet::new();
     let mut drawn = vec![];
+    // Bound the whole write pass, including any slow frames, across the 1800 readbacks.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
     for f in 0..1800 {
         let red = frame(&format!("#{:02x}0000", f % 256), None);
         drawn.push(at_place(&mut c, &mut gpu, &mut painter, &red, place(f)).1);
-        assert!(c.disk.as_mut().unwrap().wait_for_write(), "frame {f}");
         let name = disk::name(c.place_key(place(f)), "stamp-a", 16, 8, format);
+        assert!(
+            c.disk.as_mut().unwrap().wait_for_frame(&name, deadline),
+            "frame {f}"
+        );
         assert!(names.insert(name.clone()));
         let metadata = dir.join(&name).metadata().unwrap();
         assert!(metadata.is_file(), "{f} {name}");
