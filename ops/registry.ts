@@ -1,4 +1,5 @@
-import { guardOrigin, tsxOrigins } from './registry/tsx-origin.ts';
+import { projectInfo } from './registry/info.ts';
+import { guardOrigin } from './registry/tsx-origin.ts';
 import { graphKinds } from '../core/node-edits.ts';
 import { curvePresets, graphPresets } from './search-graph.ts';
 // The single source of every MOGA capability. Each operation is a name, a description, a JSON Schema
@@ -95,19 +96,18 @@ import * as elementHistory from './element-history.ts';
 import { reminder } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
-import { labelRows, labelsOf, nestedOf, elementLayout } from './labels.ts';
-import { mediaLater } from './media-later.ts';
+import { labelRows, nestedOf, elementLayout } from './labels.ts';
 import { mediaRows } from './browse-media.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import * as tokens from './tokens.ts';
 import { checkClaims } from '../agent/chat.ts';
-import { mayWrite, readOnlyWhy } from './live-sync.ts';
+import { mayWrite } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { convertOnOpen } from './registry/convert-project.ts';
 import { sameBytes, sizeOf } from './registry/file-bytes.ts';
-import { tsxHit, tsxNames, tsxSummary } from './tsx-list.ts';
+import { tsxHit, tsxNames } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -581,47 +581,7 @@ function measuredOf(c: Compiled, element?: string): { in: string; element: strin
 
 export const OPERATIONS: Operation[] = tsxRouted([
   // ------------------------------------------------------------------ read
-  rpcOperation('info', {
-    fr: 'FR1',
-    description:
-      'Project summary: name, about (project_settings) when it has one, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
-    run: (ctx) => {
-      const names = tsxNames(ctx.project);
-      return {
-        historyHead: history.head(ctx.project)?.id ?? null,
-        tsxOrigins: tsxOrigins(ctx.project, names),
-        ...(ctx.project.config.openingComposition ? { openingComposition: ctx.project.config.openingComposition } : {}),
-        ...(!ctx.project.config.compositionFiles && !ctx.project.config.view && !readOnlyWhy(ctx.project.dir) ? { needsCompositionFiles: true } : {}),
-        id: projects.idOf(ctx.project.dir),
-        name: ctx.project.name,
-        dir: ctx.project.dir,
-        compositions: ctx.project
-          .list('compositions')
-          .map((n) => {
-            const c = ctx.project.compiled({ composition: n });
-            return {
-              name: n,
-              title: c.meta.title || n,
-              ...labelsOf(c.meta, c.doc),
-              duration: MG.duration(c),
-              elements: MG.layersOf(c).length,
-              nested: c.groups.length - 1,
-              width: c.meta.width,
-              height: c.meta.height,
-              fps: c.meta.fps,
-              nests: MG.nestedNames(c.doc),
-              openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
-            };
-          })
-          .concat(names.map((n) => tsxSummary(ctx.project, n))),
-        assets: ctx.project.list('assets'),
-        langs: ctx.project.langs(),
-        tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
-        // what came from elsewhere (media still to come, the project package it was opened from), the cover and about set by hand
-        ...projects.cameFromAndSet(ctx.project.dir, mediaLater(ctx.project.dir).length, ctx.project.config),
-      };
-    },
-  }),
+  projectInfo,
   {
     name: 'list_assets',
     fr: 'FR1',
