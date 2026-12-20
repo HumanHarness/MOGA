@@ -8,12 +8,13 @@
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
 import { SelectionToolbar } from './features/selection-toolbar';
 import { noteHand, notePress, PickToolbar } from './features/pick-toolbar';
-import { cleanup, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { cleanup, computed, effect, mount, Storage, Text, untracked, View, type KeyEvent, type ViewRef } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
 import { InPanel } from './ui/spot';
 import { previewOriginal } from './features/hold-original';
+import { cancelEdgeFollowHold, edgeFollowKeyUp } from './features/timeline-edge-follow';
 import { bind, focusScope, here, onScope, perScope, scoped, scopedComputed, scopeEffect, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
@@ -493,6 +494,7 @@ function App() {
         noteActive();
         if (draggingPanel()) follow(unzoom(e.pagePosition));
       })}
+      onKeyUp={bind((e: KeyEvent) => void edgeFollowKeyUp(e))}
     >
       {/* a phone: one section at a time and a bar at the foot, no rail or panels (features/phone.tsx); decided before
           the first draw, so a live composer is never swapped for another layout */}
@@ -611,13 +613,17 @@ function FloatingPanel(props: { id: string; s: Win }) {
       defaultSize={{ width: 480, height: 640 }}
       defaultPosition="parentCenter"
       restoreBounds
-      onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(() => previewOriginal(false)))}
+      onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(() => (previewOriginal(false), cancelEdgeFollowHold())))}
       onOpenChange={(e) => {
         if (!e.open && e.reason !== 'parentClose') s.run(() => dockBack(props.id));
       }}
     >
       <Zoomed>
-        <View class="flex-1 bg-surface-container-highest p-(--panel-gap)" testID={`window-${props.id}`}>
+        <View
+          class="flex-1 bg-surface-container-highest p-(--panel-gap)"
+          onKeyUp={bind((e: KeyEvent) => void edgeFollowKeyUp(e))}
+          testID={`window-${props.id}`}
+        >
           {!p ? null : p.chrome === false ? (
             p.render()
           ) : (
@@ -643,7 +649,7 @@ function ProjectWindow(props: { s: Win }) {
         defaultSize={{ width: 1440, height: 900 }}
         // the first window opens where the system puts it; a project's own where it was last
         restoreBounds={s.win !== 'main'}
-        onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(() => previewOriginal(false)))}
+        onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(() => (previewOriginal(false), cancelEdgeFollowHold())))}
         onOpenChange={(e) => !e.open && e.reason !== 'parentClose' && closed(s)}
       >
         {/* on the web the window is the browser tab: its title */}

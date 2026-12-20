@@ -13,6 +13,7 @@ import { Icon } from '../ui/icon';
 import type { IconName } from '../ui/icons';
 import { scoped } from '../scope';
 import { magnetic, setParamsView, snapping } from './params';
+import { edgeFollowHint, edgeFollowNow, toggleEdgeFollow } from './timeline-edge-follow';
 import { AddButton } from './timeline-add';
 import { CutButtons } from './timeline-depth';
 import { rows } from './timeline-rows';
@@ -83,6 +84,21 @@ export const timelineHeader: HeaderGroup[] = [
         selected={snapping()}
         onPress={() => setParamsView({ snap: !snapping() })}
         testID="timeline-snap"
+      />
+    ),
+  },
+  {
+    priority: 2.5,
+    words: true,
+    render: () => (
+      <IconButton
+        icon="scan-eye"
+        label={edgeFollowNow() ? tr('timeline.edge_follow_off') : tr('timeline.edge_follow_on')}
+        hint={edgeFollowHint()}
+        size="sm"
+        selected={edgeFollowNow()}
+        onPress={() => toggleEdgeFollow()}
+        testID="timeline-edge-follow"
       />
     ),
   },

@@ -301,6 +301,16 @@ shortcut.snap:
   de: 'Einrasten ein- oder ausschalten'
   fr: 'Activer ou désactiver l’aimantation'
   pt: 'Ativar ou desativar o ajuste'
+shortcut.edge_follow:
+  en: 'Playhead follows edge trim (tap to toggle, hold to flip)'
+  zh: '拖拽边缘时播放头跟随（单击切换，按住临时反转）'
+  zh-Hant: '拖曳邊緣時播放頭跟隨（單擊切換，按住暫時反轉）'
+  ja: '端のドラッグに再生ヘッドを追従（短押しで切替、長押しで一時反転）'
+  ko: '가장자리 드래그 시 재생 헤드 따라가기 (짧게 눌러 전환, 길게 눌러 임시 반전)'
+  es: 'Seguir recorte de bordes con el cabezal (pulsar para alternar, mantener para invertir)'
+  de: 'Abspielkopf folgt Kanten-Trimmen (tippen zum Umschalten, halten zum Umkehren)'
+  fr: 'Suivre le bord avec la tête de lecture (appuyer pour basculer, maintenir pour inverser)'
+  pt: 'Agulha segue corte de borda (tocar para alternar, segurar para inverter)'
 shortcut.canvas_fit:
   en: 'Fit the frame in the preview'
   zh: '预览画面适合窗口'

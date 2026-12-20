@@ -14,6 +14,7 @@
       "mark-in": "i",
       "mark-out": "o",
       "snap": "n",
+      "edge-follow": "d",
       "magnetic": null,
       "time-zoom-in": "plus",
       "time-zoom-out": "minus",

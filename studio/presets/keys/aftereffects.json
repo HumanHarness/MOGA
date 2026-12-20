@@ -11,6 +11,7 @@
       "mark-in": "b",
       "mark-out": "n",
       "snap": null,
+      "edge-follow": "d",
       "time-zoom-in": "plus",
       "time-zoom-out": "minus",
       "time-zoom-fit": null,

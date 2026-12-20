@@ -10,6 +10,7 @@ import { TRIM } from '../ui/cursors';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { cancelEdge, dropEdge, holdEdge, type EdgeDrag } from './held-timing';
+import { endEdgeFollowDrag, startEdgeFollowDrag } from './timeline-edge-follow';
 import { rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
@@ -29,7 +30,7 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
   let drag: EdgeDrag | null = null;
   let moments: number[] = [];
   const done = () => {
-    if (drag) playhead.set(at);
+    if (drag) endEdgeFollowDrag();
     drag = null;
     snapLine.set(null);
   };
@@ -52,7 +53,8 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
           fps: r.fps,
           version: r.version,
         };
-        // the playhead as it was (the drag moves it to the edge) and the other clips' edges
+        startEdgeFollowDrag({ edge: props.edge, to: drag.at, fps: r.fps, restoreAt: at });
+        // the playhead as it was (the drag moves it to the edge when follow is active) and the other clips' edges
         moments = panelMoments({ playhead: at, skipClip: c.element });
       }}
       onResponderMove={(e: GestureResponderEvent) => {

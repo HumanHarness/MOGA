@@ -149,6 +149,7 @@ test('one key does the track action on tracks, the layer action on layers, the g
   assert.deepEqual(scopesHere({ graph: false, tracks: false }), ['layers', 'all']);
   assert.deepEqual(scopesHere({ graph: true, tracks: false }), ['graph', 'layers', 'all']);
   assert.deepEqual(scopesOf('split', MOGA), ['tracks', 'layers']);
+  assert.deepEqual(scopesOf('edge-follow', MOGA), ['tracks', 'layers']);
   assert.deepEqual(scopesOf('magnetic', MOGA), ['tracks']);
   assert.deepEqual(scopesOf('play', MOGA), ['all']);
 });

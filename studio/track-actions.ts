@@ -8,7 +8,9 @@ import { pasteInsert } from './features/timeline-paste';
 import { separatePicked, timelineTool } from './features/timeline-tools';
 import { nestClips, nestable } from './features/precompose';
 import { picksOf } from './features/feedback';
-import { selection } from './store';
+import { settingsOpen } from './features/settings-open';
+import { edgeFollowKeyDown } from './features/timeline-edge-follow';
+import { paletteOpen, selection } from './store';
 
 const action = (id: string, label: keyof Translations, run: () => void, more: Partial<Action> = {}): Action => ({
   id,
@@ -38,6 +40,10 @@ export const TRACK_ACTIONS: Action[] = [
   action('tool-ripple', 'timeline.tool_ripple', () => timelineTool.set('ripple')),
   action('tool-slip', 'timeline.tool_slip', () => timelineTool.set('slip')),
   action('tool-pick', 'timeline.tool_pick', () => timelineTool.set('pick')),
+  // playhead follows dragged clip/layer edge (tap to toggle, hold to temporarily invert; timeline-edge-follow.ts)
+  action('edge-follow', 'shortcut.edge_follow', () => {
+    if (!paletteOpen() && !settingsOpen()) edgeFollowKeyDown();
+  }),
   // the picked clips nested as a track composition, as the clip menu's 嵌套为轨道合成 does
   action('nest-clips', 'shortcut.nest_clips', () => {
     const first = picksOf(selection())[0]?.layer;

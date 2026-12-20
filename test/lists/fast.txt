@@ -417,6 +417,7 @@ test/time-view.test.ts
 test/timeline-add.test.ts
 test/timeline-audio.test.ts
 test/timeline-delete.test.ts
+test/timeline-edge-follow.test.ts
 test/timeline-edit.test.ts
 test/timeline-group.test.ts
 test/timeline-land.test.ts

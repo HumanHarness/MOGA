@@ -658,7 +658,7 @@
         "title": "拖动时间",
         "what": "在时间尺上拖动来回看，可以吸附。"
       },
-      "controls": ["timeline-ruler", "timeline-playhead", "timeline-snap"]
+      "controls": ["timeline-ruler", "timeline-playhead", "timeline-snap", "timeline-edge-follow"]
     },
     {
       "id": "timeline-curves",
@@ -16142,6 +16142,17 @@
         "zh": "改为平面（2D）"
       },
       "file": "studio/features/timeline-depth.tsx"
+    },
+    {
+      "id": "timeline-edge-follow",
+      "panel": "timeline",
+      "kind": "IconButton",
+      "label": {
+        "en": "Stop following dragged edge with the playhead",
+        "zh": "关闭拖拽边缘时播放头跟随"
+      },
+      "file": "studio/features/timeline-header.tsx",
+      "features": ["timeline-time"]
     },
     {
       "id": "timeline-fader-*",

@@ -314,7 +314,7 @@ features:
     panel: timeline
     en: { title: 'Move through time', what: 'Drag on the ruler to scrub, with snapping.' }
     zh: { title: '拖动时间', what: '在时间尺上拖动来回看，可以吸附。' }
-    controls: [timeline-ruler, timeline-playhead, timeline-snap]
+    controls: [timeline-ruler, timeline-playhead, timeline-snap, timeline-edge-follow]
   - id: timeline-curves
     panel: timeline
     en: { title: 'Curves', what: 'See and edit the speed curves between keyframes.' }

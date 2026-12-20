@@ -8,12 +8,13 @@
 // Design: docs/decisions/timeline.md#held.
 import { untracked } from 'nsh';
 import { rpc } from '../api';
-import { playhead, refresh, tell } from '../store';
+import { refresh, tell } from '../store';
 import { here, scoped } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
 import { tuneAll, untune } from './preview-stage';
 import { errorWords } from './error-words';
+import { endEdgeFollowDrag, moveEdgeFollowDrag } from './timeline-edge-follow';
 
 /** A clip's edge being dragged: which clip and edge, where that edge was, and the version of the rows it was pressed on. */
 /** `ripple` (track compositions): what comes after moves with the edge (Ctrl/⌘ held, or the magnetic main track). */
@@ -36,8 +37,8 @@ export function edgeHeld(d: EdgeDrag): Adapter {
       show(Number(to));
       const by = frameOf(Number(to), d.fps) - frameOf(d.at, d.fps);
       w.run(() => tuneAll(by ? { $timeline: { edit: 'trim', elements: [d.element], edge: d.edge, by, ripple: d.ripple } } : {}));
-      // the stage shows the frame at that edge: the first the clip will show, or its last
-      w.run(() => playhead.set(Math.max(0, d.edge === 'head' ? Number(to) : Number(to) - 1 / d.fps)));
+      // when edge-follow is active (toggled or temporarily held), move the playhead to preview the frame at that edge
+      w.run(() => moveEdgeFollowDrag(d.edge, Number(to), d.fps));
     },
     write: (to) => {
       const by = frameOf(Number(to), d.fps) - frameOf(d.at, d.fps);
@@ -73,6 +74,7 @@ export function edgeHeld(d: EdgeDrag): Adapter {
     },
     undraw: () => {
       show(null);
+      w.run(() => endEdgeFollowDrag());
       void w.run(() => untune());
     },
   };
