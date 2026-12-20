@@ -126,6 +126,7 @@ export function downloadGroup(
   live.set(d.id, d);
   const t0 = Date.now();
   let last = 0;
+  let finished = false;
   const opts = { onProgress: o.onProgress };
   emit(d, opts);
   return {
@@ -133,6 +134,7 @@ export function downloadGroup(
     signal: abort.signal,
     /** Forward a child's wait and return to downloading even when no bytes moved. */
     childStatus(status: Download['status']) {
+      if (finished) return;
       if (status !== 'queued' && status !== 'downloading') return;
       if (d.status === status) return;
       d.status = status;
@@ -141,6 +143,7 @@ export function downloadGroup(
     },
     /** n more bytes are in */
     add(n: number) {
+      if (finished) return;
       d.received += n;
       const now = Date.now();
       d.rate = now > t0 ? Math.round((d.received * 1000) / (now - t0)) : 0;
@@ -151,6 +154,7 @@ export function downloadGroup(
     },
     /** how many bytes all of it comes to, once known (never fewer than are already in) */
     total(n: number) {
+      if (finished) return;
       const t = Math.max(n, d.received);
       if (t === d.total) return;
       d.total = t;
@@ -158,13 +162,18 @@ export function downloadGroup(
     },
     /** it ended: done, or failed (cancelled when its signal was aborted) */
     end(e?: unknown) {
+      if (finished) return;
+      finished = true;
       o.signal?.removeEventListener('abort', onAbort);
       d.status = !e ? 'done' : abort.signal.aborted ? 'cancelled' : 'failed';
       if (e) d.error = (e as Error).message;
-      live.delete(d.id);
-      ended.unshift(pub(d));
-      ended.length = Math.min(ended.length, 10);
-      emit(d, opts);
+      try {
+        emit(d, opts);
+      } finally {
+        live.delete(d.id);
+        ended.unshift(pub(d));
+        ended.length = Math.min(ended.length, 10);
+      }
     },
   };
 }
