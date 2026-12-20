@@ -52,6 +52,7 @@ import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
 import { nextCameraTool, selectTool } from './features/camera-tool';
+import { edgePreview, pressEdgeFollow } from './features/timeline-edge-follow';
 import { setParamsView, snapping } from './features/params';
 import { centrePicked, fitPicked } from './features/transform-box';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
@@ -396,6 +397,15 @@ export const ACTIONS: Action[] = [
     // seconds, and an element moved on the frame at the frame's and the other elements' edges and centres
     run: () => setParamsView({ snap: !snapping() }),
   },
+  {
+    id: 'edge-follow',
+    get label() {
+      return tr('timeline.edge_follow');
+    },
+    run: () => {
+      if (free()) pressEdgeFollow();
+    },
+  },
   // the timeline's time zoom (timeline-view.ts), as the keys of §7.6: = in, - out, \ the whole composition
   {
     id: 'time-zoom-in',
@@ -595,7 +605,7 @@ export const ACTIONS: Action[] = [
     run: () => {
       // a gesture on the frame (a camera drag or the wheel's dolly, the transform box's drag, a stroke, a marquee) is
       // let go first, writing nothing, then the pick (docs/decisions/timeline.md §7.6; features/frame-gesture.ts)
-      if (cancelGesture()) return;
+      if (edgePreview().blur() || cancelGesture()) return;
       // the words opened on a pick close first, leaving the pick
       if (finishPen()) return;
       if (subject()) subject.set(null);

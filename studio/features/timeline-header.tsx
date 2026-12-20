@@ -13,6 +13,7 @@ import { Icon } from '../ui/icon';
 import type { IconName } from '../ui/icons';
 import { scoped } from '../scope';
 import { magnetic, setParamsView, snapping } from './params';
+import { EdgeFollowButton } from './timeline-edge-follow';
 import { AddButton } from './timeline-add';
 import { CutButtons } from './timeline-depth';
 import { rows } from './timeline-rows';
@@ -86,6 +87,7 @@ export const timelineHeader: HeaderGroup[] = [
       />
     ),
   },
+  { priority: 3, words: true, render: () => <EdgeFollowButton /> },
   {
     priority: 2,
     when: () => rows()?.layout === 'tracks',

@@ -1,0 +1,53 @@
+import { expect, open, test } from 'nsh/test';
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test('trim preview ' + colorScheme, async () => {
+    const app = await open('./edge-follow-entry.tsx', { width: 1200, height: 260, colorScheme, locale: colorScheme === 'light' ? 'zh-CN' : 'en-US' });
+    const key = (k: string) => app.keyboard.press(k);
+    const x = () => app.layout('id:timeline-playhead')!.x;
+    await app.waitFor('id:timeline-playhead');
+    await app.wait(300);
+    const start = x();
+    const shot = (n: number) => app.screenshot('../out/studio-nsh/edge-' + colorScheme + '-' + n + '.png');
+    await shot(0);
+    await key('f7');
+    await app.wait(100);
+    await app.screenshot('../out/studio-nsh/edge-' + colorScheme + '.png');
+    expect(x()).toBe(start);
+    const invert = async (on: boolean) => {
+      const before = x();
+      await key('f2');
+      if (on) expect(x()).toBeGreaterThan(start);
+      else expect(x()).toBe(start);
+      await key('r');
+      expect(x()).toBe(before);
+    };
+    await invert(true);
+    await key('f8');
+    await app.press('id:timeline-edge-follow');
+    await shot(1);
+    await key('f9');
+    expect(x()).toBeGreaterThan(start);
+    await shot(2);
+    await key('f7');
+    expect(x()).toBeGreaterThan(start);
+    await shot(3);
+    await invert(false);
+    await key('f8');
+    expect(x()).toBe(start);
+    await shot(4);
+    await key('r');
+    await key('f6');
+    await key('f10');
+    expect(x()).toBe(start);
+    await invert(true);
+    await key('f8');
+    await key('r');
+    await key('f10');
+    expect(x()).toBeGreaterThan(start);
+    await invert(false);
+    await key('f8');
+    expect(x()).toBe(start);
+    await app.type('id:timeline-search', 'r');
+    expect(app.value('id:timeline-search')).toBe('r');
+  });

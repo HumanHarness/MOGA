@@ -68,6 +68,23 @@ test('each preset names only actions MOGA has in that scope, and all of them', (
   }
 });
 
+test('R follows the edge in either kind of composition, across presets, and can be reassigned', () => {
+  for (const os of PLATFORMS) {
+    for (const tracks of CHOICES.tracks!)
+      for (const layers of CHOICES.layers!) {
+        for (const graph of [false, true])
+          for (const track of [false, true]) {
+            const scopes = scopesHere({ graph, tracks: track });
+            const bindings = scopes.flatMap((s) =>
+              Object.keys(MOGA.sections[s] ?? {}).filter((a) => presetKeys(s, a, PRESETS, { tracks, layers }, os) === 'r'),
+            );
+            assert.deepEqual(bindings, ['edge-follow']);
+          }
+      }
+    assert.equal(keysIn('all', 'edge-follow', PRESETS, {}, { 'all:edge-follow': 'shift+r' }, os), 'shift+r');
+  }
+});
+
 test('every key is one the keymap reads', () => {
   for (const [id, p] of Object.entries(PRESETS))
     for (const keys of Object.values(p.sections))

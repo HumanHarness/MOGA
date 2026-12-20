@@ -7,6 +7,7 @@
       "redo": "mod+shift+z",
       "redo-2": "mod+y",
       "play": "space",
+      "edge-follow": "r",
       "prev-frame": "left",
       "next-frame": "right",
       "prev-second": "shift+left",
