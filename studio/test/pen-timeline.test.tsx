@@ -36,6 +36,21 @@ for (const theme of ['light', 'dark'] as const)
     expect(app.shows(row)).toBe(true);
   });
 
+test('switching compositions leaves the previous drawing and its keyframe values behind', async () => {
+  const app = await drawing('light');
+  await app.keyboard.press('f6');
+  await app.keyboard.press('f7');
+  await app.waitUntil(() => layers(app).length === 1);
+  const [id] = layers(app);
+  await app.waitFor('id:timeline-open-' + id);
+  await app.press('id:timeline-open-' + id);
+  await app.waitFor('id:params-1-wrong-0');
+  await app.keyboard.press('f9');
+  await app.waitFor('id:state-0/empty/0/');
+  expect(app.shows('id:timeline-head-row-' + id)).toBe(false);
+  expect(app.shows('id:params-0-wrong-0')).toBe(true);
+});
+
 test('the shape tool uses the same refresh after a successful write', async () => {
   const app = await drawing('light');
   await app.keyboard.press('q');

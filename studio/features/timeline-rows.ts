@@ -2,7 +2,7 @@
 // clips on the composition's clock (timeline_rows), read with every store refresh and TSX write. `version` is the project's
 // head as they were read: a trim dragged on them is written against it (held-timing.ts), so a change made meanwhile by
 // an agent or another device is refused rather than written over.
-import { untracked } from 'nsh';
+import { batch, untracked } from 'nsh';
 import type { RpcInput, RpcName } from '../../core/operation-rpc.ts';
 import { rpc, stillInProject } from '../api';
 import type { ElementParams } from '../../core/params.ts';
@@ -51,7 +51,7 @@ function openElements(s: Picked): string[] {
   const all = rows()?.rows ?? [];
   return Object.keys(opened()).flatMap((id) => {
     const r = all.find((x) => x.id === id);
-    return r ? keyedElements(r, s) : [id];
+    return r ? keyedElements(r, s) : [];
   });
 }
 
@@ -74,17 +74,27 @@ export async function loadRows(name: string, current: () => boolean, w = here(),
   own.picked = picked;
   const request = ++own.latest;
   const inProject = stillInProject(w);
-  const ids = w.run(() => untracked(() => openElements(picked)));
-  // The new row can be drawn while the values of other, expanded rows are still on their way.
-  const keys = name && ids.length ? loadKeys(name, ids, w) : null;
+  // A tab switch must not pair the new composition with the previous one's layers or snap points.
+  if (w.run(() => untracked(rowsOf)) !== name)
+    w.run(() =>
+      batch(() => {
+        rowsOf.set('');
+        rows.set(null);
+        keyParams.set({});
+      }),
+    );
   const r = name ? await rpc('timeline_rows', { composition: name }, w).catch(() => null) : null;
   if (!inProject() || request !== own.latest) return;
-  w.run(() => {
-    if (!current()) return;
-    rowsOf.set(name);
-    rows.set(r);
+  const ids = w.run(() => {
+    if (!current()) return [];
+    batch(() => {
+      rowsOf.set(name);
+      rows.set(r);
+    });
+    // A clip may have been picked while the rows were in flight.
+    return untracked(() => openElements(own.picked));
   });
-  await keys;
+  if (ids.length) await loadKeys(name, ids, w);
 }
 
 /** Reads the values of elements `ids` of composition `name` (after the rows are read, and when one is opened). */
@@ -101,7 +111,9 @@ export async function loadKeys(name: string, ids: readonly string[], w = here())
     ),
   );
   if (!inProject() || request !== own.latest) return;
-  w.run(() => keyParams.set({ ...keyParams(), ...Object.fromEntries(read.filter((x) => x !== null)) }));
+  w.run(() => {
+    if (rowsOf() === name) keyParams.set({ ...keyParams(), ...Object.fromEntries(read.filter((x) => x !== null)) });
+  });
 }
 
 export function cameraCuts() {

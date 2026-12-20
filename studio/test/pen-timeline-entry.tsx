@@ -11,13 +11,15 @@ import { openTab, refresh, selection } from '../store';
 import { PenOverlay, penMove, penPress, penRelease } from '../features/pen-tool';
 import { PreviewTools } from '../features/preview-tools';
 import { TIMELINE } from '../features/timeline-panel';
-import { rows } from '../features/timeline-rows';
+import { keyParams, rows } from '../features/timeline-rows';
 import { TsxNodes } from '../features/tsx-nodes';
 import { tsxOpen } from '../features/tsx-open';
 
 const editor = newScope('pen');
 focusScope(editor);
 const path = 'compositions/pen.tsx';
+const empty = 'compositions/empty.tsx';
+const wrongReads = signal(0);
 const attrs = { width: '{640}', height: '{360}', duration: '{3}', fps: '{30}' };
 const history: TsxEl[] = [{ id: 'pen', tag: 'Composition', attrs, children: [] }];
 let at = 0;
@@ -25,8 +27,8 @@ let hold = false;
 const pending: (() => void)[] = [];
 const waits = signal(0);
 const ok = (result: unknown) => Response.json({ ok: true, result });
-const file = () => {
-  const root = [history[at]];
+const file = (name = path) => {
+  const root = [name === empty ? { ...history[0], id: 'empty' } : history[at]];
   return ok({ tree: { $tsx: 1, tops: [], form: 'value', root }, text: JSON.stringify(root), lines: [] });
 };
 const transport = globalThis.fetch;
@@ -36,7 +38,7 @@ globalThis.fetch = async (url, init) => {
   const input = JSON.parse(String(init?.body));
   switch (op) {
     case 'info':
-      return ok({ id: 'pen', compositions: [{ name: 'pen', format: 'tsx' }] });
+      return ok({ id: 'pen', compositions: ['pen', 'empty'].map((name) => ({ name, format: 'tsx' })) });
     case 'undo':
     case 'redo':
       at += op === 'undo' ? -1 : 1;
@@ -54,8 +56,12 @@ globalThis.fetch = async (url, init) => {
       return file();
     }
     case 'read_tsx':
-      return file();
+      return file(input.path);
+    case 'element_params':
+      if (input.composition === empty) wrongReads.set(wrongReads() + 1);
+      return ok({ params: [], keys: [], start: 0, end: 3, fps: 30 });
     case 'timeline_rows': {
+      if (input.composition === empty) return ok({ version: 'empty', layout: 'layers', duration: 3, fps: 30, rows: [] });
       if (input.composition !== path) throw new Error('Wrong composition');
       const data = history[at]!.children.map(({ id, tag, children }) => ({
         id,
@@ -107,6 +113,7 @@ keymap.bind(
         penMove(point(220, 200), 1);
         penRelease();
       }),
+    f9: () => editor.run(() => openTab({ kind: 'tsx', name: empty })),
   },
   { when: 'always' },
 );
@@ -119,7 +126,7 @@ mount(() => {
         <View class="h-14 flex-row items-center justify-end px-(--space-4)" testID={'state-' + status()}>
           <PreviewTools on />
         </View>
-        <View class="h-72 flex-row">
+        <View class="h-72 flex-row" testID={'params-' + Object.keys(keyParams()).length + '-wrong-' + wrongReads()}>
           <View
             class="w-64"
             testID="layers"
