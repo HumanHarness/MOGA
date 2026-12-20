@@ -85,7 +85,7 @@ jobs:
           for seed in 1 1500; do
             SCHEDULE_SEED=$seed node --import ./test/home.ts --test --test-concurrency=1 \
               --test-name-pattern='live fence monkey|crash, create and restart' \
-              test/live-agent-attribution.test.ts test/live-agent-handoff.test.ts
+              test/live-agent-attribution.test.ts test/live-agent-recovery.test.ts
           done
         env:
           MOGA_FILE_MANAGER: 'off'

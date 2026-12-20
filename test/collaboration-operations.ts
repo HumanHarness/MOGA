@@ -132,6 +132,7 @@ const fromRoom = {
 } satisfies Record<FromRoom['t'], string>;
 
 const errors = {
+  busy: 'Another process owns the copy. Close it and reconnect manually. See Busy.Actionable and Busy.Manual.',
   devices: 'Device limit. See Access.',
   read: 'Write refused. See Access and System.ReaderNoEffect.',
   deleted: 'Project gone. See Delete and System.Delete.',

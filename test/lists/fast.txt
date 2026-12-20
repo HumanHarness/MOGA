@@ -234,6 +234,7 @@ test/lint-later.test.ts
 test/listen-volume.test.ts
 test/live-agent-attribution.test.ts
 test/live-agent-handoff.test.ts
+test/live-agent-recovery.test.ts
 test/live-twin.test.ts
 test/live-agent-monkey.test.ts
 test/live-delete-tabs.test.ts
