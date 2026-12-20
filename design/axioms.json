@@ -690,6 +690,7 @@
         "hub/billing-pay.ts",
         "hub/org-life.ts",
         "hub/org-pay.ts",
+        "hub/org-recovery.ts",
         "hub/sub-life.ts",
         "hub/orgs.ts",
         "hub/plans.ts",

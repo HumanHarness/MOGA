@@ -544,6 +544,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/billing-pay.ts`
   - `hub/org-life.ts`
   - `hub/org-pay.ts`
+  - `hub/org-recovery.ts`
   - `hub/sub-life.ts`
   - `hub/orgs.ts`
   - `hub/plans.ts`
