@@ -22,7 +22,7 @@ import { ItemGrid, keyOf, type HubItem } from './market-items';
 import { DetailHead, detailGround, VideoStage } from './market-item-detail';
 import { ItemStage, staged } from './market-stage';
 import { filterLabel, itemLook, kindIcon, kindLabel } from './package-kinds';
-import { CardAction, Cover, KindChips, publisherName, type HubCard, type Online } from './online';
+import { CardAction, cardBusy, Cover, KindChips, publisherName, type HubCard, type Online } from './online';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 const COVER_RADIUS = radius('radius-lg');
@@ -146,7 +146,6 @@ export function MarketDetail(props: {
   const back = props.onBack ?? (() => props.open.set(null));
   // what it holds, one by one: a bundle's, a project's or a media package's items (hub_info)
   const items = signal<HubItem[] | null>(null);
-  const importing = signal('');
   const holds = () => ['bundle', 'project', 'media'].includes(c().kind ?? '');
   effect(() => {
     const name = props.open()?.name;
@@ -194,7 +193,7 @@ export function MarketDetail(props: {
         </View>
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
           <CardAction o={props.o} c={c()} />
-          {props.o.importing() === c().name ? null : (
+          {cardBusy(c()) ? null : (
             <IconButton icon="share-2" label={tr('market.share')} variant="tonal" size="sm" onPress={() => copyMarketLink(c())} testID="market-detail-share" />
           )}
         </View>
@@ -213,7 +212,7 @@ export function MarketDetail(props: {
                 <CircularProgress size={24} />
               </View>
             ) : (
-              <ItemGrid m={{ importing, found: items, onOpen: props.onItem }} items={items()!} from={false} testID="market-detail-item-grid" />
+              <ItemGrid m={{ found: items, onOpen: props.onItem }} items={items()!} from={false} testID="market-detail-item-grid" />
             )}
           </View>
         ) : null}
