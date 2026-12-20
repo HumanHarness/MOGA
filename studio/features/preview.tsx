@@ -6,7 +6,8 @@ import { previewFormat } from './preview-format';
 import { DEFAULT_ICON } from '../ui/labels';
 import { cleanup, computed, createMotion, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { Button, IconButton } from '../ui/button';
-import { keyLabel, step } from '../shortcuts';
+import { step } from '../shortcuts';
+import { withKeys } from '../key-store';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
@@ -543,9 +544,6 @@ const FRAME_RIGHT = 16;
 const CANVAS_INSET = { top: FRAME_TOP, left: FRAME_LEFT, right: FRAME_RIGHT };
 /** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
 const ROW_WORDS = 480;
-
-/** An action's name with its keys as this platform writes them, for a tooltip; the name alone when it has none. */
-const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with_keys', { label, keys: keyLabel(id) }) : label);
 
 export function PreviewPane() {
   const take = pointerTake();

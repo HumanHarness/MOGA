@@ -102,12 +102,15 @@ test/diagnostics-rpc.test.ts
 test/disk-total.test.ts
 test/doctor.test.ts
 test/documents.test.ts
+test/download-group.test.ts
+test/download-queue.test.ts
 test/download.test.ts
 test/duck.test.ts
 test/e2ee-devices.test.ts
 test/e2ee-live.test.ts
 test/e2ee-locked.test.ts
 test/e2ee.test.ts
+test/edge-follow.test.ts
 test/edit-rpc.test.ts
 test/effect-presets.test.ts
 test/effects-lint.test.ts
@@ -221,6 +224,7 @@ test/isolate.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
+test/key-toggle-monkey.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
@@ -392,6 +396,7 @@ test/server-unblocked.test.ts
 test/settings-rpc.test.ts
 test/setup-nsh.test.ts
 test/sfx.test.ts
+test/shape-tool-monkey.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
 test/sound-heard.test.ts
@@ -506,6 +511,7 @@ test/version-grid-time.test.ts
 test/video-sound.test.ts
 test/viewpoint-monkey.test.ts
 test/wait-feedback.test.ts
+test/watch-download.test.ts
 test/waveform.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts

@@ -122,3 +122,21 @@ test('a layer on a track carries its nodes in the order written, and counts thei
     [0, 1],
   );
 });
+
+test('a picked clip exposes unwritten opacity before and after its only keyframe', async () => {
+  const run = project();
+  const element = 'main/b';
+  const name = 'opacity';
+  const read = async () => {
+    const p: ElementParams = await run('element_params', { element });
+    const x = p.params.find((x) => x.name === name);
+    assert.ok(x?.keyable);
+    assert.equal(x.value, 1);
+    return x.stops ?? [];
+  };
+  assert.deepEqual(await read(), []);
+  await run('set_param', { element, name, t: 0.5, value: 1 });
+  assert.deepEqual(await keysOn(run, element, name), [5.5]);
+  await run('set_tsx_attr', { path: 'compositions/film.tsx', element, attr: name, value: '{1}' });
+  assert.deepEqual(await read(), []);
+});

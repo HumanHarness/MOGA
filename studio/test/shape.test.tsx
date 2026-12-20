@@ -1,4 +1,5 @@
 import { expect, open, test } from 'nsh/test';
+import { editTop, graphOf } from '../../core/node-edits.ts';
 
 for (const tag of ['Rect', 'Ellipse', 'Polygon', 'Star']) {
   test('draw one native ' + tag + ' from the preview', async () => {
@@ -32,7 +33,16 @@ for (const tag of ['Rect', 'Ellipse', 'Polygon', 'Star']) {
     await app.keyboard.press('f10');
     await app.wait(200);
     expect(writes().length).toBe(1);
-    const { attrs, tag: actual } = JSON.parse(writes()[0]!.body!).edit.node;
+    const { layer, edit } = JSON.parse(writes()[0]!.body!);
+    expect(layer).toBe(null);
+    const saved = editTop({ tag: 'Composition', id: 'pen', attrs: {}, children: [] }, edit);
+    if (!saved.ok) throw new Error(saved.why);
+    const drawn = saved.layer.children[0]!;
+    expect(drawn.tag).toBe('Layer');
+    expect(drawn.attrs.start).toBe(edit.node.attrs.start);
+    const graph = graphOf(drawn);
+    const { attrs, tag: actual } = graph.nodes[0]!;
+    expect(graph.drawn[0]).toBe(graph.nodes[0]!.id);
     expect(actual).toBe(tag);
     expect(attrs.strokeWidth).toBe('{4}');
     expect(!!attrs.fill && !!attrs.stroke).toBe(true);

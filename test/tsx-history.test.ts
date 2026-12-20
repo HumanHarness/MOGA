@@ -15,6 +15,7 @@ import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import * as history from '../ops/history.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
+import { tsxBoxesAt } from '../ops/tsx-compile.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import type { TimelineRows } from '../core/timeline-edit-rpc.ts';
 import { anchor, pathAttrs } from '../core/pen.ts';
@@ -106,6 +107,33 @@ test("undo leaves another device's later change to another attribute where it is
   assert.equal(attr('words', 'text'), '"Changed elsewhere"');
 });
 
+test('repeated pen paths and shapes keep separate frame boxes alongside existing nodes', async () => {
+  const path = 'compositions/layers.tsx';
+  const before = parseTsx(fs.readFileSync(file, 'utf8'));
+  await run('write_tsx_nodes', { path, layer: 'badge', edit: { edit: 'add', node: { id: 'rect1-shape', tag: 'Rect', attrs: { fill: '"#aaccee"' } } } });
+  for (const [id, tag] of [
+    ['pen', 'Path'],
+    ['rect1', 'Rect'],
+    ['pen-2', 'Path'],
+    ['rect2', 'Rect'],
+  ]) {
+    const attrs = { ...(tag === 'Path' ? { d: '"M0 0 L50 0 L50 50 Z"' } : { w: '{50}', h: '{50}' }), fill: '"#336699"' };
+    await run('write_tsx_nodes', { path, layer: null, edit: { edit: 'add', node: { id, tag, attrs } } });
+  }
+  const tree = parseTsx(fs.readFileSync(file, 'utf8'));
+  const ids = tree.root[0]!.children.slice(-4).map((l) => l.children[0]!.id);
+  assert.equal(ids[0], 'outline');
+  const boxes = await tsxBoxesAt(dir, path, [1]);
+  assert.ok('frames' in boxes, JSON.stringify(boxes));
+  const names = ['rect1-shape', ...ids];
+  assert.deepEqual(
+    boxes.frames[0]!.filter((b) => names.includes(b.id)).map((b) => b.id),
+    names,
+  );
+  for (let i = 0; i < 5; i++) await run('undo', {});
+  assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), before);
+});
+
 test('adding a stroke and its width is one undo, even when two layers use the same path id', async () => {
   const path = 'compositions/layers.tsx';
   const before = parseTsx(fs.readFileSync(file, 'utf8'));
@@ -113,6 +141,8 @@ test('adding a stroke and its width is one undo, even when two layers use the sa
   for (const id of ['firstPen', 'secondPen']) {
     await run('write_tsx_nodes', { path, layer: null, edit: { edit: 'add', node: { id, tag: 'Path', attrs } } });
   }
+  // Older files can have the same node id in different layers.
+  await run('write_tsx_nodes', { path, layer: 'secondPen', edit: { edit: 'rename', node: 'outline-2', to: 'outline' } });
   const drawn = parseTsx(fs.readFileSync(file, 'utf8'));
   const element = drawn.root[0]!.id + '/secondPen/outline';
   await run('set_tsx_attrs', {
@@ -128,6 +158,7 @@ test('adding a stroke and its width is one undo, even when two layers use the sa
   assert.deepEqual(paints('secondPen'), { ...attrs, stroke: '"#334477"', strokeWidth: '{2.5}' });
   await run('undo', {});
   assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), drawn);
+  await run('undo', {});
   await run('undo', {});
   await run('undo', {});
   assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), before);

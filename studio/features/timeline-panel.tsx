@@ -5,7 +5,7 @@
 // playhead across them; over the lanes the time ruler, pressed to move the playhead, and the cache bar
 // (timeline-ruler.tsx). A search field over the headers filters the rows by name; the gap between headers and lanes is
 // dragged to size the headers. A press on a clip picks it, as a press on the stage does; either edge of a clip is dragged
-// to trim it (held-timing.ts): only the panel and the playhead move while it is held, and letting go writes one trim.
+// to trim it (held-timing.ts): the playhead can follow the edge, and letting go writes one trim.
 // Its body dragged moves it along time and, in a track composition, onto the track under the hand (one move). A lane's
 // empty space boxes elements with a stretch (timeline-lane-box.ts); the work area is a band behind the lanes.
 // A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
