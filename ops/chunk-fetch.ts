@@ -38,6 +38,7 @@ export const inMemory = (size: number) => Math.min(size, CHUNK + SEAL_OVERHEAD);
  * sealed and the whole checked against f's sha256. Throws, leaving nothing at `into`, when a chunk does not come, does
  * not open, or the whole is not f. */
 export async function fetchTo(into: string, rel: string, f: ChunkedFile, from: ChunkSource, o: FetchOptions = {}): Promise<void> {
+  o.signal?.throwIfAborted();
   fs.mkdirSync(path.dirname(into), { recursive: true });
   const fd = fs.openSync(into, 'wx');
   let whole = false;
@@ -61,6 +62,7 @@ export async function fetchTo(into: string, rel: string, f: ChunkedFile, from: C
         ...(o.onProgress || o.onBytes ? { onProgress: heard } : {}),
         ...(o.signal ? { signal: o.signal } : {}),
       });
+      o.signal?.throwIfAborted();
       const plain = openPiece(got, i, Math.max(0, Math.min(CHUNK, f.size - i * CHUNK)), f, o.seal, rel);
       hash.update(plain);
       for (let done = 0; done < plain.length;) done += fs.writeSync(fd, plain, done, plain.length - done, at + done);

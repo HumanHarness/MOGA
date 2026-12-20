@@ -30,6 +30,7 @@ export async function fetchPlaced(to: string[], rel: string, f: ChunkedFile, fro
   const tmp = tempBeside(to[0]!);
   await fetchTo(tmp, rel, f, from, o);
   try {
+    o.signal?.throwIfAborted();
     for (const p of to.slice(1)) placeCopy(tmp, p);
     renameWhenFree(tmp, to[0]!);
   } finally {

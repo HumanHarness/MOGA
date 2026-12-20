@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { CHUNK, cloudOpen } from '../ops/cloud.ts';
-import { fetchFile } from '../ops/cloud-fetch.ts';
+import { fetchFile, fetchPlaced, hubChunks } from '../ops/cloud-fetch.ts';
 import type { ManifestFile } from '../ops/cloud-files.ts';
 import { hubMedia } from '../ops/live-sync.ts';
 import { newAccountKey, SEAL_OVERHEAD, sealChunk, sealWith } from '../ops/seal.ts';
@@ -143,4 +143,43 @@ test('a sealed file is opened a chunk at a time and checked whole; without its k
   const other = sealWith(newAccountKey(), { key: 'k', salt: 'aabbccddeeff00112233445566778899' });
   await assert.rejects(fetchFile('p1', 'media/clip.mp4', f, into, { seal: other }), /a key this device does not have/);
   assert.deepEqual(tempsIn(dir), []);
+});
+
+test('cancelling as the final chunk completes preserves the previous file', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-cancel-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'clip.mp4');
+  fs.writeFileSync(file, 'previous');
+  const chunks = new Map<string, Uint8Array>();
+  const f = describe(Buffer.from('replacement'), chunks);
+  hub(t, chunks);
+  const stop = new AbortController();
+  await assert.rejects(
+    fetchPlaced([file], 'clip.mp4', f, hubChunks('p1'), {
+      signal: stop.signal,
+      onProgress(d) {
+        if (d.status === 'done') stop.abort(new Error('closed'));
+      },
+    }),
+    /closed/,
+  );
+  assert.equal(fs.readFileSync(file, 'utf8'), 'previous');
+  assert.deepEqual(fs.readdirSync(dir), ['clip.mp4']);
+});
+
+test('an empty replacement respects cancellation before opening and before the rename', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-empty-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'clip.mp4');
+  fs.writeFileSync(file, 'previous');
+  const f = describe(Buffer.alloc(0), new Map());
+  for (const before of [true, false]) {
+    const stop = new AbortController();
+    if (before) stop.abort(new Error('closed'));
+    const placing = fetchPlaced([file], 'clip.mp4', f, hubChunks('p1'), { signal: stop.signal });
+    if (!before) stop.abort(new Error('closed'));
+    await assert.rejects(placing, /closed/);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'previous');
+    assert.deepEqual(fs.readdirSync(dir), ['clip.mp4']);
+  }
 });
