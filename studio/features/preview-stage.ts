@@ -2,7 +2,6 @@
 import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
-import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { base, inAppStage, rpc, WEB, type Region } from '../api';
 import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
 import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
@@ -20,7 +19,9 @@ import {
   remountStage,
   stageAddress,
   stageHtml,
+  stageFrame,
   stagePage,
+  viewMessage,
   tsxShown,
   unplayable,
 } from './stage-page';
@@ -105,24 +106,13 @@ function playAt(t: number) {
   playhead.set(t);
   post({ type: 'play', t, playId: ++own.playId });
 }
-/** Where the whole frame is in the stage, which is only the part of it inside the preview's canvas (preview-zoom.tsx). */
-export const stageFrame = scoped<(() => PreviewFrame) | null>(null);
 /** Tells the stage where the frame is (host.ts "view", native-stage.tsx): zoomed in, it costs no more pictures than the
  * whole one. */
 function sendView() {
   const f = stageFrame()?.();
   const own = st();
   if (!f || !own.web || comparing()) return;
-  const q = (n: number) => Math.round(n * 1000) / 1000;
-  const view = JSON.stringify({
-    type: 'view',
-    x: q(f.x),
-    y: q(f.y),
-    width: q(f.width),
-    height: q(f.height),
-    viewportWidth: f.viewportWidth,
-    viewportHeight: f.viewportHeight,
-  });
+  const view = viewMessage(f);
   if (view === own.lastView) return;
   own.web.postMessage(view);
   own.lastView = view;
