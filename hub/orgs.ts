@@ -152,8 +152,8 @@ async function make(env: Env, owner: string, name: string, held?: () => Promise<
   });
   if (held && !(await held())) return lost();
   const profile: OrgProfile = { name, owner, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
-  const saved = await orgAsk(env, org.id, { op: 'org', expected: null, set: profile, firstMembership: m.id });
-  if (!saved.org) return fail(409, 'organization creation expired');
+  const saved = await orgAsk(env, org.id, { op: 'org', expected: null, change: profile, firstMembership: m.id });
+  if (saved.ok !== true || !saved.org) return fail(409, 'organization creation expired');
   // A lost acknowledgement here is safe: recovery will find the profile.
   await finishOrg(env, external_id).catch(() => undefined);
   await orgAsk(env, owner, { op: 'orgs', add: { org: org.id, role: 'owner', membership: m.id } });
@@ -203,8 +203,8 @@ async function give(env: Env, who: Who, req: Request, u: URL): Promise<Response>
     if (!(await held())) return fail(409, 'organization gift claim expired');
     const { org, profile } = made;
     const gift = { until: b.until ? new Date(b.until).toISOString() : null };
-    const opened = await orgAsk(env, org.id, { op: 'org', expected: profile, set: { plan, seats, gift, state: moveOrg('pending', 'active') } });
-    if (opened.ok === false) return fail(409, 'organization changed while giving it');
+    const opened = await orgAsk(env, org.id, { op: 'org', expected: profile, change: { plan, seats, gift, state: moveOrg('pending', 'active') } });
+    if (opened.ok !== true) return fail(409, 'organization changed while giving it');
     await audit(env, who, 'org_give', org.id, { name, owner, plan, seats, until: gift.until });
     return json(await view(env, org.id, u), 201, 'no-store');
   } finally {

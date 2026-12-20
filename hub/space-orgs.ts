@@ -33,8 +33,9 @@ type Sql = { all(q: string, ...a: unknown[]): Row[]; tx<T>(fn: () => T): T };
 export type Member = { user: string; role: Role; membership: string | null };
 
 export type OrgsAsk =
-  /** an organization: make or change its profile (set), and read it with its members */
-  | { op: 'org'; abandon?: boolean; firstMembership?: string; expected?: OrgProfile | null; set?: Partial<OrgProfile> }
+  /** Guarded changes require an explicit acknowledgement. Older spaces only understand set. */
+  | { op: 'org'; abandon?: boolean; set?: Partial<OrgProfile>; change?: never; expected?: never; firstMembership?: never }
+  | { op: 'org'; abandon?: never; set?: never; change: Partial<OrgProfile>; expected: OrgProfile | null; firstMembership?: string }
   /** an organization's member: omit role to check, give a role to change the one they have (ok: whether they were
    * there; membership: the one it changed) or null to remove (ok: removed or not there). A change or a removal of its
    * owner is refused (ok false, owner true): an admin's ask read the roster before a hand-on may have made them the
@@ -290,16 +291,23 @@ export class OrgRecords {
         this.setMeta('abandoned', '1');
         return { ok: true };
       }
-      if (a.set) {
-        if (this.meta('abandoned')) return { ok: false };
+      // Older spaces interpret set unconditionally. They read a change without applying it.
+      const patch = a.change ?? a.set;
+      if (patch) {
+        if (this.meta('abandoned')) {
+          // Older callers ignore a negative acknowledgement and would publish a phantom membership.
+          if (a.expected === undefined) throw new Error('organization creation expired');
+          return { ok: false };
+        }
         const current = this.org().org;
         if (a.expected !== undefined && JSON.stringify(current) !== JSON.stringify(a.expected)) return { ok: false };
-        const profile = { ...current, ...a.set };
+        const profile = { ...current, ...patch };
         this.sql.tx(() => {
           this.setMeta('org', JSON.stringify(profile));
           if (a.firstMembership && !current && profile.owner)
             this.answer({ op: 'member', user: profile.owner, role: 'owner', membership: a.firstMembership, add: true });
         });
+        return { ...this.org(), ok: true };
       }
       return this.org();
     }

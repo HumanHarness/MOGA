@@ -296,8 +296,8 @@ export async function planRoute(req: Request, env: Env, u: URL): Promise<Respons
           : {}),
       ...(b.grants ? { grants: b.grants } : {}),
     };
-    const answer = await orgAsk(env, id, { op: 'org', expected: had, set });
-    if (answer.ok === false) return fail(409, 'organization changed, read it again');
+    const answer = await orgAsk(env, id, { op: 'org', expected: had, change: set });
+    if (answer.ok !== true) return fail(409, 'organization changed, read it again');
     const o = answer.org;
     if (o) await audit(env, who, 'plan', id, set);
     return o ? json({ id, ...o, state: orgStateOf(o), quota: orgQuota(o) }, 200, 'no-store') : fail(404, 'no such organization');

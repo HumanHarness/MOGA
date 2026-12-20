@@ -8,7 +8,7 @@ import http from 'node:http';
 import { createHash } from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
-import { orgAsk, orgEventAsk, session } from '../hub/space.ts';
+import { orgAsk, orgEventAsk, session, type OrgProfile } from '../hub/space.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -297,7 +297,7 @@ test('two staff gifts race, then a payment wins over a stale plan edit', async (
   assert.deepEqual(answers.map((a) => a.billingOutcome).sort(), ['applied', 'duplicate']);
   const late = { ...event, dedupKey: 'late', eventAt: later(-1), eventType: 'subscription.canceled', seats: 9 };
   assert.equal((await orgEventAsk(env, id, late)).billingOutcome, 'stale');
-  assert.equal((await orgAsk(env, id, { op: 'org', expected, set: { gift: { until: null } } })).ok, false);
+  assert.equal((await orgAsk(env, id, { op: 'org', expected, change: { gift: { until: null } } })).ok, false);
   assert.equal((await moga('/v1/admin/plans/' + id, { until: later(2) })).status, 409);
   // A delayed journal acknowledgement must never undo a subsequent payment.
   await env.DB.prepare('INSERT INTO org_creates(token, due) VALUES (?, 0)').bind(orgs.get(id)!.external_id).run();
@@ -318,8 +318,8 @@ for (const fault of ['lost create response', 'failed delete', 'profile write', '
       idFromName: (name) => spaces.idFromName(name),
       get: (id) => ({
         fetch: async (req) => {
-          const ask = (await req.clone().json()) as { op: string; set?: { state?: string } };
-          if (ask.op === 'org' && ask.set?.state === (fault.includes('profile') ? 'pending' : 'active')) {
+          const ask = (await req.clone().json()) as { op: string; change?: { state?: string } };
+          if (ask.op === 'org' && ask.change?.state === (fault.includes('profile') ? 'pending' : 'active')) {
             injected = true;
             if (fault === 'lost activation response' || fault === 'lost profile response') await spaces.get(id).fetch(req);
             throw new Error(fault);
@@ -367,7 +367,7 @@ for (const fault of ['lost create response', 'failed delete', 'profile write', '
     await sweep(6);
     assert.equal(orgs.has(id), persisted);
     assert.equal([...orgs.values()].filter((o) => o.name === fault).length, 1);
-    if (!persisted) assert.equal((await orgAsk(env, id, { op: 'org', expected: null, set: { state: 'pending' } })).ok, false);
+    if (!persisted) assert.equal((await orgAsk(env, id, { op: 'org', expected: null, change: { state: 'pending' } })).ok, false);
     await sweep(7);
     await sweep(38);
     assert.equal((await env.DB.prepare('SELECT count(*) AS n FROM org_creates').first())?.n, 0);
@@ -566,7 +566,7 @@ test('organization recovery monkey drains a backlog after faults stop', async (t
     else if (op === 'restart') worker = { ...env, DB: worker.DB };
     else if (op === 'commit' || op === 'lateWrite') {
       const id = op === 'commit' ? ids.at(-1)! : ids[random() % ids.length]!;
-      const saved = await orgAsk(worker, id, { op: 'org', expected: null, set: { state: 'pending', owner: 'user_bo' } });
+      const saved = await orgAsk(worker, id, { op: 'org', expected: null, change: { state: 'pending', owner: 'user_bo' } });
       if (saved.org) kept.add(id);
     } else {
       try {
@@ -586,4 +586,129 @@ test('organization recovery monkey drains a backlog after faults stop', async (t
   assert.deepEqual(new Set(orgs.keys()), kept);
   assert.equal((await worker.DB.prepare('SELECT count(*) AS n FROM org_creates').first())?.n, 0);
   t.diagnostic(JSON.stringify({ seed, actions }));
+});
+
+test('ordinary creation needs an atomic owner write, and an old space cannot authorize deletion or a stale update', async (t) => {
+  const spaces = env.SPACES!;
+  const warnings = t.mock.method(console, 'warn', () => {});
+  env.SPACES = {
+    idFromName: (name) => spaces.idFromName(name),
+    get: (id) => ({
+      fetch: async (req) => {
+        const a = (await req.clone().json()) as { op: string; set?: Partial<OrgProfile> };
+        // Before gifts an org request only read the profile or merged set, ignoring every other field.
+        if (a.op === 'org') return Response.json(await orgAsk({ ...env, SPACES: spaces }, String(id), { op: 'org', set: a.set }));
+        return spaces.get(id).fetch(req);
+      },
+    }),
+  };
+  const day = 86_400_000;
+  const now = Date.now() + 2 * day;
+  let id: string;
+  try {
+    {
+      const paid = { id: 'org_existing' };
+      const before = (await orgAsk(env, paid.id, { op: 'org', set: { state: 'active', seats: 3 } })).org!;
+      const reply = await orgAsk(env, paid.id, { op: 'org', expected: { ...before, state: 'pending' }, change: { seats: 100 } });
+      assert.equal(reply.ok, undefined);
+      assert.deepEqual(reply.org, before);
+    }
+    const r = await cy('/v1/orgs', { body: { name: 'Rolling upgrade' } });
+    assert.equal(r.status, 409);
+    id = [...orgs.values()].find((o) => o.name === 'Rolling upgrade')!.id;
+    assert.equal((await orgAsk(env, id, { op: 'org' })).org, null);
+    await recoverOrgs(env, now);
+    assert.ok(orgs.has(id));
+    assert.ok(warnings.mock.callCount());
+  } finally {
+    env.SPACES = spaces;
+  }
+  const noAudit = {
+    ...env,
+    SPACES: {
+      idFromName: (name: string) => spaces.idFromName(name),
+      get: (key: unknown) => (key === spaces.idFromName('moga') ? { fetch: async () => Response.json({}) } : spaces.get(key)),
+    },
+  };
+  await recoverOrgs(noAudit, now + day);
+  assert.ok(orgs.has(id), 'missing audit acknowledgement must prevent deletion');
+  await Promise.all([recoverOrgs(env, now + 2 * day), recoverOrgs(env, now + 2 * day)]);
+  assert.equal(orgs.has(id), false);
+  assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM audit WHERE target = ? AND action = 'org_recovery_delete_attempt'").bind(id).first())?.n, 1);
+  await assert.rejects(orgAsk(env, id, { op: 'org', set: { owner: 'user_cy', state: 'pending' } }), /expired/);
+  const r = await cy('/v1/orgs', { body: { name: 'After upgrade' } });
+  assert.equal(r.status, 201);
+  const saved = await orgAsk(env, r.body.id, { op: 'org' });
+  assert.equal(saved.org?.state, 'pending');
+  assert.deepEqual(
+    saved.members?.map((m) => [m.user, m.role]),
+    [['user_cy', 'owner']],
+  );
+});
+
+test('404 retention includes the last millisecond before 30 days and survives Worker replacement', async () => {
+  const worker = {
+    ...env,
+    DB: d1(':memory:', (db, migration) => {
+      if (migration.startsWith('0033')) {
+        assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name='legacy_chunks'").get());
+        assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name='org_creates'").get(), undefined);
+      }
+    }),
+  };
+  const token = await beginOrg(worker);
+  const day = 86_400_000;
+  const first = Date.now() + 2 * day;
+  await recoverOrgs(worker, first);
+  const row = () => worker.DB.prepare('SELECT missing_since FROM org_creates WHERE token = ?').bind(token).first();
+  await recoverOrgs({ ...worker }, first + 30 * day - 1);
+  assert.equal((await row())?.missing_since, first);
+  // Another attempt at the exact boundary, independent of the daily schedule.
+  await worker.DB.prepare('UPDATE org_creates SET due = 0').run();
+  await recoverOrgs({ ...worker }, first + 30 * day);
+  assert.equal(await row(), null);
+});
+
+test('stalled spaces consume at most one minute per sweep and late replies cannot start deletes', async (t) => {
+  const day = 86_400_000;
+  const now = Date.now() + 2 * day;
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const resume = signal();
+  const worker = {
+    ...env,
+    DB: d1(),
+    SPACES: {
+      idFromName: (name: string) => name,
+      get: () => ({
+        fetch: async () => {
+          await resume.promise;
+          return Response.json({ ok: true, seq: 1 });
+        },
+      }),
+    },
+  };
+  const seen: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const token = url.split('/').pop()!;
+    seen.push(init.method ?? token);
+    return Response.json({ id: 'org_' + token, external_id: token });
+  });
+  for (let i = 0; i < 17; i++) await worker.DB.prepare('INSERT INTO org_creates(token, due) VALUES (?, ?)').bind(String(i), i).run();
+  for (let run = 0; run < 3; run++) {
+    const sweep = recoverOrgs(worker, now + run * day);
+    for (let i = 0; i < 6; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(10_000);
+    }
+    await sweep;
+  }
+  resume.resolve();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    seen.slice(0, 17),
+    Array.from({ length: 17 }, (_, i) => String(i)),
+  );
+  assert.equal(seen.length, 18);
+  assert.equal(warnings.mock.callCount(), 18);
 });
