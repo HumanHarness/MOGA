@@ -518,6 +518,14 @@ function uatHubGuard(): Plugin {
   };
 }
 
+const engineDir = pkgPath(ENGINE_PKG);
+const engineBuild = engineDir && {
+  path: `/${engineDir}/moga_gpu_bg.wasm`,
+  digest: createHash('sha256')
+    .update(fs.readFileSync(path.join(repo, ENGINE_PKG.dir, 'moga_gpu_bg.wasm')))
+    .digest('hex'),
+};
+
 export default defineConfig({
   root: web,
   tsconfig: TSCONFIG,
@@ -557,7 +565,7 @@ export default defineConfig({
   ],
   // Node's import.meta.dirname (ops/project.ts, ops/taste.ts, ops/projects.ts) is undefined in a browser; here it is the
   // module's folder in the site, as Node gives it on the desktop
-  define: { 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
+  define: { 'import.meta.env.MOGA_ENGINE_BUILD': JSON.stringify(engineBuild), 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
   server: { fs: { allow: [repo] } },
   // the Studio's preview frame has an opaque origin (NSH sandboxes web views): it loads the stage's files with CORS
   preview: {
