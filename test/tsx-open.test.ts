@@ -219,3 +219,19 @@ test('deleting a background file or abandoning the project cancels the unsent ed
     assert.deepEqual(step(gone, { type: 'written', n: 2, text: 'one', tree: tree('one') })[1], []);
   }
 });
+
+test('a reused path opens a separate file while the original queue follows the rename', () => {
+  const path = 'compositions/a.tsx',
+    target = 'compositions/b.tsx';
+  const edit: TsxEvent = { type: 'edit', edit: { set: { element: 't', attr: 'text', value: 'one' } } };
+  const events: TsxEvent[] = [{ type: 'open', path, origin: 'original' }, { type: 'read', n: 1, text: 'a', tree: tree('a') }, edit, edit, { type: 'close' }];
+  const hidden = events.reduce<TsxState>((s, e) => step(s, e)[0], CLOSED);
+  const [fresh, read] = step(hidden, { type: 'open', path, origin: 'new' });
+  assert.deepEqual(read, [{ type: 'read', path, n: 3 }]);
+  const [moved] = step(fresh, { type: 'rename', from: path, path: target, origin: 'original' });
+  const [next, writes] = step(moved, { type: 'written', n: 2, text: 'one', tree: tree('one') });
+  assert.equal(next.origin, 'new');
+  assert.equal(next.path, path);
+  assert.equal(next.text, null);
+  assert.deepEqual(writes, [{ type: 'write', path: target, n: 4, edit: edit.edit }]);
+});

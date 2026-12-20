@@ -34,7 +34,7 @@ function reconcile(to: ReturnType<typeof destinations>) {
     if (!file.path) continue;
     const next = to({ kind: 'tsx', name: file.path, origin: file.origin });
     if (!next) tsxEvent({ type: 'abandon', path: file.path });
-    else if (next.name !== file.path) tsxEvent({ type: 'rename', from: file.path, path: next.name });
+    else if (next.name !== file.path || next.origin !== file.origin) tsxEvent({ type: 'rename', from: file.path, path: next.name, origin: next.origin });
   }
   closeTabsWhere((t) => !staying.has(t));
   const left = tabs();

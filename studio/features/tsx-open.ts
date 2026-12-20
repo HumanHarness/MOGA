@@ -53,27 +53,36 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
     tsxState.set(after);
     if (after.revision !== before.revision) flash(before, after);
     const w = waiting(s);
-    const path = 'n' in e ? [before, ...(before.draining ?? [])].find((x) => x.flight?.n === e.n)?.path : before.path;
+    const files = [before, ...(before.draining ?? [])];
+    const key = (file: typeof before) => file.origin ?? file.path;
     if (e.type === 'rename') {
-      const old = e.from ?? path;
-      const edits = old && w.edits.get(old);
-      if (edits && old) {
-        w.edits.delete(old);
-        w.edits.set(e.path, edits);
+      const old = files.find((x) => x.path === (e.from ?? before.path) && (!e.origin || !x.origin || x.origin === e.origin));
+      const from = old && key(old);
+      const to = old?.origin ?? e.origin ?? e.path;
+      if (from && from !== to) {
+        const edits = w.edits.get(from);
+        if (edits) {
+          w.edits.delete(from);
+          w.edits.set(to, edits);
+        }
       }
     }
     if (e.type === 'abandon') {
-      for (const [key, edits] of w.edits)
-        if (!e.path || e.path === key) {
-          w.edits.delete(key);
-          edits.forEach((done) => done(false));
+      for (const file of files) {
+        const id = key(file);
+        if (id && (!e.path || e.path === file.path)) {
+          w.edits.get(id)?.forEach((done) => done(false));
+          w.edits.delete(id);
         }
+      }
     }
-    if (path && (e.type === 'written' || e.type === 'refused' || e.type === 'unread')) {
-      const edits = w.edits.get(path);
-      if (edits) {
+    if (e.type === 'written' || e.type === 'refused' || e.type === 'unread') {
+      const owner = files.find((x) => x.flight?.n === e.n);
+      const id = owner && key(owner);
+      const edits = id && w.edits.get(id);
+      if (id && edits) {
         edits.splice(0, e.type === 'unread' ? edits.length : 1).forEach((done) => done(e.type === 'written'));
-        if (!edits.length) w.edits.delete(path);
+        if (!edits.length) w.edits.delete(id);
       }
     }
     if (before.path !== after.path && e.type !== 'rename') tsxLines.set(null);
@@ -177,9 +186,10 @@ export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
     if (!state.path || state.phase !== 'ready') done(false);
     else {
       const edits = waiting(s).edits;
-      const queue = edits.get(state.path) ?? [];
+      const id = state.origin ?? state.path;
+      const queue = edits.get(id) ?? [];
       queue.push(done);
-      edits.set(state.path, queue);
+      edits.set(id, queue);
     }
     tsxEvent({ type: 'edit', edit }, s);
   });

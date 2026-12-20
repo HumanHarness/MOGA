@@ -1,8 +1,8 @@
 // A composition in TSX open in a tab, as one explicit state machine (docs/decisions/nodes.md TB7; formal/tsx-open models
 // it): what the tab column shows of the file (reading, ready, writing, failed) and why, and every edit of a layer's nodes
-// sent in order, each ending written or refused with why, never dropped. One request is in flight at a time (a read or
+// sent in order, each ending written or refused with why, never dropped. One request per file is in flight at a time (a read or
 // an edit): a read asked for meanwhile is owed and sent after it, so a file from before a write is never taken after it;
-// each request carries its number, and an answer to one no longer in flight (a closed tab's) is dropped. `revision` goes up only when the file's text changed, after it
+// each request carries its number, and a late answer after abandonment is dropped. `revision` goes up only when the file's text changed, after it
 // was written: the preview reloads on it (studio/features/tsx-open.ts gives it as tsxOpen). Pure: `step` answers the next
 // state and what to send; tsx-open.ts sends it.
 import type { RpcInput } from '../../core/operation-rpc.ts';
@@ -81,7 +81,7 @@ export type TsxEvent =
   | { type: 'open'; path: string; origin?: string }
   | { type: 'close' }
   | { type: 'abandon'; path?: string }
-  | { type: 'rename'; path: string; from?: string }
+  | { type: 'rename'; path: string; from?: string; origin?: string }
   /** The file may have changed (live sync, an agent, the history): read it again. `after`: the number of the last
    * request sent when the change was heard; a read sent after that (lastRead above it) answers the file with the change,
    * so none more is owed. Without it, read again whatever was sent. */
@@ -140,7 +140,8 @@ function send(s: TsxState): [TsxState, TsxSend[]] {
 
 export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
   const { draining = [], ...front } = s;
-  const background = draining.find((x) => ('n' in e ? x.flight?.n === e.n : e.type === 'rename' && x.path === e.from));
+  const matches = (file: FileState, destination: { origin?: string }) => !file.origin || !destination.origin || file.origin === destination.origin;
+  const background = draining.find((x) => ('n' in e ? x.flight?.n === e.n : e.type === 'rename' && x.path === e.from && matches(x, e)));
   if (e.type === 'abandon') {
     const keep = draining.filter((x) => e.path && x.path !== e.path);
     return [{ ...(!e.path || e.path === s.path ? { ...CLOSED, asked: s.asked, lastRead: s.lastRead } : front), draining: keep }, []];
@@ -151,14 +152,14 @@ export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
     if (shownPhase(next) === 'writing') keep.push(next);
     return [{ ...front, asked: next.asked, draining: keep }, out];
   }
-  if (e.type === 'rename' && e.from && front.path !== e.from) return [s, []];
-  if (e.type === 'close' || (e.type === 'open' && e.path !== front.path)) {
-    const back = e.type === 'open' ? draining.find((x) => x.path === e.path) : undefined;
+  if (e.type === 'rename' && e.from && (front.path !== e.from || !matches(front, e))) return [s, []];
+  if (e.type === 'close' || (e.type === 'open' && (e.path !== front.path || !matches(front, e)))) {
+    const back = e.type === 'open' ? draining.find((x) => x.path === e.path && matches(x, e)) : undefined;
     const keep = draining.filter((x) => x !== back);
     // Keep accepted edits alive until answered. A reopened tab rejoins the same flight.
     if (shownPhase(front) === 'writing') keep.push({ ...front, owed: false });
     if (back) return [{ ...back, asked: s.asked, owed: true, draining: keep }, []];
-    const [next, out] = fileStep(front, e);
+    const [next, out] = fileStep({ ...CLOSED, asked: s.asked, lastRead: s.lastRead }, e);
     return [{ ...next, draining: keep }, out];
   }
   return fileStep(s, e);
@@ -168,13 +169,14 @@ function fileStep(s: TsxState, e: Exclude<TsxEvent, { type: 'abandon' }>): [TsxS
   switch (e.type) {
     case 'open':
       if (s.path === e.path) return [s, []];
-      // another file: nothing of the one before is kept but the count, so its late answer is dropped
       return send({ ...CLOSED, path: e.path, origin: e.origin, phase: 'reading', asked: s.asked, lastRead: s.lastRead });
     case 'rename':
       // Discard a read of the old path. A write already sent still gets its answer,
       // and the rest of the queue goes to the new path before the next read.
-      if (!s.path || s.path === e.path) return [s, []];
-      return send({ ...s, path: e.path, flight: s.flight?.read ? null : s.flight, owed: true });
+      if (!s.path) return [s, []];
+      const origin = s.origin ?? e.origin;
+      if (s.path === e.path) return [origin === s.origin ? s : { ...s, origin }, []];
+      return send({ ...s, origin, path: e.path, flight: s.flight?.read ? null : s.flight, owed: true });
     case 'close':
       return [{ ...CLOSED, asked: s.asked, lastRead: s.lastRead }, []];
     case 'reread':
