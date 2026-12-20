@@ -157,6 +157,9 @@ test('a failed identity read follows only later moves, even when the old name is
   };
   const at = { id: 'opened', changes: [] };
   const listing = has(['a', 'b']);
+  const cached = { kind: 'tsx', name: a, origin: 'opened:' + a };
+  assert.deepEqual(destinations(listing, [move, at])(cached), { ...cached, name: b });
+  assert.equal(destinations(listing, [move])(cached), null);
   const moved = { ...tab, name: b, unverifiedSince: 'move' };
   assert.deepEqual(destinations(listing, [move, at])(tab), moved);
   const second = { ...move, id: 'second', changes: [move.changes[0]!, { path: 'compositions/c.tsx', before: null, after: 'c' }] };

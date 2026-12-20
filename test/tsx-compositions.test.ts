@@ -164,3 +164,27 @@ for (const seed of [811, 812])
     }
     assert.deepEqual(seen, new Set(operations));
   });
+
+test('each guarded Studio write lacks its required target on a Host that ignores the guard', () => {
+  const writes = registry.operations.filter((op) => op.name !== 'read_tsx' && 'ifOrigin' in op.input.properties);
+  assert.deepEqual(writes.map((op) => op.name).sort(), [
+    'apply_take',
+    'apply_tool_console',
+    'apply_tool_gesture',
+    'bake_control',
+    'bake_expression',
+    'convert_text',
+    'link_value',
+    'place_nodes',
+    'set_parent',
+    'set_tsx_attr',
+    'set_tsx_attrs',
+    'write_tsx_nodes',
+  ]);
+  for (const op of writes) {
+    const body = operationBody(op.name, { ifOrigin: 'start:compositions/a.tsx', path: 'compositions/a.tsx', composition: 'a' });
+    const target = op.input.required?.find((field) => field === 'path' || field === 'composition');
+    assert.ok(target, op.name);
+    assert.equal(Object.hasOwn(body, target), false, op.name);
+  }
+});

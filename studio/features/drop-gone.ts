@@ -9,7 +9,7 @@ import { here, perScope } from '../scope';
 import { active, closeTabsWhere, info, moveTabView, switchTab, tabs, type Tab } from '../store';
 import { pinKey, pins, renamePins, unpin } from './pins';
 import { compositionOf } from './history-list';
-import { type Commit, missing, destinations, sameVersion, showsAny, trackedItem } from './tabs-gone';
+import { type Commit, missing, navigationStart, destinations, sameVersion, showsAny, trackedItem } from './tabs-gone';
 
 /** Closes the tabs that show what `gone` names, and takes off its pins. */
 export function dropGone(gone: { kind: 'asset' | 'reference'; name: string }[]) {
@@ -83,7 +83,12 @@ export async function dropMissing() {
       i,
     );
     const direct = destinations(i, []);
-    const anchors = new Set(openNow.flatMap((t) => (typeof t.unverifiedSince === 'string' ? [t.unverifiedSince] : [])));
+    const anchors = new Set(
+      openNow.flatMap((t) => {
+        const since = navigationStart(t, !!i.tsxOrigins)?.since;
+        return typeof since === 'string' ? [since] : [];
+      }),
+    );
     const changed = anchors.size || openNow.some((t) => direct(t) !== t);
     if (!changed) {
       s.run(() => {

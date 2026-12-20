@@ -80,23 +80,36 @@ export function frontAfter(count: number, front: number, stays: (j: number) => b
   return k >= 0 ? k : left.length - 1;
 }
 
+type Tracked = Item & { origin?: string; unverifiedSince?: string | null };
+
+/** Older Hosts lack tsxOrigins. A saved origin still identifies the original
+ * path and the version that added it. Use that only for following moves. */
+export function navigationStart(item: Tracked, hasOrigins: boolean) {
+  if (item.kind !== 'tsx') return;
+  if (!item.origin) return { path: item.name, since: item.unverifiedSince };
+  if (hasOrigins) return;
+  const match = /^([^:]+):(compositions\/.+\.tsx)$/.exec(item.origin);
+  if (match) return { path: match[2]!, since: match[1] === 'start' ? '' : match[1] };
+}
+
 /** Resolve all items against one snapshot before moving any of them. A path may already
  * belong to a different composition by the time a window reconnects. */
 export function destinations(has: { compositions: { name: string }[]; assets: string[]; tsxOrigins?: Record<string, string> }, commits: Commit[]) {
   const paths = new Map(Object.entries(has.tsxOrigins ?? {}).map(([path, id]) => [id, path]));
-  return function destination<T extends Item & { origin?: string; unverifiedSince?: string | null }>(item: T): T | null {
+  return function destination<T extends Tracked>(item: T): T | null {
     if (item.kind === 'tsx' && item.origin && has.tsxOrigins) {
       const name = paths.get(item.origin);
       return !name ? null : name === item.name ? item : { ...item, name };
     }
-    if (item.kind === 'tsx' && item.unverifiedSince !== undefined) {
-      const since = item.unverifiedSince;
+    const start = navigationStart(item, !!has.tsxOrigins);
+    if (start && start.since !== undefined) {
+      const since = start.since;
       if (since === null) return item;
       const end = since === '' ? commits.length : commits.findIndex((c) => c.id === since);
       if (end < 0) return null;
       // We know when this tab was opened. Follow the first removal after that
       // point, even if several other compositions subsequently used its name.
-      let path = item.name;
+      let path = start.path;
       let moved = since;
       for (let j = end - 1; j >= 0; --j) {
         const c = commits[j]!;
@@ -108,7 +121,13 @@ export function destinations(has: { compositions: { name: string }[]; assets: st
         path = added[0]!.path;
         moved = c.id ?? moved;
       }
-      const next = path === item.name && moved === since ? item : { ...item, name: path, unverifiedSince: moved };
+      const next = item.origin
+        ? path === item.name
+          ? item
+          : { ...item, name: path }
+        : path === item.name && moved === since
+          ? item
+          : { ...item, name: path, unverifiedSince: moved };
       return missing([next], has).length ? null : next;
     }
     const gone = missing([item], has)[0];
