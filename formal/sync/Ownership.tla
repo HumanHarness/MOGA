@@ -7,8 +7,8 @@ CONSTANT Fault
 VARIABLES phase, base, marker, disk, created, uploaded
 vars == <<phase, base, marker, disk, created, uploaded>>
 Run == {"chat", "tool"}
-Init == /\ phase = "baseTemp" /\ ~base /\ marker = "none"
-        /\ disk = {} /\ ~created /\ uploaded = {}
+Init == /\ phase = "baseTemp" /\ base = FALSE /\ marker = "none"
+        /\ disk = {} /\ created = FALSE /\ uploaded = {}
 
 SaveBase == /\ phase = "baseTemp" /\ base' = TRUE /\ phase' = "beginTemp"
             /\ UNCHANGED <<marker, disk, created, uploaded>>
@@ -28,7 +28,7 @@ Crash == /\ phase \in {"baseTemp","beginTemp","tools","reply","endTemp","saved",
          /\ phase' = "down" /\ UNCHANGED <<base, marker, disk, created, uploaded>>
 Damage == /\ phase = "down" /\ marker \in {"active","inventory"}
           /\ marker' = "bad" /\ UNCHANGED <<phase, base, disk, created, uploaded>>
-Create == /\ phase = "down" /\ ~created /\ marker = "inventory"
+Create == /\ phase = "down" /\ created = FALSE /\ marker = "inventory"
           /\ created' = TRUE /\ disk' = disk \cup {"mine"}
           /\ UNCHANGED <<phase, base, marker, uploaded>>
 \* readCopy used to read a torn record as no record. Invalid records now
