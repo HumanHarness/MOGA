@@ -11850,11 +11850,9 @@ impl From<f64> for At {
 }
 
 impl Comp {
-    /// What attribute `attr` of element `id` is at composition time `t`, at the element's own time (a group's `start`,
-    /// `speed`, `offset`, `time` and `fps` applied on the way down), for an editor that shows values: a number as
-    /// written, keyed or worked out, or a string or a true or false as written. None when there is no such element,
-    /// or the value is of another kind (a colour over time, path data, points, a component's argument).
-    pub fn value_at(&self, id: &str, attr: &str, t: f64) -> Option<serde_json::Value> {
+    /// Layer nodes have local ids. Follow a path through the groups the compiler places around a node,
+    /// keeping each group's clock. Bare ids retain their original first-match lookup.
+    pub(crate) fn node_at(&self, id: &str, t: f64) -> Option<(&Node, &[Node], At)> {
         fn find<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, &'a [Node], At)> {
             nodes.iter().find_map(|n| {
                 if n.id == id {
@@ -11865,7 +11863,11 @@ impl Comp {
                 } else {
                     at
                 };
-                find(&n.children, id, inner)
+                let target = match id.split_once('/') {
+                    Some((parent, child)) if parent == n.id => child,
+                    _ => id,
+                };
+                find(&n.children, target, inner)
             })
         }
         let at = At {
@@ -11874,11 +11876,19 @@ impl Comp {
             size: [self.width, self.height],
             ..At::default()
         };
-        let (n, siblings, at) = find(&self.nodes, id, at)?;
+        find(&self.nodes, id, at)
+    }
+
+    /// What attribute `attr` of element `id` is at composition time `t`, at the element's own time (a group's `start`,
+    /// `speed`, `offset`, `time` and `fps` applied on the way down), for an editor that shows values: a number as
+    /// written, keyed or worked out, or a string or a true or false as written. None when there is no such element,
+    /// or the value is of another kind (a colour over time, path data, points, a component's argument).
+    pub fn value_at(&self, id: &str, attr: &str, t: f64) -> Option<serde_json::Value> {
+        let (n, siblings, at) = self.node_at(id, t)?;
         let _scope = Scope::enter(siblings, at);
         let number = |v: f64| serde_json::Number::from_f64(v).map(serde_json::Value::Number);
         // what an instance gives a parameter is read in its own time, as what it holds reads it
-        let given = self.instance_inputs.get(id).and_then(|s| s.get(attr));
+        let given = self.instance_inputs.get(&n.id).and_then(|s| s.get(attr));
         let at = if given.is_some() {
             n.group_time(at)
         } else {

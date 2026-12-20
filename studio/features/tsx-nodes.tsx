@@ -714,7 +714,7 @@ export function ValueRow(props: RowProps & { graph?: boolean; nested?: boolean }
   const baking = signal(false);
   // Until the engine answers (or where it cannot), the preview says whether it is a number.
   const bakeable = () => {
-    const now = engineValue(props.node, props.name);
+    const now = engineValue(element(), props.name);
     return !viewOnlyNow() && props.src.includes('=>') && (now === null || now === undefined || typeof now === 'number');
   };
   /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */
@@ -754,7 +754,7 @@ export function ValueRow(props: RowProps & { graph?: boolean; nested?: boolean }
             when={driven}
             else={
               <>
-                <Field engineValue={engineValue} param={x()} control={control} v={v()} at={at} id={id()} source={source} />
+                <Field engineValue={(name) => engineValue(element(), name)} param={x()} control={control} v={v()} at={at} id={id()} source={source} />
                 <If when={x()?.keyable ? x() : null}>
                   {(item) => (
                     <IconButton

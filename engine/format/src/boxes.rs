@@ -347,7 +347,12 @@ pub fn boxes(
     let mut marks: Vec<&Mark> = marks.iter().collect();
     marks.sort_by_key(|m| (m.start, std::cmp::Reverse(m.end)));
     for m in marks {
-        if !ids.contains(&m.id.as_str()) || out.iter().any(|b| b.id == m.id) {
+        if !ids.contains(&m.id.as_str()) {
+            continue;
+        }
+        // Repeated draws of one node share a box, but two layers may each own a node with the same id.
+        let within = holding(every, m);
+        if out.iter().any(|b| b.id == m.id && b.within == within) {
             continue;
         }
         let run = &frame.items[m.start..m.end];
@@ -449,11 +454,7 @@ pub fn boxes(
                     turn: s.turn.clone(),
                 })
             });
-        out.push(PreviewBox {
-            within: holding(every, m),
-            depth,
-            ..b
-        });
+        out.push(PreviewBox { within, depth, ..b });
     }
     out
 }

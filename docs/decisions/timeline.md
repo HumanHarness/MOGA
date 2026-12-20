@@ -382,7 +382,9 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   above it. Both parts use their own clock, including the nodes inside a layer. A speed curve divides at the playhead.
   When an ease needs control points outside a part, those points stay on the same composition frames.
   The continuation reads `t` on the original clock in expressions. A split that cannot safely retime a keyframe
-  lookup (`valueAt`, `loopIn` or `loopOut`) is refused before either part is written.
+  lookup (`valueAt`, `loopIn` or `loopOut`) or the implicit clock of `wiggle` is refused before either part is written.
+  Nodes keep their ids within each layer. The Studio and `element_params` read them by path, so each half supplies
+  its own values. Overlapping copies have separate boxes for their nodes.
   Ctrl/⌘+C keeps the source version from `timeline_rows`. Ctrl/⌘+X runs `delete_elements { cut: true }` once and
   takes its `fromVersion` only on success. Ctrl/⌘+V passes that version to `paste_elements`, so later edits, a deletion
   or undo cannot change what gets pasted. The clipboard belongs to the Studio window. Text fields keep their own keys.

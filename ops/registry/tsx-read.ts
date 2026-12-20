@@ -21,7 +21,7 @@ import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
-import { numberOf } from '../../core/tsx-time.ts';
+import { numberOf, windowOf } from '../../core/tsx-time.ts';
 import { isTrackTree, lanes, switchOf } from '../../core/tsx-tracks.ts';
 import { probeMedia, readAhead } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
@@ -288,14 +288,18 @@ export async function tsxElementParams(
   if ('why' in found) throw refused(found);
   const el = found.el;
   const known = index(c.elements, c.duration).get(el.id);
-  const start = known?.start ?? 0;
+  const path = found.path.slice(1).join('/');
+  // A split keeps the node ids of both layers. Only the full path identifies which clock and values to read.
+  const shared = found.path.length > 2 && 'why' in findElement(tree, el.id);
+  const span = shared ? windowOf(tree, found.path) : null;
+  const window = span && !('why' in span) ? span : known;
+  const start = window?.start ?? 0;
   const read = async (t: number) => {
-    const got = await tsxProps(ctx.project.dir, rel, el.id, t);
+    const got = await tsxProps(ctx.project.dir, rel, shared ? path : el.id, t);
     if (got && !Array.isArray(got)) throw new Error(`${rel} does not compile`);
     return new Map((got ?? []).map((p) => [p.name, p]));
   };
   const rest = await read(start);
-  const path = found.path.slice(1).join('/');
   const available = drivers(tree).filter((d) => earlier(tree, d.element, path));
   const edges = dependencies(tree).edges.filter((e) => e.from.path === found.path.join('/') && e.kind === 'prop');
   const proposal = i.proposeMapping ? planMapping(tree, path, i.proposeMapping) : undefined;
@@ -357,7 +361,7 @@ export async function tsxElementParams(
     ...(layered ? { depth: depthInfo(tree, el, plan) } : {}),
     tag: el.tag,
     start,
-    end: known?.end ?? c.duration,
+    end: window?.end ?? c.duration,
     fps: c.fps,
     params,
     ...(available.length ? { drivers: available } : {}),

@@ -92,12 +92,7 @@ pub struct Prop {
 /// Each attribute the compiler read on element `id`, by name, with its value at composition time `t`; none when
 /// there is no such element.
 pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
-    fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
-        nodes
-            .iter()
-            .find_map(|n| (n.id == id).then_some(n).or_else(|| find(&n.children, id)))
-    }
-    let n = find(&c.nodes, id)?;
+    let (n, _, _) = c.node_at(id, t)?;
     // its keys are read on its container's clock; they are shown from its own start, as written
     let own = match n.props.get("start") {
         Some(Param::Fixed(Value::Num(s))) if n.kind != crate::format::Kind::Trim => *s,
@@ -106,7 +101,7 @@ pub fn props(c: &Comp, id: &str, t: f64) -> Option<Vec<Prop>> {
     let mut out: Vec<Prop> = n
         .props
         .iter()
-        .chain(c.instance_inputs.get(id).into_iter().flatten())
+        .chain(c.instance_inputs.get(&n.id).into_iter().flatten())
         .map(|(name, p)| {
             let kind = match p {
                 Param::Fixed(Value::Num(_)) => "number",

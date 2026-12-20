@@ -45,20 +45,27 @@ function divide(stops: Stop[], cut: number, geometric: boolean): Halves {
   ];
 }
 
+export function shiftSource(attrs: Record<string, string>, id: string, name: string, src: string, cut: number) {
+  // Vector paths, custom handles and springs must keep their control points. Only translate their clock.
+  const keys = literalKeys(src);
+  if (keys) attrs[name] = '{' + JSON.stringify(keys.map((k) => ({ ...k, at: +(k.at - cut).toFixed(12) }))) + '}';
+  else if (src.includes('=>') || /\bkeys\s*:/.test(src)) {
+    // Move reads of the layer's clock, leaving arrow parameters, repeat indices and strings alone.
+    const next = earlier(src, cut, true);
+    if ('why' in next) return { why: `cannot split ${id}.${name}: ${next.why}` };
+    attrs[name] = next.src;
+  }
+}
+
 export function splitMotion(el: TsxEl, cut: number, nodes: boolean): [TsxEl, TsxEl] | { why: string } {
   const first = { ...el, attrs: { ...el.attrs } },
     second = { ...el, attrs: { ...el.attrs } };
   for (const [name, src] of Object.entries(el.attrs)) {
     const v = valueOf(src);
     if (v.kind !== 'keys') {
-      // Vector paths, custom handles and springs must keep their control points. Only translate their clock.
-      const keys = v.kind === 'source' ? literalKeys(src) : null;
-      if (keys) second.attrs[name] = '{' + JSON.stringify(keys.map((k) => ({ ...k, at: +(k.at - cut).toFixed(12) }))) + '}';
-      else if (v.kind === 'source' && (src.includes('=>') || /\bkeys\s*:/.test(src))) {
-        // Move reads of the layer's clock, leaving arrow parameters, repeat indices and strings alone.
-        const next = earlier(src, cut);
-        if ('why' in next) return { why: `cannot split ${el.id}.${name}: ${next.why}` };
-        second.attrs[name] = next.src;
+      if (v.kind === 'source') {
+        const error = shiftSource(second.attrs, el.id, name, src, cut);
+        if (error) return error;
       }
       continue;
     }

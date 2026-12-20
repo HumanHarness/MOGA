@@ -16,7 +16,8 @@ import { findElement } from '../core/tsx-attr.ts';
 import { literalKeys, valueOf } from '../core/tsx-values.ts';
 import { printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { tsxProps } from '../ops/tsx-compile.ts';
+import type { ElementParams } from '../core/params.ts';
+import { tsxBoxesAt, tsxProps } from '../ops/tsx-compile.ts';
 
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={4}>
@@ -364,9 +365,7 @@ test('splitting the layers fixture keeps expression clocks, repeat indices, text
   assert.match(node('title-2/title-glow').radius!, /4 \+ \(t \+ 1\) \* 6/);
   assert.match(node('dots-2/dot').w!, /\(t, i\) => 14 \+ i \* 4 \+ \(t \+ 1\)/);
   assert.equal(node('dots-2/dot').h, node('dots/dot').h);
-  // The evaluator looks up nodes by id. Leave only the second title so its Glow (compiled to blur) is unambiguous.
-  await registry.run('delete_elements', { composition: 'layers', elements: ['title'] }, ctx);
-  assert.equal(await read('title-glow', 'blur'), 13);
+  assert.equal(await read('title-2/title-glow', 'blur'), 13);
 });
 
 test('a split refuses a keyframe lookup it cannot retime before writing either part', async () => {
@@ -379,4 +378,83 @@ test('a split refuses a keyframe lookup it cannot retime before writing either p
   fs.writeFileSync(file, source);
   await assert.rejects(registry.run('split_element', { composition: 'film', element: 'bar', at: 1 }, createContext(dir)), /valueAt/);
   assert.equal(fs.readFileSync(file, 'utf8'), source);
+});
+
+function splitFixture(x: string) {
+  const rel = 'compositions/layers.tsx';
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, rel),
+    `export default <Composition id="layers" width={1280} height={720} fps={30} duration={3}>
+    <Layer id="card" x={${x}} y={120}>
+      <Rect id="r" w={[{at:0,value:40},{at:2,value:240}]} h={30} fill="#ffddee" />
+      <Draw id="draw" in={[ref("r")]} />
+      <Glow id="glow" in={ref("draw")} radius={(t)=>4 + t * 6} />
+      <Output id="out" in={ref("glow")} />
+    </Layer>
+  </Composition>`,
+  );
+  const ctx = createContext(dir);
+  const split = (at: string) => registry.run('split_element', { composition: 'layers', element: 'card', at }, ctx);
+  const box = async (frame: number) => {
+    const res = await tsxBoxesAt(dir, rel, [frame / 30]);
+    assert.ok('frames' in res);
+    const matches = res.frames[0]!.filter((b) => b.id === 'r');
+    assert.equal(matches.length, 1);
+    return matches[0]!;
+  };
+  return { ctx, split, box, dir, rel };
+}
+test('the second child’s current width agrees with the frame while both halves exist', async () => {
+  const { ctx, split, box } = splitFixture('100');
+  await split('30f');
+  const actual = await box(45);
+  assert.equal(actual.w, 190);
+  const params = (await registry.run('element_params', { composition: 'layers', element: 'card-2/r', t: 0.5 }, ctx)) as ElementParams;
+  assert.equal(params.now!.w, actual.w);
+});
+test('a split at frame 1 preserves the exact frame of an expression jump', async () => {
+  const { split, box } = splitFixture('(t)=>t<1?100:500');
+  const before = await box(30);
+  await split('1f');
+  const after = await box(30);
+  assert.equal(after.matrix[4]! + after.w / 2, before.matrix[4]! + before.w / 2);
+});
+test('a split refuses wiggle because the expression reads time implicitly', async () => {
+  const { split, box } = splitFixture('(t)=>300+wiggle(2,100,42)');
+  const before = await box(84);
+  await assert.rejects(split('30f'), /wiggle/);
+  assert.deepEqual(await box(84), before);
+});
+test('overlapping pasted layers each have a child box and the same local node ids', async () => {
+  const { ctx, dir, rel } = splitFixture('100');
+  await registry.run('paste_elements', { composition: 'layers', elements: ['card'], at: 1 }, ctx);
+  const result = await tsxBoxesAt(dir, rel, [1.5]);
+  assert.ok('frames' in result);
+  assert.deepEqual(
+    result.frames[0]!.filter((b) => b.id === 'r').map((b) => b.w),
+    [190, 90],
+  );
+});
+
+test('a child on its group’s clock keeps the expression time after a split', async () => {
+  const dir = tmpProject(),
+    rel = 'compositions/film.tsx';
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, rel),
+    `export default <Composition id="film" width={640} height={480} duration={3} fps={30}>
+    <Group id="card"><Rect id="child" w={40} h={20} x={(t)=>t*20}/></Group>
+  </Composition>`,
+  );
+  const ctx = createContext(dir);
+  const read = async () => {
+    const got = await tsxBoxesAt(dir, rel, [1.5]);
+    assert.ok('frames' in got);
+    return got.frames[0]!.find((b) => b.id === 'child')!.matrix;
+  };
+  const before = await read();
+  await registry.run('split_element', { composition: 'film', element: 'card', at: 1 }, ctx);
+  assert.deepEqual(await read(), before);
 });
