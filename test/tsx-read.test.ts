@@ -92,6 +92,33 @@ test('timeline at a time gives each element drawn, its box and where it sits', a
   assert.ok(both[1]!.elements.find((e) => e.element === 'plate')!.box.x > plate.box.x, 'the plate moves right');
 });
 
+test('near ranks each copy by its own box and accepts a picked child path', async () => {
+  const { ctx } = project(`export default (
+    <Composition id="film" width={640} height={360} duration={4} fps={30}>
+      <Rect id="pick" x={30} y={50} w={20} h={20} />
+      <Group id="far" start={1}><Rect id="face" x={240} y={50} w={20} h={20} /></Group>
+      <Group id="close"><Rect id="face" x={80} y={50} w={20} h={20} /></Group>
+    </Composition>
+  );`);
+  const near = async (element: string, t: number) => {
+    const frame = (await registry.run('elements_at', { composition: 'film', t, near: [element] }, ctx)) as PlacedFrame;
+    return frame.elements.map((e) => [e.element, e.in, e.gap]);
+  };
+  assert.ok((await near('close/face', 0)).some(([id, , gap]) => id === 'pick' && gap === 30));
+  assert.deepEqual(
+    (await near('pick', 2)).filter(([id]) => id === 'face'),
+    [
+      ['face', 'close', 30],
+      ['face', 'far', 190],
+    ],
+  );
+  assert.deepEqual(
+    (await near('close/face', 2)).filter(([id]) => id === 'face'),
+    [['face', 'far', 140]],
+  );
+  assert.ok(!(await near('face', 2)).some(([id]) => id === 'face'));
+});
+
 test('a stretch says when each element is first and last seen, and where it went', async () => {
   const { ctx } = project();
   const s = (await registry.run('timeline', { composition: 'film', t: 0, to: 4 }, ctx)) as PlacedStretch;

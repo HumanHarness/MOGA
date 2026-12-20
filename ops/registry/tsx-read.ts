@@ -81,7 +81,7 @@ function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
   // The compiler draws an effect's source twice. Index the picture under the original layer,
   // without its synthetic wrapper. Only shared ids need their full path.
-  const owners = new Map<string, string>();
+  const paths = new Map<string, string>();
   const entries: { id: string; parent: string; path: string; el: TsxElement; start: number; end: number | undefined }[] = [];
   const ids = new Set<string>();
   const shared = new Set<string>();
@@ -111,7 +111,7 @@ function index(els: TsxElement[], duration: number) {
     const name = parent && shared.has(id) ? parent + '/' + id : id;
     const direct = parent.split('/').at(-1)!;
     const owner = shared.has(direct) ? parent : direct;
-    if (parent) owners.set(path, owner);
+    if (parent) paths.set(path, parent + '/' + id);
     by.set(name, {
       kind: el.kind,
       start,
@@ -120,7 +120,7 @@ function index(els: TsxElement[], duration: number) {
       ...(el.composition ? { composition: el.composition } : {}),
     });
   }
-  return { by, owners };
+  return { by, paths };
 }
 
 /** The axis-aligned box around a drawn element's corners, in whole composition pixels. */
@@ -138,7 +138,7 @@ type Compiled = Awaited<ReturnType<typeof compiled>>['composition'];
 
 /** What is drawn at t (one time or a list), or through the stretch from t to `to`: each element with its box and where
  * it sits in the frame. */
-async function drawn(ctx: Context, rel: string, c: Compiled, { by, owners }: ReturnType<typeof index>, i: TsxReadInput & { t: Time | Time[] }) {
+async function drawn(ctx: Context, rel: string, c: Compiled, { by, paths }: ReturnType<typeof index>, i: TsxReadInput & { t: Time | Time[] }) {
   const last = Math.max(0, Math.round(c.duration * c.fps) - 1);
   const seconds = (t: Time) => Math.min(last, Math.max(0, Math.round(toFrames(t, c.fps)))) / c.fps;
   const shown = (frame: TsxBox[]) =>
@@ -146,10 +146,13 @@ async function drawn(ctx: Context, rel: string, c: Compiled, { by, owners }: Ret
       .filter((b) => b.visible)
       .map((b) => {
         const path = [...b.within].reverse().concat(b.id).join('/');
-        const parent = owners.get(path) ?? by.get(b.id)?.in;
-        return { element: b.id, ...(parent ? { in: parent } : {}), box: boxOf(b), asset: null, good: [], bad: [] };
+        const key = paths.get(path) ?? b.id;
+        const parent = (by.get(key) ?? by.get(b.id))?.in;
+        const item = { element: b.id, ...(parent ? { in: parent } : {}), box: boxOf(b), asset: null, good: [], bad: [] };
+        return { key, item };
       })
-      .filter((e) => !i.region || overlaps(e.box, i.region));
+      .filter(({ item }) => !i.region || overlaps(item.box, i.region));
+  type Item = ReturnType<typeof shown>[number]['item'];
   const placed = <E extends { box: NearBox }>(e: E) => ({ ...e, ...geometry(e.box, c.width, c.height) });
   const framesAt = async (times: number[]) => {
     const got = await tsxBoxesAt(ctx.project.dir, rel, times);
@@ -168,11 +171,10 @@ async function drawn(ctx: Context, rel: string, c: Compiled, { by, owners }: Ret
     const times: number[] = [];
     for (let f = 0; f <= n; f += step) times.push(a + f / c.fps);
     if (times.at(-1) !== b) times.push(b);
-    const seen = new Map<string, ReturnType<typeof shown>[number] & { boxTo?: NearBox; from: number; to: number }>();
+    const seen = new Map<string, Item & { boxTo?: NearBox; from: number; to: number }>();
     (await framesAt(times)).forEach((frame, k) => {
       const at = +times[k]!.toFixed(3);
-      for (const e of shown(frame)) {
-        const key = e.in ? e.in + '/' + e.element : e.element;
+      for (const { key, item: e } of shown(frame)) {
         const had = seen.get(key);
         if (!had) seen.set(key, { ...e, from: at, to: at });
         else {
@@ -192,12 +194,22 @@ async function drawn(ctx: Context, rel: string, c: Compiled, { by, owners }: Ret
 
   const times = (Array.isArray(t) ? t : [t]).map(seconds);
   const frames = (await framesAt(times)).map((frame, k) => {
-    let elements: (ReturnType<typeof shown>[number] & { gap?: number })[] = shown(frame);
+    const visible = shown(frame);
+    let elements: (Item & { gap?: number })[];
     if (i.near) {
-      const at = new Map(elements.map((e) => [e.element, e]));
-      elements = nearest(elements, i.near, { w: c.width, h: c.height }, i.max).map((n) => ({ ...at.get(n.element)!, gap: n.gap }));
-    }
-    return { t: +times[k]!.toFixed(3), frame: Math.round(times[k]! * c.fps), compositions: [c.id], elements: elements.map(placed) } satisfies PlacedFrame;
+      // A bare id picks all copies. Rank their neighbours by path so each gap stays with its own box.
+      const at = new Map(visible.map(({ key, item }) => [key, item]));
+      const names = new Set(i.near);
+      const picked = visible.filter(({ key, item }) => names.has(key) || names.has(item.element)).map(({ key }) => key);
+      const boxes = visible.map(({ key, item }) => ({ element: key, box: item.box }));
+      elements = nearest(boxes, picked, { w: c.width, h: c.height }, i.max).map((n) => ({ ...at.get(n.element)!, gap: n.gap }));
+    } else elements = visible.map(({ item }) => item);
+    return {
+      t: +times[k]!.toFixed(3),
+      frame: Math.round(times[k]! * c.fps),
+      compositions: [c.id],
+      elements: elements.map(placed),
+    } satisfies PlacedFrame;
   });
   return Array.isArray(t) ? frames : frames[0]!;
 }
