@@ -151,7 +151,8 @@ export function layerCovers(
   layers: Record<string, Record<string, Uint8Array>>;
 } {
   if (!fs.existsSync(BIN)) throw new Error(`${path.relative(REPO, BIN)} is not built: run cargo build --release in engine/ first`);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-covers-'));
+  using temp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), 'moga-covers-'));
+  const dir = temp.path;
   // kept where a project keeps the package (packages/<name>/), since a page's src is a path from the project's folder
   const pack = `packages/${name}`;
   fs.cpSync(folder, path.join(dir, pack), { recursive: true });
@@ -203,7 +204,6 @@ export function layerCovers(
     };
   }
   const top = [...best.entries()].sort((a, b) => b[1].score - a[1].score)[0]?.[0] ?? components[0]!;
-  fs.rmSync(dir, { recursive: true, force: true });
   return { pack: layers[top] ?? {}, layers };
 }
 
