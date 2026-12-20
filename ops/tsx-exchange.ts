@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { printTree, type TsxTree } from '../core/tsx-tree.ts';
-import { tsxMediaNamed } from './media-used.ts';
+import { tsxImports as imports } from './tsx-imports.ts';
+import { mediaNamed } from '../core/tsx-values.ts';
 import type { Origin } from '../core/types.ts';
 import { head } from './history.ts';
 import { idOf } from './projects.ts';
@@ -17,7 +18,6 @@ import { writeFileAtomic } from './write-atomic.ts';
 import { before2, formatOf, FORMAT, migrateTree } from '../core/tsx-migrate.ts';
 import type { ImportResult, TsxExchange } from './exchange.ts';
 
-const IMPORT = /^(\s*import\s+[\w$]+\s+from\s+)(["'])([^"']+)\2/;
 const fileOf = (name: string) => `compositions/${name}.tsx`;
 const nameOf = (rel: string) => path.basename(rel, '.tsx');
 const posix = (p: string) => p.split(path.sep).join('/');
@@ -30,26 +30,6 @@ const read = (dir: string, rel: string): Read => ({
   rel,
   tree: parseTsx(fs.readFileSync(path.join(dir, rel), 'utf8')),
 });
-
-/** Each import of a file: where it points (a project path, or an absolute one outside the project) and how to write it
- * pointing elsewhere. */
-function imports(dir: string, r: Read) {
-  return r.tree.tops.flatMap((top) => {
-    const m = IMPORT.exec(top.src);
-    if (!m || !top.id.startsWith('import:')) return [];
-    const abs = path.resolve(dir, path.dirname(r.rel), m[3]!);
-    const rel = posix(path.relative(dir, abs));
-    return [
-      {
-        top,
-        spec: m[3]!,
-        abs,
-        inside: !rel.startsWith('..') && !path.isAbsolute(rel),
-        rel,
-      },
-    ];
-  });
-}
 
 /** A composition, the compositions it imports (each before what imports it), the other project files it imports, the
  * media files it names, and what it imports from outside the project. */
@@ -66,13 +46,14 @@ function closure(dir: string, name: string) {
     const r = read(dir, rel);
     for (const im of imports(dir, r)) {
       if (!im.inside) outside.add(im.abs);
-      else if (/^compositions\/[^/]+\.tsx$/.test(im.rel) && fs.existsSync(im.abs)) visit(im.rel, [...up, rel]);
+      else if (fs.statSync(im.abs, { throwIfNoEntry: false })?.isFile()) visit(im.rel, [...up, rel]);
       else files.add(im.rel);
     }
-    comps.push(r);
+    for (const m of mediaNamed(r.tree.root)) media.add(m);
+    if (/^compositions\/[^/]+\.tsx$/.test(rel)) comps.push(r);
+    else files.add(rel);
   };
   visit(fileOf(name), []);
-  for (const m of tsxMediaNamed(dir, name)) if (fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile()) media.add(m);
   return { comps, files: [...files], outside: [...outside], media: [...media] };
 }
 
@@ -96,7 +77,7 @@ function retarget(srcDir: string, r: Read, toDir: string, name: string, names: M
   const ims = new Map(imports(srcDir, r).map((im) => [im.top.id, im]));
   const tops = r.tree.tops.map((top) => {
     const im = ims.get(top.id);
-    if (!im) return top;
+    if (!im || im.spec.startsWith('@')) return top;
     const target = im.inside ? (names.get(im.rel) ?? im.rel) : null;
     let spec = target ? posix(path.relative('compositions', target)) : posix(path.relative(path.join(toDir, 'compositions'), im.abs));
     if (!spec.startsWith('.')) spec = `./${spec}`;
@@ -104,7 +85,8 @@ function retarget(srcDir: string, r: Read, toDir: string, name: string, names: M
       ? top
       : {
           ...top,
-          src: top.src.replace(IMPORT, (_all, a: string, q: string) => `${a}${q}${spec}${q}`),
+          id: 'import:' + spec,
+          src: top.src.replace(/(["'])(?:\\.|(?!\1).)*\1(?=\s*;?\s*$)/, () => JSON.stringify(spec)),
         };
   });
   const root = r.tree.root.map((e) => (e.tag === 'Composition' ? { ...e, id: name } : e));
@@ -160,11 +142,10 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
     writes.push([fileOf(to), printTree(retarget(src.dir, r, dst.dir, to, names, origin(own)))]);
     if (isRoot) result.name = to;
   }
-  for (const f of files) {
-    const unit = unitOf(f);
+  for (const unit of new Set(files.map(unitOf))) {
     const a = path.join(src.dir, unit),
       b = path.join(dst.dir, unit);
-    if (!fs.existsSync(a)) result.warnings.push(`${f} 在原工程里找不到`);
+    if (!fs.existsSync(a)) result.warnings.push(`${unit} 在原工程里找不到`);
     else if (!fs.existsSync(b)) {
       fs.mkdirSync(path.dirname(b), { recursive: true });
       fs.cpSync(a, b, { recursive: true });
@@ -175,6 +156,11 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
   for (const m of media) {
     const a = path.join(src.dir, m),
       b = path.join(dst.dir, m);
+    if (!fs.statSync(a, { throwIfNoEntry: false })?.isFile()) {
+      result.warnings.push(m + ' 在原工程里找不到');
+      continue;
+    }
+    result.media.push(m);
     if (fs.existsSync(b) && !same(a, b))
       throw new Error(`${m} is here already and differs from the one in "${result.from.projectName ?? result.from.project}"`);
     if (!fs.existsSync(b)) {
@@ -182,7 +168,6 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
       fs.copyFileSync(a, b);
     }
   }
-  result.media = media;
   fs.mkdirSync(path.join(dst.dir, 'compositions'), { recursive: true });
   for (const [rel, text] of writes) writeFileAtomic(path.join(dst.dir, rel), text);
   return result;
@@ -202,7 +187,7 @@ export function tsxExportBundle(p: Project, name: string, out: string, copy: boo
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, printTree(retarget(p.dir, r, out, nameOf(r.rel), new Map(), metaOf(r.tree).from)));
   }
-  const missing = media.filter((m) => !fs.existsSync(path.join(p.dir, m)));
+  const missing = media.filter((m) => !fs.statSync(path.join(p.dir, m), { throwIfNoEntry: false })?.isFile());
   if (copy) {
     for (const m of media.filter((x) => !missing.includes(x))) {
       fs.mkdirSync(path.dirname(path.join(out, m)), { recursive: true });

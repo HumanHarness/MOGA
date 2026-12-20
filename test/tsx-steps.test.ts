@@ -11,6 +11,7 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { hasTime } from '../core/tsx-time.ts';
 import { graphOf } from '../core/node-edits.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
+import { compileTsx } from '../ops/tsx-compile.ts';
 
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={4}>
@@ -83,4 +84,80 @@ test('a step is read under its shader, and its values are edited like any elemen
   const same = (v: string) => v.replace(/^\{([\s\S]*)\}$/, '$1');
   for (const list of [want, got]) for (const [, a] of list) for (const k in a) a[k] = same(a[k]!);
   assert.deepEqual(got, want);
+});
+
+const seed = Number(process.env.MOGA_SHADER_SEED ?? 2253);
+test(`shader operation monkey (MOGA_SHADER_SEED=${seed})`, async (t) => {
+  let state = seed;
+  const next = (n: number) => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) % n);
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  const rel = 'compositions/film.tsx';
+  const file = path.join(dir, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const sample = 'uniform sampler2D uIn; void main() { gl_FragColor = texture2D(uIn, gl_FragCoord.xy / uRes); }';
+  const first = `<Step id="base" w={1} h={1} frag="${sample}" />`;
+  fs.writeFileSync(file,
+    SOURCE
+      .replace('<Step', first + '\n        <Step')
+      .replace('resolution={0.5}', 'w={1} h={1} uBase={ref("base")}')
+      .replace('uniform float uAmount;', 'uniform sampler2D uBase; uniform float uAmount;')
+      .replace('texture2D(uIn, gl_FragCoord.xy / uRes) * uAmount', 'texture2D(uBase, gl_FragCoord.xy / uRes) * uAmount'),
+  );
+  const run = (op: string, input: Record<string, unknown>) => registry.run(op, { path: rel, ...input }, ctx);
+  const check = async (code?: string, element?: string, param?: string) => {
+    const result = await compileTsx(dir, rel);
+    const errors = result.diagnostics.filter((d) => d.severity === 'error');
+    if (!code) {
+      assert.deepEqual(errors, []);
+      assert.ok(result.composition);
+      return;
+    }
+    const d = errors.find((x) => x.code === code && x.element === element && x.param === param);
+    assert.ok(d, JSON.stringify(errors));
+    assert.ok(fs.readFileSync(file, 'utf8').split('\n')[d.line - 1]!.includes(param === 'h' ? '<Step' : param!));
+  };
+  await check();
+  const before = fs.readFileSync(file, 'utf8');
+  await assert.rejects(run('set_tsx_attrs', { sets: [
+    { element: 'soft', attr: 'w', value: '{7}' },
+    { element: 'missing', attr: 'h', value: '{8}' },
+  ] }), /missing/);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  const cases = ['partial', 'base', 'soft', 'gone', 'zero', 'fraction', 'side', 'exact', 'over', 'mixed', 'forward', 'update'];
+  let previous = '';
+  while (cases.length) {
+    const action = cases.splice(next(cases.length), 1)[0]!;
+    t.diagnostic(action);
+    const w = ({ zero: 0, fraction: 1.5, side: 2049, exact: 2048, over: 2048 } as Record<string, number>)[action] ?? 1 + next(128);
+    const h = action === 'over' ? 2048 : action === 'exact' ? 2047 : 1 + next(128);
+    const ref = ['soft', 'gone'].includes(action) ? action : 'base';
+    const set = (element: string, attr: string, value: string | null) => ({ element, attr, value });
+    const sets = [
+      set('base', 'w', action === 'exact' ? '{2048}' : '{1}'),
+      set('soft', 'w', `{${w}}`),
+      set('soft', 'h', action === 'partial' ? null : `{${h}}`),
+      set('soft', 'resolution', action === 'mixed' ? '{1}' : null),
+      set('soft', 'uBase', `{ref("${ref}")}`),
+      set('base', 'uNext', action === 'forward' ? '{ref("soft")}' : null),
+    ].filter((x) => x.value !== null || x.attr === 'h' || (x.attr === 'resolution' ? previous === 'mixed' : previous === 'forward'));
+    await run('set_tsx_attrs', { sets });
+    previous = action;
+    if (action === 'forward') await check('node-missing', 'base', 'uNext');
+    else if (ref !== 'base') await check('node-missing', 'soft', 'uBase');
+    else if (action === 'partial') await check('out-of-range', 'soft', 'h');
+    else if (action === 'mixed') await check('out-of-range', 'soft', 'resolution');
+    else if (!Number.isInteger(w) || w < 1 || w > 2048 || w * h + 1 > 2048 ** 2) await check('out-of-range', 'soft', 'w');
+    else await check();
+  }
+  await run('edit_tsx', { edit: { edit: 'delete', elements: ['base', 'soft'] } });
+  await check('node-missing', 'glow', 'uLight');
+  await run('set_tsx_attrs', { sets: [
+    { element: 'glow', attr: 'uLight', value: null },
+    { element: 'glow', attr: 'frag', value: JSON.stringify(sample) },
+  ] });
+  await check();
+  await run('set_tsx_attr', { element: 'glow', attr: 'frag', value: '"void main() { gl_FragColor = vec4(1.0); }"' });
+  await check();
 });

@@ -14,6 +14,7 @@ import { createContext } from '../ops/context.ts';
 import { contentHash, readAny, readPackage, sha, zipPackage, type ProjectManifest } from '../ops/package-format.ts';
 import { compositionNames } from '../ops/tsx-list.ts';
 import { tmpProject } from './helpers.ts';
+import { checkGrain, picture, shaderFiles } from './shader-files.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const bucket = r2();
@@ -263,4 +264,17 @@ test('a file of a project opened from the Hub, lost from where it was, is downlo
   for (const f of ['studio-take.webm', 'coffee.webp'])
     assert.ok(fs.readFileSync(path.join(opened.dir, 'media', f)).equals(fs.readFileSync(path.join(ctx.project.dir, 'media', f))), f);
   assert.deepEqual(await run(copy, 'missing_media'), []);
+});
+
+test('a project package reopens a shader imported by package name without unused pictures', async () => {
+  const ctx = createContext(tmpProject());
+  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  for (const [rel, data] of Object.entries({ ...shaderFiles, [picture]: bytes, 'media/unused.png': bytes })) {
+    fs.mkdirSync(path.dirname(path.join(ctx.project.dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(ctx.project.dir, rel), data);
+  }
+  const pack = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'texture', composition: 'plate', preview: false });
+  const copy = await run(createContext(tmpProject()), 'open_pack', { data: fs.readFileSync(pack.file).toString('base64'), name: 'Texture' });
+  await checkGrain(copy.dir, bytes);
+  assert.ok(!fs.existsSync(path.join(copy.dir, 'media/unused.png')));
 });

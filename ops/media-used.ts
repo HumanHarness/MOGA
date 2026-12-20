@@ -5,6 +5,7 @@ import path from 'node:path';
 import { resolveMedia } from './media-ids.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import { mediaNamed } from '../core/tsx-values.ts';
+import { tsxImports } from './tsx-imports.ts';
 import { mediaIn } from './exchange.ts';
 import type { Project } from './project.ts';
 
@@ -33,14 +34,10 @@ export function tsxMediaNamed(dir: string, name: string): string[] {
     seen.add(file);
     const tree = tsxReader().tree(fs.readFileSync(file, 'utf8'));
     for (const src of mediaNamed(tree.root)) media.add(src);
-    for (const top of tree.tops) {
-      const spec = /^\s*import\s+[\w$]+\s+from\s+["'](\.[^"']+\.tsx)["']/.exec(top.src)?.[1];
-      if (!spec) continue;
-      const child = path.resolve(path.dirname(file), spec);
-      const rel = path.relative(dir, child);
-      if (!rel.startsWith('..') && !path.isAbsolute(rel) && fs.statSync(child, { throwIfNoEntry: false })?.isFile()) visit(child);
+    for (const im of tsxImports(dir, { rel: path.relative(dir, file), tree })) {
+      if (im.inside && fs.statSync(im.abs, { throwIfNoEntry: false })?.isFile()) visit(im.abs);
     }
   };
-  visit(tsxFile(dir, name));
+  visit(path.resolve(tsxFile(dir, name)));
   return [...media].sort();
 }
