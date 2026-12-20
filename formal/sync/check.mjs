@@ -188,6 +188,8 @@ const models = [
       OwnershipAside: 'Personal violated',
     },
   },
+  { module: 'Fence', expect: { Fence: 'pass', FenceClock: 'Safe violated', FenceMemory: 'Review violated' } },
+  { module: 'Busy', expect: { Busy: 'pass', BusyEnglish: 'Actionable violated', BusyStorm: 'Manual violated' } },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },
   { module: 'Collections', expect: COLLECTIONS },
