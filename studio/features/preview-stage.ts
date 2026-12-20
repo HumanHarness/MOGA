@@ -9,7 +9,20 @@ import { activeTab, asset, composition, lang, reference, mode, playhead, playing
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
 import { previewMapping } from './held-mapping';
-import { asksItself, loadRevision, loadWhat, nativeStageShown, refusedByEngine, stagePage, tsxShown, unplayable } from './stage-page';
+import {
+  asksItself,
+  fetchStageHtml,
+  loadRevision,
+  loadWhat,
+  nativeStageShown,
+  refusedByEngine,
+  remountStage,
+  stageAddress,
+  stageHtml,
+  stagePage,
+  tsxShown,
+  unplayable,
+} from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, playFrom, workArea } from './feedback';
 import { drawnId, followed, followList, onBoxes, picksKey, type FollowedBox } from './stage-follow';
@@ -222,12 +235,6 @@ function forget() {
   refreshSlow.set(false);
   ready.set(false);
 }
-// A TSX tab can mount its frame before the engine page arrives. Never mount the previous page under the new base URL.
-const fetchedStage = scoped<{ at: string; page: string; html: string } | null>(null);
-export const stageHtml = scopedComputed(() => {
-  const fetched = fetchedStage();
-  return fetched && fetched.at === base() && fetched.page === stagePage() ? fetched.html : '';
-});
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
 export const playbackFps = scoped<number | null>(null);
 /** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
@@ -356,14 +363,7 @@ export function copyDiagnosis() {
 export function retry() {
   if (!st().helloAt) {
     st().startedAt = now();
-    const w = here();
-    const fetched = untracked(fetchedStage);
-    fetchedStage.set(null);
-    queueMicrotask(() =>
-      w.run(() => {
-        if (!untracked(fetchedStage)) fetchedStage.set(fetched);
-      }),
-    );
+    remountStage();
     forget();
   }
   reload();
@@ -438,45 +438,16 @@ scopeEffect(() => {
   post({ type: 'follow', picks: picks.map((p) => ({ ...p, layer: drawnId(p.layer) })) });
 });
 
-// the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
-// only the answer for the server the window uses now, and the page kind it shows now, counts: an older one (the server
-// it started with, before Storage was read; the DOM stage's left for the engine page's) can land later and replace it
+// A new address needs its own hello. Start the watchdog only when its page arrives.
 scopeEffect(function fetchStage() {
-  const at = base();
-  const current = base.of(here());
-  // a page at another address is coming: the one there now no longer counts as listening (see `send` in load)
-  const page = stagePage();
-  const url = `${at}/runtime/${page}.html`;
+  const url = stageAddress();
   if (url !== st().page) {
     st().page = url;
     st().helloAt = 0;
   }
-  let active = true;
-  const set = (html: string) => {
-    if (!active || untracked(current) !== at || untracked(stagePage) !== page) return;
-    // a new page starts with this HTML: the watchdog measures its silence from here
+  return fetchStageHtml(() => {
     st().startedAt = now();
-    fetchedStage.set({ at, page, html });
-  };
-  const w = here();
-  // MOGA in the phone app: the stage opens as a page of the engine's site (stageSrc), not as this HTML
-  if (inAppStage(at)) {
-    set('in-app');
-    return;
-  }
-  // a desktop draws natively (stage-view.tsx), with no page to fetch
-  if (nativeStageShown()) {
-    set('native');
-    return;
-  }
-  fetch(url)
-    .then((r) => r.text())
-    .then((html) => w.run(() => set(html)))
-    .catch(() => w.run(() => set('')));
-  // After A → B → A even the address matches the first request again.
-  return () => {
-    active = false;
-  };
+  });
 });
 
 export function onMessage(data: string) {

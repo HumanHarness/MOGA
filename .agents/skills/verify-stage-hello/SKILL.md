@@ -1,6 +1,6 @@
 ---
 name: verify-stage-hello
-description: Model-check that the Studio's preview always gets its stage page running and drawn, and that library covers never start while it loads. Use when a change touches studio/features/preview-stage.ts (stageHtml fetch, attachStage, releaseStage, detachStage, the watchdog, helloWait, owed, retry, onMessage hello/loaded, load), StageView in studio/features/stage-view.tsx, studio/background.ts (later, work, look, holdWhile), or studio/features/library-cover.tsx, or when the preview stays on 预览加载中 with "stage page: fetched, never said hello".
+description: Model-check that the Studio's preview always gets its stage page running and drawn, and that library covers never start while it loads. Use when a change touches studio/features/stage-page.ts (stageHtml, fetchStageHtml, remountStage), studio/features/preview-stage.ts (fetchStage, attachStage, releaseStage, detachStage, the watchdog, helloWait, owed, retry, onMessage hello/loaded, load), StageView in studio/features/stage-view.tsx, studio/background.ts (later, work, look, holdWhile), or studio/features/library-cover.tsx, or when the preview stays on 预览加载中 with "stage page: fetched, never said hello".
 ---
 
 # Verify the stage's hello
@@ -73,7 +73,7 @@ By default this replays the late-open path that `PR574` finds. It opens the tab 
 
 | Model part | Code |
 | --- | --- |
-| `Fetch` | `preview-stage.ts`: the effect that fetches `${base}/runtime/${stagePage()}.html` (the DOM stage, or the engine's beta page: a page the engine refuses is fetched again as the DOM stage, one more `Fetch`), sets `startedAt` and `stageHtml` |
+| `Fetch` | `preview-stage.ts` resets hello on address changes. `stage-page.ts` fetches the page and exposes only HTML for the current address. The accepted response starts the watchdog. |
 | `Mount`, `Unmount`, `Release` | `StageView` (`studio/features/stage-view.tsx`) (`attachStage`, `releaseStage` on cleanup), `detachStage` and `phone-stage.tsx`; `view` is the web view in the page, `mounted` is `st().web` |
 | `PageStarts`, `PageStalls`, `PageDies`, `Hello` | the frame's load (NSH hands over the port), `runtime/host.ts` `reply({ type: 'hello' })`, and `onMessage` hello (`load()`). Only a hello from the kind of page `stagePage` asks for counts (the engine's says `engine: true`), and `load()` sends nothing before it: `Answer` needs `hello` |
 | `Answer`, `Edit`, `KeepFrame` | `onMessage` loaded for the newest `seq` (`restarts = 0`), and the effect on `revision()` that calls `reload()`: the same target already drawn loads again over its frame (`ready` stays, `refreshing`), anything else covers it (`send` sets `sentSeq`, `sentAt`) |
