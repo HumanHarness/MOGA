@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 // Every operation declaring a write needs a decision. Paths below exercise a representative output
 // per family, not a claim to have called every operation. Actual writes are checked separately.
 import assert from 'node:assert/strict';
@@ -76,4 +78,43 @@ test('a lease on first join survives a crash before the delayed agreement is sav
   await record.keep({ id: 'copy-one', seq: 1, active });
   assert.deepEqual(readCopy(copyFile(room))?.active, active);
   assert.deepEqual(readAgreed(agreedFile(room)), base);
+});
+
+test('a refused rename and SIGKILL cannot truncate an active copy or its agreement', () => {
+  const room = crypto.randomUUID();
+  const active = { ask: 'ask-one', epoch: 1, chat: 'chat', message: 'ask-one', since: new Date().toISOString() };
+  const copy = { id: 'copy-one', seq: 1, active };
+  fs.mkdirSync(path.dirname(copyFile(room)), { recursive: true });
+  for (const [file, value] of [
+    [copyFile(room), copy],
+    [agreedFile(room), { rev: 1, files: {} }],
+  ] as const) {
+    fs.writeFileSync(file, JSON.stringify(value));
+    const r = spawnSync(process.execPath, [
+      '--input-type=module',
+      '-e',
+      `
+ import fs from 'node:fs';
+ import { writeFileAtomic } from './ops/write-atomic.ts';
+ const file=process.argv[1],write=fs.writeFileSync;
+ let attempts=0;
+ fs.renameSync=()=>{attempts++;throw Object.assign(new Error('busy'),{code:'EPERM'})};
+ fs.writeFileSync=(f,...args)=>{if(f===file){fs.openSync(file,'w');process.kill(process.pid,'SIGKILL')}return write(f,...args)};
+ try{writeFileAtomic(file,'{}',{durable:true})}catch(e){if(e.code==='EPERM'&&attempts===6)process.kill(process.pid,'SIGKILL');throw e}
+ `,
+      file,
+    ]);
+    assert.equal(r.signal, 'SIGKILL', r.stderr.toString());
+    assert.equal(fs.readFileSync(file, 'utf8'), JSON.stringify(value));
+  }
+  assert.deepEqual(readCopy(copyFile(room)), copy);
+});
+test('an unreadable ownership record never starts a fresh sender', () => {
+  const file = copyFile(crypto.randomUUID());
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  assert.equal(readCopy(file), null);
+  for (const body of ['', '{', '{}', '{"id":"copy-one","seq":0,"active":{}}']) {
+    fs.writeFileSync(file, body);
+    assert.throws(() => readCopy(file));
+  }
 });

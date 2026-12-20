@@ -744,6 +744,8 @@ for (const at of ['executed', 'written'])
       await until(() => home.ran('caskg', 'written') === 1, 'reply saved');
     }
     await home.kill();
+    const mine = 'compositions/mine.json';
+    if (at === 'written') fs.writeFileSync(path.join(home.dir, mine), '{"personal":true}');
     // A separate local conversation and a later turn in this very chat
     // belong to the person. Neither goes under the abandoned request.
     const chatFile = path.join(home.dir, 'chats/caskg.json');
@@ -760,6 +762,9 @@ for (const at of ['executed', 'written'])
     if (at === 'written') {
       await until(() => JSON.stringify(room.saved.files[shared]).includes('"person"'), 'the personal part arrived');
       assert.deepEqual(room.saved.files[shared], { title: 'original', person: 1 });
+      assert.ok(fs.existsSync(path.join(home.dir, mine)));
+      await until(() => !!room.saved.files[mine], 'a new file created after the crash syncs');
+      assert.deepEqual(room.saved.files[mine], { personal: true });
     }
     await until(() => !!room.saved.files['chats/other.json'] && !!room.saved.files['chats/caskg.json'], 'personal conversations arrive');
     assert.partialDeepStrictEqual(room.saved.files['chats/caskg.json'], { engine: 'claude', messages: [{ id: 'personal', text: 'later' }] });

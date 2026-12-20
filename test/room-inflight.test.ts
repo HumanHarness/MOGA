@@ -116,6 +116,14 @@ async function fixture() {
   assert.equal(a.messages.at(-1)?.t, 'state');
   return {
     a,
+    attach() {
+      const s = socket('tab' + crypto.randomUUID());
+      sockets.push(s);
+      return s;
+    },
+    drop(s: ReturnType<typeof socket>) {
+      sockets.splice(sockets.indexOf(s), 1);
+    },
     say,
     join,
     storage,
@@ -329,3 +337,45 @@ test('a rejected hello still cancels the waiting request on the other connected 
   assert.deepEqual(x.a.messages.at(-1), { t: 'done', id: ask.id });
   assert.equal(x.storage.all.has('a:request'), false);
 });
+
+// Both a63c5a22f and the locked host send proc, copy and seq. Only the latter takes the local lock.
+for (const first of ['legacy', 'locked'])
+  test('one sender for a shared copy across reconnects, first ' + first, async () => {
+    const x = await fixture();
+    const hello = (proc: string, seq = 0): ToRoom => ({
+      t: 'hello',
+      token: 'mh_' + editor + '.' + 'a'.repeat(64),
+      copy: 'copy-xxxxxxxx',
+      proc,
+      seq,
+      keys: true,
+    });
+    const second = first === 'legacy' ? 'locked' : 'legacy';
+    const join = async (proc: string, seq = 0) => {
+      const s = x.attach();
+      await x.say(s, hello(proc, seq));
+      return s;
+    };
+    const a = await join(first);
+    assert.equal(a.messages.at(-1)?.t, 'state');
+    x.wake();
+    const b = await join(second);
+    const change = (key: string, seq: number): ToRoom => ({
+      t: 'change',
+      seq,
+      changes: [{ file: 'compositions/main.json', path: [], value: { meta: key === 'x' ? { x: 1, y: 0 } : { x: 1, y: 1 } } }],
+    });
+    await x.say(a, change('x', 1));
+    assert.equal(b.messages.at(-1)?.t, 'error', 'no applied echo can acknowledge a different process');
+    await x.say(b, change('y', 1));
+    assert.ok(!b.messages.some((m) => m.t === 'applied' || m.t === 'ignored'));
+    const back = await join(first, 1);
+    assert.partialDeepStrictEqual(back.messages.at(-1), { t: 'state', last: 1 });
+    x.drop(a);
+    assert.equal((await join(second, 1)).messages.at(-1)?.t, 'error');
+    x.drop(back);
+    const next = await join(second, 1);
+    assert.equal(next.messages.at(-1)?.t, 'state');
+    await x.say(next, change('y', 2));
+    assert.partialDeepStrictEqual(next.messages.at(-1), { t: 'applied', seq: 2 });
+  });
