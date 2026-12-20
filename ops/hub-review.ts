@@ -63,6 +63,14 @@ export const plan = (id: string, set?: Record<string, unknown>) =>
     set ? { ...json(set, 'setting a plan', true), method: 'PUT' } : { headers: signedIn('reading a plan', true) },
   );
 
+/** An organization's memberships removals have not ended at WorkOS (org_…); with membership and act, retries one now
+ * or clears it first. MOGA only (a person who runs the Hub). */
+export const orgEnding = (id: string, set?: { membership: string; act: 'retry' | 'clear' }) =>
+  call<Record<string, unknown>>(
+    `/v1/admin/orgs/${encodeURIComponent(id)}/ending`,
+    set ? json(set, "retrying or clearing an organization's removals", true) : { headers: signedIn("reading an organization's removals", true) },
+  );
+
 /** Asks MOGA to list one of your packages; a trusted publisher's is public at once. */
 export const requestPublic = (name: string) =>
   call<{ name: string; visibility: 'public' | 'private'; review?: string; request?: number }>(`/v1/packages/${enc(name)}/request`, {

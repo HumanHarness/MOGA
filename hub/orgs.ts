@@ -30,10 +30,13 @@
 //   PUT    /v1/orgs/<id>/members/<user> { role }         admin or member; owner hands the organization on  (admin; owner)
 //   DELETE /v1/orgs/<id>/members/<user>                  remove someone, or leave (yourself)              (admin; anyone)
 //   PUT    /v1/admin/orgs/<id> { seats?, quota? }        MOGA changes an organization's seats or quota     (MOGA)
+//   GET    /v1/admin/orgs/<id>/ending                    memberships removals have not ended at WorkOS     (MOGA)
+//   POST   /v1/admin/orgs/<id>/ending { membership, act } retry one now, or clear it (kept out)       (MOGA)
 import { profileOf } from './people.ts';
 import { emailKey, fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
 import { billingRoute, cancelOrder, openOrgCheckout, type OrgBuy } from './billing-pay.ts';
 import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
+import type { Ending } from './space-orgs.ts';
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { orgQuota, planOf, planRoute } from './plans.ts';
@@ -221,7 +224,8 @@ async function settleRemoved(env: Env, id: string, email: string): Promise<Respo
         )
       ).filter((h) => theirs.has(h.user))
     : [];
-  if (still.some((h) => !h.refused)) return fail(503, `WorkOS has not ended ${email}'s earlier membership of this organization yet; try again in a few minutes`);
+  if (still.some((h) => !h.refused))
+    return fail(503, `WorkOS has not ended ${email}'s earlier membership of this organization yet; try again in a few minutes`);
   const stuck = [...still, ...kept.filter((k) => theirs.has(k.user))];
   if (!stuck.length) return null;
   // what WorkOS still has of theirs here: the memberships it refuses to end, unless it let one go meanwhile
@@ -345,6 +349,38 @@ async function teardown(env: Env, who: Who, id: string, why: 'deleted' | 'expire
   return null;
 }
 
+/** GET and POST /v1/admin/orgs/<id>/ending { membership, act: retry | clear } (MOGA): the memberships removals from
+ * the organization have not ended at WorkOS yet (held) and those staff cleared (kept). retry asks WorkOS to end one
+ * now, refused before or not: result ended (it left the list), refused (WorkOS refuses it again) or failing (an
+ * outage; tried again later as before). clear stops trying it: result cleared, its person kept out all the same
+ * until an admin invites them again. A membership not held answers 404, result not_held. Audited (org_ending). */
+async function endingRoute(env: Env, who: Who, id: string, req: Request): Promise<Response> {
+  if (req.method === 'GET') {
+    const r = await orgAsk(env, id, { op: 'ending' });
+    return json({ id, held: r.held ?? [], kept: r.kept ?? [] }, 200, 'no-store');
+  }
+  if (req.method !== 'POST') return fail(405, 'not a method this route answers');
+  const b = (await req.json().catch(() => ({}))) as { membership?: string; act?: string };
+  const membership = String(b.membership ?? '');
+  if (!membership || (b.act !== 'retry' && b.act !== 'clear')) return fail(400, 'a membership, and act retry or clear');
+  const before = (await orgAsk(env, id, { op: 'ending' })).held?.find((h) => h.membership === membership);
+  if (!before) return json({ error: `${membership} is not a membership this organization still has to end`, result: 'not_held' }, 404, 'no-store');
+  let result: 'ended' | 'refused' | 'failing' | 'cleared';
+  let held: Ending[];
+  if (b.act === 'clear') {
+    const r = await orgAsk(env, id, { op: 'ending', clear: membership });
+    result = 'cleared';
+    held = r.held ?? [];
+  } else {
+    held = await endMemberships(env, id, [membership]);
+    const now = held.find((h) => h.membership === membership);
+    result = !now ? 'ended' : now.refused ? 'refused' : 'failing';
+  }
+  const after = held.find((h) => h.membership === membership);
+  await audit(env, who, 'org_ending', id, { membership, user: before.user, act: b.act, result });
+  return json({ id, membership, user: before.user, result, ...(after ? { error: after.error, tries: after.tries } : {}), held }, 200, 'no-store');
+}
+
 /** WorkOS down or out of reach (its 5xx, or no answer: fetch itself failed, a TypeError), as against a refusal of
  * what was asked or a fault of the Hub's own, which fails as any other error here does. */
 const outage = (e: unknown) => e instanceof TypeError || (e instanceof WorkosError && e.status >= 500);
@@ -364,10 +400,15 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
   // a person's or an organization's plan, as MOGA (later billing) sets it
   if (p.startsWith('/v1/admin/plans/')) return planRoute(req, env, u);
   const admin = /^\/v1\/admin\/orgs\/([^/]+)$/.exec(p);
-  if (!(p === '/v1/me/orgs' || p.startsWith('/v1/orgs') || admin)) return null;
+  const ending = /^\/v1\/admin\/orgs\/(org_[A-Za-z0-9]+)\/ending$/.exec(p);
+  if (!(p === '/v1/me/orgs' || p.startsWith('/v1/orgs') || admin || ending)) return null;
   const who = await whoIs(req, env);
   if (!who) return fail(401, 'sign in first');
   if (!env.WORKOS_API_KEY || !env.SPACES) return fail(503, 'organizations are not set up on this hub');
+  if (ending) {
+    if (!governs(who)) return fail(403, "only MOGA retries or clears an organization's removals");
+    return endingRoute(env, who, ending[1]!, req);
+  }
   if (admin) {
     if (!governs(who)) return fail(403, "only MOGA changes an organization's seats or quota");
     const b = (await req.json().catch(() => ({}))) as { seats?: number; quota?: number | null };
