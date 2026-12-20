@@ -363,3 +363,51 @@ test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to t
     assert.ok(!raw.includes(forbidden), `deploy-uat.yml must not reference ${forbidden}`);
   }
 });
+
+test('UAT verifies push CI and the live branch after building, before either Worker changes', async () => {
+  const raw = fs.readFileSync(path.join(REPO, '.github/workflows/deploy-uat.yml'), 'utf8');
+  const steps: { id?: string; if?: string; run?: string }[] = parseYaml(raw).jobs.deploy.steps;
+  const gate = steps.findIndex((step) => step.id === 'gate');
+  assert.ok(gate > 0);
+  assert.match(steps[gate - 1].run!, /deploy-web --dry-run/);
+  assert.match(steps[gate].if!, /DRY_RUN != 'true'/);
+  assert.doesNotMatch(raw, /skip_web|--skip-web/i);
+  for (const step of steps.slice(gate + 1, gate + 5)) {
+    assert.equal(step.if, "steps.gate.outputs.decision == 'deploy' || steps.gate.outputs.decision == 'rollback'");
+  }
+  const repo = 'test/moga';
+  const green = {
+    head_sha: SHA_A,
+    head_branch: 'feature/wgpu',
+    head_repository: { full_name: repo },
+    event: 'push',
+    status: 'completed',
+    conclusion: 'success',
+  };
+  async function check(head: string, run: object | null, env = {}) {
+    const calls: string[] = [];
+    let output = '';
+    const { runInNewContext } = await import('node:vm');
+    await runInNewContext(steps[gate].run!, {
+      process: { env: { GITHUB_REPOSITORY: repo, TARGET_SHA: SHA_A, TRIGGER: 'workflow_run', ...env } },
+      require: () => ({ appendFileSync: (_file: string, line: string) => (output = line.trim()) }),
+      AbortSignal,
+      fetch: async (url: string) => {
+        calls.push(url);
+        return Response.json(url.endsWith('/git/ref/heads/feature/wgpu') ? { object: { sha: head } } : { workflow_runs: run ? [run] : [] });
+      },
+    });
+    assert.ok(calls.at(-1)?.endsWith('/git/ref/heads/feature/wgpu'));
+    return output;
+  }
+  assert.equal(await check(SHA_A, green), 'decision=deploy');
+  assert.equal(await check(SHA_B, green), 'decision=stale');
+  for (const change of [{ status: 'in_progress' }, { conclusion: 'failure' }, { head_sha: SHA_B }, { event: 'pull_request' }, { head_repository: null }]) {
+    assert.equal(await check(SHA_A, { ...green, ...change }), 'decision=unverified');
+  }
+  const manual = { TRIGGER: 'workflow_dispatch', ALLOW_ROLLBACK: 'true' };
+  assert.equal(await check(SHA_A, null), 'decision=unverified');
+  assert.equal(await check(SHA_B, null, manual), 'decision=stale');
+  assert.equal(await check(SHA_B, null, { ...manual, INPUT_REF: SHA_A }), 'decision=rollback');
+  assert.equal(await check(SHA_A, null, { ...manual, INPUT_REF: SHA_A }), 'decision=unverified');
+});
