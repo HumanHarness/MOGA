@@ -14,6 +14,8 @@ import type { PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
 import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base, rpc, server } from '../api';
+import { cacheStrip } from './cache-state';
+import { watchCache, type CacheBatch } from './cache-strip';
 import { stageNames } from './media-state';
 
 /** A server on this computer, which keeps the device's memory account the preview shares. */
@@ -65,6 +67,7 @@ const makeStage = () =>
       viewpoint: StageViewpoint | null;
     },
     {
+      cached: CacheBatch;
       loaded: Loaded;
       error: { message: string };
       time: { t: number; boxes?: EngineBox[]; viewpoint?: number };
@@ -78,7 +81,7 @@ const makeStage = () =>
     }
   >('moga/stage', {
     props: ['load', 't', 'plays', 'playing', 'request', 'follow', 'asks', 'realTime', 'tune', 'volume', 'memory', 'view', 'viewpoint'],
-    events: ['loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint', 'unplayable'],
+    events: ['cached', 'loaded', 'error', 'time', 'ended', 'shown', 'answer', 'waiting', 'tuned', 'viewpoint', 'unplayable'],
   });
 /** Made the first time it is shown: only where the native preview runs (macOS), never on the web. */
 let made: ReturnType<typeof makeStage> | null = null;
@@ -184,6 +187,9 @@ export function EngineView(props: {
   viewpoint?: () => StageViewpoint | null;
 }) {
   const w = here();
+  let strip: ReturnType<typeof watchCache> | undefined;
+  let generation = 0;
+  let disposed = false;
   const load = signal<string | null>(null);
   const t = signal(0);
   /** how many plays were asked: each starts the renderer's clock again from `t`, the same time too (Home while playing
@@ -389,6 +395,7 @@ export function EngineView(props: {
       } catch {
         return;
       }
+      if (disposed) return;
       if (m.type === 'load') {
         seq = m.seq;
         loaded = m;
@@ -398,7 +405,18 @@ export function EngineView(props: {
         };
         playing.set(false);
         // its number first: each load is answered, the same source again too
-        load.set(`${m.seq ?? 0} ${sourceUrl(m)}`);
+        strip?.close();
+        strip = undefined;
+        const composition = m.composition;
+        if (props.viewpoint && composition && !m.reference && !m.package && !m.version && !m.branch) {
+          const project = base.of(w)();
+          strip = watchCache(
+            ++generation,
+            (names, signal) => (project === base.of(w)() ? rpc('cached_frames', { names }, w, signal) : Promise.resolve([])),
+            (value) => cacheStrip.of(w).set(value ? { project, composition, value } : null),
+          );
+        }
+        load.set(`${strip ? 'strip-' + generation : (m.seq ?? 0)} ${sourceUrl(m)}`);
       } else if (m.type === 'frame') {
         playing.set(false);
         now = m.t ?? 0;
@@ -443,6 +461,8 @@ export function EngineView(props: {
   queueMicrotask(() => say({ type: 'hello', engine: true }));
   cleanup(() =>
     w.run(() => {
+      disposed = true;
+      strip?.close();
       props.release?.(ref);
       for (const [, p] of waiting) p.fail(new Error('stage closed'));
       waiting.clear();
@@ -463,6 +483,7 @@ export function EngineView(props: {
       memory={memory()}
       view={view()}
       viewpoint={props.viewpoint?.() ?? null}
+      onCached={bind((batch: CacheBatch) => strip?.sample(batch))}
       onLoaded={bind(async (d: Loaded) => {
         meta = d;
         stageNames(d.media ?? null);
