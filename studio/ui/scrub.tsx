@@ -22,7 +22,7 @@ import {
 import { Input, Slider as BaseSlider } from 'nsh/base';
 import { LOOK, type Label } from './labels';
 import { Dashed } from './dashed';
-import { shownNumber, typedNumber } from '../../core/number-precision.ts';
+import { longestNumber, shownNumber, typedNumber } from '../../core/number-precision.ts';
 
 /** A value a drag changes: where it is, what it may be, and how it moves under the finger. */
 export type Scrub = {
@@ -215,7 +215,10 @@ export function Slider(
   const gap = () => (handleVisible() ? (lg ? 8 : 4) : 0);
   const span = () => props.max - props.min || 1;
   const x = (v: number) => ((Math.max(props.min, Math.min(props.max, v)) - props.min) / span()) * width();
-  const valueAt = (px: number) => snap(props.min + (px / Math.max(1, width())) * span(), { ...props, step: props.step });
+  // the track's width when the press went down: what a drag's travel is measured against until it ends. Read live, a
+  // row laid out again by the value it shows would change the value under a finger that is not moving
+  let w0 = 0;
+  const valueAt = (px: number) => snap(props.min + (px / Math.max(1, w0)) * span(), { ...props, step: props.step });
   let x0 = 0,
     at = 0,
     v0 = 0,
@@ -289,6 +292,7 @@ export function Slider(
         x0 = inContent(e).pageX;
         at = e.locationX;
         v0 = props.value;
+        w0 = width();
         last = v0;
         moved = false;
         pos = x(v0);
@@ -300,7 +304,7 @@ export function Slider(
         const p = inContent(e).pageX;
         if (!moved && Math.abs(p - x0) < 3) return;
         moved = true;
-        pos = Math.max(0, Math.min(width(), pos + (p - px0) * (props.speed?.(e.modifiers) ?? 1)));
+        pos = Math.max(0, Math.min(w0, pos + (p - px0) * (props.speed?.(e.modifiers) ?? 1)));
         px0 = p;
         last = valueAt(pos);
         if (last !== props.value) props.onChange(last);
@@ -374,6 +378,9 @@ export function NumberField(
     /** At most this many decimals shown, trailing zeros dropped (core/number-precision.ts: an attribute's precision);
      * typed in, the field shows the value as written. */
     decimals?: number;
+    /** The range of the slider beside it in its row: the field keeps room for the longest number in it, so the slider
+     * holds still as the number changes. */
+    fits?: { min: number; max: number };
     /** Words shown in place of the number while it is not held or typed in (混合 for values that differ). */
     shown?: string;
     /** A number typed in, as it is kept: given, typing draws nothing as it goes and the drag's onChange/onEnd are
@@ -423,9 +430,17 @@ export function NumberField(
       props.onEnd?.(n);
     } else props.onChange(before);
   };
-  // as wide as its number, from 64 to 160 points, never wrapping: past that it ends in an ellipsis. Typed in, it widens
-  // with what is typed, so the whole value shows however narrow the column (issue #1875).
-  const box = 'h-7 min-w-16 rounded-(--radius-xs) px-(--space-2)';
+  // as wide as its number, from 64 to 160 points, never wrapping: past that it ends in an ellipsis. Beside a slider it
+  // is at least as wide as the longest number of the slider's range. Typed in, it widens with what is typed, so the
+  // whole value shows however narrow the column (issue #1875).
+  const room = () => {
+    if (!props.fits) return 64;
+    const d = props.decimals ?? props.displayDecimals ?? decimals(props.step);
+    // a tabular digit is under 8.8 points wide, a decimal point about 3
+    return Math.min(160, Math.max(64, 16 + 8.8 * longestNumber(props.fits.min, props.fits.max, d) - (d > 0 ? 6 : 0)));
+  };
+  const typedWidth = () => Math.max(room(), Math.min(200, 18 + 9 * draft().length));
+  const box = 'h-7 rounded-(--radius-xs) px-(--space-2)';
   const words = `tabular-nums text-right text-(length:--type-label-large) leading-(--type-label-large-line) font-medium`;
   const field = (
     <View
@@ -437,7 +452,7 @@ export function NumberField(
       accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: display() }}
       class={`${box} max-w-40 justify-center select-none ${drag.held() ? 'bg-primary' : 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest'}`}
       // dragged across, it steps: the sideways arrows, as a scrubby field's
-      style={{ cursor: VALUE_DRAG }}
+      style={{ cursor: VALUE_DRAG, minWidth: room() }}
       testID={props.testID}
     >
       <Text class={`truncate tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>
@@ -461,15 +476,11 @@ export function NumberField(
         accessibilityLabel={props.label}
         testID={props.testID ? `${props.testID}-input` : undefined}
         class={`${box} ${words} bg-surface-container-highest text-foreground`}
-        style={{ width: typedWidth(draft()) }}
+        style={{ width: typedWidth() }}
       />
     </If>
   );
 }
-
-/** The width of a number field being typed in: its text at label-large's tabular digits, with its padding, from 64 to
- * 200 points (a field's text scrolls past that). */
-const typedWidth = (text: string) => Math.min(200, Math.max(64, 18 + 9 * text.length));
 
 /** A scroll bar under a strip wider than its room (the timeline zoomed in): a pill that is the part shown. */
 export function ScrollBar(props: { value: number; max: number; onChange: (v: number) => void; label: string; testID?: string }) {
