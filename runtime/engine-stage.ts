@@ -295,7 +295,12 @@ async function addFonts(e: EngineClient, sheets: string[], files: Record<string,
   const chars = served() ? undefined : sourceChars(files);
   for (const href of await stageSheets) await addSheet(e, href, undefined, chars).catch(() => {});
   // the packs' and the project's, each time: the project's changes as fonts are added to it
-  for (const href of sheets) await addSheet(e, href).catch(() => {});
+  for (const href of sheets) {
+    // Vite gives each pack stylesheet a content address. The desktop serves the original path.
+    const pack = !served() && /^\/engine\/library\/([^/]+)\/fonts\.css$/.exec(href);
+    const url = pack ? new URL(`../engine/library/${pack[1]}/fonts.css`, import.meta.url).href : href;
+    await addSheet(e, url).catch(() => {});
+  }
 }
 
 /** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
