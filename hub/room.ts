@@ -43,12 +43,13 @@ import { relocate } from '../core/tsx-refactor.ts';
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
 import { may, whoIs } from './who.ts';
-import { ACCESS_ENDED, RoomAccess, hereIn, sameSender, competingSender, type Socket, type Attachment, type Viewer } from './room-access.ts';
+import { ACCESS_ENDED, RoomAccess, hereIn, competingSender, type Socket, type Attachment, type Viewer } from './room-access.ts';
+import { demote, editing, promote, recoverSenders, type DOState } from './room-sockets.ts';
 import { DELETED } from './project-life.ts';
-import { alive, devicesOf } from './plans.ts';
+import { devicesOf } from './plans.ts';
 import { keepRoomBytes } from './space.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
-import { projectDependency, sourceGroups, requiresUpgrade, COPY_BUSY, UPGRADE } from '../ops/sync-kinds.ts';
+import { projectDependency, sourceGroups, requiresUpgrade, UPGRADE } from '../ops/sync-kinds.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
@@ -416,24 +417,6 @@ export function joinedAs(out: Out[]): string | undefined {
 /** How often a viewer's link is checked again while it follows the room (ms). */
 const VIEWER_CHECK_MS = 60_000;
 
-// What a Durable Object is given, as far as the room uses it (Cloudflare's own types are not a dependency here).
-type DOState = {
-  /** the room's Durable Object id: a public link names the room by it */
-  id?: { toString(): string };
-  acceptWebSocket(ws: Socket): void;
-  getWebSockets(): Socket[];
-  /** Cloudflare's answer to a ping without waking the room, and when it last gave it (Workers runtime only). */
-  setWebSocketAutoResponse?(pair: unknown): void;
-  getWebSocketAutoResponseTimestamp?(ws: Socket): Date | null;
-  storage: {
-    get<T>(key: string): Promise<T | undefined>;
-    list<T>(o: { prefix: string; start?: string }): Promise<Map<string, T>>;
-    put(entries: Record<string, unknown>): Promise<void>;
-    delete(keys: string[]): Promise<number>;
-    deleteAll(): Promise<void>;
-    setAlarm(t: number): Promise<void>;
-  };
-};
 declare const WebSocketPair: { new (): [Socket, Socket] };
 /** How often a joined copy's plan is read again: a downgrade turns away the devices past the new limit. */
 const PLAN_CHECK_MS = 60_000;
@@ -496,40 +479,12 @@ export class Room {
   // Run before the first turn, even if it is a broadcast or a close. On a
   // storage failure no turn may proceed until the fence is durable.
   private restored: Socket[];
-  private async recoverSenders() {
-    const groups = new Map<string, { ws: Socket; a: Attachment }[]>();
-    for (const ws of this.restored) {
-      const a = ws.deserializeAttachment() as Attachment | null;
-      if (!a?.who || !a.copy || a.departed || a.view) continue;
-      const key = JSON.stringify([a.who.id, a.copy]);
-      const group = groups.get(key) ?? [];
-      group.push({ ws, a });
-      groups.set(key, group);
-    }
-    for (const group of groups.values()) {
-      const first = group[0]!.a;
-      if (group.every(({ a }) => a === first || sameSender(first, a))) continue;
-      await this.core.separate(first.copy!, first.who!.id);
-      for (const { ws, a } of group) {
-        ws.serializeAttachment({ ...a, who: null, departed: true });
-        try {
-          ws.send(JSON.stringify(COPY_BUSY));
-        } catch {
-          // Already closing.
-        }
-        try {
-          ws.close(4409, 'copy busy');
-        } catch {
-          // Still revoke every other socket in the group.
-        }
-      }
-    }
-    this.restored = [];
-  }
-
   private inTurn<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.turn.then(async () => {
-      if (this.restored.length) await this.recoverSenders();
+      if (this.restored.length) {
+        await recoverSenders(this.restored, this.core);
+        this.restored = [];
+      }
       this.access.begin();
       return fn();
     });
@@ -683,11 +638,11 @@ export class Room {
       a.device = typeof m.device?.id === 'string' ? m.device.id : `anon:${a.id}`;
       a.proc = processId(m.proc);
       a.fullProc = true;
-      const others = this.editing().filter((o) => o.ws !== ws);
+      const others = editing(this.state).filter((o) => o.ws !== ws);
       if (competingSender(ws, a, m.copy, others)) return;
       a.fp = typeof m.fp === 'string' ? m.fp.slice(0, 64) : '';
       a.seat = seatFor(a);
-      for (const { ws: other, ...x } of takenOver(others, a)) this.demote(other, x, (await this.limit()) ?? 0, true);
+      for (const { ws: other, ...x } of takenOver(others, a)) demote(other, x, (await this.limit()) ?? 0, true);
       a.moved = false;
       a.keys = m.keys === true;
       a.born = m.born === true;
@@ -700,7 +655,7 @@ export class Room {
       // one more device than the plan allows joins as a reader: it sees every change but changes
       // nothing, notes included, so the person reviewing in a browser while their agent edits elsewhere is never shut out
       a.read = !fits(
-        this.editing().filter((o) => o.ws !== ws),
+        editing(this.state).filter((o) => o.ws !== ws),
         a,
         limit,
       );
@@ -716,11 +671,11 @@ export class Room {
       a.checked = Date.now();
       ws.serializeAttachment(a);
       const next = recheck(
-        this.editing().filter((o) => o.ws !== ws),
+        editing(this.state).filter((o) => o.ws !== ws),
         a,
         limit,
       );
-      if (next === 'read') this.demote(ws, a, limit!);
+      if (next === 'read') demote(ws, a, limit!);
       else if (next === 'edit') {
         a.read = false;
         a.moved = false;
@@ -791,54 +746,6 @@ export class Room {
     return owner ? await devicesOf(this.env, owner) : null;
   }
 
-  /** The copies editing now, each with its socket; one heard from too long ago (a crashed tab) is closed here. */
-  private editing(): (Attachment & { ws: Socket })[] {
-    const out: (Attachment & { ws: Socket })[] = [];
-    for (const ws of this.state.getWebSockets()) {
-      const x = ws.deserializeAttachment() as Attachment;
-      if (!x.who) continue;
-      const pinged = this.state.getWebSocketAutoResponseTimestamp?.(ws)?.getTime() ?? 0;
-      if (alive(Math.max(x.seen ?? x.joined ?? Date.now(), pinged))) out.push({ ...x, ws });
-      else {
-        ws.serializeAttachment({ ...x, who: null, departed: true });
-        ws.close(4408, 'silent too long');
-      }
-    }
-    return out;
-  }
-
-  /** Makes a copy a reader, its device past the plan's limit after a downgrade, or taken over by its own sign-in from
-   * another network (moved): it keeps hearing the project and takes notes, and changes nothing else (readOnly). */
-  private demote(ws: Socket, a: Attachment, limit: number, moved = false) {
-    a.read = true;
-    a.moved = moved;
-    ws.serializeAttachment(a);
-    ws.send(JSON.stringify({ t: 'read', limit, ...(moved ? { moved: true as const } : {}) } satisfies FromRoom));
-  }
-
-  /** A device's place freed (a copy closed): the reader that joined first edits again, when the plan has room for it. */
-  private async promote() {
-    const readers = this.editing()
-      .filter((x) => x.read)
-      .sort((x, y) => (x.joined ?? 0) - (y.joined ?? 0));
-    if (!readers.length) return;
-    const limit = await this.limit();
-    for (const r of readers) {
-      if (!(await this.access.admitted(r.ws, r.ws.deserializeAttachment() as Attachment))) continue;
-      if (
-        !fits(
-          this.editing().filter((o) => o.ws !== r.ws),
-          r,
-          limit,
-        )
-      )
-        continue;
-      const { ws, ...a } = r;
-      ws.serializeAttachment({ ...a, read: false, moved: false, checked: Date.now() });
-      ws.send(JSON.stringify({ t: 'read', limit: null } satisfies FromRoom));
-    }
-  }
-
   /** A change, as a public link's viewer may hear it (every change, so its revisions have no gap; those to parts it does
    * not show come empty). Checked again once a minute: a stopped link, a lapsed plan or a stricter policy closes it. */
   private async toViewer(s: Socket, x: { view: Viewer }, msg: Applied) {
@@ -874,7 +781,7 @@ export class Room {
         const gone = JSON.stringify({ t: 'presence', by: x.copy, list: [] } satisfies FromRoom);
         for (const s of joined) if (await this.access.admitted(s, s.deserializeAttachment() as Attachment)) s.send(gone);
       }
-      if (!x.read) await this.promote();
+      if (!x.read) await promote(this.state, this.access, () => this.limit());
       // the asks waiting for its device hear that it is away, if no copy of it is left
       const here = (d: string) => joined.some((s) => (s.deserializeAttachment() as Attachment).device === d);
       if (x.device) await this.fanOut(await this.core.left(x.device, here));

@@ -224,13 +224,13 @@ export class LiveSync {
     const rel = path.relative(this.dir, abs).split(path.sep).join('/');
     if (rel.startsWith('..') || path.isAbsolute(rel)) return;
     this.schedule(); // anything heard (a lock, a commit): every file's stamp is looked at again before the next send
-    // a folder written or removed whole stands for every file known under it
-    const under = [...this.localPaths(), ...Object.keys(this.shadow ?? {})].filter((p) => rel === '' || p.startsWith(rel + '/'));
-    this.writes.touch([rel, ...under].filter(this.carries));
-    // a conversation whose turn runs here: the turn so far goes to the other copies as it grows (live-turn.ts)
-    const chat = /^chats\/([^/]+)\.json$/.exec(rel)?.[1];
-    const held = () => !!this.o.holds?.(rel);
-    if (chat && held()) this.turns.wrote(chat, abs, held, (messages) => this.send({ t: 'turn', chat, messages }));
+    this.writes.touchPath(rel, this.localPaths(), this.shadow, this.carries);
+    this.turns.note(
+      rel,
+      abs,
+      () => !!this.o.holds?.(rel),
+      (chat, messages) => this.send({ t: 'turn', chat, messages }),
+    );
   }
 
   ask(chat: string, home: Device, input: Record<string, unknown>): Ask {

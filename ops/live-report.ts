@@ -66,6 +66,11 @@ export class Writes {
   constructor(dirty: Set<string>) {
     this.dirty = dirty;
   }
+  /** A folder written or removed whole stands for every file known under it. */
+  touchPath(rel: string, local: Iterable<string>, shadow: Files | null, carries: (file: string) => boolean) {
+    const under = [...local, ...Object.keys(shadow ?? {})].filter((p) => rel === '' || p.startsWith(rel + '/'));
+    this.touch([rel, ...under].filter(carries));
+  }
   /** Written here: changed, and waiting to be sent. */
   touch = (files: Iterable<string>) => {
     for (const f of files) {
