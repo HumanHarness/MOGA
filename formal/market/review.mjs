@@ -352,7 +352,7 @@ test('Saira bytes reach the engine, absent package fonts never fetch from a proj
       ask: async (m, bytes) => {
         if (m.op === 'faces') {
           assert.match(m.css, /url\(saira.woff2\)/);
-          return { answer: ['./saira.woff2', '../outside.ttf', 'https://example.invalid/font.ttf'].map((url) => ({ url, family: 'IU Saira' })) };
+          return { answer: ['./saira.woff2', '../outside.ttf', 'https://example.invalid/font.ttf'].map((url) => ({ url, family: 'IU Saira', ranges: [] })) };
         }
         calls.push(Buffer.from(bytes));
       },
@@ -382,4 +382,36 @@ test('Home and an open project forward the same package query under their own ba
     assert.equal(await source({}, () => false), false);
     assert.equal(url, prefix + '/api/engine-source?package=%40moga%2Fbackgrounds&item=component%3Adot-field&theme=dark');
   }
+});
+test('built stage registers Latin once, then only the additional subset for a second source', async () => {
+  const helpers = await import('../../runtime/stage-fonts.ts');
+  const requests = [];
+  const add = runInNewContext(fragment(stage, 'const sheetsAdded', '/** What is loaded:') + 'addFonts', {
+    ...helpers,
+    URL,
+    document: { baseURI: 'https://example.test/runtime/engine-stage.html' },
+    served: () => false,
+    fetch: async (url) => {
+      requests.push(new URL(url).pathname);
+      return new Response(String(url).endsWith('/stage.html') ? '<link rel="stylesheet" crossorigin href="/assets/stage.css">' : 'bytes');
+    },
+  });
+  const added = [];
+  const engine = {
+    ask: async (m) => {
+      if (m.op === 'faces')
+        return {
+          answer: [
+            { family: 'Roboto', ranges: [[0, 255]], url: 'latin.woff2' },
+            { family: 'Noto', ranges: [[0x4e00, 0x9fff]], url: 'cn.woff2' },
+          ],
+        };
+      added.push(m.family);
+    },
+  };
+  await add(engine, [], { 'button.tsx': 'Get started' });
+  assert.deepEqual(added, ['Roboto']);
+  await add(engine, [], { 'button.tsx': 'Get started', 'next.tsx': '新' });
+  assert.deepEqual(added, ['Roboto', 'Noto']);
+  assert.deepEqual(requests, ['/runtime/stage.html', '/assets/stage.css', '/assets/latin.woff2', '/assets/cn.woff2']);
 });

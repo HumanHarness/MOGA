@@ -23,6 +23,7 @@ import { tunedSource, type Editable } from './engine-tune.ts';
 import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
 import { answered, askApp, askVia } from './app-fetch.ts';
+import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
 import { served } from './footage.ts';
 
 type Pick = { scene: string; layer: string };
@@ -113,7 +114,6 @@ if (!served()) {
 }
 let engine: Promise<EngineClient> | null = null;
 let ready: EngineClient | null = null;
-let fontsAdded = false;
 let duration = 0;
 let rate: Rate = { num: 30, den: 1 };
 let t = 0;
@@ -222,47 +222,76 @@ const draw = (e: EngineClient) => e.ask({ op: 'draw', at: at(t) });
 
 /** Each sheet's text as last added: a sheet that changes (the project's, when a font is added to it) is added again. */
 const sheetsAdded = new Map<string, string>();
-const facesAdded = new Set<string>();
+let stageSheets: Promise<string[]> | undefined;
+const shipped = new Map<string, Promise<Face[]>>();
+const facesAdded = new Map<string, Promise<void>>();
 
-/** Every face of a stylesheet, its files fetched relative to the sheet. */
-async function addSheet(e: EngineClient, href: string, fonts?: PackageFonts) {
+async function readFaces(e: EngineClient, href: string, fonts?: PackageFonts) {
   const css = fonts?.css ?? (await (await fetch(href, { cache: 'no-store' })).text());
-  if (sheetsAdded.get(href) === css) return;
-  sheetsAdded.set(href, css);
+  if (sheetsAdded.get(href) === css) return [];
   const faces = (await e.ask<Face[]>({ op: 'faces', css })).answer;
+  if (!shipped.has(href)) sheetsAdded.set(href, css);
+  return faces;
+}
+
+async function addSheet(e: EngineClient, href: string, fonts?: PackageFonts, chars?: Set<number>) {
+  let pending = chars && shipped.get(href);
+  if (!pending) {
+    pending = readFaces(e, href, fonts);
+    if (chars) {
+      shipped.set(href, pending);
+      pending.catch(() => shipped.delete(href));
+    }
+  }
+  const faces = await pending;
   await Promise.all(
     faces.map(async (f) => {
+      if (chars && !coversSource(f.ranges, chars)) return;
       // a sheet added again (it changed) hands in only its new faces
-      const key = `${href}|${f.family}|${f.url ?? f.base64?.length}|${f.weight}|${f.italic}`;
-      if (facesAdded.has(key)) return;
-      facesAdded.add(key);
+      const key = `${href}|${f.family}|${f.url ?? f.base64?.length}|${f.weight}|${f.italic}|${f.ranges.join()}`;
+      const loading = facesAdded.get(key);
+      if (loading) return loading;
       const data = f.base64 ?? fonts?.files[f.url?.replace(/^\.\//, '') ?? ''];
       if (fonts && (!data || typeof data !== 'string')) return;
-      const bytes = data
-        ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
-        : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
-      await e.ask(
-        {
-          op: 'font',
-          family: f.family,
-          ranges: f.ranges,
-          weight: f.weight ?? undefined,
-          italic: f.italic,
-        },
-        bytes,
-      );
+      const load = (async () => {
+        const bytes = data
+          ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+          : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
+        await e.ask(
+          {
+            op: 'font',
+            family: f.family,
+            ranges: f.ranges,
+            weight: f.weight ?? undefined,
+            italic: f.italic,
+          },
+          bytes,
+        );
+      })();
+      facesAdded.set(key, load);
+      try {
+        await load;
+      } catch (error) {
+        facesAdded.delete(key);
+        throw error;
+      }
     }),
   );
 }
 
 /** The stage's faces (the stylesheets runtime/stage.html links) and the packs'. */
-async function addFonts(e: EngineClient, sheets: string[]) {
-  if (!fontsAdded) {
-    const html = await (await fetch(new URL('./stage.html', document.baseURI))).text();
-    const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => new URL(m[1]!, new URL('./stage.html', document.baseURI)).href);
-    for (const href of links) await addSheet(e, href).catch(() => {});
-    fontsAdded = true;
+async function addFonts(e: EngineClient, sheets: string[], files: Record<string, string>) {
+  if (!stageSheets) {
+    const page = new URL('./stage.html', document.baseURI);
+    stageSheets = fetch(page)
+      .then((r) => r.text())
+      .then((html) => stageStyles(html, page));
+    stageSheets.catch(() => {
+      stageSheets = undefined;
+    });
   }
+  const chars = served() ? undefined : sourceChars(files);
+  for (const href of await stageSheets) await addSheet(e, href, undefined, chars).catch(() => {});
   // the packs' and the project's, each time: the project's changes as fonts are added to it
   for (const href of sheets) await addSheet(e, href).catch(() => {});
 }
@@ -321,7 +350,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
   // An older server can ignore the requested version and hand back the working file.
   if (s.version !== undefined && (got.version !== s.version || got.branch !== s.branch)) throw new Error('version not found: ' + s.version);
-  await addFonts(e, got.sheets ?? []);
+  await addFonts(e, got.sheets ?? [], got.files);
   if (got.fonts) await addSheet(e, got.entry, got.fonts);
   // A later version can finish loading while this one still waits for its fonts.
   if (!gen()) return false;
