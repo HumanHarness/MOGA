@@ -57,7 +57,7 @@ const op = (page: Page, name: string, input: object) =>
   page.evaluate(
     async ([n, i]) => (await fetch(`/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
     [name, input] as const,
-  ) as Promise<{ ok: boolean; result: any; error?: string }>;
+  ) as Promise<{ ok: boolean; applied?: boolean; result: any; error?: string }>;
 // the composition both tabs edit, in TSX, with a text each tab changes
 const TABS = 'compositions/tabs.tsx';
 const SOURCE = `export default (
@@ -72,6 +72,39 @@ const SOURCE = `export default (
 const say = (page: Page, element: string, text: string) => op(page, 'set_tsx_attr', { path: TABS, element, attr: 'text', value: JSON.stringify(text) });
 /** The composition's source as a tab has it. */
 const source = async (page: Page) => (await op(page, 'read_tsx', { path: TABS })).result?.text as string | undefined;
+
+for (const mode of ['worker', 'page'])
+  test(`a successful edit survives closing the only tab immediately (${mode})`, { timeout: 90000 }, async (t) => {
+    const context = await browser.newContext();
+    t.after(() => context.close());
+    const url = mode === 'page' ? base + '?engine=page' : base;
+    const page = await context.newPage();
+    await page.goto(url);
+    await started(page);
+    assert.equal(
+      page.workers().some((w) => w.url().includes('engine-worker')),
+      mode === 'worker',
+    );
+    const made = await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE });
+    assert.ok(made.ok, made.error);
+    const reply = await say(page, 'one', 'saved before close');
+    // Do not give the periodic mirror another turn or run a beforeunload handler.
+    await page.close({ runBeforeUnload: false });
+    assert.ok(reply.ok, reply.error);
+    assert.equal(context.pages().length, 0);
+
+    const reopened = await context.newPage();
+    await reopened.goto(url);
+    await started(reopened);
+    const disk = await reopened.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const project = await (await root.getDirectoryHandle('moga')).getDirectoryHandle('project');
+      const dir = await project.getDirectoryHandle('compositions');
+      return (await (await dir.getFileHandle('tabs.tsx')).getFile()).text();
+    });
+    assert.match(disk, /text="saved before close"/);
+    assert.equal(await source(reopened), disk);
+  });
 
 test('lazy reads and edits during a mirror preserve the latest copy', { skip: !!real, timeout: 30_000 }, async (t) => {
   const page = await browser.newPage();
@@ -257,7 +290,9 @@ for (const fallback of [false, true])
         },
         fallback ? 'createSyncAccessHandle' : 'createWritable',
       );
-      assert.equal((await say(page, 'one', 'unsaved')).ok, false);
+      const refused = await say(page, 'one', 'unsaved');
+      assert.equal(refused.ok, false);
+      assert.equal(refused.applied, true, refused.error);
       const failures = () => worker.evaluate(() => (globalThis as { quota?: { failures: number } }).quota!.failures);
       for (let i = 0; i < 50 && (await failures()) < 3; i++) await page.waitForTimeout(100);
       assert.equal(await failures(), 3);
