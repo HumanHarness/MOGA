@@ -9,9 +9,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { home } from '../ops/projects.ts';
+import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
+import { holdPlace } from '../ops/proxy-jobs.ts';
 import { reservedMiB } from '../ops/memory-ledger.ts';
 import { holdMemory, holdPages, poolState } from '../ops/memory-lease.ts';
-import { trackFfmpeg, ffmpegSync, withFfmpegBudget, FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg } from '../ops/ffmpeg.ts';
+import { startFfmpeg, ffmpegSync, withFfmpegBudget, FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg } from '../ops/ffmpeg.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-run-'));
 /** A silent ffprobe double, even on machines with no shell or /proc. */
@@ -142,7 +144,12 @@ test('a stream that fails says so after what it gave', async () => {
   assert.equal(Buffer.concat(got).toString(), 'partial');
 });
 
-test.afterEach(() => assert.equal(reservedMiB(), 0));
+test.afterEach(() => {
+  assert.equal(reservedMiB(), 0);
+  assert.equal(poolState().held, 0);
+  const ledger = path.join(home(), 'memory');
+  if (fs.existsSync(ledger)) assert.deepEqual(fs.readdirSync(ledger), []);
+});
 
 test('independent calls overlap a prepaid decoder and release on close or failed start', async () => {
   const own = path.join(home(), 'memory', process.pid + '.json');
@@ -151,11 +158,11 @@ test('independent calls overlap a prepaid decoder and release on close or failed
   const run = () => runFfmpeg(silent, wait, { signal: stop.signal });
   const runs = [withFfmpegBudget(run), run(), run()];
   try {
-    assert.equal(reservedMiB(), 204);
+    assert.equal(reservedMiB(), 0);
     assert.equal(poolState().held, 0.7);
     assert.equal(JSON.parse(fs.readFileSync(own, 'utf8')).mib, 716);
     await assert.rejects(runFfmpeg(path.join(dir, 'missing'), []), /ENOENT/);
-    assert.equal(reservedMiB(), 204);
+    assert.equal(reservedMiB(), 0);
   } finally {
     stop.abort();
     await Promise.allSettled(runs);
@@ -182,7 +189,7 @@ test('child accounting monkey covers start, probe, prepaid, error, close and rep
   const own = path.join(home(), 'memory', process.pid + '.json');
   const check = () => {
     const expected = live.reduce((sum, x) => sum + x.cost, 0);
-    assert.equal(reservedMiB(), expected);
+    assert.equal(reservedMiB(), 0);
     assert.equal(fs.existsSync(own) ? JSON.parse(fs.readFileSync(own, 'utf8')).mib : 0, expected);
   };
   try {
@@ -197,7 +204,7 @@ test('child accounting monkey covers start, probe, prepaid, error, close and rep
       } else {
         const child = new ChildProcess();
         child.on('error', () => {});
-        const start = async () => trackFfmpeg(child, action === 'probe' ? 'ffprobe' : 'ffmpeg');
+        const start = async () => startFfmpeg(action === 'probe' ? 'ffprobe' : 'ffmpeg', () => child);
         if (action === 'prepaid') await withFfmpegBudget(start);
         else await start();
         live.push({ child, cost: action === 'prepaid' ? 0 : action === 'probe' ? 102 : 512 });
@@ -216,7 +223,7 @@ test('the Web alias preserves the job and refuses native media work', async () =
   assert.equal(await web.withFfmpegBudget(async () => 42), 42);
   assert.throws(() => web.ffmpegSync('ffprobe', []), /browser tab/);
   await assert.rejects(web.runFfmpeg('ffmpeg', []), /browser tab/);
-  assert.equal(web.trackFfmpeg('unused', 'ffmpeg'), 'unused');
+  assert.throws(() => web.startFfmpeg('ffmpeg', () => 'unused'), /browser tab/);
 });
 
 test('a running encoder reduces local page grants and close restores the same capacity', () => {
@@ -226,7 +233,7 @@ test('a running encoder reduces local page grants and close restores the same ca
     return lease.n;
   };
   const before = pages();
-  const encoder = trackFfmpeg(new ChildProcess(), 'ffmpeg');
+  const encoder = startFfmpeg('ffmpeg', () => new ChildProcess());
   try {
     assert.equal(pages(), 3);
   } finally {
@@ -234,4 +241,61 @@ test('a running encoder reduces local page grants and close restores the same ca
   }
   assert.equal(pages(), before);
   assert.equal(poolState().held, 0);
+});
+
+test('an empty pool refuses ordinary work before spawn and only covers one decoder per requested place', { timeout: 5000 }, async (t) => {
+  setMemoryCap(UI_GIB);
+  t.after(() => setMemoryCap(0));
+  const marker = path.join(dir, 'unexpected');
+  const args = ['-e', "require('fs').writeFileSync(process.argv[1], '')", marker];
+  assert.throws(() => ffmpegSync(process.execPath, args), /Not enough memory/);
+  await assert.rejects(runFfmpeg(silent, args), /Not enough memory/);
+  assert.equal(fs.existsSync(marker), false);
+  const stop = new AbortController();
+  const leave = await holdPlace({ gib: 0.5, signal: stop.signal });
+  try {
+    assert.equal(reservedMiB(), 512);
+    assert.equal(poolState().held, 0.5);
+    await withFfmpegBudget(async () => {
+      const run = runFfmpeg(silent, wait, { signal: stop.signal });
+      try {
+        await withFfmpegBudget(async () => assert.rejects(runFfmpeg(silent, args), /Not enough memory/));
+      } finally {
+        stop.abort(new Error('cancel decoder'));
+        await assert.rejects(run, /cancel decoder/);
+      }
+      assert.equal(ffmpegSync(process.execPath, ['-e', '']).status, 0);
+    });
+    assert.equal(fs.existsSync(marker), false);
+    assert.equal(reservedMiB(), 512);
+    setMemoryCap(UI_GIB + 0.5625);
+    const release = holdMemory(0.0625);
+    assert.ok(release);
+    try {
+      assert.equal(holdMemory(0.0625), undefined);
+    } finally {
+      release();
+    }
+  } finally {
+    leave();
+    leave();
+  }
+});
+
+test('a throwing launcher or progress callback leaves no claim or child', async () => {
+  assert.throws(
+    () =>
+      startFfmpeg('ffmpeg', () => {
+        throw new Error('launch failed');
+      }),
+    /launch failed/,
+  );
+  await assert.rejects(
+    runFfmpeg(silent, ['-e', "console.error('frame=1'); setInterval(() => {}, 1000)"], {
+      progress: () => {
+        throw new Error('reader failed');
+      },
+    }),
+    /reader failed/,
+  );
 });

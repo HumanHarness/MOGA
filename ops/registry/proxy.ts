@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { trackFfmpeg } from '../ffmpeg.ts';
+import { FfmpegMemoryError, runFfmpeg } from '../ffmpeg.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Context } from '../context.ts';
@@ -44,12 +44,12 @@ function supported(format: 'prores' | 'dnxhr') {
     try {
       const args = proxyArgs('testsrc2=size=640x360:rate=24:duration=0.25', file, '1/24', format === 'prores' ? 'prores_ks' : 'dnxhd');
       args.splice(args.indexOf('-i'), 0, '-f', 'lavfi');
-      const encode = run('ffmpeg', args, opts);
-      trackFfmpeg(encode.child, 'ffmpeg');
-      await encode;
+      await runFfmpeg('ffmpeg', args, { signal: AbortSignal.timeout(opts.timeout) });
       await run(tool, [file, '--fps', '24', '--shuffle', '--stills', '6'], opts);
       return true;
-    } catch {
+    } catch (error) {
+      // A media check refused under pressure can succeed after memory is returned.
+      if (error instanceof FfmpegMemoryError) checks.delete(key);
       return false;
     } finally {
       await fs.promises.rm(tmp, { recursive: true, force: true });

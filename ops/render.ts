@@ -20,7 +20,7 @@ import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type
 import { MATTE, openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
 import type { Compiled, Range } from '../core/types.ts';
-import { ffmpeg, trackFfmpeg } from './ffmpeg.ts';
+import { ffmpeg, startFfmpeg } from './ffmpeg.ts';
 // the contact sheet and look's sheet (the tab's are web/src/sheet.ts)
 import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
@@ -306,43 +306,50 @@ export class Renderer extends JobRunner {
     });
   }
   // An ffmpeg encoder fed JPEG frames on stdin (PNG with alpha); killed if the scope ends before it finishes.
-  encoderR(out: string, fps: number, fast: boolean, e?: Encode, o: { alpha?: boolean; crop?: Crop } = {}): Effect.Effect<Encoder, never, Scope.Scope> {
+  encoderR(out: string, fps: number, fast: boolean, e?: Encode, o: { alpha?: boolean; crop?: Crop } = {}): Effect.Effect<Encoder, RenderError, Scope.Scope> {
     const alpha = !!o.alpha;
     const enc = encodeArgs(fps, fast, e, alpha);
     const crop = o.crop ? ['-vf', `crop=${o.crop.w}:${o.crop.h}:${o.crop.x}:${o.crop.y}`] : [];
     return Effect.acquireRelease(
-      Effect.sync(() => {
-        fs.mkdirSync(path.dirname(out), { recursive: true });
-        const ff = spawn(
-          ffmpeg(),
-          [
-            '-y',
-            '-v',
-            'error',
-            '-f',
-            'image2pipe',
-            '-framerate',
-            rateArg(fps),
-            '-c:v',
-            alpha ? 'png' : 'mjpeg',
-            '-i',
-            '-',
-            ...crop,
-            ...enc,
-            '-pix_fmt',
-            pixelFormat(e?.codec, alpha),
-            out,
-          ],
-          { windowsHide: true },
-        ) as Encoder;
-        trackFfmpeg(ff, 'ffmpeg');
-        let stderr = '';
-        ff.on('error', (e) => (stderr += e.message));
-        ff.stderr.on('data', (d) => (stderr += d));
-        // a cancelled job kills ffmpeg while a frame is on its way: the broken pipe is the cancel, not a server crash
-        ff.stdin.on('error', () => {});
-        ff.finished = new Promise((r) => ff.on('close', (code) => r({ code: code ?? 1, stderr })));
-        return ff;
+      Effect.try({
+        try: () => {
+          fs.mkdirSync(path.dirname(out), { recursive: true });
+          const ff = startFfmpeg(
+            'ffmpeg',
+            () =>
+              // sched: asked via memory
+              spawn(
+                ffmpeg(),
+                [
+                  '-y',
+                  '-v',
+                  'error',
+                  '-f',
+                  'image2pipe',
+                  '-framerate',
+                  rateArg(fps),
+                  '-c:v',
+                  alpha ? 'png' : 'mjpeg',
+                  '-i',
+                  '-',
+                  ...crop,
+                  ...enc,
+                  '-pix_fmt',
+                  pixelFormat(e?.codec, alpha),
+                  out,
+                ],
+                { windowsHide: true },
+              ) as Encoder,
+          );
+          let stderr = '';
+          ff.on('error', (e) => (stderr += e.message));
+          ff.stderr.on('data', (d) => (stderr += d));
+          // a cancelled job kills ffmpeg while a frame is on its way: the broken pipe is the cancel, not a server crash
+          ff.stdin.on('error', () => {});
+          ff.finished = new Promise((r) => ff.on('close', (code) => r({ code: code ?? 1, stderr })));
+          return ff;
+        },
+        catch: (error) => new RenderError({ message: String(error) }),
       }),
       // wait for the killed encoder to exit, so a cancel that returns has nothing left running
       (ff) =>

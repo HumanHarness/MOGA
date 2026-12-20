@@ -1,0 +1,3 @@
+import { check } from '../tlc.mjs';
+
+check(import.meta.dirname, 'DeviceMemory', { Check: 'pass', Race: ['NoOverlap'], Admission: 'pass' });

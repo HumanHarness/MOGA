@@ -23,3 +23,5 @@ publishes a claim, then grants only if the other slot has no visible claim or gr
 step. SingleGrant checks safety, without promising progress on simultaneous refusals. The four states in Race
 still apply to asynchronous reports. An engine charge records memory already held and has no admission step.
 The real-process test in `test/memory-borrow.test.ts` pauses after directory reads and after claim publication.
+
+CI tracks ops/memory-ledger.ts, ops/memory-lease.ts, ops/ffmpeg.ts and ops/proxy-jobs.ts.

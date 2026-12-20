@@ -1,7 +1,7 @@
 // ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { reserveChild } from './memory-ledger.ts';
+import { holdMemory } from './memory-lease.ts';
 import {
   spawn,
   spawnSync,
@@ -15,9 +15,10 @@ import os from 'node:os';
 
 // Proxy, waveform, clip still and speech jobs already budget their decoders.
 // Scope that ownership to the job, even when independent calls overlap.
-const covered = new AsyncLocalStorage<{ active: boolean }>();
+const covered = new AsyncLocalStorage<{ active: boolean; busy: boolean }>();
 export async function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
-  const job = { active: true };
+  if (covered.getStore()?.active) return run();
+  const job = { active: true, busy: false };
   try {
     return await covered.run(job, run);
   } finally {
@@ -30,13 +31,29 @@ export async function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
 const PROBE_MIB = Math.round(0.1 * 1024);
 const FFMPEG_MIB = 512;
 function reserve(cmd: string) {
-  return covered.getStore()?.active ? undefined : reserveChild(/ffprobe(\.exe)?$/.test(cmd) ? PROBE_MIB : FFMPEG_MIB);
+  const job = covered.getStore();
+  if (job?.active && !job.busy) {
+    job.busy = true;
+    return () => {
+      job.busy = false;
+    };
+  }
+  const cost = /ffprobe(\.exe)?$/i.test(cmd) ? PROBE_MIB : FFMPEG_MIB;
+  const release = holdMemory(cost / 1024);
+  if (!release) throw new FfmpegMemoryError(cmd, 'Not enough memory to start media work');
+  return release;
 }
 
-export function trackFfmpeg<T extends ChildProcess>(child: T, cmd: string): T {
+export function startFfmpeg<T extends ChildProcess>(cmd: string, start: () => T): T {
   const release = reserve(cmd);
-  if (release) child.once('close', release);
-  return child;
+  try {
+    const child = start();
+    child.once('close', release);
+    return child;
+  } catch (error) {
+    release();
+    throw error;
+  }
 }
 
 export function ffmpegSync(cmd: string, args: string[], options: SpawnSyncOptionsWithStringEncoding): SpawnSyncReturns<string>;
@@ -46,7 +63,7 @@ export function ffmpegSync(cmd: string, args: string[], options?: SpawnSyncOptio
   try {
     return spawnSync(cmd, args, { windowsHide: true, ...options });
   } finally {
-    release?.();
+    release();
   }
 }
 
@@ -96,6 +113,8 @@ export class FfmpegError extends Error {
   }
 }
 
+export class FfmpegMemoryError extends FfmpegError {}
+
 /** Runs `cmd` (ffmpeg's path, or 'ffprobe') with `args`; its stdout once it ends well. Fails with what it said when it
  * ends badly, when it shows no progress for `stallMs`, or with the signal's reason when stopped (it is killed). ffmpeg
  * is asked for progress lines (`-progress pipe:2`), so a long encode that is moving is never taken for a stalled one. */
@@ -139,15 +158,15 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
   }
   o.signal?.throwIfAborted();
   const isProbe = /ffprobe(\.exe)?$/.test(cmd);
-  const p = spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], {
-    windowsHide: true,
-    stdio: [o.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
-  });
-  trackFfmpeg(p, cmd);
+  const p = startFfmpeg(cmd, () =>
+    spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], {
+      windowsHide: true,
+      stdio: [o.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+    }),
+  );
   live.add(p);
   // it may stop reading once it has what it needs (one picture): how it ends says whether that went well
   p.stdin?.on('error', () => {}).end(o.input);
-  if (p.pid) placed?.(p.pid);
   if (o.background && p.pid) {
     try {
       os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW);
@@ -198,7 +217,13 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
       moved();
       lastFrame = Number(frame[1]);
       if (lastFrame > 0) clearTimeout(startup);
-      if (!why) o.progress?.(lastFrame);
+      if (!why) {
+        try {
+          o.progress?.(lastFrame);
+        } catch (error) {
+          end(error instanceof Error ? error : new Error(String(error)));
+        }
+      }
     } else if (time && Number(time[1]) > lastTime) {
       moved();
       lastTime = Number(time[1]);
@@ -224,6 +249,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
     poke();
   });
   try {
+    if (p.pid) placed?.(p.pid);
     for (;;) {
       const d = queue.shift();
       if (d) {

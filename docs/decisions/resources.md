@@ -133,13 +133,17 @@ class and the largest first); the borrowing is refused this time and tries again
 person's hand waits on (an extension panel opening), is granted from a small reserve past the pool (`NOW_RESERVE_GIB`,
 0.25 GiB) rather than refused. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
 speech process). The Node entry reports budget reservations. Resident memory can differ.
-FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent reserves an
-estimate through close (or synchronous return), using the proxy allowance for FFmpeg and the waveform
-allowance for ffprobe. Version checks do no media work. Proxy, clip still, waveform and speech jobs
+FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent claims
+512 MiB for FFmpeg or 102 MiB for ffprobe through holdMemory before starting the child. A refusal
+fails the call before spawn. A synchronous return or throw, a failed start or the child's close
+returns the claim. An error event alone can mean a failed kill, so it does not release the claim. Version checks do no media work. Proxy, clip still, waveform and speech jobs
 already include their decoders in the job reservation. The speech process and each extra reader use
 their existing places, including the parent’s reservation for the idle process between files.
-A first requested job allowed through an exhausted pool still records its estimate. These reservations
-reduce the next grant locally and on the device, without returning semaphore permits they never took.
+One prepaid decoder can run at a time per job scope. Nested calls share that place and overlapping
+decoders need separate claims. After the queue's other checks, an asked holdPlace request can proceed
+on refusal only when it is neither a proxy nor an extra reader and no non-later job is running locally.
+Later requests have their own admission path. This fallback reports its estimate through reserveChild,
+reducing local and peer room once without claiming a permit. It can exceed the device budget.
 
 TSX draws and kept sessions run
 `moga-gpu --memory-budget <pool bytes> <window bytes>`. The parent leaves the window share out of the pool

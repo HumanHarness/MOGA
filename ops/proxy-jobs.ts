@@ -148,9 +148,10 @@ function admit() {
     }
     // Keep 256 MiB free per writer even for a short proxy. The footage cache sets the long-term cap.
     if (proxy && (disk.get(dir) ?? Infinity) < (ahead.length + 1) * 256 * MIB) return 'disk';
-    if (!memoryFull) request.release = holdMemory(request.gib, extra ? { class: 'later', giveBack: () => askBack(request) } : {});
-    // Asked for by a person and with nothing else to wait on, it goes on as a render's first page does.
-    if (!request.release && !proxy && !extra && !ahead.length) request.release = reserveChild(Math.round(request.gib * 1024));
+    // A larger request may have failed this pass. Try this one's own claim before using the exception.
+    const firstAsked = !proxy && !extra && !ahead.length;
+    if (!memoryFull || firstAsked) request.release = holdMemory(request.gib, extra ? { class: 'later', giveBack: () => askBack(request) } : {});
+    if (!request.release && firstAsked) request.release = reserveChild(Math.round(request.gib * 1024));
     if (!request.release) {
       memoryFull = true;
       return 'memory';

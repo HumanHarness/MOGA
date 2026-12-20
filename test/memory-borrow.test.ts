@@ -13,15 +13,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { holdMemory, holdPages, poolState } from './ops/memory-lease.ts';
+import { startFfmpeg } from './ops/ffmpeg.ts';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { forgetOthers } from './ops/memory-ledger.ts';
 const read = fs.readdirSync;
 let release;
 for await (const op of createInterface({input: process.stdin})) {
-  if (op === 'pause' || op === 'published') {
+  if (op === 'pause' || op === 'media' || op === 'published') {
     forgetOthers();
     fs.readdirSync = function(dir, ...args) {
       const names = read(dir, ...args);
-      if (path.basename(dir) === 'memory' && (op === 'pause' || names.some(name => name.startsWith(process.pid + '.') && name.endsWith('.claim')))) {
+      if (path.basename(dir) === 'memory' && (op !== 'published' || names.some(name => name.startsWith(process.pid + '.') && name.endsWith('.claim')))) {
         fs.readdirSync = read;
         console.log('read');
         const gate = path.join(process.env.MOGA_HOME, String(process.pid));
@@ -34,7 +37,16 @@ for await (const op of createInterface({input: process.stdin})) {
       return names;
     };
   }
-  if (op === 'release') { release?.(); release?.(); release = undefined; }
+  if (op === 'release') { await release?.(); await release?.(); release = undefined; }
+  else if (op === 'media' || op === 'probe') {
+    try {
+      const child = startFfmpeg('ffprobe', () => spawn(process.execPath, ['-e', 'process.stdin.resume()'], { windowsHide: true }));
+      const closed = once(child, 'close');
+      release = async () => { child.stdin.end(); await closed; };
+    } catch (error) {
+      if (!/Not enough memory/.test(error.message)) throw error;
+    }
+  }
   else if (op === 'pages') release = holdPages('page', 2).release;
   else if (op === 'now') release = holdMemory(0.0625, { class: 'now' });
   else if (op !== 'status' && !release) release = holdMemory(0.0625);
@@ -95,11 +107,39 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     await a.run('release');
     await b.run('release');
     cap(64);
+    // The smallest media claim is 102 MiB. With 64 left only the ordinary borrower fits.
+    for (const [room, mediaFirst] of [
+      [64, true],
+      [102, false],
+      [102, true],
+    ] as const) {
+      cap(room);
+      await Promise.all([a.pause(), b.pause('media')]);
+      const wins = mediaFirst && room >= 102;
+      const first = mediaFirst ? b : a;
+      const second = mediaFirst ? a : b;
+      assert.equal((await first.run('resume')).granted, mediaFirst ? wins : true);
+      assert.equal((await second.run('resume')).granted, mediaFirst ? !wins : false);
+      assert.equal(fs.readdirSync(dir).filter((name) => name.endsWith('.claim')).length, 1);
+      await Promise.all([a.run('release'), b.run('release')]);
+      assert.deepEqual(fs.readdirSync(dir), []);
+    }
+    // A live probe's claim and report must leave exactly 64 MiB, even across processes.
+    cap(166);
+    assert.equal((await b.run('probe')).granted, true);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, b.pid + '.json'), 'utf8')).mib, 102);
+    assert.equal((await a.run('take')).granted, true);
+    await Promise.all([a.run('release'), b.run('release')]);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    cap(64);
     // The old JSON alone still takes room, even with a warm display cache.
     const legacy = path.join(dir, process.pid + '.json');
     fs.writeFileSync(legacy, JSON.stringify({ pid: process.pid, what: 'node', at: Date.now(), mib: 64 }));
     assert.equal((await a.run('take')).granted, false);
+    cap(102);
+    assert.equal((await b.run('probe')).granted, false);
     fs.rmSync(legacy);
+    cap(64);
     // A new incarnation of the same PID can discard only the previous owner's file.
     const old = path.join(dir, a.pid + '.64.' + crypto.randomUUID() + '.claim');
     fs.writeFileSync(old, '');

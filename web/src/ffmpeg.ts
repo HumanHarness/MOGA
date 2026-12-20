@@ -19,6 +19,7 @@ export class FfmpegError extends Error {
     this.cmd = cmd;
   }
 }
+export class FfmpegMemoryError extends FfmpegError {}
 const refused = (cmd: string) => new FfmpegError(cmd, 'a browser tab cannot run it: it needs the MOGA desktop app (or `npx moga-studio`)');
 export function runFfmpeg(cmd: string, _args: string[], _o: { signal?: AbortSignal; stallMs?: number } = {}): Promise<string> {
   return Promise.reject(refused(cmd));
@@ -37,8 +38,8 @@ export function placeChildren(_place: (pid: number) => void): void {}
 export function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
   return run();
 }
-export function trackFfmpeg<T>(child: T, _cmd: string): T {
-  return child;
+export function startFfmpeg<T>(cmd: string, _start: () => T): never {
+  throw refused(cmd);
 }
 export function ffmpegSync(cmd: string, _args: string[], _options?: unknown): never {
   throw refused(cmd);
