@@ -20,6 +20,7 @@ export const ERROR_CODES = {
   'account/signed_out': [],
   'hub/offline': [],
   'download/cancelled': [],
+  'download/gave_up': ['tries'],
   'cloud/full': ['used', 'quota'],
   'sync/access_ended': [],
   'sync/upgrade': [],
