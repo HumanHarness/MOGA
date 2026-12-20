@@ -2,15 +2,14 @@
 // the tab's HTTP cache, then transfer the bytes without encoding them in the Studio's JSON protocol.
 const engine = /^\/engine\/[a-f0-9]{12}\/moga_gpu_bg\.wasm$/;
 
-export function answerEngine(event: MessageEvent) {
+export function answerEngine(event: MessageEvent, build: string, load: () => Promise<ArrayBuffer>) {
   const port = event.ports[0];
   const path = event.data?.engineWasm;
-  if (!port || event.origin !== 'null' || typeof path !== 'string' || !engine.test(path)) return;
+  if (!port || event.origin !== 'null' || typeof path !== 'string' || path !== build || !engine.test(path)) return;
   port.postMessage('accepted');
-  void fetch(path, { credentials: 'omit', redirect: 'error' })
-    .then(async (response) => {
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const bytes = await response.arrayBuffer();
+  void load()
+    .then((saved) => {
+      const bytes = saved.slice(0);
       port.postMessage(bytes, [bytes]);
     })
     .catch(() => port.postMessage(null))

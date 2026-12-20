@@ -40,7 +40,9 @@ globalThis.heard = [];
 globalThis.standIn = (async () => {
   const market = location.search === '?market';
   let tsx;
-  if (!market) {
+  if (!market && performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+    tsx = await op('read_tsx', {});
+  } else if (!market) {
     const put = await op('put_composition', { name: 'card', composition: ${JSON.stringify(doc)} });
     if (!put.ok) return put;
     // converted as a project in JSON is when it opens (convertOnOpen, which has run for this one already)
@@ -109,7 +111,7 @@ test("the engine's page in a frame of no origin loads a composition through the 
   assert.deepEqual(got.result.compositions, ['compositions/card.tsx']);
   assert.equal(got.result.stage.type, 'loaded', `${got.result.stage.message ?? ''}\nheard: ${heard.join(', ')}\nerrors: ${errors.join('\n')}`);
   assert.equal(got.result.stage.width, 640);
-  // Only the tab can reuse the HTTP cache when the Studio replaces its sandbox.
+  // Only the tab downloads the build. Reopening the site reuses its verified copy.
   assert.equal(builds.length, 1);
   assert.match(builds[0]!, /^\/engine\/[a-f0-9]{12}\/moga_gpu_bg\.wasm$/);
   // the source came through the Studio, not from the frame itself
@@ -140,6 +142,12 @@ test("the engine's page in a frame of no origin loads a composition through the 
   assert.ok(await yellow(100, 180), 'the card is drawn where it was tuned to');
   const after = await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard);
   assert.equal(after.filter((h) => h.startsWith('fetch api/engine-source')).length, sources, after.join(', '));
+  assert.ok(await page.evaluate(async (url) => !!(await caches.match(url)), builds[0]!));
+  await page.reload();
+  await page.waitForFunction(() => 'standIn' in globalThis, null, { timeout: 90_000 });
+  const reopened = await page.evaluate(() => (globalThis as unknown as { standIn: Promise<Answer> }).standIn);
+  assert.equal(reopened.result?.stage.type, 'loaded', reopened.error);
+  assert.equal(builds.length, 1);
   await page.close();
 });
 

@@ -5,6 +5,7 @@ import { log, setSource } from '../../core/log.ts';
 import { keepAlive } from './alive.ts';
 import { engineInWorker, startEngineWorker, type EngineAsk as Ask } from './engine-host.ts';
 import { steadyComposition } from './ime.ts';
+import { engine } from './engine-build.ts';
 import { answerEngine } from '../../runtime/stage-engine-wasm.ts';
 import { quietMenu } from '../../runtime/quiet-menu.ts';
 import type { BootStep } from './boot-tile.ts';
@@ -38,6 +39,10 @@ async function run() {
     if (progress) progress.noWebGpu();
     else throw new Error('this browser has no WebGPU');
     return;
+  }
+  if (engine) {
+    window.addEventListener('message', (event) => answerEngine(event, engine.path, engine.load));
+    void engine.load().catch(() => log('warn', 'engine.prefetch', { msg: 'Will retry on demand' }));
   }
   // the projects live in this site's storage: asked to be kept, the browser does not clear it when the disk runs short
   // (only the person can); what is kept within its share is budget.ts's part
@@ -206,7 +211,6 @@ async function startInPage() {
 
 // from the loading tile on: a right click shows the Studio's menus, a field's or a selection's, never the browser's own
 quietMenu(window);
-window.addEventListener('message', answerEngine);
 
 run().catch((e: Error) => {
   progress?.fail(e.message);
