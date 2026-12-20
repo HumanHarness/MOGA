@@ -4,6 +4,7 @@
 // picture or a video for a picture effect, anything but a sound clip for a sound effect) is shown faded and says why.
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
+import { compLayers } from '../../core/tsx-dependencies.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { Chip } from '../ui/chip';
 import { effectFits, applyEffect } from './palette-effects';
@@ -12,19 +13,11 @@ import { nodeIcon } from './node-look';
 import { tsxOpen } from './tsx-open';
 import { reveal } from './tsx-nodes';
 
-/** The composition's layers and elements, nested ones after the one holding them. */
-function layersOf(els: TsxEl[]): TsxEl[] {
-  return els.flatMap((e) =>
-    e.tag === 'Layer' || e.tag === 'Group'
-      ? [...(e.tag === 'Layer' ? [e] : []), ...layersOf(e.children.filter((c) => c.tag === 'Layer' || c.tag === 'Group'))]
-      : ['Image', 'Video', 'Text', 'Audio'].includes(e.tag)
-        ? [e]
-        : [],
-  );
-}
-
 export function EffectTargets(props: { effect: () => string | undefined; done: () => void }) {
-  const layers = () => layersOf(tsxOpen()?.tree.root[0]?.children ?? []);
+  const layers = () => {
+    const tree = tsxOpen()?.tree;
+    return tree ? compLayers(tree).filter((l) => ['Layer', 'Text', 'Image', 'Video', 'Audio'].includes(l.tag)) : [];
+  };
   const sound = () => isSoundEffect(props.effect() ?? '');
   const takes = (l: TsxEl) => effectFits(props.effect() ?? '', l);
   return (
