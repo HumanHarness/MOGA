@@ -196,6 +196,7 @@ test/hub-counts.test.ts
 test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
+test/hub-org-ending.test.ts
 test/hub-org-hand.test.ts
 test/hub-org-paging.test.ts
 test/hub-orgs.test.ts
@@ -228,6 +229,7 @@ test/labels.test.ts
 test/large-project-sync.test.ts
 test/launch.test.ts
 test/layer-cst.test.ts
+test/layer-edits-monkey.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
@@ -419,6 +421,7 @@ test/take-recording.test.ts
 test/test-lists.test.ts
 test/test-temp.test.ts
 test/text-animator.test.ts
+test/text-effects-monkey.test.ts
 test/time-view.test.ts
 test/timeline-add.test.ts
 test/timeline-audio.test.ts

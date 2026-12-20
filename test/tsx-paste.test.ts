@@ -76,3 +76,54 @@ test('slip_elements shows a video from further in, and refuses before its start 
   await assert.rejects(run('slip_elements', { elements: ['clip'], by: -60 }), /before its source/);
   await assert.rejects(run('slip_elements', { elements: ['plate'], by: 1 }), /plays no source/);
 });
+
+test('cut keeps a TSX source version for repeated pastes and refuses a node before deleting it', async () => {
+  const { run, root, ctx } = project();
+  const before = root();
+  await assert.rejects(run('delete_elements', { elements: ['card/plate'], cut: true }), /inside/);
+  assert.deepEqual(root(), before);
+  const cut = await run('delete_elements', { elements: ['clip', 'card'], cut: true });
+  assert.ok(cut && typeof cut === 'object' && 'fromVersion' in cut && typeof cut.fromVersion === 'string');
+  assert.equal(root().children.length, 0);
+  const paste = { elements: ['clip', 'card'], fromVersion: cut.fromVersion, at: 3 };
+  await run('paste_elements', paste);
+  assert.deepEqual(
+    root().children.map((c) => [c.id, c.attrs.start]),
+    [
+      ['card', '{3}'],
+      ['clip', '{4}'],
+    ],
+  );
+  assert.deepEqual(root().children[0]!.children, before.children[0]!.children);
+  await run('paste_elements', { ...paste, at: 6 });
+  assert.deepEqual(
+    root().children.map((c) => c.id),
+    ['card', 'clip', 'card-2', 'clip-2'],
+  );
+  for (let n = 0; n < 3; n++) await registry.run('undo', {}, ctx);
+  assert.deepEqual(root(), before);
+});
+
+test('a copied layer survives deletion and a stale cut or split leaves a changed file intact', async () => {
+  const { run, root } = project();
+  await run('paste_elements', { elements: ['card'], at: 4 });
+  const rows = await run('timeline_rows', {});
+  assert.ok(rows && typeof rows === 'object' && 'version' in rows && typeof rows.version === 'string');
+  const before = root().children[0]!;
+  await run('delete_elements', { elements: ['card'] });
+  const after = root();
+  await assert.rejects(run('delete_elements', { elements: ['clip'], cut: true, base: rows.version }), /changed/);
+  await assert.rejects(run('split_element', { element: 'clip', at: 3, base: rows.version }), /changed/);
+  assert.deepEqual(root(), after);
+  await run('paste_elements', { elements: ['card'], fromVersion: rows.version, at: 6 });
+  assert.deepEqual(root().children.at(-1)!.children, before.children);
+});
+
+test('a locked layer cannot be split or cut as part of a selection', async () => {
+  const { run, root, dir } = project();
+  fs.writeFileSync(path.join(dir, 'compositions/film.tsx'), SOURCE.replace('id="card"', 'id="card" locked={true}'));
+  const before = root();
+  await assert.rejects(run('delete_elements', { elements: ['clip', 'card'], cut: true }), /locked/);
+  await assert.rejects(run('split_element', { element: 'card', at: 2 }), /locked/);
+  assert.deepEqual(root(), before);
+});

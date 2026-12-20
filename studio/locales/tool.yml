@@ -2002,6 +2002,16 @@ tool.hub_plan:
   de: 'Tarif festlegen'
   fr: 'Définir l’offre'
   pt: 'Definir plano'
+tool.hub_org_ending:
+  en: 'Retry or clear an organization removal'
+  zh: '重试或清除组织移除'
+  zh-Hant: '重試或清除組織移除'
+  ja: '組織からの削除を再試行・解除'
+  ko: '조직 제거 재시도 또는 해제'
+  es: 'Reintentar o borrar una baja de organización'
+  de: 'Organisationsentfernung wiederholen oder löschen'
+  fr: 'Relancer ou effacer un retrait d’organisation'
+  pt: 'Repetir ou limpar remoção da organização'
 tool.separate_compositions:
   en: 'Split into composition files'
   zh: '拆成独立合成文件'
