@@ -353,8 +353,14 @@ pub fn boxes(
         // through() paints Glow and Shadow copies before the picture. Only the picture supplies
         // editable boxes. Keep repeated draws once per containing path, including nested layers.
         let within = holding(every, m);
-        if within.iter().any(|id| id.ends_with(":shape"))
-            || out.iter().any(|b| b.id == m.id && b.within == within)
+        if within.iter().any(|id| {
+            id.strip_suffix(":shape").is_some_and(|owner| {
+                within.iter().any(|ancestor| ancestor == owner)
+                    && every
+                        .iter()
+                        .any(|sibling| sibling.id.strip_suffix(":picture") == Some(owner))
+            })
+        }) || out.iter().any(|b| b.id == m.id && b.within == within)
         {
             continue;
         }

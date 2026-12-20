@@ -81,38 +81,46 @@ function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
   // The compiler draws an effect's source twice. Index the picture under the original layer,
   // without its synthetic wrapper. Only shared ids need their full path.
-  const entries: { id: string; parent: string; el: TsxElement; start: number; end: number | undefined }[] = [];
+  const owners = new Map<string, string>();
+  const entries: { id: string; parent: string; path: string; el: TsxElement; start: number; end: number | undefined }[] = [];
   const ids = new Set<string>();
   const shared = new Set<string>();
-  const walk = (list: TsxElement[], parent: string, at: number, until: number | undefined) => {
-    for (const el of list) {
+  const walk = (list: TsxElement[], parent: string, prefix: string, at: number, until: number | undefined) => {
+    for (let k = 0; k < list.length; k++) {
+      const el = list[k]!;
       const id = el.id;
-      if (id.endsWith(':shape')) continue;
-      if (id.endsWith(':picture')) {
-        walk(el.children ?? [], parent, at, until);
-        continue;
-      }
+      const path = prefix + id;
+      // through() lowers Glow and Shadow to this pair. The suffixes alone are legal authored ids.
+      const picture = list[k + 1];
+      const effect = picture?.id === id + ':picture' && el.children?.[0]?.id === id + ':shape';
       const start = at + (el.start ?? 0);
       const end = el.duration !== undefined ? start + el.duration : el.start === undefined ? until : undefined;
       if (ids.has(id)) shared.add(id);
       ids.add(id);
-      entries.push({ id, parent, el, start, end });
-      walk(el.children ?? [], parent ? parent + '/' + id : id, start, end);
+      entries.push({ id, parent, path, el, start, end });
+      if (effect) {
+        k++;
+        walk(picture.children ?? [], parent, prefix + picture.id + '/', at, until);
+        continue;
+      }
+      walk(el.children ?? [], parent ? parent + '/' + id : id, path + '/', start, end);
     }
   };
-  walk(els, '', 0, duration);
-  for (const { id, parent, el, start, end } of entries) {
+  walk(els, '', '', 0, duration);
+  for (const { id, parent, path, el, start, end } of entries) {
     const name = parent && shared.has(id) ? parent + '/' + id : id;
     const direct = parent.split('/').at(-1)!;
+    const owner = shared.has(direct) ? parent : direct;
+    if (parent) owners.set(path, owner);
     by.set(name, {
       kind: el.kind,
       start,
       ...(end !== undefined ? { end } : {}),
-      ...(parent ? { in: shared.has(direct) ? parent : direct } : {}),
+      ...(parent ? { in: owner } : {}),
       ...(el.composition ? { composition: el.composition } : {}),
     });
   }
-  return by;
+  return { by, owners };
 }
 
 /** The axis-aligned box around a drawn element's corners, in whole composition pixels. */
@@ -130,15 +138,15 @@ type Compiled = Awaited<ReturnType<typeof compiled>>['composition'];
 
 /** What is drawn at t (one time or a list), or through the stretch from t to `to`: each element with its box and where
  * it sits in the frame. */
-async function drawn(ctx: Context, rel: string, c: Compiled, by: ReturnType<typeof index>, i: TsxReadInput & { t: Time | Time[] }) {
+async function drawn(ctx: Context, rel: string, c: Compiled, { by, owners }: ReturnType<typeof index>, i: TsxReadInput & { t: Time | Time[] }) {
   const last = Math.max(0, Math.round(c.duration * c.fps) - 1);
   const seconds = (t: Time) => Math.min(last, Math.max(0, Math.round(toFrames(t, c.fps)))) / c.fps;
   const shown = (frame: TsxBox[]) =>
     frame
       .filter((b) => b.visible)
       .map((b) => {
-        const path = [...b.within].reverse().filter((id) => !id.endsWith(':picture'));
-        const parent = (by.get([...path, b.id].join('/')) ?? by.get(b.id))?.in;
+        const path = [...b.within].reverse().concat(b.id).join('/');
+        const parent = owners.get(path) ?? by.get(b.id)?.in;
         return { element: b.id, ...(parent ? { in: parent } : {}), box: boxOf(b), asset: null, good: [], bad: [] };
       })
       .filter((e) => !i.region || overlaps(e.box, i.region));
@@ -205,7 +213,8 @@ export async function tsxElementsAt(ctx: Context, rel: string, i: TsxReadInput &
 export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): Promise<TimelineResult> {
   const c = (await compiled(ctx, rel)).composition;
   const size = { width: c.width, height: c.height };
-  const by = index(c.elements, c.duration);
+  const indexed = index(c.elements, c.duration);
+  const { by } = indexed;
   let whole: { path: string; tsx: TsxElementInfo } | undefined;
   if (i.element) {
     const tree = readTsx(ctx.project.dir, rel).tree;
@@ -219,7 +228,7 @@ export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): P
   // an element alone: where it sits half-way through its time, so one call answers "where is it"
   const t = i.t ?? (whole ? +(((whole.tsx.start ?? 0) + (whole.tsx.end ?? c.duration)) / 2).toFixed(3) : undefined);
   if (t === undefined) return overview(rel, c, by);
-  const at = await drawn(ctx, rel, c, by, { ...i, t });
+  const at = await drawn(ctx, rel, c, indexed, { ...i, t });
   if (whole) return { size, at, element: whole };
   return Array.isArray(at) ? at : { size, ...at };
 }
@@ -250,7 +259,7 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
 const nestedName = (file?: string) => /(?:^|\/)compositions\/([^/]+)\.tsx$/.exec(file ?? '')?.[1] ?? null;
 
 /** `timeline` without a time: the composition's format, and a track for each element with when it is on screen. */
-function overview(rel: string, c: { width: number; height: number; fps: number; duration: number }, by: ReturnType<typeof index>): TimelineOverview {
+function overview(rel: string, c: { width: number; height: number; fps: number; duration: number }, by: ReturnType<typeof index>['by']): TimelineOverview {
   return {
     composition: rel,
     asset: null,
@@ -314,7 +323,7 @@ export async function tsxElementParams(
   if ('why' in found) throw refused(found);
   const el = found.el;
   const path = found.path.slice(1).join('/');
-  const by = index(c.elements, c.duration);
+  const { by } = index(c.elements, c.duration);
   const known = by.get(path) ?? by.get(el.id);
   // A split keeps the node ids of both layers. Only the full path identifies which clock and values to read.
   const shared = found.path.length > 2 && 'why' in findElement(tree, el.id);
@@ -480,7 +489,7 @@ export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionU
     walk(tree.root, '');
     if (!placed.length) continue;
     const s = await compileTsx(dir, f);
-    const by = s.composition ? index(s.composition.elements, s.composition.duration) : new Map<string, { start?: number; end?: number }>();
+    const by = s.composition ? index(s.composition.elements, s.composition.duration).by : new Map<string, { start?: number; end?: number }>();
     for (const p of placed)
       uses.push({ composition: f, element: p.id, in: p.in, start: by.get(p.id)?.start ?? 0, end: by.get(p.id)?.end ?? s.composition?.duration ?? 0 });
   }

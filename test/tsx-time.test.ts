@@ -522,3 +522,25 @@ for (const effects of ['plain', 'glow', 'shadow', 'both']) {
     assert.equal(params.now!.w, 90);
   });
 }
+
+test('ordinary groups named like effect wrappers keep their children and timeline ownership', async () => {
+  const dir = tmpProject(),
+    rel = 'compositions/film.tsx';
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, rel),
+    `export default <Composition id="film" width={640} height={480} duration={3} fps={30}>
+    <Group id="a:shape"><Rect id="r" x={50} y={50} w={40} h={40} /></Group>
+    <Group id="b:picture"><Rect id="s" x={100} y={100} w={30} h={30} /></Group>
+  </Composition>`,
+  );
+  const ctx = createContext(dir);
+  const frame = (await registry.run('elements_at', { composition: 'film', t: 1 }, ctx)) as PlacedFrame;
+  assert.deepEqual(
+    frame.elements.filter((e) => ['r', 's'].includes(e.element)).map((e) => [e.element, e.in, e.box.w]),
+    [
+      ['r', 'a:shape', 40],
+      ['s', 'b:picture', 30],
+    ],
+  );
+});
