@@ -16,7 +16,7 @@ import { FetchStamps, KeyWait, livePointer, sameOnDisk } from './live-sealed.ts'
 import { dropLater } from './media-later.ts';
 import { namesWithCopies } from './media-ids.ts';
 import { flightOf, move, refusedOf, stateOf, unsureOf, type Link } from './live-link.ts';
-import { agreement, CopyKeep, resumeFiles, support } from './live-keep.ts';
+import { agreement, CopyKeep, KeepFailed, resumeFiles, support } from './live-keep.ts';
 import { TurnStream } from './live-turn.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { LiveUndo } from './live-undo.ts';
@@ -272,7 +272,7 @@ export class LiveSync {
     this.chain = this.chain
       .then(fn)
       .then(() => this.asks.advance())
-      .catch(() => {});
+      .catch((e) => (e instanceof KeepFailed ? this.receive({ t: 'error', error: e.message }) : undefined));
   }
   private lock<T>(fn: () => T): Promise<T> {
     return this.o.lock ? this.o.lock(fn) : Promise.resolve(fn());

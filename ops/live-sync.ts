@@ -49,7 +49,7 @@ import { personsEdits, theirEdits } from './live-fence.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
-import { ownCopy, copyRecord, readAgreed, SyncBusy, syncDir, roomsFile, agreedFile, copyFile, forgetAgreed } from './live-owner.ts';
+import * as owner from './live-owner.ts';
 import { coded } from '../core/error-code.ts';
 
 export { LiveSync, type Agreed, type CopyRecord, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
@@ -59,14 +59,14 @@ export { LiveSync, type Agreed, type CopyRecord, type LiveSyncOptions, type Medi
 type Rooms = Record<string, string | false>;
 function rooms(): Rooms {
   try {
-    return JSON.parse(fs.readFileSync(roomsFile(), 'utf8')) as Rooms;
+    return JSON.parse(fs.readFileSync(owner.roomsFile(), 'utf8')) as Rooms;
   } catch {
     return {};
   }
 }
 function saveRooms(r: Rooms) {
-  fs.mkdirSync(syncDir(), { recursive: true });
-  fs.writeFileSync(roomsFile(), JSON.stringify(r, null, 2) + '\n');
+  fs.mkdirSync(owner.syncDir(), { recursive: true });
+  fs.writeFileSync(owner.roomsFile(), JSON.stringify(r, null, 2) + '\n');
 }
 // a project moved to another folder keeps the room it joined
 onMoved.add((from, to) => {
@@ -346,9 +346,11 @@ function viewOf(dir: string): ShareView | null {
 
 function begin(dir: string, room: string): LiveSync {
   end(dir);
-  const release = host.keep && !viewOf(dir) ? ownCopy(copyFile(room) + '.lock') : () => {};
+  const release = host.keep && !viewOf(dir) ? owner.ownCopy(owner.copyFile(room) + '.lock') : () => {};
   try {
-    return openCopy(dir, room, release);
+    const sync = openCopy(dir, room, release);
+    owner.blockedCopies.delete(room);
+    return sync;
   } catch (e) {
     release();
     throw e;
@@ -364,7 +366,7 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
   // a viewer keeps nothing agreed (its owner's copy on this computer may share the room): it takes the room whole on
   // joining, and sends nothing (live-copy.ts share)
   const view = viewOf(dir);
-  const kept = view ? null : readAgreed(agreedFile(room));
+  const kept = view ? null : owner.readAgreed(owner.agreedFile(room));
   const keep = view ? undefined : host.keep;
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
@@ -409,14 +411,13 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
       sent = history.head(project)!.id;
     },
     agreed: kept,
-    ...(keep ? copyRecord(room, keep, isClosed, () => last) : {}),
+    ...(keep ? owner.copyRecord(room, keep, isClosed, () => last, kept) : {}),
     onAgreed: (a) => {
       if (view || closed) return;
       last = a;
       saving ??= setTimeout(() => {
         saving = null;
-        fs.mkdirSync(syncDir(), { recursive: true });
-        fs.writeFileSync(agreedFile(room), JSON.stringify({ ...last, through: sent }));
+        owner.saveAgreement(room, JSON.stringify({ ...last, through: sent }), keep);
       }, 500);
     },
     onRemote: (files) => reportRemote(dir, files),
@@ -621,7 +622,7 @@ export async function setLiveSync(
   if (roomOf(dir) !== name) {
     // joining another room: what this copy agreed with its old room says nothing about the new one
     const was = roomOf(dir);
-    if (was) forgetAgreed(was);
+    if (was) owner.forgetAgreed(was);
     r[id] = name;
     saveRooms(r);
   }
@@ -636,7 +637,7 @@ export function forgetRoom(room: string) {
   const r = rooms();
   const left = Object.entries(r).filter(([, v]) => v !== room);
   if (left.length !== Object.keys(r).length) saveRooms(Object.fromEntries(left));
-  forgetAgreed(room);
+  owner.forgetAgreed(room);
 }
 
 /** The room a project syncs with: the one it joined, else its own cloud project's, else the one the public link it was
@@ -677,11 +678,12 @@ export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; delete
   if (live) return r?.paused ? { ...live, paused: true } : live;
   const k = keptLink(dir);
   if (!room || k?.state === 'left') return { state: 'off', ...(k?.state === 'left' ? { deleted: k.at } : {}) };
+  if (host.on && owner.blockedCopies.has(room)) return { room, state: 'error', rev: 0, error: owner.blockedCopies.get(room) };
   // its first save still on its way (新建工程 in the cloud, a turn-on): the room is joined once it lands (cloud_save,
   // setLiveSync), so it is getting there, not offline
   const status: SyncStatus = firstSaveRunning(dir)
     ? { room, state: 'connecting', rev: 0, joining: true }
-    : { room, state: 'offline', rev: readAgreed(agreedFile(room))?.rev ?? 0 };
+    : { room, state: 'offline', rev: owner.readAgreed(owner.agreedFile(room))?.rev ?? 0 };
   // a CLI command or an agent's MCP server only edits the files (sync.md, "On a computer"): it cannot see the room, so
   // it says who can instead of reading as a project that lost its connection
   return host.on
@@ -753,7 +755,8 @@ export function resumeLiveSync(dir: string) {
     try {
       begin(dir, room);
     } catch (e) {
-      if (!(e instanceof SyncBusy)) throw e; // keepLive retries after the owner exits
+      if (e instanceof owner.DamagedCopy) owner.blockedCopies.set(room, e.message);
+      else if (!(e instanceof owner.SyncBusy)) throw e; // keepLive retries after the owner exits
     }
   }
 }

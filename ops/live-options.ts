@@ -144,7 +144,7 @@ export type LiveSyncOptions = {
   copy?: CopyRecord | null;
   /** Keeps who this copy is where it outlives the process, resolving once it is there to stay: before each change goes
    * out, and once that change's fate is known. Absent: a new id each start (a browser tab, whose storage another tab of
-   * the same browser shares, so it may not claim one id). A failure stops keeping it for as long as this copy runs. */
+   * the same browser shares, so it may not claim one id). A failed save stops the send until reconnect. */
   keep?: (c: CopyRecord) => Promise<void>;
   /** Told what the room and this copy agree on now, to keep it. */
   onAgreed?: (a: Agreed) => void;

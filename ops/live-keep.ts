@@ -55,6 +55,12 @@ export function agreement(
   };
 }
 
+export class KeepFailed extends Error {
+  constructor() {
+    super('Unable to save the sync record. Check local storage and reconnect.');
+  }
+}
+
 export class CopyKeep {
   /** A new copy or a copy upgrading a partial shadow needs the entire project. Every other
    * returning copy asks for changes since its revision. Both fence their last attempted write. */
@@ -146,7 +152,7 @@ export class CopyKeep {
     const flight: Flight = { seq: ++this.seq, changes, ...(refactor ? { refactor } : {}), ...(lease ? { lease } : {}) };
     this.last = flight;
     this.unsure = true;
-    await this.checkpoint();
+    if (this.keep && !(await this.checkpoint())) throw new KeepFailed();
     return flight;
   }
 
@@ -161,8 +167,8 @@ export class CopyKeep {
    * sent is written here, else a later value of another copy's would be taken for one made here on the next start. */
   async settle(link: Link) {
     if (!this.unsure || unsureOf(link) || flightOf(link)) return;
+    if (this.keep && !(await this.put({ id: this.id, seq: this.seq }))) throw new KeepFailed();
     this.unsure = false;
-    await this.put({ id: this.id, seq: this.seq });
   }
 
   // The phone writes through asynchronously. A settlement or completion
@@ -178,7 +184,6 @@ export class CopyKeep {
         await this.keep(next);
         return true;
       } catch {
-        if (!next.active) this.keep = undefined;
         return false;
       }
     });

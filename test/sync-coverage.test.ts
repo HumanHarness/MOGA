@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { killDuringSave } from './live-save-fault.ts';
 import path from 'node:path';
 // Every operation declaring a write needs a decision. Paths below exercise a representative output
 // per family, not a claim to have called every operation. Actual writes are checked separately.
@@ -90,21 +90,7 @@ test('a refused rename and SIGKILL cannot truncate an active copy or its agreeme
     [agreedFile(room), { rev: 1, files: {} }],
   ] as const) {
     fs.writeFileSync(file, JSON.stringify(value));
-    const r = spawnSync(process.execPath, [
-      '--input-type=module',
-      '-e',
-      `
- import fs from 'node:fs';
- import { writeFileAtomic } from './ops/write-atomic.ts';
- const file=process.argv[1],write=fs.writeFileSync;
- let attempts=0;
- fs.renameSync=()=>{attempts++;throw Object.assign(new Error('busy'),{code:'EPERM'})};
- fs.writeFileSync=(f,...args)=>{if(f===file){fs.openSync(file,'w');process.kill(process.pid,'SIGKILL')}return write(f,...args)};
- try{writeFileAtomic(file,'{}',{durable:true})}catch(e){if(e.code==='EPERM'&&attempts===6)process.kill(process.pid,'SIGKILL');throw e}
- `,
-      file,
-    ]);
-    assert.equal(r.signal, 'SIGKILL', r.stderr.toString());
+    killDuringSave(file);
     assert.equal(fs.readFileSync(file, 'utf8'), JSON.stringify(value));
   }
   assert.deepEqual(readCopy(copyFile(room)), copy);
@@ -117,4 +103,27 @@ test('an unreadable ownership record never starts a fresh sender', () => {
     fs.writeFileSync(file, body);
     assert.throws(() => readCopy(file));
   }
+});
+
+test('a legacy record still opens, but an active lease requires a readable baseline', () => {
+  const room = crypto.randomUUID(),
+    file = copyFile(room);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const legacy = { id: 'copy-one', seq: 2, ran: ['ask-old'], unsure: { seq: 2, changes: [{ file: 'moga.json', path: [], value: {} }] } };
+  const open = () =>
+    copyRecord(
+      room,
+      async () => {},
+      () => false,
+      () => null,
+    );
+  fs.writeFileSync(file, JSON.stringify(legacy));
+  assert.deepEqual(open().copy, legacy);
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...legacy, active: { ask: 'ask-next', epoch: 1, chat: 'chat', message: 'ask-next', since: new Date().toISOString() } }),
+  );
+  assert.throws(open);
+  fs.writeFileSync(agreedFile(room), '{}');
+  assert.throws(open);
 });

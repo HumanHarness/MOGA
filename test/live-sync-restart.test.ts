@@ -253,3 +253,24 @@ test('a fence past the copy’s own numbers: its next change is answered at once
   two.stop();
   twin.stop();
 });
+
+test('a failed copy save stops the send and reconnect retries the pending edit', async (t) => {
+  const room = memoryRoom();
+  let full = true;
+  const c = new LiveSync(project({ [F]: start }), 'failed-save', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    keep: async () => {
+      if (full) throw Error('disk full');
+    },
+  }).start();
+  t.after(() => c.stop());
+  await idle(c);
+  assert.equal(c.state, 'error');
+  assert.equal(room.saved.files[F], undefined);
+  full = false;
+  c.rejoin();
+  await idle(c);
+  assert.partialDeepStrictEqual(room.saved.files[F], start);
+});

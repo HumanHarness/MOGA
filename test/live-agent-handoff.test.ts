@@ -7,9 +7,6 @@
 //
 // The home takes each ask under a lease from the room (hub/room-asks.ts), and the room fences what a lease that is not
 // current sends; formal/agent/Takeover.tla is the design. Whose writes are the run's: test/live-agent-attribution.test.ts.
-//
-//   node --import ./test/home.ts --test --test-concurrency=1 test/live-agent-handoff.test.ts
-//   SCHEDULE_SEED=2 node --import ./test/home.ts --test test/live-agent-handoff.test.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +17,7 @@ import { LEASE_MS, RoomAsks } from '../hub/room-asks.ts';
 import { noteFenced } from '../ops/live-fence.ts';
 import { adopt, liveAbandon, liveAsk } from '../ops/live-sync.ts';
 import type { LeaseWhy } from '../core/sync-patch.ts';
-import { askState, gate, homeDevice, mac, runHere, runs, sender, shown, until, waits, web } from './live-ask-devices.ts';
+import { interruptSave, askState, gate, homeDevice, mac, runHere, runs, sender, shown, until, waits, web } from './live-ask-devices.ts';
 import { schedules } from './collaboration-seeds.ts';
 
 // ---- 1. The home process is killed, another copy may take over, the original comes back --------------------------
@@ -744,10 +741,10 @@ for (const at of ['executed', 'written'])
       await until(() => home.ran('caskg', 'written') === 1, 'reply saved');
     }
     await home.kill();
+    interruptSave(home.dir);
     const mine = 'compositions/mine.json';
     if (at === 'written') fs.writeFileSync(path.join(home.dir, mine), '{"personal":true}');
     // A separate local conversation and a later turn in this very chat
-    // belong to the person. Neither goes under the abandoned request.
     const chatFile = path.join(home.dir, 'chats/caskg.json');
     const chat = JSON.parse(fs.readFileSync(chatFile, 'utf8'));
     chat.messages.push({ id: 'personal', role: 'user', text: 'later' });
