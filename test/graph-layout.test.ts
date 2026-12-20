@@ -36,13 +36,14 @@ test('a splice in scattered rows never moves the source or puts a moved box over
   let state = 2292;
   const point = () => Math.round(((state = (state * 16807) % 2147483647) / 2147483647) * 800);
   for (const { name, l } of layers) {
-    const boxes = layerGraph(l, null).boxes;
+    const graph = layerGraph(l, null);
+    const boxes = graph.boxes;
     if (boxes.length < 3) continue;
     for (let i = 0; i < 12; i++) {
       const row = boxes.map((b) => ({ ...b, x: point(), y: point() }));
       const source = row[0]!;
       const node = row[1]!;
-      const changes = splicePlaces(row, node.id, source.id, { x: source.x + i, y: source.y });
+      const changes = splicePlaces({ ...graph, boxes: row }, node.id, source.id, { x: source.x + i, y: source.y });
       assert.ok(changes[node.id]);
       assert.equal(changes[source.id], undefined);
       const result = row.map((b) => ({ ...b, ...changes[b.id], w: BOX_W, h: boxHeight(b) }));
@@ -135,4 +136,23 @@ test('a note links to a box by the sides that face each other, its ends as near 
   assert.equal(c.y, 200);
   assert.equal(d.y, 120);
   assert.ok(c1.y < c.y);
+});
+
+test('short wires leave unrelated boxes and their group alone in either direction', () => {
+  const g = layerGraph(layers.find(({ name }) => name === 'layers.tsx title')!.l, null);
+  for (const direction of [1, -1]) {
+    const source = g.boxes.find((b) => b.id === 'title-draw')!;
+    source.x = 1500;
+    const target = g.boxes.find((b) => b.id === 'title-shadow')!;
+    target.x = source.x + direction * 248;
+    target.y = source.y;
+    const other = { ...source, id: 'other', x: source.x + direction * 496 };
+    const frame = { id: 'group', title: '', of: ['other'], x: other.x - 10, y: other.y - 10, w: BOX_W + 20, h: boxHeight(other) + 20, placed: true };
+    const boxes = [source, target, other, g.boxes.find((b) => b.id === 'title-glow')!];
+    const at = splicePlaces({ ...g, boxes, frames: [frame] }, 'title-glow', source.id, { x: source.x + direction * 100, y: source.y });
+    assert.equal(at.other, undefined);
+    assert.ok(direction * (at['title-glow']!.x - source.x) >= BOX_W);
+    assert.ok(direction * (at[target.id]!.x - at['title-glow']!.x) >= BOX_W);
+    for (const b of Object.values(at)) assert.ok(b.x + BOX_W <= frame.x || b.x >= frame.x + frame.w);
+  }
 });

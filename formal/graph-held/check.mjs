@@ -1,10 +1,10 @@
 // Model-checks formal/graph-held/GraphHeld.tla (one hand in the graph view: a box moved, a wire drawn, the view
 // scrolled; studio/features/graph-view.tsx, graph-gesture.ts, graph-surface.tsx, held-graph.ts) with TLC, once per
 // config, and compares each result with what the config is expected to give (EXPECT below); formal/tlc.mjs runs it.
-import path from 'node:path';
+
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 const EXPECT = {
   // the code: a box written once as it is let go and only when it moved, drawn where the hand put it until the write's
@@ -20,4 +20,6 @@ const EXPECT = {
   WriteRefused: 'RefusedLinkChangesNothing violated',
 };
 
-check(here, 'GraphHeld', EXPECT);
+check(here, 'GraphHeld', EXPECT, [
+  { module: 'Splice', expect: { Splice: 'pass', LateRelease: 'Paired violated', KeepPartial: 'Paired violated', Leak: 'Released violated' } },
+]);

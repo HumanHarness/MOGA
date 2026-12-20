@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { build } from 'esbuild';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { addNode, broken, chainAfter, deleteNodes, graphOf, linkNodes, setDrawn, unlinkNodes, type NodeEdit } from '../core/node-edits.ts';
@@ -276,14 +277,14 @@ test('a short wire makes room through the next boxes, leaving the source and oth
   const row = [node, 'title-shadow', 'title-out'];
   const next = boxes.map((b) => (b.id === 'title-out' ? { ...b, x: source.x + 2 * (BOX_W + 40) } : b));
   const other = { ...source, id: 'other', x: source.x + BOX_W, y: source.y + 2 * Math.max(...boxes.map(boxHeight)) };
-  const changes = splicePlaces([...next, other], node, source.id, { x: source.x + BOX_W / 2, y: source.y });
+  const changes = splicePlaces({ ...layerGraph(layer, null), boxes: [...next, other] }, node, source.id, { x: source.x + BOX_W / 2, y: source.y });
   assert.deepEqual(Object.keys(changes), row);
   let x = source.x;
   for (const id of row) {
     assert.ok(changes[id]!.x >= x + BOX_W);
     x = changes[id]!.x;
   }
-  assert.deepEqual(splicePlaces(next, node, source.id, { x: x + BOX_W, y: source.y }), {});
+  assert.deepEqual(splicePlaces({ ...layerGraph(layer, null), boxes: next }, node, source.id, { x: x + BOX_W, y: source.y }), {});
 });
 
 test('every fixture: an effect let go over each wire moves into the chain there, or the wire takes none', () => {
@@ -307,4 +308,124 @@ test('every fixture: an effect let go over each wire moves into the chain there,
     for (const n of graphOf(l).nodes) for (const w of g.wires) assert.equal(insertAsk(l, n.id, w), null);
   }
   assert.ok(moved > 0, 'some effect moved along a chain');
+});
+
+test('seed 2292: mount, grant, move, Escape, blur, terminate, release, unmount and late release', () => {
+  const actions = ['mount', 'grant', 'move', 'escape', 'blur', 'terminate', 'release', 'unmount', 'late'] as const;
+  let seed = 2292;
+  let bindings = 0;
+  let writes = 0;
+  let expected = 0;
+  let moved = false;
+  let held = false;
+  let hand: ReturnType<typeof dragSession> | undefined;
+  let stale: (() => void) | undefined;
+  let escape: (() => void) | undefined;
+  const mount = () =>
+    dragSession(
+      (cancel) => {
+        bindings++;
+        escape = cancel;
+        return () => {
+          bindings--;
+          escape = undefined;
+        };
+      },
+      (cancelled) => {
+        if (!cancelled && moved) writes++;
+      },
+    );
+  for (let step = 0; step < 5000; step++) {
+    seed = (seed * 16807) % 2147483647;
+    const action = actions[seed % actions.length]!;
+    if (action === 'mount') hand ??= mount();
+    else if (action === 'late') stale?.();
+    else if (hand) {
+      if (action === 'grant') {
+        if (!held) moved = false;
+        held = true;
+        hand.start();
+      } else if (action === 'move') {
+        if (hand.active()) moved = true;
+      } else {
+        if (action === 'release') {
+          if (held && moved) expected++;
+          hand.release();
+        } else if (action === 'escape') escape?.();
+        else hand.cancel();
+        held = false;
+        if (action === 'unmount') {
+          stale = hand.release;
+          hand = undefined;
+        }
+      }
+    }
+    assert.equal(bindings, Number(held), `step ${step} ${action}`);
+    assert.equal(writes, expected);
+    assert.equal(hand?.active() ?? false, held);
+  }
+  hand?.cancel();
+  assert.equal(bindings, 0);
+  assert.ok(expected > 0);
+});
+
+test('the mounted drag restores edge pan, releases Escape and ignores late events on every cancellation path', async () => {
+  // Run the Studio responder with a headless host for focus, cleanup and keys.
+  const bundle = await build({
+    stdin: {
+      contents: "export { drag, gestureNow } from './graph-surface.tsx'; export { unmount, keys } from 'nsh';",
+      resolveDir: path.join(import.meta.dirname, '../studio/features'),
+    },
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+    tsconfigRaw: {},
+    plugins: [
+      {
+        name: 'headless-graph',
+        setup(builder) {
+          builder.onResolve({ filter: /^(nsh|\.\.\/(scope|ui\/(zoom|cursors)))$/ }, () => ({ path: 'host', namespace: 'host' }));
+          builder.onLoad({ filter: /.*/, namespace: 'host' }, () => ({
+            contents: `
+            let dispose;
+            export const cleanup = f => dispose = f, unmount = () => dispose();
+            export const keys = new Set(), keymap = { bind(k, f) { keys.add(f); return () => keys.delete(f); } };
+            export const scoped = x => Object.assign(() => x, { set: v => x = v });
+            export const signal = scoped, inContent = e => e, dragCursor = () => {}, View = () => {};
+          `,
+          }));
+        },
+      },
+    ],
+  });
+  const { drag, gestureNow, unmount, keys } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0]!.contents).toString('base64'));
+  for (const reason of ['blur', 'unmount', 'terminate', 'escape']) {
+    let pan = { x: 20, y: 20 };
+    let focused = false;
+    const events: string[] = [];
+    const { props } = drag({ pan: () => pan, zoom: () => 1, size: () => ({ width: 400, height: 400 }), setPan: (p: typeof pan) => (pan = p) }, 'moving', {
+      near: () => ({ x: 350, y: 50 }),
+      move: () => events.push('move'),
+      end: () => events.push('end'),
+      cancel: () => events.push('cancel'),
+    });
+    props.ref({ focus: () => (focused = true) });
+    props.onResponderGrant({ pageX: 10, pageY: 10 });
+    props.onResponderMove({ pageX: 60, pageY: 10 });
+    assert.ok(focused && pan.x > 20);
+    assert.equal(keys.size, 1);
+    events.length = 0;
+    if (reason === 'blur') props.onBlur();
+    if (reason === 'unmount') unmount();
+    if (reason === 'terminate') props.onResponderTerminate();
+    if (reason === 'escape') for (const cancel of keys) cancel();
+    props.onResponderMove({ pageX: 65, pageY: 10 });
+    props.onResponderRelease();
+    if (reason !== 'unmount') unmount();
+    assert.deepEqual(events, ['cancel'], reason);
+    assert.deepEqual(pan, { x: 20, y: 20 });
+    assert.equal(keys.size, 0);
+    assert.equal(gestureNow(), 'idle');
+  }
 });

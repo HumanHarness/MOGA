@@ -26,7 +26,7 @@ export function dragSession(bind: (cancel: () => void) => () => void, finish: (c
   const cancel = () => stop(true);
   return {
     start: () => {
-      unbind = bind(cancel);
+      unbind ??= bind(cancel);
     },
     active: () => !!unbind,
     release: () => stop(false),

@@ -529,7 +529,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
               <NodeBox
                 box={b()}
                 shown={() => placedById().get(b().id) ?? b()}
-                boxes={() => graph().boxes}
+                graph={graph}
                 curves={curves}
                 layer={props.layer}
                 ctl={props.ctl}
@@ -602,7 +602,7 @@ function NodeBox(props: {
   box: Box;
   /** Where the box is without a hand on it. */
   shown: () => Box;
-  boxes: () => Box[];
+  graph: () => LayerGraph;
   curves: () => Curve[];
   layer: TsxEl;
   ctl: ViewCtl;
@@ -630,7 +630,7 @@ function NodeBox(props: {
       b().id,
       () => ({ x: props.shown().x, y: props.shown().y }),
       () => unplaced(props.layer),
-      (at) => (into ? { edit: into.edit, places: splicePlaces(props.boxes(), b().id, into.wire.from, at) } : undefined),
+      (at) => (into ? { edit: into.edit, places: splicePlaces(props.graph(), b().id, into.wire.from, at) } : undefined),
     );
   let at0: XY = { x: 0, y: 0 };
   let a = adapter();
@@ -641,7 +641,7 @@ function NodeBox(props: {
       at0 = { x: props.shown().x, y: props.shown().y };
       into = null;
       const ids = selected(layer(), pickedNode(tsxPick()));
-      const shown = Object.fromEntries(props.boxes().map((x) => [x.id, placeDraft(layer(), x.id) ?? { x: x.x, y: x.y }]));
+      const shown = Object.fromEntries(props.graph().boxes.map((x) => [x.id, placeDraft(layer(), x.id) ?? { x: x.x, y: x.y }]));
       group = ids.length > 1 && ids.includes(b().id) ? Object.fromEntries(ids.filter((i) => shown[i]).map((i) => [i, shown[i]!])) : null;
       const g0 = group;
       a = g0
@@ -677,7 +677,7 @@ function NodeBox(props: {
     near: () => from,
     move: (d) => {
       const at = { x: from.x + d.x, y: from.y + d.y };
-      const target = targetAt(props.boxes(), b().id, at, DOT_HIT);
+      const target = targetAt(props.graph().boxes, b().id, at, DOT_HIT);
       linkDraft.set({ layer: layer(), from: b().id, at, target, ask: linkAsk(props.layer, b().id, target) });
     },
     end: () => {
@@ -729,7 +729,7 @@ function NodeBox(props: {
         {/* the output's dot, bigger to a hand than drawn: held, it draws a wire */}
         {/* right-clicked, a menu of the boxes that take it, then their inputs: a wire without a drag */}
         <RightMenu
-          items={() => wireMenu(props.layer, props.boxes(), b().id)}
+          items={() => wireMenu(props.layer, props.graph().boxes, b().id)}
           class="absolute"
           style={{ left: BOX_W - DOT_HIT / 2, top: HEAD_H / 2 - DOT_HIT / 2, width: DOT_HIT, height: DOT_HIT }}
           testID={`graph-wire-menu-${b().id}`}
