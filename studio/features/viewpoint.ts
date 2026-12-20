@@ -39,7 +39,9 @@ let changes = 0;
 
 /** Whether the composition shown can be seen from elsewhere: it has a camera, on the native stage (the one that draws
  * from a viewpoint; the web version's stage draws its cameras only). */
-export const viewable = () => nativeStageShown() && !!rows()?.rows.some((r) => r.tsx?.tag === 'Camera');
+export const viewable = () =>
+  // a track composition is fixed 2D: no camera to look past (camera-tool.tsx hasCamera)
+  nativeStageShown() && rows()?.layout !== 'tracks' && !!rows()?.rows.some((r) => r.tsx?.tag === 'Camera');
 
 const keptNow = () => {
   const c = timelineComposition();

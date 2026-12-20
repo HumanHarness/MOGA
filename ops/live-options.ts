@@ -1,8 +1,10 @@
 // What live sync's copy (ops/live-copy.ts) is given and what it tells: its socket, options and status.
 import type { Bytes, Change as Patch, Device, Files, Origin, ProjectSupport, RoomPresence } from '../core/sync-patch.ts';
 import type { Commit } from '../core/history.ts';
+import type { ErrorCode } from '../core/error-code.ts';
 import type { UndoState } from './live-undo.ts';
 import type { KeptInfo } from './live-over.ts';
+import type { UndoSkip } from './live-dropped.ts';
 import type { ManifestFile } from './cloud.ts';
 import type { Flight, SyncState } from './live-link.ts';
 
@@ -28,9 +30,10 @@ export type Socket = {
 
 /** joining: this copy has nothing of the project yet (a new device), so it shows 同步中 and takes no edits until the
  * room's project arrives. */
-/** dropped: how many of this copy's changes the room could not apply since it started (an element or file another copy
+/** dropped: how many of this copy's changes had no place left since it started (an element or file another copy
  * deleted or renamed meanwhile); aside: the files they were made in, copied as they were here into dir (under .moga/,
- * not synced) before the room's project was written over them (ops/live-dropped.ts). */
+ * not synced) before the room's project was written over them; undoSkipped: the latest undos and redos the room skipped
+ * since another copy had written those values since, by file and place, counted apart from dropped (ops/live-dropped.ts). */
 /** uploading: this copy's file on its way to the Hub; incoming: other copies' (by file, with the device's name);
  * fetching: files this copy is getting, with how far (total 0 until the first chunk is in); full: set when the Hub refused an upload for want of space (sync.md#media-states). */
 export type SyncStatus = {
@@ -42,11 +45,17 @@ export type SyncStatus = {
   joining?: true;
   dropped?: number;
   aside?: { rev: number; dir: string; files: string[] }[];
+  undoSkipped?: UndoSkip[];
   /** files held on this copy, not sent and not written over until they are whole again (tsx-format.md#recommend,
    * #2046): a TSX or JSON file that does not parse, or one left empty where it was not (a full disk, a power cut) */
   held?: string[];
   /** why each held file is held: parse (it does not parse) or empty */
   heldWhy?: Record<string, 'parse' | 'empty'>;
+  /** files written here since the room last agreed, not sent yet (live-report.ts): offline, a reader's, held by a turn */
+  pending?: string[];
+  /** files of the change sent that the room has not answered yet, or on its way when the socket dropped: the next
+   * hello's answer says whether it landed, and it is never sent again blindly */
+  unconfirmed?: string[];
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;
@@ -56,6 +65,8 @@ export type SyncStatus = {
   /** media changed here in an end-to-end encrypted project that wait, unsent, for this device to hold its key (e2ee_unlock) */
   locked?: string[];
   error?: string;
+  /** the room's refusal as a code the Studio words with a next step (core/error-code.ts); error keeps its English */
+  code?: ErrorCode;
   /** past the plan's limit: this copy only views the project and changes nothing, notes included (readOnly) */
   read?: string;
   /** the room runs chat asks without leases (a Hub from before): a home that crashes mid-turn may run one again */
@@ -74,7 +85,8 @@ export type SyncStatus = {
  * sent, down from them once the room says a file is new. */
 export type MediaMover = {
   upload(abs: string, rel: string, f: ManifestFile, progress: (done: number, total: number) => void): Promise<void>;
-  fetch(rel: string, f: ManifestFile, progress?: (done: number) => void): Promise<Uint8Array>;
+  /** halted: the copy stopped while this fetch waited its turn (a fetch not started then is not started) */
+  fetch(rel: string, f: ManifestFile, progress?: (done: number) => void, halted?: () => boolean): Promise<Uint8Array>;
   /** Fetches a file only when asked (bring): the browser, whose storage is small, gets a file when it plays or
    * exports it, and meanwhile leaves it in the cloud. */
   lazy?: boolean;
@@ -142,6 +154,8 @@ export type LiveSyncOptions = {
   onState?: (s: SyncStatus) => void;
   /** How long a write waits for the ones that come with it before they are sent together (ms). */
   gather?: number;
+  /** How long after the room turned this copy away for access it first asks again (ms; REJOIN_MS in live-rejoin.ts). */
+  recheck?: number;
   /** How long to wait for the room's answer to a change before saying hello again (ms; ANSWER_MS in live-answer.ts). */
   answerMs?: number;
   /** Media: without it this copy carries documents only (its media files stay as they are). */

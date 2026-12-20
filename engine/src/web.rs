@@ -238,12 +238,13 @@ impl WebEngine {
                     bytes: Some(px),
                 })
             }
-            Step::Planes(frame) => {
+            Step::Planes(frame, size) => {
                 let (w, h, px) = protocol::planes(
                     &mut self.session.painter,
                     &mut self.gpu,
                     &mut self.convert,
                     &frame,
+                    size,
                 )
                 .await?;
                 let mut json = self.session.read_back(w, h);
@@ -258,6 +259,7 @@ impl WebEngine {
 
     /// Draws a frame and shows it on the canvas, sized to the frame; headless, draws it into a texture of its own.
     async fn show(&mut self, frame: &Frame) -> Result<serde_json::Value, String> {
+        self.session.painter.draws_with(&self.gpu);
         let (prims, tally) = self.session.painter.paint(frame);
         let (surface, config) = match &mut self.shown {
             Some(Shown::Surface { surface, config }) => (surface, config),

@@ -10,7 +10,7 @@
 import { endsWith } from './endlint.ts';
 import pinned from './tools.json' with { type: 'json' };
 import { HANDOUTS, ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
-import { MODE_CAMERA, MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
+import { MODE_CAMERA, MODE_SPEECH, MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
@@ -72,12 +72,13 @@ export const LOAD = 'load_tools';
 /** load_tools lists the operations it does not send by area, as names alone: a name says what it does, and the area
  * says what it is about (an operation in none is listed under Other). */
 export const AREAS: [string, string[]][] = [
-  ['Cut and arrange', ['cut', 'find_silence', 'split_element', 'slip_elements', 'separate_audio', 'nest_elements']],
+  ['Cut and arrange', ['cut', 'find_silence', 'add_captions', 'split_element', 'slip_elements', 'separate_audio', 'nest_elements']],
   ['Camera', ['camera_rig', 'look_at', 'move_camera']],
   ['Text', ['convert_text']],
   ['Animation', ['bake_control', 'control_bake_target', 'save_preset']],
   ['Inspect', ['timeline', 'element_params', 'read_document']],
   ['Media', ['import_file', 'fetch_media', 'relink_media', 'media_state', 'describe', 'transcribe', 'transcript']],
+  ['Sync', ['sync_state']],
   ['Feedback', ['note', 'trail', 'inbox']],
   ['Versions', ['history', 'link']],
   ['Output', ['render', 'export_frame']],
@@ -220,7 +221,7 @@ export function toolset(all: Tool[], _prompt = '', sent?: string[], mode?: ChatM
   if (mode === 'orchestrate') return orchestratorToolset(all);
   const usable = all.filter((t) => AGENT_OPS.has(t.name) || t.name === ASK_TOOL || t.name === REPORT_TOOL);
   const exists = new Set(all.map((t) => t.name));
-  if (mode) return modeToolset(new Map(usable.map((t) => [t.name, t])));
+  if (mode) return modeToolset(mode, new Map(usable.map((t) => [t.name, t])));
   const byName = new Map(usable.map((t) => [t.name, t]));
   const on = new Set<string>();
   const defaults = [...byName.keys()].filter((n) => pinned.sent.includes(n) || n === ASK_TOOL || n === REPORT_TOOL);
@@ -311,11 +312,11 @@ export const batchSchema = {
   items: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, input: { type: 'object' } } },
 };
 
-function modeToolset(byName: Map<string, Tool>): Toolset {
+function modeToolset(mode: ChatMode, byName: Map<string, Tool>): Toolset {
   const on = [...MODE_TOOLS, REPORT_TOOL].filter((n) => byName.has(n));
   // The desktop MCP server lists only the discovery pair. A local registry (web) lists operations directly.
   const remote = byName.has(LOAD) && byName.has(RUN);
-  const available = MODE_CAMERA.filter((n) => AGENT_OPS.has(n) && (remote || byName.has(n)));
+  const available = [...MODE_CAMERA, ...(mode === 'edit' ? MODE_SPEECH : [])].filter((n) => AGENT_OPS.has(n) && (remote || byName.has(n)));
   const extra = available.length ? cameraDiscovery(available, false) : [];
   return {
     remoteLoad: remote,

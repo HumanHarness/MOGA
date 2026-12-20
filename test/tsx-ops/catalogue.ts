@@ -237,6 +237,24 @@ export const KINDS: Kind[] = [
           input: { elements: [drawn], at: +(r() * 6).toFixed(2), move: { x: Math.round(r() * 40 - 20), y: 0 } },
         }),
       ],
+      [
+        // fit to the frame (studio fitPicked): each element its own stretch or scale about its middle, then centred
+        'transform_elements:each',
+        (r, any, drawn) => ({
+          op: 'transform_elements',
+          input: {
+            elements: [drawn],
+            at: +(r() * 6).toFixed(2),
+            each: {
+              [drawn]: {
+                move: { x: Math.round(r() * 200 - 100), y: Math.round(r() * 200 - 100) },
+                pivot: { x: Math.round(r() * 1280), y: Math.round(r() * 720) },
+                ...(r() < 0.5 ? { scale: +(0.5 + r() * 3).toFixed(3) } : { stretch: { x: +(0.5 + r() * 3).toFixed(3), y: +(0.5 + r() * 3).toFixed(3) } }),
+              },
+            },
+          },
+        }),
+      ],
       ['set_format', (r) => ({ op: 'set_format', input: { width: pick(r, [1280, 1080, 1920]), height: pick(r, [720, 1080, 1920]) } })],
       ['revert', () => ({ op: 'revert', where: 'none', input: { commit: '$HEAD' } })],
       ['new_composition', (r) => ({ op: 'new_composition', input: { name: `part-${Math.floor(r() * 4)}`, tsx: true, duration: pick(r, [1, 2]) } })],

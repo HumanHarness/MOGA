@@ -28,6 +28,7 @@ const OWN: Record<string, Key> = {
   fill: 'attr.fill',
   stroke: 'attr.stroke',
   strokeWidth: 'attr.stroke_width',
+  strokeBehind: 'attr.stroke_behind',
   trimStart: 'attr.trim_start',
   trimEnd: 'attr.trim_end',
   w: 'attr.width',

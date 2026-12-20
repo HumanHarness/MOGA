@@ -1924,6 +1924,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "mach-dxcompiler-rs"
+version = "0.1.4+2024.11.22-df583a3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e3cd67e8ea2ba061339150970542cf1c60ba44c6d17e31279cbc133a4b018f8"
+
+[[package]]
 name = "mach2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2087,6 +2093,7 @@ dependencies = [
  "web-time",
  "wgpu",
  "windows 0.62.2",
+ "windows-core 0.62.2",
  "winit",
  "wuff",
  "xxhash-rust",
@@ -2282,7 +2289,7 @@ dependencies = [
 [[package]]
 name = "nsh-core"
 version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=6ebaff214dc24b961bc9e88cf5ca966b62cd98ab#6ebaff214dc24b961bc9e88cf5ca966b62cd98ab"
+source = "git+https://github.com/HumanHarness/nsh?rev=45a3f3671b4e396106142a599472019f060e15d2#45a3f3671b4e396106142a599472019f060e15d2"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -2311,7 +2318,7 @@ dependencies = [
 [[package]]
 name = "nsh-gpu"
 version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=6ebaff214dc24b961bc9e88cf5ca966b62cd98ab#6ebaff214dc24b961bc9e88cf5ca966b62cd98ab"
+source = "git+https://github.com/HumanHarness/nsh?rev=45a3f3671b4e396106142a599472019f060e15d2#45a3f3671b4e396106142a599472019f060e15d2"
 dependencies = [
  "js-sys",
  "log",
@@ -2326,7 +2333,7 @@ dependencies = [
 [[package]]
 name = "nsh-macros"
 version = "0.10.0"
-source = "git+https://github.com/HumanHarness/nsh?rev=6ebaff214dc24b961bc9e88cf5ca966b62cd98ab#6ebaff214dc24b961bc9e88cf5ca966b62cd98ab"
+source = "git+https://github.com/HumanHarness/nsh?rev=45a3f3671b4e396106142a599472019f060e15d2#45a3f3671b4e396106142a599472019f060e15d2"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -4902,6 +4909,7 @@ dependencies = [
  "libc",
  "libloading",
  "log",
+ "mach-dxcompiler-rs",
  "naga 31.0.1",
  "naga-types",
  "ndk-sys",

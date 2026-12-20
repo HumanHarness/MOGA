@@ -1,0 +1,10 @@
+{
+  "manifest": 1,
+  "id": "@local/wind",
+  "version": "1.0.0",
+  "title": "Wind controller",
+  "moga": ">=0.3.0 <1.0.0",
+  "sdk": 1,
+  "contributes": { "panels": [{ "id": "wind", "title": "Wind", "entry": "panel.tsx" }] },
+  "grants": { "operations": ["read_tsx", "performance_keys", "set_tsx_attrs"] }
+}

@@ -16,7 +16,8 @@ import { appearance, mode, saveSettings, scheme, setMode, uiLangTag, UI_LANGUAGE
 import themes from '../themes.json';
 import { PRESETS, applyPreset, preset, type Preset } from '../panels';
 import { t as tr } from 'nsh/i18n';
-import { choosePreset, chosen } from '../key-store';
+import { choosePreset, presetNow } from '../key-store';
+import { track } from './consent';
 
 export const APPEARANCES: { value: Appearance; label: string }[] = [
   {
@@ -211,20 +212,23 @@ export function PresetPick() {
   );
 }
 
-/** The editor a person comes from, for the keys (docs/decisions/timeline.md#key-scopes): DaVinci Resolve's on track
- * compositions, Premiere Pro's there with After Effects' on layer compositions, After Effects' on layer compositions
- * only, or MOGA's own. Changed later in Settings › 快捷键. */
+/** The editor a person comes from, for the keys (docs/decisions/timeline.md#key-scopes): 剪映's on track compositions
+ * (the default), DaVinci Resolve's or Final Cut Pro's there, Premiere Pro's there with After Effects' on layer compositions, After Effects'
+ * on layer compositions only, or MOGA's own. Changed later in Settings › 快捷键. */
 const EDITORS = {
+  jianying: { tracks: 'jianying', layers: 'moga' },
   moga: { tracks: 'moga', layers: 'moga' },
-  resolve: { tracks: 'resolve', layers: 'moga' },
   premiere: { tracks: 'premiere', layers: 'aftereffects' },
+  resolve: { tracks: 'resolve', layers: 'moga' },
+  finalcut: { tracks: 'finalcut', layers: 'moga' },
   aftereffects: { tracks: 'moga', layers: 'aftereffects' },
 } as const;
 type Editor = keyof typeof EDITORS;
+/** The editor whose keys are used now (剪映's until one is chosen); MOGA's when the two scopes match none. */
+const editorNow = (): Editor =>
+  (Object.keys(EDITORS) as Editor[]).find((e) => EDITORS[e].tracks === presetNow('tracks') && EDITORS[e].layers === presetNow('layers')) ?? 'moga';
 export function EditorPick() {
-  const now = (): Editor =>
-    (Object.keys(EDITORS) as Editor[]).find((e) => EDITORS[e].tracks === (chosen().tracks ?? 'moga') && EDITORS[e].layers === (chosen().layers ?? 'moga')) ??
-    'moga';
+  const now = editorNow;
   return (
     <Segmented
       value={now()}
@@ -233,9 +237,11 @@ export function EditorPick() {
         choosePreset('layers', EDITORS[e].layers);
       }}
       items={[
+        { value: 'jianying', label: tr('preset.editor_jianying') },
         { value: 'moga', label: 'MOGA' },
-        { value: 'resolve', label: 'DaVinci Resolve' },
         { value: 'premiere', label: 'Premiere Pro' },
+        { value: 'resolve', label: 'DaVinci Resolve' },
+        { value: 'finalcut', label: 'Final Cut Pro' },
         { value: 'aftereffects', label: 'After Effects' },
       ]}
       testID="setup-editor"
@@ -317,7 +323,12 @@ export function LayoutDialog() {
           </View>
           <View class="flex-row justify-between pt-(--space-3)">
             <Button label={tr('preset.back')} icon="chevron-left" variant="text" onPress={() => step.set('look')} testID="setup-back" />
-            <Button label={tr('preset.ask_go')} icon="check" onPress={() => (applyPreset(preset()), doneSetup())} testID="layout-go" />
+            <Button
+              label={tr('preset.ask_go')}
+              icon="check"
+              onPress={() => (applyPreset(preset()), track('editor_chosen', { editor: editorNow() }), doneSetup())}
+              testID="layout-go"
+            />
           </View>
         </View>
       </If>

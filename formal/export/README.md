@@ -14,4 +14,6 @@ The negative controls are the two bugs BEAR-PC found:
 
 A third control, `Newest`, hands over the newest copy first.
 
+`Mux` checks the Windows route for AAC bitrates Media Foundation's encoder lacks (anything but 96, 128, 160 or 192 kbps): the encoder writes the picture alone, then ffmpeg puts the whole mix beside it, cut at the film's end (`muxFilmSound` in `ops/sound-mix.ts`, ffmpeg's `-shortest`). Its control, `MuxUncut`, muxes the mix without that cut and lets a sound longer than the film run past its end.
+
 The same rule is fuzzed in Rust by `encode::sound::tests` (random sample lengths, frame lengths and sound lengths).

@@ -35,10 +35,8 @@ import {
   shownNotes,
   timeline,
   sendKey,
-  keepTyped,
-  typedKey,
-  typedOf,
 } from '../store';
+import { keepTyped, typedKey, typedOf } from './typed-drafts';
 import { viewOnlyNow } from './read-only';
 
 import { ModelMenu } from './model-menu';

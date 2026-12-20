@@ -30,7 +30,7 @@ export function where(e: Example): string {
 
 export function quoteLabel(q: Quote, examples: Example[], notes: Note[] = []): string {
   if (q.kind === 'moment')
-    return `${q.composition} · ${fmt(q.t)}${q.to !== undefined ? ' – ' + q.to.toFixed(2) + ' s' : ''}${q.region ? ` · ${tr('pick.circle')}` : ''}${q.layers?.length ? ' · ' + q.layers.join(tr('common.list_sep')) : ''}${q.keys?.length ? ' · ' + q.keys.map((k) => k.value).join(tr('common.list_sep')) : ''}`;
+    return `${q.composition} · ${fmt(q.t)}${q.to !== undefined ? ' – ' + q.to.toFixed(2) + ' s' : ''}${q.region ? ` · ${tr('pick.circle')}` : ''}${q.nodes?.length ? ' · ' + q.nodes.map((n) => n.replace(/\/(?=[^/]*$)/, ' › ')).join(tr('common.list_sep')) : q.layers?.length ? ' · ' + q.layers.join(tr('common.list_sep')) : ''}${q.keys?.length ? ' · ' + q.keys.map((k) => k.value).join(tr('common.list_sep')) : ''}`;
   if (q.kind === 'example') {
     const e = examples.find((x) => x.id === q.id);
     return e ? `${e.verdict === 'good' ? tr('common.good_example') : tr('common.bad_example')} · ${e.note}` : tr('quote.example', { id: q.id });

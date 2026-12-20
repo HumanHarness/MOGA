@@ -1,6 +1,6 @@
 // A track composition's clips in the title-bar style (docs/decisions/timeline.md §7.4): a strip of its colour along
 // its top with its icon and name, and under it what it shows: a video's stills, an image's picture, a text's words. On
-// a small track only the strip. Pictures land in out/studio-nsh/timeline-clip-face-*.png.
+// a small track only the strip, a medium one a thin line of stills, a large one (a track's own) stills 44 px high. Pictures land in out/studio-nsh/timeline-clip-face-*.png.
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks), whose `mix` it opens: nsh test --target web test/timeline-clip-face.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -29,20 +29,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:rail-timeline');
     await app.waitFor('id:timeline-clip-v4/title', { timeout: 10000 });
     await app.wait(600);
-    // at the lane's own (medium) height: a strip and a thin body under it
-    expect(app.shows('id:timeline-clip-head-v4/title')).toBe(true);
-    expect(app.shows('id:timeline-clip-body-v4/title')).toBe(true);
+    // where the preview cannot draw (a machine with no GPU) its error notice covers the lowest track's header
+    if (app.shows('id:error-notice-close')) await app.press('id:error-notice-close');
+    const size = async (h: 'small' | 'medium' | 'large') => {
+      for (const t of TRACKS) {
+        await app.rightClick(`id:timeline-head-row-${t}`);
+        await app.waitFor(`id:menu-timeline-height-${t}`, { timeout: 5000 });
+        await app.hover(`id:menu-timeline-height-${t}`);
+        await app.keyboard.press('arrowright');
+        await app.waitFor(`id:menu-timeline-height-${h}-${t}`, { timeout: 5000 });
+        await app.press(`id:menu-timeline-height-${h}-${t}`);
+        await app.wait(300);
+      }
+    };
 
-    // every track large: the text's words and the image's picture under their strips, the video's stills
-    for (const t of TRACKS) {
-      await app.rightClick(`id:timeline-head-row-${t}`);
-      await app.waitFor(`id:menu-timeline-height-${t}`, { timeout: 5000 });
-      await app.hover(`id:menu-timeline-height-${t}`);
-      await app.keyboard.press('arrowright');
-      await app.waitFor(`id:menu-timeline-height-large-${t}`, { timeout: 5000 });
-      await app.press(`id:menu-timeline-height-large-${t}`);
-      await app.wait(300);
-    }
+    // at a track's own (large) height: the text's words and the image's picture under their strips, the video's stills
     await app.wait(4000);
     expect(app.shows('id:timeline-words-v4/title')).toBe(true);
     expect(app.shows('id:timeline-picture-v3/coffee')).toBe(true);
@@ -55,26 +56,20 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`timeline-clip-face-large-lower-${colorScheme}`));
     await app.scroll('id:timeline-scroll', -400);
 
+    // medium: a strip and a thin line of stills under it
+    await size('medium');
+    await app.wait(1500);
+    expect(app.shows('id:timeline-clip-head-v4/title')).toBe(true);
+    expect(app.shows('id:timeline-clip-body-v2/street')).toBe(true);
+    expect(app.layout('id:timeline-clip-body-v2/street')!.height).toBeLessThan(20);
+    await app.screenshot(out(`timeline-clip-face-medium-${colorScheme}`));
+
     // small: the strip alone
-    for (const t of TRACKS) {
-      await app.rightClick(`id:timeline-head-row-${t}`);
-      await app.hover(`id:menu-timeline-height-${t}`);
-      await app.keyboard.press('arrowright');
-      await app.waitFor(`id:menu-timeline-height-small-${t}`, { timeout: 5000 });
-      await app.press(`id:menu-timeline-height-small-${t}`);
-      await app.wait(300);
-    }
+    await size('small');
     await app.wait(800);
     expect(app.shows('id:timeline-clip-body-v4/title')).toBe(false);
     await app.screenshot(out(`timeline-clip-face-small-${colorScheme}`));
 
-    // back to medium, kept on this device for the next test
-    for (const t of TRACKS) {
-      await app.rightClick(`id:timeline-head-row-${t}`);
-      await app.hover(`id:menu-timeline-height-${t}`);
-      await app.keyboard.press('arrowright');
-      await app.waitFor(`id:menu-timeline-height-medium-${t}`, { timeout: 5000 });
-      await app.press(`id:menu-timeline-height-medium-${t}`);
-      await app.wait(300);
-    }
+    // back to large, kept on this device for the next test
+    await size('large');
   }, 180000);

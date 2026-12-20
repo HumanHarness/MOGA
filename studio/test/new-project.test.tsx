@@ -1,5 +1,6 @@
 // A new project from the start screen opens on its main composition (主合成): the preview shows it in a tab, empty and
-// ready to build in, so nothing has to be made before the first edit. Light and dark pictures of the Studio as it
+// ready to build in, so nothing has to be made before the first edit. The setup asks which editor the person comes from
+// (剪映 here) for their keys. Light and dark pictures of the Studio as it
 // opens land in out/studio-nsh/.
 import { expect, open, test } from 'nsh/test';
 
@@ -27,8 +28,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the first project opened asks how the window looks, then the layout: the one with the preview and the timeline
     await app.waitFor('id:setup-look', { timeout: 10000 });
     await app.press('id:setup-next');
-    await app.waitFor('id:preset-default', { timeout: 3000 });
-    await app.press('id:preset-default');
+    await app.waitFor('id:preset-simple', { timeout: 3000 });
+    await app.press('id:preset-simple');
+    // the editor they come from sets their keys: 剪映's, its select tool on A
+    await app.press('id:setup-editor-jianying');
+    await app.waitUntil(() => app.accessibility('id:setup-editor-jianying')?.selected === true, { timeout: 3000 });
+    await app.screenshot(out(`new-project-editor-${colorScheme}`));
     await app.press('id:layout-go');
     await app.waitUntil(() => !app.shows('id:layout-dialog'), { timeout: 3000 });
     await app.waitFor('id:tab-composition-main', { timeout: 5000 });

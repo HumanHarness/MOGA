@@ -11,11 +11,25 @@ import { previewFormat } from './preview-format';
 // about, X red, Y green, Z blue (axis-gizmo.tsx, #2000): a press on one (they come before the box) moves it along that
 // axis or turns it about it, held and written once (held-axis.ts). centrePicked puts the picked elements in the middle
 // of the frame (⌘ / Ctrl + Home as After Effects' Center In View, Alt + H and Alt + V across or down as Figma's align),
-// written the same way, one change.
+// written the same way, one change. fitPicked sizes each picked element to the frame and centres it, as After Effects'
+// Fit to Comp (Ctrl / ⌘ + Alt + F, stretched) and Fit to Comp Width and Height (+ Shift + H, + G, its shape kept).
 import { Canvas, token, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { PreviewBox, PreviewBoxes, Pt, Quad } from '../../core/preview-boxes.ts';
-import { anchorAt, centreMove, changed, dragTo, grab, handleBox, handles, turnHandle, type Grab, type Guide } from '../../core/transform-gesture.ts';
+import {
+  anchorAt,
+  centreMove,
+  changed,
+  dragTo,
+  fitChange,
+  grab,
+  handleBox,
+  handles,
+  turnHandle,
+  type Fit,
+  type Grab,
+  type Guide,
+} from '../../core/transform-gesture.ts';
 import { here, scoped } from '../scope';
 import { playhead, selection, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
@@ -154,6 +168,20 @@ export function centrePicked(axis: 'x' | 'y' | 'both' = 'both'): boolean {
   if (!boxes.length || !name || untracked(dragging)) return false;
   const change = centreMove(boxes, frameSize(), axis);
   if (Math.abs(change.move!.x) < 1e-3 && Math.abs(change.move!.y) < 1e-3) return true;
+  const held = { composition: name, at: +Math.max(0, untracked(playhead)).toFixed(4), boxes, version: untracked(rows)?.version ?? null };
+  holdTransform(held, change);
+  void dropTransform(held);
+  return true;
+}
+
+/** Sizes each picked element to the frame shown and puts it in its middle (core/transform-gesture.ts fitChange), at the
+ * playhead: one transform_elements, one undo. Whether there was something to fit. */
+export function fitPicked(how: Fit): boolean {
+  const boxes = untracked(pickedBoxes);
+  const name = untracked(timelineComposition);
+  if (!boxes.length || !name || untracked(dragging)) return false;
+  const change = fitChange(boxes, frameSize(), how);
+  if (!change) return false;
   const held = { composition: name, at: +Math.max(0, untracked(playhead)).toFixed(4), boxes, version: untracked(rows)?.version ?? null };
   holdTransform(held, change);
   void dropTransform(held);
