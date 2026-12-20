@@ -23,6 +23,8 @@ import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
 import { lanes, overlapIn, type Lane } from '../core/tsx-tracks.ts';
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
 import type { Lint } from '../core/chat-rpc.ts';
+import { tsxTimelineRows } from '../ops/registry/tsx-read.ts';
+import { laneEnd, pageFrom } from '../studio/features/timeline-zoom.ts';
 import { valueOf } from '../core/tsx-values.ts';
 
 // six: with fewer, a change to how one step lands can leave a kind of step untaken in every walk
@@ -288,6 +290,9 @@ async function walk(seed: number) {
   fs.writeFileSync(file, printTsx(parseTsx(SOURCE)));
   const ctx = createContext(dir);
   const r = random(seed);
+  // View gestures have their own stream so adding one keeps old edit seeds replayable.
+  const gesture = random(seed + 1000);
+  let from = 0;
   const read = () => fs.readFileSync(file, 'utf8');
   const ran: string[] = [];
   try {
@@ -316,6 +321,25 @@ async function walk(seed: number) {
         `${what}: the file does not compile\n${after}`,
       );
       invariants(parseTsx(after), what);
+      // Scroll to the last clip at minimum zoom, then play from zero. Compare the Studio's
+      // extent from timeline_rows with the end times in the edited TSX.
+      const { rows, duration, fps } = await tsxTimelineRows(ctx, 'compositions/film.tsx');
+      const end = laneEnd(duration, rows);
+      const clips = lanes(parseTsx(after)).flatMap((lane) => lane.clips);
+      assert.equal(Math.round(end * fps), Math.max(Math.round(duration * fps), ...clips.map((c) => c.to)), what);
+      const last = pageFrom(end, duration, end, duration, null);
+      assert.equal(last + duration, end, what);
+      assert.equal(pageFrom(last, duration, end, duration, 0), 0, what);
+      if (clips.some((c) => c.from >= duration * fps)) ran.push('past-end');
+      const shown = duration / 2 ** Math.floor(gesture() * 4);
+      const head = Math.floor(gesture() * duration * fps) / fps;
+      const action = Math.floor(gesture() * 3);
+      const scroll = action === 0 ? (gesture() - 0.5) * end : 0;
+      const follow = action === 1 ? head : null;
+      from = action === 2 ? pageFrom(0, duration, end, duration, null) : pageFrom(from + scroll, shown, end, duration, follow);
+      assert.ok(from >= 0 && from + shown <= end + 1e-9, what);
+      if (follow !== null) assert.ok(from <= head && head < from + shown, what);
+      if (action === 2) assert.equal(from, 0, what);
       across(parseTsx(before), parseTsx(after), step, what);
       if (keysAcross(parseTsx(before), parseTsx(after), step, what) && KEYS.has(step.op)) ran.push('key-outside');
       if (after === before) continue;
@@ -363,6 +387,7 @@ if (ONLY === null)
       'ease_keyframes',
       'delete_keyframes',
       'key-outside',
+      'past-end',
     ])
       assert.ok(seen.has(op), `no walk took a ${op}`);
   });
