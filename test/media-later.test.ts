@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHandler, listen, withProjects } from '../server/http.ts';
 import { operation } from '../ops/operation.ts';
-import { downloadGroup } from '../ops/download.ts';
+import { cancelDownload, downloadEvents, downloadGroup, tuning, type Download } from '../ops/download.ts';
 import { recent } from '../core/log.ts';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
@@ -75,6 +75,32 @@ test('a .moga on a server that sends parts opens with its documents; its clip co
   assert.deepEqual(await run('fetch_media', { list: true }, there), []);
   // its download was listed by what it brings, as the Studio follows it
   assert.ok((await run('downloads', {}, there)).some((d: any) => d.url === 'later:media/clip.mp4' && d.status === 'done'));
+});
+
+test('fetch_media keeps a named background zip entry queued until cancelled', async () => {
+  file = (await run('pack_project', {})).file;
+  const opened = await run('open_pack', { url: base + '/queued.moga' });
+  const there = createContext(opened.dir);
+  const slots = tuning.background;
+  const events: Download[] = [];
+  const hear = (d: Download) => {
+    if (d.url !== 'later:media/clip.mp4') return;
+    events.push(d);
+    if (d.status === 'queued') cancelDownload(d.id);
+  };
+  downloadEvents.on('download', hear);
+  try {
+    tuning.background = 0;
+    await assert.rejects(run('fetch_media', { path: 'media/clip.mp4', background: true }, there), /cancelled/);
+    assert.ok(events.some((d) => d.status === 'queued' && d.received === 0));
+    assert.equal(events.at(-1)?.status, 'cancelled');
+    await run('fetch_media', { path: 'media/clip.mp4' }, there);
+    assert.deepEqual(fs.readFileSync(path.join(opened.dir, 'media/clip.mp4')), clip);
+  } finally {
+    tuning.background = slots;
+    downloadEvents.off('download', hear);
+    await there.renderer.close();
+  }
 });
 
 test('a server that cannot send parts: the whole file, everything in at once', async () => {
