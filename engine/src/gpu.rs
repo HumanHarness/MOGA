@@ -10,6 +10,8 @@ mod observe;
 mod programs;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod programs_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod step_tests;
 mod targets;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod view_tests;
