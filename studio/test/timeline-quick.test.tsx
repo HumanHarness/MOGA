@@ -6,6 +6,8 @@
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks): nsh test --target web test/timeline-quick.test.tsx
 import { expect, open, test } from 'nsh/test';
+// MOGA's own keys on track compositions, which these steps press (剪映's are the default)
+const MOGA_KEYS = JSON.stringify({ tracks: 'moga' });
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -32,6 +34,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       storage: {
+        'moga.keys.presets': MOGA_KEYS,
         'moga.ask-analytics': 'off',
         'moga.settings': ZH,
         'moga.launcher': 'off',

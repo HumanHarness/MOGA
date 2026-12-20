@@ -11,7 +11,7 @@ import { effect, keymap, signal, Storage } from 'nsh';
 import { actionsIn, normal, slot, type Action, type Scope } from './key-presets';
 import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
 
-export { choosePreset, chosen, custom, keysAt, PRESETS, resetScope, shown } from './key-store';
+export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
 import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
 import { rpc } from './api';

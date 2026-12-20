@@ -5,11 +5,13 @@
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks): nsh test --target web test/timeline-tools.test.tsx
 import { expect, open, test } from 'nsh/test';
+// MOGA's own keys on track compositions, which these steps press (剪映's are the default)
+const MOGA_KEYS = JSON.stringify({ tracks: 'moga' });
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
-const STORAGE = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' };
+const STORAGE = { 'moga.keys.presets': MOGA_KEYS, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' };
 /** Whether shot-a is cut in two: its second part is a clip of its own. */
 const cut = (app: App) => app.shows('id:timeline-clip-v1/shot-a-2');
 
