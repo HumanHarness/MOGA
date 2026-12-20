@@ -298,10 +298,10 @@ export const pauses = (since: number | null, resumed: number | undefined, now: n
 const PING_MS = 30_000;
 /** How soon a copy turned away for the plan's device limit asks again (a device may have closed the project since). */
 const AGAIN_MS = 60_000;
-function pinging(ws: WebSocket): Socket {
+function pinging(ws: WebSocket, lifetime: AbortSignal): Socket {
   const timer = setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), PING_MS);
   (timer as { unref?: () => void }).unref?.();
-  ws.addEventListener('close', () => clearInterval(timer));
+  lifetime.addEventListener('abort', () => clearInterval(timer), { once: true });
   return ws as unknown as Socket;
 }
 
@@ -381,7 +381,7 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
   const sync = new LiveSync(dir, room, {
     token,
     ...(view ? { share: view.token } : {}),
-    connect: () => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room))),
+    connect: (lifetime) => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room)), lifetime),
     media: host.media ? hubMedia(room, say, host.media === 'lazy', view?.token, dir) : undefined,
     lock: (fn) => history.exclusiveAfter(dir, fn),
     holds: holdChats(dir),

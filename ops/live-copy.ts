@@ -58,7 +58,10 @@ export class LiveSync {
   /** True while this copy writes what the room sent, so those writes are not sent back. */ private writing = false;
   /** Everything this copy does with the files, one after another: what the room says, what is sent. */
   private chain: Promise<void> = Promise.resolve();
-  private socket: Socket | null = null;
+  private connection?: { socket: Socket; lifetime: AbortController };
+  private get socket() {
+    return this.connection?.socket ?? null;
+  }
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stamps = new FileStamps(() => [this.dir, this.localPaths()]);
   /** a file gone from disk by design (a lazy copy's file left in the cloud, one still on its way), not removed here */
@@ -67,8 +70,8 @@ export class LiveSync {
   /** the room's `retry` answers in a row */ private refusals = 0;
   /** the wait for the room's answer to the change on its way (live-answer.ts) */ private watch = new AnswerWatch();
   /** where this copy's time goes, in the log (live-steps.ts) */ private readonly steps: SyncSteps;
-  // A fresh set per start also identifies continuations awaiting the parser or media.
-  private session?: Set<ReturnType<typeof setTimeout>>;
+  // A pending start owns the first hello until the parser is ready.
+  private session?: { ready: boolean; timers: Set<ReturnType<typeof setTimeout>> };
   private get stopped() {
     return !this.session;
   }
@@ -76,10 +79,10 @@ export class LiveSync {
     const session = this.session;
     if (!session) return;
     const timer = setTimeout(() => {
-      session.delete(timer);
+      session.timers.delete(timer);
       if (this.session === session) fn();
     }, ms);
-    session.add(timer);
+    session.timers.add(timer);
     return timer;
   }
   private needState = false;
@@ -175,7 +178,8 @@ export class LiveSync {
     if (this.o.keep) this.release ??= ownCopy(path.join(this.dir, '.moga', 'sync.lock'));
     // started again (paused after LINK_GIVE_UP_MS offline): what was written while stopped is measured, as after a restart
     if (this.link.s !== 'connecting' && this.shadow) for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
-    const session = (this.session = new Set<ReturnType<typeof setTimeout>>());
+    const session = { ready: false, timers: new Set<ReturnType<typeof setTimeout>>() };
+    this.session = session;
     this.stamps.start(() => this.schedule());
     this.fences.start();
     // TSX read as trees first (the web version loads its parser); the files measured before the room is asked
@@ -185,6 +189,7 @@ export class LiveSync {
         await this.lock(() => this.session === session && this.measure());
         if (this.session === session) this.emit();
       });
+      session.ready = true;
       this.open();
     });
     // files whose bytes were on their way when this copy stopped
@@ -193,7 +198,7 @@ export class LiveSync {
   }
   stop() {
     if (!this.session) return;
-    for (const timer of this.session) clearTimeout(timer);
+    for (const timer of this.session.timers) clearTimeout(timer);
     this.session = undefined;
     this.timer = null;
     this.unread.stop();
@@ -381,14 +386,16 @@ export class LiveSync {
     const opening = this.link;
     this.emit();
     if (this.link !== opening) return;
-    const s = this.o.connect();
-    this.socket = s;
+    const lifetime = new AbortController();
+    const s = this.o.connect(lifetime.signal);
+    this.connection = { socket: s, lifetime };
     s.onopen = () => {
-      if (this.socket !== s) return;
+      if (lifetime.signal.aborted) return;
       this.retry = 0;
       this.send(this.kept.hello(this.o, this.shadow && !this.needState ? this.rev : undefined));
     };
     s.onmessage = (e) => {
+      if (lifetime.signal.aborted) return;
       let m: FromRoom;
       try {
         m = JSON.parse(String(e.data)) as FromRoom;
@@ -396,25 +403,26 @@ export class LiveSync {
         return;
       }
       // what a socket this copy gave up said is not heard: the next hello's answer has it
-      this.queue(() => (this.socket === s ? (this.steps.in(m), this.receive(m)) : undefined));
+      this.queue(() => (!lifetime.signal.aborted ? (this.steps.in(m), this.receive(m)) : undefined));
     };
     s.onerror = () => {};
-    s.onclose = () => this.lost(s);
+    s.onclose = () => !lifetime.signal.aborted && this.lost(s);
   }
 
   /** Asks the room again after it turned this copy away (live_sync_reconnect, or the backoff in live-rejoin.ts). */
   rejoin() {
-    if (this.stopped || this.link.s !== 'error') return;
+    if (!this.session?.ready || this.link.s !== 'error') return;
     this.rejoining.clear();
     this.detach(true);
     this.open();
   }
 
   private detach(close: boolean) {
-    const s = this.socket;
-    this.socket = null;
     this.watch.clear();
-    if (!s) return;
+    if (!this.connection) return;
+    const { socket: s, lifetime } = this.connection;
+    this.connection = undefined;
+    lifetime.abort();
     s.onopen = s.onmessage = s.onclose = s.onerror = null;
     if (close) s.close();
   }

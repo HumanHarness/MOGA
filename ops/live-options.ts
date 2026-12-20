@@ -119,7 +119,8 @@ export type CopyRecord = { id: string; seq: number; unsure?: Flight; ran?: strin
 export type LiveSyncOptions = {
   token: () => string | undefined;
   /** A public link's token: this copy follows the room as a viewer (hub/shares.ts), sending nothing. */ share?: string;
-  connect: () => Socket;
+  /** Aborted as soon as this socket is detached, even before a close handshake completes. */
+  connect: (lifetime: AbortSignal) => Socket;
   /** Runs fn while no other operation changes the project (history.exclusiveDir); tests run it at once. */
   lock?: <T>(fn: () => T) => Promise<T>;
   /** Where the change about to be sent came from (this device, the commits it carries); asked inside the lock, once

@@ -28,8 +28,8 @@ export class Rejoin {
   /** Turned away (again) on `socket`: the next hello after a longer wait; once per socket. */
   refused(socket?: object | null) {
     if (socket && socket === this.by) return;
-    this.by = socket ?? undefined;
     this.clear();
+    this.by = socket ?? undefined;
     this.timer = setTimeout(() => ((this.timer = null), this.hello()), rejoinWait(this.tries++, this.first));
     (this.timer as { unref?: () => void }).unref?.();
   }
@@ -39,6 +39,7 @@ export class Rejoin {
     this.tries = 0;
   }
   clear() {
+    this.by = undefined;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }

@@ -421,10 +421,12 @@ async function restart(t: TestContext, random: () => number, rounds: number) {
     return { remote, s, sent };
   };
   const connections: ReturnType<typeof join>[] = [];
+  const lifetimes: AbortSignal[] = [];
   const sync = new LiveSync(dir, 'room-test', {
     token: () => token,
     copy: { id: copy, seq: 0 },
-    connect() {
+    connect(lifetime) {
+      lifetimes.push(lifetime);
       const connection = join();
       connections.push(connection);
       return connection.s;
@@ -482,6 +484,7 @@ async function restart(t: TestContext, random: () => number, rounds: number) {
   assert.equal(sync.state, 'offline');
   assert.equal(connections.length, 2 * rounds);
   assert.equal(live.size, 0);
+  assert.ok(lifetimes.every((signal) => signal.aborted));
   for (const { s } of connections) assert.deepEqual([s.onopen, s.onclose, s.onmessage, s.onerror], [null, null, null, null]);
 }
 
@@ -511,3 +514,31 @@ for (const [first, second] of [
     assert.partialDeepStrictEqual(next.messages.at(-1), { t: 'state', last: 1 });
   });
 }
+
+test('manual reconnect while restarting a refused copy opens only one socket', async (t) => {
+  const sockets: Socket[] = [];
+  const dir = project({});
+  const sync = new LiveSync(dir, 'room-test', {
+    token: () => 'good',
+    connect() {
+      const s: Socket = { send() {}, close() {}, onopen: null, onclose: null, onmessage: null, onerror: null };
+      sockets.push(s);
+      return s;
+    },
+  });
+  t.after(() => {
+    sync.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  sync.start();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  sockets[0]!.onmessage!({ data: JSON.stringify({ t: 'error', error: 'refused', code: 'access' }) });
+  await sync.idle();
+  assert.equal(sync.state, 'error');
+  sync.stop();
+  sync.start().rejoin();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(sockets.length, 2);
+  sync.stop();
+  assert.ok(sockets.every((s) => !s.onmessage));
+});
