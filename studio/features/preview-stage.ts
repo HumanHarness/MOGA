@@ -430,8 +430,8 @@ scopeEffect(() => {
 });
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
-// only the answer for the server the window uses now counts: an older one (the server it started with, before the
-// one in Storage was read) can land later, and would blank the stage
+// only the answer for the server the window uses now, and the page kind it shows now, counts: an older one (the server
+// it started with, before Storage was read; the DOM stage's left for the engine page's) can land later and replace it
 scopeEffect(() => {
   const at = base();
   const current = base.of(here());
@@ -442,7 +442,6 @@ scopeEffect(() => {
     st().helloAt = 0;
   }
   const set = (html: string) => {
-    // nor for a page of a kind no longer shown: the DOM stage's HTML landing after the engine page's would put it back
     if (untracked(current) !== at || untracked(stagePage) !== page) return;
     // a new page starts with this HTML: the watchdog measures its silence from here
     st().startedAt = now();

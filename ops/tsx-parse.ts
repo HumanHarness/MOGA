@@ -30,6 +30,7 @@ const ready = () => {
  * times over (read_tsx, its summary and notes, the preview's source, the timeline's rows): each read past the first
  * parses the answer, never the file, so callers still get a tree of their own to change. Bounded by the texts' and
  * answers' length together. */
+// sched: exempt the same module reads in the tab, which has no accounts; a few files' answers, read again moments later
 const READ_BUDGET = 64 * 2 ** 20;
 const answers = { tree: new Map<string, string>(), lines: new Map<string, string>() };
 let held = 0;
