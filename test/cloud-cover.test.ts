@@ -10,6 +10,7 @@ import { COVER_FILE } from '../ops/projects.ts';
 import { coverOf, png, run } from './cloud-cover-fixture.ts';
 import { tmpProject } from './helpers.ts';
 import { checkGrain, picture, shaderFiles } from './shader-files.ts';
+import { grainPreview } from './shader-preview.ts';
 
 const setCover = (dir: string, grey: number) => {
   fs.mkdirSync(path.dirname(path.join(dir, COVER_FILE('light'))), { recursive: true });
@@ -47,7 +48,7 @@ test('a folder that is not in the cloud, or has no cover, sends nothing', async 
   assert.equal(await coverOf(bare, project), undefined);
 });
 
-test('a private cloud save restores a package shader and the picture it samples', async () => {
+test('a private cloud save restores a package shader and the picture it samples', async (t) => {
   const dir = tmpProject();
   for (const [rel, data] of Object.entries({ ...shaderFiles, [picture]: png(80) })) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
@@ -55,13 +56,17 @@ test('a private cloud save restores a package shader and the picture it samples'
   }
   const { project } = await run(dir, 'cloud_save');
   const copy = await run(dir, 'cloud_open', { id: project, name: 'Grain' });
+  const preview = await grainPreview(t, copy.dir);
   await checkGrain(copy.dir, png(80));
   fs.writeFileSync(path.join(dir, picture), png(120));
+  await preview(png(80));
   await run(dir, 'cloud_save');
   await run(copy.dir, 'cloud_pull');
   await checkGrain(copy.dir, png(120));
+  await preview(png(120));
   fs.unlinkSync(path.join(dir, picture));
   await run(dir, 'cloud_save');
   await run(copy.dir, 'cloud_pull');
+  await preview(null);
   assert.ok(!fs.existsSync(path.join(copy.dir, picture)));
 });

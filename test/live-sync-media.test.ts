@@ -26,6 +26,7 @@ import { entryAt, idOf, setUpload } from '../ops/media-ids.ts';
 import { mediaStateOf } from '../ops/media-state.ts';
 import { thisDevice } from '../ops/device.ts';
 import { checkGrain, picture, shaderFiles } from './shader-files.ts';
+import { grainPreview, grainPng } from './shader-preview.ts';
 import { manifestOf } from '../ops/cloud.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -430,8 +431,8 @@ test('two copies bringing in different files with the same name at once each kee
   assert.ok(paths.includes('media/a/logo.png') && paths.includes('media/b/logo.png'), `both files have an id: ${JSON.stringify(table(one))} (named ${ids})`);
 });
 
-test('a shader picture travels in private saves and between copies through update and deletion', async () => {
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+test('a shader picture travels in private saves and between copies through update and deletion', async (t) => {
+  const png = grainPng(42);
   for (const [rel, src] of Object.entries(shaderFiles)) write(one, rel, Buffer.from(src));
   write(one, picture, png);
   const paths = [...Object.keys(shaderFiles), picture];
@@ -439,6 +440,8 @@ test('a shader picture travels in private saves and between copies through updat
   for (const rel of paths) assert.ok(saved[rel], rel);
   await until(() => paths.every((rel) => has(two, rel)), 'shader and picture arrive');
   await checkGrain(two.dir, png);
+  const livePreview = await grainPreview(t, two.dir);
+  await livePreview(png);
   const dir = project({});
   let agreed: Agreed | undefined;
   const reconnect = () => {
@@ -453,25 +456,43 @@ test('a shader picture travels in private saves and between copies through updat
     return copy;
   };
   const offline = reconnect();
+  let preview: Awaited<ReturnType<typeof grainPreview>>;
   try {
     await until(() => paths.every((rel) => has(offline, rel)), 'a fresh copy has the shader');
     await offline.idle();
+    preview = await grainPreview(t, dir);
+    await preview(png);
   } finally {
     offline.stop();
   }
-  const newer = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  const newer = grainPng(125);
   write(two, picture, newer);
   await until(() => fs.readFileSync(path.join(one.dir, picture)).equals(newer), 'picture updated');
   await checkGrain(one.dir, newer);
+  await livePreview(newer);
   assert.ok(agreed);
+  await preview(png);
   const online = reconnect();
   try {
     await until(() => has(online, picture) && fs.readFileSync(path.join(dir, picture)).equals(newer), 'reconnected copy has the update');
     await checkGrain(dir, newer);
+    await preview(newer);
   } finally {
     online.stop();
   }
-  for (const rel of paths) {
+  fs.unlinkSync(path.join(one.dir, picture));
+  one.noteWrite(path.join(one.dir, picture));
+  await until(() => !has(two, picture), 'picture deleted');
+  await livePreview(null);
+  await preview(newer);
+  const restored = reconnect();
+  try {
+    await until(() => !has(restored, picture), 'deletion reaches reconnected copy');
+    await preview(null);
+  } finally {
+    restored.stop();
+  }
+  for (const rel of Object.keys(shaderFiles)) {
     fs.unlinkSync(path.join(one.dir, rel));
     one.noteWrite(path.join(one.dir, rel));
   }

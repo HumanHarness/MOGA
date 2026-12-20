@@ -15,6 +15,7 @@ import { contentHash, readAny, readPackage, sha, zipPackage, type ProjectManifes
 import { compositionNames } from '../ops/tsx-list.ts';
 import { tmpProject } from './helpers.ts';
 import { checkGrain, picture, shaderFiles } from './shader-files.ts';
+import { grainPreview, grainPng } from './shader-preview.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const bucket = r2();
@@ -127,8 +128,7 @@ export default <Composition id="film" width={320} height={180} fps={30} duration
   );
   const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'grain', composition: 'grain', preview: false });
   const opened = await run(createContext(tmpProject()), 'open_pack', { data: Buffer.from(fs.readFileSync(r.file)).toString('base64'), name: 'Grain' });
-  for (const f of ['components/grain.tsx', 'media/noise.webp'])
-    assert.deepEqual(fs.readFileSync(path.join(opened.dir, f)), fs.readFileSync(path.join(d, f)));
+  for (const f of ['components/grain.tsx', 'media/noise.webp']) assert.deepEqual(fs.readFileSync(path.join(opened.dir, f)), fs.readFileSync(path.join(d, f)));
 });
 
 test('a project package opens as a new project; it never goes into an open one', async () => {
@@ -266,15 +266,18 @@ test('a file of a project opened from the Hub, lost from where it was, is downlo
   assert.deepEqual(await run(copy, 'missing_media'), []);
 });
 
-test('a project package reopens a shader imported by package name without unused pictures', async () => {
+test('a project package reopens a shader imported by package name without unused pictures', async (t) => {
   const ctx = createContext(tmpProject());
-  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const bytes = grainPng(32);
   for (const [rel, data] of Object.entries({ ...shaderFiles, [picture]: bytes, 'media/unused.png': bytes })) {
     fs.mkdirSync(path.dirname(path.join(ctx.project.dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(ctx.project.dir, rel), data);
   }
   const pack = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'texture', composition: 'plate', preview: false });
   const copy = await run(createContext(tmpProject()), 'open_pack', { data: fs.readFileSync(pack.file).toString('base64'), name: 'Texture' });
+  fs.writeFileSync(path.join(ctx.project.dir, picture), grainPng(200));
   await checkGrain(copy.dir, bytes);
+  const preview = await grainPreview(t, copy.dir);
+  await preview(bytes);
   assert.ok(!fs.existsSync(path.join(copy.dir, 'media/unused.png')));
 });
