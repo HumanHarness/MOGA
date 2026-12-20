@@ -3,9 +3,10 @@
 // (show, draw, want, tend, clear), engine/src/frame_cache/disk.rs (keep, want, take_loaded, set_stamp) and
 // studio/ext/moga-native/src/stage.rs (render); docs/decisions/media.md#frame-cache is the design.
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 const EXPECT = {
   // the design: every switch on
@@ -24,4 +25,6 @@ const EXPECT = {
   // is read back first and counted as written (MarkRead). It guards a host that keeps memory across stamps.
 };
 
-check(here, 'FrameDisk', EXPECT);
+check(here, 'FrameDisk', EXPECT, [
+  { module: 'FrameWrite', expect: { FrameWrite: 'pass', EarlyPoll: 'CallbackObserved violated', FalseAck: 'Retryable violated' } },
+]);

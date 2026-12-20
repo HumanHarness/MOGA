@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -25,8 +25,8 @@ use super::Place;
 pub trait Store: Send + Sync {
     /// The bytes kept as `name`, if any; a read counts as a use, so the frame is among the last to go.
     fn get(&self, name: &str) -> Option<Vec<u8>>;
-    /// Keeps `bytes` as `name`, whole or not at all, within the store's budget.
-    fn put(&self, name: &str, bytes: &[u8]);
+    /// Keeps `bytes` as `name`, returning true only on a successful write.
+    fn put(&self, name: &str, bytes: &[u8]) -> bool;
 }
 
 /// Frames kept in a folder, at most `budget` bytes of them: past it the frames used longest ago go, down to four
@@ -58,24 +58,27 @@ impl Store for Folder {
         Some(bytes)
     }
 
-    fn put(&self, name: &str, bytes: &[u8]) {
+    fn put(&self, name: &str, bytes: &[u8]) -> bool {
         use crate::outside::cache::{LOW_WATER, folder_bytes, prune};
         if std::fs::create_dir_all(&self.dir).is_err() {
-            return;
+            return false;
         }
         // counted before the first write, so it is not counted twice
         let mut held = self.bytes.lock().expect("folder bytes");
         let total = held.get_or_insert_with(|| folder_bytes(&self.dir));
         let path = self.dir.join(name);
         let part = self.dir.join(format!("{name}.{}.part", std::process::id()));
+        let previous = path.metadata().map_or(0, |m| m.len());
         if std::fs::write(&part, bytes).is_err() || std::fs::rename(&part, &path).is_err() {
             let _ = std::fs::remove_file(&part);
-            return;
+            return false;
         }
-        *total += bytes.len() as u64;
+        *total = total.saturating_sub(previous) + bytes.len() as u64;
         if *total > self.budget {
             *total = prune(&self.dir, (self.budget as f64 * LOW_WATER) as u64);
+            return path.is_file();
         }
+        true
     }
 }
 
@@ -111,7 +114,7 @@ pub fn name(
 struct Write {
     device: wgpu::Device,
     buffer: wgpu::Buffer,
-    done: Receiver<bool>,
+    done: futures_channel::oneshot::Receiver<bool>,
     submitted: Option<wgpu::SubmissionIndex>,
     name: String,
     width: u32,
@@ -154,10 +157,9 @@ pub(crate) struct Disk {
     /// files written or read whole, under any stamp: frames not to write again. A stamp the project's files come back
     /// to (a file changed, then changed back) names the same files, so they are not forgotten when the stamp moves.
     written: HashSet<String>,
-    written_count: Arc<AtomicUsize>,
     /// files queued to be written and not yet put, by name; the writer sends each name back once put (`put`)
     writing: HashSet<String>,
-    put: Receiver<String>,
+    put: Receiver<(String, bool)>,
     /// reads asked and not yet answered
     pending: usize,
     pub stats: DiskStats,
@@ -169,23 +171,19 @@ impl Disk {
         let (writes, write_rx) = channel::<Write>();
         let (reads, read_rx) = channel::<Read>();
         let (loaded_tx, loaded) = channel::<Loaded>();
-        let (put_tx, put) = channel::<String>();
+        let (put_tx, put) = channel();
         let in_flight = Arc::new(AtomicUsize::new(0));
-        let written_count = Arc::new(AtomicUsize::new(0));
         let writer = {
-            let (store, in_flight, written) =
-                (store.clone(), in_flight.clone(), written_count.clone());
+            let (store, in_flight) = (store.clone(), in_flight.clone());
             // sched: later via disk (the files go to the preview's bake budget, out/baked/engine/)
             std::thread::Builder::new()
                 .name("moga frame cache write".into())
                 .spawn(move || {
-                    while let Ok(w) = write_rx.recv() {
-                        if let Some(bytes) = encode(&w) {
-                            store.put(&w.name, &bytes);
-                            written.fetch_add(1, Ordering::Relaxed);
-                        }
+                    while let Ok(mut w) = write_rx.recv() {
+                        let kept = pollster::block_on(encode(&mut w))
+                            .is_some_and(|bytes| store.put(&w.name, &bytes));
                         in_flight.fetch_sub(1, Ordering::Relaxed);
-                        let _ = put_tx.send(w.name);
+                        let _ = put_tx.send((w.name, kept));
                     }
                 })
                 .ok()
@@ -221,7 +219,6 @@ impl Disk {
             in_flight,
             asked: HashSet::new(),
             written: HashSet::new(),
-            written_count,
             writing: HashSet::new(),
             put,
             pending: 0,
@@ -251,7 +248,8 @@ impl Disk {
             return;
         }
         let name = name(key, &self.stamp, width, height, format);
-        if self.written.contains(&name) {
+        self.settle();
+        if self.writing.contains(&name) || self.written.contains(&name) {
             return;
         }
         if self.in_flight.load(Ordering::Relaxed) >= IN_FLIGHT {
@@ -283,7 +281,7 @@ impl Disk {
             texture.size(),
         );
         let submitted = gpu.queue.submit([enc.finish()]);
-        let (tell, done) = sync_channel(1);
+        let (tell, done) = futures_channel::oneshot::channel();
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
             let _ = tell.send(r.is_ok());
         });
@@ -303,8 +301,7 @@ impl Disk {
         }
         // asked for before it was written (and found missing then): asked again once it goes from memory
         self.asked.remove(&name);
-        self.writing.insert(name.clone());
-        self.mark_written(name);
+        self.writing.insert(name);
     }
 
     /// Counts `name` as on disk: not written again. Past [`WRITTEN_MOST`] names the oldest are not told apart and all
@@ -352,26 +349,33 @@ impl Disk {
         self.pending > 0
     }
 
-    /// Takes in the names the writer has put.
+    fn finish(&mut self, (name, kept): (String, bool)) -> bool {
+        self.writing.remove(&name);
+        if kept {
+            self.stats.written += 1;
+            self.mark_written(name);
+        }
+        kept
+    }
+
     fn settle(&mut self) {
-        while let Ok(name) = self.put.try_recv() {
-            self.writing.remove(&name);
+        while let Ok(result) = self.put.try_recv() {
+            self.finish(result);
         }
     }
 
     #[cfg(test)]
-    pub(super) fn wait_for_write(&mut self) {
-        let name = self
+    pub(super) fn wait_for_write(&mut self) -> bool {
+        let result = self
             .put
             .recv_timeout(std::time::Duration::from_secs(5))
             .unwrap();
-        assert!(self.writing.remove(&name));
+        self.finish(result)
     }
 
     /// The frames read since the last call, whole or missed. A read asked under another stamp is left out: it is of
     /// files since changed, and taken in it would show (and be written as) a frame of the files as they were.
     pub fn take_loaded(&mut self) -> Vec<Loaded> {
-        self.stats.written = self.written_count.load(Ordering::Relaxed) as u64;
         self.settle();
         let mut out = vec![];
         while let Ok(l) = self.loaded.try_recv() {
@@ -389,7 +393,7 @@ impl Disk {
                 self.mark_written(file);
             } else {
                 self.stats.missed += 1;
-                if self.written.contains(&file) {
+                if self.written.contains(&file) || self.writing.contains(&file) {
                     // written here, if only on its way when asked: asked again later
                     self.asked.remove(&file);
                     if l.kept && !self.writing.contains(&file) {
@@ -417,15 +421,15 @@ impl Drop for Disk {
 }
 
 /// The frame `w` copied back, as MOG2: None when its copy failed.
-fn encode(w: &Write) -> Option<Vec<u8>> {
-    // the copy is done, and its map's callback run, once its submission is
+async fn encode(w: &mut Write) -> Option<Vec<u8>> {
     w.device
         .poll(wgpu::PollType::Wait {
             submission_index: w.submitted.clone(),
             timeout: None,
         })
         .ok()?;
-    if !w.done.try_recv().unwrap_or(false) {
+    // Another thread polling the device may have taken the callback but not run it yet.
+    if !(&mut w.done).await.ok()? {
         return None;
     }
     let row = (w.width * 4) as usize;
@@ -441,4 +445,36 @@ fn encode(w: &Write) -> Option<Vec<u8>> {
     };
     w.buffer.unmap();
     Some(crate::baked::encode(&w.name, &px, w.width as usize))
+}
+
+#[test]
+fn submission_done_before_the_map_callback() {
+    use std::future::Future;
+    use std::task::{Context, Waker};
+
+    let gpu = super::tests::renderer();
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: true,
+    });
+    let (tell, done) = futures_channel::oneshot::channel();
+    let mut write = Write {
+        device: gpu.device.clone(),
+        buffer,
+        done,
+        submitted: None,
+        name: name(1, "stamp", 1, 1, wgpu::TextureFormat::Rgba8Unorm),
+        width: 1,
+        height: 1,
+    };
+    let mut encoding = std::pin::pin!(encode(&mut write));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(encoding.as_mut().poll(&mut cx).is_pending());
+    tell.send(true).unwrap();
+    assert!(matches!(
+        encoding.as_mut().poll(&mut cx),
+        std::task::Poll::Ready(Some(_))
+    ));
 }

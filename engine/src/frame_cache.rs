@@ -109,7 +109,7 @@ pub struct CacheStats {
 /// What a frame cache's disk tier has done since it was made ([`FrameCache::keep_on_disk`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DiskStats {
-    /// frames handed to the store
+    /// frames the store confirmed writing
     pub written: u64,
     /// frames kept in memory only: [`IN_FLIGHT`] were on their way
     pub skipped: u64,
@@ -676,7 +676,9 @@ mod tests {
     use crate::scene::Frame;
     use serde_json::json;
 
-    fn renderer() -> Renderer {
+    include!("frame_cache/pressure.rs");
+
+    pub(super) fn renderer() -> Renderer {
         let instance = wgpu::Instance::default();
         let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
         Renderer::new(device, queue)
@@ -933,11 +935,12 @@ mod tests {
             self.0.lock().unwrap().get(name).cloned()
         }
 
-        fn put(&self, name: &str, bytes: &[u8]) {
+        fn put(&self, name: &str, bytes: &[u8]) -> bool {
             self.0
                 .lock()
                 .unwrap()
                 .insert(name.to_owned(), bytes.to_vec());
+            true
         }
     }
 
@@ -982,7 +985,7 @@ mod tests {
         read_back(&mut cache, &gpu, SEVEN, format);
         assert_eq!(cache.stats().disk.missed, 1);
         let (_, drawn) = at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
-        cache.disk.as_mut().unwrap().wait_for_write();
+        assert!(cache.disk.as_mut().unwrap().wait_for_write());
         cache.clear();
         read_back(&mut cache, &gpu, SEVEN, format);
         assert_eq!(
@@ -1000,7 +1003,7 @@ mod tests {
         let mut painter = crate::Painter::new(false);
         let red = frame("#ff0000", None);
         at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
-        cache.disk.as_mut().unwrap().wait_for_write();
+        assert!(cache.disk.as_mut().unwrap().wait_for_write());
         let original = std::mem::take(&mut *store.0.lock().unwrap());
         assert_eq!(original.len(), 1);
         cache.clear();

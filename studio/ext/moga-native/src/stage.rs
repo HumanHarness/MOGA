@@ -469,10 +469,12 @@ impl Store for Baked {
             .ok()
     }
 
-    fn put(&self, name: &str, bytes: &[u8]) {
+    fn put(&self, name: &str, bytes: &[u8]) -> bool {
         if let Err(e) = ureq::put(format!("{}/baked/engine/{name}", self.origin)).send(bytes) {
             log::debug!("stage: frame not kept on disk: {e}");
+            return false;
         }
+        true
     }
 }
 
