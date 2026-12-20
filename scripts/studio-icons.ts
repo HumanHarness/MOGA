@@ -248,6 +248,7 @@ export const ICONS = [
   'square-split-horizontal',
   'fold-horizontal',
   'between-horizontal-start',
+  'replace',
 ];
 /** MOGA's own marks, on Lucide's 24 px grid with its 2 px round stroke, where no Lucide icon says it plainly enough.
  * Each is one thing only, so no two of them are told apart by a detail: `send` an upward arrow (the chat's composer,

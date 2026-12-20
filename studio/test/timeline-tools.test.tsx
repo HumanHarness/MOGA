@@ -5,11 +5,13 @@
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks): nsh test --target web test/timeline-tools.test.tsx
 import { expect, open, test } from 'nsh/test';
+// MOGA's own keys on track compositions, which these steps press (剪映's are the default)
+const MOGA_KEYS = JSON.stringify({ tracks: 'moga' });
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
-const STORAGE = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' };
+const STORAGE = { 'moga.keys.presets': MOGA_KEYS, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' };
 /** Whether shot-a is cut in two: its second part is a clip of its own. */
 const cut = (app: App) => app.shows('id:timeline-clip-v1/shot-a-2');
 
@@ -30,11 +32,24 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the timeline reads the project, not the preview's stage, so a machine without a GPU runs this too
     await app.waitFor('id:rail-timeline', { timeout: 30000 });
     await openComposition(app, 'cut', 'v1/shot-a');
-    for (const id of ['select', 'blade', 'ripple', 'slip', 'pick']) expect(app.shows(`id:timeline-tool-${id}`)).toBe(true);
-    for (const id of ['split', 'ripple-delete', 'insert-gap', 'separate']) expect(app.shows(`id:timeline-action-${id}`)).toBe(true);
+    // the header keeps to the common tools and edits; the rare ones have keys and menus
+    for (const id of ['select', 'blade', 'ripple']) expect(app.shows(`id:timeline-tool-${id}`)).toBe(true);
+    for (const id of ['slip', 'pick']) expect(app.shows(`id:timeline-tool-${id}`)).toBe(false);
+    for (const id of ['split', 'ripple-delete', 'insert-gap']) expect(app.shows(`id:timeline-action-${id}`)).toBe(true);
+    expect(app.shows('id:timeline-action-separate')).toBe(false);
 
-    // the Blade splits shot-a where it is pressed, and Select is back for the next drag
-    await app.press('id:timeline-tool-blade');
+    // a hover says what each does and its keys
+    await app.hover('id:timeline-tool-blade');
+    await app.waitUntil(() => app.texts().some((t) => t.includes('切换到这个工具：X')), { timeout: 3000 });
+    await app.screenshot(out(`timeline-tools-hint-tool-${colorScheme}`));
+    await app.hover('id:timeline-action-insert-gap');
+    await app.waitUntil(() => app.texts().some((t) => t.includes('还没有，可在')), { timeout: 3000 });
+    await app.screenshot(out(`timeline-tools-hint-action-${colorScheme}`));
+    await app.hover('id:timeline-ruler');
+
+    // X (MOGA's key for the Blade) turns it on; it splits shot-a where it is pressed
+    await app.keyboard.press('x');
+    await app.waitUntil(() => app.accessibility('id:timeline-tool-blade')?.selected === true, { timeout: 3000 });
     await app.wait(300);
     await app.screenshot(out(`timeline-tools-blade-${colorScheme}`));
     const clip = app.layout('id:timeline-clip-v1/shot-a')!;

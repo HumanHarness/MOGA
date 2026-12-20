@@ -30,3 +30,6 @@ export function runFfmpegBytes(cmd: string, _args: string[], _o: { signal?: Abor
 export function streamFfmpeg(cmd: string, _args: string[], _o: { signal?: AbortSignal; stallMs?: number } = {}): AsyncIterable<Uint8Array> {
   return { [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(refused(cmd)) }) };
 }
+
+/** No program starts in a tab, so there is nothing to place. */
+export function placeChildren(_place: (pid: number) => void): void {}

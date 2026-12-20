@@ -106,12 +106,31 @@ test('the products match their own documented keys for what MOGA has', () => {
   assert.equal(k('resolve', 'tracks', 'magnetic'), null);
   assert.equal(k('resolve', 'tracks', 'time-zoom-fit'), 'shift+z');
   assert.equal(k('resolve', 'tracks', 'trim-head'), 'shift+[');
+  // Final Cut Pro: Cmd+B blade, Option+[ and ] trim, Delete ripple deletes, Option+W inserts a gap, A and B tools
+  assert.equal(k('finalcut', 'tracks', 'split'), 'mod+b');
+  assert.equal(k('finalcut', 'tracks', 'trim-tail'), 'alt+]');
+  assert.equal(k('finalcut', 'tracks', 'ripple-delete'), 'backspace');
+  assert.equal(k('finalcut', 'tracks', 'insert-gap'), 'alt+w');
+  assert.equal(k('finalcut', 'tracks', 'tool-blade'), 'b');
+  // 剪映 (CapCut): Ctrl/Cmd+B splits, Q and W trim to the playhead, A select and B blade, N snapping, P main track
+  assert.equal(k('jianying', 'tracks', 'split'), 'mod+b');
+  assert.equal(k('jianying', 'tracks', 'trim-head'), 'q');
+  assert.equal(k('jianying', 'tracks', 'tool-select'), 'a');
+  assert.equal(k('jianying', 'tracks', 'magnetic'), 'p');
   // After Effects: Ctrl/Cmd+Shift+D splits a layer, Alt+[ and ] trim, [ and ] move, B and N set the work area
   assert.equal(k('aftereffects', 'layers', 'split'), 'mod+shift+d');
   assert.equal(k('aftereffects', 'layers', 'trim-head'), 'alt+[');
   assert.equal(k('aftereffects', 'layers', 'move-tail'), ']');
   assert.equal(k('aftereffects', 'layers', 'mark-in'), 'b');
   assert.equal(k('aftereffects', 'layers', 'shuttle-back'), null);
+});
+
+test("剪映's keys are the track compositions' until a preset is chosen, MOGA's elsewhere", () => {
+  const os = PLATFORMS[1]!;
+  assert.equal(presetKeys('tracks', 'split', PRESETS, {}, os), 'mod+b');
+  assert.equal(presetKeys('tracks', 'tool-select', PRESETS, {}, os), 'a');
+  assert.equal(presetKeys('tracks', 'tool-select', PRESETS, { tracks: 'moga' }, os), 'e');
+  assert.equal(presetKeys('layers', 'split', PRESETS, {}, os), 'b');
 });
 
 test("a person's own keys sit on the chosen preset and survive switching it", () => {

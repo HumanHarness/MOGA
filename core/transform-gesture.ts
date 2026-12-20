@@ -18,6 +18,9 @@ export type Change = {
   rotate?: number;
   pivot?: { x: number; y: number };
   anchor?: { x: number; y: number };
+  /** By element: its own move, scale, stretch and pivot, in place of the shared ones (fitting each picked element to
+   * the frame changes each by its own size). */
+  each?: Record<string, Omit<Change, 'each' | 'anchor'>>;
 };
 /** A line the move snapped to: x = at (a vertical line) or y = at. */
 export type Guide = { axis: 'x' | 'y'; at: number };
@@ -106,6 +109,7 @@ function frameMap(c: Change, pivot: Pt): Mat {
 /** The boxes as they will be drawn once the change is written: what the overlay draws while dragging. */
 export function changed(boxes: readonly PreviewBox[], c: Change): PreviewBox[] {
   return boxes.map((b) => {
+    if (c.each?.[b.id]) return changed([b], c.each[b.id]!)[0]!;
     if (c.anchor) return { ...b, anchorX: c.anchor.x, anchorY: c.anchor.y };
     const pivot: Pt = c.pivot ? [c.pivot.x, c.pivot.y] : apply(b.matrix, [b.anchorX, b.anchorY]);
     // a stretch is along its own axes, about the pivot as it is in its own pixels
@@ -244,4 +248,28 @@ export function dragTo(
   const len = v[0] * v[0] + v[1] * v[1];
   const s = len ? Math.max(0.01, ((lp[0] - fixed[0]) * v[0] + (lp[1] - fixed[1]) * v[1]) / len) : 1;
   return { change: { scale: s, pivot }, guides: [] };
+}
+
+/** How fitting to the frame sizes an element, as After Effects' Fit to Comp keys do: `fill` stretches it to the frame's
+ * width and height (its x and y scaled apart, Ctrl/⌘+Alt+F), `width` and `height` scale it evenly until it is as wide
+ * or as tall as the frame (Ctrl/⌘+Alt+Shift+H, +G), so its shape stays. */
+export type Fit = 'fill' | 'width' | 'height';
+
+/** The change that fits each box to the frame and centres it there: each element by its own size along its own axes
+ * (a turned element's own width is fitted, as After Effects does), about its box's middle, which goes to the frame's.
+ * An element with no size is left out; null when none has one. */
+export function fitChange(boxes: readonly PreviewBox[], frame: { w: number; h: number }, how: Fit): Change | null {
+  const each: NonNullable<Change['each']> = {};
+  for (const b of boxes) {
+    const m = b.matrix;
+    // its drawn width and height along its own axes
+    const [w, h] = [b.w * Math.hypot(m[0], m[1]), b.h * Math.hypot(m[2], m[3])];
+    if (!(w > 1e-6) || !(h > 1e-6)) continue;
+    const [cx, cy] = onBox(b, [b.w / 2, b.h / 2]);
+    const pivot = { x: cx, y: cy };
+    const move = { x: frame.w / 2 - cx, y: frame.h / 2 - cy };
+    each[b.id] =
+      how === 'fill' ? { move, pivot, stretch: { x: frame.w / w, y: frame.h / h } } : { move, pivot, scale: how === 'width' ? frame.w / w : frame.h / h };
+  }
+  return Object.keys(each).length ? { each } : null;
 }

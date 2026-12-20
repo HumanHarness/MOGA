@@ -63,11 +63,13 @@ export function homeDevice(t: TestContext, room: Room, gates: string[], token = 
             if (child !== me) return;
             const s = room.connect(token);
             live.set(m.id, s);
-            s.onopen = () => me.connected && me.send({ t: 'open', id: m.id });
-            s.onmessage = (e) => me.connected && me.send({ t: 'msg', id: m.id, data: e.data });
+            // a killed process stays `connected` until its exit is heard: what reaches it in between is lost, as on a network
+            const tell = (said: object) => me.connected && me.send(said, () => {});
+            s.onopen = () => tell({ t: 'open', id: m.id });
+            s.onmessage = (e) => tell({ t: 'msg', id: m.id, data: e.data });
             s.onclose = () => {
               live.delete(m.id);
-              if (me.connected) me.send({ t: 'close', id: m.id });
+              tell({ t: 'close', id: m.id });
             };
           };
           if (offline) parked.push(wire);

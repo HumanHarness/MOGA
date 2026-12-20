@@ -449,6 +449,19 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
+      # the engine's Wasm build, which the web preview draws a TSX composition with (runtime/engine-stage.ts), as the
+      # site is built with it (deploy-uat.yml): Rust from rust-toolchain.toml, wasm-bindgen at Cargo.lock's version
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'rust-toolchain.toml') }}
+      - run: node scripts/engine-wasm.ts
       - run: pnpm web:build
       - run: pnpm ui:budget
       - if: '!cancelled()'

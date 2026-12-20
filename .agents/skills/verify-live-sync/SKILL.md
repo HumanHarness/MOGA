@@ -39,6 +39,24 @@ WEAK_SCALE=20,50 node --import ./test/home.ts --test test/live-sync-weak-scale.t
 | `LongAwayGuess.cfg` | the change sent again when the room's value is still the one the copy agreed | `NoReplay` broken: another write set it back |
 | `LongAwayWitness.cfg` | the code | `NoAside` broken: the kept-aside path is reached |
 
+**What a copy says of its changes** (`formal/sync/Status.tla`, alone with `node formal/sync/check.mjs Status`; `test/live-sync-order.test.ts`, the unconfirmed test): the word the rail and `sync_state` give from the copy's `pending` and `unconfirmed` (`ops/live-report.ts`). **`Honest`**: it says synced only when the room has the copy's value and the copy heard so, across drops that lose answers and the change on the wire, a restart (memory lost, files measured again; `test/live-sync-restart.test.ts`), and an edit between a change's read and its send (`test/live-edit-again.test.ts`).
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `Status.cfg` | the code: unconfirmed and pending said before synced | `Honest` holds |
+| `StatusBefore.cfg` | the rail before: synced whenever the link was live with no media moving | `Honest` broken: an edit not yet sent |
+| `StatusRestartBefore.cfg` | the copy before: after a restart nothing measured counted as written | `Honest` broken: an edit made before the restart, joined, said synced |
+| `StatusReadBefore.cfg` | the copy before: a send cleared every write seen up to it, though it carried only what it read (the change is read under the lock, then kept and its media uploaded) | `Honest` broken: edit, read, edit, send, the first answered, said synced |
+
+**A member let go, then added back** (`formal/sync/Rejoin.tla`, alone with `node formal/sync/check.mjs Rejoin`; `test/live-rejoin.test.ts`): the room turns copy B away for access (`ACCESS_ENDED`, its link to error) while another member writes, B edits meanwhile, and B is added back. **`Rejoins`** (liveness, `FairSpec`): once B is a member for good, its link is not turned away for good (`LiveSync.rejoin`: the backoff in `ops/live-rejoin.ts`, or `live_sync_reconnect`). **`NoReplay`** and **`NoSilentLoss`** as in `LongAway`: the change on its way when B was turned away lands once and never over a later edit, and B's last edit lands.
+
+| Config | Models | Expected |
+| --- | --- | --- |
+| `Rejoin.cfg` | the code: a refused copy says hello again; its error state keeps the change on its way unsure (`ops/live-link.ts` `refusedOf`) | every rule holds |
+| `RejoinBefore.cfg` | nothing moved the link out of error (only a restart reconnected) | `Rejoins` broken |
+| `RejoinForget.cfg` | the refusal forgot the change on its way and marked its files changed here | `NoReplay` broken: sent again over the other member's later edit |
+| `RejoinWitness.cfg` | the code | `NoUnsureRefused` broken: B is turned away holding a change the room had applied |
+
 `Room.cfg` also checks **`Noticed`**: with every write heard, a copy with nothing on its way knows of every file that differs from what the room last agreed. It found two bugs the model could not see while a copy sent whatever differed (below, 5 and 6).
 
 The properties besides `Agree` are checked against an all-knowing copy (ghost variables `took`, `gwait`: which of a copy's changes the room really applied). **`Kept`**: what the room sends never overwrites a change made here that the room does not have, and never leaves as "changed here" a change the room already applied. **`Once`**: the room applies a copy's change only while the copy still stands by it, so never twice. **`Knows`**: the copy's link knows which change it has on its way exactly as the room does. Each part of the fix is needed: without the fence or the dedupe, `Once` breaks; if `state` or `catchup` ignores `last`, `Kept` breaks.

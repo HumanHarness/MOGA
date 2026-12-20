@@ -185,7 +185,7 @@ const hasIn = (e: TsxEl, x: TsxEl): boolean => e.children.some((c) => c === x ||
 
 /** Apply the same frame edits as the timeline operations to the disposable preview tree. */
 export function previewTimeline(tree: TsxTree, action: Record<string, unknown>): TsxTree {
-  const { elements, by, edge, track, new_track, insert, ripple, edit } = action;
+  const { elements, by, edge, track, new_track, insert, overwrite, ripple, edit } = action;
   if (!Array.isArray(elements) || !elements.every((e) => typeof e === 'string') || typeof by !== 'number' || !Number.isSafeInteger(by)) return tree;
   if (edit === 'slip') return planSlip(tree, { elements, by }).tree;
   const seconds = by / fpsOf(tree);
@@ -197,6 +197,7 @@ export function previewTimeline(tree: TsxTree, action: Record<string, unknown>):
       track: typeof track === 'string' ? track : undefined,
       new_track: typeof new_track === 'number' ? new_track : undefined,
       insert: insert === true,
+      overwrite: overwrite === true,
       ripple: ripple === true,
     }).tree;
   if (edit === 'trim' && tracks && (edge === 'head' || edge === 'tail'))

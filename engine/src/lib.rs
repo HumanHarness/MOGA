@@ -24,6 +24,7 @@ pub mod clock;
 pub mod files;
 pub mod fonts;
 pub mod frame_cache;
+pub mod layer_cache;
 pub use moga_format::format;
 pub mod gpu;
 pub use moga_format::html_page;
@@ -370,6 +371,8 @@ pub enum Op {
         /// a displacement map's reach (x, y, screen px): with `mask` Displace, how far the mask's red and green move
         /// the content
         displace: [f32; 2],
+        /// a steady element's layer (`layer_cache`): plain, kept by the renderer by its name
+        cached: Option<layer_cache::CachedLayer>,
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
@@ -546,6 +549,13 @@ pub struct Painter {
     /// The project's working space (`colour::Working`), which every frame it paints is drawn in: BT.709's unless
     /// the host says otherwise (`working` in the protocol).
     pub working: colour::Working,
+    /// the layers the renderer drawing its frames keeps (`layer_cache`, [`gpu::Renderer::kept_layers`]): a steady
+    /// element whose layer is kept is not painted
+    pub kept_layers: Option<Arc<layer_cache::KeptKeys>>,
+    /// faces added so far: a steady element sampled or kept with other faces is not the same
+    faces: u64,
+    /// the host's stamp for the project's files ([`Painter::set_stamp`]), in each cached layer's name
+    stamp: u128,
 }
 
 impl format::Lay for Painter {
@@ -555,6 +565,10 @@ impl format::Lay for Painter {
 
     fn outline(&mut self, item: &Item) -> BezPath {
         self.text_outline(item, None)
+    }
+
+    fn measured(&self) -> u64 {
+        self.faces
     }
 }
 
@@ -581,7 +595,31 @@ impl Painter {
             no_glyph: String::new(),
             unsupported_glyphs: vec![],
             working: colour::Working::BT709,
+            kept_layers: None,
+            faces: 0,
+            stamp: 0,
         }
+    }
+
+    /// Paints for `gpu`: a steady element whose layer it keeps is not painted ([`gpu::Renderer::kept_layers`]), and
+    /// steady elements sampled on this thread from now on keep their items in its ledger.
+    pub fn draws_with(&mut self, gpu: &gpu::Renderer) {
+        // steady elements are sampled on this thread, into the renderer's ledger
+        format::set_steady_account(Some(gpu.steady_room()));
+        let kept = gpu.kept_layers();
+        if self
+            .kept_layers
+            .as_ref()
+            .is_none_or(|k| !Arc::ptr_eq(k, &kept))
+        {
+            self.kept_layers = Some(kept);
+        }
+    }
+
+    /// The host's stamp for the project's files (as a frame cache's content key takes it): a cached layer drawn under
+    /// another stamp is not laid down again, as a picture it shows may have changed.
+    pub fn set_stamp(&mut self, stamp: &str) {
+        self.stamp = xxhash_rust::xxh3::xxh3_128(stamp.as_bytes());
     }
 
     /// Adds a face (TTF, OTF or WOFF2), under `family` when given (an @font-face's own name) and only for the code
@@ -612,6 +650,7 @@ impl Painter {
         // falls back to its emoji font
         let colour = skrifa::FontRef::from_index(&data, 0)
             .is_ok_and(|f| skrifa::raw::TableProvider::colr(&f).is_ok());
+        self.faces += 1;
         let families = self
             .fonts
             .collection
@@ -915,7 +954,27 @@ impl Painter {
         let locale = frame.lang.as_deref();
         // inside a push at no opacity: nothing up to its pop can show, so none of it is drawn (it would cost a layer)
         let mut unseen = 0usize;
-        for item in &frame.items {
+        // the items to paint, a steady element's inside its own layer: each run with the layer it closes, where that
+        // layer's push is in `ops` and how much was missing as it opened
+        type Run<'a> = (std::slice::Iter<'a, Item>, Option<(usize, usize)>);
+        let mut runs: Vec<Run> = vec![(frame.items.iter(), None)];
+        while let Some((run, _)) = runs.last_mut() {
+            let Some(item) = run.next() else {
+                if let Some((_, Some((push, missing)))) = runs.pop() {
+                    // a layer with something missing is drawn and not kept
+                    if out.missing.len() != missing
+                        && let Some(Op::Push {
+                            cached: Some(cached),
+                            ..
+                        }) = out.ops.get_mut(push)
+                    {
+                        cached.keep = false;
+                    }
+                    stack.pop();
+                    out.ops.push(Op::Pop);
+                }
+                continue;
+            };
             if unseen > 0 {
                 match item {
                     Item::Push { .. } => unseen += 1,
@@ -926,6 +985,41 @@ impl Painter {
             }
             let parent = stack.last().unwrap().0;
             match item {
+                Item::Steady { key, items } => {
+                    let key = layer_cache::key(
+                        *key,
+                        parent,
+                        [out.width, out.height],
+                        &self.working,
+                        out.blend_space,
+                        self.stamp ^ u128::from(self.faces),
+                    );
+                    let reuse = self.kept_layers.as_ref().is_some_and(|k| k.has(key));
+                    out.ops.push(Op::Push {
+                        opacity: 1.0,
+                        clip: None,
+                        grade: None,
+                        blend: scene::LayerBlend::Normal,
+                        blend_space: None,
+                        mask: None,
+                        streak: None,
+                        blur: 0.0,
+                        warp: None,
+                        filter: None,
+                        displace: [0.0; 2],
+                        cached: Some(layer_cache::CachedLayer {
+                            key,
+                            reuse,
+                            keep: true,
+                        }),
+                    });
+                    if reuse {
+                        out.ops.push(Op::Pop);
+                    } else {
+                        stack.push((parent, true));
+                        runs.push((items.iter(), Some((out.ops.len() - 1, out.missing.len()))));
+                    }
+                }
                 Item::Push {
                     matrix,
                     opacity,
@@ -1055,6 +1149,7 @@ impl Painter {
                             warp,
                             filter,
                             displace,
+                            cached: None,
                         });
                     }
                     stack.push((m, opens));
@@ -2259,6 +2354,7 @@ impl Painter {
                 warp: None,
                 filter: None,
                 displace: [0.0; 2],
+                cached: None,
             });
         }
         // One paint space for the whole text, across glyphs and lines.
@@ -2284,6 +2380,7 @@ impl Painter {
                 warp: None,
                 filter: None,
                 displace: [0.0; 2],
+                cached: None,
             });
         }
         for line in layout.lines() {
@@ -2598,6 +2695,7 @@ impl Painter {
                                 warp: None,
                                 filter: None,
                                 displace: [0.0; 2],
+                                cached: None,
                             });
                         }
                         soft = blur;
@@ -2644,6 +2742,7 @@ impl Painter {
                                 warp: None,
                                 filter: None,
                                 displace: [0.0; 2],
+                                cached: None,
                             });
                         }
                         let alpha = if layer { 1.0 } else { opacity as f32 };
@@ -2669,6 +2768,7 @@ impl Painter {
                                         warp: None,
                                         filter: None,
                                         displace: [0.0; 2],
+                                        cached: None,
                                     });
                                     continue;
                                 }
@@ -2987,6 +3087,7 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
                 warp: None,
                 filter: None,
                 displace: [0.0; 2],
+                cached: None,
             });
         }
         let opacity = if layer { 1.0 } else { b.opacity };
@@ -3582,7 +3683,8 @@ mod outline_tests {
             prims
                 .ops
                 .iter()
-                .filter(|o| matches!(o, Op::Push { .. }))
+                // the layer a steady text is kept in (#2228) is not one the outline asks for
+                .filter(|o| matches!(o, Op::Push { cached: None, .. }))
                 .count(),
         )
     }
@@ -3608,7 +3710,7 @@ mod outline_tests {
         // the machine's own faces: the repository carries none
         let mut p = Painter::new(true);
         let frame = comp.frame_lay(0.0, &mut p);
-        let Some(Item::Geometry { path, .. }) = frame.items.first() else {
+        let Some(Item::Geometry { path, .. }) = frame.flat_items().first().copied() else {
             panic!("{:#?}", frame.items)
         };
         if path.elements().is_empty() {
@@ -3638,7 +3740,7 @@ mod outline_tests {
         let comp = out.comp.unwrap();
         let mut p = Painter::new(true);
         let frame = comp.frame_lay(0.0, &mut p);
-        let Some(path) = frame.items.iter().find_map(|i| match i {
+        let Some(path) = frame.flat_items().into_iter().find_map(|i| match i {
             Item::Geometry { path, .. } => Some(path.clone()),
             _ => None,
         }) else {

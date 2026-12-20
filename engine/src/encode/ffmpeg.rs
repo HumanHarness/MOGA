@@ -227,7 +227,11 @@ impl Ffmpeg {
         match (s.codec, &hardware) {
             (Codec::ProRes, _) => {}
             (_, None) => {
-                args.extend(["-c:v", lib, "-preset", "veryfast", "-g", &g].map(String::from))
+                args.extend(["-c:v", lib, "-preset", "veryfast", "-g", &g].map(String::from));
+                // sched: asked via cores
+                if let Some(n) = s.threads {
+                    args.extend(["-threads".into(), n.to_string()]);
+                }
             }
             // NVENC's slowest presets cost it little on a whole GPU engine; p5 with the hq tune is NVIDIA's advice for
             // quality where speed still matters
@@ -335,11 +339,16 @@ impl Ffmpeg {
             .map(String::from),
         );
         args.push(s.path.to_string_lossy().into_owned());
-        let mut child = Command::new(ffmpeg_bin())
-            .args(&args)
-            .stdin(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("ffmpeg: {e}"))?;
+        let mut command = Command::new(ffmpeg_bin());
+        command.args(&args).stdin(Stdio::piped());
+        // Below the drawing thread, as a decoding ffmpeg runs (crate::media::cpu): the encoder is an export's, which
+        // the person asked for and waits on, never what is on screen now. At the default priority libx264 took ~6.5 of
+        // BEAR-PC's 16 threads from playback and a transcription alike (#2103).
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let child = crate::media::cpu::spawn(&mut command);
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let child = command.spawn();
+        let mut child = child.map_err(|e| format!("ffmpeg: {e}"))?;
         let stdin = child.stdin.take();
         Ok(Self {
             planes: Readback::new(device, queue, layout, w, h, usage),

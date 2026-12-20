@@ -4,8 +4,8 @@
 // and MCP run too) and lists them in the Exports panel: waiting, exporting, done, failed or stopped; as each renders its pin, the composition stays editable.
 // Once done, the desktop shows the saved path with an action to reveal it; the web version downloads each video. 上传到云端: export-cloud.tsx.
 // The dialog's 图片 writes one frame as a picture instead (export_frame, export-frame.tsx), listed with the files.
-import { DEFAULT_ICON, LOOK } from '../ui/labels';
-import { compositionIcon, compositionLabel, layerName } from './labels';
+import { LOOK } from '../ui/labels';
+import { compositionIcon, compositionLabel } from './labels';
 import { Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
@@ -30,7 +30,7 @@ import { exportDestination } from './folder';
 import { DeckOptions, ExportKind, deckBusy, exportDeck, exportKind, resetDeck } from './export-deck';
 import { afterRender, type CloudFields } from './export-cloud';
 import { fpsLabel as fpsLabelOf } from '../../core/rate.ts';
-import { clock, EXPORTS, exportFile, files, nextKey, titleOf, writeFrame } from './export-files';
+import { clock, EXPORTS, files, nextKey, titleOf, writeFrame } from './export-files';
 import { chosenFrame, clearGround, FrameOptions, frameAt, framesOf, IMAGE_EXT, imageFormat, resetFrame } from './export-frame';
 import {
   Advanced,
@@ -49,6 +49,7 @@ import {
 } from './export-encoding';
 import { errorWords } from './error-words';
 import { Loudness, resetLoudness } from './export-loudness';
+import { resetSound, soundExt, soundInput, soundLine, SoundOptions } from './export-sound';
 
 type Theme = 'light' | 'dark';
 type Status = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -76,6 +77,8 @@ export type Entry = CloudFields & {
   at: string;
   took?: number;
   input: RpcInput<'render'> & { background: true };
+  /** A sound by itself (the dialog's 声音): written by export_sound instead of rendered. */
+  soundInput?: RpcInput<'export_sound'>;
   status: Status;
   done: number;
   total: number;
@@ -145,7 +148,7 @@ export const pickedLayer = () => {
 };
 
 /** Every composition open in a tab, a TSX one (its file's tab) by its name. */
-const openComps = () => [...new Set(tabs().flatMap((t) => tabComposition(t) ?? []))];
+export const openComps = () => [...new Set(tabs().flatMap((t) => tabComposition(t) ?? []))];
 /** Written in TSX: the render takes it whole, opaque and as written, so no layer alone, clear ground or other language
  * (ops/registry/render.ts). */
 export const isTsx = (name: string) => info()?.compositions.find((c) => c.name === name)?.format === 'tsx';
@@ -166,6 +169,7 @@ function prepare(names?: string[]) {
   alone.set(single() && !written() ? pickedLayer() : '');
   pickFormat('mp4');
   resetDeck();
+  resetSound();
   resetLoudness(list.filter(isTsx));
   // a one-frame composition is a picture: the dialog opens on 图片, on the playhead's frame
   const d = list.length === 1 ? formatOf(list[0]) : undefined;
@@ -287,12 +291,15 @@ async function enqueue(folder?: string) {
       : 'from' in where
         ? tr('export.range_selection')
         : tr('export.range_whole');
-  const ext = format();
-  const ls = langs().map((l) => l || undefined);
+  // 声音: the sound alone, in the source language, read as the composition is now
+  const listen = names.length === 1 && exportKind() === 'sound';
+  const ext = listen ? soundExt() : format();
+  const ls = listen ? [undefined] : langs().map((l) => l || undefined);
   const k = size() === 'half' ? 0.5 : 1;
   const chosenTheme = theme();
   const chosenQuality = quality();
-  const encoding = encLine(enc());
+  const encoding = listen ? soundLine() : encLine(enc());
+  const heard = soundInput();
   const encode = encodeInput();
   const alpha = transparent();
   const filename = file().trim();
@@ -307,7 +314,7 @@ async function enqueue(folder?: string) {
       for (const l of ls) {
         // one pin per video, taken now (a render releases its pin when it ends): what is edited from here on does not
         // reach these videos. A TSX composition has none: the render reads its files (ops/registry/render.ts)
-        const pin = w.run(() => isTsx(name)) ? name : (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
+        const pin = listen || w.run(() => isTsx(name)) ? name : (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
         const file = `${stem}${split && l ? '-' + l : ''}.${ext}`;
         const out = folder ? exportPath(folder, file) : `out/${file}`;
         added.push({
@@ -339,6 +346,9 @@ async function enqueue(folder?: string) {
             ...(!WEB ? { absolute_out: true } : {}),
             background: true,
           },
+          ...(listen && {
+            soundInput: { composition: name, ...('element' in where ? { element: where.element } : where), ...heard, out, ...(!WEB && { absolute_out: true }) },
+          }),
           status: 'waiting',
           done: 0,
           total: 0,
@@ -394,6 +404,7 @@ async function runEntry(e: Entry): Promise<Entry> {
   const p = (x: Partial<Entry>) => w.run(() => patch(e.key, x));
   try {
     p({ status: 'running' });
+    if (e.soundInput) return await soundEntry(e, p);
     // perf: on click (a video the person queued to export)
     const started = await rpc('render', e.input, w);
     p({ job: started.id });
@@ -428,6 +439,21 @@ async function runEntry(e: Entry): Promise<Entry> {
     p({ status: 'failed', error: (err as Error).message });
     failed(e, (err as Error).message);
   }
+  return (
+    queue
+      .of(w)()
+      .find((x) => x.key === e.key) ?? e
+  );
+}
+
+/** A sound by itself: written at once by export_sound (a mix, not frames), then handed over as a video is. */
+async function soundEntry(e: Entry, p: (x: Partial<Entry>) => void): Promise<Entry> {
+  const w = here();
+  const t0 = Date.now();
+  const r = await rpc('export_sound', e.soundInput!, w);
+  await w.run(() => deliverExport(r.out));
+  p({ status: 'done', done: 1, total: 1, out: r.out, took: (Date.now() - t0) / 1000 });
+  afterRender(w, queue.of(w)(), e.key, r.out, patch);
   return (
     queue
       .of(w)()
@@ -513,70 +539,7 @@ async function exportImage() {
   }
 }
 
-/** What is open and picked, for the panel's shortcuts: the composition on screen, and the element picked on the
- * timeline or the preview when it is made from an asset or draws one of the project's own components. */
-export const picked = scopedComputed(() => {
-  const s = selection();
-  const tl = timeline();
-  if ((s?.picks?.length ?? 0) > 1) return null;
-  const one = s?.picks?.length === 1 ? s.picks[0] : s?.layer ? { scene: s.scene, layer: s.layer } : null;
-  if (!one || !tl) return null;
-  const t = tl.tracks.find((x) => x.parts.some((p) => p.layer === one.layer && (!one.scene || p.scene === one.scene)));
-  if (!t || (!t.asset && !t.component)) return null;
-  return { name: layerName(one.layer), asset: t.asset, component: t.component };
-});
-
-/** On the web a bundle goes out as one .moga.zip file: the menu says so. */
-const zipped = (label: string) => (WEB ? label.replace('.moga)', '.moga.zip)').replace('.moga）', '.moga.zip）') : label);
-/** The 导出 menu: every other way out, each disabled while it has nothing to take. */
-export const moreItems = () => {
-  const p = picked();
-  const n = openComps().length;
-  return [
-    { value: 'tabs', title: tr('export.render_tabs', { n }), icon: 'film' as const, disabled: n < 2 },
-    { value: 'dialog', title: tr('export.render_settings'), icon: 'sliders-horizontal' as const, disabled: !shownComposition() },
-    { value: 'frame', title: tr('export.frame_menu'), icon: 'image' as const, disabled: !shownComposition() },
-    { value: 'layer', title: tr('export.offer_layer'), icon: 'layers' as const, disabled: !composition() || isTsx(composition()) || !pickedLayer() },
-    { value: 'composition', title: zipped(tr('export.file_composition')), icon: DEFAULT_ICON, disabled: !shownComposition() },
-    { value: 'asset', title: zipped(tr('export.file_asset')), icon: 'shapes' as const, disabled: !p?.asset },
-    { value: 'component', title: tr('export.file_component'), icon: 'file-code' as const, disabled: !p?.component },
-    { value: 'project', title: tr('export.file_project'), icon: 'box' as const },
-  ];
-};
-export function exportVia(v: string) {
-  if (v === 'tabs') return renderNow(true);
-  if (v === 'dialog') return openExport();
-  if (v === 'frame') return openFrameExport();
-  if (v === 'layer') return openLayerExport();
-  if (v === 'composition') return void exportFile('composition', shownComposition());
-  if (v === 'asset' && picked()?.asset) return void exportFile('asset', picked()!.asset!);
-  if (v === 'component' && picked()?.component) return void exportFile('component', picked()!.component!);
-  if (v === 'project') return void exportFile('project');
-}
-
 // ---------------------------------------------------------------- views
-
-/** The preview header's export controls: Export opens the dialog; while the queue runs, its progress as a chip that
- * opens the Exports panel. */
-export function ExportProgress() {
-  return (
-    <>
-      <If when={running()}>
-        <Chip
-          label={waiting() ? tr('export.running_more', { pct: pct(running()!), n: waiting() }) : tr('export.running', { pct: pct(running()!) })}
-          icon="download"
-          tone="primary"
-          onPress={() => openPanel(EXPORTS)}
-          testID="export-progress"
-        />
-      </If>
-    </>
-  );
-}
-
-export function ExportButton() {
-  return <Button variant="tonal" icon="download" label={tr('export.button')} size="sm" onPress={() => openExport()} testID="export-video" />;
-}
 
 export function ExportDialog() {
   const label = 'text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground';
@@ -587,7 +550,8 @@ export function ExportDialog() {
   const many = () => targets().length > 1;
   const html = () => WEB && !many() && exportKind() === 'deck';
   const image = () => !many() && exportKind() === 'image';
-  const valid = () => (many() || FILE.test(file().trim())) && (html() || image() || typedOk()) && !deckBusy() && !choosing();
+  const listen = () => !many() && exportKind() === 'sound';
+  const valid = () => (many() || FILE.test(file().trim())) && (html() || image() || listen() || typedOk()) && !deckBusy() && !choosing();
   const submit = () => {
     if (!valid()) return;
     if (image()) return void exportImage();
@@ -703,69 +667,76 @@ export function ExportDialog() {
               <Text class={note}>{tr('export.range_element_note')}</Text>
             </If>
           </View>
-          <FormatPicker label={label} note={note} opaque={written()} />
-          <View class="gap-(--space-2)">
-            <Text class={label}>{tr('export.quality')}</Text>
-            <Segmented
-              value={quality()}
-              onChange={pickQuality}
-              testID="export-quality"
-              items={[
-                { value: 'final' as const, label: tr('export.final') },
-                { value: 'draft' as const, label: tr('export.draft') },
-              ]}
-            />
-            <View class="flex-row items-center gap-(--space-2)">
-              <Text class={`flex-1 tabular-nums ${note}`}>{encLine(enc())}</Text>
-              <Button
-                label={tr('export.advanced')}
-                icon={advanced() ? 'chevron-up' : 'chevron-down'}
-                variant="text"
-                size="sm"
-                onPress={() => advanced.set(!advanced())}
-                testID="export-advanced"
+          <If when={listen()}>
+            <SoundOptions label={label} note={note} seconds={seconds()} />
+          </If>
+          <View class={listen() ? 'hidden' : 'gap-(--space-5)'}>
+            <FormatPicker label={label} note={note} opaque={written()} />
+            <View class="gap-(--space-2)">
+              <Text class={label}>{tr('export.quality')}</Text>
+              <Segmented
+                value={quality()}
+                onChange={pickQuality}
+                testID="export-quality"
+                items={[
+                  { value: 'final' as const, label: tr('export.final') },
+                  { value: 'draft' as const, label: tr('export.draft') },
+                ]}
               />
+              <View class="flex-row items-center gap-(--space-2)">
+                <Text class={`flex-1 tabular-nums ${note}`}>{encLine(enc())}</Text>
+                <Button
+                  label={tr('export.advanced')}
+                  icon={advanced() ? 'chevron-up' : 'chevron-down'}
+                  variant="text"
+                  size="sm"
+                  onPress={() => advanced.set(!advanced())}
+                  testID="export-advanced"
+                />
+              </View>
+              <If when={advanced()}>
+                <Advanced label={label} note={note} />
+              </If>
             </View>
-            <If when={advanced()}>
-              <Advanced label={label} note={note} />
-            </If>
           </View>
           <Loudness label={label} note={note} names={targets().filter(isTsx)} />
-          <If when={others().length}>
-            <View class="gap-(--space-2)">
-              <Text class={label}>{tr('export.langs')}</Text>
-              <View class="flex-row flex-wrap gap-(--space-2)">
-                <Chip
-                  label={`${sourceLang() ?? ''} · ${tr('export.source_lang')}`}
-                  selected={langs().includes('')}
-                  onPress={() => toggleLang('')}
-                  testID="export-lang-source"
-                />
-                {others().map((l) => (
-                  <Chip label={l} selected={langs().includes(l)} onPress={() => toggleLang(l)} testID={`export-lang-${l}`} />
-                ))}
+          <View class={listen() ? 'hidden' : 'gap-(--space-5)'}>
+            <If when={others().length}>
+              <View class="gap-(--space-2)">
+                <Text class={label}>{tr('export.langs')}</Text>
+                <View class="flex-row flex-wrap gap-(--space-2)">
+                  <Chip
+                    label={`${sourceLang() ?? ''} · ${tr('export.source_lang')}`}
+                    selected={langs().includes('')}
+                    onPress={() => toggleLang('')}
+                    testID="export-lang-source"
+                  />
+                  {others().map((l) => (
+                    <Chip label={l} selected={langs().includes(l)} onPress={() => toggleLang(l)} testID={`export-lang-${l}`} />
+                  ))}
+                </View>
               </View>
-            </View>
-          </If>
-          <View class="gap-(--space-2)">
-            <Text class={label}>{tr('export.size')}</Text>
-            <Segmented
-              value={size()}
-              onChange={size.set}
-              items={[
-                { value: 'full' as const, label: sizeOf(1) ?? tr('export.size_full') },
-                { value: 'half' as const, label: sizeOf(0.5) ?? tr('export.size_half') },
-              ]}
-            />
-          </View>
-          <View class="gap-(--space-1) rounded-(--radius) bg-surface-container p-(--space-4)">
-            <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-              {tr('export.summary', { n: count(), secs: seconds().toFixed(1), size: pixels(), fps: fpsLabel() })}
-            </Text>
-            <If when={format() === 'mp4'}>
-              <Text class={note}>{WEB ? tr('export.codec_web') : tr('export.codec_desktop')}</Text>
             </If>
-            <Text class={note}>{tr('export.snapshot_note')}</Text>
+            <View class="gap-(--space-2)">
+              <Text class={label}>{tr('export.size')}</Text>
+              <Segmented
+                value={size()}
+                onChange={size.set}
+                items={[
+                  { value: 'full' as const, label: sizeOf(1) ?? tr('export.size_full') },
+                  { value: 'half' as const, label: sizeOf(0.5) ?? tr('export.size_half') },
+                ]}
+              />
+            </View>
+            <View class="gap-(--space-1) rounded-(--radius) bg-surface-container p-(--space-4)">
+              <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                {tr('export.summary', { n: count(), secs: seconds().toFixed(1), size: pixels(), fps: fpsLabel() })}
+              </Text>
+              <If when={format() === 'mp4' && enc().sound !== 'none'}>
+                <Text class={note}>{WEB ? tr('export.codec_web') : tr('export.codec_desktop')}</Text>
+              </If>
+              <Text class={note}>{tr('export.snapshot_note')}</Text>
+            </View>
           </View>
         </If>
         {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}

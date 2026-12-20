@@ -8,8 +8,7 @@
 // as a double click in the library does; Shift+Enter puts it into the message being written, as @ does (a skill as its
 // /skill). Without keys (a touch screen) a tap previews, each card's quote button puts it into the message, and a held
 // finger (or a right click) opens its menu.
-import { effect, keymap, Storage, Text, untracked, View, type InputRef, type ViewRef } from 'nsh';
-import { Dialog } from 'nsh/base';
+import { effect, Image, keymap, Overlay, Storage, Text, untracked, View, type InputRef, type ViewRef } from 'nsh';
 import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
@@ -32,6 +31,21 @@ import { TOUCH } from '../ui/touch';
 import { countOf } from './assets-filters';
 import { openElement } from './open-element';
 import { feedbackOptions } from './chat-mentions';
+import { EffectTargets } from './palette-effect-targets';
+import { reveal } from './tsx-nodes';
+import {
+  applyEffect,
+  effectCatchAll,
+  effectDrag,
+  effectPressed,
+  effectDragging,
+  effectEntries,
+  effectFor,
+  effectSort,
+  onEffectDropped,
+  onEffectShown,
+  onEffectsOpen,
+} from './palette-effects';
 import { iconOfEntry, inkOfEntry, Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
@@ -156,9 +170,9 @@ export function matchScore(fields: string[], query: string): number {
 
 // ---- what can be found: the library's rows, and the elements of every composition (found by name and words)
 /** The chips: the library's kinds, and elements after compositions. */
-const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1), 'feedback'];
+const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', 'effect', ...SHOWN.slice(1), 'feedback'];
 /** The chips while picking: only kinds a note can name. */
-const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k !== 'skill');
+const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k !== 'skill' && k !== 'effect');
 /** Feedback already given (open comments on the composition in front, good and bad examples), as @ in the chat offers
  * it (chat-mentions.ts feedbackOptions), so the palette finds everything @ can name. */
 function feedbackEntries(): Entry[] {
@@ -263,7 +277,9 @@ const listed = scopedComputed<Item[]>(() => {
   if (picking() && drill()) return drillItems((f) => !q || matchScore(f, q) > 0);
   const on = kinds();
   const assetKinds = (e: Entry) => !media().length || !on.includes('asset') || e.chip !== 'asset' || (!!e.row?.media && media().includes(e.row.media));
-  const all = [...rows().map(ofRow), ...feedbackEntries(), ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
+  // effects to add (palette-effects.ts): found by words, or listed once their chip is on; never while picking
+  const fx = !picking() && (q || on.includes('effect')) ? effectEntries() : [];
+  const all = [...rows().map(ofRow), ...feedbackEntries(), ...fx, ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
   // a pick starts with what is on screen now, matched like the rest
   const now: Item[] =
     picking() && (!on.length || on.includes('element'))
@@ -342,14 +358,19 @@ const groupTitle = (g: Group) =>
         ? tr('palette.g.recent')
         : g === 'element'
           ? tr('palette.element')
-          : g === 'feedback'
-            ? tr('chat.g.feedback')
-            : KIND_TITLE(g);
+          : g === 'effect'
+            ? tr('effects.chip')
+            : g === 'feedback'
+              ? tr('chat.g.feedback')
+              : KIND_TITLE(g);
 const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
 
 function close() {
   if (picking()) return endPick(null);
+  // a wand's layer and the kind of cards it opened on are its own: the next search finds every effect
+  effectFor.set(null);
+  effectSort.set(null);
   paletteOpen.set(false);
   query.set('');
   kinds.set([]);
@@ -381,8 +402,10 @@ function choose(withShift: boolean, i = hi()) {
   const it = items()[i];
   if (!it) return;
   if (picking()) return withShift ? toggleChecked(it.entry) : confirmPick(it.entry);
-  close();
   const e = it.entry;
+  // an effect goes on the layers picked (or the wand's, which close() forgets: applyEffect reads them before it waits)
+  if (e.effect) return void (applyEffect(e.effect, undefined, reveal), close());
+  close();
   // an element opened is kept once it is picked, after its composition's tab
   if (!e.el || withShift) remember(e.key, e.el);
   if (citable(e) && (withShift || !tabbed(e))) return cite(e);
@@ -392,8 +415,8 @@ function choose(withShift: boolean, i = hi()) {
   else if (e.row) openRow(e.row);
 }
 
-/** What Enter does to it, in words: shown in a preview tab, or opened. */
-const enterWord = (e: Entry) => (citable(e) && tabbed(e) ? tr('palette.preview') : tr('palette.open'));
+/** What Enter does to it, in words: an effect added, shown in a preview tab, or opened. */
+const enterWord = (e: Entry) => (e.effect ? tr('effects.add') : citable(e) && tabbed(e) ? tr('palette.preview') : tr('palette.open'));
 /** Each item closes the palette first, as Enter and Shift+Enter do. */
 const closing = (m: MenuEntries): MenuEntries =>
   m.map((x) =>
@@ -468,7 +491,26 @@ const chipInk = (k: string) => {
   return l ? LOOK[l].ink : undefined;
 };
 
+/** What follows the pointer while an effect's card is dragged: its picture and name. */
+function DragChip(props: { e: Entry }) {
+  return (
+    <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary-container py-(--space-1) pr-(--space-3) pl-(--space-1) shadow-lg">
+      {props.e.preview ? <Image src={props.e.preview} class="h-6 w-10 rounded-(--radius-full)" /> : null}
+      <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-primary-container">{props.e.title}</Text>
+    </View>
+  );
+}
+
 export function Palette() {
+  // an effect dropped on a layer closes the palette first; a layer's wand opens it on the effects (palette-effects.ts)
+  onEffectDropped(close);
+  onEffectShown(reveal);
+  onEffectsOpen(() => {
+    query.set('');
+    kinds.set(['effect']);
+    media.set([]);
+    paletteOpen.set(true);
+  });
   // the project's opened things, read once per project; nothing is written until they are in
   const loadedFor = scoped('');
   effect(() => {
@@ -572,161 +614,177 @@ export function Palette() {
   });
   const cur = () => items()[hi()]?.entry;
   return (
-    <Dialog
-      open={paletteOpen()}
-      // Ctrl/⌘+K is pressed all the time: the palette and its backdrop come and go at once, with no slide or fade
-      animation="none"
-      onOpenChange={({ open }) => !open && close()}
-      // concentric corners: the sheet's (--radius-xl, 28) is the field's and the rows' (--radius-lg, 16) plus its padding (--space-4, 12)
-      accessibilityLabel={tr('palette.label')}
-      style={{
-        ...dialogBox(layout() === 'grid' ? PALETTE_GRID_WIDTH : PALETTE_WIDTH),
-        marginTop: PALETTE_TOP,
-        maxHeight: windowSize().height - 2 * PALETTE_TOP,
-      }}
-      class="mx-auto gap-(--space-3) overflow-hidden rounded-(--radius-xl) bg-surface-container-high p-(--space-4) shadow-lg"
-      backdropClass="absolute inset-0 bg-scrim/40"
-      backdropTestID="palette-backdrop"
-      testID="palette"
-    >
-      {/* picking: what the sheet is for, and how several are taken */}
-      {picking() ? (
-        <View class="flex-row items-center gap-(--space-2) px-(--space-2)" testID="pick-head">
-          <Icon name="at-sign" size={18} tone="primary" />
-          <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('palette.pick_title')}</Text>
-          {/* the keys are on what they work; a finger has none, so it is told what a tap does */}
-          {TOUCH ? (
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('palette.pick_hint_touch')}</Text>
-          ) : null}
-        </View>
-      ) : null}
-      {/* the field, and grid or list as the library's header switches them */}
-      <View class="flex-row items-center gap-(--space-3)">
-        <View class="flex-1">
-          <TextField
-            value={query()}
-            onChange={query.set}
-            onSubmit={() => paletteOpen() && choose(false)}
-            inputRef={(r) => (field = r)}
-            onFocus={() => onCards.set(false)}
-            // picking with the keys on the cards: / brings them back here
-            trailing={picking() && onCards() ? <KeyCap k="/" testID="palette-input-key" /> : null}
-            autoFocus
-            large
-            icon="search"
-            label={tr('palette.label')}
-            placeholder={tr('palette.placeholder')}
-            testID="palette-input"
-          />
-        </View>
-        <Segmented
-          value={layout()}
-          onChange={setLayout}
-          // as tall as the field beside it
-          size="lg"
-          testID="palette-view"
-          items={[
-            { value: 'grid', label: tr('library.grid'), icon: 'layout-grid' },
-            { value: 'list', label: tr('library.list'), icon: 'list' },
-          ]}
-        />
-      </View>
-      {/* the library's kinds, several at once; with 素材 on, what kind of 素材 too */}
-      <View class="flex-row flex-wrap gap-(--space-2)" accessibilityLabel={tr('palette.filter')} testID="palette-kinds">
-        {(picking() ? (picking()!.chips ?? PICK_CHIPS) : CHIPS).map((k) => (
-          <Chip
-            label={k === 'element' ? tr('palette.element') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
-            icon={k === 'element' ? 'box' : k === 'feedback' ? 'feedback-pin' : KIND_ICON[k]}
-            ink={k === 'feedback' ? undefined : chipInk(k)}
-            count={k !== 'element' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
-            selected={kinds().includes(k)}
-            onPress={() => toggleKind(k)}
-            testID={`palette-kind-${k}`}
-          />
-        ))}
-        {kinds().includes('asset')
-          ? MEDIA_FILTERS.map((m) => (
-              <Chip
-                label={m.label}
-                icon={m.icon}
-                ink={chipInk(m.id)}
-                selected={media().includes(m.id)}
-                onPress={() => toggleMedia(m.id)}
-                testID={`palette-media-${m.id}`}
-              />
-            ))
-          : null}
-      </View>
-      <If when={picking() && drill()}>
-        <DrillPath />
-      </If>
-      <Results
-        items={items()}
-        hi={hi()}
-        layout={layout()}
-        groupTitle={groupTitle}
-        onChoose={(i) => (picking() ? items()[i] && toggleChecked(items()[i]!.entry) : choose(false, i))}
-        onCite={(i) => choose(true, i)}
-        citable={(e) => !picking() && citable(e)}
-        checked={picking() ? isChecked : undefined}
-        // the key that checks the highlighted card, on it, while the keys are the cards'
-        checkKey={picking() && onCards() ? 'space' : undefined}
-        menu={menuAt}
-        onColumns={columns.set}
-        refs={refs}
-        empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}
-      />
-      {/* picking: what is checked (a press takes one out), and the one button that puts them all in */}
-      {picking() ? (
-        <View class="flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-surface-container-highest p-(--space-2) pl-(--space-4)" testID="pick-tray">
-          <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-(--space-2)">
-            {checked().length ? (
-              checked().map((e) => (
-                <Press
-                  onPress={() => toggleChecked(e)}
-                  class="h-8 flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container px-(--space-3)"
-                  accessibilityLabel={tr('palette.pick_remove', { title: e.title })}
-                  testID={`pick-tray-${e.key}`}
-                >
-                  {/* as it goes into the words: its kind's icon and its name */}
-                  <Icon name={iconOfEntry(e)} size={16} tone={inkOfEntry(e)} />
-                  <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-on-secondary-container">{e.title}</Text>
-                  <Icon name="x" size={14} tone="on-secondary-container" />
-                </Press>
-              ))
-            ) : (
-              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('palette.pick_none')}</Text>
-            )}
-          </View>
-          <Button
-            variant="filled"
-            icon="at-sign"
-            label={checked().length ? tr('palette.pick_insert_n', { n: checked().length }) : tr('palette.pick_insert')}
-            shortcut="enter"
-            onPress={() => confirmPick(items()[hi()]?.entry)}
-            testID="pick-confirm"
-          />
-        </View>
-      ) : null}
-      {/* what the keys do on the highlighted row; on a touch screen, what a finger does instead */}
-      {picking() ? null : TOUCH ? (
-        <Text
-          class="px-(--space-4) pt-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
-          testID="palette-touch-hint"
+    // a layer of the window, not a dialog of its own: a card dragged out of it reaches the layers, the timeline and the
+    // preview under it (a drag stays in the root view it starts in, and a dialog is one). While a card is carried it is
+    // drawn but not seen, the card kept in hand (palette-effects.ts)
+    <If when={paletteOpen()}>
+      <Overlay class="absolute inset-0" style={{ opacity: effectDragging() ? 0 : 1, pointerEvents: effectDragging() ? 'none' : 'auto' }}>
+        {/* the backdrop: a press closes, and a card let go over nothing ends its drag here */}
+        <View class="absolute inset-0 bg-scrim/40" onPress={close} focusable={false} {...effectCatchAll()} testID="palette-backdrop" />
+        <View
+          role="dialog"
+          // concentric corners: the sheet's (--radius-xl, 28) is the field's and the rows' (--radius-lg, 16) plus its padding (--space-4, 12)
+          accessibilityLabel={tr('palette.label')}
+          style={{
+            ...dialogBox(layout() === 'grid' ? PALETTE_GRID_WIDTH : PALETTE_WIDTH),
+            marginTop: PALETTE_TOP,
+            maxHeight: windowSize().height - 2 * PALETTE_TOP,
+          }}
+          class="mx-auto gap-(--space-3) overflow-hidden rounded-(--radius-xl) bg-surface-container-high p-(--space-4) shadow-lg"
+          testID="palette"
         >
-          {tr('palette.touch_hint')}
-        </Text>
-      ) : (
-        <View class="flex-row items-center gap-(--space-4) px-(--space-4) pt-(--space-1)" testID="palette-keys">
-          <Keys keys={layout() === 'grid' ? ['left', 'up', 'down', 'right'] : ['up', 'down']} label={tr('palette.move')} />
-          <Keys keys={['enter']} label={cur() ? enterWord(cur()!) : tr('palette.open')} />
-          {cur() && citable(cur()!) ? <Keys keys={['shift+enter']} label={tr('palette.cite')} /> : null}
-          <View class="flex-1" />
-          <Keys keys={['escape']} label={tr('palette.close')} />
+          {/* picking: what the sheet is for, and how several are taken */}
+          {picking() ? (
+            <View class="flex-row items-center gap-(--space-2) px-(--space-2)" testID="pick-head">
+              <Icon name="at-sign" size={18} tone="primary" />
+              <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('palette.pick_title')}</Text>
+              {/* the keys are on what they work; a finger has none, so it is told what a tap does */}
+              {TOUCH ? (
+                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('palette.pick_hint_touch')}</Text>
+              ) : null}
+            </View>
+          ) : null}
+          {/* the field, and grid or list as the library's header switches them */}
+          <View class="flex-row items-center gap-(--space-3)">
+            <View class="flex-1">
+              <TextField
+                value={query()}
+                onChange={query.set}
+                onSubmit={() => paletteOpen() && choose(false)}
+                // it opens typing, as a dialog gave its first field the focus
+                inputRef={(r) => ((field = r), setTimeout(() => r.focus(), 0))}
+                onFocus={() => onCards.set(false)}
+                // picking with the keys on the cards: / brings them back here
+                trailing={picking() && onCards() ? <KeyCap k="/" testID="palette-input-key" /> : null}
+                autoFocus
+                large
+                icon="search"
+                label={tr('palette.label')}
+                placeholder={tr('palette.placeholder')}
+                testID="palette-input"
+              />
+            </View>
+            <Segmented
+              value={layout()}
+              onChange={setLayout}
+              // as tall as the field beside it
+              size="lg"
+              testID="palette-view"
+              items={[
+                { value: 'grid', label: tr('library.grid'), icon: 'layout-grid' },
+                { value: 'list', label: tr('library.list'), icon: 'list' },
+              ]}
+            />
+          </View>
+          {/* the library's kinds, several at once; with 素材 on, what kind of 素材 too */}
+          <View class="flex-row flex-wrap gap-(--space-2)" accessibilityLabel={tr('palette.filter')} testID="palette-kinds">
+            {(picking() ? (picking()!.chips ?? PICK_CHIPS) : CHIPS).map((k) => (
+              <Chip
+                label={k === 'element' ? tr('palette.element') : k === 'effect' ? tr('effects.chip') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
+                icon={k === 'element' ? 'box' : k === 'effect' ? 'wand-sparkles' : k === 'feedback' ? 'feedback-pin' : KIND_ICON[k]}
+                ink={k === 'feedback' ? undefined : k === 'effect' ? 'label-green' : chipInk(k)}
+                count={k !== 'element' && k !== 'effect' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
+                selected={kinds().includes(k)}
+                onPress={() => toggleKind(k)}
+                testID={`palette-kind-${k}`}
+              />
+            ))}
+            {kinds().includes('asset')
+              ? MEDIA_FILTERS.map((m) => (
+                  <Chip
+                    label={m.label}
+                    icon={m.icon}
+                    ink={chipInk(m.id)}
+                    selected={media().includes(m.id)}
+                    onPress={() => toggleMedia(m.id)}
+                    testID={`palette-media-${m.id}`}
+                  />
+                ))
+              : null}
+          </View>
+          {/* effects listed: the layers to press to add the highlighted one to (palette-effect-targets.tsx) */}
+          <If when={!picking() && items().some((x) => x.entry.effect)}>
+            <EffectTargets effect={() => (cur()?.effect ? cur()!.effect : items().find((x) => x.entry.effect)?.entry.effect)} done={close} />
+          </If>
+          <If when={picking() && drill()}>
+            <DrillPath />
+          </If>
+          <Results
+            items={items()}
+            hi={hi()}
+            layout={layout()}
+            groupTitle={groupTitle}
+            onChoose={(i) => (picking() ? items()[i] && toggleChecked(items()[i]!.entry) : choose(false, i))}
+            onCite={(i) => choose(true, i)}
+            citable={(e) => !picking() && citable(e)}
+            checked={picking() ? isChecked : undefined}
+            // the key that checks the highlighted card, on it, while the keys are the cards'
+            checkKey={picking() && onCards() ? 'space' : undefined}
+            menu={menuAt}
+            // an effect's card is dragged onto a layer's row in the tab column to add it there
+            hold={(e) =>
+              e.effect && !picking() ? { dragValue: effectDrag(e.effect), dragPreview: <DragChip e={e} />, onTouchStart: effectPressed } : undefined
+            }
+            onColumns={columns.set}
+            refs={refs}
+            empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}
+          />
+          {/* picking: what is checked (a press takes one out), and the one button that puts them all in */}
+          {picking() ? (
+            <View
+              class="flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-surface-container-highest p-(--space-2) pl-(--space-4)"
+              testID="pick-tray"
+            >
+              <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-(--space-2)">
+                {checked().length ? (
+                  checked().map((e) => (
+                    <Press
+                      onPress={() => toggleChecked(e)}
+                      class="h-8 flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container px-(--space-3)"
+                      accessibilityLabel={tr('palette.pick_remove', { title: e.title })}
+                      testID={`pick-tray-${e.key}`}
+                    >
+                      {/* as it goes into the words: its kind's icon and its name */}
+                      <Icon name={iconOfEntry(e)} size={16} tone={inkOfEntry(e)} />
+                      <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-on-secondary-container">{e.title}</Text>
+                      <Icon name="x" size={14} tone="on-secondary-container" />
+                    </Press>
+                  ))
+                ) : (
+                  <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('palette.pick_none')}</Text>
+                )}
+              </View>
+              <Button
+                variant="filled"
+                icon="at-sign"
+                label={checked().length ? tr('palette.pick_insert_n', { n: checked().length }) : tr('palette.pick_insert')}
+                shortcut="enter"
+                onPress={() => confirmPick(items()[hi()]?.entry)}
+                testID="pick-confirm"
+              />
+            </View>
+          ) : null}
+          {/* what the keys do on the highlighted row; on a touch screen, what a finger does instead */}
+          {picking() ? null : TOUCH ? (
+            <Text
+              class="px-(--space-4) pt-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
+              testID="palette-touch-hint"
+            >
+              {tr('palette.touch_hint')}
+            </Text>
+          ) : (
+            <View class="flex-row items-center gap-(--space-4) px-(--space-4) pt-(--space-1)" testID="palette-keys">
+              <Keys keys={layout() === 'grid' ? ['left', 'up', 'down', 'right'] : ['up', 'down']} label={tr('palette.move')} />
+              <Keys keys={['enter']} label={cur() ? enterWord(cur()!) : tr('palette.open')} />
+              {cur() && citable(cur()!) ? <Keys keys={['shift+enter']} label={tr('palette.cite')} /> : null}
+              <View class="flex-1" />
+              <Keys keys={['escape']} label={tr('palette.close')} />
+            </View>
+          )}
+          {/* the onboarding draws over the sheet while it is open */}
+          <GuideLayer />
         </View>
-      )}
-      {/* the onboarding draws over the dialog while it is open */}
-      <GuideLayer />
-    </Dialog>
+      </Overlay>
+    </If>
   );
 }

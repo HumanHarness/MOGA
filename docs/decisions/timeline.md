@@ -203,10 +203,10 @@ Existing operations kept: `set_param` (one value, one keyframe), `edit_elements`
 <a id="nest-clips"></a>
 
 **Nesting clips** (issue 2210; `ops/registry/tsx-nest.ts` nestClips). On a track composition `nest_elements` takes
-clips (`<clip>` or `<track>/<clip>`), from one track or several, none on a locked track (I7), and moves them into a new
+clips (`<clip>` or `<track>/<clip>`), from one track or several, or a track's id for all of its clips, none on a locked track (I7), and moves them into a new
 track composition of the same size, frame rate and theme, as Resolve's compound clip and Premiere's nest. Each picked
 track becomes a track of the same id there, in the same order (the lowest picked one is its track 1), keeping `off`,
-`muted` and `label`; the clips keep their keyframes, and their times shift so it starts at the first of them. One clip
+`muted`, `label` and `volume` (its fader); the clips keep their keyframes, and their times shift so it starts at the first of them. One clip
 of it, from the first start to the last end, takes their place on the highest picked track when that track is free
 over that stretch once they are gone, else on a new track right above it (answered as `tracks`). Why the highest:
 what was drawn over the picked clips (a logo, a caption on a higher track) stays over them; a new track on top of all
@@ -214,7 +214,7 @@ would cover it. What it costs: a clip of an unpicked track between the lowest an
 time, was drawn between them and is now drawn under all of them. The answer adds `track`, the new clip's track. One
 change, one undo. An effect or node on the new clip applies to everything in it, as on any composition clip. The
 Studio offers it on a clip's right-click menu as 嵌套为轨道合成 (for the picked clips when the clip is among them, else
-the clip alone), and as the key action `nest-clips`, unbound in every preset (Premiere's Nest and Resolve's compound
+the clip alone) and on a track's (all of its clips), and as the key action `nest-clips`, unbound in every preset (Premiere's Nest and Resolve's compound
 clip have no default key); the snack bar's 打开 opens the new composition. A migration turns `sequence: true` / `attach` into tracks
 ([document model](document-model.md#tracks)); `timeline_tracks` becomes `asset_uses` and a note's `track` becomes
 `asset`.
@@ -654,30 +654,32 @@ _Accepted (#2164)._
 
 <a id="keys"></a>
 
-| Key                   | Does                                                  |
-| --------------------- | ----------------------------------------------------- |
-| Space                 | Play, pause                                           |
-| ← → / Shift           | One frame / ten                                       |
-| ↑ ↓                   | Previous, next edit point                             |
-| J K L                 | Back, stop, forward                                   |
-| B                     | Split at the playhead                                 |
-| Delete / Shift+Delete | Delete / ripple delete (tracks)                       |
-| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                |
-| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                            |
-| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                 |
-| S                     | Snapping                                              |
-| N                     | Magnetic main track (tracks)                          |
-| I, O                  | Work area in, out                                     |
-| = - \                 | Zoom in, out, fit                                     |
-| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead |
-| [ / ]                 | Move the picked elements' start / end to the playhead |
-| Esc                   | Cancel the gesture, then let the pick go              |
-| A / Shift+A           | Pick everything from the playhead on / on this track  |
-| Alt+← → / Shift       | Nudge what is picked a frame / ten                    |
-| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)    |
-| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)             |
+| Key                   | Does                                                     |
+| --------------------- | -------------------------------------------------------- |
+| Space                 | Play, pause                                              |
+| ← → / Shift           | One frame / ten                                          |
+| ↑ ↓                   | Previous, next edit point                                |
+| J K L                 | Back, stop, forward                                      |
+| B                     | Split at the playhead                                    |
+| Delete / Shift+Delete | Delete / ripple delete (tracks)                          |
+| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                   |
+| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                               |
+| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                    |
+| S                     | Snapping                                                 |
+| N                     | Magnetic main track (tracks)                             |
+| I, O                  | Work area in, out                                        |
+| = - \                 | Zoom in, out, fit                                        |
+| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead    |
+| [ / ]                 | Move the picked elements' start / end to the playhead    |
+| Esc                   | Cancel the gesture, then let the pick go                 |
+| A / Shift+A           | Pick everything from the playhead on / on this track     |
+| Alt+← → / Shift       | Nudge what is picked a frame / ten                       |
+| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)       |
+| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)                |
+| E / X / T             | Select, Blade, Ripple trim tool (tracks, [§7.8](#tools)) |
 
-Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset.
+Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset; on track
+compositions 剪映's is the default ([below](#key-scopes)).
 
 <a id="key-scopes"></a>
 
@@ -689,8 +691,8 @@ everywhere. J goes backward a frame each frame's time while paused (the stage pl
 
 - Settings › 快捷键 lists 通用, 轨道合成, 图层合成 and 节点图, with a search and a reset per action. A key may be bound
   once per scope, and a key set by hand is refused when another action has it in the same scope or everywhere.
-- Presets are data, one file each under `studio/presets/keys/`: 轨道合成 picks MOGA, DaVinci Resolve or Premiere Pro,
-  图层合成 picks MOGA or After Effects, each read from the product's own keyboard reference for the actions MOGA has (an
+- Presets are data, one file each under `studio/presets/keys/`: 轨道合成 picks MOGA, DaVinci Resolve, Premiere Pro,
+  Final Cut Pro or 剪映 (CapCut), 图层合成 picks MOGA or After Effects, each read from the product's own keyboard reference for the actions MOGA has (an
   action the product has no key for stays unbound). A preset may take a key from everywhere in its scope, saying so in
   `over` (Premiere's Ctrl/⌘+K splits on tracks, where elsewhere it opens the palette); Settings says so under that key.
 - A person's own keys (`moga.keys`, `scope:action`) sit on top of the chosen preset (`moga.keys.presets`), both on this
@@ -704,7 +706,15 @@ everywhere. J goes backward a frame each frame's time while paused (the stage pl
   their keys: a plain trim leaves a gap (Alt+[ / ] as in After Effects, Shift+[ / ] in DaVinci Resolve, Ctrl+Alt+Q / W
   or Option+Q / W in Premiere Pro), a ripple trim closes it, what follows moving with the edge (⌘/Ctrl+Shift+[ / ] as in
   Resolve, Q / W in Premiere). MOGA's preset keeps both on Resolve's and After Effects' keys, so no key a person knows
-  from one of them closes a gap they expected to stay.
+  from one of them closes a gap they expected to stay. Final Cut Pro trims on Option+[ / ] and 剪映 on Q / W (向左 /
+  向右裁剪), both plain.
+- 轨道合成 starts on 剪映's preset until a person picks one (the editor most of them come from, so no key they press
+  there is one MOGA made up); 图层合成 starts on MOGA's. An action 剪映 has no key for (J K L, I / O, ripple delete,
+  nudge) is unbound there until set in Settings or another preset is picked. Choosing the default again stores nothing.
+- 剪映's preset is its own default panel (A select, B blade, ⌘/Ctrl+B split, Q / W trim, N snapping, P main track
+  magnet), not a key MOGA made up. Setup's 「沿用你熟悉的剪辑软件的快捷键」 offers MOGA, 剪映, Premiere Pro, DaVinci Resolve,
+  Final Cut Pro and After Effects, sets both scopes from it, and sends the answer as `editor_chosen` only when the
+  person agreed to share usage data.
 - `test/key-presets.test.ts` checks every preset: only MOGA's actions, all of a scope's listed, keys the keymap reads,
   and no clash where scopes meet on any platform.
 
@@ -762,19 +772,21 @@ header renames with a double press and cuts its name in the middle as a layer's 
 tools and then the actions (`studio/features/timeline-tools.tsx`); a layer composition keeps its own header. One tool is
 on; it says what a press or a drag on a clip does, and the pointer over a clip shows it ([§7.9](#cursors)):
 
-| Tool         | A press or drag on a clip                                                                   | Premiere Pro | DaVinci Resolve |
-| ------------ | ------------------------------------------------------------------------------------------- | ------------ | --------------- |
-| Select       | moves and trims, as before; a held Alt slips, Ctrl/⌘ inserts or ripples, for that drag only | V            | A               |
-| Blade        | splits the clip where it is pressed (`split_element`)                                       | C            | B               |
-| Ripple trim  | an edge drag ripples what comes after on the tracks that sync                               | B            | T               |
-| Slip         | a sideways drag moves the clip's source under it                                            | Y            | —               |
-| Pick forward | picks every clip from where it is pressed on; Shift: that track only                        | A            | —               |
+| Tool         | A press or drag on a clip                                                                   | MOGA | Premiere Pro | DaVinci Resolve |
+| ------------ | ------------------------------------------------------------------------------------------- | ---- | ------------ | --------------- |
+| Select       | moves and trims, as before; a held Alt slips, Ctrl/⌘ inserts or ripples, for that drag only | E    | V            | A               |
+| Blade        | splits the clip where it is pressed (`split_element`)                                       | X    | C            | B               |
+| Ripple trim  | an edge drag ripples what comes after on the tracks that sync                               | T    | B            | T               |
+| Slip         | a sideways drag moves the clip's source under it                                            | —    | Y            | —               |
+| Pick forward | picks every clip from where it is pressed on; Shift: that track only                        | —    | A            | —               |
 
-The actions after them work on the picked clips or at the playhead: split, ripple delete, insert a gap
-(`insert_gap`, [§7.6](#keys)) and split a video's own sound off (`separate_audio`). Each tool and action is a key action
-the presets bind; MOGA's own preset leaves the tools without keys, since its single letters already mean other things.
-When the header is narrow the actions fold into More first, then the tools. Roll and slide are not tools yet: they need
-an operation that moves the cut between two clips.
+The actions after them work on the picked clips or at the playhead: split, ripple delete and insert a gap
+(`insert_gap`, [§7.6](#keys)). The header keeps to these common tools and edits (_VeReach, 2026-12-20_): Slip and Pick
+forward show there only while one is on (its key turned it on), and splitting a video's sound off stays in the clip's
+menu and its key action. Each tool and action says on hover what it does and its keys: a tool's are the keys that switch
+to it, and one without keys says where to set some. MOGA's preset gives the three common tools letters no other action
+uses there (A and B already pick forward and split). When the header is narrow the actions fold into More first, then
+the tools. Roll and slide are left out: they move the cut between two clips, an edit few people reach for.
 
 ### 7.9 Pointer shapes
 
@@ -796,6 +808,29 @@ Every shape comes from `studio/ui/cursors.ts`, by its rule there; the timeline a
 | A locked layer or track                              | arrow; the grips do not show                                                        | nothing                                                        |
 
 Grips win over the body, the playhead's line wins over a bar, and a keyframe wins over the bar it lies on.
+
+<a id="halves"></a>
+**A clip's halves** (_VeReach, 2026-12-19_, after Avid Media Composer's Smart Tool: red over, yellow in). On a track
+composition with the Select tool, a clip on a lane at least 28 points high says by where it is pressed what a drag does
+(`studio/features/timeline-halves.tsx`):
+
+| Pressed in            | Tint under the pointer | A drag                                                                                      | Operation                           |
+| --------------------- | ---------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------- |
+| The body's upper half | label red              | moves it over what it lands on, trimming or taking that out; the gap it leaves stays        | `move_elements` `overwrite`         |
+| The body's lower half | label amber            | takes it out (its gap closes) and splices it in where it lands, pushing what is there later | `move_elements` `insert` + `ripple` |
+| An edge's upper half  | label red              | trims the clip alone, stopping at its neighbour                                             | `trim_elements`                     |
+| An edge's lower half  | label amber            | ripples: what comes after moves with the edge                                               | `trim_elements` `ripple`            |
+
+Ctrl/⌘ held turns a drag into the other half's for that drag. The magnetic main track still inserts and ripples, Alt
+still slips, and the Ripple trim tool ripples at both halves. Where it lands is read on the track as it was: dropped
+past its own end, a clip taken out lands its length earlier, so the drop point the person sees is the edit point it
+goes to; dropped inside its own stretch it stays. Onto another track that syncs, the place moves the same way with what
+is there (the gap closes on it too), so a clip dropped at a cut lands at that cut; a track that does not sync keeps its
+places. Halves are on under MOGA's track keys and off under Premiere's and
+Resolve's, which have none; Settings › 快捷键 turns them on or off (kept on this device). With them off, a drag stops
+against its neighbours and Ctrl/⌘ inserts or ripples, as before. The pointer keeps its shapes: NSH has no coloured
+cursors yet, so the half says what it does by its tint before the press. Roll (Avid's dual roller at the cut between two
+clips) stays out, as for the tools ([§7.8](#tools)).
 
 On the frame the pointer keeps the arrow, except over a picked element's transform box ([§7.19](#transform-box)): a
 scale handle shows the resize arrows the way it pulls as the box is turned (`resizeCursor`), and the turn handle or the
@@ -1040,6 +1075,16 @@ The picked elements go back to the frame's middle with ⌘ / Ctrl + Home (After 
 toolbar's crosshair, across alone with Alt + H and down alone with Alt + V (Figma's align, which with one element picked
 aligns to the frame). Their box as drawn is centred, so a turned or scaled element looks centred, and it is written as a
 drag would be: one `transform_elements` move at the playhead (`centreMove`), one undo.
+
+<a id="fit-to-frame"></a>
+
+Each picked element is sized to the frame and centred with After Effects' three Fit to Comp keys, which MOGA's keys
+keep (everywhere, so a track composition's clip fits too): ⌘ / Ctrl + Alt + F stretches it to fill the frame, its x and
+y scaled apart (`scaleX`, `scaleY`); ⌘ / Ctrl + Alt + Shift + H and + G scale it evenly until it is as wide or as tall
+as the frame, its shape kept (`scale`). Each element is fitted by its own size as drawn, along its own axes (a turned
+element's own width, as After Effects does), about its box's middle, which goes to the frame's (`fitChange`). Picked
+together, each gets its own change, so `transform_elements` takes `each` (by element, its own move, scale, stretch and
+pivot): still one change, one undo. A JSON composition has no `scaleX`, so stretching to fill is a TSX composition's.
 
 What the box is drawn from is the preview renderer's, behind one interface (`core/preview-boxes.ts`): `boxes(t, ids)`
 answers each element's local box, anchor, `matrix` (local pixels to frame pixels; only the best fit under perspective,

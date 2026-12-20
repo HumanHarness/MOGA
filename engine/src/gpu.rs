@@ -12,7 +12,7 @@ mod programs;
 mod programs_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod step_tests;
-mod targets;
+pub(crate) mod targets;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod view_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -171,6 +171,8 @@ struct Open {
     warp: Option<[f64; 9]>,
     /// drawn through this filter (an index into the frame's filters) before its blur
     filter: Option<usize>,
+    /// a steady element's layer
+    cached: Option<crate::layer_cache::CachedLayer>,
 }
 
 const EMPTY: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -399,6 +401,8 @@ pub struct Renderer {
     /// the project's working space (`crate::colour::Working`); BT.709's unless set (`working` in the protocol)
     pub working: crate::colour::Working,
     stack: HashMap<Slot, Surface>,
+    /// steady elements' layers kept between frames (`layer_cache`)
+    layer_cache: crate::layer_cache::Layers,
     /// the view uniform and the boxes, paths, segments and layers, kept between frames
     buffers: [Option<wgpu::Buffer>; 5],
     group: Option<wgpu::BindGroup>,
@@ -456,6 +460,19 @@ impl Renderer {
     /// an encoder takes them as they are (`encode::Convert::new` `encoded`).
     pub fn delivers_codes(&self) -> bool {
         self.view.is_some()
+    }
+
+    /// [`Renderer::with_output`], or what the device refused while making it: a shader or pipeline its backend could
+    /// not build (D3D12's compiler refusing a shader, #2262). Made with [`Renderer::with_output`] alone, such a
+    /// renderer is handed to the device's uncaptured-error handler and draws nothing, so a window that keeps it shows
+    /// an empty frame and no reason.
+    pub async fn checked(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        output: wgpu::TextureFormat,
+    ) -> Result<Self, Refused> {
+        let made = device.clone();
+        refused_while(&made, move || Self::with_output(device, queue, output)).await
     }
 
     /// A renderer whose frames go out in `output`, the format of a window's surface (Bgra8Unorm on most), rather than
@@ -711,6 +728,7 @@ impl Renderer {
             output: Output::Srgb,
             working: crate::colour::Working::BT709,
             stack: HashMap::new(),
+            layer_cache: crate::layer_cache::Layers::new(crate::memory::Ledger::shared()),
             buffers: Default::default(),
             group: None,
             programs,
@@ -730,6 +748,32 @@ impl Renderer {
             outside_got: vec![],
             notes: vec![],
         }
+    }
+
+    /// The layers this renderer keeps, for the painter painting its frames ([`crate::Painter::kept_layers`]): a
+    /// steady element whose layer is kept is then not painted at all.
+    pub fn kept_layers(&self) -> std::sync::Arc<crate::layer_cache::KeptKeys> {
+        self.layer_cache.keys.clone()
+    }
+
+    /// The room steady elements' sampled items take in this renderer's ledger.
+    pub(crate) fn steady_room(&self) -> std::sync::Arc<crate::layer_cache::SteadyRoom> {
+        self.layer_cache.steady.clone()
+    }
+
+    /// How the layer cache has done since the renderer was made.
+    pub fn layer_stats(&self) -> crate::layer_cache::LayerStats {
+        self.layer_cache.stats
+    }
+
+    /// Charges the layer cache to `ledger` (the process's by default), letting go of those kept so far.
+    pub fn set_layer_ledger(&mut self, ledger: std::sync::Arc<crate::memory::Ledger>) {
+        self.layer_cache.set_ledger(ledger);
+    }
+
+    /// Lets go of every layer the layer cache keeps.
+    pub fn forget_layers(&mut self) {
+        self.layer_cache.clear();
     }
 
     /// A texture a frame can be drawn into, then read back or shown: in [`FORMAT`] for an sRGB output, in
@@ -923,7 +967,27 @@ impl Renderer {
         let add = |passes: &mut Vec<Pass>, kind: Kind, index: u32| {
             passes.last_mut().unwrap().record(kind, index..index + 1);
         };
+        // inside a cached layer kept already, its ops (painted by a painter that did not ask) are not drawn: the kept
+        // texture is laid down at its pop
+        let mut skip = 0usize;
+        // steady elements' layers drawn this frame to keep: target, name and what was drawn into it
+        let mut keeping: Vec<(usize, u128, [f32; 4])> = vec![];
         for op in &prims.ops {
+            if skip > 0 {
+                match op {
+                    Op::Push { .. } => {
+                        skip += 1;
+                        continue;
+                    }
+                    Op::Pop => {
+                        skip -= 1;
+                        if skip > 0 {
+                            continue;
+                        }
+                    }
+                    _ => continue,
+                }
+            }
             let parent = open.last().map_or(root, |p| p.target);
             let space_here = targets[parent].blend_space;
             let ink = |c| {
@@ -1117,7 +1181,16 @@ impl Renderer {
                     warp,
                     filter,
                     displace,
+                    cached,
                 } => {
+                    // a layer kept already: laid down from its texture, nothing drawn into it
+                    let cached = cached.map(|h| {
+                        let kept = self.layer_cache.has(h.key);
+                        if kept && !h.reuse {
+                            skip = 1;
+                        }
+                        crate::layer_cache::CachedLayer { reuse: kept, ..h }
+                    });
                     let filter = filter.as_ref().map(|f| {
                         filters.push(f);
                         filters.len() - 1
@@ -1195,8 +1268,13 @@ impl Renderer {
                         // laid down anywhere it lands: its bounds are worked out from what is drawn into it
                         l.bounds = full;
                     }
+                    let kept = cached
+                        .filter(|h| h.reuse)
+                        .and_then(|h| self.layer_cache.touch(h.key, self.frame))
+                        .map(|k| (k.size, k.origin, k.area));
                     open.push(Open {
-                        opacity_only: blend_space.is_none()
+                        opacity_only: cached.is_none()
+                            && blend_space.is_none()
                             && *mode == crate::scene::LayerBlend::Normal
                             && clip.is_none()
                             && grade.is_none()
@@ -1211,23 +1289,42 @@ impl Renderer {
                         filter,
                         layer: l,
                         blur: *blur,
-                        area: EMPTY,
+                        area: kept.map_or(EMPTY, |k| k.2),
                         mode: *mode,
                         stage: if mask.is_some() {
                             Stage::Mask
                         } else {
                             Stage::Plain
                         },
+                        cached,
                     });
-                    targets.push(Target {
+                    let mut target = Target {
                         blend_space: blend_space.unwrap_or(space_here),
+                        cached,
                         ..Target::pending(root + open.len())
-                    });
-                    passes.push(Pass {
-                        target: targets.len() - 1,
-                        clear: Some([0.0; 4]),
-                        draws: vec![],
-                    });
+                    };
+                    match (cached, kept) {
+                        (Some(h), Some((size, origin, _))) if h.reuse => {
+                            target.slot.size = size;
+                            target.origin = origin;
+                            targets.push(target);
+                        }
+                        (Some(h), None) if h.reuse => {
+                            // painted as kept but let go since: drawn empty, said once
+                            target.cached = None;
+                            targets.push(target);
+                            self.notes
+                                .push("a cached layer was let go before it was drawn".into());
+                        }
+                        _ => {
+                            targets.push(target);
+                            passes.push(Pass {
+                                target: targets.len() - 1,
+                                clear: Some([0.0; 4]),
+                                draws: vec![],
+                            });
+                        }
+                    }
                 }
                 Op::MaskEnd => {
                     // the content of the masked layer on top goes into its own texture, one deeper
@@ -1423,8 +1520,12 @@ impl Renderer {
                     } else {
                         Kind::Layer(target, o.mode as usize)
                     };
+                    if let Some(h) = o.cached.filter(|h| !h.reuse) {
+                        keeping.push((o.target, h.key, o.area));
+                    }
                     let kind = if self.layer_batching
                         && shows
+                        && o.cached.is_none()
                         && let Some(shared) =
                             batch::join(&mut batch, &o, l.bounds, parent, &mut targets, &mut passes)
                     {
@@ -1452,7 +1553,7 @@ impl Renderer {
         if root != 0 {
             resolve(&mut passes, &mut layers, root, 0, full);
         }
-        let view_data = self.layers_for(&mut targets, &passes, &mut layers);
+        let (view_data, mut fresh) = self.layers_for(&mut targets, &passes, &mut layers);
         // the frame's data goes into buffers kept from frame to frame, grown when a frame needs more: a browser
         // runs out of room for mapped buffers when each frame makes its own
         let data: [&[u8]; 5] = [
@@ -1568,7 +1669,17 @@ impl Renderer {
             })
             .collect();
 
-        let surface = |i: usize| &self.stack[&targets[i].slot];
+        let cache = &self.layer_cache;
+        let surface = |i: usize| match targets[i].cached {
+            Some(h) if h.reuse => {
+                &cache
+                    .get(h.key)
+                    .expect("kept until the frame is drawn")
+                    .surface
+            }
+            Some(_) => &fresh[&i],
+            None => &self.stack[&targets[i].slot],
+        };
         let mut enc = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1684,33 +1795,40 @@ impl Renderer {
                 rp.draw(0..6, range.clone());
             }
         }
-        let Some(view) = view else {
-            self.queue.submit([enc.finish()]);
-            return;
-        };
-        let format = view.texture().format();
-        let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("moga-gpu present"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        rp.set_pipeline(&self.presents[&format]);
-        rp.set_bind_group(0, group, &[0]);
-        rp.set_bind_group(1, &surface(0).read, &[]);
-        rp.draw(0..3, 0..1);
-        drop(rp);
+        if let Some(view) = view {
+            let format = view.texture().format();
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("moga-gpu present"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            rp.set_pipeline(&self.presents[&format]);
+            rp.set_bind_group(0, group, &[0]);
+            rp.set_bind_group(1, &surface(0).read, &[]);
+            rp.draw(0..3, 0..1);
+        }
         self.queue.submit([enc.finish()]);
+        // the steady elements' layers drawn this frame are kept, as their textures were drawn; then those drawn longest ago give
+        // way to the frame cache and the budget
+        for (target, key, area) in keeping {
+            if let Some(surface) = fresh.remove(&target) {
+                let t = &targets[target];
+                self.layer_cache
+                    .keep(key, surface, t.slot.size, t.origin, area, self.frame);
+            }
+        }
+        self.layer_cache.give_way(self.frame);
     }
 
     /// Gives each picture the frame draws a texture, uploading those it has not seen, and lets go of those that the
@@ -3384,6 +3502,67 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// What a device refuses while something is made reaches the caller, not the uncaptured-error handler.
+    #[test]
+    fn checked_returns_what_the_device_refused() {
+        let instance = wgpu::Instance::default();
+        let (_, device, _) = pollster::block_on(device(&instance, None)).unwrap();
+        let refused = pollster::block_on(refused_while(&device, || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("refused"),
+                source: wgpu::ShaderSource::Wgsl("fn f() -> f32 { return nothing; }".into()),
+            })
+        }))
+        .expect_err("an unparsable shader is refused");
+        assert!(
+            refused.message.contains("create_shader_module")
+                && refused.message.contains("'refused'"),
+            "{refused}"
+        );
+        let made = pollster::block_on(refused_while(&device, || 7));
+        assert_eq!(made.unwrap(), 7);
+    }
+
+    /// Every backend this machine has makes the renderer without an error and draws a picture with it: D3D12 on
+    /// Windows too, which the Studio's preview takes there and once drew nothing on (#2262).
+    #[test]
+    fn a_renderer_draws_on_every_backend_this_machine_has() {
+        let mut drew = vec![];
+        for backends in [
+            wgpu::Backends::VULKAN,
+            wgpu::Backends::DX12,
+            wgpu::Backends::METAL,
+        ] {
+            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                backends,
+                ..wgpu::InstanceDescriptor::new_without_display_handle()
+            });
+            let Ok((adapter, device, queue)) = pollster::block_on(device(&instance, None)) else {
+                eprintln!("skipped {backends:?}: no device");
+                continue;
+            };
+            let name = adapter.get_info().name;
+            let mut r = pollster::block_on(Renderer::checked(device, queue, FORMAT))
+                .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the renderer: {e}"));
+            let red = crate::media::Picture::new(
+                4,
+                4,
+                crate::media::Layout::Rgba8,
+                [255, 0, 0, 255].repeat(16),
+                0,
+            );
+            let rgba = drawn_by(&mut r, red, 2.0, 8, [0.0, 0.0, 0.0, 1.0]);
+            let middle = &rgba[(4 * 8 + 4) * 4..][..3];
+            assert!(
+                middle[0] > 240 && middle[1] < 15 && middle[2] < 15,
+                "{backends:?} ({name}) drew {middle:?}"
+            );
+            drew.push(format!("{backends:?} ({name})"));
+        }
+        eprintln!("drew on {drew:?}");
+        assert!(!drew.is_empty(), "no backend had a device");
+    }
+
     /// Black and white columns a texel wide: what shimmers most when shrunk.
     fn stripes(n: u32) -> crate::media::Picture {
         let pixels = (0..n * n)
@@ -4098,6 +4277,43 @@ pub fn taken(
     what: &str,
 ) -> Result<wgpu::SubmissionIndex, String> {
     index.ok_or_else(|| format!("the GPU did not take {what}"))
+}
+
+/// What a device refused while something was made on it ([`Renderer::checked`]): wgpu's own words, the backend's
+/// compiler output included.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Refused {
+    pub message: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// `make`'s result, or the first error the device reported while it ran: out of memory, an internal error (a backend
+/// compiler's) or a validation error, caught in error scopes so they never reach the uncaptured-error handler.
+async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Refused> {
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let made = make();
+    // scopes pop innermost first
+    let errors = [
+        memory.pop().await,
+        internal.pop().await,
+        validation.pop().await,
+    ];
+    match errors.into_iter().flatten().next() {
+        None => Ok(made),
+        Some(error) => Err(Refused {
+            message: error.to_string(),
+        }),
+    }
 }
 
 pub async fn device(

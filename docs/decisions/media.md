@@ -289,6 +289,25 @@ they decoded, and 50–90 % with the cache on as a looping play came round. Kept
 frames although a discrete GPU holds them in its own memory, until the GPU has a ledger of its own (#2104). Exports
 never make one.
 
+<a id="layer-cache"></a>
+**Parts of a frame that do not change (#2228).** The frame cache keeps whole frames, so the first play of a
+frame paid for every element in it, and one moving dot made the rest of the frame drawn again each frame. A
+top-level element that reads no time (a _steady element_, `Node::steady`) is now sampled once per document and
+view (`format::steady`, keyed by its own definition, the composition's size, rate and look and the faces the
+painter has loaded) and handed to the painter as one `Item::Steady`. The renderer draws it into a layer of its
+own and keeps that texture (`layer_cache::Layers`), keyed by the steady key, its matrix, the view's size and
+format and the server's stamp for the project's files; the next frame lays the kept texture down where it would
+have drawn the subtree. Steadiness is decided from the document alone (a kind allow-list, no parameter that
+reads `t`, no blend mode, no parent that moves, nothing naming another element), never from what a frame
+happened to show, so exports draw the same isolated layers and a kept layer gives bytes identical to drawing it
+again. Isolating a group into its own `Rgba16Float` layer rounds once more than drawing it straight into the
+frame: at most 1/255 on a few hundred pixels against the old output. Only elements worth a layer are steady
+(children, text, repeats, or a blur, glow or shadow); a lone rectangle costs more as a layer than drawn.
+An edit changes the edited element's key only, so the rest stay kept; solo and hide keep or drop an element
+whole. A layer whose picture has not arrived is drawn but not kept. Kept layers are charged to the ledger as
+`Class::Layers`, below the frame cache's `Later` class: the frame cache counts them as room it may take, and
+layers find no room past what the frame cache leaves.
+
 **Whole frames kept on disk (#2095).** Every frame the cache keeps is also written as MOG2 (`frame_cache::disk`,
 `FrameCache::keep_on_disk`), named by its key in the cache, the server's stamp for the project's files and the view's
 size and format, so a clip or picture replaced under its name names new frames and an old one is never shown; the
@@ -514,6 +533,26 @@ after it answers with its model loaded, for the next of several files; that memo
 whatever needs it ends the process. Whole, that recording went from 9.9 to 11.0 s to 6.5 to 7.8 s, and a 7 s clip after
 another from 2.3 to 3.1 s to 0.6 to 1.3 s; the process peaked at 1.9 GiB with two readers.
 
+<a id="captions"></a>
+**Captions are made from a cut, as ordinary texts.** `add_captions` takes the sounds a composition plays (the compiled
+list, each with its file, its start and the map from its time to the file's), and puts every word of their transcripts
+that is still heard at the time it is heard: an offset, a speed, a freeze or a cut needs no rule of its own, and a word
+cut out has no caption. A word belongs to the clip that plays its middle. Lines break at the end of a sentence, at a
+pause, where the cut jumped, and at what fits one line. They are plain `<Text>`s on a track of their own on top (a group
+in a layer composition), so many are styled at once, an agent edits them in the file, and nothing new is drawn or
+exported. People heard at once get a track each.
+
+After another cut they are made again `into` the same track: the texts are replaced, the look of the first is kept, and
+the Studio asks first, because words typed over are lost. In the Studio it is on a clip's menu (every picked clip) and a
+track's; a file not transcribed yet is transcribed first and the captions follow by themselves. The operation itself
+refuses and names such a file, so an agent transcribes it as a job it can follow. `nest_elements` turns the captions'
+track into one clip, moved, scaled or given an effect as a whole.
+
+Why: a caption element that read the transcript as it drew would follow the cut by itself, but one line could not be
+corrected, moved or styled, and an agent could not see its words in the file.
+
+Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`.
+
 <a id="loudness"></a>
 
 ## 8. Loudness is measured once and written on the composition
@@ -612,7 +651,14 @@ spectral model and are left for later.
 **Picked by name, on the clip, without a mixer panel or a wire.** Most people want a voice, not a recipe, so the six
 voices (chipmunk, giant, robot, telephone, megaphone, a hall's echo) are named once, in `core/voice-presets.ts`, and put
 on a sound in one edit, one undo: `add_voice_preset` for an agent, a clip's right-click menu (变声, and 添加音效 for any one
-effect) in the timeline and in the tab column for a person (`studio/features/sound-menu.ts`). What a person then tunes is
+effect) in the timeline and in the tab column for a person (`studio/features/sound-menu.ts`). A wand on the clip's row in
+the tab column, for a person who does not know the menu is there (`effect-add.tsx`), opens the palette on the sound
+cards instead (`palette-sounds.ts`, 2026-12-20 for VeReach: a name alone does not say what an effect sounds like): each
+voice, and each effect with values a person hears (`core/sound-presets.ts`: a low-pass at its 12 kHz default changes
+little), plays one test sound as it is and with the effect, mixed by the engine itself (`scripts/sound-previews.ts`), so
+what is heard is what is added. Enter adds the card to the clip, a card dragged onto a clip adds it there, and the
+effects that mend a sound (gate, de-esser, de-hum, limiter, noise reduction) stay in the menu: on a clean sample they
+have nothing to hear. What a person then tunes is
 the clip's own rows: each effect under its clip, as a layer's nodes are under it, opened on every value it turns at
 its default, with the range and unit of its table as a slider, a keyframe button where it keys, and a menu that takes
 it away. There is no separate mixer: a sound's effects belong to the clip, as its volume does, and a line made funny is

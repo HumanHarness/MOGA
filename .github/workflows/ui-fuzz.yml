@@ -34,6 +34,18 @@ jobs:
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
       - run: node scripts/setup-nsh.ts
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser == 'ipad' && 'webkit' || 'chromium' }}
+      # the engine's Wasm build, which the web preview draws a TSX composition with (runtime/engine-stage.ts)
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'rust-toolchain.toml') }}
+      - run: node scripts/engine-wasm.ts
       - run: pnpm web:build
       - name: Fuzz
         env:
@@ -73,6 +85,18 @@ jobs:
           key: moga-nsh-${{ runner.os }}-${{ hashFiles('studio/ext/moga-native/Cargo.toml') }}
       - run: node scripts/setup-nsh.ts
       - run: pnpm exec playwright install --with-deps chromium
+      # the engine's Wasm build, which the web preview draws a TSX composition with (runtime/engine-stage.ts)
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: engine-wasm-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'rust-toolchain.toml') }}
+      - run: node scripts/engine-wasm.ts
       - run: pnpm web:build
       - name: Fuzz the TSX panels
         env:

@@ -232,7 +232,7 @@ enum Ask {
 
 /// Values tuned and not yet written, on what was loaded last: `over` by element id and prop (null: none any more),
 /// `url` the load's own with them, `as_written` when the load is a TSX composition as written (not the converter's).
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, Clone)]
 struct Tune {
     over: Option<JsonValue>,
     url: String,
@@ -699,6 +699,9 @@ pub struct Stage {
     ticker: Option<Ticker>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
+    /// why the device would not make the renderer for that format (a shader its backend refused): said as each load's
+    /// error, so the preview shows the reason instead of an empty frame
+    refused: Option<(wgpu::TextureFormat, String)>,
     shown: Option<Loaded>,
     /// the load last taken (`load`)
     source: Option<String>,
@@ -763,6 +766,11 @@ pub struct Stage {
     tunes: u64,
     /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
     here: Option<Here>,
+    /// `tunes` when the last load was asked: a load carries the Studio's tune as it was then (in its URL, or none once
+    /// what was tuned is written), so only a tune taken after it is set again in what it draws (formal/native-tune)
+    load_tunes: u64,
+    /// the last tune taken, to ask of the loader again when a load drawn cannot hold it (formal/native-tune)
+    last_tune: Option<Tune>,
     /// what is drawn was compiled with values tuned in its source (a load that carried them, or a tune the loader
     /// compiled): a tune is set in place only on a source compiled as written, where taking it off gives the source back
     compiled_tuned: bool,
@@ -908,12 +916,27 @@ impl Stage {
                             // a load that carried values tuned is compiled with them (hash 0)
                             self.compiled_tuned = hash == 0;
                             // values tuned here since the load was asked: set again in what it drew, which a tune
-                            // that cannot be set there leaves to the loader's next answer
+                            // that cannot be set there leaves to the loader's next answer. One from before is the
+                            // load's own business: it carried it, or what was tuned is written (or undone) and the
+                            // source says what to draw
+                            let since = self.tunes > self.load_tunes;
+                            let mut held = false;
                             if let Some(h) = self.here.take()
+                                && since
                                 && let Some(comp) = loaded.session.comp.as_mut()
                                 && let Some(tuned) = tune_in_place(comp, &h.over)
                             {
                                 self.here = Some(Here { over: h.over, tuned });
+                                held = true;
+                            }
+                            // a tune taken since that this load cannot hold (one that cannot be set in place, or one
+                            // let go while the load compiled the tune it carried): the loader draws it on the source
+                            if since
+                                && !held
+                                && let Some(t) = &self.last_tune
+                                && (t.over.is_some() || self.compiled_tuned)
+                            {
+                                self.ask(Ask::Tune(t.clone(), self.tunes));
                             }
                             // another composition: what played slow was another's
                             let id = loaded.session.comp.as_ref().map(|c| c.id.clone()).unwrap_or_default();
@@ -1028,6 +1051,11 @@ impl Stage {
         let Some(loaded) = &self.shown else {
             return;
         };
+        // a load the renderer cannot draw failed, whatever it compiled to
+        if let Some((_, message)) = &self.refused {
+            events.push(("error", json!({ "message": message })));
+            return;
+        }
         let c = loaded.session.comp.as_ref().expect("set by open");
         events.push((
             "loaded",
@@ -1156,6 +1184,8 @@ impl GpuRenderer for Stage {
             // remake the preview after 16 s
             "load" => match value.and_then(JsonValue::as_str) {
                 Some(load) if self.source.as_deref() != Some(load) => {
+                    // each load (a retry too) tries the renderer again: what the device refused may be gone
+                    self.refused = None;
                     let url = load.split_once(' ').map_or(load, |(_, url)| url);
                     if let Some((origin, _)) = url.split_once("/api/engine-source") {
                         self.origin = origin.to_owned();
@@ -1167,6 +1197,7 @@ impl GpuRenderer for Stage {
                         url: url.to_owned(),
                         tuned,
                     });
+                    self.load_tunes = self.tunes;
                     self.source = Some(load.to_owned());
                 }
                 Some(_) => {}
@@ -1243,6 +1274,7 @@ impl GpuRenderer for Stage {
                 if let Some(t) = value.and_then(|v| serde_json::from_value::<Tune>(v.clone()).ok())
                 {
                     self.tunes += 1;
+                    self.last_tune = Some(t.clone());
                     if self.tune_here(t.over.as_ref()) {
                         self.last = None;
                         self.edited();
@@ -1303,31 +1335,34 @@ impl GpuRenderer for Stage {
         let Some((device, queue)) = &self.device else {
             return;
         };
-        if self.gpu.as_ref().is_none_or(|(f, _)| *f != format) {
-            self.gpu = Some((
-                format,
-                Renderer::with_output(device.clone(), queue.clone(), format),
-            ));
+        if self.gpu.as_ref().is_none_or(|(f, _)| *f != format)
+            && self.refused.as_ref().is_none_or(|(f, _)| *f != format)
+        {
+            self.gpu = None;
+            // native wgpu answers its error scopes as they pop: nothing here waits on the GPU
+            match pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)) {
+                Ok(renderer) => {
+                    self.gpu = Some((format, renderer));
+                    self.refused = None;
+                }
+                Err(refused) => {
+                    log::error!("moga-stage: the device refused the renderer: {refused}");
+                    let message = format!("the GPU could not set up the preview: {refused}");
+                    events.push(("error", json!({ "message": message })));
+                    self.refused = Some((format, message));
+                }
+            }
         }
-        let gpu = &mut self.gpu.as_mut().expect("made above").1;
+        let Some((_, gpu)) = self.gpu.as_mut() else {
+            clear(frame);
+            for (name, data) in events {
+                frame.emit(name, data);
+            }
+            return;
+        };
         let Some(shown) = &mut self.shown else {
             // nothing loaded yet: the view's background shows through
-            let target = frame.target().clone();
-            frame
-                .encoder()
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("moga-stage clear"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &target,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    ..Default::default()
-                });
+            clear(frame);
             for (name, data) in events {
                 frame.emit(name, data);
             }
@@ -1443,6 +1478,8 @@ impl GpuRenderer for Stage {
             if key.is_some_and(|key| cache.show(gpu, key, Some(place), frame.target())) {
                 None
             } else {
+                session.painter.draws_with(gpu);
+                session.painter.set_stamp(&self.stamp);
                 let (prims, _) = session.painter.paint(&drawn);
                 // a frame with no key is drawn and not kept, nor one with <Html> pages: they come later, from the page
                 // server, which keeps their frames itself
@@ -1572,6 +1609,8 @@ impl GpuRenderer for Stage {
                     rate: *rate,
                 }) {
                     lay_out(&mut drawn, (width, height), placed);
+                    session.painter.draws_with(gpu);
+                    session.painter.set_stamp(&self.stamp);
                     let (prims, _) = session.painter.paint(&drawn);
                     let whole = painted_whole(&session.painter, &prims);
                     // a frame with <Html> pages is never kept (above), so none is filled: drawing one would ask its
@@ -1628,6 +1667,26 @@ impl GpuRenderer for Stage {
             frame.emit(name, data);
         }
     }
+}
+
+/// The view left clear, its background showing through: nothing to draw, or no renderer to draw it with.
+fn clear(frame: &mut GpuFrame<'_>) {
+    let target = frame.target().clone();
+    frame
+        .encoder()
+        .begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("moga-stage clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
 }
 
 #[cfg(test)]

@@ -32,6 +32,8 @@
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same planes with libx264/libx265/prores_ks instead.
 //! `--codec prores` writes ProRes 422 HQ (a .mov); `--10bit` HEVC Main 10 for SDR.
 //! `--prioritize-speed` asks Apple's HEVC encoder to favour speed at a possible cost in quality.
+//! `--threads <n>` runs a software encoder (libx264, libx265) on n threads, the export's share of the cores
+//! (ops/cores.ts); without it the encoder takes its own count.
 //!
 //! `--interpret <src>=<id>` says what a clip or picture the film names by `src` was recorded in, when its tags do not
 //! say (a colour interpretation, engine/src/colour/camera.rs, such as `slog3-sgamut3cine`); repeat it for each file.
@@ -574,6 +576,7 @@ fn run() -> Result<(), String> {
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
     gpu.set_view(view.as_ref());
+    painter.draws_with(&gpu);
     // how many <Html> frames were read from disk, drawn and kept, said when the run ends
     let page_counts: Option<std::rc::Rc<std::cell::Cell<moga_gpu::outside::cache::Counts>>> =
         match outside.as_deref() {
@@ -898,6 +901,7 @@ struct Export {
     size: Option<(u32, u32)>,
     ten_bit: bool,
     prioritize_speed: bool,
+    threads: Option<u32>,
 }
 
 impl Export {
@@ -932,6 +936,8 @@ impl Export {
             }
             "--10bit" => self.ten_bit = true,
             "--prioritize-speed" => self.prioritize_speed = true,
+            // a software encoder's threads: the export's share of the cores (ops/cores.ts)
+            "--threads" => self.threads = Some(num(value(a)?, a)?.max(1.0) as u32),
             _ => return Ok(false),
         }
         Ok(true)
@@ -965,6 +971,7 @@ impl Export {
         s.working = painter.working;
         s.ten_bit = self.ten_bit;
         s.prioritize_speed = self.prioritize_speed;
+        s.threads = self.threads;
         s.sound = self.sound.as_ref().map(Into::into);
         if let Some(k) = self.audio_kbps {
             s.audio_kbps = k;
@@ -1180,6 +1187,7 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(device_fonts);
+    session.painter.draws_with(&gpu);
     // with --media, a project's: its pictures and clips found in its folder, and the faces a source loaded draws with
     // found as `--source` finds them (the stage's, the packs', the project's), each added the first time a source uses it
     let mut faces = vec![];

@@ -492,15 +492,45 @@ cloud.live_over_mine_back:
   fr: 'Garder les miens'
   pt: 'Usar os meus'
 cloud.live_dropped:
-  en: '%{n} changes made while offline could not be applied: what they changed was deleted on another device. They are still in the version history, and the files they were in are kept in .moga/dropped/.'
-  zh: '%{n} 处修改没能应用：离线时改的内容已在另一台设备上删除。它们仍在版本历史里，所在文件也保留在 .moga/dropped/。'
-  zh-Hant: '%{n} 處修改沒能套用：離線時改的內容已在另一台裝置上刪除。它們仍在版本紀錄裡，所在檔案也保留在 .moga/dropped/。'
-  ja: 'オフライン中の変更 %{n} 件を適用できませんでした：変更した内容が別のデバイスで削除されています。バージョン履歴に残っており、そのファイルは .moga/dropped/ に保存されています。'
-  ko: '오프라인 중 변경 %{n}건을 적용하지 못했습니다: 바꾼 내용이 다른 기기에서 삭제되었습니다. 버전 기록에 남아 있고, 해당 파일은 .moga/dropped/에 보관되어 있습니다.'
-  es: 'No se pudieron aplicar %{n} cambios hechos sin conexión: lo que cambiaban se eliminó en otro dispositivo. Siguen en el historial de versiones, y sus archivos se guardan en .moga/dropped/.'
-  de: '%{n} offline gemachte Änderungen ließen sich nicht anwenden: Was sie änderten, wurde auf einem anderen Gerät gelöscht. Sie bleiben im Versionsverlauf, und ihre Dateien liegen in .moga/dropped/.'
-  fr: '%{n} changements faits hors ligne n’ont pas pu s’appliquer : ce qu’ils modifiaient a été supprimé sur un autre appareil. Ils restent dans l’historique des versions, et leurs fichiers sont gardés dans .moga/dropped/.'
-  pt: '%{n} mudanças feitas offline não puderam ser aplicadas: o que mudavam foi apagado em outro dispositivo. Continuam no histórico de versões, e os arquivos ficam em .moga/dropped/.'
+  en: '%{n} changes could not be applied: what they changed was deleted or moved on another device. They are still in the version history, and the files they were in are kept in .moga/dropped/.'
+  zh: '%{n} 处修改没能应用：改的内容已在另一台设备上删除或移走。它们仍在版本历史里，所在文件也保留在 .moga/dropped/。'
+  zh-Hant: '%{n} 處修改沒能套用：改的內容已在另一台裝置上刪除或移走。它們仍在版本紀錄裡，所在檔案也保留在 .moga/dropped/。'
+  ja: '変更 %{n} 件を適用できませんでした：変更した内容が別のデバイスで削除または移動されています。バージョン履歴に残っており、そのファイルは .moga/dropped/ に保存されています。'
+  ko: '변경 %{n}건을 적용하지 못했습니다: 바꾼 내용이 다른 기기에서 삭제되거나 옮겨졌습니다. 버전 기록에 남아 있고, 해당 파일은 .moga/dropped/에 보관되어 있습니다.'
+  es: 'No se pudieron aplicar %{n} cambios: lo que cambiaban se eliminó o se movió en otro dispositivo. Siguen en el historial de versiones, y sus archivos se guardan en .moga/dropped/.'
+  de: '%{n} Änderungen ließen sich nicht anwenden: Was sie änderten, wurde auf einem anderen Gerät gelöscht oder verschoben. Sie bleiben im Versionsverlauf, und ihre Dateien liegen in .moga/dropped/.'
+  fr: '%{n} changements n’ont pas pu s’appliquer : ce qu’ils modifiaient a été supprimé ou déplacé sur un autre appareil. Ils restent dans l’historique des versions, et leurs fichiers sont gardés dans .moga/dropped/.'
+  pt: '%{n} mudanças não puderam ser aplicadas: o que mudavam foi apagado ou movido em outro dispositivo. Continuam no histórico de versões, e os arquivos ficam em .moga/dropped/.'
+cloud.live_undo_skipped:
+  en: '%{n} undos did not take effect: another device had changed those values since, and its values stay. You can get yours back from the version history.'
+  zh: '%{n} 处撤回没有生效：另一台设备已改过这些内容，保留了它的改动。可在版本历史里找回。'
+  zh-Hant: '%{n} 處復原沒有生效：另一台裝置已改過這些內容，保留了它的變更。可在版本紀錄裡找回。'
+  ja: '取り消し %{n} 件が反映されませんでした：別のデバイスがその内容をすでに変更しており、そちらが残っています。バージョン履歴から戻せます。'
+  ko: '실행 취소 %{n}건이 적용되지 않았습니다: 다른 기기에서 이미 이 내용을 바꿔 그 변경이 유지됩니다. 버전 기록에서 되찾을 수 있습니다.'
+  es: '%{n} acciones de deshacer no surtieron efecto: otro dispositivo ya había cambiado esos valores, y se mantienen los suyos. Puedes recuperar los tuyos en el historial de versiones.'
+  de: '%{n} Rückgängig-Schritte wurden nicht wirksam: Ein anderes Gerät hatte diese Werte inzwischen geändert, und seine bleiben. Deine findest du im Versionsverlauf.'
+  fr: '%{n} annulations n’ont pas pris effet : un autre appareil avait modifié ces valeurs entre-temps, et les siennes restent. Vous retrouverez les vôtres dans l’historique des versions.'
+  pt: '%{n} ações de desfazer não tiveram efeito: outro dispositivo já tinha mudado esses valores, e os dele ficam. Você pode recuperar os seus no histórico de versões.'
+cloud.live_undo_skipped_at:
+  en: 'Undo did not take effect: another device had changed %{element} in %{file} since, and its change stays. You can get yours back from the version history.'
+  zh: '撤回没有生效：另一台设备已改过 %{file} 里的 %{element}，保留了它的改动。可在版本历史里找回。'
+  zh-Hant: '復原沒有生效：另一台裝置已改過 %{file} 裡的 %{element}，保留了它的變更。可在版本紀錄裡找回。'
+  ja: '取り消しが反映されませんでした：別のデバイスが %{file} の %{element} をすでに変更しており、そちらが残っています。バージョン履歴から戻せます。'
+  ko: '실행 취소가 적용되지 않았습니다: 다른 기기에서 이미 %{file}의 %{element}을(를) 바꿔 그 변경이 유지됩니다. 버전 기록에서 되찾을 수 있습니다.'
+  es: 'Deshacer no surtió efecto: otro dispositivo ya había cambiado %{element} en %{file}, y se mantiene su cambio. Puedes recuperar el tuyo en el historial de versiones.'
+  de: 'Rückgängig wurde nicht wirksam: Ein anderes Gerät hatte %{element} in %{file} inzwischen geändert, und seine Änderung bleibt. Deine findest du im Versionsverlauf.'
+  fr: 'L’annulation n’a pas pris effet : un autre appareil avait modifié %{element} dans %{file} entre-temps, et sa modification reste. Vous retrouverez la vôtre dans l’historique des versions.'
+  pt: 'Desfazer não teve efeito: outro dispositivo já tinha mudado %{element} em %{file}, e a mudança dele fica. Você pode recuperar a sua no histórico de versões.'
+cloud.live_undo_skipped_file:
+  en: 'Undo did not take effect: another device had changed %{file} since, and its change stays. You can get yours back from the version history.'
+  zh: '撤回没有生效：另一台设备已改过 %{file}，保留了它的改动。可在版本历史里找回。'
+  zh-Hant: '復原沒有生效：另一台裝置已改過 %{file}，保留了它的變更。可在版本紀錄裡找回。'
+  ja: '取り消しが反映されませんでした：別のデバイスが %{file} をすでに変更しており、そちらが残っています。バージョン履歴から戻せます。'
+  ko: '실행 취소가 적용되지 않았습니다: 다른 기기에서 이미 %{file}을(를) 바꿔 그 변경이 유지됩니다. 버전 기록에서 되찾을 수 있습니다.'
+  es: 'Deshacer no surtió efecto: otro dispositivo ya había cambiado %{file}, y se mantiene su cambio. Puedes recuperar el tuyo en el historial de versiones.'
+  de: 'Rückgängig wurde nicht wirksam: Ein anderes Gerät hatte %{file} inzwischen geändert, und seine Änderung bleibt. Deine findest du im Versionsverlauf.'
+  fr: 'L’annulation n’a pas pris effet : un autre appareil avait modifié %{file} entre-temps, et sa modification reste. Vous retrouverez la vôtre dans l’historique des versions.'
+  pt: 'Desfazer não teve efeito: outro dispositivo já tinha mudado %{file}, e a mudança dele fica. Você pode recuperar a sua no histórico de versões.'
 cloud.status_full:
   en: 'Cloud full'
   zh: '云端空间已满'
@@ -941,6 +971,16 @@ cloud.joining_body:
   de: 'Diese Kopie wird mit der Cloud abgeglichen.'
   fr: 'Mise à jour de cette copie avec le cloud.'
   pt: 'Deixando esta cópia em dia com a nuvem.'
+cloud.space_full:
+  en: 'Your cloud space is full'
+  zh: '云端空间已满'
+  zh-Hant: '雲端空間已滿'
+  ja: 'クラウドの容量がいっぱいです'
+  ko: '클라우드 공간이 가득 찼습니다'
+  es: 'Tu espacio en la nube está lleno'
+  de: 'Dein Cloud-Speicher ist voll'
+  fr: 'Votre espace cloud est plein'
+  pt: 'Seu espaço na nuvem está cheio'
 cloud.full_body:
   en: 'Some media did not go up: your cloud space is full. They stay on the device that has them; free some space and they go on their own.'
   zh: '有些素材没能上传：云端空间已满。它们先留在所在的设备上，腾出空间后会自动继续上传。'
@@ -1421,3 +1461,103 @@ cloud.local_lost_open:
   de: 'Dieser Browser hat die Projekte gelöscht, die diese Website gespeichert hatte: %{names}. Ein anderer Tab dieser Website, in dem eines noch offen ist, speichert womöglich erneut, was er davon hat; ist es nirgends offen, lässt es sich nicht zurückholen.'
   fr: 'Ce navigateur a effacé les projets que ce site gardait : %{names}. Un autre onglet de ce site où l’un d’eux est encore ouvert peut enregistrer à nouveau ce qu’il en a ; s’il n’est ouvert nulle part, il ne peut pas être récupéré.'
   pt: 'Este navegador apagou os projetos que este site guardava: %{names}. Outra aba deste site que ainda tenha um aberto pode salvar de novo o que tem dele; sem nenhuma aberta, não pode ser recuperado.'
+cloud.rail_pending:
+  en: "To\nupload"
+  zh: '待上传'
+  zh-Hant: '待上傳'
+  ja: "送信\n待ち"
+  ko: "업로드\n대기"
+  es: "Por\nsubir"
+  de: "Upload\nfolgt"
+  fr: "À\nenvoyer"
+  pt: "A\nenviar"
+cloud.rail_locked:
+  en: "Key\nneeded"
+  zh: '待解锁'
+  zh-Hant: '待解鎖'
+  ja: "鍵\n待ち"
+  ko: "키\n필요"
+  es: "Falta\nla clave"
+  de: "Schlüssel\nfehlt"
+  fr: "Clé\nrequise"
+  pt: "Falta\na chave"
+cloud.rail_unconfirmed:
+  en: 'Confirming'
+  zh: '待确认'
+  zh-Hant: '待確認'
+  ja: '確認中'
+  ko: '확인 중'
+  es: 'Confirmando'
+  de: "Wird\nbestätigt"
+  fr: 'Confirmation'
+  pt: 'Confirmando'
+cloud.pending_title:
+  en: 'Saved here, waiting to upload'
+  zh: '已保存在本机，待上传'
+  zh-Hant: '已儲存在本機，待上傳'
+  ja: 'この端末に保存済み、アップロード待ち'
+  ko: '이 기기에 저장됨, 업로드 대기 중'
+  es: 'Guardado aquí, pendiente de subir'
+  de: 'Hier gespeichert, wartet auf den Upload'
+  fr: 'Enregistré ici, en attente d’envoi'
+  pt: 'Salvo aqui, aguardando envio'
+cloud.pending_body:
+  en: 'Saved on this device and sent to the cloud next (%{n}): %{files}'
+  zh: '已保存在本机，接下来会上传到云端（%{n} 个）：%{files}'
+  zh-Hant: '已儲存在本機，接下來會上傳到雲端（%{n} 個）：%{files}'
+  ja: 'この端末に保存済みで、次にクラウドへ送られます（%{n} 件）：%{files}'
+  ko: '이 기기에 저장되어 다음에 클라우드로 올라갑니다(%{n}개): %{files}'
+  es: 'Guardado en este dispositivo y se envía a la nube a continuación (%{n}): %{files}'
+  de: 'Auf diesem Gerät gespeichert, geht als Nächstes in die Cloud (%{n}): %{files}'
+  fr: 'Enregistré sur cet appareil et envoyé au cloud ensuite (%{n}) : %{files}'
+  pt: 'Salvo neste dispositivo e enviado à nuvem em seguida (%{n}): %{files}'
+cloud.locked_title:
+  en: 'Waiting for the encryption key'
+  zh: '等待加密密钥'
+  zh-Hant: '等待加密金鑰'
+  ja: '暗号鍵を待っています'
+  ko: '암호화 키를 기다리는 중'
+  es: 'Esperando la clave de cifrado'
+  de: 'Wartet auf den Schlüssel'
+  fr: 'En attente de la clé de chiffrement'
+  pt: 'Aguardando a chave de criptografia'
+cloud.locked_body:
+  en: 'This project is end-to-end encrypted. Saved on this device and sent to the cloud once this device is unlocked with your recovery key (%{n}): %{files}'
+  zh: '这个工程是端到端加密的。已保存在本机，用恢复密钥解锁这台设备后会上传到云端（%{n} 个）：%{files}'
+  zh-Hant: '這個專案是端對端加密的。已儲存在本機，用復原金鑰解鎖這台裝置後會上傳到雲端（%{n} 個）：%{files}'
+  ja: 'このプロジェクトはエンドツーエンドで暗号化されています。この端末に保存済みで、復元キーでこの端末のロックを解除するとクラウドへ送られます（%{n} 件）：%{files}'
+  ko: '이 프로젝트는 종단 간 암호화되어 있습니다. 이 기기에 저장되어 있으며, 복구 키로 이 기기의 잠금을 해제하면 클라우드로 올라갑니다(%{n}개): %{files}'
+  es: 'Este proyecto tiene cifrado de extremo a extremo. Guardado en este dispositivo y se envía a la nube cuando lo desbloquees con tu clave de recuperación (%{n}): %{files}'
+  de: 'Dieses Projekt ist Ende-zu-Ende-verschlüsselt. Auf diesem Gerät gespeichert, geht in die Cloud, sobald du dieses Gerät mit deinem Wiederherstellungsschlüssel entsperrst (%{n}): %{files}'
+  fr: 'Ce projet est chiffré de bout en bout. Enregistré sur cet appareil et envoyé au cloud dès que vous le déverrouillez avec votre clé de récupération (%{n}) : %{files}'
+  pt: 'Este projeto tem criptografia de ponta a ponta. Salvo neste dispositivo e enviado à nuvem quando você o desbloquear com sua chave de recuperação (%{n}): %{files}'
+cloud.unconfirmed_title:
+  en: 'Sent, waiting for the cloud'
+  zh: '已发出，等待云端确认'
+  zh-Hant: '已送出，等待雲端確認'
+  ja: '送信済み、クラウドの確認待ち'
+  ko: '보냄, 클라우드 확인 대기'
+  es: 'Enviado, esperando a la nube'
+  de: 'Gesendet, wartet auf die Cloud'
+  fr: 'Envoyé, en attente du cloud'
+  pt: 'Enviado, aguardando a nuvem'
+cloud.unconfirmed_body:
+  en: 'Sent and waiting for the cloud to confirm (%{n}): %{files}. It is checked when the cloud answers and never sent twice; it stays saved here.'
+  zh: '已发出，等待云端确认（%{n} 个）：%{files}。云端回应后会核对，不会重复发送；改动一直保存在本机。'
+  zh-Hant: '已送出，等待雲端確認（%{n} 個）：%{files}。雲端回應後會核對，不會重複送出；改動一直儲存在本機。'
+  ja: '送信済みでクラウドの確認待ちです（%{n} 件）：%{files}。クラウドの応答で照合され、二重に送られることはありません。この端末にも保存されています。'
+  ko: '보냈고 클라우드의 확인을 기다립니다(%{n}개): %{files}. 클라우드가 응답하면 확인하며 두 번 보내지 않습니다. 이 기기에도 저장되어 있습니다.'
+  es: 'Enviado y esperando a que la nube lo confirme (%{n}): %{files}. Se comprueba cuando la nube responde y nunca se envía dos veces; sigue guardado aquí.'
+  de: 'Gesendet, die Cloud bestätigt noch (%{n}): %{files}. Es wird geprüft, sobald die Cloud antwortet, und nie doppelt gesendet; es bleibt hier gespeichert.'
+  fr: 'Envoyé, en attente de confirmation du cloud (%{n}) : %{files}. C’est vérifié dès que le cloud répond, jamais envoyé deux fois ; cela reste enregistré ici.'
+  pt: 'Enviado e aguardando a confirmação da nuvem (%{n}): %{files}. É conferido quando a nuvem responde e nunca é enviado duas vezes; continua salvo aqui.'
+cloud.refused_body:
+  en: 'Saved on this device, not synced (%{n}): %{files}'
+  zh: '已保存在本机，未同步（%{n} 个）：%{files}'
+  zh-Hant: '已儲存在本機，未同步（%{n} 個）：%{files}'
+  ja: 'この端末に保存済み、未同期（%{n} 件）：%{files}'
+  ko: '이 기기에 저장됨, 동기화되지 않음(%{n}개): %{files}'
+  es: 'Guardado en este dispositivo, sin sincronizar (%{n}): %{files}'
+  de: 'Auf diesem Gerät gespeichert, nicht synchronisiert (%{n}): %{files}'
+  fr: 'Enregistré sur cet appareil, non synchronisé (%{n}) : %{files}'
+  pt: 'Salvo neste dispositivo, não sincronizado (%{n}): %{files}'

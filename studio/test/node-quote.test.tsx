@@ -4,6 +4,8 @@
 // out/studio-nsh/node-quote-*.png. Against `moga serve --project <a copy of examples/tobs with
 // engine/fixture/source/layers.tsx as compositions/layers.tsx>` on its default port: nsh test --target web test/node-quote.test.tsx
 import { open, test } from 'nsh/test';
+// MOGA's own keys on track compositions, which these steps press (剪映's are the default)
+const MOGA_KEYS = JSON.stringify({ tracks: 'moga' });
 
 const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -40,6 +42,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       storage: {
+        'moga.keys.presets': MOGA_KEYS,
         'moga.server': SERVER,
         'moga.ask-analytics': 'off',
         'moga.settings': JSON.stringify({ ui: 'zh-CN' }),

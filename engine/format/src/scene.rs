@@ -20,6 +20,23 @@ pub struct Frame {
     pub items: Vec<Item>,
 }
 
+impl Frame {
+    /// Its items with each steady element's (`Item::Steady`) in its place: what it draws, item by item.
+    pub fn flat_items(&self) -> Vec<&Item> {
+        fn walk<'a>(items: &'a [Item], out: &mut Vec<&'a Item>) {
+            for i in items {
+                match i {
+                    Item::Steady { items, .. } => walk(items, out),
+                    i => out.push(i),
+                }
+            }
+        }
+        let mut out = vec![];
+        walk(&self.items, &mut out);
+        out
+    }
+}
+
 /// Where a point in the current drawing was at shutter open, in its container's pixels.
 /// Keep the two-number display list form for a uniform displacement.
 #[derive(Debug, Clone, Copy, serde::Serialize, Deserialize)]
@@ -432,6 +449,15 @@ pub enum Item {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         displace: Option<[f64; 2]>,
     },
+    /// A steady element, which draws the same at every time it is drawn (#2228, `format/steady.rs`): its items,
+    /// sampled once and shared by every frame it is drawn in, under a key of its description and what the frame
+    /// shares. A painter draws them as a layer of their own, laid down plainly, which a renderer keeps by the key
+    /// (its layer cache).
+    #[serde(skip_deserializing, serialize_with = "keyed::steady")]
+    Steady {
+        key: u128,
+        items: std::sync::Arc<[Item]>,
+    },
     /// ends a masked push's mask; its content follows
     MaskEnd,
     /// inside a push: what is drawn so far under it, copied in (CSS backdrop-filter's backdrop), so its grade and blur
@@ -681,6 +707,18 @@ mod keyed {
     use serde::Serializer;
     use serde::ser::SerializeStruct;
     use std::sync::Arc;
+
+    /// A steady element: its key and what it draws, so a frame's content key covers what it shows.
+    pub(super) fn steady<S: Serializer>(
+        key: &u128,
+        items: &Arc<[super::Item]>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("Steady", 2)?;
+        st.serialize_field("key", key)?;
+        st.serialize_field("items", &**items)?;
+        st.end()
+    }
 
     /// A value small enough that its `Debug` text is cheap.
     pub(super) fn debug<T: std::fmt::Debug, S: Serializer>(v: &T, s: S) -> Result<S::Ok, S::Error> {

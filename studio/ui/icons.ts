@@ -84,10 +84,6 @@ import thumbsDown from '../icons/thumbs-down.svg';
 import quote from '../icons/quote.svg';
 import atSign from '../icons/at-sign.svg';
 import slash from '../icons/slash.svg';
-import send from '../icons/send.svg';
-import chatSpark from '../icons/chat-spark.svg';
-import feedbackPin from '../icons/feedback-pin.svg';
-import agentSpark from '../icons/agent-spark.svg';
 import square from '../icons/square.svg';
 import x from '../icons/x.svg';
 import scan from '../icons/scan.svg';
@@ -228,8 +224,13 @@ import chevronsRight from '../icons/chevrons-right.svg';
 import squareSplitHorizontal from '../icons/square-split-horizontal.svg';
 import foldHorizontal from '../icons/fold-horizontal.svg';
 import betweenHorizontalStart from '../icons/between-horizontal-start.svg';
+import replace from '../icons/replace.svg';
 import trackComposition from '../icons/track-composition.svg';
 import trackRow from '../icons/track-row.svg';
+import send from '../icons/send.svg';
+import chatSpark from '../icons/chat-spark.svg';
+import feedbackPin from '../icons/feedback-pin.svg';
+import agentSpark from '../icons/agent-spark.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
 import movieCamera from '../icons/movie-camera.svg';
@@ -337,10 +338,6 @@ export const ICONS = {
   quote: quote,
   'at-sign': atSign,
   slash: slash,
-  send: send,
-  'chat-spark': chatSpark,
-  'feedback-pin': feedbackPin,
-  'agent-spark': agentSpark,
   square: square,
   x: x,
   scan: scan,
@@ -481,8 +478,13 @@ export const ICONS = {
   'square-split-horizontal': squareSplitHorizontal,
   'fold-horizontal': foldHorizontal,
   'between-horizontal-start': betweenHorizontalStart,
+  replace: replace,
   'track-composition': trackComposition,
   'track-row': trackRow,
+  send: send,
+  'chat-spark': chatSpark,
+  'feedback-pin': feedbackPin,
+  'agent-spark': agentSpark,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
   'movie-camera': movieCamera,
