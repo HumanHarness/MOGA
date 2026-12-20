@@ -442,6 +442,11 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
       gives (`uFrom={ref('bright')}`, declared `uniform sampler2D uFrom;`). Named by the reader and not by the step, one
       blur's source serves any picture. A step it is not below is `node-missing`, a picture no attribute names
       `bad-shader`, a step nothing reads `unused`. At most 12 steps, each reading `uIn` and up to 4 more.
+    - A filter or step can also bind a project picture directly with `uNoise="media/noise.png"` and
+      `uniform sampler2D uNoise;`. Use a literal PNG, JPEG or WebP path under `media/`. Each counts toward
+      the same four pictures. Each side must fit the WebGPU baseline of 8192 pixels. Sampling returns the
+      premultiplied texture values with no colour conversion. The project package and a copied composition bring
+      the file even when only an imported shader names it.
     - A step's picture holds half floats as they were written: not clamped, not encoded. `resolution` is its share of
       the filter's size (0.05 to 1): a wide blur at a quarter costs a sixteenth of the pixels. Reading a much larger
       picture skips pixels, so go down by halves. For a fixed picture give both `w={64} h={32}` instead of

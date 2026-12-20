@@ -452,6 +452,8 @@ pub struct Filter {
     /// the step each other picture its source names is, by its place in `steps`
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reads: Vec<(String, usize)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<(String, String)>,
     /// drawn in order before it, each into a picture of its own
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<FilterStep>,
@@ -463,6 +465,26 @@ pub struct Filter {
     pub linear: bool,
 }
 
+pub const MAX_FILTER_STEPS: usize = 12;
+// At eight bytes per pixel one square uses 32 MiB, shared by all fixed steps in the filter.
+pub const MAX_STEP_SIDE: u32 = 2048;
+pub const MAX_FIXED_PIXELS: u32 = MAX_STEP_SIDE * MAX_STEP_SIDE;
+
+pub fn picture_path(src: &str) -> bool {
+    src.starts_with("media/")
+        && !src.contains(['\\', ':', '\0'])
+        && !src.contains("..")
+        && src.split('/').all(|s| !s.is_empty() && s != ".")
+        && matches!(
+            src.rsplit('.')
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .as_str(),
+            "png" | "jpg" | "jpeg" | "webp"
+        )
+}
+
 /// One step of a filter: a shader drawn into a picture that later steps, and the filter itself, read.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
 pub struct FilterStep {
@@ -471,6 +493,8 @@ pub struct FilterStep {
     pub uniforms: Vec<(String, Vec<f64>)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reads: Vec<(String, usize)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<[u32; 2]>,
     /// its picture's size, as a share of the filter's

@@ -88,6 +88,64 @@ fn a_fixed_picture_reports_its_exact_size() {
     assert!(at(&draw(&mut renderer(), &comp, 0.0), 100, 100)[0] > 245);
 }
 
+#[test]
+fn a_step_and_its_filter_sample_a_picture_supplied_by_the_host() {
+    use moga_gpu::media::{Layout, Media, Picture};
+    let effect = r#"<Shader id="s" in={ref("draw")} uA={ref("a")} uFile="media/test.png" frag="uniform sampler2D uFile; uniform sampler2D uA; void main() { vec2 uv = gl_FragCoord.xy / uRes; gl_FragColor = texture2D(uA, uv) * texture2D(uFile, uv); }">
+      <Step id="a" w={17} h={9} uFile="media/test.png" frag="uniform sampler2D uFile; uniform sampler2D uIn; void main() { vec2 uv = gl_FragCoord.xy / uRes; gl_FragColor = texture2D(uIn, uv) * texture2D(uFile, uv); }" />
+    </Shader>"#;
+    let frame = film("", "", SQUARE, effect, "s").frame(0.);
+    let mut painter = Painter::new(false);
+    struct Host;
+    impl moga_gpu::media::Backend for Host {
+        fn name(&self) -> &'static str {
+            "host"
+        }
+        fn fed(&self) -> bool {
+            true
+        }
+        fn open_clip(
+            &self,
+            _: &std::path::Path,
+            _: Option<moga_gpu::colour::Source>,
+        ) -> Result<Box<dyn moga_gpu::media::Decoder>, moga_gpu::media::Error> {
+            unreachable!()
+        }
+    }
+    painter.media = Some(Media::new(Box::new(Host), "."));
+    painter.paint(&frame);
+    let media = painter.media.as_mut().unwrap();
+    let wants = media.wants();
+    assert_eq!(wants.len(), 1);
+    assert!(wants[0].open && wants[0].src == "media/test.png");
+    media.insert(
+        "media/test.png",
+        -1,
+        Picture::new(1, 1, Layout::Rgba8, vec![255, 0, 0, 255], 0),
+    );
+    let mut gpu = renderer();
+    let pixels = pollster::block_on(protocol::read(&mut painter, &mut gpu, &frame, None))
+        .unwrap()
+        .2;
+    let center = (100 * SIZE + 100) * 4;
+    assert_eq!(&pixels[center..center + 4], &[255, 0, 0, 255]);
+
+    let dir = std::env::temp_dir().join(format!("moga-shader-picture-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::create_dir(dir.join("media")).unwrap();
+    let file = dir.join("media/test.png");
+    image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
+        .save(&file)
+        .unwrap();
+    let mut native = Painter::new(false);
+    native.media = Some(Media::new(moga_gpu::media::native(), &dir));
+    let decoded = pollster::block_on(protocol::read(&mut native, &mut gpu, &frame, None));
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_dir(dir.join("media")).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(decoded.unwrap().2, pixels);
+}
+
 /// Two steps and a filter that shows what they kept: the layer's picture times `gain`, then divided by it again.
 fn kept(gain: f64, resolution: f64, linear: &str) -> String {
     format!(

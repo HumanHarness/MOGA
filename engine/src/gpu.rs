@@ -1523,7 +1523,7 @@ impl Renderer {
                 let drawn = [x1 - x0, y1 - y0];
                 let groups = |shader: &crate::shader::Prepared,
                               uniforms: &[(String, Vec<f64>)],
-                              reads: &[usize],
+                              reads: &[crate::ShaderRead],
                               size: [f32; 2]| {
                     // how many of its pixels are one of the filter's, along each side: 1, but in a step
                     let k = [size[0] / drawn[0], size[1] / drawn[1]].map(f64::from);
@@ -1539,8 +1539,14 @@ impl Renderer {
                         ],
                     ));
                     for (name, i) in shader.pictures.iter().zip(reads) {
-                        let StepJob { size, picture, .. } = &j.steps[*i];
-                        let [w, h] = [picture.1 as f64, picture.2 as f64];
+                        let (size, extent) = match *i {
+                            crate::ShaderRead::Step(index) => {
+                                let job = &j.steps[index];
+                                (job.size, [job.picture.1, job.picture.2])
+                            }
+                            crate::ShaderRead::File { size, .. } => (size, size),
+                        };
+                        let [w, h] = extent.map(f64::from);
                         values.push((
                             format!("{}{name}", crate::shader::PICTURE),
                             vec![size[0] as f64 / w, size[1] as f64 / h, 0.5 / w, 0.5 / h],
@@ -2093,7 +2099,12 @@ impl Renderer {
     }
 
     /// A filter's block, or a step's, and the pictures it reads, bound.
-    fn filter_groups(&self, block: &[u8], j: &FilterJob, reads: &[usize]) -> FilterGroups {
+    fn filter_groups(
+        &self,
+        block: &[u8],
+        j: &FilterJob,
+        reads: &[crate::ShaderRead],
+    ) -> FilterGroups {
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("moga-gpu filter uniforms"),
             size: block.len() as u64,
@@ -2110,14 +2121,21 @@ impl Renderer {
             }],
         });
         let pictures = self.step_groups.get(&reads.len()).map(|layout| {
-            let mut entries: Vec<_> = reads
+            let views: Vec<_> = reads
+                .iter()
+                .map(|read| match *read {
+                    crate::ShaderRead::Step(index) => self.steps[&j.steps[index].picture].1.clone(),
+                    crate::ShaderRead::File { id, .. } => {
+                        self.textures[&id].texture.create_view(&Default::default())
+                    }
+                })
+                .collect();
+            let mut entries: Vec<_> = views
                 .iter()
                 .enumerate()
                 .map(|(i, of)| wgpu::BindGroupEntry {
                     binding: i as u32,
-                    resource: wgpu::BindingResource::TextureView(
-                        &self.steps[&j.steps[*of].picture].1,
-                    ),
+                    resource: wgpu::BindingResource::TextureView(of),
                 })
                 .collect();
             entries.push(wgpu::BindGroupEntry {

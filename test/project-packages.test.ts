@@ -103,6 +103,33 @@ test('a project written in TSX packs every composition, its media and the compos
   assert.deepEqual(compositionNames(createContext(opened.dir).project), ['linked', 'orbit', 'tracks']);
 });
 
+test('a project package carries the picture an imported shader samples', async () => {
+  const ctx = createContext(tmpProject('sample'));
+  const d = ctx.project.dir;
+  fs.mkdirSync(path.join(d, 'components'), { recursive: true });
+  fs.copyFileSync(path.join(d, 'media/coffee.webp'), path.join(d, 'media/noise.webp'));
+  fs.writeFileSync(
+    path.join(d, 'components/grain.tsx'),
+    'export default () => (<Shader id="s" uNoise="media/noise.webp" frag="uniform sampler2D uNoise; void main() { gl_FragColor = texture2D(uNoise, gl_FragCoord.xy / uRes); }" />);',
+  );
+  fs.writeFileSync(
+    path.join(d, 'compositions/grain.tsx'),
+    `import Grain from "../components/grain.tsx";
+export default <Composition id="film" width={320} height={180} fps={30} duration={2}>
+  <Layer id="l">
+    <Rect id="r" w={50} h={50} fill="#ffffff" />
+    <Draw id="draw" in={[ref("r")]} />
+    <Grain id="g" in={ref("draw")} />
+    <Output id="o" in={ref("g")} />
+  </Layer>
+</Composition>;`,
+  );
+  const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'grain', composition: 'grain', preview: false });
+  const opened = await run(createContext(tmpProject()), 'open_pack', { data: Buffer.from(fs.readFileSync(r.file)).toString('base64'), name: 'Grain' });
+  for (const f of ['components/grain.tsx', 'media/noise.webp'])
+    assert.deepEqual(fs.readFileSync(path.join(opened.dir, f)), fs.readFileSync(path.join(d, f)));
+});
+
 test('a project package opens as a new project; it never goes into an open one', async () => {
   const ctx = sample();
   const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'moga-sample', preview: false });

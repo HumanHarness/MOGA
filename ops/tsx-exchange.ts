@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { printTree, type TsxTree } from '../core/tsx-tree.ts';
-import { mediaNamed } from '../core/tsx-values.ts';
+import { tsxMediaNamed } from './media-used.ts';
 import type { Origin } from '../core/types.ts';
 import { head } from './history.ts';
 import { idOf } from './projects.ts';
@@ -69,10 +69,10 @@ function closure(dir: string, name: string) {
       else if (/^compositions\/[^/]+\.tsx$/.test(im.rel) && fs.existsSync(im.abs)) visit(im.rel, [...up, rel]);
       else files.add(im.rel);
     }
-    for (const m of mediaNamed(r.tree.root)) if (fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile()) media.add(m);
     comps.push(r);
   };
   visit(fileOf(name), []);
+  for (const m of tsxMediaNamed(dir, name)) if (fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile()) media.add(m);
   return { comps, files: [...files], outside: [...outside], media: [...media] };
 }
 
