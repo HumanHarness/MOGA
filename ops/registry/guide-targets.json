@@ -10574,10 +10574,17 @@
       "file": "studio/features/setup.tsx"
     },
     {
-      "id": "setup-editor",
+      "id": "setup-editor-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Segmented",
+      "kind": "Press",
+      "file": "studio/features/setup.tsx"
+    },
+    {
+      "id": "setup-editor-bar",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "View",
       "file": "studio/features/setup.tsx"
     },
     {

@@ -5,8 +5,8 @@
 import { Image, signal, Storage, Text, View } from 'nsh';
 import simpleLight from '../presets/simple-light.webp';
 import simpleDark from '../presets/simple-dark.webp';
-import previewLight from '../presets/preview-light.webp';
-import previewDark from '../presets/preview-dark.webp';
+import proLight from '../presets/pro-light.webp';
+import proDark from '../presets/pro-dark.webp';
 import { Button as Press, Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
@@ -17,6 +17,12 @@ import themes from '../themes.json';
 import { PRESETS, applyPreset, preset, type Preset } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { choosePreset, presetNow } from '../key-store';
+import { LogoMark } from '../ui/logo';
+import jianyingIcon from '../presets/editors/jianying.webp';
+import premiereIcon from '../presets/editors/premiere.svg';
+import resolveIcon from '../presets/editors/resolve.webp';
+import finalcutIcon from '../presets/editors/finalcut.webp';
+import aftereffectsIcon from '../presets/editors/aftereffects.svg';
 import { track } from './consent';
 
 export const APPEARANCES: { value: Appearance; label: string }[] = [
@@ -176,7 +182,7 @@ export function SeedPick() {
 /** Each layout as it really looks (test/layout-shots.test.tsx makes them), in the light or dark it is seen in. */
 const SHOTS: Record<Preset, { light: typeof simpleLight; dark: typeof simpleLight }> = {
   simple: { light: simpleLight, dark: simpleDark },
-  preview: { light: previewLight, dark: previewDark },
+  pro: { light: proLight, dark: proDark },
 };
 function Shot(props: { id: Preset }) {
   return (
@@ -227,25 +233,45 @@ type Editor = keyof typeof EDITORS;
 /** The editor whose keys are used now (剪映's until one is chosen); MOGA's when the two scopes match none. */
 const editorNow = (): Editor =>
   (Object.keys(EDITORS) as Editor[]).find((e) => EDITORS[e].tracks === presetNow('tracks') && EDITORS[e].layers === presetNow('layers')) ?? 'moga';
+/** Each editor as the picker shows it: its own app icon (presets/editors/, from its maker's store listing or, for
+ * Adobe's, the CC0 SVG Logos set), and its name. MOGA's is its own mark. */
+const EDITOR_ITEMS: { value: Editor; label: () => string; icon?: string }[] = [
+  { value: 'jianying', label: () => tr('preset.editor_jianying'), icon: jianyingIcon },
+  { value: 'premiere', label: () => 'Premiere Pro', icon: premiereIcon },
+  { value: 'resolve', label: () => 'DaVinci Resolve', icon: resolveIcon },
+  { value: 'finalcut', label: () => 'Final Cut Pro', icon: finalcutIcon },
+  { value: 'aftereffects', label: () => 'After Effects', icon: aftereffectsIcon },
+  { value: 'moga', label: () => 'MOGA' },
+];
+/** The editors as icon-and-name choices, the one in use marked in the primary colour: 剪映 until one is picked. */
 export function EditorPick() {
-  const now = editorNow;
+  const pick = (e: Editor) => {
+    choosePreset('tracks', EDITORS[e].tracks);
+    choosePreset('layers', EDITORS[e].layers);
+  };
   return (
-    <Segmented
-      value={now()}
-      onChange={(e) => {
-        choosePreset('tracks', EDITORS[e].tracks);
-        choosePreset('layers', EDITORS[e].layers);
-      }}
-      items={[
-        { value: 'jianying', label: tr('preset.editor_jianying') },
-        { value: 'moga', label: 'MOGA' },
-        { value: 'premiere', label: 'Premiere Pro' },
-        { value: 'resolve', label: 'DaVinci Resolve' },
-        { value: 'finalcut', label: 'Final Cut Pro' },
-        { value: 'aftereffects', label: 'After Effects' },
-      ]}
-      testID="setup-editor"
-    />
+    <View class="flex-row flex-wrap gap-(--space-2)" testID="setup-editor-bar">
+      {EDITOR_ITEMS.map((e) => (
+        <Press
+          onPress={() => pick(e.value)}
+          selected={editorNow() === e.value}
+          accessibilityLabel={e.label()}
+          class={`group h-10 flex-row items-center gap-(--space-2) rounded-(--radius-full) pl-(--space-2) pr-(--space-4) ${editorNow() === e.value ? 'bg-primary' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
+          testID={`setup-editor-${e.value}`}
+        >
+          {e.icon ? (
+            <Image src={e.icon} style={{ width: 24, height: 24 }} />
+          ) : (
+            <View class="h-6 w-6 items-center justify-center">
+              <LogoMark size={20} playing={() => false} tone={editorNow() === 'moga' ? 'primary-foreground' : 'primary'} />
+            </View>
+          )}
+          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground group-selected:font-medium group-selected:text-primary-foreground">
+            {e.label()}
+          </Text>
+        </Press>
+      ))}
+    </View>
   );
 }
 
