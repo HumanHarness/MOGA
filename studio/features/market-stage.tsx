@@ -4,17 +4,18 @@
 // large as fits; an item's own view and a package's (market-item-detail.tsx, market-detail.tsx) as wide as the page
 // (`inline`), so the Home's 素材市场 plays it with no project open. On the desktop the engine draws it natively
 // (native-stage.tsx EngineView), the item converted to its source (/api/engine-source?package=, ops/market-source.ts);
-// the web version and the phone app keep the stage's page, handed the document.
-import { effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
+// web layers use the engine page. Legacy web items and the phone app receive a stage document.
+import { cleanup, effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Empty } from '../ui/surface';
 import { EngineView } from './native-stage';
 import { supportsNativePreview } from './preview-quality';
-import { handsDoc } from './stage-asks';
-import { rpc, base, inAppStage } from '../api';
+import { answerAsk, handsDoc } from './stage-asks';
+import { WEB, rpc, base, inAppStage } from '../api';
 import { mode } from '../store';
 import { bind, here, scoped, scopeEffect } from '../scope';
 import type { HubItem } from './market-items';
+import { marketStageTarget } from './market-stage-target';
 import { ownTime, Player } from './market-player';
 
 type BodyWheel = NonNullable<Parameters<typeof Player>[0]['bodyWheel']>;
@@ -45,35 +46,56 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   const doc = signal<{ doc: unknown; tokens: unknown; duration?: number } | null>(null);
   const failed = signal('');
   const ready = signal(false);
-  const own = ownTime();
+  const { page, engine, target } = marketStageTarget(props.i, WEB, native());
+  const layer = page === 'engine-stage';
+  const content = layer ? signal('') : html;
+  const own = ownTime({ fps: props.i.layer?.fps });
+  cleanup(() => {
+    web = null;
+  });
+
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const w = here();
-  // a layer is its source package's component, played on its own clock (ops/market-source.ts)
-  const item = `${props.i.kind === 'layer' ? 'component' : props.i.kind}:${props.i.name}`;
   /** the size the engine answered it at (natively, there is no document to read it from) */
   const size = signal<{ width: number; height: number } | null>(null);
   let seq = 0;
-  if (!native())
-    void rpc('market_preview', { name: props.i.package.name, item }, w).then(
+  if (layer) {
+    void fetch(`${base()}/runtime/engine-stage.html`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.text();
+      })
+      .then(
+        (text) => w.run(() => content.set(text)),
+        (e: Error) => w.run(() => failed.set(e.message)),
+      );
+  } else if (!engine)
+    void rpc('market_preview', { name: target.package, item: target.item }, w).then(
       (r) => w.run(() => doc.set(r)),
       (e: Error) => w.run(() => failed.set(e.message)),
     );
-  const load = () =>
-    native()
-      ? post({ type: 'load', seq: ++seq, package: props.i.package.name, item, theme: mode() })
-      : doc() && post({ type: 'load', doc: doc()!.doc, tokens: doc()!.tokens, theme: mode() });
+  const listening = signal(false);
   effect(() => {
-    doc();
-    if (web) load();
-  });
-  // natively the theme is drawn into its source: another theme loads it again
-  effect(() => {
+    if (!listening()) return;
     const theme = mode();
-    if (!native()) post({ type: 'theme', theme });
-    else if (web) load();
+    if (engine) {
+      ready.set(false);
+      post({ type: 'load', seq: ++seq, ...target, theme });
+    } else if (doc()) post({ type: 'load', doc: doc()!.doc, tokens: doc()!.tokens, theme });
   });
+  // A slow device only owes the latest frame when the previous draw finishes.
+  let drawing = false;
+  let pending: number | undefined;
+  const frame = (t: number) => {
+    if (drawing) {
+      pending = t;
+      return;
+    }
+    drawing = layer;
+    post({ type: 'frame', t });
+  };
   effect(() => {
-    if (ready()) post({ type: 'frame', t: own.at() });
+    if (ready()) frame(own.at());
   });
   // its own clock: a step a frame while it plays, from the start again at its end
   effect(() => {
@@ -83,14 +105,20 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
     return () => clearInterval(timer);
   });
   const message = (data: string) => {
-    let m: { type: string; seq?: number; duration?: number; width?: number; height?: number; message?: string };
+    let m: { type: string; id?: number; url?: string; range?: string; seq?: number; duration?: number; width?: number; height?: number; message?: string };
     try {
       m = JSON.parse(data);
     } catch {
       return;
     }
-    if ((m.type === 'loaded' || m.type === 'error') && native() && m.seq !== seq) return;
-    if (m.type === 'hello') load();
+    if ((m.type === 'loaded' || m.type === 'error') && engine && m.seq !== undefined && m.seq !== seq) return;
+    if (m.type === 'fetch' && layer) answerAsk(m, post);
+    else if (m.type === 'shown' && layer) {
+      drawing = false;
+      const next = pending;
+      pending = undefined;
+      if (next !== undefined && ready()) frame(next);
+    } else if (m.type === 'hello') listening.set(true);
     else if (m.type === 'loaded') {
       if (m.width && m.height) size.set({ width: m.width, height: m.height });
       own.length.set(m.duration && m.duration > 0 ? m.duration : (doc()?.duration ?? 0));
@@ -119,12 +147,12 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
             <If
               when={native()}
               else={
-                <If when={html()}>
+                <If when={content()}>
                   <WebView
                     ref={(r) => (web = r)}
                     src={stageSrc() || undefined}
-                    html={stageSrc() ? undefined : html()}
-                    baseUrl={`${base()}/runtime/stage.html`}
+                    html={stageSrc() ? undefined : content()}
+                    baseUrl={`${base()}/runtime/${page}.html`}
                     scrollable={false}
                     onMessage={bind((e) => message(e.data))}
                     class="absolute inset-0"

@@ -34,6 +34,8 @@ type Msg = {
   seq?: number;
   request?: number;
   composition?: string;
+  package?: string;
+  item?: string;
   /** a TSX composition of the project, by path (compositions/<name>.tsx), loaded as written */
   tsx?: string;
   /** a video of the project (or linked to it), drawn by the engine as a composition of its own */
@@ -59,6 +61,7 @@ type Msg = {
 type Tune = Record<string, Record<string, unknown>>;
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
 type EngineBox = { id: string; quad: [number, number][]; visible: boolean; within?: string[]; units?: [number, number][][] };
+type PackageFonts = { css: string; files: Record<string, string> };
 type Face = {
   family: string;
   weight: number | null;
@@ -222,8 +225,8 @@ const sheetsAdded = new Map<string, string>();
 const facesAdded = new Set<string>();
 
 /** Every face of a stylesheet, its files fetched relative to the sheet. */
-async function addSheet(e: EngineClient, href: string) {
-  const css = await (await fetch(href, { cache: 'no-store' })).text();
+async function addSheet(e: EngineClient, href: string, fonts?: PackageFonts) {
+  const css = fonts?.css ?? (await (await fetch(href, { cache: 'no-store' })).text());
   if (sheetsAdded.get(href) === css) return;
   sheetsAdded.set(href, css);
   const faces = (await e.ask<Face[]>({ op: 'faces', css })).answer;
@@ -233,8 +236,10 @@ async function addSheet(e: EngineClient, href: string) {
       const key = `${href}|${f.family}|${f.url ?? f.base64?.length}|${f.weight}|${f.italic}`;
       if (facesAdded.has(key)) return;
       facesAdded.add(key);
-      const bytes = f.base64
-        ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))
+      const data = f.base64 ?? fonts?.files[f.url?.replace(/^\.\//, '') ?? ''];
+      if (fonts && (!data || typeof data !== 'string')) return;
+      const bytes = data
+        ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
         : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, document.baseURI)))).arrayBuffer());
       await e.ask(
         {
@@ -264,6 +269,8 @@ async function addFonts(e: EngineClient, sheets: string[]) {
 
 /** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
 let shown: {
+  package?: string;
+  item?: string;
   composition: string;
   tsx?: string;
   reference?: string;
@@ -285,11 +292,13 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   const s = shown!;
   if (s.branch !== undefined && (!s.branch || !s.tsx || !s.version || s.version === 'now')) throw new Error('branch version required');
   const q = new URLSearchParams({
-    ...(s.reference !== undefined
-      ? { reference: s.reference }
-      : s.tsx
-        ? { tsx: s.tsx, ...(s.theme ? { theme: s.theme } : {}) }
-        : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
+    ...(s.package
+      ? { package: s.package, item: s.item ?? '', theme: s.theme ?? 'light' }
+      : s.reference !== undefined
+        ? { reference: s.reference }
+        : s.tsx
+          ? { tsx: s.tsx, ...(s.theme ? { theme: s.theme } : {}) }
+          : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
     ...(s.version !== undefined ? { version: s.version } : {}),
     ...(s.branch !== undefined ? { branch: s.branch } : {}),
     ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}),
@@ -300,6 +309,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
     entry?: string;
     files?: Record<string, string>;
     sheets?: string[];
+    fonts?: PackageFonts;
     skipped?: string;
     error?: string;
     pickable?: Record<string, string>;
@@ -312,6 +322,7 @@ async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?:
   // An older server can ignore the requested version and hand back the working file.
   if (s.version !== undefined && (got.version !== s.version || got.branch !== s.branch)) throw new Error('version not found: ' + s.version);
   await addFonts(e, got.sheets ?? []);
+  if (got.fonts) await addSheet(e, got.entry, got.fonts);
   // A later version can finish loading while this one still waits for its fonts.
   if (!gen()) return false;
   // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
@@ -384,6 +395,8 @@ async function load(m: Msg) {
   await stop(e);
   if (gen !== loadGen) return;
   shown = {
+    package: m.package,
+    item: m.item,
     composition: m.composition ?? '',
     tsx: m.tsx,
     reference: m.reference,
