@@ -149,13 +149,11 @@ export function presenceList(v: unknown): RoomPresence[] | null {
   return out;
 }
 /** A value a change set over a newer one another copy set while it was away; device: whose value it was; base: for a
- * curve, the one both sides edited (the room keeps it with the replaced value, so putting it back brings only the
- * stretches that clash; never passed on). */
+ * curve, the one both sides edited (kept by the room with the replaced value; never passed on). */
 export type Over = { file: string; path: Seg[]; device?: Device; base?: unknown };
-/** A value the room replaced whole with a change made without it (sync.md#offline), kept in the room's storage so the
- * value can be put back from any device, after a restart or on a new copy. value: what was there (absent: nothing);
- * base: for a curve, the one the replacing change was made on, so putting it back brings only the stretches that clash;
- * by: whose value it was; replacedBy: the device whose change replaced it; at: when (ms). */
+/** A value the room replaced whole with a change made without it (sync.md#offline), kept so it can be put back from any
+ * device. value: what was there (absent: nothing); base: for a curve, the one the replacing change was made on (putting
+ * it back brings only the stretches that clash); by: whose value it was; replacedBy: whose change replaced it; at: ms. */
 export type Kept = { id: string; file: string; path: Seg[]; value?: unknown; base?: unknown; rev: number; at: number; by?: Device; replacedBy?: Device };
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (removed
@@ -176,7 +174,8 @@ export type Applied = {
   settled?: string[];
 };
 /** What a room says to a copy. last: the last number of this copy's changes the room applied (a copy that said hello
- * with its id, sync.md#reconnect); keys: the room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). */
+ * with its id, sync.md#reconnect); fence: the highest it ignores, when past the copy's own (numbered after it); keys: the
+ * room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). ignored: change `seq` was not applied. */
 export type FromRoom =
   | {
       t: 'state';
@@ -197,7 +196,6 @@ export type FromRoom =
       forgot?: true;
       /** every value the room keeps to put back (sync.md#offline): a room from before says none */
       kept?: Kept[];
-      /** the highest number the room ignores from this copy, when past the copy's own: its next change is numbered after it */
       fence?: number;
     }
   | {
@@ -234,8 +232,6 @@ export type FromRoom =
   | { t: 'lease'; id: string; why: LeaseWhy }
   /** this copy's change (seq) carried a lease that is not current: the room applied none of it */
   | { t: 'fenced'; seq: number; id: string; why: LeaseWhy }
-  /** The change numbered `seq` is not applied: the room fenced that number already (hub/room.ts). The copy numbers past
-   * `fence` and sends what is still changed there. A room from before answered nothing. */
   | { t: 'ignored'; seq: number; fence: number }
   /** who is on the project on another copy's device (an empty list: that copy left) */
   | { t: 'presence'; by: string; device?: string; list: RoomPresence[]; fresh?: true }
@@ -708,8 +704,7 @@ export function applyAll(files: Files, changes: Change[], options?: { published?
  * needs to). value: the item as added, by which it is known (its id aside). */
 export type Moved = { file: string; path: Seg[]; from: string; to: string; value: Record<string, unknown> };
 
-/** The id the item an add put in has in these files, known by its content (its own id first); undefined when not
- * there. */
+/** The id the item an add put in has in these files, known by its content (its own id first); undefined if not there. */
 function addedAt(files: Files, c: Change): string | undefined {
   if (!('value' in c) || !c.add || !isObj(c.value)) return undefined;
   const holder = valueAt(files[c.file], c.path.slice(0, -1));
@@ -776,8 +771,7 @@ export const hasTsxParser = () => tsxParser !== null;
 
 /** A file's value from its bytes: JSON for `.json` (its text when it does not parse); a composition's TSX as its tree
  * (its text when it does not parse, which live sync holds back: ops/live-tsx.ts); text otherwise. */
-/** Whether sync reads a file as JSON (parseFile): a `.json` file, not one of a package's or a branch's. Its value is its
- * text only when it does not parse. */
+/** Whether sync reads a file as JSON (parseFile): a `.json` file, not a package's or a branch's (text if it does not parse). */
 export function jsonDocument(path: string): boolean {
   return path.endsWith('.json') && !inPackage(path) && !branchHash(path.slice(path.lastIndexOf('/.branches/') + 1));
 }
