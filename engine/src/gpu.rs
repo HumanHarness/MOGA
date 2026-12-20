@@ -2026,8 +2026,10 @@ impl Renderer {
     /// before when there is one.
     fn step_job(&mut self, nth: usize, step: &crate::StepOp, region: [f32; 4]) -> StepJob {
         let most = self.device.limits().max_texture_dimension_2d;
-        let size = [region[2] - region[0], region[3] - region[1]]
-            .map(|v| ((v * step.resolution).ceil() as u32).clamp(1, most));
+        let size = step.size.unwrap_or_else(|| {
+            [region[2] - region[0], region[3] - region[1]]
+                .map(|v| ((v * step.resolution).ceil() as u32).clamp(1, most))
+        });
         let [w, h] = size.map(|v| v.next_multiple_of(STEP_GRAIN).min(most));
         let picture = (nth, w, h);
         let (device, frame) = (&self.device, self.frame);

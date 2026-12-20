@@ -204,12 +204,25 @@ fn filter_op(
         linear,
     };
     let mut steps = Vec::with_capacity(f.steps.len());
+    let mut pixels = 0;
+    if f.steps.len() > 12 {
+        return Err("more than 12 shader steps".into());
+    }
     for (i, s) in f.steps.iter().enumerate() {
+        if let Some([w, h]) = s.size {
+            if !(1..=2048).contains(&w) || !(1..=2048).contains(&h) || {
+                pixels += w * h;
+                pixels > 2048 * 2048
+            } {
+                return Err("fixed shader picture exceeds its limits".into());
+            }
+        }
         let shader = shaders.get_as(&s.frag, step_role)?;
         steps.push(StepOp {
             reads: read(&shader, &s.reads, i)?,
             shader,
             uniforms: s.uniforms.clone(),
+            size: s.size,
             resolution: s.resolution as f32,
         });
     }
@@ -233,6 +246,7 @@ pub struct StepOp {
     pub shader: Arc<shader::Prepared>,
     pub uniforms: Vec<(String, Vec<f64>)>,
     pub reads: Vec<usize>,
+    pub size: Option<[u32; 2]>,
     /// its picture's share of the filter's size
     pub resolution: f32,
 }

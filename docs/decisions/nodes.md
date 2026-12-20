@@ -444,7 +444,10 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
       `bad-shader`, a step nothing reads `unused`. At most 12 steps, each reading `uIn` and up to 4 more.
     - A step's picture holds half floats as they were written: not clamped, not encoded. `resolution` is its share of
       the filter's size (0.05 to 1): a wide blur at a quarter costs a sixteenth of the pixels. Reading a much larger
-      picture skips pixels, so go down by halves.
+      picture skips pixels, so go down by halves. For a fixed picture give both `w={64} h={32}` instead of
+      `resolution`. Each side is a whole number from 1 to 2048, independent of preview scale. Fixed pictures share
+      4,194,304 pixels per filter (32 MiB of half floats before allocation rounding). Exceeding either limit is
+      `out-of-range` on the step.
     - `reach` is how far the filter draws outside what its layer drew, in px of the layer, keyframed like any value;
       without it a glow ends at the picture's edge.
     - `linear` gives `uIn` as premultiplied linear light and takes the result as that, above 1 too, in place of sRGB

@@ -4259,6 +4259,8 @@ const SHADER: &[Spec] = &[
 /// a filter's `<Step>`: its shader and its picture's share of the filter's size; each `u…` attribute gives a uniform, or
 /// names an earlier step whose picture it reads (`uBlur={ref("blur")}`)
 const STEP: &[Spec] = &[
+    p("w", Type::Number, false, None),
+    p("h", Type::Number, false, None),
     p("frag", Type::String, false, None),
     p("resolution", Type::Number, false, Some((0.05, 1.0))),
 ];
@@ -7142,6 +7144,7 @@ impl Compiler<'_, '_> {
     /// itself read written into their props ([`READS`]). Each reads only those above it.
     fn steps(&mut self, el: &JSXElement, id: &str, props: &mut Props) -> Vec<Node> {
         let mut steps: Vec<Node> = vec![];
+        let mut pixels = 0;
         let mut spans = vec![];
         let mut used = HashSet::new();
         let filter = has_attr(el, "in") || (self.in_component && self.shader_root);
@@ -7184,6 +7187,29 @@ impl Compiler<'_, '_> {
             let (sid, mut own) =
                 self.read_attrs(step, Some(Kind::Shader), &[], STEP.iter().collect());
             let sid = sid.unwrap_or_default();
+            if has_attr(step, "w") || has_attr(step, "h") {
+                let side = |k: &str| match own.get(k) {
+                    Some(Param::Fixed(Value::Num(v)))
+                        if v.fract() == 0.0 && (1.0..=2048.0).contains(v) =>
+                    {
+                        Some(*v as u32)
+                    }
+                    _ => None,
+                };
+                let bad = match (side("w"), side("h")) {
+                    _ if has_attr(step, "resolution") => Some("resolution"),
+                    (None, _) => Some("w"),
+                    (_, None) => Some("h"),
+                    (Some(w), Some(h)) => {
+                        pixels += w * h;
+                        (pixels > 2048 * 2048).then_some("w")
+                    }
+                };
+                if let Some(k) = bad {
+                    self.error("out-of-range", "a fixed step needs both w and h (whole pixels from 1 to 2048), no resolution, and at most 4194304 fixed pixels across the filter",
+                        attr_span(step, k).unwrap_or(step.opening_element.span), Some(&sid), Some(k), None);
+                }
+            }
             self.reads(step, &sid, &steps, &mut own, &mut used);
             match own.get("frag") {
                 Some(Param::Fixed(Value::Str(frag))) => {
@@ -15604,6 +15630,10 @@ fn contents(
                         frag: s.str("frag").unwrap_or_default(),
                         uniforms: s.uniforms(inner),
                         reads: s.reads(),
+                        size: s
+                            .props
+                            .contains_key("w")
+                            .then(|| ["w", "h"].map(|k| s.num(k, inner, 0.0) as u32)),
                         resolution: s.num("resolution", inner, 1.0).clamp(0.05, 1.0),
                     })
                     .collect(),
@@ -17326,6 +17356,27 @@ void main() {
         assert_eq!(f.steps[0].uniforms, [("uOver".to_string(), vec![0.5])]);
         assert_eq!((f.steps[0].resolution, f.steps[1].resolution), (0.5, 1.0));
         assert_eq!(f.steps[1].reads, [("uFrom".to_string(), 0)]);
+    }
+
+    #[test]
+    fn fixed_step_sizes_are_bounded_together() {
+        for size in [
+            "w={0} h={1}",
+            "w={2}",
+            "h={2}",
+            "w={3.5} h={1}",
+            "w={2049} h={2}",
+            "w={2} h={2} resolution={1}",
+            "w={2048} h={2048}",
+        ] {
+            let a = BRIGHT.replace("resolution={0.5}", size);
+            let b = SOFT.replace("id=", "w={1} h={1} id=");
+            let c = stepped("uSoft={ref(\"soft\")}", &format!("{a}\n{b}"));
+            assert!(
+                c.diagnostics.iter().any(|d| d.code == "out-of-range"),
+                "{size}"
+            );
+        }
     }
 
     #[test]

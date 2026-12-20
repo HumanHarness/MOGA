@@ -471,6 +471,8 @@ pub struct FilterStep {
     pub uniforms: Vec<(String, Vec<f64>)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reads: Vec<(String, usize)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[u32; 2]>,
     /// its picture's size, as a share of the filter's
     #[serde(default = "one")]
     pub resolution: f64,

@@ -76,6 +76,18 @@ fn a_legacy_filter_without_uin_does_not_decode_its_midtones() {
     }
 }
 
+#[test]
+fn a_fixed_picture_reports_its_exact_size() {
+    let effect = kept(1.0, 1.0, "")
+        .replace("resolution={1}", "w={17} h={9}")
+        .replace(
+            " * uGain;",
+            " * uGain * float(uRes.x == 17.0 && uRes.y == 9.0);",
+        );
+    let comp = film("", "", SQUARE, &effect, "s");
+    assert!(at(&draw(&mut renderer(), &comp, 0.0), 100, 100)[0] > 245);
+}
+
 /// Two steps and a filter that shows what they kept: the layer's picture times `gain`, then divided by it again.
 fn kept(gain: f64, resolution: f64, linear: &str) -> String {
     format!(
