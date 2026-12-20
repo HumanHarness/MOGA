@@ -345,6 +345,7 @@ test/project-now.test.ts
 test/project-open-rpc.test.ts
 test/project-packages.test.ts
 test/project-settings-rpc.test.ts
+test/project-tabs-monkey.test.ts
 test/projects.test.ts
 test/provider-setup.test.ts
 test/providers.test.ts

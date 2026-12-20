@@ -29,15 +29,45 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:setup-look', { timeout: 10000 });
     await app.press('id:setup-next');
     await app.waitFor('id:preset-simple', { timeout: 3000 });
-    await app.press('id:preset-simple');
-    // the editor they come from sets their keys: 剪映's, its select tool on A
+    // A seeded shuffle visits both layouts and all six key presets, including a trip back to appearance.
+    const seed = colorScheme === 'light' ? 811 : 812;
+    let state = seed;
+    const actions = [
+      'preset-simple',
+      'preset-pro',
+      'setup-editor-premiere',
+      'setup-editor-resolve',
+      'setup-editor-finalcut',
+      'setup-editor-aftereffects',
+      'setup-editor-moga',
+      'setup-editor-jianying',
+      'setup-back',
+    ];
+    while (actions.length) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      const [action] = actions.splice(state % actions.length, 1);
+      await app.press(`id:${action}`);
+      if (action === 'setup-back') {
+        await app.waitFor('id:setup-look');
+        await app.press('id:setup-next');
+        await app.waitFor('id:preset-simple');
+      } else await app.waitUntil(() => app.accessibility(`id:${action}`)?.selected === true, { timeout: 3000 });
+    }
+    const layout = colorScheme === 'light' ? 'simple' : 'pro';
+    await app.press(`id:preset-${layout}`);
     await app.press('id:setup-editor-jianying');
     await app.waitUntil(() => app.accessibility('id:setup-editor-jianying')?.selected === true, { timeout: 3000 });
+    await app.wait(350);
     await app.screenshot(out(`new-project-editor-${colorScheme}`));
     await app.press('id:layout-go');
     await app.waitUntil(() => !app.shows('id:layout-dialog'), { timeout: 3000 });
     const main = 'tsx-compositions/main.tsx';
     await app.waitFor(`id:tab-${main}`, { timeout: 5000 });
+    await app.waitFor('id:panel-chat');
+    await app.waitFor('id:panel-preview');
+    expect(app.shows('id:panel-timeline')).toBe(layout === 'pro');
+    expect(app.storage()['moga.preset']).toBe(layout);
+    expect(app.storage()['moga.setup']).toBe('done');
     const handle = app.accessibility(`id:tab-handle-${main}`);
     expect(handle?.selected).toBe(true);
     expect(handle?.label).toContain('主合成');
@@ -75,4 +105,4 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !!app.storage()['test.remaining']);
     expect(JSON.parse(app.storage()['test.remaining']!)).toEqual([0, 0, 0, 0, 0, null, false]);
     expect(app.shows('id:error-notice')).toBe(false);
-  }, 60000);
+  }, 90000);
