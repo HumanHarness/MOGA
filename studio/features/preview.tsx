@@ -559,7 +559,7 @@ export function PreviewPane() {
   }));
   const canvasMode = () => framed() && !comparing() && !soundTab();
   // the room is a canvas the frame sits on, zoomed and moved (preview-zoom.tsx)
-  const zoom = previewZoom(fullRoom, () => comparing() || !showing() || soundTab(), CANVAS_INSET);
+  const zoom = previewZoom(fullRoom, () => comparing() || !showing() || !!soundTab(), CANVAS_INSET);
   const shown = zoom.shown;
   /** The canvas: the preview's whole room, in the frame's points from its top left (negative where it reaches past it). */
   const canvasArea = () => ({ x: -shown().image.x, y: -shown().image.y, w: shown().room.width, h: shown().room.height });
