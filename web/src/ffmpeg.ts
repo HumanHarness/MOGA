@@ -33,3 +33,13 @@ export function streamFfmpeg(cmd: string, _args: string[], _o: { signal?: AbortS
 
 /** No program starts in a tab, so there is nothing to place. */
 export function placeChildren(_place: (pid: number) => void): void {}
+
+export function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
+  return run();
+}
+export function trackFfmpeg<T>(child: T, _cmd: string): T {
+  return child;
+}
+export function ffmpegSync(cmd: string, _args: string[], _options?: unknown): never {
+  throw refused(cmd);
+}

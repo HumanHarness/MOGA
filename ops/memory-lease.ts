@@ -16,7 +16,7 @@
 // Only this layer uses Effect: holdPages is the same lease for code outside it (an object with release).
 import { Effect, Exit, Scope } from 'effect';
 import { availableGiB, COST, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
-import { claimMiB, countedMiB, holdingNow, others, othersMiB } from './memory-ledger.ts';
+import { claimMiB, countedMiB, holdingNow, others, othersMiB, reservedMiB } from './memory-ledger.ts';
 
 const MIB_PER_GIB = 1024;
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
@@ -28,7 +28,7 @@ const hold = (n: number) => holdingNow((held += n));
  * No permit is held while waiting for a peer. The reserve is accounted for separately. */
 function tryTake(n: number, budget = memoryBudget()) {
   if (n === 0) return () => {};
-  const room = mib(budget - UI_GIB) - (held - beyond);
+  const room = mib(budget - UI_GIB) - (held - beyond) - reservedMiB();
   if (n + countedMiB(others()) > room) return;
   const withdraw = claimMiB(n, room);
   if (!withdraw) return;
@@ -132,5 +132,5 @@ export function holdPages(kind: PageKind, want: number, budget?: number): { n: n
 export const poolState = () => {
   const total = Math.max(0, mib(memoryBudget() - UI_GIB) - othersMiB());
   const gib = (m: number) => Math.round((m / MIB_PER_GIB) * 10) / 10;
-  return { pool: gib(total), held: gib(held), others: gib(othersMiB()) };
+  return { pool: gib(total), held: gib(held + reservedMiB()), others: gib(othersMiB()) };
 };

@@ -1,7 +1,54 @@
 // ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { reserveChild } from './memory-ledger.ts';
+import {
+  spawn,
+  spawnSync,
+  type ChildProcess,
+  type SpawnSyncOptions,
+  type SpawnSyncOptionsWithBufferEncoding,
+  type SpawnSyncOptionsWithStringEncoding,
+  type SpawnSyncReturns,
+} from 'node:child_process';
 import os from 'node:os';
+
+// Proxy, waveform, clip still and speech jobs already budget their decoders.
+// Scope that ownership to the job, even when independent calls overlap.
+const covered = new AsyncLocalStorage<{ active: boolean }>();
+export async function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
+  const job = { active: true };
+  try {
+    return await covered.run(job, run);
+  } finally {
+    job.active = false;
+  }
+}
+
+// Planning estimates based on the waveform and proxy allowances.
+// sched: asked via memory
+const PROBE_MIB = Math.round(0.1 * 1024);
+const FFMPEG_MIB = 512;
+function reserve(cmd: string) {
+  return covered.getStore()?.active ? undefined : reserveChild(/ffprobe(\.exe)?$/.test(cmd) ? PROBE_MIB : FFMPEG_MIB);
+}
+
+export function trackFfmpeg<T extends ChildProcess>(child: T, cmd: string): T {
+  const release = reserve(cmd);
+  if (release) child.once('close', release);
+  return child;
+}
+
+export function ffmpegSync(cmd: string, args: string[], options: SpawnSyncOptionsWithStringEncoding): SpawnSyncReturns<string>;
+export function ffmpegSync(cmd: string, args: string[], options?: SpawnSyncOptionsWithBufferEncoding): SpawnSyncReturns<Buffer<ArrayBuffer>>;
+export function ffmpegSync(cmd: string, args: string[], options?: SpawnSyncOptions): SpawnSyncReturns<string | Buffer> {
+  const release = reserve(cmd);
+  try {
+    return spawnSync(cmd, args, { windowsHide: true, ...options });
+  } finally {
+    release?.();
+  }
+}
 
 /** The command that installs ffmpeg (with ffprobe) on each system. */
 export const FFMPEG_INSTALL: Record<'darwin' | 'linux' | 'win32', string> = {
@@ -14,7 +61,7 @@ let found = false; // once found it stays; missing, it is looked for again on th
 
 /** The ffmpeg to run; missing from the PATH, an error that says how to install it. */
 export function ffmpeg(): string {
-  found ||= !spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).error;
+  found ||= !spawnSync('ffmpeg', ['-version'], { windowsHide: true, stdio: 'ignore' }).error;
   if (!found) throw new Error(FFMPEG_HINT);
   return 'ffmpeg';
 }
@@ -22,9 +69,9 @@ export function ffmpeg(): string {
 /** Whether ffmpeg and ffprobe are on the PATH, with ffmpeg's version, and the command that installs them here. */
 export function ffmpegStatus(): { ok: boolean; detail: string; install: string } {
   const install = FFMPEG_INSTALL[process.platform as keyof typeof FFMPEG_INSTALL] ?? FFMPEG_INSTALL.linux;
-  const v = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' });
+  const v = spawnSync('ffmpeg', ['-version'], { windowsHide: true, encoding: 'utf8' });
   if (v.error) return { ok: false, detail: 'ffmpeg is not on the PATH', install };
-  if (spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).error) return { ok: false, detail: 'ffprobe is not on the PATH', install };
+  if (spawnSync('ffprobe', ['-version'], { windowsHide: true, stdio: 'ignore' }).error) return { ok: false, detail: 'ffprobe is not on the PATH', install };
   found = true;
   return { ok: true, detail: v.stdout.split('\n')[0].replace(/ Copyright.*/, ''), install };
 }
@@ -96,6 +143,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
     windowsHide: true,
     stdio: [o.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   });
+  trackFfmpeg(p, cmd);
   live.add(p);
   // it may stop reading once it has what it needs (one picture): how it ends says whether that went well
   p.stdin?.on('error', () => {}).end(o.input);

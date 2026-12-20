@@ -132,7 +132,16 @@ hold a borrowing, holdings of a lower class that said how to give back are asked
 class and the largest first); the borrowing is refused this time and tries again later. A `now` borrowing, what a
 person's hand waits on (an extension panel opening), is granted from a small reserve past the pool (`NOW_RESERVE_GIB`,
 0.25 GiB) rather than refused. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
-speech process). Their memory is its holding in the device ledger. TSX draws and kept sessions run
+speech process). The Node entry reports budget reservations. Resident memory can differ.
+FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent reserves an
+estimate through close (or synchronous return), using the proxy allowance for FFmpeg and the waveform
+allowance for ffprobe. Version checks do no media work. Proxy, clip still, waveform and speech jobs
+already include their decoders in the job reservation. The speech process and each extra reader use
+their existing places, including the parent’s reservation for the idle process between files.
+A first requested job allowed through an exhausted pool still records its estimate. These reservations
+reduce the next grant locally and on the device, without returning semaphore permits they never took.
+
+TSX draws and kept sessions run
 `moga-gpu --memory-budget <pool bytes> <window bytes>`. The parent leaves the window share out of the pool
 and books no memory for these draws. When the pool changes, the next request replaces an idle engine.
 The engine reports its own charges as `engine` and deducts the other
@@ -160,8 +169,7 @@ threads free whichever starts first.
 <a id="plan"></a>
 _Planned; each is a sub-issue of #2100._
 
-- **Other children in the device budget** (#2102). Pass shares to ffmpeg and speech where supported,
-  keeping a single owner for each holding. Check the Studio, an export and two MCP servers together.
+- **Other children in the device budget** (#2102). Check native FFmpeg launches separately from Node. Check the Studio, an export and two MCP servers together.
 - **Cores by priority** (#2103). The engine's `Turns` becomes the turns every worker kind takes (decoding, particles
   #2085, encoding, CPU colour conversion), and `ops/proxy-jobs.ts` the queue every heavy Node job joins (audio
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.

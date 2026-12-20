@@ -3,13 +3,12 @@
 // and ffmpeg read it; in a browser tab, web/src/media-read.ts reads it with the browser's own decoders (mediabunny,
 // WebCodecs) and answers the same, so nothing that uses a file's facts or pictures runs a program on the web.
 import type { Look } from './input-look.ts';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { count, emptyCounts, SAMPLE_FRAMES, SAMPLE_WIDTH, type CodeCounts } from '../core/log-hint.ts';
 import { footageFps } from '../core/rate.ts';
-import { ffmpeg, runFfmpeg, runFfmpegBytes, streamFfmpeg } from './ffmpeg.ts';
+import { ffmpegSync, ffmpeg, runFfmpeg, runFfmpegBytes, streamFfmpeg } from './ffmpeg.ts';
 
 /** Whether files can be read here at all: false on a desktop without ffmpeg (a file that fails then is not known to be
  * unreadable, and is read again once ffmpeg is installed). */
@@ -78,7 +77,7 @@ export function probeMedia(file: string): MediaProbe {
   const stamp = stampOf(file);
   let facts = kept(file, stamp);
   if (!facts) {
-    const r = spawnSync('ffprobe', PROBE(file), { encoding: 'utf8' });
+    const r = ffmpegSync('ffprobe', PROBE(file), { encoding: 'utf8' });
     if (r.error) throw new Error(`ffprobe: ${r.error.message}`);
     facts = keep(file, stamp, r.status ? unreadable(file, r.stderr) : factsOf(file, r.stdout));
   }
