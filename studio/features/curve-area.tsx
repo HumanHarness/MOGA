@@ -419,7 +419,7 @@ export function CurvePanel(props: { src: CurveSource }) {
   const marked = computed(() => points().filter((q) => q.look === 'diamond'));
 
   return (
-    <View class="rounded-(--radius-lg) bg-surface-container-low" testID="curve-panel">
+    <View class="rounded-(--radius-lg) bg-surface-container-low" onStartShouldSetResponder={() => true} testID="curve-panel">
       {/* at its top edge, where there is room to grow: dragged up the plot is taller, down shorter */}
       <If when={src.grip}>
         <HeightGrip />

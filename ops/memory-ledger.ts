@@ -21,8 +21,9 @@ import { writeFileAtomic } from './write-atomic.ts';
 export const STALE_MS = 6 * 60 * 60_000;
 const READ_MS = 1000;
 
-/** `later`: MiB of `mib` held for later work, given back when asked (the engine's ledger writes it). */
-export type Holding = { pid: number; mib: number; later?: number; what: string; at: number };
+/** `later`: MiB of `mib` held for later work, given back when asked (the engine's ledger writes it). `cores`: the
+ * threads its heavy work runs on now (ops/cores.ts). */
+export type Holding = { pid: number; mib: number; later?: number; cores?: number; what: string; at: number };
 /** What the Studio's native process, the window the preview plays in, writes as its `what`. */
 export const WINDOW = 'window';
 
@@ -58,7 +59,7 @@ export function others(now = Date.now()): Holding[] {
     }
     try {
       const h = JSON.parse(fs.readFileSync(file, 'utf8')) as Holding;
-      if (h.mib > 0 && now - h.at < STALE_MS) out.push({ ...h, pid });
+      if ((h.mib > 0 || (h.cores ?? 0) > 0) && now - h.at < STALE_MS) out.push({ ...h, pid });
     } catch {
       // being written by its process: counted next time
     }
@@ -80,28 +81,45 @@ export function countedMiB(holdings: readonly Holding[]): number {
   return rest + Math.max(0, window - UI_GIB * 1024);
 }
 
-let seen = { at: 0, mib: 0 };
+let seen = { at: 0, mib: 0, cores: 0 };
+const read = (now: number) => {
+  if (now - seen.at < READ_MS) return seen;
+  const all = others(now);
+  seen = { at: now, mib: countedMiB(all), cores: all.reduce((n, h) => n + (h.cores ?? 0), 0) };
+  return seen;
+};
 /** MiB the other processes hold that this one's pool counts (countedMiB), read at most once a second. */
-export function othersMiB(now = Date.now()): number {
-  if (now - seen.at < READ_MS) return seen.mib;
-  seen = { at: now, mib: countedMiB(others(now)) };
-  return seen.mib;
-}
+export const othersMiB = (now = Date.now()): number => read(now).mib;
+/** Threads the other processes' heavy work runs on, read at most once a second. */
+export const othersCores = (now = Date.now()): number => read(now).cores;
 
-let written = 0;
+const mine = { mib: 0, cores: 0, what: 'node' };
+let written = '';
 let exiting = false;
-/** Says what this process holds now (MiB); nothing is written when it holds what it last said. */
-export function holdingNow(mib: number, what = 'node'): void {
-  if (mib === written || exiting) return;
-  written = mib;
+function say(): void {
+  const text = mine.mib > 0 || mine.cores > 0 ? JSON.stringify({ ...mine, cores: mine.cores || undefined }) : '';
+  if (text === written || exiting) return;
+  written = text;
   try {
-    if (mib > 0) {
+    if (text) {
       fs.mkdirSync(dir(), { recursive: true });
-      writeFileAtomic(own(), JSON.stringify({ pid: process.pid, mib, what, at: Date.now() } satisfies Holding) + '\n');
+      const h: Holding = { pid: process.pid, mib: mine.mib, ...(mine.cores ? { cores: mine.cores } : {}), what: mine.what, at: Date.now() };
+      writeFileAtomic(own(), JSON.stringify(h) + '\n');
     } else fs.rmSync(own(), { force: true });
   } catch {
     // the MOGA home is not writable: this process holds as before, unseen by the others
   }
+}
+/** Says what this process holds now (MiB); nothing is written when it holds what it last said. */
+export function holdingNow(mib: number, what = 'node'): void {
+  mine.mib = mib;
+  mine.what = what;
+  say();
+}
+/** Says how many threads this process's heavy work runs on now (ops/cores.ts). */
+export function coresNow(cores: number): void {
+  mine.cores = cores;
+  say();
 }
 
 process.once('exit', () => {
@@ -112,4 +130,4 @@ process.once('exit', () => {
 });
 
 /** Forgets the last read (tests). */
-export const forgetOthers = () => (seen = { at: 0, mib: 0 });
+export const forgetOthers = () => (seen = { at: 0, mib: 0, cores: 0 });

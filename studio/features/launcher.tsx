@@ -21,7 +21,7 @@ import { openPackFile } from './projects';
 import { pickProjectFolder } from './folder';
 import { reachable } from './beta';
 import { startGuide } from './guide';
-import { isOfficialSample, openSample } from './sample';
+import { isOfficialSample, officialSample, openSample } from './sample';
 import { askLayout } from './setup';
 import { HomeSettings, openHomeSettings } from './home-settings';
 import { DoctorNotice } from './doctor';
@@ -34,7 +34,7 @@ import { loadActivity } from './home';
 import { launchNote } from './launch-menus';
 import { all, allCame, enter, leave, reload } from './home-data';
 import { freshCover } from './home-cards';
-import { homeQuery, homeView, loadIndexed, type HomeView } from './home-nav';
+import { chooseHome, homeQuery, homeView, loadIndexed, type HomeView } from './home-nav';
 import { HomeSidebar } from './home-sidebar';
 import { HomeMain } from './home-views';
 import { NewProjectDialog, newProject } from './home-new';
@@ -104,7 +104,9 @@ function Page() {
   });
   // public projects to explore, asked again each time the screen shows (a filter picked asks by itself)
   effect(() => {
-    if (showing()) untracked(loadDiscover);
+    if (!showing()) return;
+    const name = officialSample();
+    untracked(() => loadDiscover(name));
   });
   // the person's cloud projects, asked again each time the screen shows and on signing in
   effect(() => {
@@ -203,7 +205,7 @@ function Page() {
             size="md"
             selected={homeView() === p.view}
             selectedTone="secondary"
-            onPress={() => homeView.set(p.view)}
+            onPress={() => chooseHome(p.view)}
             testID={`home-nav-${p.view}`}
           />
         ))}

@@ -21,16 +21,37 @@ export default () => (
     uRate={rate}
     uSeed={seed}
     frag={`uniform sampler2D uIn;
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// hash: 0 to 1 from whole numbers (each below 2^24), the same on every GPU. Each step is exact in 32-bit floats (whole
+// numbers below 2^24, kept mod the prime 4091), so neither a fused multiply-add nor another order of the sums changes
+// it; a hash like fract(p * 123.34) turns a last-bit difference between two GPUs' arithmetic into another value. Each
+// number is added in, then scrambled by an affine map and a cube, both one-to-one mod 4091.
+float m4091(float x) { return x - floor(x * 0.00024443903) * 4091.0; }
+float mixIn(float h, float v) {
+  h = m4091(h + v);
+  h = m4091(h * 1031.0 + 17.0);
+  return m4091(m4091(h * h) * h + 911.0);
+}
+float hash(vec3 p) {
+  vec3 hi = floor(p * 0.00024443903);
+  vec3 lo = p - hi * 4091.0;
+  float h = mixIn(mixIn(mixIn(mixIn(mixIn(mixIn(0.0, lo.x), hi.x), lo.y), hi.y), lo.z), hi.z);
+  return (h + 4091.0 * (step(h, -0.5) - step(4090.5, h))) * 0.00024443903;
+}
+// floor(a / b) for b > 0, exactly: a GPU's division may land a hair under a whole quotient, and two GPUs differently
+float wholeDiv(float a, float b) {
+  float q = floor(a / b);
+  return q + step((q + 1.0) * b, a) - (1.0 - step(q * b, a));
+}
 uniform float uAmount;
 uniform float uSize;
 uniform float uRate;
 uniform float uSeed;
 void main() {
   vec4 c = texture2D(uIn, gl_FragCoord.xy / uRes);
-  float f = mod(floor(uT * max(uRate, 1.0)), 997.0);
-  vec2 cell = floor(gl_FragCoord.xy / max(uSize, 0.5));
-  float n = hash(cell + vec2(fract(f * 0.6180339) * 311.0 + uSeed * 31.7, fract(f * 0.7548776) * 173.0 + uSeed * 11.3)) - 0.5;
+  float f = floor(uT * max(uRate, 1.0));
+  float size = max(uSize, 0.5);
+  vec2 cell = vec2(wholeDiv(gl_FragCoord.x, size), wholeDiv(gl_FragCoord.y, size)) + floor(uSeed) * vec2(131.0, 71.0);
+  float n = hash(vec3(cell, f)) - 0.5;
   float lum = c.a > 0.0 ? dot(c.rgb / c.a, vec3(0.2126, 0.7152, 0.0722)) : 0.0;
   float mids = 1.0 - abs(lum * 2.0 - 1.0) * 0.5;
   vec3 rgb = c.rgb + n * clamp(uAmount, 0.0, 1.0) * mids * c.a;
