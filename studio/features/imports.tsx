@@ -352,7 +352,7 @@ const apply = (f: Following, d: Download) => {
   if (d.status === 'cancelled') patch(f.w, f.id, { state: 'cancelled' });
   else if (d.status !== 'failed')
     patch(f.w, f.id, {
-      state: d.status === 'retrying' ? 'retrying' : d.status === 'checking' || d.status === 'done' ? 'saving' : 'downloading',
+      state: d.status === 'retrying' || d.status === 'queued' ? d.status : d.status === 'checking' || d.status === 'done' ? 'saving' : 'downloading',
       attempt: d.attempt,
       done: d.received,
       bytes: d.total ?? 0,
@@ -597,6 +597,8 @@ export function status(j: Job) {
       return tr('imports.saving');
     case 'retrying':
       return tr('imports.retrying', { n: j.attempt ?? 1 });
+    case 'queued':
+      return j.done ? tr('imports.queued_kept', { done: size(j.done) }) : tr('imports.queued');
     case 'downloading':
       return j.bytes ? tr('imports.downloading', { done: size(j.done), size: size(j.bytes), pct }) : j.done ? size(j.done) : tr('imports.starting');
     default:

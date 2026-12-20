@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { inflateSync } from 'fflate';
-import { download, downloadGroup, type Download } from './download.ts';
+import { download, downloadGroup, type Download, type Priority } from './download.ts';
 import { authed } from './hub-session.ts';
 import { openFile, trySealOf } from './seal.ts';
 
@@ -118,7 +118,8 @@ export async function fetchLater(dir: string, o: { only?: string; signal?: Abort
     const name = x.path.split('/').pop()!;
     const group = downloadGroup(laterKey(x.path), name, x.size, { project: path.resolve(dir), signal: o.signal, onProgress: o.onProgress });
     try {
-      const bytes = await bytesOf(x, name, path.resolve(dir), group.signal, (n) => group.add(n));
+      // one file asked for (its card's 下载) is a person's; the rest come in the background
+      const bytes = await bytesOf(x, name, path.resolve(dir), group.signal, (n) => group.add(n), o.only ? 'now' : 'later');
       if (!listed(x)) {
         group.end();
         continue;
@@ -141,7 +142,7 @@ export async function fetchLater(dir: string, o: { only?: string; signal?: Abort
   return got;
 }
 
-async function bytesOf(x: Later, label: string, project: string, signal: AbortSignal, add: (n: number) => void): Promise<Uint8Array> {
+async function bytesOf(x: Later, label: string, project: string, signal: AbortSignal, add: (n: number) => void, priority: Priority): Promise<Uint8Array> {
   const s = x.from;
   if ('zip' in s) {
     let seen = 0;
@@ -157,6 +158,7 @@ async function bytesOf(x: Later, label: string, project: string, signal: AbortSi
       check: (b) => void zipEntry(b, s, x.size),
       onProgress: heard,
       signal,
+      priority,
     });
     return zipEntry(raw, s, x.size);
   }
@@ -182,6 +184,7 @@ async function bytesOf(x: Later, label: string, project: string, signal: AbortSi
           seen = Math.max(seen, d.received);
         },
         signal,
+        priority,
       }),
     );
   }

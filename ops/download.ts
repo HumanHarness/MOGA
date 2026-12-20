@@ -15,6 +15,12 @@
 //   - cancel: cancelDownload(id) or the caller's signal stops it and removes what it had.
 //   - clean: a finished, failed-for-good or cancelled download leaves nothing behind; a part kept for resuming is
 //     removed after a day.
+//   - priority: at most `tuning.slots` requests are open at once, across every caller, so one asked for is never
+//     starved by many going on behind it. Each download says how much someone waits for it (`priority`): `now` a person
+//     asked for it (导入, opening a project), `soon` something on screen needs it, `later` it comes in the background
+//     (a project's large media, Chromium, a model). A free connection goes to the most urgent waiting, first come
+//     first; one more urgent than a running one, with none free, pauses the least urgent (its request is stopped, its
+//     part kept) and it carries on from there once a connection is free. Paused is `queued`, never a failed try.
 // Nothing here touches a project: callers download in an operation's prepare, before the project's lock is taken, and
 // only write the result under it.
 import crypto from 'node:crypto';
@@ -52,22 +58,26 @@ export type DownloadOptions = {
   key?: string;
   signal?: AbortSignal;
   onProgress?: (d: Download) => void;
+  /** how much someone waits for it (the top of this file): now (default), soon, later */
+  priority?: Priority;
 };
 
+export type Priority = 'now' | 'soon' | 'later';
+
 /** The waits and limits; tests make them short. */
-export const tuning = { retries: 5, backoffMs: 500, maxBackoffMs: 8000, stallMs: 30_000, progressMs: 100, keepPartMs: 24 * 3600_000 };
+export const tuning = { retries: 5, backoffMs: 500, maxBackoffMs: 8000, stallMs: 30_000, progressMs: 100, keepPartMs: 24 * 3600_000, slots: 4 };
 
 export const downloadEvents = new EventEmitter();
 downloadEvents.setMaxListeners(0);
 
-type Live = Download & { abort: AbortController; done: Promise<Uint8Array> };
+type Live = Download & { abort: AbortController; done: Promise<Uint8Array>; priority: Priority; slot?: Slot };
 const live = new Map<string, Live>();
 /** the last few that ended, so a list still shows how they ended */
 const ended: Download[] = [];
 const byKey = new Map<string, Live>();
 
 const pub = (d: Live | Download): Download => {
-  const { abort: _a, done: _d, ...rest } = d as Live;
+  const { abort: _a, done: _d, priority: _p, slot: _s, ...rest } = d as Live;
   return { ...rest };
 };
 const emit = (d: Live, o: DownloadOptions) => {
@@ -156,6 +166,58 @@ export function cancelDownload(id: string): Download {
   }
   d.abort.abort(new CancelledError());
   return pub(d);
+}
+
+const RANK: Record<Priority, number> = { now: 0, soon: 1, later: 2 };
+type Slot = { rank: number; order: number; pause: AbortController; grant: () => void };
+/** The open requests, and those waiting for one (most urgent first, then first come). */
+const running = new Set<Slot>();
+const waiting: Slot[] = [];
+let arrivals = 0;
+function give() {
+  waiting.sort((a, b) => a.rank - b.rank || a.order - b.order);
+  while (waiting.length && running.size < tuning.slots) {
+    const s = waiting.shift()!;
+    running.add(s);
+    s.grant();
+  }
+  // still waiting, and more urgent than the least urgent running: that one pauses and gives its connection up
+  const first = waiting[0];
+  if (!first) return;
+  const least = [...running].filter((r) => !r.pause.signal.aborted).sort((a, b) => b.rank - a.rank || b.order - a.order)[0];
+  if (least && least.rank > first.rank) least.pause.abort(new Paused());
+}
+/** Waits for a connection; its pause signal aborts when a more urgent download takes it over. Release it once done. */
+async function connection(d: Live, signal: AbortSignal): Promise<{ pause: AbortSignal; release: () => void }> {
+  let granted!: () => void;
+  const ready = new Promise<void>((r) => (granted = r));
+  const slot: Slot = { rank: RANK[d.priority], order: arrivals++, pause: new AbortController(), grant: () => granted() };
+  d.slot = slot;
+  waiting.push(slot);
+  give();
+  const leave = () => {
+    if (d.slot === slot) delete d.slot;
+    const i = waiting.indexOf(slot);
+    if (i >= 0) waiting.splice(i, 1);
+    running.delete(slot);
+    give();
+  };
+  const stopped = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  stopped.catch(() => {}); // stopped after it had its connection: the request itself ends on the same signal
+  try {
+    await Promise.race([ready, stopped]);
+  } catch (e) {
+    leave();
+    throw e;
+  }
+  return { pause: slot.pause.signal, release: leave };
+}
+
+/** A request stopped so a more urgent download has its connection: not a failure, it waits and goes on. */
+class Paused extends Error {
+  constructor() {
+    super('paused for a more urgent download');
+  }
 }
 
 class CancelledError extends Error {
@@ -275,7 +337,14 @@ export function download(url: string, o: DownloadOptions = {}): Promise<Uint8Arr
   const key = o.key ?? crypto.createHash('sha256').update(url).digest('hex').slice(0, 32);
   const same = byKey.get(key);
   if (same) {
-    // the same file asked for twice (two windows, an agent and a person): one download, both get it
+    // the same file asked for twice (two windows, an agent and a person): one download, both get it, as urgently as
+    // the more urgent of them waits for it
+    const more = o.priority ?? 'now';
+    if (RANK[more] < RANK[same.priority]) {
+      same.priority = more;
+      if (same.slot) same.slot.rank = RANK[more];
+      give();
+    }
     const relay = (d: Download) => d.id === same.id && o.onProgress?.(d);
     downloadEvents.on('download', relay);
     return same.done.finally(() => downloadEvents.off('download', relay));
@@ -297,6 +366,7 @@ export function download(url: string, o: DownloadOptions = {}): Promise<Uint8Arr
     resumedFrom: 0,
     started: new Date().toISOString(),
     abort,
+    priority: o.priority ?? 'now',
   } as unknown as Live;
   d.done = run(d, key, o).finally(() => {
     o.signal?.removeEventListener('abort', onOuter);
@@ -328,14 +398,40 @@ async function run(d: Live, key: string, o: DownloadOptions): Promise<Uint8Array
   let fresh = false; // downloaded once more from the start after a failed check
   const pieced = { yes: d.resumedFrom > 0 }; // joined from more than one request
   // one whole pass over the file: a Transient failure is tried again (backoff), anything else ends the download
-  const whole = Effect.tryPromise({ try: () => once(d, key, o, validator, (v) => (validator = v), pieced), catch: (e) => e }).pipe(
+  // each request holds one of the shared connections while it is open (the top of this file: priority)
+  const request = async () => {
+    if (running.size >= tuning.slots && d.status !== 'queued') {
+      d.status = 'queued';
+      d.rate = 0;
+      emit(d, o);
+    }
+    const c = await connection(d, signal);
+    try {
+      return await once(d, key, o, validator, (v) => (validator = v), pieced, c.pause);
+    } finally {
+      c.release();
+    }
+  };
+  const whole = Effect.tryPromise({ try: request, catch: (e) => e }).pipe(
     Effect.retry({ schedule: backoff(d, o), times: tuning.retries, while: (e) => e instanceof Transient && !signal.aborted }),
   );
   try {
     for (;;) {
-      await Effect.runPromise(whole, { signal }).catch((e) => {
-        throw signal.aborted ? signal.reason : e;
-      });
+      const paused = await Effect.runPromise(whole, { signal }).then(
+        () => false,
+        (e) => {
+          if (signal.aborted) throw signal.reason;
+          if (e instanceof Paused) return true;
+          throw e;
+        },
+      );
+      if (paused) {
+        // a more urgent download took its connection: it keeps its part and waits for the next free one
+        d.status = 'queued';
+        d.rate = 0;
+        emit(d, o);
+        continue;
+      }
       d.status = 'checking';
       delete d.error;
       emit(d, o);
@@ -399,6 +495,7 @@ async function once(
   validator: string | undefined,
   setValidator: (v: string | undefined) => void,
   pieced: { yes: boolean },
+  pause: AbortSignal,
 ) {
   const part = partOf(key);
   let offset = sizeOf(part);
@@ -408,7 +505,7 @@ async function once(
   }
   if (d.total !== null && offset === d.total && offset > 0) return; // all here already
   const stall = new AbortController();
-  const signal = AbortSignal.any([d.abort.signal, stall.signal]);
+  const signal = AbortSignal.any([d.abort.signal, stall.signal, pause]);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const arm = () => {
     clearTimeout(timer);
@@ -427,6 +524,7 @@ async function once(
   } catch (e) {
     clearTimeout(timer);
     if (d.abort.signal.aborted) throw d.abort.signal.reason;
+    if (pause.aborted) throw pause.reason;
     throw stall.signal.aborted ? stall.signal.reason : new Transient(`the connection failed (offline?): ${(e as Error).message}`);
   }
   try {
@@ -492,6 +590,7 @@ async function once(
           r = await reader.read();
         } catch (e) {
           if (d.abort.signal.aborted) throw d.abort.signal.reason;
+          if (pause.aborted) throw pause.reason;
           throw stall.signal.aborted ? stall.signal.reason : new Transient(`the connection dropped: ${(e as Error).message}`);
         }
         if (r.done) break;

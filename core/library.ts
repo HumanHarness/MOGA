@@ -153,7 +153,8 @@ export type MediaState = {
   preview: MediaPreview;
 };
 
-export type DownloadStatus = 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
+/** queued: waiting for a connection (more urgent downloads hold them all, download.ts slots); it keeps what it has. */
+export type DownloadStatus = 'queued' | 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
 export type Download = {
   id: string;
   url: string;

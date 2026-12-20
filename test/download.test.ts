@@ -182,3 +182,33 @@ test('a download can be cancelled, and the same file asked twice is one download
   await assert.rejects(q, /cancelled|abort/i);
   assert.deepEqual(parts(), []);
 });
+
+test('one a person asks for pauses a background one, which then goes on from where it stopped', async () => {
+  plan.slow = [4096, 5];
+  Object.assign(tuning, { slots: 1 });
+  try {
+    const order: string[] = [];
+    const statuses: string[] = [];
+    const later = download(`${base}/bg`, { sha256: SHA, priority: 'later', onProgress: (d) => statuses.push(d.status) }).then((b) => {
+      order.push('later');
+      return b;
+    });
+    await new Promise((r) => setTimeout(r, 60));
+    const now = download(`${base}/fg`, { sha256: SHA, priority: 'now' }).then((b) => {
+      order.push('now');
+      return b;
+    });
+    const [a, b] = await Promise.all([later, now]);
+    assert.deepEqual(order, ['now', 'later'], 'the one asked for ends first');
+    assert.equal(Buffer.compare(Buffer.from(a), FILE), 0);
+    assert.equal(Buffer.compare(Buffer.from(b), FILE), 0);
+    assert.ok(statuses.includes('queued'), 'the background one says it waits');
+    assert.ok(
+      requests.some((r) => r.range && r.range !== 'bytes=0-'),
+      'it went on with a Range request, keeping what it had',
+    );
+    assert.deepEqual(parts(), []);
+  } finally {
+    Object.assign(tuning, { slots: 4 });
+  }
+});
