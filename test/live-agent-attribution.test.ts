@@ -102,58 +102,58 @@ for (const who of ['another conversation', "the person's own turn in the ask's c
 // A file both the run and the person changed is never the person's alone: while the run's lease is lost, it is kept
 // aside with the run's result, and what is written back is the room's with the person's edit, whichever came first.
 for (const clock of ['stable', 'rollback', 'forward'])
-for (const first of ['the run', 'the person'] as const)
-  test(`${clock}: ${first} changes a file first, the other after, once the run lost its lease: the run's part is kept aside, the person's stays`, async (t) => {
-    const room = memoryRoom();
-    const browser = sender(t, room);
-    await until(() => browser.state === 'live', 'sender joins');
-    const home = homeDevice(t, room, ['took', 'executed', 'late', clock]).start();
-    await until(() => home.state === 'live', 'home joins');
-    home.edit('compositions/shared.json', { title: 'shared' });
-    await until(() => room.saved.files['compositions/shared.json'] !== undefined, 'the file is in the room');
-    const ask = browser.ask('casks2', mac, { text: 'make a title' });
-    await until(() => home.ran('casks2') === 1, 'took');
-    home.go();
-    await until(() => home.ran('casks2', 'executed') === 1 && runs(room, 'casks2') === 1, 'the tool landed');
-    // the asker cancels: the run's lease is lost from here on
-    assert.equal(browser.asks.abandon(ask.id), true);
-    await until(() => !waits(room, ask.id), 'cancelled');
-    for (let i = 0; i < 10; i++) await tick();
-    // polled while the home, another process, writes the file: a read between its truncation and its bytes finds it
-    // empty, and the next poll reads it whole
-    const shared = (): Record<string, unknown> => {
-      const text = fs.readFileSync(path.join(home.dir, 'compositions/shared.json'), 'utf8');
-      return text ? (JSON.parse(text) as Record<string, unknown>) : {};
-    };
-    if (first === 'the run') {
+  for (const first of ['the run', 'the person'] as const)
+    test(`${clock}: ${first} changes a file first, the other after, once the run lost its lease: the run's part is kept aside, the person's stays`, async (t) => {
+      const room = memoryRoom();
+      const browser = sender(t, room);
+      await until(() => browser.state === 'live', 'sender joins');
+      const home = homeDevice(t, room, ['took', 'executed', 'late', clock]).start();
+      await until(() => home.state === 'live', 'home joins');
+      home.edit('compositions/shared.json', { title: 'shared' });
+      await until(() => room.saved.files['compositions/shared.json'] !== undefined, 'the file is in the room');
+      const ask = browser.ask('casks2', mac, { text: 'make a title' });
+      await until(() => home.ran('casks2') === 1, 'took');
       home.go();
-      await until(() => home.ran('casks2', 'late') === 1 && shared().run === 'casks2', 'the run writes the file');
-      home.edit('compositions/shared.json', { person: 'p' }, { merge: true });
-      await until(() => shared().person === 'p', 'the person writes it after');
-    } else {
-      // cut off, so the person's edit is not in the room before the run writes over it
-      home.partition();
-      home.edit('compositions/shared.json', { person: 'p' }, { merge: true });
-      await until(() => shared().person === 'p', 'the person writes the file');
+      await until(() => home.ran('casks2', 'executed') === 1 && runs(room, 'casks2') === 1, 'the tool landed');
+      // the asker cancels: the run's lease is lost from here on
+      assert.equal(browser.asks.abandon(ask.id), true);
+      await until(() => !waits(room, ask.id), 'cancelled');
+      for (let i = 0; i < 10; i++) await tick();
+      // polled while the home, another process, writes the file: a read between its truncation and its bytes finds it
+      // empty, and the next poll reads it whole
+      const shared = (): Record<string, unknown> => {
+        const text = fs.readFileSync(path.join(home.dir, 'compositions/shared.json'), 'utf8');
+        return text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      };
+      if (first === 'the run') {
+        home.go();
+        await until(() => home.ran('casks2', 'late') === 1 && shared().run === 'casks2', 'the run writes the file');
+        home.edit('compositions/shared.json', { person: 'p' }, { merge: true });
+        await until(() => shared().person === 'p', 'the person writes it after');
+      } else {
+        // cut off, so the person's edit is not in the room before the run writes over it
+        home.partition();
+        home.edit('compositions/shared.json', { person: 'p' }, { merge: true });
+        await until(() => shared().person === 'p', 'the person writes the file');
+        home.go();
+        await until(() => home.ran('casks2', 'late') === 1 && shared().run === 'casks2', 'the run writes it after');
+        home.heal();
+        await until(() => home.state === 'live', 'home back');
+      }
+      for (let i = 0; i < 20; i++) await tick();
+      assert.equal((room.saved.files['compositions/shared.json'] as { run?: string }).run, undefined, "the run's part never reaches the room");
       home.go();
-      await until(() => home.ran('casks2', 'late') === 1 && shared().run === 'casks2', 'the run writes it after');
-      home.heal();
-      await until(() => home.state === 'live', 'home back');
-    }
-    for (let i = 0; i < 20; i++) await tick();
-    assert.equal((room.saved.files['compositions/shared.json'] as { run?: string }).run, undefined, "the run's part never reaches the room");
-    home.go();
-    await until(() => {
-      const chat = room.saved.files['chats/casks2.json'] as { messages: { code?: string }[] } | undefined;
-      return !!chat?.messages.some((m) => m.code === 'ask/cancelled');
-    }, 'the run is fenced');
-    const want = { title: 'shared', person: 'p' };
-    await until(() => (room.saved.files['compositions/shared.json'] as { person?: string }).person === 'p', "the person's edit reaches the room");
-    assert.deepEqual(room.saved.files['compositions/shared.json'], want);
-    assert.deepEqual(shared(), want, "the home keeps the person's edit");
-    const aside = JSON.parse(fs.readFileSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'compositions', 'shared.json'), 'utf8'));
-    assert.equal(aside.run, 'casks2', "the run's result is kept aside");
-  });
+      await until(() => {
+        const chat = room.saved.files['chats/casks2.json'] as { messages: { code?: string }[] } | undefined;
+        return !!chat?.messages.some((m) => m.code === 'ask/cancelled');
+      }, 'the run is fenced');
+      const want = { title: 'shared', person: 'p' };
+      await until(() => (room.saved.files['compositions/shared.json'] as { person?: string }).person === 'p', "the person's edit reaches the room");
+      assert.deepEqual(room.saved.files['compositions/shared.json'], want);
+      assert.deepEqual(shared(), want, "the home keeps the person's edit");
+      const aside = JSON.parse(fs.readFileSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'compositions', 'shared.json'), 'utf8'));
+      assert.equal(aside.run, 'casks2', "the run's result is kept aside");
+    });
 
 // A whole value the person set after the run changed it (a text file, a list without ids) holds the run's edit: it is
 // never written back over the room's, so none of the run's edit reaches the room as the person's; the person's version
@@ -173,7 +173,7 @@ test("a whole value the person set over the run's edit is kept aside, not writte
     for (const [f, v] of Object.entries(room)) put(f, v);
     history.record(p, { author: { kind: 'person' }, op: 'start', message: 'start' });
     await new Promise((r) => setTimeout(r, 5));
-    const run = { chat: 'cf', message: 'ask-f', since: new Date().toISOString() };
+    const run = { chat: 'cf', message: 'ask-f', historyHead: history.head(p)!.id, since: new Date().toISOString() };
     put('chats/cf.json', {
       id: 'cf',
       messages: [
@@ -188,21 +188,33 @@ test("a whole value the person set over the run's edit is kept aside, not writte
     put('TASTE.md', 'base\nrun\nperson\n');
     put('compositions/a.json', person);
     history.record(p, { author: { kind: 'person', surface: 'studio' }, op: 'edit', message: 'the person' });
+    const { theirEdits } = await import('../ops/live-fence.ts');
     const files = Object.keys(room);
-    const local = { 'TASTE.md': 'base\nrun\nperson\n', 'compositions/a.json': person };
+    const gap = { ...run, historyHead: 'missing' };
+    assert.equal(theirEdits(p, gap, files).size, 0);
+    assert.equal(personsEdits(p, gap, files).edits.size, 0);
+    // A later personal edit must not hide the first tool write beyond the recent history window.
+    for (let i = 0; i < 201; i++) {
+      put('compositions/b.json', { i });
+      history.record(p, { author: { kind: 'person' }, op: 'edit', message: 'another file' });
+    }
+    put('compositions/a.json', { ...person, last: true });
+    history.record(p, { author: { kind: 'person' }, op: 'edit', message: 'another field' });
+    assert.equal(theirEdits(p, run, files).size, 0);
+    const local = { 'TASTE.md': 'base\nrun\nperson\n', 'compositions/a.json': { ...person, last: true } };
     const ask = { id: 'ask-f', chat: 'cf' };
     const kept = setAside(dir, ask, room, local, new Set(), personsEdits({ dir }, run, files));
     assert.deepEqual(kept.files.sort(), files.sort());
     assert.equal(kept.back['TASTE.md'], 'base\n', "the person's text holds the run's line: the room's stays");
     assert.deepEqual(
       kept.back['compositions/a.json'],
-      { title: 'person', tags: ['x'], note: 'p' },
+      { title: 'person', tags: ['x'], note: 'p', last: true },
       "the person's fields stay, the list they set whole does not",
     );
     assert.deepEqual(kept.person.sort(), files.sort());
     const aside = (f: string) => fs.readFileSync(path.join(dir, kept.dir, f), 'utf8');
     assert.equal(aside('person/TASTE.md'), 'base\nrun\nperson\n', "the person's version is kept aside");
-    assert.deepEqual(JSON.parse(aside('person/compositions/a.json')), person);
+    assert.deepEqual(JSON.parse(aside('person/compositions/a.json')), { ...person, last: true });
     assert.equal(aside('TASTE.md'), 'base\nrun\nperson\n', 'and what was on disk, as the run left it');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -221,7 +233,7 @@ test("a held whole value the person then deleted has no person's version", async
     put('TASTE.md', 'base\n');
     history.record(p, { author: { kind: 'person' }, op: 'start', message: 'start' });
     await new Promise((r) => setTimeout(r, 5));
-    const run = { chat: 'cd', message: 'ask-d', since: new Date().toISOString() };
+    const run = { chat: 'cd', message: 'ask-d', historyHead: history.head(p)!.id, since: new Date().toISOString() };
     fs.mkdirSync(path.join(dir, 'chats'));
     put(
       'chats/cd.json',

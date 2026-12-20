@@ -13,7 +13,7 @@ export type { SyncState };
 
 /** A chat ask's run here: its conversation, the message it runs under there (the ask's id, or `<id>-r<n>` for a run a
  * person confirmed), and when it started (ISO): commits of that message's turns are the run's, any other is not. */
-export type Run = { chat: string; message: string; since: string };
+export type Run = { chat: string; message: string; since: string; historyHead?: string | null };
 /** After a crash a scan may have picked up an interrupted tool's writes under another author. */
 export type Attribution = Run & { recovery?: Commit[] };
 /** The person's edits to files a run also changed (live-fence.ts personsEdits): those written back over the room's
@@ -121,7 +121,7 @@ export type CopyRecord = {
   seq: number;
   unsure?: Flight;
   ran?: string[];
-  active?: Run & Lease & { filesAtEnd?: string[]; historyHead?: string | null };
+  active?: Run & Lease & { filesAtEnd?: string[] };
 };
 
 export type LiveSyncOptions = {

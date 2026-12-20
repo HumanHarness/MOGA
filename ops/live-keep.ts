@@ -93,8 +93,11 @@ export class CopyKeep {
   private checkpoint() {
     return this.put({ id: this.id, seq: this.seq, ...(this.unsure ? { unsure: this.last } : {}) });
   }
+  historyHead() {
+    return head({ dir: this.dir })?.id ?? null;
+  }
   async beginRun(run: NonNullable<CopyRecord['active']>) {
-    this.active = { ...run, historyHead: head({ dir: this.dir })?.id ?? null };
+    this.active = run;
     if (await this.checkpoint()) return true;
     this.active = undefined;
     return false;

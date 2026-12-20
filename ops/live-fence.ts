@@ -370,7 +370,7 @@ function turnsOf(dir: string, run: Run): Set<string> | null {
 }
 
 /** The commits made here since the run started that are not from another copy, oldest first. */
-const since = (project: { dir: string }, run: Attribution) => run.recovery ?? history.latest(project).filter((c) => !c.synced && c.at >= run.since);
+const since = (project: { dir: string }, run: Attribution) => run.recovery ?? afterMarker(project.dir, run.historyHead);
 
 /** Of these files changed while a chat ask runs here: those whose last change is someone else's (runsOwn), that
  * nothing changed since, and that the run itself did not change since it started (LiveSyncOptions.theirs). An edit no
@@ -378,12 +378,10 @@ const since = (project: { dir: string }, run: Attribution) => run.recovery ?? hi
  * changed: kept aside if its lease ends, the person's part written back over it (personsEdits), never sent as theirs. */
 export function theirEdits(project: { dir: string }, run: Attribution, files: string[]): Set<string> {
   const own = runsOwn(project.dir, run);
+  const commits = since(project, run);
+  if (!commits) return new Set();
   const by = history.madeBy(project, files);
-  const touched = new Set(
-    since(project, run)
-      .filter(own)
-      .flatMap((c) => c.changes.map((x) => x.path)),
-  );
+  const touched = new Set(commits.filter(own).flatMap((c) => c.changes.map((x) => x.path)));
   return new Set(
     files.filter((f) => {
       const c = by.get(f);
@@ -408,7 +406,7 @@ export function personsEdits(project: { dir: string }, run: Attribution, files: 
     syncedBytes(f)
       ? [change.after ? { file: f, path: [], value: 'sha256-' + change.after } : { file: f, path: [], del: true }]
       : history.commitPatches(project.dir, change);
-  for (const c of since(project, run)) {
+  for (const c of since(project, run) ?? []) {
     const mine = own(c);
     for (const change of c.changes) {
       const f = change.path;

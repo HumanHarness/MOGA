@@ -318,15 +318,15 @@ export class LiveSync {
     if (!this.dirty.size || this.link.s !== 'idle') return;
     const shadow = this.shadow;
     if (this.reading !== null) return; // a reader's changes wait until it edits again
-    let ready = [...this.dirty].filter((f) => !this.o.holds?.(f) && !this.fences.waits(f));
-    // while an ask runs here: the person's own edits go first as theirs, outside its lease; the rest is the run's, under
-    // it, or kept aside once the run ends when its lease is lost (live-fence.ts)
-    const run = this.asks.runs();
-    const theirs = run === undefined || !ready.length ? undefined : (this.o.theirs?.(run, ready) ?? new Set<string>());
-    if (theirs?.size) ready = ready.filter((f) => theirs.has(f));
-    else if (this.asks.fencing()) return;
-    if (!ready.length) return;
-    const { seen, ...out } = await this.lock(() => {
+    const measured = await this.lock(() => {
+      let ready = [...this.dirty].filter((f) => !this.o.holds?.(f) && !this.fences.waits(f));
+      // while an ask runs here: the person's own edits go first as theirs, outside its lease; the rest is the run's, under
+      // it, or kept aside once the run ends when its lease is lost (live-fence.ts)
+      const run = this.asks.runs();
+      const theirs = run === undefined || !ready.length ? undefined : (this.o.theirs?.(run, ready) ?? new Set<string>());
+      if (theirs?.size) ready = ready.filter((f) => theirs.has(f));
+      else if (this.asks.fencing()) return;
+      if (!ready.length) return;
       const local = this.read(ready);
       const all = this.key.hold(this.dir, diffFiles(shadow, local, ready, { keys: this.keys }), ready, shadow, () => !this.stopped && this.schedule());
       for (const f of ready) if (same(shadow[f], local[f]) && !this.unread.held(f)) this.writes.agree(f);
@@ -334,8 +334,10 @@ export class LiveSync {
       const { changes, from: current } = this.kept.batch(all, this.o, this.snapshot.pending, run === undefined ? undefined : ready, shadow);
       const from = current?.commits.length ? current : (retryMove(shadow, changes, retry)?.from ?? current);
       const seen = this.writes.read(changes.map((c) => c.file)); // the writes this change carries (live-report.ts)
-      return { changes, from, undo: this.undo.guard(changes, ready, all), tsx: tsxIntent(shadow, this.rev, changes, from), seen };
+      return { theirs, changes, from, undo: this.undo.guard(changes, ready, all), tsx: tsxIntent(shadow, this.rev, changes, from), seen };
     });
+    if (!measured) return;
+    const { seen, theirs, ...out } = measured;
     if (!out.changes.length || this.link.s !== 'idle') return;
     const refactor = !out.undo && out.tsx?.into !== undefined ? { rev: out.tsx.rev, into: out.tsx.into, from: out.from } : undefined;
     // the run's lease, as it is while this change is measured (a lease ends only in this copy's turn of messages)

@@ -54,11 +54,12 @@ type Running = {
   checks: number;
   /** when it started (ISO) */
   since: string;
+  historyHead: string | null;
 };
 /** The message a run runs under in its conversation: the person's, keeping the ask's id; a run they confirmed after an
  * unknown outcome is a message of its own, so it is never taken for the first one, already answered. */
 const messageOf = (r: Pick<Running, 'ask' | 'confirmed'>) => (r.confirmed ? `${r.ask.id}-r${r.confirmed}` : r.ask.id);
-const runOf = (r: Running): Run => ({ chat: r.ask.chat, message: messageOf(r), since: r.since });
+const runOf = (r: Running): Run => ({ chat: r.ask.chat, message: messageOf(r), since: r.since, historyHead: r.historyHead });
 /** Why a tool may not run: the room refused or ended the lease (LeaseWhy), or the room could not be reached to ask
  * within CHECK_WAIT_MS (unreached: the lease is not lost, and the run's changes still go under it once back). */
 export type Refusal = LeaseWhy | 'unreached';
@@ -477,6 +478,7 @@ export class LiveAsks {
       landed: [],
       checks: 0,
       since: new Date().toISOString(),
+      historyHead: this.link.kept().historyHead(),
       ...(epoch !== undefined ? { epoch } : {}),
       ...(confirmed ? { confirmed } : {}),
     };
