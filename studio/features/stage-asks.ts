@@ -23,12 +23,15 @@ export async function referenceFiles(server: string, ref: string, handed: Readon
   return filesFor({ [rel]: stamp }, handed, server);
 }
 
+/** The headers of an answer a page reading ranges needs: the file's size (content-range) and its type. */
+const kept = (h: Headers) => Object.fromEntries(['content-range', 'content-type'].flatMap((k) => (h.get(k) ? [[k, h.get(k)!]] : [])));
+
 /** Answers the stage's `fetch` (a path relative to the project, a range maybe) with the file's status and bytes. */
 export function answerAsk(m: { id?: number; url?: string; range?: string }, post: (m: object) => void) {
   if (typeof m.id !== 'number' || typeof m.url !== 'string') return;
   const id = m.id;
   fetch(`${base()}/${m.url}`, { cache: 'no-store', ...(m.range ? { headers: { range: m.range } } : {}) })
-    .then(async (r) => post({ type: 'fetched', id, status: r.status, data: base64(new Uint8Array(await r.arrayBuffer())) }))
+    .then(async (r) => post({ type: 'fetched', id, status: r.status, headers: kept(r.headers), data: base64(new Uint8Array(await r.arrayBuffer())) }))
     .catch(() => post({ type: 'fetched', id, status: 502 }));
 }
 

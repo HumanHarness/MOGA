@@ -4,7 +4,8 @@
 // a file the compiler takes with no error, in its canonical layout, where every clip is on a track and only tracks are
 // drawn straight in the composition (I4), no two clips of a track overlap and each track's clips are written in time
 // order (I5), ids are unique in the composition (I2), a ripple or an insert kept the order of what it moved and left the
-// other `sync={false}` tracks alone (I6), and nothing on a track that was locked changed (I7); undo puts back the file
+// other `sync={false}` tracks alone (I6), a splice on a clip's own track (its lower half) kept the rest of the track in
+// order and holding as much, and nothing on a track that was locked changed (I7); undo puts back the file
 // before the step and redo the one after. Keyframes too (issue 2163): set at the playhead, dragged, copied, pasted,
 // eased and deleted on a picked clip's keyframe rows, before its start or past its end as well (as in After Effects:
 // they still shape the value it shows). A keyframe edit changes no clip's place, and keyframes travel with the clip a
@@ -24,7 +25,8 @@ import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
 import type { Lint } from '../core/chat-rpc.ts';
 import { valueOf } from '../core/tsx-values.ts';
 
-const SEEDS = Number(process.env.SEEDS ?? 4);
+// six: with fewer, a change to how one step lands can leave a kind of step untaken in every walk
+const SEEDS = Number(process.env.SEEDS ?? 6);
 const STEPS = Number(process.env.STEPS ?? 40);
 const ONLY = process.env.SEED === undefined ? null : Number(process.env.SEED);
 
@@ -75,9 +77,20 @@ function pickStep(r: () => number, tree: TsxTree): Step {
   const videos = tree.root[0]!.children.flatMap((t) => t.children.filter((c) => c.tag === 'Video').map((c) => c.id));
   const plays = tree.root[0]!.children.flatMap((t) => t.children.filter((c) => c.tag === 'Video' || c.tag === 'Audio'));
   const land = () => pick<Record<string, boolean>>([{}, { overwrite: true }, { insert: true }]);
+  // what a clip's halves send: the upper half overwrites, the lower half extracts and splices in, on its own track too
+  const halves = () =>
+    pick<Record<string, boolean>>([
+      { overwrite: true, ripple: true },
+      { insert: true, ripple: true },
+    ]);
+  const own = ls.find((l) => l.clips.some((c) => c.id === clip))?.id ?? track;
   const steps: (() => Step)[] = [
     () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 120 - 60), ...land() } }),
     () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 60 - 30), track, ...land() } }),
+    // twice: the walks are short, and a splice on its own track is the move that most needs walking
+    () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 240 - 120), ...pick([{}, { track: own }]), ...halves() } }),
+    () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 240 - 120), ...pick([{}, { track: own }]), ...halves() } }),
+    () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 240 - 120), track, ...halves() } }),
     () => ({ op: 'trim_elements', input: { elements: [clip], edge: pick(['head', 'tail']), by: Math.round(r() * 60 - 30) + 'f', ripple: r() < 0.6 } }),
     () => ({ op: 'split_element', input: { element: clip, at: +(r() * 12).toFixed(2) } }),
     () => ({ op: 'delete_elements', input: { elements: [clip], ripple: r() < 0.6 } }),
@@ -220,6 +233,14 @@ function keysAcross(before: TsxTree, after: TsxTree, step: Step, what: string): 
   return outside(now) > outside(was);
 }
 
+/** A move with insert and ripple that keeps its clip on its own track: an extract and a splice-in on one track. */
+function splicesHome(step: Step, ls: Lane[]): boolean {
+  if (step.op !== 'move_elements' || !step.input.insert || !step.input.ripple) return false;
+  const id = (step.input.elements as string[])[0];
+  const own = ls.find((l) => l.clips.some((c) => c.id === id))?.id;
+  return step.input.track === undefined || step.input.track === own;
+}
+
 /** I6 and I7 across one step taken. */
 function across(before: TsxTree, after: TsxTree, step: Step, what: string) {
   const was = tracksOf(before);
@@ -246,6 +267,17 @@ function across(before: TsxTree, after: TsxTree, step: Step, what: string) {
     const stayed = l.clips.filter((c) => then.clips.some((d) => d.id === c.id)).map((c) => c.id);
     const order = then.clips.filter((c) => stayed.includes(c.id)).map((c) => c.id);
     if (step.op !== 'move_elements') assert.deepEqual(order, stayed, `${what}: ${l.id}'s clips changed order (I6)`);
+    // a splice on the clip's own track (its lower half): the rest of the track keeps its order and what it fills
+    if (splicesHome(step, ls) && named.has(l.id) && then) {
+      const moved = new Set(step.input.elements as string[]);
+      assert.deepEqual(
+        order.filter((id) => !moved.has(id)),
+        stayed.filter((id) => !moved.has(id)),
+        `${what}: ${l.id}'s other clips changed order in a splice`,
+      );
+      const filled = (cs: Lane['clips']) => cs.reduce((n, c) => n + c.to - c.from, 0);
+      assert.equal(filled(then.clips), filled(l.clips), `${what}: a splice on ${l.id} changed how much it holds`);
+    }
   }
 }
 
@@ -275,6 +307,7 @@ async function walk(seed: number) {
         continue;
       }
       ran.push(step.op, ...['overwrite', 'insert', 'ripple', 'free'].filter((k) => step.input[k] === true && after !== before));
+      if (after !== before && splicesHome(step, lanes(parseTsx(before)))) ran.push('splice');
       assert.equal(printTsx(parseTsx(after)), after, `${what}: not in the canonical layout`);
       const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as Lint;
       assert.deepEqual(
@@ -324,6 +357,7 @@ if (ONLY === null)
       'overwrite',
       'insert',
       'ripple',
+      'splice',
       'move_keyframes',
       'paste_keyframes',
       'ease_keyframes',

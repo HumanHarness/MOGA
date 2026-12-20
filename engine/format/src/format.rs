@@ -593,8 +593,11 @@ mod motion_path;
 mod particle_forces;
 mod particle_limit;
 mod repeat;
+mod steady;
 mod text_marks;
 mod viewpoint;
+pub use steady::forget as forget_steady;
+pub use steady::{Account as SteadyAccount, set_account as set_steady_account};
 pub use viewpoint::{CameraPoses, Pose, Poses, Viewpoint};
 
 impl Compiler<'_, '_> {
@@ -2071,6 +2074,8 @@ pub struct Memo(
     std::sync::OnceLock<u64>,
     /// Arc lengths of an unchanging guide in its own coordinates.
     std::sync::OnceLock<Box<Flat>>,
+    /// its steady key, when it draws the same at every time it is drawn (`steady`)
+    std::sync::OnceLock<Option<u128>>,
 );
 
 /// A name's bit in `Memo`'s sketch of an element's prop names.
@@ -11266,7 +11271,10 @@ impl Comp {
     /// The frame at `t`, a text's size (for a `<Row>` and `size()`) and its glyphs (for an `<Outline>`) by `lay`: the
     /// painter that will draw it, so the layout is the one drawn.
     pub fn frame_lay(&self, t: f64, lay: &mut dyn Lay) -> Frame {
-        self.with_lay(lay, |measure| self.sampled(t, Some(measure)))
+        let measured = lay.measured();
+        self.with_lay(lay, |measure| {
+            self.sampled_as(t, Some(measure), Some(measured))
+        })
     }
 
     /// Sample a frame or query its bounds with the same glyphs and measurements as the painter.
@@ -11299,6 +11307,28 @@ impl Comp {
     ) -> Frame {
         let (frame, marks) = self.marked(t, measure);
         crate::boxes::shown(frame, &marks, solo, hidden)
+    }
+
+    /// The frame at `t` as solo and hide show it, laid out by `lay` as [`Comp::frame_lay`] lays it out: the elements
+    /// they show whole or leave out whole steady as there.
+    pub fn frame_shown_lay(
+        &self,
+        t: f64,
+        solo: &[&str],
+        hidden: &[&str],
+        lay: &mut dyn Lay,
+    ) -> Frame {
+        if solo.is_empty() && hidden.is_empty() {
+            return self.frame_lay(t, lay);
+        }
+        let measured = lay.measured();
+        self.with_lay(lay, |measure| {
+            let _shown = steady::Shown::enter(solo, hidden);
+            MARKS.with(|m| *m.borrow_mut() = Some(vec![]));
+            let frame = self.sampled_as(t, Some(measure), Some(measured));
+            let marks = MARKS.with(|m| m.borrow_mut().take()).unwrap_or_default();
+            crate::boxes::shown(frame, &marks, solo, hidden)
+        })
     }
 
     pub fn boxes(
@@ -11395,6 +11425,23 @@ impl Comp {
     }
 
     fn sampled(&self, t: f64, measure: Option<&Measure>) -> Frame {
+        self.sampled_as(t, measure, None)
+    }
+
+    /// The frame at `t`, its steady elements handed out as sampled before (`steady`) when `measured` names
+    /// how its texts are measured; with None, and while the preview asks where each element is drawn, sampled anew.
+    fn sampled_as(&self, t: f64, measure: Option<&Measure>, measured: Option<u64>) -> Frame {
+        // the preview asking where each element is drawn reads every element's own run of items: nothing is steady
+        let marking = MARKS.with(|m| m.borrow().is_some()) && !steady::Shown::now();
+        let shared = measured.filter(|_| !marking).map(|measured| {
+            steady::shared(
+                [self.width, self.height],
+                self.fps,
+                (self.scheme, self.theme, self.blend_space),
+                measured,
+            )
+        });
+        let _held = steady::Frame::enter(shared);
         // nothing is laid out yet this frame: size("id") lays out what it reads
         LAID.with(|m| m.borrow_mut().clear());
         // its colour tokens, and those of every composition inside it, read in its scheme and theme
@@ -11433,6 +11480,11 @@ pub type Measure<'a> = dyn Fn(&Item, Option<[usize; 2]>) -> [f64; 4] + 'a;
 pub trait Lay {
     fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4];
     fn outline(&mut self, item: &Item) -> BezPath;
+    /// Changes whenever the same text would measure or outline differently (a face added): held elements sampled
+    /// with one measure are not handed out to another.
+    fn measured(&self) -> u64 {
+        0
+    }
 }
 
 /// A text's glyphs as one outline, by the painter drawing this frame; without one (a check, a test) each character as
@@ -15183,6 +15235,9 @@ fn contents(
     view: Option<Cam>,
 ) {
     let _scope = Scope::enter(children, inner);
+    // the composition's own elements may be steady (`steady`); the containers inside them are not
+    let shared = steady::Frame::take();
+    let ids = std::cell::OnceCell::new();
     // a viewpoint sees the whole space in perspective, at every time, with no blur of its own
     if view.is_some() {
         inner.cam = view;
@@ -15351,277 +15406,355 @@ fn contents(
             items.push(Item::Pop);
             continue;
         }
-        let mask = n == 0 && masked;
-        let mut inner = inner;
-        if mask {
-            inner.exposure = None;
-        }
-        let streak = (!mask).then(|| ch.motion(&mut inner)).flatten();
-        let blur = ch.blur(inner, flat);
-        let layer = streak.is_some() || blur > 0.0;
-        // the first item it draws: the pushes before it map its container's frame to the composition's
-        let first = items.len();
-        if layer {
-            items.push(Item::Push {
-                matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
-                opacity: 1.0,
-                clip: None,
-                corners: None,
-                grade: None,
-                blend: Default::default(),
-                blend_space: None,
-                mask: None,
-                streak,
-                blur,
-                warp: None,
-                filter: None,
-                displace: None,
-            });
-        }
-        // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
-        let undo = flat.filter(|_| ch.fixed()).map(|cam| {
-            let (s, c) = cam.roll.to_radians().sin_cos();
-            let (cs, sn) = (c / cam.zoom.max(1e-9), s / cam.zoom.max(1e-9));
-            let [w, h] = cam.frame;
-            let (ex, ey) = (
-                cam.x - (cs * w - sn * h) / 2.0,
-                cam.y - (sn * w + cs * h) / 2.0,
-            );
-            [cs, sn, -sn, cs, ex, ey]
-        });
-        if let Some(matrix) = undo {
-            items.push(Item::Push {
-                matrix,
-                opacity: 1.0,
-                clip: None,
-                corners: None,
-                grade: None,
-                blend: Default::default(),
-                blend_space: None,
-                mask: None,
-                streak: None,
-                blur: 0.0,
-                warp: None,
-                filter: None,
-                displace: None,
-            });
-        }
-        if piece.is_some() {
-            PIECE.with(|c| c.set(piece));
-        }
-        // under a turned camera an element is a plane at its depth, seen at an angle: drawn flat around its centre and
-        // laid down through the plane's projective map (camera.md, point 5)
-        // A group with a custom perspective/pivot still supplies its own local warp.
-        let own_plane = ch.kind != Kind::Group
-            || (ch.placed()
-                && !ch.props.contains_key("perspective")
-                && (ch.bool("threeD") || !ch.props.contains_key("originZ")));
-        let (rx, ry) = if own_plane && inner.cam.is_some() {
-            (ch.num("rotateX", inner, 0.), ch.num("rotateY", inner, 0.))
-        } else {
-            (0., 0.)
-        };
-        let (roll, tilted) = ch.parent_turn(inner);
-        let angled = tilted || rx != 0. || ry != 0.;
-        let plane = inner.cam.filter(|c| {
-            (c.turned() || angled)
-                && !FACING.with(|f| f.get())
-                && piece.is_none()
-                && !ch.fixed()
-                && ch.points().is_none()
-                && !matches!(ch.kind, Kind::Camera | Kind::Null | Kind::Audio)
-                && (ch.kind != Kind::Group || ch.placed())
-        });
-        // the plane it lies on in its camera's space: turned with it, or at its depth (facing the camera when a
-        // turned camera draws what it sees as facing it)
-        let surface = inner
-            .cam
+        // one that draws the same at every time, seen flat with no camera and drawn whole: its items as sampled the
+        // first time, under its steady key and what this frame shares with every other
+        let hold = shared
             .filter(|_| {
-                piece.is_none()
+                view.is_none()
+                    && flat.is_none()
+                    && inner.cam.is_none()
+                    && inner.exposure.is_none()
+                    && piece.is_none()
+                    && !(n == 0 && masked)
+                    && steady::Shown::whole(ch)
+            })
+            .and_then(|shared| {
+                // every id in the composition, gathered only while whether an element is steady is first worked out
+                let named = |id: &str| {
+                    ids.get_or_init(|| {
+                        fn all<'a>(
+                            nodes: &'a [Node],
+                            out: &mut std::collections::HashSet<&'a str>,
+                        ) {
+                            for n in nodes {
+                                out.insert(&n.id);
+                                all(&n.children, out);
+                            }
+                        }
+                        let mut out = std::collections::HashSet::new();
+                        all(children, &mut out);
+                        out
+                    })
+                    .contains(id)
+                };
+                ch.steady(&named).map(|key| steady::mix(key, shared))
+            });
+        // solo and hide keep or drop a steady element whole, by a run of its one item
+        let mark = |items: &[Item]| {
+            MARKS.with(|m| {
+                if let Some(m) = m.borrow_mut().as_mut() {
+                    m.push(crate::boxes::Mark {
+                        id: ch.id.clone(),
+                        start: items.len() - 1,
+                        end: items.len(),
+                        container: false,
+                        anchor: [0.0; 2],
+                    });
+                }
+            })
+        };
+        if let Some(key) = hold
+            && let Some(found) = steady::found(key)
+        {
+            items.push(found);
+            mark(items);
+            continue;
+        }
+        let mut sampled = Vec::new();
+        // a steady element's runs are its own items' places, not the frame's: set aside while it is sampled
+        let marks = hold.and_then(|_| MARKS.with(|m| m.borrow_mut().take()));
+        {
+            let items: &mut Vec<Item> = if hold.is_some() {
+                &mut sampled
+            } else {
+                &mut *items
+            };
+            let mask = n == 0 && masked;
+            let mut inner = inner;
+            if mask {
+                inner.exposure = None;
+            }
+            let streak = (!mask).then(|| ch.motion(&mut inner)).flatten();
+            let blur = ch.blur(inner, flat);
+            let layer = streak.is_some() || blur > 0.0;
+            // the first item it draws: the pushes before it map its container's frame to the composition's
+            let first = items.len();
+            if layer {
+                items.push(Item::Push {
+                    matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                    opacity: 1.0,
+                    clip: None,
+                    corners: None,
+                    grade: None,
+                    blend: Default::default(),
+                    blend_space: None,
+                    mask: None,
+                    streak,
+                    blur,
+                    warp: None,
+                    filter: None,
+                    displace: None,
+                });
+            }
+            // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
+            let undo = flat.filter(|_| ch.fixed()).map(|cam| {
+                let (s, c) = cam.roll.to_radians().sin_cos();
+                let (cs, sn) = (c / cam.zoom.max(1e-9), s / cam.zoom.max(1e-9));
+                let [w, h] = cam.frame;
+                let (ex, ey) = (
+                    cam.x - (cs * w - sn * h) / 2.0,
+                    cam.y - (sn * w + cs * h) / 2.0,
+                );
+                [cs, sn, -sn, cs, ex, ey]
+            });
+            if let Some(matrix) = undo {
+                items.push(Item::Push {
+                    matrix,
+                    opacity: 1.0,
+                    clip: None,
+                    corners: None,
+                    grade: None,
+                    blend: Default::default(),
+                    blend_space: None,
+                    mask: None,
+                    streak: None,
+                    blur: 0.0,
+                    warp: None,
+                    filter: None,
+                    displace: None,
+                });
+            }
+            if piece.is_some() {
+                PIECE.with(|c| c.set(piece));
+            }
+            // under a turned camera an element is a plane at its depth, seen at an angle: drawn flat around its centre and
+            // laid down through the plane's projective map (camera.md, point 5)
+            // A group with a custom perspective/pivot still supplies its own local warp.
+            let own_plane = ch.kind != Kind::Group
+                || (ch.placed()
+                    && !ch.props.contains_key("perspective")
+                    && (ch.bool("threeD") || !ch.props.contains_key("originZ")));
+            let (rx, ry) = if own_plane && inner.cam.is_some() {
+                (ch.num("rotateX", inner, 0.), ch.num("rotateY", inner, 0.))
+            } else {
+                (0., 0.)
+            };
+            let (roll, tilted) = ch.parent_turn(inner);
+            let angled = tilted || rx != 0. || ry != 0.;
+            let plane = inner.cam.filter(|c| {
+                (c.turned() || angled)
+                    && !FACING.with(|f| f.get())
+                    && piece.is_none()
                     && !ch.fixed()
                     && ch.points().is_none()
                     && !matches!(ch.kind, Kind::Camera | Kind::Null | Kind::Audio)
                     && (ch.kind != Kind::Group || ch.placed())
-            })
-            .map(|cam| {
-                let [x, y, z] = ch.world(inner);
-                let (origin, u, v) = if angled {
-                    // place() already applies the parents' in-plane turns. Remove those
-                    // before applying the actual (noncommuting) chain to the two axes.
-                    let axis = |v| ch.parent_vector(inner, tilt_plane(spin(v, -roll), rx, ry));
-                    let (u, v) = (axis([1., 0., 0.]), axis([0., 1., 0.]));
-                    // Translate to the pivot, turn and translate back. The pivot
-                    // offset is in the layer's parent space, before the parent chain.
-                    let oz = ch.num("originZ", inner, 0.);
-                    let normal = tilt_plane([0., 0., oz], rx, ry);
-                    let mut shift = [-normal[0], -normal[1], oz - normal[2]];
-                    let mut parent = ch.parent.as_deref();
-                    while let Some(up) = parent {
-                        let s = up.num("scale", inner, 1.);
-                        shift = up.turn_vector(
-                            inner,
-                            [
-                                shift[0] * s,
-                                shift[1] * s,
-                                shift[2] * s * up.num("scaleZ", inner, 1.),
-                            ],
-                        );
-                        parent = up.parent.as_deref();
-                    }
-                    let origin = [0, 1, 2].map(|i| [x, y, z][i] + shift[i] - x * u[i] - y * v[i]);
-                    (origin, u, v)
-                } else if cam.turned() && FACING.with(|f| f.get()) {
-                    let [u, v, _] = cam.axes;
-                    let origin = [0, 1, 2].map(|i| [x, y, z][i] - x * u[i] - y * v[i]);
-                    (origin, u, v)
-                } else {
-                    ([0., 0., z], [1., 0., 0.], [0., 1., 0.])
-                };
-                (cam, origin, u, v)
             });
-        if let Some((cam, origin, u, v)) = surface.filter(|_| !ch.id.is_empty()) {
-            SURFACES.with(|s| {
-                if let Some(s) = s.borrow_mut().as_mut()
-                    && s.root == Some(Some(cam))
-                {
-                    s.list.push(crate::boxes::Surface {
-                        id: ch.id.clone(),
-                        at: first,
-                        plane: cam.plane_through(origin, u, v),
-                        origin,
-                        u,
-                        v,
-                    });
-                }
-            });
-        }
-        // where it stands for the preview's axis handles (#2000): under whichever camera sees it, the filming one or
-        // a lens of its own, its anchor as drawn and how a step of its own x, y and z moves it there
-        if let Some((cam, origin, u, v)) =
-            surface.filter(|_| !ch.id.is_empty() && ch.motion_path.is_none())
-        {
-            SURFACES.with(|s| {
-                if let Some(s) = s.borrow_mut().as_mut() {
-                    let [x, y, _] = ch.world(inner);
-                    let pivot = [0, 1, 2].map(|i| origin[i] + x * u[i] + y * v[i]);
-                    // a step of its own x, y or z, through the groups stretching depth and the layers it follows:
-                    // what Node::carry does to an offset, without the translations
-                    let moves =
-                        [[1., 0., 0.], [0., 1., 0.], [0., 0., inner.deep(1.)]].map(|mut m| {
-                            let mut parent = ch.parent.as_deref();
-                            while let Some(up) = parent {
-                                let k = up.num("scale", inner, 1.);
-                                m = up.turn_vector(
-                                    inner,
-                                    [m[0] * k, m[1] * k, m[2] * k * up.num("scaleZ", inner, 1.)],
-                                );
-                                parent = up.parent.as_deref();
-                            }
-                            m
-                        });
-                    let [ox, oy] = ch.xy(inner);
-                    // how it is turned, for the rotation rings: drawn as its plane is (the layers it follows turn it,
-                    // their scales do not), about the point originZ puts in front of its anchor, carried as the
-                    // turn's offset is above
-                    let turn = (own_plane && (angled || !FACING.with(|f| f.get()))).then(|| {
-                        let [wx, wy, wz] = ch.world(inner);
-                        let mut arm = [0., 0., ch.num("originZ", inner, 0.)];
-                        let mut k = 1.;
+            // the plane it lies on in its camera's space: turned with it, or at its depth (facing the camera when a
+            // turned camera draws what it sees as facing it)
+            let surface = inner
+                .cam
+                .filter(|_| {
+                    piece.is_none()
+                        && !ch.fixed()
+                        && ch.points().is_none()
+                        && !matches!(ch.kind, Kind::Camera | Kind::Null | Kind::Audio)
+                        && (ch.kind != Kind::Group || ch.placed())
+                })
+                .map(|cam| {
+                    let [x, y, z] = ch.world(inner);
+                    let (origin, u, v) = if angled {
+                        // place() already applies the parents' in-plane turns. Remove those
+                        // before applying the actual (noncommuting) chain to the two axes.
+                        let axis = |v| ch.parent_vector(inner, tilt_plane(spin(v, -roll), rx, ry));
+                        let (u, v) = (axis([1., 0., 0.]), axis([0., 1., 0.]));
+                        // Translate to the pivot, turn and translate back. The pivot
+                        // offset is in the layer's parent space, before the parent chain.
+                        let oz = ch.num("originZ", inner, 0.);
+                        let normal = tilt_plane([0., 0., oz], rx, ry);
+                        let mut shift = [-normal[0], -normal[1], oz - normal[2]];
                         let mut parent = ch.parent.as_deref();
                         while let Some(up) = parent {
                             let s = up.num("scale", inner, 1.);
-                            k *= s;
-                            arm = up.turn_vector(
+                            shift = up.turn_vector(
                                 inner,
                                 [
-                                    arm[0] * s,
-                                    arm[1] * s,
-                                    arm[2] * s * up.num("scaleZ", inner, 1.),
+                                    shift[0] * s,
+                                    shift[1] * s,
+                                    shift[2] * s * up.num("scaleZ", inner, 1.),
                                 ],
                             );
                             parent = up.parent.as_deref();
                         }
-                        let k = k * ch.num("scale", inner, 1.);
-                        let sign = |v: f64| if v < 0. { -1. } else { 1. };
-                        crate::boxes::Turn {
-                            angles: [rx, ry, ch.num("rotate", inner, 0.)],
-                            parent: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
-                                .map(|e| ch.parent_vector(inner, e)),
-                            about: [wx + arm[0], wy + arm[1], wz + arm[2]],
-                            mirror: [
-                                sign(k * ch.num("scaleX", inner, 1.)),
-                                sign(k * ch.num("scaleY", inner, 1.)),
-                            ],
-                        }
-                    });
-                    s.stands.push(crate::boxes::Stand {
-                        id: ch.id.clone(),
-                        at: first,
-                        view: cam.view_map(),
-                        pivot,
-                        moves,
-                        own: [ox, oy, ch.num("z", inner, 0.)],
-                        plane: [u, v],
-                        lens: if unlensed { "own" } else { "camera" },
-                        turn,
-                    });
-                }
-            });
-        }
-        match plane {
-            Some(cam) => {
-                let [x, y, z] = ch.world(inner);
-                let (sx, sy, s, seen) = cam.project(x, y, z);
-                if seen > 0.0 && s > 0.0 {
-                    // the flat layer: the element at the scale its centre is seen, its centre where it is seen
-                    let m = kurbo::Affine::translate((sx, sy))
-                        * kurbo::Affine::scale(s)
-                        * kurbo::Affine::translate((-x, -y));
-                    let h = match surface {
-                        Some((_, origin, u, v)) if angled => cam.plane_through(origin, u, v),
-                        _ => cam.plane(z),
+                        let origin =
+                            [0, 1, 2].map(|i| [x, y, z][i] + shift[i] - x * u[i] - y * v[i]);
+                        (origin, u, v)
+                    } else if cam.turned() && FACING.with(|f| f.get()) {
+                        let [u, v, _] = cam.axes;
+                        let origin = [0, 1, 2].map(|i| [x, y, z][i] - x * u[i] - y * v[i]);
+                        (origin, u, v)
+                    } else {
+                        ([0., 0., z], [1., 0., 0.], [0., 1., 0.])
                     };
-                    let mi = m.inverse().as_coeffs();
-                    let mi = [mi[0], mi[2], mi[4], mi[1], mi[3], mi[5], 0.0, 0.0, 1.0];
-                    let mut warp = [0.0; 9];
-                    for r in 0..3 {
-                        for c in 0..3 {
-                            warp[r * 3 + c] = (0..3).map(|k| mi[r * 3 + k] * h[k * 3 + c]).sum();
-                        }
+                    (cam, origin, u, v)
+                });
+            if let Some((cam, origin, u, v)) = surface.filter(|_| !ch.id.is_empty()) {
+                SURFACES.with(|s| {
+                    if let Some(s) = s.borrow_mut().as_mut()
+                        && s.root == Some(Some(cam))
+                    {
+                        s.list.push(crate::boxes::Surface {
+                            id: ch.id.clone(),
+                            at: first,
+                            plane: cam.plane_through(origin, u, v),
+                            origin,
+                            u,
+                            v,
+                        });
                     }
-                    items.push(Item::Push {
-                        matrix: m.as_coeffs(),
-                        opacity: seen,
-                        clip: None,
-                        corners: None,
-                        grade: None,
-                        blend: Default::default(),
-                        blend_space: None,
-                        mask: None,
-                        streak: None,
-                        blur: 0.0,
-                        warp: Some(warp),
-                        filter: None,
-                        displace: None,
-                    });
-                    let flat = At { cam: None, ..inner };
-                    ch.paint_plane(flat, cx, items, own_plane);
-                    items.push(Item::Pop);
-                }
+                });
             }
-            None => ch.paint(inner, cx, items),
+            // where it stands for the preview's axis handles (#2000): under whichever camera sees it, the filming one or
+            // a lens of its own, its anchor as drawn and how a step of its own x, y and z moves it there
+            if let Some((cam, origin, u, v)) =
+                surface.filter(|_| !ch.id.is_empty() && ch.motion_path.is_none())
+            {
+                SURFACES.with(|s| {
+                    if let Some(s) = s.borrow_mut().as_mut() {
+                        let [x, y, _] = ch.world(inner);
+                        let pivot = [0, 1, 2].map(|i| origin[i] + x * u[i] + y * v[i]);
+                        // a step of its own x, y or z, through the groups stretching depth and the layers it follows:
+                        // what Node::carry does to an offset, without the translations
+                        let moves =
+                            [[1., 0., 0.], [0., 1., 0.], [0., 0., inner.deep(1.)]].map(|mut m| {
+                                let mut parent = ch.parent.as_deref();
+                                while let Some(up) = parent {
+                                    let k = up.num("scale", inner, 1.);
+                                    m = up.turn_vector(
+                                        inner,
+                                        [
+                                            m[0] * k,
+                                            m[1] * k,
+                                            m[2] * k * up.num("scaleZ", inner, 1.),
+                                        ],
+                                    );
+                                    parent = up.parent.as_deref();
+                                }
+                                m
+                            });
+                        let [ox, oy] = ch.xy(inner);
+                        // how it is turned, for the rotation rings: drawn as its plane is (the layers it follows turn it,
+                        // their scales do not), about the point originZ puts in front of its anchor, carried as the
+                        // turn's offset is above
+                        let turn =
+                            (own_plane && (angled || !FACING.with(|f| f.get()))).then(|| {
+                                let [wx, wy, wz] = ch.world(inner);
+                                let mut arm = [0., 0., ch.num("originZ", inner, 0.)];
+                                let mut k = 1.;
+                                let mut parent = ch.parent.as_deref();
+                                while let Some(up) = parent {
+                                    let s = up.num("scale", inner, 1.);
+                                    k *= s;
+                                    arm = up.turn_vector(
+                                        inner,
+                                        [
+                                            arm[0] * s,
+                                            arm[1] * s,
+                                            arm[2] * s * up.num("scaleZ", inner, 1.),
+                                        ],
+                                    );
+                                    parent = up.parent.as_deref();
+                                }
+                                let k = k * ch.num("scale", inner, 1.);
+                                let sign = |v: f64| if v < 0. { -1. } else { 1. };
+                                crate::boxes::Turn {
+                                    angles: [rx, ry, ch.num("rotate", inner, 0.)],
+                                    parent: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+                                        .map(|e| ch.parent_vector(inner, e)),
+                                    about: [wx + arm[0], wy + arm[1], wz + arm[2]],
+                                    mirror: [
+                                        sign(k * ch.num("scaleX", inner, 1.)),
+                                        sign(k * ch.num("scaleY", inner, 1.)),
+                                    ],
+                                }
+                            });
+                        s.stands.push(crate::boxes::Stand {
+                            id: ch.id.clone(),
+                            at: first,
+                            view: cam.view_map(),
+                            pivot,
+                            moves,
+                            own: [ox, oy, ch.num("z", inner, 0.)],
+                            plane: [u, v],
+                            lens: if unlensed { "own" } else { "camera" },
+                            turn,
+                        });
+                    }
+                });
+            }
+            match plane {
+                Some(cam) => {
+                    let [x, y, z] = ch.world(inner);
+                    let (sx, sy, s, seen) = cam.project(x, y, z);
+                    if seen > 0.0 && s > 0.0 {
+                        // the flat layer: the element at the scale its centre is seen, its centre where it is seen
+                        let m = kurbo::Affine::translate((sx, sy))
+                            * kurbo::Affine::scale(s)
+                            * kurbo::Affine::translate((-x, -y));
+                        let h = match surface {
+                            Some((_, origin, u, v)) if angled => cam.plane_through(origin, u, v),
+                            _ => cam.plane(z),
+                        };
+                        let mi = m.inverse().as_coeffs();
+                        let mi = [mi[0], mi[2], mi[4], mi[1], mi[3], mi[5], 0.0, 0.0, 1.0];
+                        let mut warp = [0.0; 9];
+                        for r in 0..3 {
+                            for c in 0..3 {
+                                warp[r * 3 + c] =
+                                    (0..3).map(|k| mi[r * 3 + k] * h[k * 3 + c]).sum();
+                            }
+                        }
+                        items.push(Item::Push {
+                            matrix: m.as_coeffs(),
+                            opacity: seen,
+                            clip: None,
+                            corners: None,
+                            grade: None,
+                            blend: Default::default(),
+                            blend_space: None,
+                            mask: None,
+                            streak: None,
+                            blur: 0.0,
+                            warp: Some(warp),
+                            filter: None,
+                            displace: None,
+                        });
+                        let flat = At { cam: None, ..inner };
+                        ch.paint_plane(flat, cx, items, own_plane);
+                        items.push(Item::Pop);
+                    }
+                }
+                None => ch.paint(inner, cx, items),
+            }
+            if piece.is_some() {
+                PIECE.with(|c| c.set(None));
+            }
+            if undo.is_some() {
+                items.push(Item::Pop);
+            }
+            if layer {
+                items.push(Item::Pop);
+            }
+            if n == 0 && masked {
+                items.push(Item::MaskEnd);
+            }
         }
-        if piece.is_some() {
-            PIECE.with(|c| c.set(None));
-        }
-        if undo.is_some() {
-            items.push(Item::Pop);
-        }
-        if layer {
-            items.push(Item::Pop);
-        }
-        if n == 0 && masked {
-            items.push(Item::MaskEnd);
+        if let Some(key) = hold {
+            if marks.is_some() {
+                MARKS.with(|m| *m.borrow_mut() = marks);
+            }
+            items.push(steady::keep(key, sampled));
+            mark(items);
         }
     }
     if flat.is_some() {

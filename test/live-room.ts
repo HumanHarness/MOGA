@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
+import { ACCESS_ENDED, projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { forProject, joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
 import type { Applied, Files, Kept } from '../core/sync-patch.ts';
@@ -77,6 +77,9 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   >();
   let chain = Promise.resolve();
   let n = 0;
+  /** People the organization let go: their hellos are refused (no membership), until admitted again. */
+  const gone = new Set<string>();
+  const tokens = new Map<string, string | undefined>();
   return {
     get core() {
       return core;
@@ -103,6 +106,21 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
     read(socket: Socket, limit: number | null) {
       for (const x of sockets.values()) if (x.s === socket) x.read = limit !== null;
       deliver(socket, { t: 'read', limit });
+    },
+    /** The organization lets this person go (Room's member-left, RoomAccess.withdraw): each of their joined sockets
+     * hears the refusal and closes, and every hello of theirs is refused until `admit`. */
+    remove(person: string) {
+      gone.add(person);
+      for (const [id, x] of sockets)
+        if (x.joined && tokens.get(id) === `person:${person}`) {
+          sockets.delete(id);
+          deliver(x.s, ACCESS_ENDED);
+          setTimeout(() => x.s.onclose?.(), 0);
+        }
+    },
+    /** The person is a member again (added back in WorkOS); no socket of theirs hears it. */
+    admit(person: string) {
+      gone.delete(person);
     },
     /** Cuts every socket, as a network drop does. */
     drop() {
@@ -149,7 +167,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
               m.t === 'hello' || sockets.get(id)!.joined
                 ? token === 'good'
                   ? { id: owner, admin: false }
-                  : person && org
+                  : person && org && !gone.has(person)
                     ? {
                         id: person,
                         admin: false,
@@ -195,6 +213,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
         },
       };
       sockets.set(id, { s, joined: false, up: true });
+      tokens.set(id, token);
       setTimeout(() => s.onopen?.(), 0);
       return s;
     },

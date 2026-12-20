@@ -436,6 +436,36 @@ test('the socket dropped before the room had the change: it is sent once back, o
   two.sync.stop();
 });
 
+// What the status says of this copy's changes (#2051): pending until sent, unconfirmed from the send until the room's
+// answer (across a dropped socket too), neither once the room has them; so nothing reads it as synced before then.
+test('a change sent with no answer yet is unconfirmed, across a drop; one made offline is pending; neither once back', async () => {
+  const room = memoryRoom();
+  const { one, two } = await pair(room, 'room-r5');
+  two.hold(false, true);
+  title(two.sync, 'Sent');
+  await settle();
+  assert.equal(read(one).meta.title, 'Sent', 'the room applied it');
+  assert.equal(two.sync.status().state, 'live');
+  assert.deepEqual(two.sync.status().unconfirmed, [F], 'no answer yet');
+  assert.equal(two.sync.status().pending, undefined);
+  two.cut();
+  await settle();
+  assert.equal(two.sync.status().state, 'offline');
+  assert.deepEqual(two.sync.status().unconfirmed, [F], 'still unknown after the drop');
+  title(two.sync, 'Offline');
+  write(two.sync, 'moga.json', { name: 'Renamed' });
+  await settle();
+  assert.deepEqual(two.sync.status().pending, ['moga.json', F].sort(), 'saved here, waiting to go');
+  await back(one, two.sync);
+  assert.equal(read(one).meta.title, 'Offline');
+  assert.equal(two.sync.status().state, 'live');
+  assert.equal(two.sync.status().pending, undefined, 'all sent');
+  assert.equal(two.sync.status().unconfirmed, undefined, 'all answered');
+  assert.equal(applications(room, 'Sent'), 1, 'the unconfirmed change was never applied twice');
+  one.stop();
+  two.sync.stop();
+});
+
 test('the room applies a copy number once: a resend is ignored, and so is a change still on its way on a socket the copy gave up', async () => {
   const room = memoryRoom('u');
   const who = { id: 'u', admin: false };

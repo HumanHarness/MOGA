@@ -34,6 +34,7 @@ import {
   uploadFile,
   type Progress,
 } from './cloud.ts';
+import { liveDownload } from './cloud-files.ts';
 import { home, idOf, onMoved } from './projects.ts';
 import { projectE2ee, sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
@@ -257,7 +258,7 @@ export function hubMedia(
             .then(() => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size), seal })),
         )
         .then(() => {}),
-    fetch: (rel, f, progress) => {
+    fetch: (rel, f, progress, halted) => {
       let done = 0;
       const onBytes = (n: number) => progress?.((done += n));
       const seal = dir ? trySealOf(dir) : null;
@@ -265,7 +266,8 @@ export function hubMedia(
       // the whole file again for nothing); the copy keeps it on its way and tries again (live-copy.ts fetch)
       if (dir && !seal && projectE2ee(dir)) return Promise.reject(new Error(`${rel} is end-to-end encrypted and this device has no key for it`));
       // a shared view reads by its link's token, not the person's own access to the room
-      return share ? fetchFile(`share=${share}`, rel, f, { onBytes, seal }) : fetchBytes(room, rel, f, { onBytes, seal });
+      const fetch = () => (share ? fetchFile(`share=${share}`, rel, f, { onBytes, seal }) : fetchBytes(room, rel, f, { onBytes, seal }));
+      return liveDownload(dir, rel, f, fetch, halted);
     },
     // cleared as for a full space: once its upload is under way (reserveFile)
     held: (rel) => say(rel, { device: thisDevice().name, state: 'locked' }),
@@ -664,14 +666,15 @@ function pause(dir: string) {
   r.paused = true;
   queueMicrotask(() => r.sync.stop());
 }
-/** 重新连接: a link that stopped asking (paused) starts again, with a fresh LINK_GIVE_UP_MS. */
+/** 重新连接: a link that stopped asking (paused) starts again, with a fresh LINK_GIVE_UP_MS; one its room turned away
+ * asks it again at once (LiveSync.rejoin: a member added back to the organization). */
 export function reconnectLiveSync(dir: string) {
   const r = running.get(path.resolve(dir)) ?? running.get(dir);
   if (r?.paused && !r.switched) {
     r.paused = false;
     r.resumed = Date.now();
     r.sync.start();
-  }
+  } else if (r && !r.switched) r.sync.rejoin();
   return liveSyncStatus(dir);
 }
 

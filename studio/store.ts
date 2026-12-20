@@ -1,6 +1,5 @@
 import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
-import type { RichNodeJSON } from 'nsh/base';
 import { here, perScope, scoped, scopedComputed } from './scope';
 import { readTimeline, reviseProject } from './timeline-read';
 import { heardVersions } from './landed';
@@ -37,7 +36,7 @@ import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { tabComposition } from './features/history-list';
 import { frontAfter } from './features/tabs-gone';
-import { tsxEvent, tsxFormat } from './features/tsx-open';
+import { tsxEvent, tsxFormat, tsxState } from './features/tsx-open';
 import { leaveFront } from './features/frame-owner';
 export { tsxOpen } from './features/tsx-open';
 import { loadRows } from './features/timeline-rows';
@@ -311,10 +310,13 @@ export async function switchProject(id: string) {
   await s.run(loadChats);
 }
 
-export async function refresh() {
+/** Reads what is open again. `after`: the number of the last request the open TSX tab had sent when the change was
+ * heard (tsx-phase.ts `reread`), so a read it sent since is not sent twice; `tsx: false`: nothing the tab reads
+ * changed, so it is not read again. */
+export async function refresh(opts: { after?: number; tsx?: false } = {}) {
   const s = here();
   // the file may have changed (live sync, an agent, undo): read again, after any edit in flight
-  if (activeTab()?.kind === 'tsx') tsxEvent({ type: 'reread' }, s);
+  if (activeTab()?.kind === 'tsx' && opts.tsx !== false) tsxEvent({ type: 'reread', ...(opts.after !== undefined ? { after: opts.after } : {}) }, s);
   // a sound plays on its own clock as a reference video does (ops/registry/clip-timeline.ts)
   const sound = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(mediaFile()) ? { media: mediaFile() } : null;
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : sound;
@@ -377,6 +379,7 @@ function show(i: number) {
   if (!t) return;
   leaveFront(); // what the frame holds is written where it began, before another comes to the front (frame-gesture.ts)
   const v = views().get(keyOf(t));
+  const asked = tsxState().asked;
   batch(() => {
     active.set(i);
     playing.set(false);
@@ -395,7 +398,8 @@ function show(i: number) {
     selection.set(v?.selection ?? null);
   });
   poster().name = !v && t.kind === 'composition' ? t.name : '';
-  void refresh();
+  // a TSX tab brought forward has just asked for its file (the open above): not asked again
+  void refresh({ after: asked });
 }
 /** Opens a composition or an asset in a tab, or goes to its tab when it is open already. */
 export function openTab(t: Tab) {
@@ -499,25 +503,6 @@ export const draftRefs = scoped<Ref[]>([]);
 export const prefill = scoped<string | null>(null);
 /** What a starter asks the person to bring (素材, 参考视频): the composer shows a place to drop or pick files for it. */
 export const asking = scoped<string | null>(null);
-/** The words being typed, by conversation (as Tobs keeps a draft per channel): the composer that goes (a panel switched
- * to and from) or the app that closes comes back to them, chips and all. A new conversation's are its project's. */
-const typed = signal<Record<string, RichNodeJSON>>({});
-const TYPED = 'moga.typed';
-void Storage.getItem(TYPED).then((v) => {
-  try {
-    if (v) typed.set({ ...JSON.parse(v), ...typed() });
-  } catch {}
-});
-export const typedKey = () => chat()?.id ?? `new:${projectId()}`;
-export const typedOf = (key: string) => typed()[key];
-let keeping: ReturnType<typeof setTimeout> | undefined;
-/** Keeps a conversation's words (none: forgets them), written to the disk a moment after the typing stops. */
-export function keepTyped(key: string, doc: RichNodeJSON | null) {
-  const { [key]: _, ...rest } = typed();
-  typed.set(doc ? { ...rest, [key]: doc } : rest);
-  clearTimeout(keeping);
-  keeping = setTimeout(() => void Storage.setItem(TYPED, JSON.stringify(typed())), 300);
-}
 /** The skill (/name) the next message asks for: picked with / or from the library. */
 export const draftSkill = scoped('');
 /** The list of sessions is showing instead of one conversation. */

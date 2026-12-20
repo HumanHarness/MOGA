@@ -9,7 +9,7 @@ import { seedComponent, legacyComponent, REPO, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { folderFiles } from '../ops/packages.ts';
-import { exampleHash, nodeHost } from '../engine/convert-host.ts';
+import { exampleHash, exampleHashes, nodeHost } from '../engine/convert-host.ts';
 import { convertComposition } from '../engine/convert-core.ts';
 import { compileTsx } from '../ops/tsx-compile.ts';
 import { projectNow } from '../agent/project-now.ts';
@@ -155,6 +155,44 @@ test('a directly translated tag also uses the edited project definition', async 
   const { pages } = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.ok(pages.includes('pages/m3e-button/'));
   assert.match(fs.readFileSync(path.join(dir, 'pages/m3e-button/component.js'), 'utf8'), /this\.textContent = props.label/);
+});
+
+test("in the tab, where only the hashes of MOGA's example components come with the build, the sample's m3e-shape is drawn natively, as it is here", async () => {
+  const dir = tmpProject('sample');
+  const ctx = createContext(dir);
+  fs.writeFileSync(
+    path.join(dir, 'compositions/shape.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 640, height: 360, fps: 30, duration: 1 },
+      elements: [
+        {
+          id: 'blob',
+          type: 'component',
+          props: { tag: 'm3e-shape', x: 320, y: 180, w: 120, h: 120, attrs: { from: 'cookie-6', to: 'flower', width: 120, height: 120, color: '#e04040' } },
+        },
+      ],
+    }),
+  );
+  // the tab's MOGA: all of it but examples/, whose components it knows by their hashes (web/vite.config.ts)
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tab-repo-'));
+  for (const name of fs.readdirSync(REPO))
+    if (name !== 'examples' && !name.startsWith('.')) fs.symlinkSync(path.join(REPO, name), path.join(repo, name), 'junction');
+  const host = nodeHost(dir, repo, exampleHashes(REPO));
+  const converted = await convertComposition({
+    compiled: ctx.project.compiled({ composition: 'shape' }),
+    composition: 'shape',
+    dir: dir.replaceAll('\\', '/'),
+    out: dir.replaceAll('\\', '/'),
+    repo: repo.replaceAll('\\', '/'),
+    from: 'shape',
+    live: true,
+    host,
+  });
+  const text = [...converted.files.values()].filter((v) => typeof v === 'string').join('\n');
+  assert.match(text, /<Morph /);
+  assert.doesNotMatch(text, /<Html /);
+  fs.rmSync(repo, { recursive: true, force: true });
 });
 
 test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and going back to before it from history puts it back', async () => {

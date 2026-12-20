@@ -47,6 +47,24 @@ test('transform_elements moves, scales and turns, keying what has keyframes at t
   await registry.run('transform_elements', { composition: 'film', elements: ['dot'], at: 0, move: { x: 10, y: 0 }, spaces: { dot: [2, 0, 0, 2, 0, 0] } }, ctx);
   assert.equal(attrs('dot').x, '{-195}');
   await assert.rejects(registry.run('transform_elements', { composition: 'film', elements: ['dot'], at: 0, anchor: { x: 0, y: 0 } }, ctx), /not yet/);
+  // each element by its own change (the Studio's fit to the frame): plate stretched, dot scaled, in one write
+  await registry.run(
+    'transform_elements',
+    {
+      composition: 'film',
+      elements: ['plate', 'dot'],
+      at: 2,
+      each: { plate: { stretch: { x: 2, y: 3 }, pivot: { x: 650, y: 180 }, move: { x: -10, y: 0 } }, dot: { scale: 1.5, pivot: { x: -195, y: 300 } } },
+    },
+    ctx,
+  );
+  assert.deepEqual([attrs('plate').scaleX, attrs('plate').scaleY, attrs('plate').y], ['{2}', '{3}', '{180}']);
+  assert.equal(attrs('plate').x, '{[{at: 0, value: 200}, {at: 1, value: 640}, {at: 2, value: 1000}]}');
+  assert.deepEqual([attrs('dot').x, attrs('dot').y, attrs('dot').scale], ['{-195}', '{300}', '{3}']);
+  await assert.rejects(
+    registry.run('transform_elements', { composition: 'film', elements: ['dot'], at: 0, shift: { x: 1 }, each: { dot: { scale: 2 } } }, ctx),
+    /each/,
+  );
 });
 
 // #2000: the preview's axis handles write a change of an element's own x, y and z (core/axis-handles.ts)

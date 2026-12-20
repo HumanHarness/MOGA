@@ -12,12 +12,13 @@ import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
 import { holdCores, shareOf } from './cores.ts';
 import { ENCODE_DEFAULTS } from './encode.ts';
+import { audioCodecOf, audioCodecRefusal, ENCODE_DEFAULTS } from './encode.ts';
 import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
 import { projectWorking } from './project-working.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import { soundReport, type SoundMaster } from '../core/sound-track.ts';
 import { RATE, conformSound } from './sound-conform.ts';
-import { hasSound, mixFilm } from './sound-mix.ts';
+import { hasSound, mixFilm, muxFilmSound } from './sound-mix.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
 import { componentPixels } from './engine-page.ts';
@@ -152,6 +153,26 @@ export async function engineStills(
   }
 }
 
+/** The bitrates Media Foundation's AAC encoder takes (engine/src/encode/windows.rs aac_bytes). */
+const MF_AAC_KBPS = [96, 128, 160, 192];
+
+/** Each sound as long as its file lets it play (a video's own sound, where its file has one). */
+const heard = (dir: string, sounds: PlacedSound[]) =>
+  heardFor(sounds, async (s) => {
+    const file = path.resolve(dir, s.src.replace(/^\//, ''));
+    if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
+    // a video's own sound: its file may have none
+    if (s.video && !hasSound(file)) return 0;
+    return (await conformSound(dir, file)).frames / RATE;
+  });
+
+/** A TSX composition's sound as the engine places it (its `<Audio>` elements and its videos' own sound, each heard
+ * until its file ends), with its master and frame rate: what export_sound mixes by itself (ops/sound-export.ts). */
+export async function engineSoundOf(dir: string, rel: string) {
+  const f = await formatOf(path.join(dir, rel));
+  return { sounds: await heard(dir, f.sounds), master: f.master, fps: f.fps, frames: f.frames };
+}
+
 /** A video of a TSX composition's range, drawn and encoded by the engine (H.264 or H.265 MP4). */
 export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): Promise<VideoResult> {
   const t0 = Date.now();
@@ -162,6 +183,8 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
   const e = o.encode ?? {};
   const codec = e.codec ?? d.codec;
   if (codec !== 'h264' && codec !== 'h265') throw new Error(`the engine writes H.264 or H.265: ${codec} is not one of them yet`);
+  const refused = audioCodecRefusal(e.audioCodec, codec);
+  if (refused) throw new Error(refused);
   if (path.extname(o.out).toLowerCase() !== '.mp4') throw new Error('the engine writes MP4: name out <name>.mp4');
   if (o.alpha || o.crop) throw new Error('transparency and crops are not drawn by the engine yet');
   // Drawn at the film's size, not drawn whole and resized after: one draw, one encode (moga-gpu --size). Even sides,
@@ -178,16 +201,17 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
   fs.mkdirSync(path.dirname(o.out), { recursive: true });
   // The sound is mixed first and handed to the same encoder and muxer as the picture (moga-gpu --sound): AAC by
   // AVAssetWriter, Media Foundation's sink writer or ffmpeg, cut at the film's last frame. No pass after the encode.
-  const sounds = await heardFor(f.sounds, async (s) => {
-    const file = path.resolve(dir, s.src.replace(/^\//, ''));
-    if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
-    // a video's own sound: its file may have none
-    if (s.video && !hasSound(file)) return 0;
-    return (await conformSound(dir, file)).frames / RATE;
-  });
+  // A film asked for without sound (audioCodec none) gets no track.
+  const sounds = audioCodecOf(codec, e) === 'none' ? [] : await heard(dir, f.sounds);
   const mix = sounds.length ? await mixFilm(dir, sounds, range.fromFrame / f.fps, total / f.fps, kbps, f.master) : undefined;
+<<<<<<< HEAD
   // a software encoder runs on the export's share of the cores, not libx264's 1.5 a core (ops/cores.ts)
   const cores = holdCores(shareOf());
+=======
+  // Media Foundation's AAC encoder takes 96, 128, 160 or 192 kbps only: any other rate is not snapped to one of them
+  // but encoded by ffmpeg beside the hardware's picture (its video copied, not encoded again)
+  const after = mix && process.platform === 'win32' && !MF_AAC_KBPS.includes(kbps);
+>>>>>>> origin/feature/wgpu
   try {
     const r = await gpu(
       [
@@ -206,7 +230,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
         '--threads',
         String(cores.n),
         ...(scale === 1 ? [] : ['--size', `${size.w}x${size.h}`]),
-        ...(mix ? ['--sound', mix.file, '--audio-bitrate', String(kbps)] : []),
+        ...(mix && !after ? ['--sound', mix.file, '--audio-bitrate', String(kbps)] : []),
         ...engineEncodeArgs(e, o.fast),
         ...workingArgs(dir),
         ...viewArgs(o.view),
@@ -218,6 +242,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
     if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);
     if (Number(m[1]) !== total) throw new Error(`moga-gpu wrote ${m[1]} frames, not ${total}`);
+    if (after) muxFilmSound(partial, mix.file, kbps);
     const sound = soundReport(mix?.mixed);
     fs.renameSync(partial, o.out);
     o.onFrame?.(total, total);
