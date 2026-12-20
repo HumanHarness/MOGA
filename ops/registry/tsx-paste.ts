@@ -16,6 +16,9 @@ import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { tsxOf } from './tsx-read.ts';
+import { copyVersion } from './timeline-paste.ts';
+import { show } from '../history.ts';
+import { parseTsx } from '../tsx-parse.ts';
 import { fpsOf, nodeAttr } from './tsx-timeline.ts';
 import { refused } from '../../core/error-code.ts';
 import { freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, unlocked } from '../../core/tsx-tracks.ts';
@@ -35,13 +38,14 @@ function topOf(tree: TsxTree, name: string): { el: TsxEl; path: string[]; track?
 export function tsxPasteElements(
   ctx: Context,
   rel: string,
-  i: { elements: string[]; from?: string; at?: number; track?: string; overwrite?: boolean; free?: boolean; insert?: boolean },
+  i: { elements: string[]; from?: string; fromVersion?: string; at?: number; track?: string; overwrite?: boolean; free?: boolean; insert?: boolean },
 ) {
   const dir = ctx.project.dir;
   const fromRel = i.from === undefined ? rel : tsxOf(ctx, { composition: i.from });
   if (!fromRel) throw new Error(FROM_TSX);
-  const source = readTsx(dir, fromRel).tree;
-  let tree = fromRel === rel ? source : readTsx(dir, rel).tree;
+  const version = copyVersion(ctx.project, i.fromVersion);
+  const source = version ? parseTsx(show(ctx.project, version, fromRel) as string) : readTsx(dir, fromRel).tree;
+  let tree = !version && fromRel === rel ? source : readTsx(dir, rel).tree;
   const tracks = isTrackTree(tree);
   if (!tracks && (i.track !== undefined || i.overwrite || i.free || i.insert))
     throw new Error('track, overwrite, insert and free are for track compositions: in a layer composition elements may overlap');
@@ -52,6 +56,10 @@ export function tsxPasteElements(
     if ('why' in w) throw refused(w);
     return { ...t, w };
   });
+  if (!tracks && !isTrackTree(source)) {
+    const stack = source.root[0]!.children;
+    picked.sort((a, b) => stack.indexOf(a.el) - stack.indexOf(b.el));
+  }
   if (i.insert && picked.length !== 1) throw new Error('insert pastes one element at a time');
   const first = Math.min(...picked.map((p) => p.w.start));
   const last = Math.max(...picked.map((p) => p.w.end));
@@ -69,7 +77,7 @@ export function tsxPasteElements(
   };
   const onto = tracks ? picked.map(trackFor) : [];
   // what the copies draw that the file imports
-  if (fromRel !== rel) for (const top of source.tops) if (!tree.tops.some((t) => t.id === top.id)) tree = { ...tree, tops: [...tree.tops, top] };
+  if (fromRel !== rel || version) for (const top of source.tops) if (!tree.tops.some((t) => t.id === top.id)) tree = { ...tree, tops: [...tree.tops, top] };
   const how = i.overwrite ? 'overwrite' : i.insert ? 'insert' : i.free ? 'free' : null;
   const answer: TimedElement[] = [];
   const removed: string[] = [];
@@ -81,9 +89,8 @@ export function tsxPasteElements(
     tree = { ...tree, root: swapAt(tree.root, parent.split('/'), (e) => ({ ...e, children: [...e.children, copy] })) };
     const here = `${parent}/${copy.id}`;
     const start = Math.round((at + p.w.start - first) * fps) / fps;
-    tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'start', value: attrSource(round(start)) }));
-    if (p.w.end - p.w.start !== Infinity)
-      tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'duration', value: attrSource(round(p.w.end - p.w.start)) }));
+    tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'start', value: attrSource(start) }));
+    if (p.w.end - p.w.start !== Infinity) tree = ok(editTree(tree, { edit: 'attr', element: here, attr: 'duration', value: attrSource(p.w.end - p.w.start) }));
     if (tracks && how) {
       const l = land(tree, id, onto[k]!, how);
       tree = l.tree;
