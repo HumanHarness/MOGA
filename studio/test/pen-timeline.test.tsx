@@ -59,10 +59,12 @@ test('the shape tool uses the same refresh after a successful write', async () =
   await app.waitFor('id:timeline-head-row-' + layers(app)[0]);
 });
 
-// SEED=2307 STEPS=60 nsh test --target web test/pen-timeline.test.tsx
-const seed = Number(process.env.SEED ?? 2307);
-const steps = Number(process.env.STEPS ?? 60);
-test('timeline rows follow the committed drawing under reordered replies, seed ' + seed, async () => {
+// MOGA_TEST_SEED=2307 MOGA_TEST_STEPS=60 nsh test --target web test/pen-timeline.test.tsx
+const seed = Number(process.env.MOGA_TEST_SEED ?? 2307);
+const steps = Number(process.env.MOGA_TEST_STEPS ?? 60);
+test('timeline rows follow the committed drawing under reordered replies, seed ' + seed + ', steps ' + steps, async () => {
+  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Error('MOGA_TEST_SEED must be an unsigned 32-bit integer');
+  if (!Number.isSafeInteger(steps) || steps < 1) throw new Error('MOGA_TEST_STEPS must be a positive integer');
   const app = await drawing('light');
   const press = (key: string) => app.keyboard.press(key);
   await press('f5');
@@ -122,6 +124,6 @@ test('timeline rows follow the committed drawing under reordered replies, seed '
       expect(new Set(trace).size).toBe(Object.keys(keys).length);
     }
   } catch (error) {
-    throw new Error('SEED=' + seed + ' STEPS=' + steps + ' ' + trace.join(' ') + ': ' + String(error));
+    throw new Error('MOGA_TEST_SEED=' + seed + ' MOGA_TEST_STEPS=' + steps + ' ' + trace.join(' ') + ': ' + String(error));
   }
 });
