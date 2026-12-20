@@ -58,7 +58,10 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
     if ((e.type === 'written' || e.type === 'refused') && before.flight && !before.flight.read && before.flight.n === e.n) answers(1, e.type === 'written');
     // a file that could not be read refuses the edits still to send; another file opened drops the edits of this one
     if (e.type === 'unread' && after.phase === 'failed') answers(w.edits.length, false);
-    if (before.path !== after.path) answers(w.edits.length, false);
+    if (before.path !== after.path && e.type !== 'rename') {
+      answers(w.edits.length, false);
+      tsxLines.set(null);
+    }
     if (before.path !== after.path || after.phase === 'failed') w.onRead = undefined;
     if (after.tree && w.onRead) {
       const run = w.onRead;
@@ -83,7 +86,9 @@ function send(o: TsxSend, s: Win) {
   if (o.type === 'read')
     void op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { path: o.path }, s).then(
       (r) => (
-        s.run(() => tsxLines.set({ text: r.text, lines: r.lines })),
+        s.run(() => {
+          if (tsxState().flight?.n === o.n) tsxLines.set({ text: r.text, lines: r.lines });
+        }),
         tsxEvent({ type: 'read', n: o.n, tree: r.tree, text: r.text, places: r.places ?? null }, s)
       ),
       (err) => tsxEvent({ type: 'unread', n: o.n, why: why(err) }, s),
@@ -135,7 +140,9 @@ function send(o: TsxSend, s: Win) {
             );
     void written.then(
       (r) => (
-        s.run(() => tsxLines.set({ text: r.text, lines: r.lines })),
+        s.run(() => {
+          if (tsxState().flight?.n === o.n) tsxLines.set({ text: r.text, lines: r.lines });
+        }),
         tsxEvent({ type: 'written', n: o.n, tree: r.tree, text: r.text, places: r.places }, s)
       ),
       (err) => tsxEvent({ type: 'refused', n: o.n, why: why(err) }, s),

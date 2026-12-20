@@ -13,6 +13,9 @@ import { editTsx, tsxOpen } from './tsx-open';
 type Bounds = { x: number; y: number; w: number; h: number };
 type Draft = { file: string; tag: Shape; start: number; x: number; y: number; bounds: Bounds | null };
 const draft = scoped<Draft | null>(null);
+export function moveShape(from: string, to: string) {
+  draft.update((d) => (d?.file === from ? { ...d, file: to } : d));
+}
 export function cancelShape() {
   const held = !!draft();
   draft.set(null);

@@ -370,6 +370,13 @@ export const activeTab = scopedComputed(() => tabs()[active()] ?? null);
 /** The composition the timeline panel shows: the one on screen, or a composition in TSX by its file's path (the operations
  * take either: ops/registry/tsx-ops.ts), whose layers open into their nodes (docs/decisions/nodes.md TB9). */
 export const timelineComposition = scopedComputed(() => composition() || (activeTab()?.kind === 'tsx' ? activeTab()!.name : ''));
+export function moveTabView(from: Tab, to: Tab) {
+  const saved = views().get(keyOf(from));
+  if (saved) {
+    views().delete(keyOf(from));
+    views().set(keyOf(to), saved);
+  }
+}
 function keep() {
   const cur = tabs()[active()];
   if (cur) views().set(keyOf(cur), { playhead: playhead(), selection: selection() });

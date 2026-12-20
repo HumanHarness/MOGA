@@ -172,3 +172,20 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     assert.equal(ended, made, 'every edit made was written or refused');
   });
 }
+
+test('a rename invalidates an old read but keeps edits in order and waits for an outstanding write', () => {
+  const [reading] = step(CLOSED, { type: 'open', path: 'compositions/a.tsx' });
+  const path = 'compositions/b.tsx';
+  const [renamed, requests] = step(reading, { type: 'rename', path });
+  assert.deepEqual(requests, [{ type: 'read', path, n: 2 }]);
+  assert.equal(step(renamed, { type: 'unread', n: 1, why: 'gone' })[0], renamed);
+  const [ready] = step(reading, { type: 'read', n: 1, text: 'a', tree: tree('a') });
+  const edit = (value: string): TsxEvent => ({ type: 'edit', edit: { set: { element: 'title', attr: 'text', value } } });
+  const [writing] = step(ready, edit('first'));
+  const [queued] = step(writing, edit('second'));
+  const [moved, out] = step(queued, { type: 'rename', path });
+  assert.deepEqual(out, []);
+  const [second, sent] = step(moved, { type: 'written', n: 2, text: 'one', tree: tree('one') });
+  assert.deepEqual(sent, [{ type: 'write', path, n: 3, edit: { set: { element: 'title', attr: 'text', value: 'second' } } }]);
+  assert.deepEqual(step(second, { type: 'written', n: 3, text: 'two', tree: tree('two') })[1], [{ type: 'read', path, n: 4 }]);
+});

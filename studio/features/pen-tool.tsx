@@ -1,4 +1,4 @@
-import { ShapeOverlay, cancelShape, shapePress, shapeMove, shapeRelease } from './shape-tool';
+import { ShapeOverlay, cancelShape, moveShape, shapePress, shapeMove, shapeRelease } from './shape-tool';
 import { Canvas, token } from 'nsh';
 import { anchor, defaultPen, inLayer, pathAttrs, segments, type Anchor, type XY } from '../../core/pen.ts';
 import { freeId } from '../../core/tsx-tree.ts';
@@ -19,6 +19,10 @@ type Draft = { file: string; start: number; layer: string | null; points: Anchor
 const draft = scoped<Draft | null>(null);
 export const penStyle = scoped(defaultPen);
 export const drawingPath = () => !!current();
+export function moveDrawing(from: string, to: string) {
+  draft.update((d) => (d?.file === from ? { ...d, file: to } : d));
+  moveShape(from, to);
+}
 export function resetPen() {
   cancelShape();
   cancelEdit();

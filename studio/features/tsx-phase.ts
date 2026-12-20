@@ -78,6 +78,7 @@ export type TsxState = {
 export type TsxEvent =
   | { type: 'open'; path: string }
   | { type: 'close' }
+  | { type: 'rename'; path: string }
   /** The file may have changed (live sync, an agent, the history): read it again. `after`: the number of the last
    * request sent when the change was heard; a read sent after that (lastRead above it) answers the file with the change,
    * so none more is owed. Without it, read again whatever was sent. */
@@ -140,6 +141,11 @@ export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
       if (s.path === e.path) return [s, []];
       // another file: nothing of the one before is kept but the count, so its late answer is dropped
       return send({ ...CLOSED, path: e.path, phase: 'reading', asked: s.asked, lastRead: s.lastRead });
+    case 'rename':
+      // Discard a read of the old path. A write already sent still gets its answer,
+      // and the rest of the queue goes to the new path before the next read.
+      if (!s.path || s.path === e.path) return [s, []];
+      return send({ ...s, path: e.path, flight: s.flight?.read ? null : s.flight, owed: true });
     case 'close':
       return [{ ...CLOSED, asked: s.asked, lastRead: s.lastRead }, []];
     case 'reread':

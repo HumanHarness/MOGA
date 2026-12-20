@@ -10,7 +10,7 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`a new project opens on its main composition (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', {
+    const app = await open('./tsx-follow-entry.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
@@ -44,4 +44,35 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('text:主合成')).toBe(true);
     await app.wait(800);
     await app.screenshot(out(`new-project-${colorScheme}`));
+
+    await app.rightClick(`id:tab-handle-${main}`);
+    await app.waitFor('id:tab-menu-pin');
+    await app.press('id:tab-menu-pin');
+    const pin = `id:pin-handle-${main}`;
+    await app.waitFor(pin);
+    await app.hover('id:rail-chat');
+    await app.wait(500);
+    await app.screenshot(out(`pin-${colorScheme}`));
+    const label = app.layout(`id:pin-name-${main}`)!;
+    const grid = app.layout('id:pin-scroll')!;
+    expect(label.y + label.height <= grid.y + grid.height + 1).toBe(true);
+    await app.keyboard.press('f6');
+    const next = 'id:pin-handle-tsx-compositions/intro.tsx';
+    await app.waitFor(next, { timeout: 10000 });
+    expect(app.shows(pin)).toBe(false);
+    expect(app.accessibility(next)?.label).toBe('主合成');
+    expect(app.accessibility(next)?.selected).toBe(true);
+    await app.keyboard.press('f8');
+    await app.waitUntil(() => app.accessibility(next)?.selected === false);
+    await app.press(next);
+    await app.waitUntil(() => app.accessibility(next)?.selected === true);
+    await app.wait(600);
+    await app.screenshot(out(`rename-${colorScheme}`));
+    await app.keyboard.press('f7');
+    await app.waitFor(next, { state: 'gone', timeout: 10000 });
+    await app.wait(500);
+    await app.keyboard.press('f9');
+    await app.waitUntil(() => !!app.storage()['test.remaining']);
+    expect(JSON.parse(app.storage()['test.remaining']!)).toEqual([0, 0, 0, 0, 0, null, false]);
+    expect(app.shows('id:error-notice')).toBe(false);
   }, 60000);

@@ -13,7 +13,7 @@ import { bind, here } from '../scope';
 import { noteHandle } from '../ui/collapse';
 import { clearHover } from './element-hover';
 import { active, openTab, tabs } from '../store';
-import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
+import { boxOf, columnRef, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
 import { columnSizes } from './preview-layout';
 import { secondPress } from './double-press';
@@ -142,7 +142,7 @@ function TabColumn(props: { side: 'left' | 'right' }) {
   const open = () => (elementsShown() && elementsOpen()) || paramsShown() || tsxShown() || sourceShown();
   const sizes = () => columnSizes(height() - 8, needs(), tabsShare(), open());
   // Keep room for one open tab and the add/side buttons, even with many pins.
-  const pinHeight = () => Math.max(0, (under() ? sizes().top : height()) - (iconsOnly() ? 120 : 90));
+  const pinHeight = () => Math.max(0, (under() ? sizes().top : height()) - listNeeds(40) - 8 - 4);
   const topClick = clicks(() => {
     if (secondPress('preview-split')) queueMicrotask(() => setTabs({ share: null }));
   });
@@ -175,7 +175,7 @@ function TabColumn(props: { side: 'left' | 'right' }) {
       >
         <ResizablePanel size={under() ? sizes().top : null} minSize={sizes().topMin} maxSize={under() ? sizes().topMax : null} fixed={under()} class="flex">
           <View class="min-h-0 flex-1 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-low pb-(--space-2)" testID="tab-column-tabs">
-            <Scroll class="shrink-0 grow-0" style={{ maxHeight: pinHeight() }}>
+            <Scroll testID="pin-scroll" class="shrink-0 grow-0" style={{ maxHeight: pinHeight() }}>
               <View onLayout={bind((e) => grid.set(e.bounds.size.height))}>
                 <PinGrid room={pinHeight()} />
               </View>
@@ -246,11 +246,12 @@ function PinGrid(props: { room: number }) {
       {pins().map((p) => {
         const key = pinKey(p);
         const drag = pinDrag(p, dragged);
+        const remember = columnRef(columnRefs().cells, key);
         const mine = spot(`pin-${key}`, undefined, { drag });
         return (
           <View
             ref={bind((r: ViewRef) => {
-              columnRefs().cells.set(key, r);
+              remember(r);
               mine?.(r);
             })}
             style={{ width: cellW(), height: cellH() }}

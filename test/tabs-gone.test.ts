@@ -96,3 +96,31 @@ test('a rename points a composition tab and its element tabs at the new name, no
   assert.equal(renamedTab(asset, 'composition', 'main', 'promo'), asset);
   assert.deepEqual(renamedTab(asset, 'asset', 'main', 'promo'), { kind: 'asset', name: 'promo' });
 });
+
+test('a TSX rename rewrites the root id, follows chains and leaves same-named components alone', () => {
+  const main = { kind: 'composition', name: 'main' } as const;
+  const tab = { kind: 'tsx', name: 'compositions/main.tsx' };
+  const component = { kind: 'tsx', name: 'components/main.tsx' };
+  assert.deepEqual(missing([tab, component, tab], has([])), [main]);
+  assert.ok(shows(tab, main));
+  assert.ok(!shows(component, main));
+  assert.equal(renamedTab(component, 'composition', 'main', 'intro'), component);
+  assert.equal(renamedTab(tab, 'composition', 'main', 'intro').name, 'compositions/intro.tsx');
+  const rename = {
+    op: 'rename',
+    changes: [
+      { path: tab.name, before: 'old', after: null },
+      { path: 'compositions/intro.tsx', before: null, after: 'new' },
+      { path: 'compositions/intro.graph.json', before: null, after: 'layout' },
+      { path: 'compositions/parent.tsx', before: 'a', after: 'b' },
+    ],
+  };
+  assert.equal(renamedTo(main, [rename], has(['intro'])), 'intro');
+  assert.equal(renamedTo(main, [{ op: 'rename', ...moved('compositions/intro.tsx', 'compositions/end.tsx') }, rename], has(['end'])), 'end');
+  assert.equal(renamedTo(main, [{ ...rename, op: 'put_composition' }], has(['intro'])), undefined);
+  assert.equal(
+    renamedTo(main, [{ ...rename, changes: [...rename.changes, { path: 'compositions/other.tsx', before: null, after: 'x' }] }], has(['intro', 'other'])),
+    undefined,
+  );
+  assert.equal(renamedTo(main, [{ changes: [{ path: 'compositions/intro.tsx', before: 'new', after: null }] }, rename], has(['intro'])), undefined);
+});

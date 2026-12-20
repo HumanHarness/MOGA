@@ -2,7 +2,7 @@
 // pinned to the top of the tab column, where it stays, in the order the person put it, after its tab is closed. A
 // pinned tab that is open shows there instead of in the list of open tabs. Kept on this device for each project
 // (`moga.pins.<project>`).
-import { Storage, type ViewRef } from 'nsh';
+import { cleanup, Storage, type ViewRef } from 'nsh';
 import { projectId } from '../api';
 import { here, perScope, scoped, scopeEffect } from '../scope';
 import { info, tabs, type Tab } from '../store';
@@ -72,6 +72,17 @@ export const columnRefs = perScope(() => ({
   list: undefined as ViewRef | undefined,
   tabs: new Map<string, ViewRef>(),
 }));
+// A replaced row may already have registered the same key when its predecessor unmounts.
+export function columnRef(rows: Map<string, ViewRef>, key: string) {
+  let mine: ViewRef | undefined;
+  cleanup(() => {
+    if (mine && rows.get(key) === mine) rows.delete(key);
+  });
+  return (r: ViewRef) => {
+    mine = r;
+    rows.set(key, r);
+  };
+}
 export type Box = { x: number; y: number; w: number; h: number };
 export const inside = (b: Box | null | undefined, p: { x: number; y: number }) => !!b && p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h;
 export async function boxOf(r: ViewRef | undefined): Promise<Box | null> {
