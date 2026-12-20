@@ -48,6 +48,8 @@ pub struct Playback {
     playing: bool,
     /// when playing started, on the host's clock: set by the first draw playing
     started: Option<Duration>,
+    /// Latest accepted display prediction within this play, independent of card corrections.
+    target: Option<Duration>,
     /// whether the clips of the first half second were cued since the last play
     cued: bool,
     /// plays round from the end to the start, never stopping
@@ -76,17 +78,22 @@ impl Playback {
         }
     }
 
+    fn reset_clock(&mut self) {
+        self.started = None;
+        self.target = None;
+        self.laps = 0;
+        self.paced = None;
+    }
+
     /// Shows `t` (seconds) while paused; playing, plays on from it.
     pub fn seek(&mut self, t: f64) {
         self.from = t.max(0.0);
-        self.started = None;
-        self.paced = None;
+        self.reset_clock();
     }
 
     /// Plays from where the play started again, with its clips cued again (a play asked while playing).
     pub fn restart(&mut self) {
-        self.started = None;
-        self.paced = None;
+        self.reset_clock();
         self.cued = false;
     }
 
@@ -101,8 +108,7 @@ impl Playback {
             return false;
         }
         self.playing = playing;
-        self.started = None;
-        self.paced = None;
+        self.reset_clock();
         // a new play starts at the pace its frames allowed last, rather than catch up to it over half a second of
         // holds
         self.pace = self.aim;
@@ -123,9 +129,9 @@ impl Playback {
 
     /// Plays on a clock outside the host's, while playing in real time: the film is at `t` at `clock` on the host's
     /// clock, by that one (the sound card's, which the sound plays by: #2227). The next [`Self::now`] at `clock`
-    /// answers `t`, and if that clock stops telling, the host's runs on from it. Exact playing keeps its own pace.
+    /// answers `t` for a new target (old or repeated predictions are ignored), and if that clock stops telling, the host's runs on from it. Exact playing keeps its own pace.
     pub fn follow(&mut self, clock: Duration, t: f64) {
-        if !self.playing || self.paced.is_some() {
+        if !self.playing || self.paced.is_some() || self.target.is_some_and(|last| clock <= last) {
             return;
         }
         let ahead = t - self.from;
@@ -176,6 +182,11 @@ impl Playback {
         if !self.playing {
             return now;
         }
+        // A prediction can move earlier or give way to the render instant.
+        // Keep elapsed time measured from started, and never charge exact
+        // playing for the same interval twice when predictions recover.
+        let clock = clock.max(self.target.unwrap_or(clock));
+        self.target = Some(clock);
         let started = *self.started.get_or_insert(clock);
         let mut t = self.from + clock.saturating_sub(started).as_secs_f64();
         if self.looping {
@@ -206,8 +217,7 @@ impl Playback {
         now.t = t;
         if t >= duration {
             self.playing = false;
-            self.started = None;
-            self.paced = None;
+            self.reset_clock();
             self.from = duration;
             now.ended = true;
         }
@@ -741,3 +751,6 @@ mod tests {
         assert_eq!(p.cue(&mut painter, &comp, 0.0, until), Some(true));
     }
 }
+
+#[cfg(test)]
+mod targets;

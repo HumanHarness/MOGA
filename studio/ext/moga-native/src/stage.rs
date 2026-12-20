@@ -717,6 +717,10 @@ pub struct Stage {
     pickable: JsonValue,
     /// the play's clock on the view's (`GpuFrame::time`), and whether its clips were cued since the last load or play
     playback: Playback,
+    /// Map Instant to the view clock once. Sampling elapsed and Instant
+    /// afresh each draw makes even equal predictions disagree.
+    view_epoch: Option<Instant>,
+    last_target: Option<Instant>,
     /// the Studio's newest frame request, answered with `shown` once a frame is drawn for it
     request: Option<i64>,
     /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
@@ -1137,6 +1141,27 @@ impl Stage {
         }
     }
 
+    fn display_time(
+        &mut self,
+        begun: Instant,
+        elapsed: Duration,
+        prediction: Option<Instant>,
+        rendered: Instant,
+    ) -> (Instant, Duration) {
+        let epoch = *self
+            .view_epoch
+            .get_or_insert_with(|| begun.checked_sub(elapsed).unwrap_or(begun));
+        let mut shown_at = prediction.unwrap_or(rendered);
+        if self.playback.started().is_some() {
+            // An off-link wake may precede the previous prediction. Give
+            // the speaker and the picture the same time even on that wake.
+            shown_at = shown_at.max(self.last_target.unwrap_or(shown_at));
+        }
+        self.last_target = Some(shown_at);
+        let clock = shown_at.saturating_duration_since(epoch);
+        (shown_at, clock)
+    }
+
     /// The time to draw: the paused time, or where playing has got to on the view's clock.
     fn now(&mut self, clock: Duration, events: &mut Vec<(&'static str, JsonValue)>) -> f64 {
         let duration = self.comp().map_or(0.0, |c| c.duration);
@@ -1167,6 +1192,18 @@ impl Stage {
         let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
         frame_start(now.t, fps)
     }
+}
+
+fn image_frame(t: f64, fps: f64, duration: Option<f64>) -> i64 {
+    let frame = (t * fps + 1e-6).floor() as i64;
+    duration.map_or(frame, |d| frame.min(((d * fps).ceil() as i64 - 1).max(0)))
+}
+
+#[test]
+fn end_redraw_uses_the_final_image() {
+    assert_eq!(image_frame(80., 30., Some(80.)), 2399);
+    assert_eq!(image_frame(80.01, 30., Some(80.01)), 2400);
+    assert_eq!(image_frame(0., 30., Some(0.)), 0);
 }
 
 impl GpuRenderer for Stage {
@@ -1318,15 +1355,8 @@ impl GpuRenderer for Stage {
         self.answer(&mut events);
         // when this frame reaches the screen (#2225): the film shown is the one due then, and the sound is told where
         // the film is then. Where NSH cannot tell, it is shown once drawn.
-        let rendered = Instant::now();
-        let shown_at = frame.shown_at().unwrap_or(rendered);
-        let clock = if shown_at >= rendered {
-            frame.time() + shown_at.duration_since(rendered)
-        } else {
-            frame
-                .time()
-                .saturating_sub(rendered.duration_since(shown_at))
-        };
+        let (shown_at, clock) =
+            self.display_time(begun, frame.time(), frame.shown_at(), Instant::now());
         let exact = !self.real_time_now();
         // playing in real time with sound, the sound card is the clock (#2227): the picture shows where the card is
         // when it is shown, and the sound is never moved. Only once the play has drawn a frame (a play or seek
@@ -1423,7 +1453,10 @@ impl GpuRenderer for Stage {
         if let Some(pages) = &mut self.pages {
             pages.take(&session.handed, &mut events);
         }
-        let film = (t * rate.num as f64 / rate.den.max(1) as f64 + 1e-6).floor() as i64;
+        // The ended event and playhead own the duration. The image at that
+        // boundary is still the final frame, including on paused redraws.
+        let fps = rate.num as f64 / rate.den.max(1) as f64;
+        let film = image_frame(t, fps, session.comp.as_ref().map(|c| c.duration));
         let at = At {
             frame: film,
             rate: *rate,
@@ -1709,6 +1742,69 @@ impl GpuRenderer for Stage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wake_between_predictions_and_a_seek() {
+        let mut stage = Stage::new();
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let shown = start + ms(27);
+        stage.playback.set_playing(true);
+        let first = stage.display_time(start, ms(0), Some(shown), start);
+        stage.playback.now(first.1, 80., None);
+        assert_eq!(
+            stage.display_time(start + ms(7), ms(6), None, start + ms(8)),
+            first
+        );
+        assert_eq!(
+            stage.display_time(start + ms(14), ms(12), Some(shown), start + ms(15)),
+            first
+        );
+        stage.set_prop("t", Some(&json!(0.5)));
+        assert_eq!(
+            stage
+                .display_time(start + ms(21), ms(20), None, start + ms(22))
+                .1,
+            ms(22)
+        );
+    }
+
+    #[test]
+    fn playback_boundaries_and_session_release() {
+        for cycle in 0..10 {
+            let mut stage = Stage::new();
+            let mut session = Session::new(false);
+            session.comp = format::compile(r#"export default (<Composition id="c" width={40} height={40} fps={30} duration={80}></Composition>);"#).comp;
+            let held = std::rc::Rc::downgrade(&session.handed);
+            stage.shown = Some(Loaded {
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: false,
+            });
+            let mut events = vec![];
+            stage.set_prop("playing", Some(&json!(true)));
+            let at = Duration::from_micros;
+            stage.now(at(0), &mut events);
+            stage.last = Some((56, (40, 40), None, None));
+            assert_eq!(stage.now(at(1910255), &mut events), 57. / 30.);
+            // A repeated or earlier prediction cannot stop a play.
+            assert_eq!(stage.now(at(1903306), &mut events), 57. / 30.);
+            assert!(stage.playback.playing() && events.is_empty());
+            stage.set_prop("playing", Some(&json!(false)));
+            stage.set_prop("t", Some(&json!(56. / 30.)));
+            stage.set_prop("playing", Some(&json!(true)));
+            assert_eq!(stage.now(at(1945000), &mut events), 56. / 30.);
+            if cycle % 2 == 0 {
+                stage.now(at(81945000), &mut events);
+                stage.now(at(81952000), &mut events);
+                assert_eq!(events.len(), 1);
+                assert_eq!(events[0].0, "ended");
+                assert!(!stage.playback.playing());
+            }
+            drop(stage);
+            assert!(held.upgrade().is_none());
+        }
+    }
 
     #[test]
     fn a_tune_is_set_in_place_whole_or_not_at_all() {
