@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { download, type Download } from './download.ts';
+import { download, type Download, type Priority } from './download.ts';
 import { CHUNK } from './package-format.ts';
 import { openPiece, SEAL_OVERHEAD, type Seal } from './seal.ts';
 
@@ -22,6 +22,7 @@ export type ChunkSource = { url: (chunk: string) => string; key: (chunk: string)
 export type FetchOptions = {
   seal?: Seal | null;
   signal?: AbortSignal;
+  priority?: Priority;
   onProgress?: (d: Download) => void;
   /** each new byte of the chunks as it comes (a large file moves a bar while it downloads, not only once it is in) */
   onBytes?: (n: number) => void;
@@ -56,6 +57,7 @@ export async function fetchTo(into: string, rel: string, f: ChunkedFile, from: C
         label: o.label ?? rel,
         ...(o.project ? { project: o.project } : {}),
         ...(from.headers ? { headers: from.headers } : {}),
+        priority: o.priority,
         sha256: c,
         key: from.key(c),
         maxBytes: CHUNK + SEAL_OVERHEAD,

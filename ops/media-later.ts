@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { inflateSync } from 'fflate';
-import { download, downloadGroup, type Download } from './download.ts';
+import { download, downloadGroup, type Download, type Priority } from './download.ts';
 import { authed } from './hub-session.ts';
 import { trySealOf } from './seal.ts';
 import { fetchTo } from './chunk-fetch.ts';
@@ -106,7 +106,10 @@ export const laterKey = (rel: string) => `later:${rel}`;
 
 /** Downloads the files still to come (only `only` when given) into the project, one after another; a file is written
  * whole or not at all, and leaves the list once it is in. Returns what came in. */
-export async function fetchLater(dir: string, o: { only?: string; signal?: AbortSignal; onProgress?: (d: Download) => void } = {}): Promise<FetchedMedia[]> {
+export async function fetchLater(
+  dir: string,
+  o: { only?: string; background?: boolean; signal?: AbortSignal; onProgress?: (d: Download) => void } = {},
+): Promise<FetchedMedia[]> {
   const todo = mediaLater(dir).filter((x) => !o.only || x.path === o.only);
   if (o.only && !todo.length && !fs.existsSync(path.join(dir, ...o.only.split('/'))))
     throw new Error(`${o.only} is not coming into this project (fetch_media lists what is)`);
@@ -122,7 +125,8 @@ export async function fetchLater(dir: string, o: { only?: string; signal?: Abort
     // written beside its place a chunk at a time (cloud-fetch.ts), never held whole, and moved in once whole
     const tmp = tempBeside(f);
     try {
-      await fetchInto(tmp, x, name, path.resolve(dir), group.signal, (n) => group.add(n));
+      await fetchInto(tmp, x, name, path.resolve(dir), group, o.only && !o.background ? 'now' : 'later');
+      group.signal.throwIfAborted();
       if (!listed(x)) {
         fs.rmSync(tmp, { force: true });
         group.end();
@@ -146,12 +150,14 @@ export async function fetchLater(dir: string, o: { only?: string; signal?: Abort
 
 /** Fetches x into tmp, a new file beside its place: a zip entry (at most a package's size) whole, cloud chunks one at a
  * time. */
-async function fetchInto(tmp: string, x: Later, label: string, project: string, signal: AbortSignal, add: (n: number) => void): Promise<void> {
+async function fetchInto(tmp: string, x: Later, label: string, project: string, group: ReturnType<typeof downloadGroup>, priority: Priority): Promise<void> {
+  const { signal, add, childStatus } = group;
   const s = x.from;
   fs.mkdirSync(path.dirname(tmp), { recursive: true });
   if ('zip' in s) {
     let seen = 0;
     const heard = (d: Download) => {
+      childStatus(d.status);
       if (d.received > seen) add(Math.round(((d.received - seen) * x.size) / s.length));
       seen = Math.max(seen, d.received);
     };
@@ -163,6 +169,7 @@ async function fetchInto(tmp: string, x: Later, label: string, project: string, 
       check: (b) => void zipEntry(b, s, x.size),
       onProgress: heard,
       signal,
+      priority,
     });
     return fs.writeFileSync(tmp, zipEntry(raw, s, x.size), { flag: 'wx' });
   }
@@ -183,7 +190,7 @@ async function fetchInto(tmp: string, x: Later, label: string, project: string, 
       ...('cloud' in s ? { headers: authed() } : {}),
     },
     // one's own end-to-end encrypted project's chunks come sealed (seal.ts); plain ones are taken as they are
-    { label, project, signal, onBytes: add, seal: 'cloud' in s ? trySealOf(project) : null },
+    { label, project, signal, priority, onProgress: (d) => childStatus(d.status), onBytes: add, seal: 'cloud' in s ? trySealOf(project) : null },
   );
 }
 
