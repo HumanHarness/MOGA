@@ -21,20 +21,9 @@ import { fingerprint, thisDevice } from './device.ts';
 import { mediaTable, setUpload, withCopies, type MediaUpload } from './media-ids.ts';
 import { liveMediaFrom } from './media-away.ts';
 import { hubStatus, hubUrl, session, token } from './hub.ts';
-import {
-  bindingOf,
-  cloudProjects,
-  cloudSave,
-  deleteCloudProject,
-  fetchBytes,
-  fetchFile,
-  firstSaveRunning,
-  reserveFile,
-  unbind,
-  uploadFile,
-  type Progress,
-} from './cloud.ts';
+import { bindingOf, cloudProjects, cloudSave, deleteCloudProject, firstSaveRunning, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
 import { liveDownload } from './cloud-files.ts';
+import { fetchFile } from './cloud-fetch.ts';
 import { home, idOf, onMoved } from './projects.ts';
 import { projectE2ee, sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
@@ -258,7 +247,7 @@ export function hubMedia(
             .then(() => uploadFile(abs, rel, f, { progress: (p) => progress(p.done, p.total ?? f.size), seal })),
         )
         .then(() => {}),
-    fetch: (rel, f, progress, halted) => {
+    fetch: (rel, f, into, progress, halted) => {
       let done = 0;
       const onBytes = (n: number) => progress?.((done += n));
       const seal = dir ? trySealOf(dir) : null;
@@ -266,7 +255,7 @@ export function hubMedia(
       // the whole file again for nothing); the copy keeps it on its way and tries again (live-copy.ts fetch)
       if (dir && !seal && projectE2ee(dir)) return Promise.reject(new Error(`${rel} is end-to-end encrypted and this device has no key for it`));
       // a shared view reads by its link's token, not the person's own access to the room
-      const fetch = () => (share ? fetchFile(`share=${share}`, rel, f, { onBytes, seal }) : fetchBytes(room, rel, f, { onBytes, seal }));
+      const fetch = () => fetchFile(share ? `share=${share}` : room, rel, f, into, { onBytes, seal });
       return liveDownload(dir, rel, f, fetch, halted);
     },
     // cleared as for a full space: once its upload is under way (reserveFile)

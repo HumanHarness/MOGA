@@ -170,7 +170,9 @@ async function bench(scale: keyof typeof SCALES) {
     let evicted = 0;
     for (const f of media) if (await c.sync.evict(f)) evicted++;
     await measure('redownload', bringAll, () => ({ evicted }));
-    for (const f of media) if (synced(cDir)[f] !== want[f]) throw new Error(`${f} came back different`);
+    // the folder's hashes once, not once per file (846 whole looks at 3.3 GB at the large scale)
+    const back = synced(cDir);
+    for (const f of media) if (back[f] !== want[f]) throw new Error(`${f} came back different`);
     a.stop();
     c.stop();
   } finally {
