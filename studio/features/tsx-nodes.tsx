@@ -162,9 +162,6 @@ export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly();
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 
-/** The engine's value of node/attr at the playhead for the rows open now (tsx-engine-values.ts). */
-const engineValue = (node: string, attr: string) => engineValueAt(node, attr, inspected());
-
 export function TsxNodes() {
   return (
     <If when={tsxShown()}>
@@ -517,7 +514,7 @@ function LayerRow(props: { layer: TsxEl }) {
               <If when={sound() && composition() && !viewOnlyNow() && !keys()}>
                 <EffectAdd id={props.layer.id} />
               </If>
-              <If when={props.layer.tag === 'Layer' && !viewOnlyNow() && !keys()}>
+              <If when={(props.layer.tag === 'Layer' || props.layer.tag === 'Text') && !viewOnlyNow() && !keys()}>
                 <LayerEffectAdd layer={props.layer} />
               </If>
               <If when={own() && !keys() && canSwitchDepth(props.layer)}>
@@ -701,6 +698,7 @@ export function ValueRow(props: RowProps & { graph?: boolean; nested?: boolean }
   const id = () => `${props.graph ? 'graph' : 'tsx'}-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
   const element = () => (props.layer ? props.layer + '/' + props.node : props.node);
+  const engineValue = (name: string) => engineValueAt(element(), name, inspected());
   const x = () => byName().get(element() + '/' + props.name);
   const control = computed(() => propertyControl(tsxState().tree, element(), props.tag, props.name, v(), x()));
   const state = rows(),
@@ -714,7 +712,7 @@ export function ValueRow(props: RowProps & { graph?: boolean; nested?: boolean }
   const baking = signal(false);
   // Until the engine answers (or where it cannot), the preview says whether it is a number.
   const bakeable = () => {
-    const now = engineValue(props.node, props.name);
+    const now = engineValue(props.name);
     return !viewOnlyNow() && props.src.includes('=>') && (now === null || now === undefined || typeof now === 'number');
   };
   /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */

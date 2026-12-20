@@ -466,7 +466,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('delete_elements', {
     fr: 'FR1',
     description:
-      "Delete elements as the timeline's Delete does, in one change (one undo brings them all back). ripple (Shift+Delete, track compositions only): what comes after each on every track that syncs (and its own) moves earlier by its length, closing the gap. Refused on a locked track or element (or, with ripple, when it would move a locked one or run an element into another), and for a part of a sequence. base: the version it was worked out on. Answers the elements deleted (and with ripple the ones it moved).",
+      "Delete elements as the timeline's Delete does, in one change (one undo brings them all back). ripple (Shift+Delete, track compositions only): what comes after each on every track that syncs (and its own) moves earlier by its length, closing the gap. Refused on a locked track or element (or, with ripple, when it would move a locked one or run an element into another), and for a part of a sequence. base: the version it was worked out on. With cut, only top-level layers can be deleted and fromVersion keeps the source for paste_elements. Answers the elements deleted (and with ripple the ones it moved).",
     mutates: true,
     run(ctx, i) {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -475,6 +475,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
       const length = raw.meta?.duration !== undefined ? fr(raw.meta.duration) : c.frames;
       const tracks = isTrackComposition(raw);
+      if (i.cut && tracks) throw new Error('cut is for layer compositions');
       if (i.ripple && !tracks) throw new Error('ripple is for track compositions: in a layer composition each element keeps its own time');
       const trackOf = new Map((raw.tracks ?? []).map((t) => [t.id, t]));
       const placed = placeAll(raw, fps, bpm, length);
@@ -485,6 +486,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         if (t.inSequence) throw new Error(`"${id}" is a part of a sequence: remove it from the sequence (edit_elements)`);
         if (lockedTrack(t.el)) throw onLockedTrack(raw.tracks ?? [], id, t.el.track!);
         if (t.el.locked) throw coded('element/locked', { id }, `"${id}" is locked: unlock it first (set_layers locked false)`);
+        if (i.cut && t.list !== raw.elements) throw new Error(`"${id}" is inside a group: copy the group`);
         if (i.ripple && t.list !== (raw.elements ?? [])) throw new Error(`"${id}" is inside a group: a ripple delete takes elements on a track`);
       }
       // with ripple, what moves: every element on the tracks that sync (and its own) starting at or after a deleted one's end
@@ -526,13 +528,17 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           if (overlap) throw new Error(`${overlap.message}: the ripple would run them into each other`);
         }
       });
-      return { elements: ids, ...(moved.size ? { moved: [...moved.values()] } : {}) };
+      return {
+        elements: ids,
+        ...(i.cut ? { fromVersion: history.head(ctx.project)?.id ?? 'start' } : {}),
+        ...(moved.size ? { moved: [...moved.values()] } : {}),
+      };
     },
   }),
   rpcOperation('split_element', {
     fr: 'FR1',
     description:
-      "Split an element in two at a composition time (at, strictly inside it), as B does on the timeline: the element ends there and a copy of it (id <id>-2, or the next free number) starts there, on the same track (track composition) or as the row right above it (layer composition), showing on from where the first stopped (a video's, sound's or nested composition's in moves on by as much). Every keyframed value gets a keyframe at the cut on both sides, holding the value there, and the motion each side keeps is what played, so no frame changes. Refused at or outside its edges, on a locked track or element, inside a sequence, or on a composition nested inline. base: the version it was worked out on. Answers both elements' windows and the new id (added).",
+      "Split an element in two at a composition time (at, strictly inside it), as B does on the timeline: the element ends there and a copy of it (id <id>-2, or the next free number) starts there, on the same track (track composition) or as the row right above it (layer composition), showing on from where the first stopped (a video's, sound's or nested composition's in moves on by as much). Layer splits divide linear and speed curves at the playhead and rebase the second part’s keyframes. Curves that need the original endpoints keep them beyond the visible edges so their motion continues. Refused at or outside its edges, on a locked track or element, inside a sequence, or on a composition nested inline. base: the version it was worked out on. Answers both elements' windows and the new id (added).",
     mutates: true,
     run(ctx, i) {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -563,6 +569,9 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const cuts = params.flatMap((p) => {
         const stops = ('stops' in p ? (p.stops as Stop[]) : undefined) ?? [];
         if (!p.keyable || !stops.length) return [];
+        // Restarting a spring or a named curve on either side changes the motion. Keep its source segment on
+        // its original clock, as a head trim does (the right side rebases every untouched segment below).
+        if (stops.slice(1).some((s) => s.ease !== 'linear' && !Array.isArray(s.ease))) return [];
         const both = splitStop(stops, relS, fps, mix, at[p.prop] ?? p.value);
         const f = (s: Stop) => Math.round(s.t * fps);
         return [

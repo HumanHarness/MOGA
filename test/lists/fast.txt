@@ -118,6 +118,7 @@ test/element-search.test.ts
 test/encode.test.ts
 test/engine-bake.test.ts
 test/engine-build.test.ts
+test/engine-download.test.ts
 test/engine-draw.test.ts
 test/engine-history.test.ts
 test/engine-media.test.ts
@@ -181,6 +182,7 @@ test/history-atomic.test.ts
 test/history-list.test.ts
 test/history.test.ts
 test/home-account.test.ts
+test/home-link.test.ts
 test/hub-admins.test.ts
 test/hub-at-rest.test.ts
 test/hub-billing-dodo.test.ts
@@ -192,6 +194,7 @@ test/hub-counts.test.ts
 test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
+test/hub-org-ending.test.ts
 test/hub-org-hand.test.ts
 test/hub-org-paging.test.ts
 test/hub-orgs.test.ts
@@ -224,6 +227,7 @@ test/labels.test.ts
 test/large-project-sync.test.ts
 test/launch.test.ts
 test/layer-cst.test.ts
+test/layer-edits-monkey.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
@@ -232,6 +236,7 @@ test/library-sort.test.ts
 test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
+test/listed-sample.test.ts
 test/listen-volume.test.ts
 test/live-agent-attribution.test.ts
 test/live-agent-handoff.test.ts
@@ -397,6 +402,7 @@ test/space-personal.test.ts
 test/space-projects.test.ts
 test/speech-job.test.ts
 test/speech.test.ts
+test/stage-fonts.test.ts
 test/stage-html.test.ts
 test/stage-look.test.ts
 test/state-tables.test.ts
@@ -414,6 +420,7 @@ test/take-recording.test.ts
 test/test-lists.test.ts
 test/test-temp.test.ts
 test/text-animator.test.ts
+test/text-effects-monkey.test.ts
 test/time-view.test.ts
 test/timeline-add.test.ts
 test/timeline-audio.test.ts

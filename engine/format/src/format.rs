@@ -572,6 +572,8 @@ fn clock(clip: &Node) -> &Node {
 #[derive(Debug, Clone)]
 pub struct Node {
     pub id: String,
+    /// A Glow or Shadow's extra shape or colour fill, never a selectable element.
+    pub(crate) effect_pass: bool,
     pub kind: Kind,
     pub props: Props,
     pub children: Vec<Node>,
@@ -1586,6 +1588,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         children,
         parent: None,
         motion_path: None,
+        effect_pass: false,
         memo: Memo::default(),
     }
 }
@@ -1634,6 +1637,7 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
             }
             let mut shape = picture.clone();
             shape.id = format!("{}:shape", effect.id);
+            shape.effect_pass = true;
             let color = take("color").or((!glow).then(|| fixed(Value::Str("#000000".into()))));
             let copy = match color {
                 // the picture's alpha, in one colour: a colour as large as anything is drawn, through it
@@ -1643,15 +1647,9 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
                     fill.insert("w", fixed(Value::Num(1e5)));
                     fill.insert("h", fixed(Value::Num(1e5)));
                     fill.insert("fill", color);
-                    made(
-                        effect.id.clone(),
-                        Kind::Group,
-                        props,
-                        vec![
-                            shape,
-                            made(format!("{}:color", effect.id), Kind::Rect, fill, vec![]),
-                        ],
-                    )
+                    let mut color = made(format!("{}:color", effect.id), Kind::Rect, fill, vec![]);
+                    color.effect_pass = true;
+                    made(effect.id.clone(), Kind::Group, props, vec![shape, color])
                 }
                 None => made(effect.id.clone(), Kind::Group, props, vec![shape]),
             };
@@ -2712,6 +2710,9 @@ thread_local! {
     static LOOK: std::cell::Cell<(Scheme, Theme)> = const { std::cell::Cell::new((Scheme { seed: 0, variant: 0 }, Theme::Light)) };
     /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
     static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
+    // An expanded sum can read the same absent copy of a size thousands of times. Only
+    // remember a failed search while the set of containers being searched stays the same.
+    static MISSING_SIZES: std::cell::RefCell<HashSet<String>> = Default::default();
     /// while the preview asks where elements are drawn: each element's run of items, as it draws it
     static MARKS: std::cell::RefCell<Option<Vec<crate::boxes::Mark>>> = const { std::cell::RefCell::new(None) };
     /// while the preview asks what is under a point: the camera filming the composition (set by the outermost
@@ -2739,6 +2740,9 @@ fn laid_of(id: &str, field: usize) -> f64 {
     if let Some(v) = LAID.with(|m| m.borrow().get(id).copied()) {
         return v[field];
     }
+    if MISSING_SIZES.with(|m| m.borrow().contains(id)) {
+        return 0.0;
+    }
     let cx = CX.get();
     let depth = MEASURING.get();
     if cx.is_null() || depth > 16 {
@@ -2748,6 +2752,7 @@ fn laid_of(id: &str, field: usize) -> f64 {
     // SAFETY: `Drawing` holds the pointer only while the `Cx` it points at is borrowed by the frame being drawn
     let cx = unsafe { &*(cx as *const Cx) };
     let scopes: Vec<(*const Node, usize, At)> = SCOPE.with(|s| s.borrow().clone());
+    let mut found = false;
     for &(ptr, len, at) in scopes.iter().rev() {
         // SAFETY: as in `measure_of`
         let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
@@ -2759,6 +2764,7 @@ fn laid_of(id: &str, field: usize) -> f64 {
             ..at
         };
         if let Some((n, at)) = holder(siblings, id, at) {
+            found = true;
             let (size, _) = n.extent(at, cx);
             if n.id == id && LAID.with(|m| !m.borrow().contains_key(id)) {
                 lay(id, None, size);
@@ -2767,6 +2773,9 @@ fn laid_of(id: &str, field: usize) -> f64 {
         }
     }
     MEASURING.set(depth);
+    if !found {
+        MISSING_SIZES.with(|m| m.borrow_mut().insert(id.to_owned()));
+    }
     LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
 }
 
@@ -2859,6 +2868,7 @@ struct Scope;
 
 impl Scope {
     fn enter(children: &[Node], at: At) -> Scope {
+        MISSING_SIZES.with(|m| m.borrow_mut().clear());
         SCOPE.with(|s| s.borrow_mut().push((children.as_ptr(), children.len(), at)));
         Scope
     }
@@ -2866,6 +2876,7 @@ impl Scope {
 
 impl Drop for Scope {
     fn drop(&mut self) {
+        MISSING_SIZES.with(|m| m.borrow_mut().clear());
         SCOPE.with(|s| s.borrow_mut().pop());
     }
 }
@@ -6428,6 +6439,7 @@ impl Compiler<'_, '_> {
             children: vec![template?],
             parent: None,
             motion_path: None,
+            effect_pass: false,
             memo: Memo::default(),
         })
     }
@@ -6593,6 +6605,7 @@ impl Compiler<'_, '_> {
             children: clips.into_iter().map(|(_, n)| n).collect(),
             parent: None,
             motion_path: None,
+            effect_pass: false,
             memo: Memo::default(),
         })
     }
@@ -7015,6 +7028,7 @@ impl Compiler<'_, '_> {
             children,
             parent: None,
             motion_path: None,
+            effect_pass: false,
             memo: Memo::default(),
         })
     }
@@ -7305,6 +7319,7 @@ impl Compiler<'_, '_> {
             props: own,
             parent: None,
             motion_path: None,
+            effect_pass: false,
             memo: Memo::default(),
         })
     }
@@ -11850,11 +11865,9 @@ impl From<f64> for At {
 }
 
 impl Comp {
-    /// What attribute `attr` of element `id` is at composition time `t`, at the element's own time (a group's `start`,
-    /// `speed`, `offset`, `time` and `fps` applied on the way down), for an editor that shows values: a number as
-    /// written, keyed or worked out, or a string or a true or false as written. None when there is no such element,
-    /// or the value is of another kind (a colour over time, path data, points, a component's argument).
-    pub fn value_at(&self, id: &str, attr: &str, t: f64) -> Option<serde_json::Value> {
+    /// Layer nodes have local ids. Follow a path through the groups the compiler places around a node,
+    /// keeping each group's clock. Bare ids retain their original first-match lookup.
+    pub(crate) fn node_at(&self, id: &str, t: f64) -> Option<(&Node, &[Node], At)> {
         fn find<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, &'a [Node], At)> {
             nodes.iter().find_map(|n| {
                 if n.id == id {
@@ -11865,7 +11878,11 @@ impl Comp {
                 } else {
                     at
                 };
-                find(&n.children, id, inner)
+                let target = match id.split_once('/') {
+                    Some((parent, child)) if parent == n.id => child,
+                    _ => id,
+                };
+                find(&n.children, target, inner)
             })
         }
         let at = At {
@@ -11874,11 +11891,19 @@ impl Comp {
             size: [self.width, self.height],
             ..At::default()
         };
-        let (n, siblings, at) = find(&self.nodes, id, at)?;
+        find(&self.nodes, id, at)
+    }
+
+    /// What attribute `attr` of element `id` is at composition time `t`, at the element's own time (a group's `start`,
+    /// `speed`, `offset`, `time` and `fps` applied on the way down), for an editor that shows values: a number as
+    /// written, keyed or worked out, or a string or a true or false as written. None when there is no such element,
+    /// or the value is of another kind (a colour over time, path data, points, a component's argument).
+    pub fn value_at(&self, id: &str, attr: &str, t: f64) -> Option<serde_json::Value> {
+        let (n, siblings, at) = self.node_at(id, t)?;
         let _scope = Scope::enter(siblings, at);
         let number = |v: f64| serde_json::Number::from_f64(v).map(serde_json::Value::Number);
         // what an instance gives a parameter is read in its own time, as what it holds reads it
-        let given = self.instance_inputs.get(id).and_then(|s| s.get(attr));
+        let given = self.instance_inputs.get(&n.id).and_then(|s| s.get(attr));
         let at = if given.is_some() {
             n.group_time(at)
         } else {
@@ -12199,6 +12224,7 @@ impl Comp {
             children.push(Node {
                 parent: None,
                 motion_path: None,
+                effect_pass: false,
                 memo: Memo::default(),
                 id: "ground".into(),
                 kind: Kind::Rect,
@@ -12230,6 +12256,7 @@ impl Comp {
             body: vec![Node {
                 parent: None,
                 motion_path: None,
+                effect_pass: false,
                 memo: Memo::default(),
                 id: self.id,
                 kind: Kind::Group,
@@ -12246,6 +12273,7 @@ impl Node {
         Node {
             parent: None,
             motion_path: None,
+            effect_pass: self.effect_pass,
             memo: Memo::default(),
             id: format!("{prefix}/{}", self.id),
             kind: self.kind,
@@ -12394,6 +12422,7 @@ impl Node {
         Node {
             parent: None,
             motion_path: None,
+            effect_pass: self.effect_pass,
             memo: Memo::default(),
             id: format!("{}-{n}", self.id),
             kind: self.kind,
@@ -14235,6 +14264,7 @@ impl Node {
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
                     m.push(crate::boxes::Mark {
+                        effect_pass: self.effect_pass,
                         id: self.id.clone(),
                         start,
                         end: items.len(),
@@ -15444,6 +15474,7 @@ fn contents(
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
                     m.push(crate::boxes::Mark {
+                        effect_pass: ch.effect_pass,
                         id: ch.id.clone(),
                         start: items.len() - 1,
                         end: items.len(),
@@ -20411,6 +20442,29 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
         assert_eq!(text, "BIG 01");
         assert_eq!((stretch, tabular, stroke_width), (Some(125.0), true, 2.0));
         assert!(stroke.is_some());
+    }
+
+    #[test]
+    fn a_missing_size_can_be_found_in_a_new_scope() {
+        let comp = compile(
+            r##"export default (
+              <Composition id="c" width={400} height={400} fps={30} duration={1}>
+                <Rect id="late-size" w={42} h={10} fill="#000" />
+              </Composition>
+            );"##,
+        )
+        .comp
+        .unwrap();
+        let cx = Cx {
+            paths: &comp.paths,
+            measure: None,
+        };
+        let _drawing = Drawing::enter(&cx);
+        let _outer = Scope::enter(&[], At::default());
+        assert_eq!(laid_of("late-size", 2), 0.0);
+        assert_eq!(laid_of("late-size", 3), 0.0);
+        let _inner = Scope::enter(&comp.nodes, At::default());
+        assert_eq!(laid_of("late-size", 2), 42.0);
     }
 
     #[test]

@@ -293,9 +293,11 @@ export function createHandler(
         const pkg = u.searchParams.get('package');
         if (pkg !== null) {
           try {
-            const { source, dir } = await marketSource(pkg, u.searchParams.get('item') ?? '', u.searchParams.get('theme') || undefined);
+            const { source, dir, fonts, publicHash } = await marketSource(pkg, u.searchParams.get('item') ?? '', u.searchParams.get('theme') || undefined);
+            if (inTab && publicHash) res.setHeader('x-moga-preview-hash', publicHash);
             return json(res, 200, {
               ...source,
+              ...(inTab && fonts ? { fonts } : {}),
               sheets: packSheets(dir),
               ...nativeFolders(dir),
               colours: colourTable(dir),
