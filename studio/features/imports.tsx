@@ -501,11 +501,17 @@ export async function importLater(all: PendingMedia[], retry: boolean) {
   for (const { id, file } of files) {
     if (!current()) break;
     try {
+      // follow reuses this callback when a person retries from the job.
+      let background = !retry;
       const received = await follow(
         w,
         id,
         `later:${file.path}`,
-        () => rpc('fetch_media', { path: file.path }, w),
+        () => {
+          const input = { path: file.path, background };
+          background = false;
+          return rpc('fetch_media', input, w);
+        },
         () => file.kind,
         current,
       );

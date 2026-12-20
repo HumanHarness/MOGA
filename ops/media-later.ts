@@ -104,7 +104,10 @@ export const laterKey = (rel: string) => `later:${rel}`;
 
 /** Downloads the files still to come (only `only` when given) into the project, one after another; a file is written
  * whole or not at all, and leaves the list once it is in. Returns what came in. */
-export async function fetchLater(dir: string, o: { only?: string; signal?: AbortSignal; onProgress?: (d: Download) => void } = {}): Promise<FetchedMedia[]> {
+export async function fetchLater(
+  dir: string,
+  o: { only?: string; background?: boolean; signal?: AbortSignal; onProgress?: (d: Download) => void } = {},
+): Promise<FetchedMedia[]> {
   const todo = mediaLater(dir).filter((x) => !o.only || x.path === o.only);
   if (o.only && !todo.length && !fs.existsSync(path.join(dir, ...o.only.split('/'))))
     throw new Error(`${o.only} is not coming into this project (fetch_media lists what is)`);
@@ -118,8 +121,8 @@ export async function fetchLater(dir: string, o: { only?: string; signal?: Abort
     const name = x.path.split('/').pop()!;
     const group = downloadGroup(laterKey(x.path), name, x.size, { project: path.resolve(dir), signal: o.signal, onProgress: o.onProgress });
     try {
-      // one file asked for (its card's 下载) is a person's; the rest come in the background
-      const bytes = await bytesOf(x, name, path.resolve(dir), group.signal, (n) => group.add(n), o.only ? 'now' : 'later');
+      // Studio also fetches automatic files one path at a time.
+      const bytes = await bytesOf(x, name, path.resolve(dir), group, o.only && !o.background ? 'now' : 'later');
       if (!listed(x)) {
         group.end();
         continue;
@@ -142,11 +145,13 @@ export async function fetchLater(dir: string, o: { only?: string; signal?: Abort
   return got;
 }
 
-async function bytesOf(x: Later, label: string, project: string, signal: AbortSignal, add: (n: number) => void, priority: Priority): Promise<Uint8Array> {
+async function bytesOf(x: Later, label: string, project: string, group: ReturnType<typeof downloadGroup>, priority: Priority): Promise<Uint8Array> {
+  const { signal, add, childStatus } = group;
   const s = x.from;
   if ('zip' in s) {
     let seen = 0;
     const heard = (d: Download) => {
+      childStatus(d.status);
       if (d.received > seen) add(Math.round(((d.received - seen) * x.size) / s.length));
       seen = Math.max(seen, d.received);
     };
@@ -180,6 +185,7 @@ async function bytesOf(x: Later, label: string, project: string, signal: AbortSi
         // one's own cloud project is read as oneself
         ...('cloud' in s ? { headers: authed() } : {}),
         onProgress: (d) => {
+          childStatus(d.status);
           if (d.received > seen) add(d.received - seen);
           seen = Math.max(seen, d.received);
         },

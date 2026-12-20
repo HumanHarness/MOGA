@@ -1,3 +1,4 @@
+import type { Download } from '../ops/download.ts';
 // Downloads (ops/download.ts): progress, resuming a cut connection with a Range request, retries, the integrity check,
 // cancelling and leaving nothing behind, against a server on this computer that misbehaves on purpose.
 import { test, after, beforeEach } from 'node:test';
@@ -9,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+const { addLater, fetchLater } = await import('../ops/media-later.ts');
 const { download, cancelDownload, listDownloads, tuning } = await import('../ops/download.ts');
 Object.assign(tuning, { backoffMs: 5, maxBackoffMs: 20, stallMs: 300, progressMs: 0 });
 
@@ -214,4 +216,71 @@ test('downloads a person waits for are never held behind each other: opening a p
   for (const b of await Promise.all(all)) assert.equal(Buffer.compare(Buffer.from(b), FILE), 0);
   assert.ok(!statuses.includes('queued'), 'none of them waited for another');
   assert.deepEqual(parts(), []);
+});
+
+function pendingClip() {
+  const dir = fs.mkdtempSync(path.join(process.env.MOGA_HOME!, 'later-'));
+  const file = 'media/clip.mp4';
+  addLater(dir, [{ path: file, size: FILE.length, from: { hub: base, package: 'sample', sha256: SHA, chunks: ['sha256-' + SHA] } }]);
+  return { dir, file };
+}
+
+test('a background path waits at zero bytes, can be cancelled by group id and fetched manually while busy', async (t) => {
+  const stall = tuning.stallMs;
+  tuning.stallMs = 5000;
+  t.after(() => {
+    tuning.stallMs = stall;
+  });
+  const { dir, file } = pendingClip();
+  plan.stallAt = 1024;
+  let ready!: (id: string) => void;
+  const busy = new Promise<string>((resolve) => (ready = resolve));
+  const urgent = download(base + '/busy', {
+    onProgress: (d) => {
+      if (d.received) ready(d.id);
+    },
+  });
+  const stopped = assert.rejects(urgent, /cancelled/);
+  const id = await busy;
+  try {
+    const events: Download[] = [];
+    const fetch = fetchLater(dir, {
+      only: file,
+      background: true,
+      onProgress: (d) => {
+        events.push(d);
+        if (d.status === 'queued') cancelDownload(d.id);
+      },
+    });
+    await assert.rejects(fetch, /cancelled/);
+    assert.ok(events.some((d) => d.url === 'later:' + file && d.status === 'queued' && d.received === 0));
+    assert.equal(events.at(-1)?.status, 'cancelled');
+    assert.equal(requests.length, 1);
+    assert.equal(fs.existsSync(path.join(dir, file)), false);
+    await fetchLater(dir, { only: file });
+    assert.deepEqual(fs.readFileSync(path.join(dir, file)), FILE);
+  } finally {
+    cancelDownload(id);
+    await stopped;
+  }
+});
+
+test('a paused media group reports queued and resumes at its saved byte', async () => {
+  const { dir, file } = pendingClip();
+  plan.stallAt = 4096;
+  const events: Download[] = [];
+  let urgent: Promise<Uint8Array> | undefined;
+  await fetchLater(dir, {
+    onProgress: (d) => {
+      events.push(d);
+      if (d.received && !urgent) urgent = download(base + '/foreground');
+    },
+  });
+  await urgent;
+  const paused = events.findIndex((d) => d.status === 'queued' && d.received === 4096 && d.rate === 0);
+  assert.ok(paused >= 0);
+  assert.ok(events.slice(paused + 1).some((d) => d.status === 'downloading' && d.received === 4096));
+  assert.equal(requests.at(-1)?.range, 'bytes=4096-');
+  assert.equal(events.at(-1)?.received, FILE.length);
+  assert.deepEqual(fs.readFileSync(path.join(dir, file)), FILE);
 });

@@ -128,6 +128,14 @@ export function downloadGroup(
   return {
     id: d.id,
     signal: abort.signal,
+    /** Forward a child's wait and return to downloading even when no bytes moved. */
+    childStatus(status: Download['status']) {
+      if (status !== 'queued' && status !== 'downloading') return;
+      if (d.status === status) return;
+      d.status = status;
+      d.rate = 0;
+      emit(d, opts);
+    },
     /** n more bytes are in */
     add(n: number) {
       d.received += n;
@@ -353,6 +361,7 @@ export function download(url: string, o: DownloadOptions = {}): Promise<Uint8Arr
     }
     const relay = (d: Download) => d.id === same.id && o.onProgress?.(d);
     downloadEvents.on('download', relay);
+    if (same.status === 'queued') o.onProgress?.(pub(same));
     return same.done.finally(() => downloadEvents.off('download', relay));
   }
   const abort = new AbortController();
@@ -411,6 +420,7 @@ async function run(d: Live, key: string, o: DownloadOptions): Promise<Uint8Array
       d.rate = 0;
       emit(d, o);
     }
+    signal.throwIfAborted();
     const c = await connection(d, signal);
     try {
       return await once(d, key, o, validator, (v) => (validator = v), pieced, c.pause);
