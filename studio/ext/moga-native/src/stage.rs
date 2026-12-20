@@ -1236,6 +1236,24 @@ impl Stage {
     }
 }
 
+// Keep a narrow viewport covered even if the person scrolls away from the playhead.
+fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::ops::Range<i64> {
+    let centre = match view {
+        Some([start, length]) if length > 0.0 => {
+            let left = (start * fps).floor() as i64;
+            let right = ((start + length) * fps).ceil() as i64;
+            if right - left <= 256 || film < left || film >= right {
+                left + (right - left) / 2
+            } else {
+                film
+            }
+        }
+        _ => film,
+    };
+    let from = (centre - 128).min(end - 256).max(0);
+    from..end.min(from + 256)
+}
+
 impl GpuRenderer for Stage {
     fn prepare(&mut self, cx: &GpuContext<'_>) {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
@@ -1785,24 +1803,6 @@ impl GpuRenderer for Stage {
             frame.emit(name, data);
         }
     }
-}
-
-// Keep a narrow viewport covered even if the person scrolls away from the playhead.
-fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::ops::Range<i64> {
-    let centre = match view {
-        Some([start, length]) if length > 0.0 => {
-            let left = (start * fps).floor() as i64;
-            let right = ((start + length) * fps).ceil() as i64;
-            if right - left <= 256 || film < left || film >= right {
-                left + (right - left) / 2
-            } else {
-                film
-            }
-        }
-        _ => film,
-    };
-    let from = (centre - 128).min(end - 256).max(0);
-    from..end.min(from + 256)
 }
 
 #[cfg(test)]
