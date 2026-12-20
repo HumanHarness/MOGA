@@ -413,6 +413,7 @@ test/test-temp.test.ts
 test/text-animator.test.ts
 test/time-view.test.ts
 test/timeline-add.test.ts
+test/timeline-cache.test.ts
 test/timeline-audio.test.ts
 test/timeline-delete.test.ts
 test/timeline-edit.test.ts

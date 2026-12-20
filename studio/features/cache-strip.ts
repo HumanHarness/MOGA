@@ -31,6 +31,7 @@ export function watchCache(seq: number, check: (names: string[], signal: AbortSi
     cancel();
     const { names, from, fps, memory } = batch;
     if (Date.now() >= expires) confirmed.clear();
+    confirmed = new Set(names.filter((name) => confirmed.has(name)));
     const publish = () => show({ fps, memory, disk: names.flatMap((name, i) => (confirmed.has(name) ? [from + i] : [])) });
     publish();
     if (!names.length) {
@@ -49,7 +50,8 @@ export function watchCache(seq: number, check: (names: string[], signal: AbortSi
       .then((found) => {
         if (current !== request) return;
         clearTimeout(timer);
-        confirmed = new Set(found);
+        const present = new Set(found);
+        confirmed = new Set(names.filter((name) => present.has(name)));
         expires = Date.now() + 2000;
         publish();
         timer = setTimeout(() => sample(batch), 2000);
