@@ -1,3 +1,7 @@
+// PlayReports and PreviewPlayback follow studio/features/preview-stage.ts and studio/features/feedback.ts
+// through studio/features/stage-view.tsx and studio/features/native-stage.tsx to studio/ext/moga-native/src/stage.rs.
+// The web path crosses runtime/host.ts, runtime/engine-stage.ts, runtime/engine-serve.ts,
+// runtime/engine-client.ts and runtime/engine-worker.ts.
 // Model-checks the stage lifecycle with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below). Exit 0 when every config gives its expected result, 1 when one differs, 2 when TLC
 // could not run. TLA2TOOLS=<path to tla2tools.jar> uses that jar; otherwise TLC 1.7.4 is downloaded once to

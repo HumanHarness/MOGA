@@ -173,18 +173,6 @@ test('the full CI matrix queues the longest models first without adding them to 
   assert.deepEqual(reachesFormal(['docs/guide.md']), []);
 });
 
-test('CI checks display targets when the clock, its sequences or the native stage change', () => {
-  for (const file of [
-    'engine/src/playback.rs',
-    'engine/src/playback/targets.rs',
-    'studio/ext/moga-native/src/stage.rs',
-    'formal/display-target/Unguarded.cfg',
-  ]) {
-    assert.ok(reachesFormal([file]).includes('display-target'), file);
-  }
-  assert.ok(!reachesFormal(['ops/tags.ts']).includes('display-target'));
-});
-
 test('the CI sync groups run every TLC config once with its original module and expected outcome', () => {
   const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
   const groups: string[] = workflow.jobs.sync.strategy.matrix.group;
@@ -202,4 +190,34 @@ test('the CI sync groups run every TLC config once with its original module and 
       .sort(),
   );
   assert.deepEqual(groups.flatMap((g) => plan(g)).sort(), all.sort());
+});
+
+test('CI checks display targets when the clock, its sequences or the native stage change', () => {
+  for (const file of [
+    'engine/src/playback.rs',
+    'engine/src/playback/targets.rs',
+    'studio/ext/moga-native/src/stage.rs',
+    'formal/display-target/Unguarded.cfg',
+  ]) {
+    assert.ok(reachesFormal([file]).includes('display-target'), file);
+  }
+  assert.ok(!reachesFormal(['ops/tags.ts']).includes('display-target'));
+});
+
+test('CI checks playback reports across the Studio, native stage and worker', () => {
+  for (const file of [
+    'studio/features/preview-stage.ts',
+    'studio/features/feedback.ts',
+    'studio/features/stage-view.tsx',
+    'studio/features/native-stage.tsx',
+    'studio/ext/moga-native/src/stage.rs',
+    'runtime/host.ts',
+    'runtime/engine-stage.ts',
+    'runtime/engine-serve.ts',
+    'runtime/engine-client.ts',
+    'runtime/engine-worker.ts',
+  ]) {
+    assert.ok(reachesFormal([file]).includes('stage'), file);
+  }
+  assert.ok(!reachesFormal(['ops/tags.ts']).includes('stage'));
 });
