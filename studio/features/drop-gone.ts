@@ -59,6 +59,10 @@ export async function dropMissing() {
   const unseen = new Set(gone.map((g) => `${g.kind}:${g.name}`));
   let before: string | undefined;
   while (unseen.size) {
+    if (before) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (s.closed || s.run(base) !== project) return;
+    }
     const page = await rpc('history', { limit: 50, before }, s).catch(() => null);
     if (!page || s.closed || s.run(base) !== project) return;
     for (const c of page) {
