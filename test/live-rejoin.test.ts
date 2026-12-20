@@ -61,13 +61,12 @@ test('a member added back rejoins at once on reconnect; what they changed while 
   edit(b, 'a', 50); // kept here while turned away
   edit(a, 'b', 70); // another member edits meanwhile
   await settle();
-  // includes: the join's own write of moga.json is seen at the first look after it, and no send measures it away while
-  // turned away
-  assert.ok(b.status().pending?.includes(F));
+  // only the person's edit waits: the join's own write of moga.json is not theirs
+  assert.deepEqual(b.status().pending, [F]);
   b.rejoin();
   await settle();
   assert.equal(b.status().state, 'error', 'still not a member: turned away again, its edit still here');
-  assert.ok(b.status().pending?.includes(F));
+  assert.deepEqual(b.status().pending, [F]);
   assert.equal(b.status().unconfirmed, undefined);
   const before = room.applied.length;
   room.admit('bo');

@@ -793,7 +793,7 @@ export class LiveSync {
     } finally {
       this.writing = false;
     }
-    if (wrote.length) this.o.onRemote?.(wrote);
+    if (wrote.length) (this.stamps.saw(this.dir, wrote), this.o.onRemote?.(wrote)); // its own writes are not the person's
   }
 
   private localPaths = () => livePaths(this.dir, (rel) => this.carries(rel));

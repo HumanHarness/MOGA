@@ -53,6 +53,13 @@ export class FileStamps {
     if (!was) return [];
     return [...[...now].filter(([f, s]) => was.get(f)?.key !== s.key).map(([f]) => f), ...[...was.keys()].filter((f) => !now.has(f) && !skip(f))];
   }
+  /** These files were written by the copy itself (what the room sent, put here): their stamps now are the ones compared
+   * with, so the next look does not take the copy's own write for the person's. A file not yet looked at keeps none. */
+  saw(dir: string, files: readonly string[]) {
+    const was = this.was;
+    if (!was) return;
+    for (const f of files) was.set(f, observe(path.join(dir, f), was.get(f)));
+  }
   private now() {
     const t = performance.now();
     const [dir, files] = this.look();
