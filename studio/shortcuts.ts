@@ -8,6 +8,7 @@ import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction,
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
 import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
 import { rpc } from './api';
 import { paramWrites } from './timeline-read';
@@ -640,6 +641,15 @@ export const ACTIONS: Action[] = [
         },
       ] satisfies Action[])
     : []),
+  {
+    id: 'new-composition',
+    get label() {
+      return tr('preview.new_composition');
+    },
+    run: () => {
+      if (free()) openNewComposition();
+    },
+  },
   {
     // a start screen in a window of its own: a project to open there, or a new one (not on the web: one window)
     id: 'new-window',

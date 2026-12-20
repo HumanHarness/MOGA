@@ -40,6 +40,7 @@
       "ui-zoom-in-2": "mod+shift+plus",
       "ui-zoom-out": "mod+minus",
       "ui-zoom-reset": "mod+0",
+      "new-composition": "shift+n",
       "new-window": "mod+shift+n",
       "settings": "mod+,",
       "rail-1": {
