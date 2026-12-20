@@ -117,7 +117,7 @@
 
 - 主功能 #2273 已合。后续分支 `claude/clip-past-end-1797744748`（拖到片尾之外的片段不再消失），已推送，没开 PR。
 - 下一步：在基线 worktree 上跑 `timeline-range`、`timeline-panel`、`timeline-move-track`、`timeline-new-track`，看失败是不是本分支造成的；修；重跑 `pnpm check`；把片尾前后图加到 artifact（slug `d8e16077-e304-47f1-ab65-73f711b793c1`）；开 draft PR。
-- **要问用户**：现在默认快捷键是剪映，上下半区默认关；要不要在剪映键位下也默认开？
+- **用户已决定（2026-12-20）：剪映键位下上下半区也默认打开。** 分支上的 `halvesOn` 现在只在 MOGA 键位下默认开，要改成剪映（以及没选过预设时）也默认开，并改对应测试。
 - BEAR-PC 实体鼠标测试需要用户在机器前授权鼠标控制。
 - 机器：BEAR-PC。
 
