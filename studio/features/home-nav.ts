@@ -5,7 +5,7 @@
 // picked. Each window keeps its own (a window, and later a tab, is a Home of its own).
 import { batch, signal } from 'nsh';
 import { rpc, WEB } from '../api';
-import { here, scoped } from '../scope';
+import { here, perScope, scoped } from '../scope';
 import { readHome, visitHome, type MarketRoute } from '../../core/home-link.ts';
 import { account } from './account';
 
@@ -15,7 +15,26 @@ export type HomeView = 'home' | 'recent' | 'market' | 'elsewhere' | 'cloud' | 'r
 export const homeView = scoped<HomeView>('home');
 /** The words typed in the sidebar's search. */
 export const homeQuery = scoped('');
-export const marketRoute = scoped<MarketRoute>({ filter: 'all' });
+// Navigation is an event. Keep the destination until the pane mounts, then
+// deliver history changes directly to that window's current pane.
+export const marketRoute = perScope(() => {
+  let current: MarketRoute = { filter: 'all' };
+  let receive: ((route: MarketRoute) => void) | undefined;
+  return {
+    get: () => current,
+    set(route: MarketRoute) {
+      current = route;
+      receive?.(route);
+    },
+    listen(fn: (route: MarketRoute) => void) {
+      receive = fn;
+      fn(current);
+      return () => {
+        if (receive === fn) receive = undefined;
+      };
+    },
+  };
+});
 export const homePage = () => (WEB && here().win === 'main' ? globalThis.top : null);
 
 export function restoreHome() {
@@ -24,7 +43,7 @@ export function restoreHome() {
   if (!route) return;
   batch(() => {
     homeQuery.set('');
-    if (typeof route !== 'string') marketRoute.set(route);
+    if (typeof route !== 'string') marketRoute().set(route);
     homeView.set(typeof route === 'string' ? route : 'market');
   });
 }
@@ -36,7 +55,7 @@ export function chooseHome(view: HomeView) {
       view === 'market' ? { filter: 'all' as const } : view === 'recent' || view === 'cloud' || view === 'renders' || view === 'elsewhere' ? view : 'home';
     visitHome(page, route);
     homeQuery.set('');
-    if (typeof route !== 'string') marketRoute.set(route);
+    if (typeof route !== 'string') marketRoute().set(route);
   }
   homeView.set(view);
 }

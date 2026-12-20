@@ -8,7 +8,7 @@
 // favorites), so it works signed out. A card's cover or title opens it over the list: a package's page
 // (market-detail.tsx: its items, each to open in turn) or an item's (market-item-detail.tsx: playing, large). Its rail
 // switch opens it straight away, where the library's 在线 section is a scope switch away.
-import { batch, cleanup, effect, Scroll, signal, Text, untracked, View, type JSX } from 'nsh';
+import { batch, cleanup, Scroll, signal, Text, untracked, View, type JSX } from 'nsh';
 import { backMarket, marketRequests, routedItem, visitHome, type MarketRoute } from '../../core/home-link.ts';
 import { rpc } from '../api';
 import { ask } from '../query';
@@ -43,7 +43,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
   const query = signal('');
   const page = props.page ? homePage() : null;
   const w = here();
-  const filter = signal<PackageFilter>(page ? untracked(marketRoute).filter : 'all');
+  const filter = signal<PackageFilter>(page ? marketRoute().get().filter : 'all');
   /** the order picked, or 我的收藏 (mine) */
   const sort = signal<HubSort | 'mine'>('hot');
   /** the order the list is in: signed out, 我的收藏 has nobody's to list, so 热门 (picked again on signing in) */
@@ -74,7 +74,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
   const visit = (route: MarketRoute, replace = false) => {
     if (!page) return;
     visitHome(page, route, replace);
-    marketRoute.set(route);
+    marketRoute(w).set(route);
   };
   const showPackage = (c: HubCard) => {
     showItem(null);
@@ -102,8 +102,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
     cleanup(() => {
       nextRequest();
     });
-    effect(() => {
-      const route = marketRoute();
+    const unsubscribe = marketRoute(w).listen((route) => {
       const active = nextRequest();
       untracked(() => {
         if (route.filter !== filter()) {
@@ -143,6 +142,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
         );
       });
     });
+    cleanup(unsubscribe);
   }
   const type = (v: string) => {
     typed.set(v);
