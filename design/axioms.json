@@ -736,6 +736,7 @@
       "modules": [
         "hub/room.ts",
         "hub/room-access.ts",
+        "hub/room-sockets.ts",
         "hub/room-asks.ts",
         "hub/room-store.ts",
         "hub/oauth.ts",
