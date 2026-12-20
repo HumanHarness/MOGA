@@ -455,14 +455,26 @@ async function load(m: Msg) {
   owners = got.pickable ?? {};
   duration = meta.duration;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'draw' });
+  const drawnTime = t;
   await draw(e);
   // WebGPU submission can return before the browser presents anything. Give the first
   // frame a paint opportunity before the marketplace starts sending playback frames.
-  if (m.package && gen === loadGen) await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  if (m.package && gen === loadGen)
+    await new Promise<void>((done) => {
+      // A hidden detail may stop receiving animation frames while it waits to close.
+      const timeout = setTimeout(done, 2000);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          clearTimeout(timeout);
+          done();
+        }),
+      );
+    });
   if (gen !== loadGen) return;
   const fps = rate.num / rate.den;
   reply({
     type: 'loaded',
+    ...(m.package ? { t: drawnTime } : {}),
     engine: true,
     hasSound: comparison.load(track?.sounds, false, track?.master),
     version: m.version,

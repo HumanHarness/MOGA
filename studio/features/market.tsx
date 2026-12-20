@@ -52,7 +52,20 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
   const tag = signal('');
   // the package whose page covers the list (which keeps its scroll underneath), and the item over that
   const open = signal<HubCard | null>(null);
-  const item = signal<HubItem | null>(null);
+  type Detail = { id: number; item: HubItem; retire?: () => void };
+  let activeDetail: Detail | undefined;
+  let serial = 0;
+  const details = signal<Detail[]>([]);
+  const release = (id: number) => details.set(untracked(details).filter((d) => d.id !== id));
+  const showItem = (next: HubItem | null) => {
+    const previous = activeDetail;
+    activeDetail = undefined;
+    if (previous?.retire) previous.retire();
+    else if (previous) release(previous.id);
+    if (!next) return;
+    activeDetail = { id: ++serial, item: next };
+    details.set([...untracked(details), activeDetail]);
+  };
   /** the list an item was opened from: its 导入 there marks it here too */
   const itemFrom = signal<ReturnType<typeof useItems> | null>(null);
   const favs = () => sorted() === 'mine';
@@ -64,6 +77,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
     marketRoute.set(route);
   };
   const showPackage = (c: HubCard) => {
+    showItem(null);
     open.set(c);
     visit({ filter: filter(), pack: c.name });
   };
@@ -80,7 +94,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
   const listed = (): ItemsFilter | null => (favs() ? null : itemChip() ? (filter() as ItemsFilter) : filter() === 'all' && query() ? 'any' : null);
   const openItem = (from: ReturnType<typeof useItems> | null) => (i: HubItem) => {
     itemFrom.set(from);
-    item.set(i);
+    showItem(i);
     visit({ filter: filter(), pack: i.package.name, item: { kind: i.kind, name: i.name } });
   };
   const m = useItems({ q: query, filter: listed, sort: order, onOpen: (i) => openItem(m)(i) });
@@ -97,10 +111,10 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
           tag.set('');
         }
         const { pack, item: target } = route;
-        const current = item();
+        const current = activeDetail?.item;
         if (target && current && current.package.name === pack && current.kind === target.kind && current.name === target.name) return;
         stopSound();
-        item.set(null);
+        showItem(null);
         itemFrom.set(null);
         if (open()?.name !== pack) open.set(null);
         if (!pack || (!target && open())) return;
@@ -119,7 +133,7 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
                 const match = routedItem(route, card);
                 if (!match) return missing(card);
                 const whole = card.kind === 'source' || card.kind === 'component';
-                item.set({ ...(whole ? { previews: card.previews } : {}), ...match, package: card, whole, ...(whole ? { imported: !!card.imported } : {}) });
+                showItem({ ...(whole ? { previews: card.previews } : {}), ...match, package: card, whole, ...(whole ? { imported: !!card.imported } : {}) });
               }),
             );
           },
@@ -258,7 +272,21 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
           page={props.page}
         />
       ) : null}
-      {item() ? <MarketItemDetail item={item} from={itemFrom() ?? undefined} onPackage={showPackage} onBack={back} page={props.page} /> : null}
+      <Each of={details()} key={(d) => d.id}>
+        {(entry) => (
+          <MarketItemDetail
+            item={entry().item}
+            from={itemFrom() ?? undefined}
+            onPackage={showPackage}
+            onBack={back ?? (() => showItem(null))}
+            register={(retire) => {
+              entry().retire = retire;
+            }}
+            onClose={() => release(entry().id)}
+            page={props.page}
+          />
+        )}
+      </Each>
     </View>
   );
 }

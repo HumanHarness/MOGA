@@ -23,6 +23,8 @@ Rail → 素材市场 → a chip, the order, words + Enter → press a card's pi
 
 ## Driving it with verify-moga
 
+- In a fresh headless Web Studio with WebGPU, open 素材市场 → 图层 → dot-field from Home. Press 返回 during the first draw. Check the list accepts input immediately, the hidden detail releases its frame after the draw answers, and playback never starts behind the list. Repeat during playback and before the source arrives. Check the message order and failure paths with `node --test formal/market/review.mjs`.
+
 - Against the live Hub: copy `examples/sample` to a scratch project, `MOGA_HUB_URL=https://hub.trymoga.app moga serve --project <it>`, then `cd studio && nsh test --target web test/market-like-site.test.tsx` (light and dark: the twelve chips and the order, 技能 as items, a search finding single items, @moga/footage's page with its items, its leaf-shadows clip playing and pausing, a whoosh heard in its own view and stopped by 返回, nothing in the library until 导入, then exactly that one). It imports `sfx/whoosh/whoosh-deep-04.ogg` the first time: start from a fresh copy to see that step.
 - Against `pnpm hub:local --projects`: `test/market-browse.test.tsx` (the chips, Enter, a cleared field, 组件 as items), `test/market-detail.test.tsx` (a card's link, a package's page, 分享, 返回), `test/market-media.test.tsx` (the media chips) and `test/starters.test.tsx`.
 - `cd studio && nsh test --target web test/market-preview-tab.test.tsx` (same set-up as market-like-site): ink-reveal of @moga/transitions playing in the tab, bokeh-night of @moga/footage then in the same tab, the library unchanged by either, 导入 there bringing in only the clip, ✕ closing it.

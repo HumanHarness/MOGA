@@ -41,7 +41,7 @@ scopeEffect(() => {
 
 /** A component or a composition from the Hub, on a stage of its own, its own clock, under the preview's play bar and
  * gestures (market-player.tsx). */
-export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: boolean }) {
+export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: boolean; closing?: () => boolean; onDraw?: (busy: boolean) => void }) {
   let web: WebViewRef | null = null;
   const doc = signal<{ doc: unknown; tokens: unknown; duration?: number } | null>(null);
   const failed = signal('');
@@ -55,7 +55,9 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   let drawing: number | undefined;
   let pending: number | undefined;
   let request = 0;
+  let loadedAt: number | undefined;
   const reset = () => {
+    loadedAt = undefined;
     drawing = pending = undefined;
     ready.set(false);
     phase.set('start');
@@ -92,6 +94,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   const listening = signal(0);
   let retryTheme: ReturnType<typeof mode> | undefined;
   effect(() => {
+    if (props.closing?.()) return;
     const theme = mode();
     if (retryTheme !== undefined && theme !== retryTheme) {
       retryTheme = undefined;
@@ -109,15 +112,22 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       pending = t;
       return;
     }
-    if (layer) drawing = ++request;
+    if (layer) {
+      drawing = ++request;
+      props.onDraw?.(true);
+    }
     post(layer ? { type: 'frame', t, seq, request: drawing } : { type: 'frame', t });
   };
   effect(() => {
-    if (ready()) frame(own.at());
+    if (!ready() || props.closing?.()) return;
+    const at = own.at();
+    // The package load already painted this time. A second draw can outlive the detail.
+    if (at !== loadedAt) frame(at);
+    loadedAt = undefined;
   });
   // its own clock: a step a frame while it plays, from the start again at its end
   effect(() => {
-    if (!own.playing() || !ready()) return;
+    if (props.closing?.() || !own.playing() || !ready()) return;
     const step = 1 / own.time.fps();
     const timer = setInterval(() => own.at.set(own.length() > 0 && own.at() + step >= own.length() ? 0 : own.at() + step), 1000 * step);
     return () => clearInterval(timer);
@@ -132,6 +142,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       range?: string;
       seq?: number;
       request?: number;
+      t?: number;
       duration?: number;
       width?: number;
       height?: number;
@@ -143,7 +154,10 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       return;
     }
     if (m.type === 'loading') {
-      if (layer && listening() && !ready() && m.seq === seq && (m.phase === 'source' || m.phase === 'draw')) phase.set(m.phase);
+      if (layer && listening() && !ready() && m.seq === seq && (m.phase === 'source' || m.phase === 'draw')) {
+        phase.set(m.phase);
+        props.onDraw?.(m.phase === 'draw');
+      }
       return;
     }
     const completion = m.type === 'loaded' || m.type === 'error' || m.type === 'shown';
@@ -152,6 +166,10 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       if (m.type === 'shown' || m.request !== undefined) {
         if (drawing === undefined || m.request !== drawing) return;
       } else if (ready() || m.seq !== seq) return;
+    }
+    if (layer && completion) {
+      props.onDraw?.(false);
+      if (disposed || props.closing?.()) return;
     }
     if (m.type === 'fetch' && layer) answerAsk(m, post);
     else if (m.type === 'shown' && layer) {
@@ -165,6 +183,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
     } else if (m.type === 'loaded') {
       if (m.width && m.height) size.set({ width: m.width, height: m.height });
       own.length.set(m.duration && m.duration > 0 ? m.duration : (doc()?.duration ?? 0));
+      if (layer) loadedAt = m.t;
       ready.set(true);
     } else if (m.type === 'error') {
       reset();
