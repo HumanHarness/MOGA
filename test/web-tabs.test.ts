@@ -24,7 +24,19 @@ if (!real) {
   );
   fs.writeFileSync(path.join(app, 'nsh-start.0123456789abcdef.js'), '');
   process.env.MOGA_WEB_STUDIO = path.join(tmp, 'studio');
-  await build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+  await build({
+    configFile: path.join(repo, 'web/vite.config.ts'),
+    logLevel: 'error',
+    build: { outDir: dist },
+    plugins: [
+      {
+        name: 'mirror-test',
+        buildStart() {
+          this.emitFile({ type: 'chunk', id: path.join(repo, 'web/test/mirror.ts'), fileName: 'mirror-test.js' });
+        },
+      },
+    ],
+  });
 }
 const server = await preview({
   configFile: path.join(repo, 'web/vite.config.ts'),
@@ -61,6 +73,28 @@ const say = (page: Page, element: string, text: string) => op(page, 'set_tsx_att
 /** The composition's source as a tab has it. */
 const source = async (page: Page) => (await op(page, 'read_tsx', { path: TABS })).result?.text as string | undefined;
 
+test('lazy reads and edits during a mirror preserve the latest copy', { skip: !!real, timeout: 30_000 }, async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route(base, (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
+  await page.goto(base);
+  const result = await page.evaluate(async (url) => {
+    await import(url);
+    return (globalThis as unknown as { mirrorTest: () => Promise<Record<string, string | boolean>> }).mirrorTest();
+  }, base + 'mirror-test.js');
+  assert.deepEqual(result, {
+    dirty: false,
+    heard: 'from a',
+    stored: 'from a',
+    pending: true,
+    edited: 'local',
+    loaded: 'during load',
+    late: 'during close',
+    inside: 'during close',
+    last: 'last edit',
+  });
+});
+
 test('two tabs: each hears the other, and edits made at once in both survive a reload', { timeout: 180_000 }, async () => {
   const context = await browser.newContext();
   const a = await context.newPage();
@@ -77,38 +111,28 @@ test('two tabs: each hears the other, and edits made at once in both survive a r
   assert.ok(await source(b));
   // a's edit reaches b without a reload
   assert.ok((await say(a, 'heard', 'from a')).ok, 'a writes');
-  await b.waitForFunction(
-    async () =>
-      JSON.stringify(
-        (
-          await (
-            await fetch('/api/ops/read_tsx', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ path: 'compositions/tabs.tsx' }),
-            })
-          ).json()
-        ).result,
-      ).includes('from a'),
-    null,
-    { timeout: 10_000, polling: 300 },
-  );
+  // Poll the resolved operation result. A promise itself is truthy to waitForFunction.
+  async function received(check: () => Promise<boolean>, message: string) {
+    const until = Date.now() + 10_000;
+    while (!(await check())) {
+      assert.ok(Date.now() < until, message);
+      await b.waitForTimeout(100);
+    }
+  }
+  await received(async () => !!(await source(b))?.includes('id="heard" text="from a"'), 'b heard a');
   const named = await op(a, 'snapshot', { name: 'Across tabs' });
   assert.ok(named.ok && named.result.tree[TABS]);
-  await b.waitForFunction(
-    async (id) => {
-      const { result } = await (await fetch('/api/ops/history', { method: 'POST', body: JSON.stringify({ snapshots: true }) })).json();
-      return result.some((c: { id: string; tree?: unknown }) => c.id === id && !('tree' in c));
-    },
-    named.result.id,
-    { timeout: 10_000, polling: 300 },
-  );
+  await received(async () => {
+    const { result } = await op(b, 'history', { snapshots: true });
+    return result.some((c: { id: string; tree?: unknown }) => c.id === named.result.id && !('tree' in c));
+  }, 'b received the snapshot');
   // both at once, before either mirror runs: different elements of one composition
   const [ra, rb] = await Promise.all([say(a, 'one', 'a'), say(b, 'two', 'b')]);
   assert.ok(ra.ok && rb.ok, JSON.stringify([ra, rb]));
   await a.waitForTimeout(4000);
   for (const p of [a, b]) {
     const c = (await source(p)) ?? '';
+    assert.ok(c.includes('id="heard" text="from a"'), `a tab lost the earlier edit: ${c}`);
     assert.ok(c.includes('id="one" text="a"') && c.includes('id="two" text="b"'), `a tab has both edits: ${c}`);
   }
   await b.close();

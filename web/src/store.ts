@@ -10,7 +10,7 @@ import { REPO } from '../../ops/project.ts';
 import { language } from './words.ts';
 import { addPrebuilt } from '../../ops/components.ts';
 import { log } from '../../core/log.ts';
-import { exclusiveDir } from '../../ops/history.ts';
+import { exclusiveAfter } from '../../ops/history.ts';
 import { agreed, alone, hear, merge, merges, ownOnly, remember, tell } from './tabs.ts';
 import { Local } from './local-copy.ts';
 import { removedFolders, SENTINEL, Sentinel, startAlone, writtenIn, type Why } from './storage-loss.ts';
@@ -177,10 +177,14 @@ function keepCold(abs: string, size: number, lastModified: number, h: FileSystem
 }
 
 /** Leaves a media file's bytes in storage: in memory it is an empty stand-in with the stored file's time. */
-async function keepInStorage(abs: string, file: { size: number; lastModified: number }, h: FileSystemFileHandle): Promise<boolean> {
+async function keepInStorage(abs: string, file: { size: number; lastModified: number }, h: FileSystemFileHandle, changed?: () => boolean): Promise<boolean> {
   if (!canBack() || file.size < IN_STORAGE || !MEDIA.test(abs)) return false;
   const src = await readHandle(h);
   if (!src) return false;
+  if (changed?.()) {
+    src.close();
+    return true;
+  }
   if (src.getSize() !== file.size) {
     src.close();
     return false;
@@ -351,14 +355,20 @@ async function take(root: FileSystemDirectoryHandle, rel: string, file: File, ha
   // between leaves an empty one: no JSON file is empty, so one is a write that never finished, and is treated as never
   // written
   if (!file.size && rel.endsWith('.json')) return false;
-  if (handle && BAKED.test(`${ROOT}/${rel}`)) {
-    keepCold(`${ROOT}/${rel}`, file.size, file.lastModified, handle);
+  const abs = `${ROOT}/${rel}`;
+  const changed = () => touched.has(abs) || parked.has(abs) || fs.existsSync(abs);
+  if (changed()) return true;
+  if (handle && BAKED.test(abs)) {
+    keepCold(abs, file.size, file.lastModified, handle);
     return true;
   }
-  if (handle && (await keepInStorage(`${ROOT}/${rel}`, file, handle))) return true;
+  if (handle && (await keepInStorage(abs, file, handle, changed))) return true;
   const data = new Uint8Array(await file.arrayBuffer());
-  put(`${ROOT}/${rel}`, data);
-  remember(`${ROOT}/${rel}`, data);
+  if (changed()) return true;
+  // Hydration is already durable. Like handle-backed files it must never queue a mirror.
+  vol.mkdirSync(abs.slice(0, abs.lastIndexOf('/')), { recursive: true });
+  vol.writeFileSync(abs, data);
+  remember(abs, data);
   return true;
 }
 
@@ -410,7 +420,6 @@ async function loadFolder(abs: string) {
   }
   const t0 = performance.now();
   for await (const [inner, file, handle] of walk(dir, `${rel}/`)) {
-    if (fs.existsSync(`${ROOT}/${inner}`)) continue;
     await take(root, inner, file, handle);
   }
   log('info', 'web.project.read', { ms: Math.round(performance.now() - t0), data: { dir: rel } });
@@ -562,18 +571,23 @@ async function mirror(): Promise<void> {
     for (const f of files) {
       try {
         let data = fs.readFileSync(f) as Uint8Array;
+        const was = agreed(f);
+        let combined: Take | undefined;
         // another tab wrote this file since this one last read it: this tab's changes go on top of that tab's
         if (merges(f, data.length) && !ownOnly(f)) {
           const rel = f.slice(ROOT.length + 1);
           const theirs = await readOpfs(root, rel);
-          const was = agreed(f);
+          // A delayed delivery can land under the project lock while OPFS is being read.
+          // Never compare the old bytes against its new baseline. A new local edit
+          // retains its own place in the next mirror.
+          if (agreed(f) !== was || touched.has(f)) continue;
           if (theirs !== null && theirs !== was) {
             const folder = projectFolder(rel);
             const file = folder ? rel.slice(folder.length + 1) : f;
             const mine = new TextDecoder().decode(data);
             const merged = merge(file, was, mine, theirs);
             if (merged !== mine) {
-              mergedHere.set(f, { expect: mine, data: merged });
+              combined = { expect: mine, data: merged };
               data = new TextEncoder().encode(merged);
             }
           }
@@ -588,7 +602,10 @@ async function mirror(): Promise<void> {
         }
         // a merged file is agreed as this tab had it, until the merge is in memory too (below): a write made here
         // meanwhile then still merges onto storage's
-        remember(f, mergedHere.has(f) ? new TextEncoder().encode(mergedHere.get(f)!.expect!) : data);
+        if (agreed(f) === was) {
+          if (combined) mergedHere.set(f, combined);
+          remember(f, combined ? new TextEncoder().encode(combined.expect!) : data);
+        }
         parked.delete(f);
         failures.delete(f);
         local.stored(f);
@@ -670,7 +687,8 @@ async function intoMemory(want: Map<string, Take>) {
     const run = () => {
       for (const abs of files) {
         const { expect, data } = want.get(abs)!;
-        if (expect === undefined ? touched.has(abs) : (fs.existsSync(abs) ? (fs.readFileSync(abs, 'utf8') as string) : null) !== expect) continue;
+        if (touched.has(abs) || parked.has(abs)) continue;
+        if (expect !== undefined && (fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null) !== expect) continue;
         if (data === null) fs.rmSync(abs, { recursive: true, force: true });
         else put(abs, data);
         // already in storage: nothing for this tab's own mirror to write back
@@ -678,7 +696,9 @@ async function intoMemory(want: Map<string, Take>) {
         remember(abs, data === null ? null : typeof data === 'string' ? new TextEncoder().encode(data) : data);
       }
     };
-    if (project && fs.existsSync(`${project}/moga.json`)) await exclusiveDir(project, run).catch(() => {});
+    // A delivery is independent of any operation awaiting its own I/O in this tab.
+    // The browser's AsyncLocalStorage otherwise lets it re-enter that operation.
+    if (project && fs.existsSync(`${project}/moga.json`)) await exclusiveAfter(project, run).catch(() => {});
     else run();
   }
 }
