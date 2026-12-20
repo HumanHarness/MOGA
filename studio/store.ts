@@ -285,6 +285,7 @@ export async function loadProject() {
 }
 /** Lets go of what this window showed of its project (tabs, conversation, library), to work on project `id` ('' none). */
 export function clearProject(id: string) {
+  tsxEvent({ type: 'abandon' });
   batch(() => {
     for (const s of [tabs, chats, versions, examples, itemNotes] as const) s.set([]);
     for (const s of [composition, asset, reference] as const) s.set('');

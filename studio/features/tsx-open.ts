@@ -43,7 +43,7 @@ export function whenTsxReady(path: string, run: () => void) {
   waiting(here()).onRead = run;
 }
 
-const waiting = perScope(() => ({ onRead: undefined as (() => void) | undefined, edits: [] as ((written: boolean) => void)[] }));
+const waiting = perScope(() => ({ onRead: undefined as (() => void) | undefined, edits: new Map<string, ((written: boolean) => void)[]>() }));
 
 /** One event into the machine, and what it answers sent. */
 export function tsxEvent(e: TsxEvent, s: Win = here()) {
@@ -53,15 +53,30 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
     tsxState.set(after);
     if (after.revision !== before.revision) flash(before, after);
     const w = waiting(s);
-    const answers = (n: number, written: boolean) => w.edits.splice(0, n).forEach((f) => f(written));
-    if (e.type === 'edit' && before.phase !== 'ready') w.edits.pop()?.(false);
-    if ((e.type === 'written' || e.type === 'refused') && before.flight && !before.flight.read && before.flight.n === e.n) answers(1, e.type === 'written');
-    // a file that could not be read refuses the edits still to send; another file opened drops the edits of this one
-    if (e.type === 'unread' && after.phase === 'failed') answers(w.edits.length, false);
-    if (before.path !== after.path && e.type !== 'rename') {
-      answers(w.edits.length, false);
-      tsxLines.set(null);
+    const path = 'n' in e ? [before, ...(before.draining ?? [])].find((x) => x.flight?.n === e.n)?.path : before.path;
+    if (e.type === 'rename') {
+      const old = e.from ?? path;
+      const edits = old && w.edits.get(old);
+      if (edits && old) {
+        w.edits.delete(old);
+        w.edits.set(e.path, edits);
+      }
     }
+    if (e.type === 'abandon') {
+      for (const [key, edits] of w.edits)
+        if (!e.path || e.path === key) {
+          w.edits.delete(key);
+          edits.forEach((done) => done(false));
+        }
+    }
+    if (path && (e.type === 'written' || e.type === 'refused' || e.type === 'unread')) {
+      const edits = w.edits.get(path);
+      if (edits) {
+        edits.splice(0, e.type === 'unread' ? edits.length : 1).forEach((done) => done(e.type === 'written'));
+        if (!edits.length) w.edits.delete(path);
+      }
+    }
+    if (before.path !== after.path && e.type !== 'rename') tsxLines.set(null);
     if (before.path !== after.path || after.phase === 'failed') w.onRead = undefined;
     if (after.tree && w.onRead) {
       const run = w.onRead;
@@ -155,7 +170,14 @@ function send(o: TsxSend, s: Win) {
  * preview's untune, so the stage keeps the tuned value until it loads the written one. */
 export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
   return new Promise((done) => {
-    waiting(s).edits.push(done);
+    const state = tsxState.of(s)();
+    if (!state.path || state.phase !== 'ready') done(false);
+    else {
+      const edits = waiting(s).edits;
+      const queue = edits.get(state.path) ?? [];
+      queue.push(done);
+      edits.set(state.path, queue);
+    }
     tsxEvent({ type: 'edit', edit }, s);
   });
 }

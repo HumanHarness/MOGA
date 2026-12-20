@@ -45,7 +45,8 @@ export type TsxEdit =
   | { gesture: import('../../core/tool-panel.ts').Gesture }
   | { consoleTake: import('../../core/tool-console.ts').ConsoleEdit };
 
-export type TsxState = {
+export type TsxState = FileState & { draining?: FileState[] };
+type FileState = {
   /** The file, compositions/….tsx, or null with no TSX tab in front. */
   path: string | null;
   /** closed: no file; reading: asked, no answer yet; ready: the tree is the file's; failed: the file could not be read
@@ -78,7 +79,8 @@ export type TsxState = {
 export type TsxEvent =
   | { type: 'open'; path: string }
   | { type: 'close' }
-  | { type: 'rename'; path: string }
+  | { type: 'abandon'; path?: string }
+  | { type: 'rename'; path: string; from?: string }
   /** The file may have changed (live sync, an agent, the history): read it again. `after`: the number of the last
    * request sent when the change was heard; a read sent after that (lastRead above it) answers the file with the change,
    * so none more is owed. Without it, read again whatever was sent. */
@@ -136,6 +138,32 @@ function send(s: TsxState): [TsxState, TsxSend[]] {
 }
 
 export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
+  const { draining = [], ...front } = s;
+  const background = draining.find((x) => ('n' in e ? x.flight?.n === e.n : e.type === 'rename' && x.path === e.from));
+  if (e.type === 'abandon') {
+    const keep = draining.filter((x) => e.path && x.path !== e.path);
+    return [{ ...(!e.path || e.path === s.path ? { ...CLOSED, asked: s.asked, lastRead: s.lastRead } : front), draining: keep }, []];
+  }
+  if (background) {
+    const [next, out] = fileStep({ ...background, asked: s.asked, owed: false }, e);
+    const keep = draining.filter((x) => x !== background);
+    if (shownPhase(next) === 'writing') keep.push(next);
+    return [{ ...front, asked: next.asked, draining: keep }, out];
+  }
+  if (e.type === 'rename' && e.from && front.path !== e.from) return [s, []];
+  if (e.type === 'close' || (e.type === 'open' && e.path !== front.path)) {
+    const back = e.type === 'open' ? draining.find((x) => x.path === e.path) : undefined;
+    const keep = draining.filter((x) => x !== back);
+    // Keep accepted edits alive until answered. A reopened tab rejoins the same flight.
+    if (shownPhase(front) === 'writing') keep.push({ ...front, owed: false });
+    if (back) return [{ ...back, asked: s.asked, owed: true, draining: keep }, []];
+    const [next, out] = fileStep(front, e);
+    return [{ ...next, draining: keep }, out];
+  }
+  return fileStep(s, e);
+}
+
+function fileStep(s: TsxState, e: Exclude<TsxEvent, { type: 'abandon' }>): [TsxState, TsxSend[]] {
   switch (e.type) {
     case 'open':
       if (s.path === e.path) return [s, []];

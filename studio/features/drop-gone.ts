@@ -2,7 +2,7 @@
 // under their new name.
 import { batch, untracked } from 'nsh';
 import { moveDrawing } from './pen-tool';
-import { tsxEvent } from './tsx-open';
+import { tsxEvent, tsxState } from './tsx-open';
 import { renamePick } from './tsx-picked';
 import { base, rpc } from '../api';
 import { here } from '../scope';
@@ -14,6 +14,8 @@ import { type Commit, missing, renamedTab, renamedTo, showsAny, trackedItem, typ
 /** Closes the tabs that show what `gone` names, and takes off its pins. */
 export function dropGone(gone: Gone[]) {
   if (!gone.length) return;
+  for (const file of [tsxState(), ...(tsxState().draining ?? [])])
+    if (file.path && showsAny({ kind: 'tsx', name: file.path }, gone)) tsxEvent({ type: 'abandon', path: file.path });
   closeTabsWhere((t) => showsAny(t, gone));
   for (const p of pins()) if (showsAny(p, gone)) unpin(p);
 }
