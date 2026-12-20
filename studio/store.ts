@@ -35,6 +35,7 @@ import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { tabComposition } from './features/history-list';
+import { keyOf, views } from './features/tab-views';
 import { frontAfter } from './features/tabs-gone';
 import { readIdentity, tsxEvent, tsxFormat, tsxState } from './features/tsx-open';
 import { leaveFront } from './features/frame-owner';
@@ -365,22 +366,12 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
   rpc('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
-// each tab keeps where its playhead was and what was selected in it
-const views = perScope(() => new Map<string, { playhead: number; selection: Selection | null }>());
 const poster = perScope(() => ({ name: '' }));
-const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
 /** The tab in front. */
 export const activeTab = scopedComputed(() => tabs()[active()] ?? null);
 /** The composition the timeline panel shows: the one on screen, or a composition in TSX by its file's path (the operations
  * take either: ops/registry/tsx-ops.ts), whose layers open into their nodes (docs/decisions/nodes.md TB9). */
 export const timelineComposition = scopedComputed(() => composition() || (activeTab()?.kind === 'tsx' ? activeTab()!.name : ''));
-export function moveTabView(from: Tab, to: Tab) {
-  const saved = views().get(keyOf(from));
-  if (saved) {
-    views().delete(keyOf(from));
-    views().set(keyOf(to), saved);
-  }
-}
 function keep() {
   const cur = tabs()[active()];
   if (cur) views().set(keyOf(cur), { playhead: playhead(), selection: selection() });
