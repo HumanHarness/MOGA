@@ -171,6 +171,8 @@ export const json = (v: unknown, status = 200, cache = 'public, max-age=30') =>
   new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, ...cors } });
 export const fail = (status: number, error: string) => json({ error }, status, 'no-store');
 export const now = () => new Date().toISOString();
+/** An email address as the Hub compares them: an invitation's, a profile's, a member's, whoever wrote it how. */
+export const emailKey = (email: string | null | undefined) => (email ?? '').trim().toLowerCase();
 
 export const hexBytes = async (b: Uint8Array) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>))].map((x) => x.toString(16).padStart(2, '0')).join('');

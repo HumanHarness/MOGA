@@ -67,6 +67,10 @@ check(here, 'Access', EXPECT, [
       OldRead: 'Consistent violated',
       // a read that listed none dropping an organization the Hub changed: an older read listed it later, and it is lost
       DropUnlisted: 'Consistent violated',
+      // staff clearing a membership WorkOS refused to end, forgetting it was removed: a read puts the person back
+      ClearForgets: 'RosterHonest violated',
+      // inviting the person again taking back only the row to end: the membership stays removed, they never rejoin
+      SettleRowOnly: 'Consistent violated',
     },
   },
   {
