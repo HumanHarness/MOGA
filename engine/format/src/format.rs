@@ -2712,6 +2712,9 @@ thread_local! {
     static LOOK: std::cell::Cell<(Scheme, Theme)> = const { std::cell::Cell::new((Scheme { seed: 0, variant: 0 }, Theme::Light)) };
     /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
     static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
+    // An expanded sum can read the same absent copy of a size thousands of times. Only
+    // remember a failed search while the set of containers being searched stays the same.
+    static MISSING_SIZES: std::cell::RefCell<HashSet<String>> = Default::default();
     /// while the preview asks where elements are drawn: each element's run of items, as it draws it
     static MARKS: std::cell::RefCell<Option<Vec<crate::boxes::Mark>>> = const { std::cell::RefCell::new(None) };
     /// while the preview asks what is under a point: the camera filming the composition (set by the outermost
@@ -2739,6 +2742,9 @@ fn laid_of(id: &str, field: usize) -> f64 {
     if let Some(v) = LAID.with(|m| m.borrow().get(id).copied()) {
         return v[field];
     }
+    if MISSING_SIZES.with(|m| m.borrow().contains(id)) {
+        return 0.0;
+    }
     let cx = CX.get();
     let depth = MEASURING.get();
     if cx.is_null() || depth > 16 {
@@ -2748,6 +2754,7 @@ fn laid_of(id: &str, field: usize) -> f64 {
     // SAFETY: `Drawing` holds the pointer only while the `Cx` it points at is borrowed by the frame being drawn
     let cx = unsafe { &*(cx as *const Cx) };
     let scopes: Vec<(*const Node, usize, At)> = SCOPE.with(|s| s.borrow().clone());
+    let mut found = false;
     for &(ptr, len, at) in scopes.iter().rev() {
         // SAFETY: as in `measure_of`
         let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
@@ -2759,6 +2766,7 @@ fn laid_of(id: &str, field: usize) -> f64 {
             ..at
         };
         if let Some((n, at)) = holder(siblings, id, at) {
+            found = true;
             let (size, _) = n.extent(at, cx);
             if n.id == id && LAID.with(|m| !m.borrow().contains_key(id)) {
                 lay(id, None, size);
@@ -2767,6 +2775,9 @@ fn laid_of(id: &str, field: usize) -> f64 {
         }
     }
     MEASURING.set(depth);
+    if !found {
+        MISSING_SIZES.with(|m| m.borrow_mut().insert(id.to_owned()));
+    }
     LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
 }
 
@@ -2859,6 +2870,7 @@ struct Scope;
 
 impl Scope {
     fn enter(children: &[Node], at: At) -> Scope {
+        MISSING_SIZES.with(|m| m.borrow_mut().clear());
         SCOPE.with(|s| s.borrow_mut().push((children.as_ptr(), children.len(), at)));
         Scope
     }
@@ -2866,6 +2878,7 @@ impl Scope {
 
 impl Drop for Scope {
     fn drop(&mut self) {
+        MISSING_SIZES.with(|m| m.borrow_mut().clear());
         SCOPE.with(|s| s.borrow_mut().pop());
     }
 }
@@ -20411,6 +20424,29 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
         assert_eq!(text, "BIG 01");
         assert_eq!((stretch, tabular, stroke_width), (Some(125.0), true, 2.0));
         assert!(stroke.is_some());
+    }
+
+    #[test]
+    fn a_missing_size_can_be_found_in_a_new_scope() {
+        let comp = compile(
+            r##"export default (
+              <Composition id="c" width={400} height={400} fps={30} duration={1}>
+                <Rect id="late-size" w={42} h={10} fill="#000" />
+              </Composition>
+            );"##,
+        )
+        .comp
+        .unwrap();
+        let cx = Cx {
+            paths: &comp.paths,
+            measure: None,
+        };
+        let _drawing = Drawing::enter(&cx);
+        let _outer = Scope::enter(&[], At::default());
+        assert_eq!(laid_of("late-size", 2), 0.0);
+        assert_eq!(laid_of("late-size", 3), 0.0);
+        let _inner = Scope::enter(&comp.nodes, At::default());
+        assert_eq!(laid_of("late-size", 2), 42.0);
     }
 
     #[test]

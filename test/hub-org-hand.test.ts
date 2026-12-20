@@ -315,10 +315,8 @@ test('a delete WorkOS refuses for good (a 4xx) is not tried again on each remova
   assert.equal((await (await person('user_h7'))('/v1/me/orgs')).body.orgs.length, 0);
   assert.equal(tries.length, 1, 'not tried again');
   assert.equal((await orgAsk(env, org, { op: 'member', user: 'user_h7' })).ok, false);
-  // inviting them again is refused while WorkOS has it: that is no outage to wait out
-  const r = await adm(`/v1/orgs/${org}/invitations`, { body: { email: 'user_h7@example.com' } });
-  assert.equal(r.status, 409);
   // once WorkOS lets it go (ended outside the Hub: a 404), inviting them tries it once more, and it is done
+  // (while WorkOS still has it, inviting them takes it back instead: hub-org-ending.test.ts)
   fake.refuse(null);
   fake.drop('user_h7', org);
   assert.equal((await adm(`/v1/orgs/${org}/invitations`, { body: { email: 'user_h7@example.com' } })).status, 201);

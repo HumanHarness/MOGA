@@ -493,9 +493,11 @@ export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
   return (
     <If when={comparing() && target()}>
       <If when={grid()}>
-        <GridRows />
+        <View onStartShouldSetResponder={() => true}>
+          <GridRows />
+        </View>
       </If>
-      <View class="flex-row flex-wrap items-center gap-(--space-2) pb-(--space-3)" testID="compare-bar">
+      <View class="flex-row flex-wrap items-center gap-(--space-2) pb-(--space-3)" onStartShouldSetResponder={() => true} testID="compare-bar">
         {props.start}
         <If
           when={grid()}

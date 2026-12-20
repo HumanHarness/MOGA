@@ -34,7 +34,7 @@ export type Meta = {
 };
 
 type Wasm = {
-  default(): Promise<unknown>;
+  default(input?: { module_or_path: ArrayBuffer }): Promise<unknown>;
   createEngine(target?: OffscreenCanvas | HTMLCanvasElement): Promise<{
     handle(request: string, bytes?: Uint8Array): Promise<{ json: string; bytes?: Uint8Array }>;
     handPage(key: string, frame: number, bitmap: ImageBitmap): void;
@@ -66,6 +66,7 @@ const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new 
  * the stage's routes. `files`, where the engine runs on the thread that has the project's files (the web version's
  * kernel worker, web/src/engine-draw.ts): each file as that thread reads it; never sent to a worker. */
 export type EngineOptions = {
+  wasm?: ArrayBuffer;
   browserRgb?: boolean;
   pages?: 'server' | 'canvas' | 'none';
   pageBase?: string;
@@ -83,7 +84,7 @@ export async function serveEngine(
 ): Promise<EngineServer> {
   if (!('gpu' in navigator)) throw new Error('this browser has no WebGPU');
   const pkg = (await import('/engine/pkg/moga_gpu.js' as string)) as Wasm;
-  await pkg.default();
+  await pkg.default(opts.wasm ? { module_or_path: opts.wasm } : undefined);
   const engine = await pkg.createEngine(target);
   // one request at a time: the engine is borrowed for the whole of each, a read back included
   let queue: Promise<unknown> = Promise.resolve();

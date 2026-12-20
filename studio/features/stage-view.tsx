@@ -3,8 +3,8 @@
 import { cleanup, WebView, type WebViewRef } from 'nsh';
 import { base } from '../api';
 import { bind, here } from '../scope';
-import { attachStage, onMessage, releaseStage, stageHtml, stageSrc } from './preview-stage';
-import { nativeStageShown, stagePage } from './stage-page';
+import { attachStage, onMessage, releaseStage, stageSrc } from './preview-stage';
+import { nativeStageShown, stagePage, stageHtml } from './stage-page';
 import { EngineView } from './native-stage';
 import { stageViewpoint } from './viewpoint';
 

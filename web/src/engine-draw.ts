@@ -16,10 +16,12 @@ import { ENCODE_DEFAULTS } from '../../ops/encode.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import type { Target } from '../../ops/project.ts';
 import { tsxTarget } from '../../ops/tsx-target.ts';
+import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-fonts.ts';
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
 import { mediabunnyFrom } from '../../runtime/engine-media.ts';
 import { exportFilm, mixSound } from '../../runtime/engine-export.ts';
+import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
 import { drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
 import { baseOf } from './stage-doc.ts';
@@ -86,7 +88,7 @@ function open(): Promise<EngineServer> {
     mediabunnyFrom(() => import('mediabunny'));
     try {
       const pages = (await pagesDrawable().catch(() => false)) ? 'canvas' : 'none';
-      return await serveEngine(undefined, (e) => e.moga === 'unplayable' && unplayable.push(e), { pages, files }, drawPages);
+      return await serveEngine(undefined, (e) => e.moga === 'unplayable' && unplayable.push(e), { pages, files, wasm: await engineBuild?.load() }, drawPages);
     } catch (e) {
       const why = (e as Error)?.message ?? String(e);
       if (/WebGPU/.test(why)) throw new Error('this browser cannot draw a TSX composition (it has no WebGPU): use Chrome or Edge, or the desktop app');
@@ -111,7 +113,7 @@ const facesAdded = new Set<string>();
 async function addSheet(e: EngineServer, key: string, css: string, chars: Set<number>, bytesOf: (f: Face) => Promise<Uint8Array | null>) {
   const faces = (await e.ask({ op: 'faces', css })).answer as Face[];
   for (const f of faces) {
-    if (f.ranges.length && ![...chars].some((c) => f.ranges.some(([a, b]) => a <= c && c <= b))) continue;
+    if (!coversSource(f.ranges, chars)) continue;
     const id = `${key}|${f.family}|${f.url ?? f.base64?.length}|${f.weight}|${f.italic}|${f.ranges.join()}`;
     if (facesAdded.has(id)) continue;
     const bytes = f.base64 ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0)) : await bytesOf(f);
@@ -127,8 +129,7 @@ export function stageCss(): Promise<{ href: string; css: string }[]> {
   stageSheets ??= (async () => {
     const page = new URL('/stage.html', location.origin);
     const html = await (await fetch(page)).text();
-    const hrefs = [...html.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*>/g)].map((m) => /\bhref="([^"]+)"/.exec(m[0])?.[1]).filter((h): h is string => !!h);
-    return Promise.all(hrefs.map(async (h) => ({ href: new URL(h, page).href, css: await (await fetch(new URL(h, page))).text() })));
+    return Promise.all(stageStyles(html, page).map(async (href) => ({ href, css: await (await fetch(href)).text() })));
   })();
   stageSheets.catch(() => (stageSheets = null));
   return stageSheets;
@@ -167,8 +168,7 @@ async function loaded(project: string, rel: string): Promise<{ e: EngineServer; 
   pageErrors = [];
   work = `${project}|${rel}|${Date.now()}`;
   const src = sourceFiles(path.join(project, rel));
-  const chars = new Set<number>();
-  for (const text of Object.values(src.files)) for (const ch of text) chars.add(ch.codePointAt(0)!);
+  const chars = sourceChars(src.files);
   await addFonts(e, project, chars);
   // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
   const config = configChange(e, await projectColourBundle(project));

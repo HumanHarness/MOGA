@@ -676,7 +676,17 @@ fn present_colour(c: vec4<f32>) -> vec4<f32> {
 @fragment
 fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
-  var out = present_colour(c);
+  return present_encoded(present_colour(c), pos);
+}
+
+@fragment
+fn present_output_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
+  return present_encoded(output_colour(c, view.colour), pos);
+}
+
+fn present_encoded(encoded: vec4<f32>, pos: vec4<f32>) -> vec4<f32> {
+  var out = encoded;
   if (PRESENT_CODE > 0.0) {
     // premultiplied: no channel past alpha
     out = vec4(clamp(out.rgb + dither(pos.xy) * PRESENT_CODE, vec3(0.0), vec3(out.a)), out.a);
