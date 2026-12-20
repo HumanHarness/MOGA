@@ -32,7 +32,20 @@ import { viewable } from '../api';
 import { bind, here, scoped } from '../scope';
 import { pressing } from '../background';
 import { stageFrame } from './preview-stage';
-import { frame, MAX_ZOOM, MIN_ZOOM, panBy, previewWheel, stepZoom, WHOLE, zoomAt, zoomText, type Size, type View as ZoomView } from './preview-view.ts';
+import {
+  frame,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  panBy,
+  previewWheel,
+  stepZoom,
+  WHOLE,
+  zoomAt,
+  zoomText,
+  type Inset,
+  type Size,
+  type View as ZoomView,
+} from './preview-view.ts';
 import { nativeStageShown } from './stage-page';
 import { pickTool } from './preview-pick';
 import { setParamsView, snapping } from './params';
@@ -106,14 +119,14 @@ export function spaceUp() {
  * handlers for the canvas and for the body around it. `off` says when there is nothing to zoom (nothing shown, or
  * compare mode's two frames).
  */
-export function previewZoom(room: () => Size, off: () => boolean) {
+export function previewZoom(room: () => Size, off: () => boolean, inset?: Inset) {
   canvasOff = off;
   const film = () => ({
     width: previewFormat()?.width ?? 16,
     height: previewFormat()?.height ?? 9,
   });
   const view = () => (kept().of === shownNow() ? kept().view : WHOLE);
-  const shown = computed(() => frame(room(), film(), view()));
+  const shown = computed(() => frame(room(), film(), view(), inset));
   // on a web view's page, a pinch, a wheel or a pan moves the picture the stage last drew (`held`), scaled and moved as
   // it goes; only once the hand rests (ZOOM_REST_MS, fingers off) is the stage told, and draws the frame sharp at the
   // new size once. Told at each step, a page drew its whole frame again for each (blurs and all), which in WebKit holds
@@ -140,7 +153,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
     const r = room();
     if (r.width <= 0 || r.height <= 0 || !previewFormat()?.width) return null;
     const dpr = pixelRatio();
-    return { share: (frame(r, film(), WHOLE).image.width * uiZoom() * dpr) / film().width, dpr };
+    return { share: (frame(r, film(), WHOLE, inset).image.width * uiZoom() * dpr) / film().width, dpr };
   });
   shownFit.set(fit);
   const set = (v: ZoomView) => {
@@ -169,8 +182,8 @@ export function previewZoom(room: () => Size, off: () => boolean) {
     x: shown().image.x + p.x,
     y: shown().image.y + p.y,
   });
-  const zoomBy = (k: number, at?: { x: number; y: number }) => glide(zoomAt(room(), film(), shown().view, shown().view.zoom * k, at));
-  const moveBy = (dx: number, dy: number) => glide(panBy(room(), film(), shown().view, dx, dy));
+  const zoomBy = (k: number, at?: { x: number; y: number }) => glide(zoomAt(room(), film(), shown().view, shown().view.zoom * k, at, inset));
+  const moveBy = (dx: number, dy: number) => glide(panBy(room(), film(), shown().view, dx, dy, inset));
   /** A wheel the canvas takes (true): a zoom over the canvas about the pointer (`at`, the body's points), elsewhere about
    * the middle of the frame; any other wheel but Alt's moves the canvas. */
   const wheel = (e: WheelEvent, at?: { x: number; y: number }) => {
@@ -215,7 +228,8 @@ export function previewZoom(room: () => Size, off: () => boolean) {
   canvasZoom.set({
     on: () => !off(),
     level: scale,
-    to: (z: number) => !off() && set(zoomAt(room(), film(), shown().view, pixels() > 0 && shown().fitWidth > 0 ? (z * pixels()) / shown().fitWidth : z)),
+    to: (z: number) =>
+      !off() && set(zoomAt(room(), film(), shown().view, pixels() > 0 && shown().fitWidth > 0 ? (z * pixels()) / shown().fitWidth : z, undefined, inset)),
     whole: () => set(WHOLE),
   });
   return {
@@ -225,7 +239,7 @@ export function previewZoom(room: () => Size, off: () => boolean) {
     /** During playback, hide the controls once the pointer is still. */
     chip: () => !off() && !layoutDragging() && (!playing() || (overPreview() && stirred())),
     onFrame,
-    step: (dir: 1 | -1) => set(zoomAt(room(), film(), shown().view, stepZoom(shown().view.zoom, dir))),
+    step: (dir: 1 | -1) => set(zoomAt(room(), film(), shown().view, stepZoom(shown().view.zoom, dir), undefined, inset)),
     whole: () => set(WHOLE),
     /** The body's handlers around the canvas: a wheel the canvas does not take (Alt's) goes to `scrub`; a pinch zooms;
      * the pointer over it and Space let go there drive the hand. */
@@ -344,7 +358,7 @@ function HandLayer(props: { move: (dx: number, dy: number) => void }) {
 export function ZoomChip(props: { zoom: number; step: (dir: 1 | -1) => void; whole: () => void }) {
   return (
     <View
-      class="absolute bottom-(--space-2) right-(--space-2) flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-surface-container-high p-(--space-1) shadow-md"
+      class="absolute bottom-(--space-2) right-(--space-5) flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-surface-container-high p-(--space-1) shadow-md"
       onMouseMove={stir}
       testID="zoom-chip"
     >

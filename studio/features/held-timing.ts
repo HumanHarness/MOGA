@@ -100,10 +100,13 @@ export type MoveTo = {
   track: string | null;
   dy: number;
   insert?: boolean;
+  /** It takes out what it lands on, trimming what it covers in part (the upper half of a clip, timeline-halves.ts). */
+  overwrite?: boolean;
   /** A new track at this place (counted from the bottom) takes it, drawn as a line `line` points down the lanes. */
   newTrack?: number;
   line?: number;
-  /** It leaves the magnetic main track, closing the gap it leaves there (move_elements ripple). */
+  /** It closes the gap it leaves (move_elements ripple): off the magnetic main track, or, with insert, taken out and
+   * spliced back in on its own track (the lower half of a clip, timeline-halves.ts). */
   ripple?: boolean;
 };
 
@@ -112,7 +115,13 @@ export const moveDraft = scoped<({ element: string; members?: string[] } & MoveT
 
 const STAY: MoveTo = { by: 0, track: null, dy: 0 };
 const same = (a: MoveTo, b: MoveTo) =>
-  a.by === b.by && a.track === b.track && a.dy === b.dy && !!a.insert === !!b.insert && a.newTrack === b.newTrack && !!a.ripple === !!b.ripple;
+  a.by === b.by &&
+  a.track === b.track &&
+  a.dy === b.dy &&
+  !!a.insert === !!b.insert &&
+  !!a.overwrite === !!b.overwrite &&
+  a.newTrack === b.newTrack &&
+  !!a.ripple === !!b.ripple;
 
 /** The `move` adapter: the clip drawn that far over (and onto that track) while held, one move_elements by whole frames
  * when let go, the rows keeping it there until they have read the move back. The playhead stays where it is. */
@@ -139,6 +148,7 @@ export function moveHeld(d: MoveDrag): Adapter {
                   ...(move.track ? (d.tracks ? { track: move.track } : { row: move.track }) : {}),
                   ...(d.tracks && move.newTrack !== undefined ? { new_track: move.newTrack } : {}),
                   insert: d.tracks && move.insert,
+                  overwrite: d.tracks && move.overwrite,
                   ripple: d.tracks && move.ripple,
                 },
               }
@@ -147,7 +157,7 @@ export function moveHeld(d: MoveDrag): Adapter {
       );
     },
     write: (to) => {
-      const { by, track, insert, newTrack, ripple } = to as MoveTo;
+      const { by, track, insert, overwrite, newTrack, ripple } = to as MoveTo;
       const frames = frameOf(by, d.fps);
       const fresh = d.tracks && newTrack !== undefined;
       if (!frames && !track && !fresh) return Promise.resolve(true);
@@ -160,7 +170,8 @@ export function moveHeld(d: MoveDrag): Adapter {
           ...(track ? (d.tracks ? { track } : { row: track }) : {}),
           ...(fresh ? { new_track: newTrack } : {}),
           ...(d.tracks && insert ? { insert: true } : {}),
-          ...(d.tracks && ripple && (track || fresh) ? { ripple: true } : {}),
+          ...(d.tracks && overwrite && !insert ? { overwrite: true } : {}),
+          ...(d.tracks && ripple && (track || fresh || insert) ? { ripple: true } : {}),
           ...(d.version ? { base: d.version } : {}),
         },
         w,

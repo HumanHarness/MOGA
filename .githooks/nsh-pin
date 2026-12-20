@@ -1,0 +1,17 @@
+#!/bin/sh
+# Run by post-merge and post-checkout: when the NSH revision studio/ext/moga-native pins is not the one built and
+# linked here (a pull or a branch moved it), build it and link it (scripts/setup-nsh.ts --link --if-stale), in the
+# background so Git returns at once; a source build takes a while, its output goes to ~/.cache/moga-nsh/setup.log.
+# Not on CI, which sets up NSH in its own step. Skip with MOGA_NSH_HOOK=off.
+[ -n "$CI$GITHUB_ACTIONS" ] && exit 0
+[ "$MOGA_NSH_HOOK" = off ] && exit 0
+command -v node >/dev/null || exit 0
+[ -f scripts/setup-nsh.ts ] || exit 0
+node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)' 2>/dev/null || exit 0
+log="$HOME/.cache/moga-nsh/setup.log"
+mkdir -p "$(dirname "$log")"
+# a quick check first (no fetch, no build): nothing to do is the common case
+node scripts/setup-nsh.ts --link --if-stale --dry >/dev/null 2>&1 && exit 0
+echo "nsh: the pinned revision moved; building and linking it in the background (log: $log)"
+nohup node scripts/setup-nsh.ts --link --if-stale >"$log" 2>&1 &
+exit 0

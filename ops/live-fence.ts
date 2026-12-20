@@ -12,7 +12,8 @@ import { Unread } from './live-unread.ts';
 
 /** What a copy (ops/live-copy.ts) lends its fence: its turn of work and its lock, the files changed here (its dirty
  * set, stamps looked at), the room's files (shadow), reading and writing files, whether a file could not be read when
- * last read (live-unread.ts), and telling of a file written. */
+ * last read (live-unread.ts), the files that agree with the room's again (no longer changed nor waiting to be sent), and
+ * telling of a file written. */
 export type FenceCopy = {
   queue: (fn: () => Promise<void>) => void;
   lock: <T>(fn: () => T) => Promise<T>;
@@ -21,6 +22,7 @@ export type FenceCopy = {
   read: (files: string[]) => Files;
   unread: (file: string) => boolean;
   write: (files: string[], values: Files) => void;
+  agree: (files: string[]) => void;
   wrote: (rel: string, files: string[]) => void;
   theirs?: (run: Run, files: string[]) => Set<string>;
   persons?: (run: Run, files: string[]) => Persons;
@@ -94,7 +96,7 @@ export class Fences {
       const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
       const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
       c.write(kept.files, kept.back);
-      for (const f of kept.files) dirty.delete(f);
+      c.agree(kept.files);
       const said = !only || kept.files.length;
       return { ...kept, later, chat: said ? noteFenced(this.dir, ask, why, landed, { dir: kept.dir, files: kept.files, person: kept.person }) : undefined };
     });

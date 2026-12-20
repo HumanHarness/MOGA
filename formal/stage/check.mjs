@@ -71,6 +71,14 @@ const cases = [
   { model: 'PreviewReload', cfg: 'ReloadOldTier', want: 'LatestTierWins violated' },
   ...Object.entries(EXPECT).map(([cfg, want]) => ({ model: 'StageHello', cfg, want })),
   ...Object.entries(CONTENT_EXPECT).map(([cfg, want]) => ({ model: 'StageContent', cfg, want })),
+  { model: 'StageHtml', cfg: 'StageHtml', want: 'pass' },
+  { model: 'StageHtml', cfg: 'WrongMount', want: 'RightAddress violated' },
+  { model: 'StageHtml', cfg: 'LateHtml', want: 'LatestAnswer violated' },
+  { model: 'StageHtml', cfg: 'RetryHtml', want: 'LatestAnswer violated' },
+  // the web view ends on the page of the kind shown (the engine's for a TSX tab, the DOM stage's otherwise)
+  { model: 'StagePageKind', cfg: 'StagePageKind', want: 'pass' },
+  // an answer for a kind no longer shown taken: the DOM stage's HTML landing last is kept, for good
+  { model: 'StagePageKind', cfg: 'StaleKind', want: 'temporal violated' },
 ];
 for (const { model, cfg, want } of cases) {
   const meta = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tlc-'));

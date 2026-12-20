@@ -85,3 +85,46 @@ test('a change the room never had, across a dropped socket, is sent again though
   one.stop();
   two.stop();
 });
+
+// #2051, formal/sync/Status.tla Read, Send. A change is read under the project's lock, then kept (live-keep.ts) and its
+// media uploaded before it goes; an edit to its file meanwhile is not on the wire. Once the room answers the older
+// value, the file still differs from the room's, so it is pending: never synced, even while nothing sends it yet.
+test('a file written again after its change was read and before it was sent stays pending once the room answers', async (t) => {
+  const room = memoryRoom();
+  let gate: (() => void) | undefined;
+  let slow = false;
+  const held = new Set<string>();
+  const dir = project({ 'moga.json': { name: 'P' }, [F]: start });
+  const sync = new LiveSync(dir, 'room-0011', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    // the change kept before it goes takes a while (a slow disk)
+    keep: (c) => (slow && c.unsure ? new Promise<void>((r) => (gate = r)) : Promise.resolve()),
+    // a running turn holds the file after the second edit, so nothing sends it again for now
+    holds: (f) => held.has(f),
+  });
+  sync.start();
+  t.after(() => sync.stop());
+  await settle();
+  assert.equal(sync.status().state, 'live');
+  slow = true;
+  write(sync, F, at(1)); // read, numbered, waiting to be kept
+  await settle();
+  assert.ok(gate, 'the change waits to be kept');
+  assert.deepEqual(sync.status().pending, [F], 'not sent yet');
+  write(sync, F, at(2)); // written again before the first goes
+  held.add(F);
+  await settle();
+  slow = false;
+  gate!();
+  await settle();
+  const s = sync.status();
+  assert.equal(s.unconfirmed, undefined, 'the room answered the first');
+  assert.equal(x(dir), 2);
+  assert.deepEqual(s.pending, [F], 'the second edit is still here only');
+  held.clear();
+  sync.poke();
+  await settle();
+  assert.equal(sync.status().pending, undefined, 'sent once nothing holds it');
+});

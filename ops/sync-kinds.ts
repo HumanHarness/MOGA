@@ -157,6 +157,10 @@ export function keepView<F extends Record<string, unknown>>(have: F, want: F): F
 
 // A 0.3 copy keeps the room's shadow even for files it cannot put on disk. On restart it then
 // tells the room to delete them. Refuse the whole batch, never just the apparently missing files.
-export const UPGRADE = { t: 'error', error: 'Update MOGA to sync this project. This version cannot read all of its files.' } as const;
+export const UPGRADE = { t: 'error', error: 'Update MOGA to sync this project. This version cannot read all of its files.', code: 'upgrade' } as const;
+/** What a room says to a person the project is not, or no longer, theirs (someone else's; removed from its
+ * organization). Both refusals carry a code a copy words with the next step (#2051), and the English a copy from
+ * before shows as it did. */
+export const ACCESS_ENDED = { t: 'error', error: 'this project is not yours', code: 'access' } as const;
 export const requiresUpgrade = (files: Record<string, unknown>, copy: ProjectSupport) =>
   !(copy.projectFiles === true && copy.projectSources === true) && Object.keys(files).some((f) => unsupported(f, copy));

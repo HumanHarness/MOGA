@@ -1,5 +1,4 @@
-import { folderFiles } from '../ops/packages.ts';
-import { exampleHash, nodeHost } from '../engine/convert-host.ts';
+import { exampleHashes, nodeHost } from '../engine/convert-host.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,6 +40,19 @@ function stagePage(): Plugin {
   return { name: 'moga-stage-page', buildStart: write };
 }
 
+// The engine's stage page is runtime/engine-stage.html with paths from web/: the web Studio's preview (#2236).
+function engineStagePage(): Plugin {
+  const write = () => {
+    const src = fs.readFileSync(path.join(repo, 'runtime/engine-stage.html'), 'utf8');
+    const out = src
+      .replace('src="./engine-stage.ts"', 'src="../runtime/engine-stage.ts"')
+      .replace('<head>', '<head>\n    <!-- generated from runtime/engine-stage.html by web/vite.config.ts; do not edit -->');
+    writeFileAtomic(path.join(web, 'engine-stage.html'), out);
+  };
+  write();
+  return { name: 'moga-engine-stage-page', buildStart: write };
+}
+
 // The tab has no esbuild, so the components of the official sample projects (@moga/sample, @moga/sample-en, from
 // examples/; their @m3e packages, in TypeScript) and the Tobs teaser are built here, as the desktop builds them, and the
 // tab finds each build by what it was made from (ops/components.ts contentKey) when one is opened from the Marketplace.
@@ -74,18 +86,7 @@ function prebuiltComponents(): Plugin {
         for (const k of keys) builds[k] = now;
       }
       // Only hashes travel to the tab. A downloaded package cannot vouch for its own equivalence to an original.
-      const examples: Record<string, string> = {};
-      for (const pack of fs.readdirSync(path.join(repo, 'engine/library'))) {
-        const folder = path.join(repo, 'examples', pack, 'components');
-        if (!fs.existsSync(folder)) continue;
-        for (const tag of fs.readdirSync(folder)) {
-          const original = path.join(folder, tag);
-          if (!fs.statSync(original).isDirectory() || !fs.existsSync(path.join(repo, 'engine/library', pack, tag + '.tsx'))) continue;
-          const files = folderFiles(original);
-          for (const f of Object.keys(files)) this.addWatchFile(path.join(original, f));
-          examples[pack + '/' + tag] = exampleHash(files);
-        }
-      }
+      const examples = exampleHashes(repo, (file) => this.addWatchFile(file));
       this.addWatchFile(path.join(repo, 'runtime/component-host.ts'));
       return `export const examples = ${JSON.stringify(examples)}; export const host = ${JSON.stringify(nodeHost(repo, repo).hostJs())}; export default ${JSON.stringify(builds)};`;
     },
@@ -102,7 +103,7 @@ function prebuiltDeckStage(): Plugin {
   };
 }
 
-// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
+// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts, ops/sound-export.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
 // runs ffprobe and ffmpeg, ops/sheet.ts tiles stills with ffmpeg, ops/webp.ts and ops/jpeg.ts read their WebAssembly
 // from disk, ops/speech-job.ts starts a process to transcribe in, and the speech model's files and runtime (ops/speech/files.ts, runtime.ts) live in the MOGA home and Node;
 // the tab has its own versions
@@ -110,6 +111,7 @@ function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
     [path.join(repo, 'ops/engine-draw.ts')]: path.join(web, 'src/engine-draw.ts'),
+    [path.join(repo, 'ops/sound-export.ts')]: path.join(web, 'src/sound-export.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
     [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
     [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
@@ -516,6 +518,14 @@ function uatHubGuard(): Plugin {
   };
 }
 
+const engineDir = pkgPath(ENGINE_PKG);
+const engineBuild = engineDir && {
+  path: `/${engineDir}/moga_gpu_bg.wasm`,
+  digest: createHash('sha256')
+    .update(fs.readFileSync(path.join(repo, ENGINE_PKG.dir, 'moga_gpu_bg.wasm')))
+    .digest('hex'),
+};
+
 export default defineConfig({
   root: web,
   tsconfig: TSCONFIG,
@@ -539,6 +549,7 @@ export default defineConfig({
   plugins: [
     uatHubGuard(),
     stagePage(),
+    engineStagePage(),
     prebuiltComponents(),
     prebuiltDeckStage(),
     relayDev(),
@@ -554,7 +565,7 @@ export default defineConfig({
   ],
   // Node's import.meta.dirname (ops/project.ts, ops/taste.ts, ops/projects.ts) is undefined in a browser; here it is the
   // module's folder in the site, as Node gives it on the desktop
-  define: { 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
+  define: { 'import.meta.env.MOGA_ENGINE_BUILD': JSON.stringify(engineBuild), 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
   server: { fs: { allow: [repo] } },
   // the Studio's preview frame has an opaque origin (NSH sandboxes web views): it loads the stage's files with CORS
   preview: {
@@ -587,6 +598,7 @@ export default defineConfig({
         boot: path.join(web, 'src/boot.ts'),
 
         stage: path.join(web, 'stage.html'),
+        'engine-stage': path.join(web, 'engine-stage.html'),
         engine: path.join(web, 'engine.html'),
         sw: path.join(web, 'src/sw.ts'),
       },

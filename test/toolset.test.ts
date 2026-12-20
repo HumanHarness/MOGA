@@ -408,6 +408,18 @@ test('a compose conversation lists the TSX components it can place, with the lin
   assert.match(s, /Change it with edit: every change in one call/);
 });
 
+test('an edit conversation reads what footage says before it cuts, and marks what is transcribed; compose has no such tools', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-modes-'));
+  const edit = modeSystem('edit', 'p', { dir, media: () => '- media/talk.mp4 (video 20 s, transcribed)' });
+  assert.match(edit, /transcribe each such file/);
+  assert.match(edit, /run add_captions after the cut is settled/);
+  assert.doesNotMatch(modeSystem('compose', 'p', { dir, media: () => '' }), /add_captions/);
+  const speech = ['transcribe', 'transcript', 'add_captions', 'camera_rig'];
+  const of = (mode: 'edit' | 'compose') => speech.map((name) => toolset(all, '', undefined, mode).has(name));
+  assert.deepEqual(of('edit'), [true, true, true, true]);
+  assert.deepEqual(of('compose'), [false, false, false, true]);
+});
+
 test('a params object is read as the literal it is; an expression in it is not read', async () => {
   const { literalOf } = await import('../ops/tsx-components.ts');
   assert.deepEqual(literalOf('{ a: \'x\', "b": -0.05, c: [1, "two"], d: { e: true }, }'), { a: 'x', b: -0.05, c: [1, 'two'], d: { e: true } });

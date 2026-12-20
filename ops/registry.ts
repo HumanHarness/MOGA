@@ -18,9 +18,11 @@ import { takeIn, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { rpcOperation, setRunner, type In, type Operation } from './operation.ts';
+import { rpcOperation, runInside, setRunner, type In, type Operation } from './operation.ts';
+import { admit, forExtension, withLease } from './extension-access.ts';
 import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
+import { EXTENSION_OPERATIONS } from './registry/extensions.ts';
 import { IN_PROJECT, PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
@@ -41,6 +43,7 @@ import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { codebaseOf, importFolder, isCodebase } from './registry/import-folder.ts';
 import { LOOK, REFERENCE_FRAME, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
+import { renamedArgs } from './registry/renamed-args.ts';
 import { checkedInput, unquoteJson } from './registry/coerce.ts';
 export { unquoteJson, validator, inputErrors } from './registry/coerce.ts';
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
@@ -212,7 +215,7 @@ async function searchRows(ctx: Context, i: In) {
   }
   // a library folder: what browse shows there
   if (i.folder !== undefined)
-    return OPS.browse!.run(ctx, {
+    return runInside(ctx, 'browse', {
       folder: i.folder,
       deep: !!(i.q || i.tag),
       ...(asked.length ? { kind: asked.filter((k) => (KINDS as readonly string[]).includes(k)) } : {}),
@@ -664,7 +667,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     fr: 'FR1',
     description: 'List compositions with title, duration, size (width × height, fps), the compositions each nests, and open review notes.',
     input: { type: 'object', properties: {} },
-    run: async (ctx) => ((await OPS.info.run(ctx, {})) as { compositions: unknown[] }).compositions,
+    run: async (ctx) => ((await runInside(ctx, 'info', {})) as { compositions: unknown[] }).compositions,
   },
   rpcOperation('get_composition', {
     fr: 'FR1',
@@ -1452,7 +1455,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     run: (ctx, i) => {
       const [op, key] = REMOVE[i.kind as keyof typeof REMOVE];
       const withExamples = ['composition', 'asset', 'reference'].includes(i.kind);
-      return OPS[op].run(ctx, { [key]: i.id, ...(withExamples ? { examples: i.examples ?? 'keep' } : {}) });
+      return runInside(ctx, op, { [key]: i.id, ...(withExamples ? { examples: i.examples ?? 'keep' } : {}) });
     },
   },
   rpcOperation('rename', {
@@ -2121,6 +2124,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   // ------------------------------------------------------------------ conversations with an agent
   ...ENGINE_OPERATIONS,
   ...HOME_OPERATIONS,
+  ...EXTENSION_OPERATIONS,
   ...CHAT_OPERATIONS,
   ...SETUP_OPERATIONS,
   // ------------------------------------------------------------------ languages
@@ -2571,9 +2575,9 @@ export const OPERATIONS: Operation[] = tsxRouted([
       "The version history, read-only. Alone: every commit, newest first (a change to a composition, asset, template, TASTE.md or moga.json, with its author: the person, or an agent with its conversation turn; the operation, a message and the files it changed); path= only those that changed that file, snapshots=true only named versions; composition (with element: only those that changed that element, and for a component layer its component's code) only those that changed it. commit (or from..to, to defaulting to now): what that change did, element by element, with each field before and after, where it is on the timeline and what the person decided. commit with path: that file as it was then. pending=true: what agents changed that no one has looked at yet, one batch per agent run (all=true: decided ones too). restore goes back to a version, undo takes back the last change.",
     input: historyInputs.history,
     run: (ctx, i: FromSchema<typeof historyInputs.history, { keepDefaultedPropertiesOptional: true }>) => {
-      if (i.pending) return OPS.pending_changes!.run(ctx, { limit: i.limit ?? 20, all: i.all });
-      if (i.commit && i.path) return OPS.show!.run(ctx, { commit: i.commit, path: i.path });
-      if (i.commit || i.from) return OPS.changes!.run(ctx, { commit: i.commit, from: i.from, to: i.to });
+      if (i.pending) return runInside(ctx, 'pending_changes', { limit: i.limit ?? 20, all: i.all });
+      if (i.commit && i.path) return runInside(ctx, 'show', { commit: i.commit, path: i.path });
+      if (i.commit || i.from) return runInside(ctx, 'changes', { commit: i.commit, from: i.from, to: i.to });
       return elementHistory.listed(ctx.project, i);
     },
   },
@@ -2699,7 +2703,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         for (const u of units) {
           const mine = tuned.filter((t) => t.unit === u.id);
           if (!mine.length || !u.composition || u.feedback?.some((f) => told.has(f.id))) continue;
-          const note = (await OPS.add_note!.run(ctx, {
+          const note = (await runInside(ctx, 'add_note', {
             composition: u.composition,
             t: u.start ?? u.at ?? 0,
             ...(u.end !== undefined && u.start !== undefined && u.end > u.start ? { to: u.end } : {}),
@@ -2707,7 +2711,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
             text: `留下了，但微调了：${review.tunedText(all.units, mine)}`,
             author: 'human',
           })) as Note | undefined;
-          if (note) await OPS.set_note_status!.run(ctx, { composition: u.composition, id: note.id, status: 'resolved' });
+          if (note) await runInside(ctx, 'set_note_status', { composition: u.composition, id: note.id, status: 'resolved' });
         }
         for (const id of fb.answered) {
           const a = new Library(ctx.project).example(id).attempts?.at(-1);
@@ -2739,7 +2743,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
               continue;
             }
             if (!u.composition) continue;
-            const note = (await OPS.add_note!.run(ctx, {
+            const note = (await runInside(ctx, 'add_note', {
               composition: u.composition,
               t: u.start ?? u.at ?? 0,
               ...(u.end !== undefined && u.start !== undefined && u.end > u.start ? { to: u.end } : {}),
@@ -2908,42 +2912,6 @@ function commitOf(ctx: Context, op: string, i: In) {
 }
 
 /**
- * The input in the names every operation takes now: an element is named `element` (several, `elements`), whatever it is
- * (a layer, a nested composition). The old names, `layer`, `layers` and `scene`, are still read, so a caller or a
- * model that learnt them goes on working. Null when nothing was renamed.
- */
-export function renamedArgs(i: In, schema?: { properties?: Record<string, any> }): In | null {
-  const props = schema?.properties ?? {};
-  const out: In = { ...i };
-  let changed = false;
-  // layer before scene: a layer was named with its scene, and the layer is what was meant
-  for (const [old, now] of [
-    ['layer', 'element'],
-    ['scene', 'element'],
-    ['layers', 'elements'],
-  ] as const) {
-    if (out[old] === undefined || old in props || !(now in props)) continue;
-    out[now] ??= out[old];
-    delete out[old];
-    changed = true;
-  }
-  // a list of { layer, … } (set_props)
-  if (props.elements?.items?.properties?.element && Array.isArray(out.elements))
-    out.elements = out.elements.map((x: unknown) => {
-      if (!x || typeof x !== 'object' || !('layer' in x) || 'element' in x) return x;
-      changed = true;
-      const { layer, ...rest } = x as { layer: unknown };
-      return { element: layer, ...rest };
-    });
-  // a scope named after what it judged (mark_example), a kind of item (read_item)
-  for (const key of ['scope', 'kind'])
-    if ((out[key] === 'layer' || out[key] === 'scene') && props[key]?.enum?.includes('element') && !props[key].enum.includes(out[key])) {
-      out[key] = 'element';
-      changed = true;
-    }
-  return changed ? out : null;
-}
-/**
  * A nested composition named where a composition is asked for (composition "intro" for the intro inside "teaser"):
  * a model reads "the compositions nested in it" and takes one for a composition of its own. The call goes to the
  * composition that holds it, on that element when the operation takes one and was given none.
@@ -2984,6 +2952,9 @@ function byName(ctx: Context, op: string, i: In): In {
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
 
+/** An operation's own name, from that or an older one; undefined when there is none. */
+const named = (name: string) => (Object.hasOwn(OPS, name) ? OPS[name]!.name : undefined);
+
 export const registry = {
   operations: OPERATIONS,
   describe: () => OPERATIONS.map((o) => ({ name: o.name, fr: o.fr, description: o.description, mutates: !!o.mutates, input: o.input })),
@@ -2998,18 +2969,22 @@ export const registry = {
       ...(ctx.by ? { chat: ctx.by.chat, turn: ctx.by.message } : {}),
       ...(ctx.client ? { client: ctx.client } : {}),
     };
-    return withScope(scope, async () => {
+    const step = async () => {
+      // an extension's call is refused before it can make the project recover or convert, or leave its input in the log
+      admit(ctx, named(name), input);
       const t0 = performance.now();
       const mutates = !!OPS[name]?.mutates;
       // an agent says where it is while it calls (ops/presence-agent.ts); a call never fails for it
       const ended = parent ? () => {} : callStarts(ctx, name, input, mutates);
       try {
         if (ctx.project?.dir) await history.recoverIfPending(ctx.project.dir);
-        await convertOnOpen(
-          ctx,
-          (n, i, c) => registry.runOp(n, i, c),
-          (m) => log('info', 'project.open', { data: { message: m } }),
-        );
+        // converting rewrites the whole project, which no extension was let do: the Studio that shows it has converted it
+        if (!forExtension(ctx))
+          await convertOnOpen(
+            ctx,
+            (n, i, c) => registry.runOp(n, i, c),
+            (m) => log('info', 'project.open', { data: { message: m } }),
+          );
         const r = await registry.runOp(name, input, ctx);
         // a change is a step a person would look for; a read is kept only in memory, for an export
         log(mutates ? 'info' : 'debug', `op.${name}`, { ok: true, ms: Math.round(performance.now() - t0), ...(mutates ? { data: { input } } : {}) });
@@ -3021,9 +2996,11 @@ export const registry = {
       } finally {
         ended();
       }
-    });
+    };
+    return withScope(scope, () => withLease(ctx, step));
   },
   async runOp(name: string, input: unknown, ctx: Context): Promise<unknown> {
+    admit(ctx, named(name), input);
     name = OLD_NAMES[name] ?? name;
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
@@ -3048,8 +3025,13 @@ export const registry = {
     // one change at a time across processes: each conversation's operations run in its own
     const prepared = op.prepare ? await op.prepare(ctx, i) : undefined;
     // the feedback about what it changes is carried with it (ops/feedback-carry.ts)
-    const change = () =>
-      carried(ctx.project, name, i, () => (op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared))));
+    const change = () => {
+      // an extension may have lost its access while this waited for the lock
+      admit(ctx, name, input);
+      return carried(ctx.project, name, i, () =>
+        op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared)),
+      );
+    };
     // the composition as the change left it is read in the same lock, before another process writes it again
     const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);
     let [result, now] = locked
@@ -3057,6 +3039,8 @@ export const registry = {
       : op.mutates
         ? [await change(), after()]
         : [await op.run(ctx, i, prepared), null];
+    // what was read goes to no extension whose access ended meanwhile; a change made stays, and is answered
+    if (!op.mutates) admit(ctx, name, input);
     if (now) {
       const r = reminder(before, now, notesFor(ctx, comp!));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };

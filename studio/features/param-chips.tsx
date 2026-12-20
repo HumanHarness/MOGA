@@ -63,6 +63,7 @@ function MoreProperties(props: { tracks: Param[]; hidden: number }) {
       trigger={
         <View
           class="h-8 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-2) hover:bg-accent"
+          onStartShouldSetResponder={() => true}
           testID="key-chip-options"
           accessibilityLabel={tr('preview.nearby_keys')}
           tooltip={<Hint>{tr('preview.nearby_keys')}</Hint>}
@@ -131,6 +132,7 @@ function Readout(props: { p: Params; x: Param }) {
   return (
     <View
       class="min-w-0 max-w-1/2 flex-row items-center gap-(--space-2) rounded-(--radius-full) pl-(--space-3) bg-surface-container-high"
+      onStartShouldSetResponder={() => true}
       testID="playbar-property"
       accessibilityLabel={props.x.label}
       accessibilityValue={{ text: title() }}
@@ -175,28 +177,32 @@ function Strip(props: { p: Params }) {
     return previous && previous.length === next.length && next.every((x, i) => previous[i] === x) ? previous : next;
   });
   const chip = (x: () => Param) => (
-    <Chip
-      label={titles().get(x().name) ?? x().label}
-      hint={x().label}
-      count={String(x().stops?.length ?? 0)}
-      icon={x().stops?.length ? 'diamond-filled' : 'diamond'}
-      ink={PARAM_LOOK[lookOf(props.p, x().name)].ink}
-      look={filtered() === x().name ? PARAM_LOOK[lookOf(props.p, x().name)] : undefined}
-      size="sm"
-      onPress={() => pick(x().name)}
-      testID={x().stops?.length ? 'key-chip-' + x().name : 'key-resting-' + x().name}
-    />
+    <View onStartShouldSetResponder={() => true}>
+      <Chip
+        label={titles().get(x().name) ?? x().label}
+        hint={x().label}
+        count={String(x().stops?.length ?? 0)}
+        icon={x().stops?.length ? 'diamond-filled' : 'diamond'}
+        ink={PARAM_LOOK[lookOf(props.p, x().name)].ink}
+        look={filtered() === x().name ? PARAM_LOOK[lookOf(props.p, x().name)] : undefined}
+        size="sm"
+        onPress={() => pick(x().name)}
+        testID={x().stops?.length ? 'key-chip-' + x().name : 'key-resting-' + x().name}
+      />
+    </View>
   );
   return (
     <View class="flex-row items-center gap-(--space-2)">
-      <Chip
-        label={tr('preview.params_all')}
-        count={String(props.p.keys.length)}
-        selected={!filtered()}
-        size="sm"
-        onPress={() => focusParam(null)}
-        testID="key-chip-all"
-      />
+      <View onStartShouldSetResponder={() => true}>
+        <Chip
+          label={tr('preview.params_all')}
+          count={String(props.p.keys.length)}
+          selected={!filtered()}
+          size="sm"
+          onPress={() => focusParam(null)}
+          testID="key-chip-all"
+        />
+      </View>
       <If when={focusedParam()}>{(x) => <View class="max-w-1/3">{chip(x)}</View>}</If>
       <Scroll
         horizontal

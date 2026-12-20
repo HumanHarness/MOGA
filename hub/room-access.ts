@@ -1,6 +1,8 @@
 // A connection may stay open longer than a person's membership (DP17). Check both directions,
 // including a passive copy that only ever hears the other members.
 import type { FromRoom, ProjectSupport } from '../core/sync-patch.ts';
+import { ACCESS_ENDED } from '../ops/sync-kinds.ts';
+export { ACCESS_ENDED };
 import type { SharePart } from '../ops/package-format.ts';
 import type { Env, Who } from './base.ts';
 import type { MetaCore } from './room-meta.ts';
@@ -95,9 +97,7 @@ export class RoomAccess {
     }
   }
   private withdraw(ws: Socket, a: Attachment, retry: boolean) {
-    const message: FromRoom = retry
-      ? { t: 'error', error: 'the room could not verify membership', code: 'retry' }
-      : { t: 'error', error: 'this project is not yours' };
+    const message: FromRoom = retry ? { t: 'error', error: 'the room could not verify membership', code: 'retry' } : ACCESS_ENDED;
     ws.serializeAttachment({ ...a, who: null, departed: true });
     try {
       ws.send(JSON.stringify(message));

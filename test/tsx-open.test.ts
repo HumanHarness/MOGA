@@ -48,6 +48,26 @@ test('a tab reads its file, writes an edit, and says what it is doing at each st
   assert.equal(s.why, 'syntax: Unexpected token');
 });
 
+test('a change heard before a read was sent is not read again; one heard after it is', () => {
+  let s: TsxState = CLOSED;
+  let out: TsxSend[];
+  // moga.json changes as the project opens (heard with nothing sent: 0), then the tab opens its file and reads it
+  [s, out] = step(s, { type: 'open', path: 'compositions/a.tsx' });
+  assert.deepEqual(out, [{ type: 'read', n: 1, path: 'compositions/a.tsx' }]);
+  [s, out] = step(s, { type: 'reread', after: 0 });
+  assert.deepEqual(out, [], 'the read in flight was sent after the change was heard');
+  assert.equal(s.owed, false);
+  [s, out] = step(s, { type: 'read', n: 1, tree: tree('v0'), text: 'v0' });
+  assert.deepEqual(out, [], 'one read, not two');
+  // heard while read 1 was the last request: read again
+  [s, out] = step(s, { type: 'reread', after: 1 });
+  assert.deepEqual(out, [{ type: 'read', n: 2, path: 'compositions/a.tsx' }]);
+  // told without when it was heard: read again, as before
+  [s] = step(s, { type: 'read', n: 2, tree: tree('v1'), text: 'v1' });
+  [s, out] = step(s, { type: 'reread' });
+  assert.deepEqual(out, [{ type: 'read', n: 3, path: 'compositions/a.tsx' }]);
+});
+
 for (let seed = 1; seed <= SEEDS; seed++) {
   if (process.env.SEED && Number(process.env.SEED) !== seed) continue;
   test(`monkey ${seed}: one request in flight, the revision follows the text, no edit dropped, the tab ends on the file`, () => {
@@ -58,6 +78,8 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     let version = 0;
     const broken = new Set<string>();
     const coming: TsxEvent[] = [];
+    // changes heard and not told yet: the tab's last request when each was heard
+    const notices: (number | undefined)[] = [];
     let s: TsxState = CLOSED;
     // edits made on the file open, and their ends
     let made = 0;
@@ -98,6 +120,10 @@ for (let seed = 1; seed <= SEEDS; seed++) {
         assert.equal(after.revision !== before.revision, after.text !== before.text, 'the revision goes up exactly when the text changes');
       }
       serve(out);
+      // nothing in flight, owed, waiting or still to be told (formal/tsx-open's Fresh): the tab holds the file as it is
+      if (s.path && !s.flight && !s.owed && !s.queue.length && !notices.length && !broken.has(s.path)) {
+        assert.equal(s.text, files.get(s.path), 'with nothing left to do, the tab holds the file as it is');
+      }
     };
     for (let i = 0; i < STEPS; i++) {
       const c = r();
@@ -112,12 +138,29 @@ for (let seed = 1; seed <= SEEDS; seed++) {
         if (r() < 0.2) broken.add(p);
         else broken.delete(p);
         files.set(p, `${p}:${++version}`);
-        apply({ type: 'reread' });
+        // heard now and told later (live.ts waits for more changes): with the tab's last request when it was heard,
+        // or without (any other refresh)
+        notices.push(r() < 0.5 ? s.asked : undefined);
+      } else if (c < 0.6 && notices.length) {
+        const after = notices.shift();
+        apply({ type: 'reread', ...(after !== undefined ? { after } : {}) });
       } else if (coming.length) apply(coming.splice(Math.floor(r() * coming.length), 1)[0]!);
     }
-    // everything answered, then one read more: the tab holds the file as it is
+    // the broken files mended (a change, heard like any other), every change told, everything answered: the tab holds
+    // the file as it is
+    for (const p of broken) {
+      files.set(p, `${p}:${++version}`);
+      notices.push(s.asked);
+    }
     broken.clear();
-    while (coming.length) apply(coming.shift()!);
+    while (notices.length || coming.length) {
+      if (notices.length) {
+        const after = notices.shift();
+        apply({ type: 'reread', ...(after !== undefined ? { after } : {}) });
+      }
+      while (coming.length) apply(coming.shift()!);
+    }
+    if (s.path) assert.equal(s.text, files.get(s.path), 'told of every change, the tab holds the file as it is');
     if (s.path) {
       apply({ type: 'reread' });
       while (coming.length) apply(coming.shift()!);

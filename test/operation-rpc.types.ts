@@ -674,7 +674,8 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 // the Studio's copies of a render job and a rendered video stay the ones ops/ answers with
 const sameJob: Same<import('../core/render-rpc.ts').Job, import('../ops/render-jobs.ts').Job> = true;
 const sameVideo: Same<import('../core/render-rpc.ts').VideoResult, import('../ops/render.ts').VideoResult> = true;
-void [sameJob, sameVideo];
+const sameSound: Same<import('../core/render-rpc.ts').SoundWritten, import('../ops/sound-export.ts').SoundWritten> = true;
+void [sameJob, sameVideo, sameSound];
 
 async function renderQueue(base: string) {
   // @ts-expect-error render needs a composition

@@ -141,3 +141,13 @@ preset.editor:
   de: 'Kürzel aus dem Editor, den du kennst'
   fr: 'Raccourcis du logiciel que vous connaissez'
   pt: 'Atalhos do editor que você conhece'
+preset.editor_jianying:
+  en: 'CapCut'
+  zh: '剪映'
+  zh-Hant: '剪映'
+  ja: 'CapCut'
+  ko: 'CapCut'
+  es: 'CapCut'
+  de: 'CapCut'
+  fr: 'CapCut'
+  pt: 'CapCut'

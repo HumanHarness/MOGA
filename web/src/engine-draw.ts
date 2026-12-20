@@ -16,16 +16,18 @@ import { ENCODE_DEFAULTS } from '../../ops/encode.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import type { Target } from '../../ops/project.ts';
 import { tsxTarget } from '../../ops/tsx-target.ts';
+import { stageStyles, sourceChars, coversSource } from '../../runtime/stage-fonts.ts';
 import { colourChanges, configChange, workingChange } from '../../runtime/engine-colours.ts';
 import { projectColourBundle, projectWorking } from '../../ops/project-working.ts';
 import { mediabunnyFrom } from '../../runtime/engine-media.ts';
-import { exportFilm } from '../../runtime/engine-export.ts';
+import { exportFilm, mixSound } from '../../runtime/engine-export.ts';
+import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
 import { drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
 import { baseOf } from './stage-doc.ts';
 import { hasPage, page } from './page-link.ts';
 import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts';
-import { heardFor, soundReport, type PlacedSound, type SoundMaster } from '../../core/sound-track.ts';
+import { ceilingAt, heardFor, soundReport, type PlacedSound, type SoundMaster } from '../../core/sound-track.ts';
 import { fileSource, floatSamplesOf, inputOf } from './media-read.ts';
 import { denoiseOf } from '../../ops/denoise.ts';
 import { soundSamples } from './denoise-job.ts';
@@ -86,7 +88,7 @@ function open(): Promise<EngineServer> {
     mediabunnyFrom(() => import('mediabunny'));
     try {
       const pages = (await pagesDrawable().catch(() => false)) ? 'canvas' : 'none';
-      return await serveEngine(undefined, (e) => e.moga === 'unplayable' && unplayable.push(e), { pages, files }, drawPages);
+      return await serveEngine(undefined, (e) => e.moga === 'unplayable' && unplayable.push(e), { pages, files, wasm: await engineBuild?.load() }, drawPages);
     } catch (e) {
       const why = (e as Error)?.message ?? String(e);
       if (/WebGPU/.test(why)) throw new Error('this browser cannot draw a TSX composition (it has no WebGPU): use Chrome or Edge, or the desktop app');
@@ -111,7 +113,7 @@ const facesAdded = new Set<string>();
 async function addSheet(e: EngineServer, key: string, css: string, chars: Set<number>, bytesOf: (f: Face) => Promise<Uint8Array | null>) {
   const faces = (await e.ask({ op: 'faces', css })).answer as Face[];
   for (const f of faces) {
-    if (f.ranges.length && ![...chars].some((c) => f.ranges.some(([a, b]) => a <= c && c <= b))) continue;
+    if (!coversSource(f.ranges, chars)) continue;
     const id = `${key}|${f.family}|${f.url ?? f.base64?.length}|${f.weight}|${f.italic}|${f.ranges.join()}`;
     if (facesAdded.has(id)) continue;
     const bytes = f.base64 ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0)) : await bytesOf(f);
@@ -127,8 +129,7 @@ export function stageCss(): Promise<{ href: string; css: string }[]> {
   stageSheets ??= (async () => {
     const page = new URL('/stage.html', location.origin);
     const html = await (await fetch(page)).text();
-    const hrefs = [...html.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*>/g)].map((m) => /\bhref="([^"]+)"/.exec(m[0])?.[1]).filter((h): h is string => !!h);
-    return Promise.all(hrefs.map(async (h) => ({ href: new URL(h, page).href, css: await (await fetch(new URL(h, page))).text() })));
+    return Promise.all(stageStyles(html, page).map(async (href) => ({ href, css: await (await fetch(href)).text() })));
   })();
   stageSheets.catch(() => (stageSheets = null));
   return stageSheets;
@@ -167,8 +168,7 @@ async function loaded(project: string, rel: string): Promise<{ e: EngineServer; 
   pageErrors = [];
   work = `${project}|${rel}|${Date.now()}`;
   const src = sourceFiles(path.join(project, rel));
-  const chars = new Set<number>();
-  for (const text of Object.values(src.files)) for (const ch of text) chars.add(ch.codePointAt(0)!);
+  const chars = sourceChars(src.files);
   await addFonts(e, project, chars);
   // the config before the files that name its spaces (ocio:<space>), which the engine resolves through it
   const config = configChange(e, await projectColourBundle(project));
@@ -238,9 +238,56 @@ export function engineStills(
   });
 }
 
-/** Even sides at `scale`, as 4:2:0 wants (the desktop's ffmpeg scale). */
+/** Even sides at `scale`, as 4:2:0 wants (the desktop's `--size`, ops/engine-draw.ts). */
 const sized = (w: number, h: number, scale: number) =>
   scale === 1 ? { width: w, height: h } : { width: Math.max(2, Math.round((w * scale) / 2) * 2), height: Math.max(2, Math.round((h * scale) / 2) * 2) };
+
+/** A TSX composition's sound as the engine places it: each sound's file decoded once, at the mixer's 48 kHz stereo,
+ * and heard until it ends; its master. What a film mixes under its picture and export_sound writes by itself. */
+async function filmSound(e: EngineServer) {
+  // each sound's file decoded once, at the mixer's 48 kHz stereo, and heard until it ends
+  const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[]; master?: SoundMaster };
+  const decoded = new Map<string, Float32Array>();
+  // a sound whose first effect is a <Denoise> is mixed from its samples with the noise taken out (denoise-job.ts),
+  // as the desktop's export mixes it, under a name of their own beside the file's
+  const placed = track.sounds.map((s) => {
+    const d = denoiseOf(s.effects);
+    return d ? { ...s, src: `${s.src}#denoise=${d.model}:${d.reduce}` } : s;
+  });
+  const sounds = await heardFor(placed, async ({ src, video, effects }) => {
+    let pcm = decoded.get(src);
+    if (!pcm) {
+      const file = fileOf(src.replace(/#denoise=.*$/, ''));
+      if (!fs.existsSync(file)) throw new Error(`sound ${src} not found`);
+      // a video's own sound: its file may have none
+      if (video && !(await inputOf(file).getPrimaryAudioTrack())) return 0;
+      if (denoiseOf(effects)) {
+        const c = await soundSamples(dir, file, effects);
+        const b = fs.readFileSync(c.file) as Uint8Array;
+        pcm = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+      } else pcm = await floatSamplesOf(file, { rate: 48_000, channels: 2 });
+      decoded.set(src, pcm);
+    }
+    return pcm.length / 2 / 48_000;
+  });
+  return { sounds, master: track.master, decoded };
+}
+
+/** The sound of frames [fromFrame, toFrame) of a TSX composition mixed by the engine through its master, as a film
+ * mixes it (export_sound, web/src/sound-export.ts): stereo floats at 48 kHz, interleaved, with its loudness (null when
+ * nothing sounds there), and the composition's frame rate. `kbps`: a lossy file's bitrate, which lowers the master's
+ * ceiling as a film's does. */
+export function engineSound(project: string, rel: string, range: { fromFrame: number; toFrame: number }, kbps?: number) {
+  return oneAtATime(async () => {
+    const { e, meta } = await loaded(project, rel);
+    const { sounds, master, decoded } = await filmSound(e);
+    const fps = meta.rate.num / meta.rate.den;
+    if (!sounds.length) return { fps, mix: null };
+    const m = kbps === undefined || master?.truePeak === undefined ? master : { ...master, truePeak: ceilingAt(master.truePeak, kbps) };
+    const mix = await mixSound(e.ask, sounds, async (src) => decoded.get(src) ?? null, range.fromFrame / fps, (range.toFrame - range.fromFrame) / fps, m);
+    return { fps, mix };
+  });
+}
 
 /** A video of a TSX composition's range, drawn by the engine and encoded by this browser (H.264 MP4). */
 export function engineVideo(project: string, rel: string, o: VideoItem['options'], signal?: AbortSignal, onFrame?: Progress): Promise<VideoResult> {
@@ -255,31 +302,9 @@ export function engineVideo(project: string, rel: string, o: VideoItem['options'
     const { e, meta } = await loaded(project, rel);
     const range = o.range;
     const size = sized(meta.width, meta.height, o.scale ?? 1);
-    // each sound's file decoded once, at the mixer's 48 kHz stereo, and heard until it ends
-    const track = (await e.ask({ op: 'sounds' })).answer as { sounds: PlacedSound[]; master?: SoundMaster };
-    const decoded = new Map<string, Float32Array>();
-    // a sound whose first effect is a <Denoise> is mixed from its samples with the noise taken out (denoise-job.ts),
-    // as the desktop's export mixes it, under a name of their own beside the file's
-    const placed = track.sounds.map((s) => {
-      const d = denoiseOf(s.effects);
-      return d ? { ...s, src: `${s.src}#denoise=${d.model}:${d.reduce}` } : s;
-    });
-    const sounds = await heardFor(placed, async ({ src, video, effects }) => {
-      let pcm = decoded.get(src);
-      if (!pcm) {
-        const file = fileOf(src.replace(/#denoise=.*$/, ''));
-        if (!fs.existsSync(file)) throw new Error(`sound ${src} not found`);
-        // a video's own sound: its file may have none
-        if (video && !(await inputOf(file).getPrimaryAudioTrack())) return 0;
-        if (denoiseOf(effects)) {
-          const c = await soundSamples(dir, file, effects);
-          const b = fs.readFileSync(c.file) as Uint8Array;
-          pcm = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
-        } else pcm = await floatSamplesOf(file, { rate: 48_000, channels: 2 });
-        decoded.set(src, pcm);
-      }
-      return pcm.length / 2 / 48_000;
-    });
+    // a film asked for without sound (audioCodec none) gets no track
+    const track = (e0.audioCodec ?? 'aac') === 'none' ? { sounds: [], master: undefined, decoded: new Map<string, Float32Array>() } : await filmSound(e);
+    const { sounds, decoded } = track;
     const film = await exportFilm(e.ask, {
       rate: meta.rate,
       from: range.fromFrame,
