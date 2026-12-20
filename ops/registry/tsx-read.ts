@@ -81,7 +81,8 @@ function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
   // The compiler draws an effect's source twice. Index the picture under the original layer,
   // without its synthetic wrapper. Only shared ids need their full path.
-  const paths = new Map<string, string>();
+  // A null path means the box is the generated wrapper itself. Its children still have editable paths.
+  const paths = new Map<string, string | null>();
   const entries: { id: string; parent: string; path: string; el: TsxElement; start: number; end: number | undefined }[] = [];
   const ids = new Set<string>();
   const shared = new Set<string>();
@@ -99,7 +100,9 @@ function index(els: TsxElement[], duration: number) {
       const picture = list[k + 1];
       if (picture && el.children?.[0]?.effectPass) {
         k++;
-        walk(picture.children ?? [], parent, prefix + picture.id + '/', at, until);
+        const wrapper = prefix + picture.id;
+        paths.set(wrapper, null);
+        walk(picture.children ?? [], parent, wrapper + '/', at, until);
         continue;
       }
       walk(el.children ?? [], parent ? parent + '/' + id : id, path + '/', start, end);
@@ -143,9 +146,11 @@ async function drawn(ctx: Context, rel: string, c: Compiled, { by, paths }: Retu
   const shown = (frame: TsxBox[]) =>
     frame
       .filter((b) => b.visible)
-      .map((b) => {
+      .flatMap((b) => {
         const path = [...b.within].reverse().concat(b.id).join('/');
-        const key = paths.get(path) ?? b.id;
+        const editable = paths.get(path);
+        if (editable === null) return [];
+        const key = editable ?? b.id;
         const parent = (by.get(key) ?? by.get(b.id))?.in;
         const item = { element: b.id, ...(parent ? { in: parent } : {}), box: boxOf(b), asset: null, good: [], bad: [] };
         return { key, item };

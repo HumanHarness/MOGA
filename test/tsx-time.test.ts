@@ -506,6 +506,7 @@ for (const effects of ['plain', 'glow', 'shadow', 'both']) {
     const ctx = createContext(dir);
     const read = async () => {
       const frame = (await registry.run('elements_at', { composition: 'film', t: 1.5 }, ctx)) as PlacedFrame;
+      assert.ok(frame.elements.every((e) => !e.element.endsWith(':picture')));
       return frame.elements.filter((e) => e.element === 'r').map(({ in: owner, box: { x, y, w } }) => [owner, x, y, w]);
     };
     assert.deepEqual(await read(), [

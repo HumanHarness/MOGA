@@ -110,6 +110,35 @@ test('authored groups keep their ownership even when their names and order match
   );
 });
 
+test('a generated picture cannot move a namesake group or take its distance to a pick', async () => {
+  const { ctx } = project(`export default (
+    <Composition id="film" width={640} height={360} duration={3} fps={30}>
+      <Rect id="target" x={350} y={100} w={20} h={20} />
+      <Group id="a:picture"><Rect id="s" x={100} y={100} w={40} h={40} /></Group>
+      <Layer id="other">
+        <Rect id="u" x={250} y={100} w={40} h={40} />
+        <Draw id="draw" in={[ref("u")]} />
+        <Shadow id="a" x={70} y={40} blur={6} in={ref("draw")} />
+        <Output id="out" in={ref("a")} />
+      </Layer>
+    </Composition>
+  );`);
+  const input = { composition: 'film', t: 1.5 };
+  const frame = (await registry.run('elements_at', { ...input, near: ['target'] }, ctx)) as PlacedFrame;
+  assert.deepEqual(
+    frame.elements.filter((e) => e.element === 'a:picture' || e.element === 'u').map((e) => [e.element, e.box.x, e.gap]),
+    [
+      ['u', 230, 70],
+      ['a:picture', 80, 220],
+    ],
+  );
+  const span = (await registry.run('timeline', { ...input, to: 1.8 }, ctx)) as PlacedStretch;
+  const group = span.elements.filter((e) => e.element === 'a:picture');
+  assert.equal(group.length, 1);
+  assert.equal(group[0]!.box.x, 80);
+  assert.equal(group[0]!.boxTo, undefined);
+});
+
 test('near ranks each copy by its own box and accepts a picked child path', async () => {
   const { ctx } = project(`export default (
     <Composition id="film" width={640} height={360} duration={4} fps={30}>
