@@ -175,13 +175,19 @@ export const KINDS: Kind[] = [
     make: (r, l) => {
       const all = elements(l.tree);
       const keyed = all.filter((e) => e.keys.length);
-      const e = pick(r, keyed.length ? keyed : all);
+      // Draw the target and selection together so delete does not shift the seeded choices for every later operation.
+      const targets = keyed.length ? keyed : all;
+      const choice = pick(
+        r,
+        targets.flatMap((e) => (op === 'delete_keyframes' ? [{ e, whole: true }, { e, whole: false }] : [{ e, whole: false }])),
+      );
+      const e = choice?.e;
       const k = e?.keys[0];
       const element = e?.path ?? 'film/ground';
       const value = k?.attr ?? 'x';
       if (op === 'move_keyframes') return { kind: op, op, input: { keys: [{ element, value, t: k?.at.at(-1) ?? 0 }], by: Math.round(r() * 20 - 10) } };
       if (op === 'ease_keyframes') return { kind: op, op, input: { keys: [{ element, value, t: k?.at[0] ?? 0 }], ease: pick(r, ['linear', 'smooth', 'out']) } };
-      const times = k && r() < 0.5 ? k.at : [k?.at[0] ?? 0];
+      const times = k && choice?.whole ? k.at : [k?.at[0] ?? 0];
       const frame = (t: number) => Math.round(t * 30);
       const keys = times.map((t) => ({ element, value, t: frame(t) / 30 + 0.01 }));
       return {
