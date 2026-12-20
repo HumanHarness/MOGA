@@ -228,6 +228,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/device.ts`
   - `ops/hub-session.ts`
   - `ops/download.ts`
+  - `ops/chunk-fetch.ts`
   - `ops/media-later.ts`
   - `ops/seal.ts`
   - `ops/media-away.ts`
@@ -311,6 +312,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/camera-moves.ts`
   - `core/parent-space.ts`
   - `core/layer-depth.ts`
+  - `core/tsx-properties.ts`
   - `core/scale-lock.ts`
   - `runtime/reference.ts`
   - `runtime/quiet-menu.ts`
@@ -565,6 +567,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sync-source-kinds.ts`
   - `ops/cloud-parallel.ts`
   - `ops/cloud-files.ts`
+  - `ops/cloud-fetch.ts`
   - `ops/cloud-renders.ts`
   - `ops/cloud-share.ts`
   - `ops/media-state.ts`

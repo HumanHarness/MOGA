@@ -162,6 +162,18 @@ const REJOIN = {
 };
 
 const models = [
+  {
+    module: 'StreamFetch',
+    expect: {
+      StreamFetch: 'pass',
+      StreamUnlink: 'Atomic violated',
+      StreamDirect: 'Atomic violated',
+      StreamUnchecked: 'Verified violated',
+      StreamLate: 'Stopped violated',
+      StreamLeak: 'Released violated',
+      StreamDuplicate: 'Once violated',
+    },
+  },
   { module: 'Room', expect: EXPECT },
   { module: 'LongAway', expect: LONG_AWAY },
   { module: 'Status', expect: STATUS },

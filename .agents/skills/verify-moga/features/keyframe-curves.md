@@ -2,6 +2,10 @@
 
 Every stretch between two keyframes moves on its own ease (`GLOSSARY.md`: Ease, Speed curve), whatever the prop: an element's place or size, an audio element's volume (its Volume curve), a code element's params.
 
+## First keyframe in TSX
+
+Open the properties of a Text element with no written opacity. On an open timeline layer or a picked clip, expand all values. In each view, add an opacity keyframe at the playhead, remove it with the same button, then undo. Check that the diamond stays available, the value stays at 1, and the keyframe returns at the original frame. A formula, a fixed field and a sound's pitch have no diamond. Replay the same operations with `SEED=2312 STEPS=60 node scripts/tests.ts fast test/key-toggle-monkey.test.ts` and check the button states with `node formal/key-toggle/check.mjs`.
+
 ## Sub-features
 
 - In a TSX composition, read `timeline_rows` and check each layer's count of keyed values and distinct frames per value. Use `delete_keyframes` with that version. A selection at 1.01 s at 30 fps removes frame 30. Clearing a list keeps its sole value or its explicit local zero value. A missing rest, a locked ancestor, a changed selection or a formula refuses the whole batch. Check the counts again, undo and redo. Run `node --test test/tsx-delete-keys.test.ts`, `node formal/keys/check-delete.mjs` and `SEED=2282 STEPS=8 node --test test/tsx-ops-monkey.test.ts`.

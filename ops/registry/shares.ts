@@ -5,7 +5,8 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import * as shares from '../cloud-share.ts';
 import { reportTo } from '../download.ts';
 import { projectE2ee } from '../seal.ts';
-import { fetchFile, projectInfo, type Manifest, type OwnCard } from '../cloud.ts';
+import { projectInfo, type Manifest, type OwnCard } from '../cloud.ts';
+import { fetchSmall } from '../cloud-fetch.ts';
 import { authed, call, token } from '../hub.ts';
 import { listProjects } from '../projects.ts';
 import { joinedHere, roomOf } from '../live-sync.ts';
@@ -27,7 +28,7 @@ async function sealedBy(dir: string, id: string): Promise<string | null> {
   if (here.some((d) => projectE2ee(d))) return 'as a folder here bound to it says';
   const latest = ((await projectInfo(id)) as Partial<OwnCard>).latest;
   const config = latest && (await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${latest}`, { headers: authed() })).files['moga.json'];
-  if (config && (JSON.parse(new TextDecoder().decode(await fetchFile(id, 'moga.json', config, {}))) as { e2ee?: unknown }).e2ee)
+  if (config && (JSON.parse(new TextDecoder().decode(await fetchSmall(id, 'moga.json', config))) as { e2ee?: unknown }).e2ee)
     return 'as its newest cloud save says';
   if (config || here.length) return null;
   throw new Error(

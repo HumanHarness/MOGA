@@ -46,6 +46,25 @@ import {
 } from './params';
 import { iconsOnly } from './tab-layout';
 
+export function TsxKeyButton(props: { x: Param | undefined; id: string }) {
+  const x = () => props.x;
+  return (
+    <If when={x()?.keyable ? x() : null}>
+      {(item) => (
+        <IconButton
+          size="sm"
+          testID={props.id}
+          icon={stopHere(params()!, item()) ? 'diamond-filled' : 'diamond-plus'}
+          label={stopHere(params()!, item()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
+          tone={PARAM_LOOK[lookOf(params()!, item().name)].ink}
+          disabled={playhead() < (item().node?.offset ?? 0)}
+          onPress={() => void toggleKey(params()!, item())}
+        />
+      )}
+    </If>
+  );
+}
+
 /** The design system's colours a colour value offers, by role, each set as its token so it follows the theme. */
 const ROLES = [
   'primary',
@@ -404,7 +423,7 @@ function ParamRow(props: { nested?: boolean; p: Params; x: Param; composition: s
         </View>
         <If when={x().keyable}>
           <IconButton
-            icon={atKey() ? 'diamond-filled' : x().stops?.length ? 'diamond-plus' : 'diamond'}
+            icon={atKey() ? 'diamond-filled' : 'diamond-plus'}
             size="sm"
             tone={look().ink}
             label={atKey() ? tr('preview.params_key_remove') : tr('preview.params_key_add')}

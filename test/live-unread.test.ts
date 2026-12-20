@@ -10,16 +10,16 @@ import path from 'node:path';
 import { isBytes, type Ask, type Files } from '../core/sync-patch.ts';
 import { Fences } from '../ops/live-fence.ts';
 import { LiveSync, type MediaMover } from '../ops/live-sync.ts';
-import { Arrived, Unread } from '../ops/live-unread.ts';
+import { Unread } from '../ops/live-unread.ts';
 import { busy, memoryRoom, project, tick } from './live-room.ts';
 
 Unread.RETRY = 50;
-const MEMORY = Arrived.MEMORY;
 const X = 'media/clip.mp4';
 const sha = (b: Uint8Array) => 'sha256-' + crypto.createHash('sha256').update(b).digest('hex');
 /** The file's sha256 here, read as no stubbed app holds it (busy() refuses reads only). */
 const shaHere = (dir: string, rel: string) => (fs.existsSync(path.join(dir, rel)) ? sha(fs.readFileSync(path.join(dir, rel), { flag: 'r+' })) : undefined);
-const kept = (dir: string) => (fs.existsSync(path.join(dir, '.moga', 'arriving')) ? fs.readdirSync(path.join(dir, '.moga', 'arriving')) : []);
+/** The temporary files beside the file (ops/write-atomic.ts tempBeside): bytes fetched and kept aside. */
+const kept = (dir: string) => fs.readdirSync(path.join(dir, path.dirname(X))).filter((f) => /\.moga-\d+-[0-9a-z]+\.tmp$/.test(f));
 async function until(ok: () => boolean, what: string) {
   for (let i = 0; i < 600 && !ok(); i++) await tick();
   assert.ok(ok(), what);
@@ -30,7 +30,6 @@ const copies = new Set<LiveSync>();
 afterEach(() => {
   copies.forEach((s) => s.stop());
   copies.clear();
-  Arrived.MEMORY = MEMORY;
 });
 
 /** A room (keep: how many changes its log keeps), and copies whose media go through a map; `fetches` counts each download by the sha256 it asked for, and
@@ -42,10 +41,11 @@ function setup(keep?: number) {
   const hooks: { onFetch?: (rel: string) => void | Promise<void> } = {};
   const media: MediaMover = {
     upload: async (abs, _rel, f) => void data.set(f.sha256, fs.readFileSync(abs)),
-    fetch: async (rel, f) => {
+    fetch: async (rel, f, into) => {
       fetches.set(f.sha256, (fetches.get(f.sha256) ?? 0) + 1);
       await hooks.onFetch?.(rel);
-      return data.get(f.sha256)!;
+      fs.writeFileSync(into, data.get(f.sha256)!);
+      return 'fetched';
     },
   };
   const copy = (dir: string) => {
@@ -78,48 +78,46 @@ const write = (s: LiveSync, rel: string, bytes: Uint8Array) => {
   s.noteWrite(path.join(s.dir, rel));
 };
 
-for (const where of ['memory', 'a temporary file'] as const)
-  test(`bytes that arrive for a file another app holds are kept in ${where}, fetched once, and land once it can be read`, async () => {
-    if (where === 'a temporary file') Arrived.MEMORY = 1000;
-    const { fetches, hooks, copy, roomSha } = setup();
-    const a = crypto.randomBytes(60_000);
-    const one = copy(project({ 'moga.json': '{"name":"P"}\n' }));
-    write(one, X, a);
-    await until(() => roomSha(X) === sha(a), 'a in the room');
-    const two = copy(project({}));
-    await until(() => shaHere(two.dir, X) === sha(a), 'two has a');
-    await two.idle();
-    // as the room's newer version starts to come, another app opens two's file and holds it (Windows: EBUSY): its
-    // stamp changes and it cannot be read
-    const abs = path.join(two.dir, X);
-    let free: (() => void) | undefined;
-    hooks.onFetch = (rel) => {
-      if (rel !== X || free) return;
-      const later = new Date(Date.now() + 60_000);
-      fs.utimesSync(abs, later, later);
-      free = busy(abs);
-    };
-    const b = crypto.randomBytes(70_000);
-    try {
-      write(one, X, b);
-      await until(() => roomSha(X) === sha(b), 'b in the room');
-      await until(() => !!free, 'two starts fetching b');
-      // several tries while it stays held: 50, 100, 200, 400 ms
-      await wait(900);
-      assert.equal(fetches.get(sha(b)), 1, 'b downloaded once, not again at each try');
-      assert.equal(shaHere(two.dir, X), sha(a), 'nothing put over the file it cannot read');
-      assert.ok(two.status().fetching?.[X], 'b still on its way');
-      assert.equal(kept(two.dir).length, where === 'memory' ? 0 : 1, `b kept in ${where}`);
-    } finally {
-      free?.();
-    }
-    await until(() => shaHere(two.dir, X) === sha(b), 'once it can be read, b lands');
-    await two.idle();
-    assert.equal(fetches.get(sha(b)), 1, 'from the bytes kept');
-    assert.equal(two.status().fetching, undefined);
-    assert.deepEqual(kept(two.dir), [], 'nothing left aside');
-    assert.equal(roomSha(X), sha(b), 'and two sent nothing back');
-  });
+test('bytes that arrive for a file another app holds are kept in the file they came into, fetched once, and land once it can be read', async () => {
+  const { fetches, hooks, copy, roomSha } = setup();
+  const a = crypto.randomBytes(60_000);
+  const one = copy(project({ 'moga.json': '{"name":"P"}\n' }));
+  write(one, X, a);
+  await until(() => roomSha(X) === sha(a), 'a in the room');
+  const two = copy(project({}));
+  await until(() => shaHere(two.dir, X) === sha(a), 'two has a');
+  await two.idle();
+  // as the room's newer version starts to come, another app opens two's file and holds it (Windows: EBUSY): its
+  // stamp changes and it cannot be read
+  const abs = path.join(two.dir, X);
+  let free: (() => void) | undefined;
+  hooks.onFetch = (rel) => {
+    if (rel !== X || free) return;
+    const later = new Date(Date.now() + 60_000);
+    fs.utimesSync(abs, later, later);
+    free = busy(abs);
+  };
+  const b = crypto.randomBytes(70_000);
+  try {
+    write(one, X, b);
+    await until(() => roomSha(X) === sha(b), 'b in the room');
+    await until(() => !!free, 'two starts fetching b');
+    // several tries while it stays held: 50, 100, 200, 400 ms
+    await wait(900);
+    assert.equal(fetches.get(sha(b)), 1, 'b downloaded once, not again at each try');
+    assert.equal(shaHere(two.dir, X), sha(a), 'nothing put over the file it cannot read');
+    assert.ok(two.status().fetching?.[X], 'b still on its way');
+    assert.equal(kept(two.dir).length, 1, 'b kept beside the file');
+  } finally {
+    free?.();
+  }
+  await until(() => shaHere(two.dir, X) === sha(b), 'once it can be read, b lands');
+  await two.idle();
+  assert.equal(fetches.get(sha(b)), 1, 'from the bytes kept');
+  assert.equal(two.status().fetching, undefined);
+  assert.deepEqual(kept(two.dir), [], 'nothing left aside');
+  assert.equal(roomSha(X), sha(b), 'and two sent nothing back');
+});
 
 test('a file nobody changed here that cannot be opened while another copy updates it gets the room’s version once it can be, and nothing goes back', async () => {
   const { room, fetches, copy, roomSha } = setup();
@@ -163,7 +161,6 @@ test('a file nobody changed here that cannot be opened while another copy update
 });
 
 test('bytes that arrive after the copy stopped are dropped: nothing kept aside or written', async () => {
-  Arrived.MEMORY = 1000;
   const { hooks, copy, roomSha } = setup();
   const a = crypto.randomBytes(50_000);
   const one = copy(project({ 'moga.json': '{"name":"P"}\n' }));
@@ -195,7 +192,6 @@ test('bytes that arrive after the copy stopped are dropped: nothing kept aside o
 });
 
 test('bytes kept for a file that cannot be read go when the room names newer ones', async () => {
-  Arrived.MEMORY = 1000;
   const { fetches, hooks, copy, roomSha } = setup();
   const one = copy(project({ 'moga.json': '{"name":"P"}\n' }));
   write(one, X, crypto.randomBytes(50_000));

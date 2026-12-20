@@ -13,12 +13,14 @@ import { Segmented } from '../ui/tabs';
 import { Chip } from '../ui/chip';
 import { dialogBox } from '../ui/dialog';
 import { rpc } from '../api';
-import { composition, loadProject, openTab, refresh, tell, timeline } from '../store';
+import { composition, info, launching, loadProject, refresh, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
+import { openComposition } from './open-composition';
 import { GuideLayer } from './guide';
 import { editJsonComposition } from './json-composition';
 import { errorWords } from './error-words';
+import type { RpcInput } from '../../core/operation-rpc.ts';
 import { exactFps } from '../../core/rate.ts';
 
 /** Shapes a composition can take; each offers its common sizes (short video is 9:16). */
@@ -90,6 +92,7 @@ function ratioOf(w: number, h: number) {
 export const formatDialog = scoped<'new' | 'edit' | null>(null);
 
 const name = scoped('');
+const kind = scoped<NonNullable<RpcInput<'new_composition'>['timeline']>>('layers');
 const shape = scoped<Shape>('wide');
 const size = scoped('1920x1080');
 const w = scoped('1920');
@@ -111,11 +114,16 @@ const problem = scoped('');
 const ground = scoped(CLEAR);
 const hadGround = scoped(CLEAR);
 
+export function openNewComposition() {
+  if (!launching() && info() && !formatDialog()) openFormat('new');
+}
+
 export function openFormat(mode: 'new' | 'edit') {
   const tl = timeline();
   const cur = mode === 'edit' && tl ? `${tl.width}x${tl.height}` : '1920x1080';
   const rate = mode === 'edit' && tl ? String(tl.fps) : '30';
   name.set('');
+  kind.set('layers');
   shape.set(shapeOf(cur));
   size.set(cur);
   w.set(cur.split('x')[0]);
@@ -175,10 +183,10 @@ export function FormatDialog() {
     const lengthChanged = length().trim() !== hadLength().trim();
     try {
       if (formatDialog() === 'new') {
-        await rpc('new_composition', { name: made, width, height, fps: f, duration, background: bg || CLEAR }, w);
+        await rpc('new_composition', { name: made, timeline: kind(), tsx: true, width, height, fps: f, duration, background: bg || CLEAR }, w);
         await w.run(loadProject);
         w.run(() => {
-          openTab({ kind: 'composition', name: made });
+          openComposition(made);
           tell(tr('format.created', { name: made, size: `${width}×${height}`, fps: String(f) }));
         });
       } else {
@@ -219,6 +227,15 @@ export function FormatDialog() {
               label={tr('format.name_label')}
               placeholder={tr('format.name_placeholder')}
               testID="format-name"
+            />
+            <Segmented
+              value={kind()}
+              onChange={kind.set}
+              testID="format-kind"
+              items={[
+                { value: 'layers', label: tr('format.layers') },
+                { value: 'tracks', label: tr('format.tracks') },
+              ]}
             />
           </View>
         ) : null}
