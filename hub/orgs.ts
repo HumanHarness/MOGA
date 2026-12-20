@@ -40,6 +40,7 @@ import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './spac
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { ORG_PLANS, orgPlanFault, orgQuota, planOf, planRoute, type OrgPlanName } from './plans.ts';
+import { beginOrg, finishOrg, identifyOrg } from './org-recovery.ts';
 import { endMemberships, memberLeft, refreshOrgs, workos, workosEvents, workosGone, workosList, workosPages, WorkosError } from './workos.ts';
 import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, moveOrg, orgStateOf, type OrgAct } from './org-life.ts';
 
@@ -131,7 +132,9 @@ async function mayOwnAnother(env: Env, who: Who): Promise<string | null> {
 
 /** A new organization, pending, with `owner` its owner and only member: at WorkOS, in its space and in theirs. */
 async function make(env: Env, owner: string, name: string, held?: () => Promise<boolean>) {
-  const org = await workos<{ id: string }>(env, '/organizations', { method: 'POST', body: JSON.stringify({ name }) });
+  const external_id = await beginOrg(env);
+  const org = await workos<{ id: string }>(env, '/organizations', { method: 'POST', body: JSON.stringify({ name, external_id }) });
+  await identifyOrg(env, external_id, org.id);
   // Discard only this call's new organization, before publishing a Hub profile.
   const discard = () => workos(env, '/organizations/' + encodeURIComponent(org.id), { method: 'DELETE' });
   const lost = async () => {
@@ -149,8 +152,10 @@ async function make(env: Env, owner: string, name: string, held?: () => Promise<
   });
   if (held && !(await held())) return lost();
   const profile: OrgProfile = { name, owner, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
-  await orgAsk(env, org.id, { op: 'org', set: profile });
-  await orgAsk(env, org.id, { op: 'member', user: owner, role: 'owner', membership: m.id, add: true });
+  const saved = await orgAsk(env, org.id, { op: 'org', expected: null, set: profile, firstMembership: m.id });
+  if (!saved.org) return fail(409, 'organization creation expired');
+  // A lost acknowledgement here is safe: recovery will find the profile.
+  await finishOrg(env, external_id).catch(() => undefined);
   await orgAsk(env, owner, { op: 'orgs', add: { org: org.id, role: 'owner', membership: m.id } });
   return { org, profile };
 }

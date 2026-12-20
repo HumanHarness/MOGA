@@ -34,7 +34,7 @@ export type Member = { user: string; role: Role; membership: string | null };
 
 export type OrgsAsk =
   /** an organization: make or change its profile (set), and read it with its members */
-  | { op: 'org'; expected?: OrgProfile; set?: Partial<OrgProfile> }
+  | { op: 'org'; abandon?: boolean; firstMembership?: string; expected?: OrgProfile | null; set?: Partial<OrgProfile> }
   /** an organization's member: omit role to check, give a role to change the one they have (ok: whether they were
    * there; membership: the one it changed) or null to remove (ok: removed or not there). A change or a removal of its
    * owner is refused (ok false, owner true): an admin's ask read the roster before a hand-on may have made them the
@@ -283,10 +283,23 @@ export class OrgRecords {
       });
     if (a.op === 'hand') return this.hand(a.from, a.to);
     if (a.op === 'org') {
-      if (a.set) {
+      // A delayed first write and recovery serialize in the same space, even across restarts.
+      if (a.abandon) {
         const current = this.org().org;
-        if (a.expected && JSON.stringify(current) !== JSON.stringify(a.expected)) return { ok: false };
-        this.setMeta('org', JSON.stringify({ ...current, ...a.set }));
+        if (current) return { org: current };
+        this.setMeta('abandoned', '1');
+        return { ok: true };
+      }
+      if (a.set) {
+        if (this.meta('abandoned')) return { ok: false };
+        const current = this.org().org;
+        if (a.expected !== undefined && JSON.stringify(current) !== JSON.stringify(a.expected)) return { ok: false };
+        const profile = { ...current, ...a.set };
+        this.sql.tx(() => {
+          this.setMeta('org', JSON.stringify(profile));
+          if (a.firstMembership && !current && profile.owner)
+            this.answer({ op: 'member', user: profile.owner, role: 'owner', membership: a.firstMembership, add: true });
+        });
       }
       return this.org();
     }

@@ -1,5 +1,6 @@
 // MOGA gives someone an organization with no payment (hub/orgs.ts give, docs/decisions/hub.md#org-gift): made with them
 // its owner and working at once, until its end. WorkOS is a stand-in here; against the Worker in this process.
+import { beginOrg, recoverOrgs } from '../hub/org-recovery.ts';
 import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +17,10 @@ import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 
 /** WorkOS's organizations, memberships and invitations, in memory. */
-const orgs = new Map<string, { id: string; name: string }>();
+const orgs = new Map<string, { id: string; name: string; external_id: string }>();
+let hidden = false;
+let mismatch = false;
+let redirected = false;
 const memberships: { id: string; user_id: string; organization_id: string; status: string }[] = [];
 const invitations: { id: string; email: string; organization_id: string; state: string }[] = [];
 /** WorkOS's people; Dee has an account there and never signed in to this Hub. */
@@ -47,7 +51,7 @@ const workos = http.createServer(async (req, res) => {
   const send = (v: unknown, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v));
   if (req.headers.authorization !== 'Bearer sk_test') return send({ message: 'unauthorized' }, 401);
   if (u.pathname === '/organizations' && req.method === 'POST') {
-    const o = { id: nextId('org'), name: b.name };
+    const o = { id: nextId('org'), name: b.name, external_id: b.external_id };
     orgs.set(o.id, o);
     if (loseCreate) return res.destroy();
     const pause = pauseMembership ? undefined : pauses.shift();
@@ -56,6 +60,12 @@ const workos = http.createServer(async (req, res) => {
       await pause.resume.promise;
     }
     return send(o, 201);
+  }
+  if (u.pathname.startsWith('/organizations/external_id/')) {
+    const found = [...orgs.values()].find((o) => o.external_id === u.pathname.split('/').pop());
+    if (!found || hidden) return send({}, 404);
+    if (redirected) return send({ ...found, id: 'org_other' });
+    return send(mismatch ? { ...found, external_id: 'other' } : found);
   }
   const org = /^\/organizations\/(org_\w+)$/.exec(u.pathname);
   if (org && req.method === 'PUT') return send({ ...orgs.get(org[1]!), name: b.name });
@@ -289,11 +299,15 @@ test('two staff gifts race, then a payment wins over a stale plan edit', async (
   assert.equal((await orgEventAsk(env, id, late)).billingOutcome, 'stale');
   assert.equal((await orgAsk(env, id, { op: 'org', expected, set: { gift: { until: null } } })).ok, false);
   assert.equal((await moga('/v1/admin/plans/' + id, { until: later(2) })).status, 409);
+  // A delayed journal acknowledgement must never undo a subsequent payment.
+  await env.DB.prepare('INSERT INTO org_creates(token, due) VALUES (?, 0)').bind(orgs.get(id)!.external_id).run();
+  await recoverOrgs(env);
+  assert.ok(orgs.has(id));
   const paid = (await orgAsk(env, id, { op: 'org' })).org!;
   assert.deepEqual([paid.gift, paid.sub?.orderId, paid.seats, paid.state], [null, 'order', 3, 'active']);
 });
 
-for (const fault of ['lost create response', 'failed delete', 'profile write', 'activation write', 'lost activation response']) {
+for (const fault of ['lost create response', 'failed delete', 'profile write', 'lost profile response', 'activation write', 'lost activation response']) {
   test(`gift retry after ${fault}`, async () => {
     const body = { owner: 'user_bo', name: fault };
     const spaces = env.SPACES!;
@@ -305,9 +319,9 @@ for (const fault of ['lost create response', 'failed delete', 'profile write', '
       get: (id) => ({
         fetch: async (req) => {
           const ask = (await req.clone().json()) as { op: string; set?: { state?: string } };
-          if (ask.op === 'org' && ask.set?.state === (fault === 'profile write' ? 'pending' : 'active')) {
+          if (ask.op === 'org' && ask.set?.state === (fault.includes('profile') ? 'pending' : 'active')) {
             injected = true;
-            if (fault === 'lost activation response') await spaces.get(id).fetch(req);
+            if (fault === 'lost activation response' || fault === 'lost profile response') await spaces.get(id).fetch(req);
             throw new Error(fault);
           }
           return spaces.get(id).fetch(req);
@@ -323,12 +337,40 @@ for (const fault of ['lost create response', 'failed delete', 'profile write', '
     const failed = [...orgs.values()].filter((o) => o.name === fault);
     assert.equal(failed.length, 1);
     const id = failed[0]!.id;
-    const persisted = fault.includes('activation');
+    const persisted = fault.includes('activation') || fault === 'lost profile response';
     assert.equal(injected, persisted || fault === 'profile write');
-    assert.equal((await orgAsk(env, id, { op: 'org' })).org?.state, persisted ? (fault === 'activation write' ? 'pending' : 'active') : undefined);
+    assert.equal((await orgAsk(env, id, { op: 'org' })).org?.state, persisted ? (fault === 'lost activation response' ? 'active' : 'pending') : undefined);
     assert.equal((await give(body)).status, persisted ? 409 : 201);
     assert.equal([...orgs.values()].filter((o) => o.name === fault).length, persisted ? 1 : 2);
-    assert.ok(orgs.has(id));
+    const day = 86_400_000;
+    const now = Date.now();
+    const sweep = (days: number) => recoverOrgs({ ...env }, now + days * day);
+    try {
+      hidden = true;
+      await sweep(2);
+      hidden = false;
+      mismatch = true;
+      await sweep(3);
+      mismatch = false;
+      refuseDelete = true;
+      await sweep(4);
+      refuseDelete = false;
+      orgs.set('org_other', { id: 'org_other', name: fault, external_id: 'other' });
+      redirected = true;
+      await sweep(5);
+      assert.ok(orgs.has('org_other'));
+      assert.ok(orgs.has(id));
+    } finally {
+      orgs.delete('org_other');
+      hidden = mismatch = redirected = refuseDelete = false;
+    }
+    await sweep(6);
+    assert.equal(orgs.has(id), persisted);
+    assert.equal([...orgs.values()].filter((o) => o.name === fault).length, 1);
+    if (!persisted) assert.equal((await orgAsk(env, id, { op: 'org', expected: null, set: { state: 'pending' } })).ok, false);
+    await sweep(7);
+    await sweep(38);
+    assert.equal((await env.DB.prepare('SELECT count(*) AS n FROM org_creates').first())?.n, 0);
   });
 }
 
@@ -495,4 +537,53 @@ test('gift monkey, replay with GIFT_SEED', async (t) => {
     assert.deepEqual([got.state, got.gift?.until, got.seats], [active ? 'active' : 'suspended', end, seats], msg);
   }
   t.diagnostic(JSON.stringify({ seed, operations: [...seen] }));
+});
+
+test('organization recovery monkey drains a backlog after faults stop', async (t) => {
+  const seed = Number(process.env.GIFT_SEED ?? 2266);
+  let x = seed >>> 0;
+  const random = () => (x = (Math.imul(x, 1664525) + 1013904223) >>> 0);
+  const actions = ['create', 'commit', 'miss', 'deleteFailure', 'sweep', 'restart', 'lateWrite'] as const;
+  let worker = { ...env, DB: d1() };
+  const ids: string[] = [];
+  const kept = new Set(orgs.keys());
+  const create = async () => {
+    const id = nextId('org');
+    const external_id = await beginOrg(worker);
+    ids.push(id);
+    orgs.set(id, { id, external_id, name: 'Same' });
+  };
+  const day = 86_400_000;
+  let now = Date.now() + 2 * day;
+  const sweep = async () => recoverOrgs(worker, (now += day));
+  for (let i = 0; i < 18; i++) await create();
+  await sweep();
+  assert.equal(ids.filter((id) => orgs.has(id)).length, 2);
+  for (let step = 0; step < 64; step++) {
+    const op = actions[step] ?? actions[random() % actions.length]!;
+    const msg = JSON.stringify({ seed, step, op });
+    if (op === 'create') await create();
+    else if (op === 'restart') worker = { ...env, DB: worker.DB };
+    else if (op === 'commit' || op === 'lateWrite') {
+      const id = op === 'commit' ? ids.at(-1)! : ids[random() % ids.length]!;
+      const saved = await orgAsk(worker, id, { op: 'org', expected: null, set: { state: 'pending', owner: 'user_bo' } });
+      if (saved.org) kept.add(id);
+    } else {
+      try {
+        hidden = op === 'miss';
+        refuseDelete = op === 'deleteFailure';
+        await sweep();
+      } finally {
+        hidden = refuseDelete = false;
+      }
+    }
+    for (const id of kept) assert.ok(orgs.has(id), msg);
+  }
+  for (let i = 0; i < 8; i++) {
+    now += 31 * day;
+    await sweep();
+  }
+  assert.deepEqual(new Set(orgs.keys()), kept);
+  assert.equal((await worker.DB.prepare('SELECT count(*) AS n FROM org_creates').first())?.n, 0);
+  t.diagnostic(JSON.stringify({ seed, actions }));
 });
