@@ -925,6 +925,92 @@ mod tests {
         panic!("no read came back");
     }
 
+    #[derive(Default)]
+    struct TestStore(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+
+    impl disk::Store for TestStore {
+        fn get(&self, name: &str) -> Option<Vec<u8>> {
+            self.0.lock().unwrap().get(name).cloned()
+        }
+
+        fn put(&self, name: &str, bytes: &[u8]) {
+            self.0
+                .lock()
+                .unwrap()
+                .insert(name.to_owned(), bytes.to_vec());
+        }
+    }
+
+    fn with_disk(store: &Arc<TestStore>) -> FrameCache {
+        let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+        cache.keep_on_disk(store.clone(), "stamp-a");
+        cache.set_edit(5, |_| true);
+        cache
+    }
+
+    #[test]
+    fn a_read_under_an_older_stamp_is_not_shown() {
+        let store = Arc::new(TestStore::default());
+        let mut gpu = renderer();
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        at_place(&mut with_disk(&store), &mut gpu, &mut painter, &red, SEVEN);
+        assert_eq!(store.0.lock().unwrap().len(), 1);
+        let mut cache = with_disk(&store);
+        cache.want(SEVEN, (16, 8, gpu.target(16, 8).format()));
+        assert!(cache.reading_back());
+        cache.clear();
+        cache.keep_on_disk(store, "stamp-b");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while cache.reading_back() {
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            cache.tend(&gpu);
+        }
+        assert!(!cache.holds_place(SEVEN));
+        assert_eq!(cache.stats().disk.read, 0);
+    }
+
+    #[test]
+    fn a_frame_written_since_it_was_missing_is_read_back() {
+        let store = Arc::new(TestStore::default());
+        let mut cache = with_disk(&store);
+        let mut gpu = renderer();
+        let format = gpu.target(16, 8).format();
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert_eq!(cache.stats().disk.missed, 1);
+        let (_, drawn) = at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+        cache.disk.as_mut().unwrap().wait_for_write();
+        cache.clear();
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert_eq!(
+            at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN),
+            (true, drawn)
+        );
+    }
+
+    #[test]
+    fn a_pruned_frame_is_written_again() {
+        let store = Arc::new(TestStore::default());
+        let mut cache = with_disk(&store);
+        let mut gpu = renderer();
+        let format = gpu.target(16, 8).format();
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+        cache.disk.as_mut().unwrap().wait_for_write();
+        let original = std::mem::take(&mut *store.0.lock().unwrap());
+        assert_eq!(original.len(), 1);
+        cache.clear();
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert_eq!(cache.stats().disk.missed, 1);
+        assert!(!at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
+        drop(cache);
+        assert_eq!(*store.0.lock().unwrap(), original);
+    }
+
     /// A frame kept is written to disk and, in a cache made again (the project closed and opened), read back and
     /// shown as it was drawn; under another stamp (a clip replaced), or damaged, it is a miss.
     #[test]

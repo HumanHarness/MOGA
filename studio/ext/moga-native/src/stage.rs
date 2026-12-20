@@ -82,6 +82,29 @@ fn place_of(film: i64, view: (u32, u32), placed: Option<Placed>, seen: u64) -> P
     }
 }
 
+/// Ask once per pause and place. Otherwise each wake would ask again for any disk hits
+/// that did not fit in memory.
+#[derive(Default)]
+struct PausedRead(Option<u128>);
+
+impl PausedRead {
+    fn window(
+        &mut self,
+        paused: Option<u128>,
+        film: i64,
+        fps: f64,
+        ends: i64,
+    ) -> std::ops::RangeInclusive<i64> {
+        let first = match paused {
+            None => film + 1,
+            Some(_) if paused == self.0 => ends,
+            Some(_) => film,
+        };
+        self.0 = paused;
+        first..=(film + (fps * PREROLL).ceil() as i64).min(ends - 1)
+    }
+}
+
 /// The matrix that draws a frame of `film` (width, height) into a view of `view` pixels: where `placed` says, or fitted
 /// and centred.
 fn placing(film: (f64, f64), view: (f64, f64), placed: Option<Placed>) -> [f64; 6] {
@@ -742,6 +765,7 @@ pub struct Stage {
     played: Option<i64>,
     /// when the preview began to rest (paused, nothing asked of it): heavy seconds are filled once it has for [`REST`]
     rested: Option<Instant>,
+    paused_read: PausedRead,
     /// fills that kept nothing since the preview began to rest: past [`FILL_TRIES`] it stops filling
     fill_failures: u32,
     /// the composition whose seconds `heavy` counts
@@ -901,6 +925,7 @@ impl Stage {
                             }
                         }
                         self.stamp = stamp;
+                        self.paused_read = PausedRead::default();
                     }
                 }
                 Fetched::Compiled(hash, mut compiled) => {
@@ -1513,17 +1538,16 @@ impl GpuRenderer for Stage {
         {
             self.playback.read_ahead(&mut session.painter, comp, t);
         }
-        // the frames of the next half second not held in memory are read back from disk, if they were kept there
-        if self.playback.playing()
-            && let Some(cache) = &mut self.cache
-        {
+        // A paused preview also asks for the playhead itself if the draw didn't keep it.
+        if let Some(cache) = &mut self.cache {
             let fps = rate.num as f64 / rate.den.max(1) as f64;
             let ends = session
                 .comp
                 .as_ref()
                 .map_or(0, |c| (c.duration * fps).ceil() as i64);
             let format = frame.target().texture().format();
-            for f in (film + 1..=film + (fps * PREROLL).ceil() as i64).take_while(|&f| f < ends) {
+            let paused = (!self.playback.playing()).then(|| cache.place_key(place));
+            for f in self.paused_read.window(paused, film, fps, ends) {
                 cache.want(
                     place_of(f, (width, height), self.placed, self.seen_n),
                     (width, height, format),
@@ -1567,9 +1591,20 @@ impl GpuRenderer for Stage {
             self.played = None;
         }
         // resting, the frames of the heavy seconds nearest the playhead are filled into the cache, one a draw
-        if self.playback.playing() || self.request.is_some() {
+        let resting = !self.playback.playing() && self.request.is_none();
+        if !resting {
             self.rested = None;
-        } else if self.fill_failures < FILL_TRIES
+        }
+        if !self.playback.playing() && self.cache.as_ref().is_some_and(FrameCache::reading_back) {
+            // The next tend takes in disk hits before we choose a missing frame to fill.
+            if resting {
+                self.rested.get_or_insert(begun);
+            }
+            if let Some(ticker) = &self.ticker {
+                ticker.at(Instant::now() + Duration::from_millis(30));
+            }
+        } else if resting
+            && self.fill_failures < FILL_TRIES
             && let Some(cache) = &mut self.cache
             && let Some(comp) = &session.comp
         {
@@ -1659,6 +1694,17 @@ impl GpuRenderer for Stage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_reads_stop_at_the_end_and_do_not_repeat_on_a_wake() {
+        let mut read = PausedRead::default();
+        assert_eq!(read.window(Some(1), 3, 30.0, 40), 3..=18);
+        assert!(read.window(Some(1), 3, 30.0, 40).is_empty());
+        assert_eq!(read.window(Some(2), 39, 30.0, 40), 39..=39);
+        assert_eq!(read.window(None, 3, 30.0, 40), 4..=18);
+        assert_eq!(read.window(Some(2), 39, 30.0, 40), 39..=39);
+        assert!(read.window(Some(3), 0, 30.0, 0).is_empty());
+    }
 
     #[test]
     fn a_tune_is_set_in_place_whole_or_not_at_all() {

@@ -359,6 +359,15 @@ impl Disk {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn wait_for_write(&mut self) {
+        let name = self
+            .put
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert!(self.writing.remove(&name));
+    }
+
     /// The frames read since the last call, whole or missed. A read asked under another stamp is left out: it is of
     /// files since changed, and taken in it would show (and be written as) a frame of the files as they were.
     pub fn take_loaded(&mut self) -> Vec<Loaded> {
