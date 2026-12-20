@@ -8,7 +8,7 @@
 // (`?preview=1`). Then its kind and the package it comes from (pressed, that package's view), its title, who made and
 // published it, what it is, its length, size and licence, and 导入, which brings in just this one (hub_import items).
 // Leaving it, or the panel, stops what plays.
-import { cleanup, Scroll, signal, Text, Video, View, type Signal } from 'nsh';
+import { cleanup, Scroll, signal, Text, Video, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -170,26 +170,46 @@ export function DetailHead(props: { title: string; page?: boolean; onBack: () =>
 /** The ground a detail view covers the list with: the page's own on the Home, the panel's in the rail. */
 export const detailGround = (page?: boolean) => (page ? 'bg-surface-container-lowest' : 'bg-surface-container-low');
 
-export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: Pick<Items, 'found'>; onPackage: (c: HubCard) => void; page?: boolean }) {
-  const i = () => props.item()!;
+export function MarketItemDetail(props: {
+  item: HubItem;
+  register: (retire: () => void) => void;
+  onClose: () => void;
+  from?: Pick<Items, 'found'>;
+  onPackage: (c: HubCard) => void;
+  onBack: () => void;
+  page?: boolean;
+}) {
+  const i = () => props.item;
   // its own word on whether it is in (导入 here marks the list it was opened from too)
-  const found = signal<HubItem[] | null>([props.item()!]);
+  const found = signal<HubItem[] | null>([props.item]);
   const shown = () => found()?.find((x) => keyOf(x) === keyOf(i())) ?? i();
   const look = () => itemLook(i());
   // leaving it (返回, another item, the panel) stops its sound; its video goes with the view
   cleanup(() => {
     if (sounding() && sounding() === i()?.audio) stopSound();
   });
-  const back = () => {
-    if (sounding() && sounding() === i().audio) stopSound();
-    props.item.set(null);
+  const closing = signal(false);
+  let drawing = false;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(timeout));
+  const onDraw = (busy: boolean) => {
+    drawing = busy;
+    if (!busy && closing()) props.onClose();
   };
+  // Detaching a sandboxed WebGPU frame mid-draw can stall the whole page.
+  const retire = () => {
+    if (sounding() && sounding() === i().audio) stopSound();
+    if (!drawing) return props.onClose();
+    closing.set(true);
+    timeout = setTimeout(props.onClose, 30_000);
+  };
+  props.register(retire);
   return (
-    <View class={`absolute inset-0 gap-(--space-2) ${detailGround(props.page)}`} testID="item-detail">
-      <DetailHead title={i().title} page={props.page} onBack={back} testID="item-detail" />
+    <View class={closing() ? 'hidden' : `absolute inset-0 gap-(--space-2) ${detailGround(props.page)}`} testID="item-detail">
+      <DetailHead title={i().title} page={props.page} onBack={props.onBack} testID="item-detail" />
       <Scroll class="flex-1" contentClass="w-full max-w-4xl self-center gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="item-detail-body">
         {staged(i()) ? (
-          <ItemStage i={i()} inline />
+          <ItemStage i={i()} inline closing={closing} onDraw={onDraw} />
         ) : look() === 'video' && i().file ? (
           <VideoStage i={i()} />
         ) : look() === 'music' || look() === 'sfx' ? (
@@ -202,10 +222,7 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
             <ItemChip i={i()} />
             <Press
               onPress={() => {
-                // read before 返回 empties the view: after it there is no item to read its package from
-                const pack = i().package;
-                back();
-                props.onPackage(pack);
+                props.onPackage(i().package);
               }}
               accessibilityLabel={tr('market.view_pack')}
               class="hover:opacity-80"

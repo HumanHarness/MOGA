@@ -34,6 +34,8 @@ import { copyMarketLink } from './market-link';
 import { spot } from '../ui/spot';
 
 export type HubCard = {
+  hash?: string;
+  visibility?: 'public' | 'private';
   name: string;
   tag: string;
   title: string;
@@ -96,7 +98,7 @@ export type Online = {
   loadingMore: Signal<boolean>;
   /** The package whose detail view shows (the Marketplace's): a press on a card's cover or title opens it. None where
    * there is no detail view. */
-  open?: Signal<HubCard | null>;
+  open?: { set(card: HubCard): void };
   /** After a package came in (the empty conversation then offers to use it). */
   onImported?: (c: HubCard) => void;
   /** Goes into a project 打开工程 brought in (the start screen's way: it gives way to the project); else goTo. */
@@ -498,7 +500,7 @@ type OnlineProps = {
   kind?: () => PackageFilter | undefined;
   tag?: () => string;
   limit?: number;
-  open?: Signal<HubCard | null>;
+  open?: { set(card: HubCard): void };
   onImported?: (c: HubCard) => void;
   enter?: (id: string) => unknown;
 };

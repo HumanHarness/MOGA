@@ -21,11 +21,26 @@ export default () => (
     uSize={size}
     uSeed={seed}
     frag={`uniform sampler2D uIn;
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p) {
+// hash: 0 to 1 from whole numbers (each below 2^24), the same on every GPU. Each step is exact in 32-bit floats (whole
+// numbers below 2^24, kept mod the prime 4091), so neither a fused multiply-add nor another order of the sums changes
+// it; a hash like fract(p * 123.34) turns a last-bit difference between two GPUs' arithmetic into another value. Each
+// number is added in, then scrambled by an affine map and a cube, both one-to-one mod 4091.
+float m4091(float x) { return x - floor(x * 0.00024443903) * 4091.0; }
+float mixIn(float h, float v) {
+  h = m4091(h + v);
+  h = m4091(h * 1031.0 + 17.0);
+  return m4091(m4091(h * h) * h + 911.0);
+}
+float hash(vec3 p) {
+  vec3 hi = floor(p * 0.00024443903);
+  vec3 lo = p - hi * 4091.0;
+  float h = mixIn(mixIn(mixIn(mixIn(mixIn(mixIn(0.0, lo.x), hi.x), lo.y), hi.y), lo.z), hi.z);
+  return (h + 4091.0 * (step(h, -0.5) - step(4090.5, h))) * 0.00024443903;
+}
+float noise(vec2 p, float z) {
   vec2 i = floor(p), f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+  return mix(mix(hash(vec3(i, z)), hash(vec3(i + vec2(1.0, 0.0), z)), u.x), mix(hash(vec3(i + vec2(0.0, 1.0), z)), hash(vec3(i + vec2(1.0, 1.0), z)), u.x), u.y);
 }
 uniform float uProgress;
 uniform float uSoftness;
@@ -37,7 +52,7 @@ void main() {
   float n = 0.0;
   float w = 0.5;
   for (int i = 0; i < 4; i++) {
-    n += w * noise(p);
+    n += w * noise(p, floor(uSeed));
     p = p * 2.03 + 17.1;
     w *= 0.5;
   }
