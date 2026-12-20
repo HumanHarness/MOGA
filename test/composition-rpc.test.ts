@@ -115,3 +115,37 @@ test('the format dialog and the library make, read, resize, copy in and delete t
     await Promise.all([ctx.renderer.close(), other.renderer.close()]);
   }
 });
+
+test('new_composition opens with the chosen timeline and a first empty track only for tracks', async (t) => {
+  const { createHandler, listen } = await import('../server/http.ts');
+  const ctx = createContext(tmpProject());
+  const srv = await listen(createHandler(ctx.project, { registry, ctx }));
+  t.after(async () => {
+    srv.close();
+    await ctx.renderer.close();
+  });
+  const address = srv.address();
+  assert.ok(address && typeof address === 'object');
+  const base = `http://127.0.0.1:${address.port}`;
+  for (const tsx of [false, true]) {
+    for (const timeline of [undefined, 'layers', 'tracks'] as const) {
+      const name = `${tsx ? 'tsx' : 'json'}-${timeline ?? 'default'}`;
+      const made = await (await requestOperation(base, 'new_composition', { name, tsx, timeline })).json();
+      assert.ok(made.ok, JSON.stringify(made));
+      const opened = await (await requestOperation(base, 'timeline_rows', { composition: name })).json();
+      assert.ok(opened.ok, JSON.stringify(opened));
+      assert.equal(opened.result.layout, timeline ?? 'layers');
+      assert.deepEqual(
+        opened.result.rows.map((r) => [r.id, r.clips]),
+        timeline === 'tracks' ? [['v1', []]] : [],
+      );
+      if (tsx) {
+        const source = fs.readFileSync(path.join(ctx.project.dir, 'compositions', name + '.tsx'), 'utf8');
+        if (timeline === 'tracks') {
+          assert.match(source, /timeline="tracks"/);
+          assert.match(source, /<Track id="v1" \/>/);
+        } else assert.doesNotMatch(source, /timeline=|<Track/);
+      }
+    }
+  }
+});

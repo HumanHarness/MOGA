@@ -184,6 +184,8 @@ export function IconButton(props: {
   /** What its tooltip says, when more than its label (its keys); the label stays its accessible name. */
   hint?: string;
   onPress?: () => void;
+  onPressDown?: () => void;
+  onPressUp?: () => void;
   testID?: string;
 }) {
   const v = () => props.variant ?? 'standard';
@@ -211,6 +213,8 @@ export function IconButton(props: {
     <BaseButton
       ref={spot(props.testID, () => (props.disabled ? undefined : props.onPress))}
       onPress={props.onPress}
+      onPressDown={props.onPressDown}
+      onPressUp={props.onPressUp}
       disabled={props.disabled}
       // it takes no press now: say so before the press
       style={props.disabled ? { cursor: DISABLED } : undefined}

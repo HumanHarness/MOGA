@@ -1,15 +1,16 @@
 // A clip's edge on the timeline panel (timeline-panel.tsx), dragged to trim it (held-timing.ts): caught by a moment near
 // it, else on whole frames, never shorter than a frame; in a track composition Ctrl/⌘ held (or the magnetic main
 // track) ripples. With a clip's halves on (timeline-halves.tsx) each edge is two grips: the upper trims the clip alone,
-// the lower ripples, and Ctrl/⌘ turns one into the other. The playhead shows the frame at that edge while it is held, and
-// comes back after.
-import { View, type GestureResponderEvent } from 'nsh';
+// the lower ripples, and Ctrl/⌘ turns one into the other. The playhead can follow the edge while it is held.
+import { cleanup, View, type GestureResponderEvent } from 'nsh';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
+import { bind } from '../scope';
 import { playhead, timelineComposition } from '../store';
 import { TRIM } from '../ui/cursors';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { cancelEdge, dropEdge, holdEdge, type EdgeDrag } from './held-timing';
+import { edgePreview } from './timeline-edge-follow';
 import { rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
@@ -21,18 +22,24 @@ import { Icon } from '../ui/icon';
 /** How wide the grip at each end of a clip is. */
 const GRIP = 6;
 
-/** A clip's edge, dragged to trim it: the playhead shows the frame at that edge while it is held, and comes back after. */
+/** A clip's edge, dragged to trim it. */
 export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => number; half?: Half }) {
   const c = props.clip;
   let x0 = 0;
-  let at = 0;
   let drag: EdgeDrag | null = null;
   let moments: number[] = [];
+  const preview = edgePreview();
   const done = () => {
-    if (drag) playhead.set(at);
+    if (drag) preview.end(drag);
     drag = null;
     snapLine.set(null);
   };
+  const cancel = bind(() => {
+    if (!drag) return;
+    cancelEdge(drag);
+    done();
+  });
+  cleanup(cancel);
   const f = () => 1 / (rows()?.fps ?? 30);
   return (
     <View
@@ -43,7 +50,6 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
         const r = rows();
         if (!r) return;
         x0 = inContent(e).pageX;
-        at = playhead();
         drag = {
           composition: timelineComposition(),
           element: c.element,
@@ -52,8 +58,9 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
           fps: r.fps,
           version: r.version,
         };
-        // the playhead as it was (the drag moves it to the edge) and the other clips' edges
-        moments = panelMoments({ playhead: at, skipClip: c.element });
+        preview.begin(drag, cancel);
+        // snap to the original playhead even when it follows the edge
+        moments = panelMoments({ playhead: playhead(), skipClip: c.element });
       }}
       onResponderMove={(e: GestureResponderEvent) => {
         if (!drag) return;
@@ -73,10 +80,7 @@ export function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => n
         if (drag) void dropEdge(drag);
         done();
       }}
-      onResponderTerminate={() => {
-        if (drag) cancelEdge(drag);
-        done();
-      }}
+      onResponderTerminate={cancel}
       testID={`timeline-${props.edge}${props.half === 'in' ? '-in' : ''}-${c.element}`}
     />
   );

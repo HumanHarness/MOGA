@@ -8,6 +8,7 @@ import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction,
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
 import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
 import { rpc } from './api';
 import { paramWrites } from './timeline-read';
@@ -47,6 +48,7 @@ import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
 import { nextCameraTool, selectTool } from './features/camera-tool';
+import { edgePreview } from './features/timeline-edge-follow';
 import { setParamsView, snapping } from './features/params';
 import { centrePicked, fitPicked } from './features/transform-box';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
@@ -588,7 +590,7 @@ export const ACTIONS: Action[] = [
     run: () => {
       // a gesture on the frame (a camera drag or the wheel's dolly, the transform box's drag, a stroke, a marquee) is
       // let go first, writing nothing, then the pick (docs/decisions/timeline.md §7.6; features/frame-gesture.ts)
-      if (cancelGesture()) return;
+      if (edgePreview().blur() || cancelGesture()) return;
       // the words opened on a pick close first, leaving the pick
       if (finishPen()) return;
       if (subject()) subject.set(null);
@@ -639,6 +641,15 @@ export const ACTIONS: Action[] = [
         },
       ] satisfies Action[])
     : []),
+  {
+    id: 'new-composition',
+    get label() {
+      return tr('preview.new_composition');
+    },
+    run: () => {
+      if (free()) openNewComposition();
+    },
+  },
   {
     // a start screen in a window of its own: a project to open there, or a new one (not on the web: one window)
     id: 'new-window',
