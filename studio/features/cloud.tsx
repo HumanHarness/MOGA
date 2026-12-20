@@ -3,7 +3,7 @@
 // cloud projects (cloud_projects: open the one on this computer, or download it) and the Marketplace's projects to
 // explore (hub_search kind project, MOGA's own first), each opened as a new project of one's own (hub_import). Offline,
 // or with nothing to show, those sections are not there.
-import { computed, signal, Text, View, type JSX } from 'nsh';
+import { computed, effect, signal, Text, untracked, View, type JSX } from 'nsh';
 import { cached, paged } from '../query';
 import { CardSkeleton, RowSkeleton } from '../ui/skeleton';
 import { t as tr } from 'nsh/i18n';
@@ -27,6 +27,7 @@ import { openProjectSettings } from './project-settings';
 import { startPublishWhole } from './publish';
 import { sharePublicly } from './public-share';
 import type { HubCard, HubSort } from './online';
+import { listedSample, searchSample } from './listed-sample';
 import { OFFICIAL_SAMPLES, officialSample } from './sample';
 import { RightMenu } from '../ui/menu';
 import { cloudMenu, exploreMenu } from './launch-menus';
@@ -212,12 +213,18 @@ const explorePage = (by: Discover, tag: string) => (offset: number) =>
 /** The Marketplace's projects, page by page, kept per filter: a filter picked again shows its pages at once. */
 const explore = paged<HubCard>(exploreKey(), explorePage('picks', ''), PAGE);
 /** The official sample in the Studio's language, pinned first to the whole list (not to a tag's). */
-const pinnedSample = cached<HubCard | null>(['hub_info', ''], () => Promise.resolve(null));
+const pinnedSample = cached<HubCard | null>(['sample', ''], () => Promise.resolve(null));
+const sampleInList = computed(() => {
+  const projects = explore.data();
+  if (exploreTag() || !projects) return null;
+  return listedSample(projects, officialSample(), explore.more(), discover() === 'rising');
+});
 /** What 发现项目 lists: the sample first, then the page's projects (picks: MOGA's own first), without the samples. */
 const exploreList = computed(() => {
   const listed = (explore.data() ?? []).filter((c) => exploreTag() || !OFFICIAL_SAMPLES.includes(c.name));
   const ranked = discover() === 'picks' ? [...listed.filter(official), ...listed.filter((c) => !official(c))] : listed;
-  const sample = !exploreTag() && pinnedSample.data();
+  const listedCard = sampleInList();
+  const sample = listedCard === undefined ? pinnedSample.data() : listedCard;
   return sample ? [sample, ...ranked] : ranked;
 });
 
@@ -228,17 +235,7 @@ function loadExplore() {
 
 /** Asks the Hub again for the projects to explore when what is shown is older than a minute (the start screen does,
  * each time it shows): shown again sooner, it asks nothing and shows what it had at once. */
-export const loadDiscover = () => {
-  const name = officialSample();
-  pinnedSample.to(['hub_info', name], () =>
-    rpc('hub_info', { name }).then(
-      (c) => (hubHas.set(true), c),
-      () => null,
-    ),
-  );
-  pinnedSample.fresh();
-  loadExplore();
-};
+export const loadDiscover = loadExplore;
 
 /** The person's cloud projects, one's own and one's organizations' (each with its space), with what the space keeps. */
 const mineQuery = cached<Mine | null>(['cloud_projects', 'all', ''], () => Promise.resolve(null));
@@ -269,6 +266,18 @@ export function ProjectShelves(props: {
   /** how many of the Marketplace's projects to show (default 8) */
   max?: number;
 }) {
+  // A short unfiltered list is complete. Only search separately when the sample might be elsewhere.
+  // A missing public sample is an empty search, and never a null answer in a package detail's cache.
+  effect(() => {
+    if (props.only === 'mine' || sampleInList() !== undefined) return;
+    const name = officialSample();
+    untracked(() => {
+      pinnedSample.to(['sample', name], () =>
+        searchSample(name, PAGE, (offset) => rpc('hub_search', { kind: 'project', query: name, limit: PAGE, offset }).then((r) => r.packages)),
+      );
+      pinnedSample.fresh();
+    });
+  });
   const open = async (id: string, c?: HubCard) => {
     const w = here();
     morphNext();
