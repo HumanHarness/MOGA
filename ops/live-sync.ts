@@ -158,6 +158,7 @@ export function liveAsk(
 /** The gate of a chat's turn (agent/turn.ts TurnInput.gate) when it runs another device's ask: the room is asked
  * before each tool (live-asks.ts gate), a fresh answer reused for the next few; none for any other turn. */
 export const turnGates = {
+  toolsEnded: (dir: string, message: string) => (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.asks.toolsEnded(dir, message),
   of(dir: string, chat: string, message: string): ((tool: string) => Promise<string | null>) | undefined {
     const g = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.asks.gate(chat, message);
     return (

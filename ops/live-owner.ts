@@ -74,6 +74,7 @@ export function readCopy(file: string): CopyRecord | null {
         (!identifier(a.ask) ||
           !identifier(a.chat) ||
           !identifier(a.message) ||
+          (a.filesAtEnd !== undefined && (!Array.isArray(a.filesAtEnd) || !a.filesAtEnd.every((f) => typeof f === 'string'))) ||
           !Number.isSafeInteger(a.epoch) ||
           a.epoch < 1 ||
           typeof a.since !== 'string' ||

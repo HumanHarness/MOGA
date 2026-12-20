@@ -1,9 +1,7 @@
 // Issue #2045: a chat ask handed to its home device (ops/live-asks.ts, hub/room-asks.ts) when that device's process is
 // killed, its network drops, another copy takes the ask over, or access changes between taking the ask and running it.
-// The home runs in a child process (test/live-ask-home.ts) killed with SIGKILL and started again from what the device
-// kept (the project folder, what it agreed with the room and its copy record), as the app is after a crash. The run
-// stands for chat_send: its tool writes compositions/<chat>.json { runs } (an effect the room hears at once), then the
-// turn's chat file. `runs` above 1 in the room is the same request executed twice.
+// The child (test/live-ask-home.ts) survives SIGKILL only through the files, agreement and copy record.
+// Its tool increments compositions/<chat>.json. A count above one means the request ran twice.
 //
 // The home takes each ask under a lease from the room (hub/room-asks.ts), and the room fences what a lease that is not
 // current sends; formal/agent/Takeover.tla is the design. Whose writes are the run's: test/live-agent-attribution.test.ts.
@@ -737,6 +735,7 @@ for (const at of ['executed', 'written'])
       await until(() => home.ran('caskg', 'late') === 1, 'the cut-off tool edits the shared file');
       home.edit(shared, { person: 1 }, { merge: true });
       await until(() => home.ran(shared, 'edited') === 2, 'the person edits the same file');
+      fs.writeFileSync(path.join(home.dir, 'compositions/late.json'), '{"stale":true}');
       home.go();
       await until(() => home.ran('caskg', 'written') === 1, 'reply saved');
     }
@@ -759,6 +758,8 @@ for (const at of ['executed', 'written'])
     if (at === 'written') {
       await until(() => JSON.stringify(room.saved.files[shared]).includes('"person"'), 'the personal part arrived');
       assert.deepEqual(room.saved.files[shared], { title: 'original', person: 1 });
+      assert.equal(room.saved.files['compositions/late.json'], undefined);
+      assert.ok(fs.existsSync(path.join(home.dir, '.moga', 'fenced', ask.id, 'compositions/late.json')));
       assert.ok(fs.existsSync(path.join(home.dir, mine)));
       await until(() => !!room.saved.files[mine], 'a new file created after the crash syncs');
       assert.deepEqual(room.saved.files[mine], { personal: true });

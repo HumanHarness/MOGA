@@ -98,6 +98,11 @@ export class CopyKeep {
     this.active = undefined;
     return false;
   }
+  async toolsEnded(message: string, filesAtEnd: string[]) {
+    if (this.active?.message !== message) return;
+    this.active = { ...this.active, filesAtEnd };
+    if (!(await this.checkpoint())) throw new KeepFailed();
+  }
   async endRun(id: string) {
     if (this.active?.ask !== id) return;
     this.active = undefined;

@@ -102,6 +102,7 @@ export async function turnEnded(
  * keeping the ask's id and queued behind a turn running in the chat, then waiting for that message's own turn to end,
  * so the ask's done goes after it (turnEnded). */
 export async function runAsk(
+  dir: string,
   send: (input: Record<string, unknown>) => Promise<unknown>,
   chat: () => { messages: { id: string; role: string; status?: string }[] },
   input: Record<string, unknown>,
@@ -109,7 +110,10 @@ export async function runAsk(
   moving: (message: string) => boolean,
 ) {
   await send({ ...input, queue: true, ...(id ? { message: id } : {}) });
-  if (id) await turnEnded(chat, () => undefined, id, moving);
+  if (id) {
+    await turnEnded(chat, () => undefined, id, moving);
+    await turnGates.toolsEnded(dir, id);
+  }
 }
 
 /** The gate of a turn in this chat when it runs another device's ask (message: the person's message the turn answers,

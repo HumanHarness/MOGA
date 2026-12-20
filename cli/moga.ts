@@ -207,6 +207,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     // behind a turn running in the chat, it is done once its own turn ended (agent/ask-turn.ts runAsk)
     asks.run = (dir, chat, input, id) =>
       runAsk(
+        dir,
         (i) => registry.run('chat_send', { ...i, chat }, askerOf(dir)),
         () => askerOf(dir).chats.get(chat),
         input,

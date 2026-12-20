@@ -90,6 +90,12 @@ export class Fences {
       const local = c.read(dirty);
       if (dirty.some(c.unread)) return false;
       const theirs = c.theirs?.(run, dirty) ?? new Set<string>();
+      // A file absent when the tools finished and present now was created
+      // independently. Never infer this from clocks or missing history.
+      if (run.filesAtEnd) {
+        const before = new Set(run.filesAtEnd);
+        for (const f of dirty) if (f !== chat && !before.has(f) && !(f in shadow) && f in local) theirs.add(f);
+      }
       const turns = turnsOf(this.dir, run);
       if (turns) theirs.delete(chat);
       else theirs.add(chat); // the request never wrote a message here

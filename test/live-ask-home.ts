@@ -151,6 +151,7 @@ const sync: LiveSync = new LiveSync(args.dir, 'agents', {
     const ctx = context();
     open(chat);
     await runAsk(
+      args.dir,
       (i) => registry.run('chat_send', { ...i, chat }, ctx),
       () => ctx.chats.get(chat),
       input,

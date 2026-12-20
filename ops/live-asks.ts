@@ -9,6 +9,8 @@
 import crypto from 'node:crypto';
 import { logError } from '../core/log.ts';
 import type { Applied, Ask, AskState, Device, FromRoom, Landed, Lease, LeaseWhy, ToRoom } from '../core/sync-patch.ts';
+import { livePaths } from './live-files.ts';
+import { syncKind } from './sync-kinds.ts';
 import type { CopyKeep } from './live-keep.ts';
 import type { LiveSyncOptions, Run } from './live-options.ts';
 
@@ -480,6 +482,19 @@ export class LiveAsks {
     };
     this.running = run;
     void this.runAsk(run);
+  }
+
+  // Only a completed turn can vouch for the absence of a file. If the scan
+  // or save fails, recovery still has the original, conservative marker.
+  async toolsEnded(dir: string, message: string) {
+    const r = this.running;
+    if (!r || r.epoch === undefined || !this.o.keep || messageOf(r) !== message) return;
+    try {
+      const files = livePaths(dir, (f) => syncKind(f)?.when === 'live');
+      await this.link.kept().toolsEnded(message, files);
+    } catch (e) {
+      logError('sync.ask_files', e);
+    }
   }
 
   private async runAsk(run: Running) {

@@ -113,7 +113,7 @@ export type Agreed = ProjectSupport & {
  * a change, and the change on its way (`unsure`) when it was sent. A copy that starts again with it says hello as the
  * same copy, so the room's answer says whether that change landed, as after a dropped socket. ran: the chat asks this
  * device ran to their end as their home (the last RAN_KEPT, live-keep.ts), never run again after a restart. */
-export type CopyRecord = { id: string; seq: number; unsure?: Flight; ran?: string[]; active?: Run & Lease };
+export type CopyRecord = { id: string; seq: number; unsure?: Flight; ran?: string[]; active?: Run & Lease & { filesAtEnd?: string[] } };
 
 export type LiveSyncOptions = {
   token: () => string | undefined;
