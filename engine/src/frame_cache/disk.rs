@@ -373,6 +373,28 @@ impl Disk {
         self.finish(result)
     }
 
+    // The pressure test submits one frame at a time. The GPU timeout belongs to encode:
+    // a successful copy can still be in the store when that interval expires.
+    #[cfg(test)]
+    pub(super) fn wait_for_frame(&mut self, name: &str, deadline: Instant) -> bool {
+        assert!(self.writing.contains(name), "no write queued for {name}");
+        let remaining = || deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining().is_zero(), "write pass expired at {name}");
+        let result = match self
+            .put
+            .recv_timeout(remaining().min(Duration::from_secs(5)))
+        {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                eprintln!("still waiting for {name} to be written");
+                self.put.recv_timeout(remaining())
+            }
+            result => result,
+        }
+        .unwrap_or_else(|err| panic!("write of {name}: {err}"));
+        assert_eq!(result.0, name);
+        self.finish(result)
+    }
+
     /// The frames read since the last call, whole or missed. A read asked under another stamp is left out: it is of
     /// files since changed, and taken in it would show (and be written as) a frame of the files as they were.
     pub fn take_loaded(&mut self) -> Vec<Loaded> {
@@ -504,6 +526,35 @@ fn pending_write(gpu: &crate::gpu::Renderer) -> (Sender<bool>, Write) {
         height: 1,
     };
     (tell, write)
+}
+
+#[test]
+#[ignore = "holds a real write past the five-second readback limit"]
+fn slow_store_confirms_the_frame_after_readback() {
+    struct SlowStore(super::tests::TestStore);
+
+    impl Store for SlowStore {
+        fn get(&self, name: &str) -> Option<Vec<u8>> {
+            self.0.get(name)
+        }
+
+        fn put(&self, name: &str, bytes: &[u8]) -> bool {
+            std::thread::sleep(Duration::from_millis(5500));
+            self.0.put(name, bytes)
+        }
+    }
+
+    let gpu = super::tests::renderer();
+    let target = gpu.target(16, 8);
+    let name = name(1, "stamp", 16, 8, target.format());
+    let store = Arc::new(SlowStore(Default::default()));
+    let mut disk = Disk::new(store.clone(), "stamp");
+    disk.keep(&gpu, 1, &target);
+    assert!(disk.wait_for_frame(&name, Instant::now() + Duration::from_secs(15)));
+    assert_eq!(disk.stats.written, 1);
+    assert!(disk.writing.is_empty());
+    drop(disk);
+    assert!(store.get(&name).is_some());
 }
 
 #[test]
