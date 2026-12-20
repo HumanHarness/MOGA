@@ -42,6 +42,11 @@ export class Unread {
     this.again = again;
   }
 
+  stop() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
   /** Each file read with `read` into a new Files. One there that cannot be read now takes its value in `known` (the
    * room's as this copy has it: unchanged for now), or is left out when known is null (its value is not known: a write
    * here asks `mine` first). A file first found so with `known` keeps its value there as where its change here started.

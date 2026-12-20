@@ -1,6 +1,9 @@
 // #1618. Exercise the real room with a space that can remove a member during an awaited operation.
+import fs from 'node:fs';
+import { LiveSync, type Socket } from '../ops/live-copy.ts';
+import { project } from './live-room.ts';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { schedules } from './collaboration-seeds.ts';
 import type { Env } from '../hub/base.ts';
 import { Room, type FromRoom, type ToRoom } from '../hub/room.ts';
@@ -382,3 +385,102 @@ for (const first of ['legacy', 'locked'])
     assert.ok(!previous.messages.some((m) => m.t === 'applied'));
     assert.partialDeepStrictEqual(next.messages.at(-1), { t: 'applied', seq: 2 });
   });
+
+for (const delay of [false, true]) test('stop cancels retry across restart, delayed reply=' + delay, (t) => restart(t, () => (delay ? 0 : 1), 1));
+
+schedules('stop, reconnect, deliver late answers and take over', async (_, random, t) => restart(t, random, 20));
+
+async function restart(t: TestContext, random: () => number, rounds: number) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const x = await fixture();
+  const dir = project({});
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const live = new Set<Socket>();
+  const token = 'mh_' + editor + '.' + 'a'.repeat(64);
+  const copy = 'copy-xxxxxxxx';
+  const join = () => {
+    const remote = x.attach();
+    const sent: ToRoom[] = [];
+    const s: Socket = {
+      onopen: null,
+      onclose: null,
+      onmessage: null,
+      onerror: null,
+      send(text) {
+        sent.push(JSON.parse(text));
+      },
+      close() {
+        assert.ok(live.delete(s));
+        x.drop(remote);
+        s.onclose?.();
+      },
+    };
+
+    live.add(s);
+    return { remote, s, sent };
+  };
+  const connections: ReturnType<typeof join>[] = [];
+  const sync = new LiveSync(dir, 'room-test', {
+    token: () => token,
+    copy: { id: copy, seq: 0 },
+    connect() {
+      const connection = join();
+      connections.push(connection);
+      return connection.s;
+    },
+  });
+  t.after(() => sync.stop());
+  async function start() {
+    sync.start();
+    if (rounds > 1) sync.start();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const { remote, s, sent } = connections.at(-1)!;
+    s.onopen!();
+    await x.say(remote, sent.shift()!);
+    assert.ok(remote.messages.some((m) => m.t === 'state' || m.t === 'catchup'));
+    const hear = s.onmessage!;
+    return async () => {
+      for (const m of remote.messages) hear({ data: JSON.stringify(m) });
+      await sync.idle();
+    };
+  }
+  await (
+    await start()
+  )();
+  for (let i = 0; i < rounds; i++) {
+    const first = connections.at(-1)!.s;
+    first.close();
+    t.mock.timers.tick(Math.floor(random() * 900));
+    sync.stop();
+    if (rounds > 1 && random() < 0.5) sync.start().stop();
+    const reply = await start();
+    const delay = random() < 0.5;
+    if (!delay) await reply();
+    t.mock.timers.tick(1200);
+    if (rounds > 1) {
+      const rival = x.attach();
+      await x.say(rival, { t: 'hello', token, copy, proc: 'replacement', seq: 0, keys: true });
+      assert.equal(rival.messages.at(-1)?.t, 'error');
+      x.drop(rival);
+    }
+    sync.stop();
+    sync.stop();
+    assert.equal(sync.state, 'offline');
+    if (i + 1 < rounds) {
+      const fresh = await start();
+      if (delay) await reply();
+      assert.equal(sync.state, 'connecting');
+      await fresh();
+      assert.equal(sync.state, 'live');
+    } else if (delay) await reply();
+  }
+  t.mock.timers.tick(60000);
+  const replacement = x.attach();
+  await x.say(replacement, { t: 'hello', token, copy, proc: 'replacement', seq: 0, keys: true });
+  assert.equal(replacement.messages.at(-1)?.t, 'state');
+  assert.equal(sync.state, 'offline');
+  assert.equal(connections.length, 2 * rounds);
+  assert.equal(live.size, 0);
+  for (const { s } of connections) assert.deepEqual([s.onopen, s.onclose, s.onmessage, s.onerror], [null, null, null, null]);
+}

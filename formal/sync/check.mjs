@@ -170,6 +170,7 @@ const REJOIN = {
 
 const models = [
   { module: 'Room', expect: EXPECT },
+  { module: 'Session', expect: { Session: 'pass', SessionRetry: 'Legal violated', SessionLeak: 'Takeover violated' } },
   { module: 'LongAway', expect: LONG_AWAY },
   { module: 'Status', expect: STATUS },
   { module: 'Rejoin', expect: REJOIN },
