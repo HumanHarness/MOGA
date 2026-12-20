@@ -85,7 +85,7 @@ sweep counts its own, and each counts again from the disk as it sweeps.
 ## 5. One memory budget for the device
 
 <a id="device"></a>
-_Accepted for MOGA's Node processes and the Studio's native process (#2102); the engine's children are to come._
+_Accepted for MOGA's Node processes and the Studio's native process (#2102). TSX draws and kept engines also report their holdings._
 
 The budget in `ops/memory.ts` is the device's, but each process kept a pool of all of it: the Studio's server, each
 agent's MCP server and the command line each counted on the whole. Each process now says what it holds in the MOGA
@@ -120,7 +120,8 @@ person's hand waits on (an extension panel opening), is granted from a small res
 0.25 GiB) rather than refused. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
 speech process). Their memory is its holding in the device ledger. TSX draws and kept sessions run
 `moga-gpu --memory-budget <pool bytes> <window bytes>`. The parent leaves the window share out of the pool
-and books no memory for these draws. The engine reports its own charges as `engine` and deducts the other
+and books no memory for these draws. When the pool changes, the next request replaces an idle engine.
+The engine reports its own charges as `engine` and deducts the other
 processes’ firm holdings as Node does, keeping its existing read-ahead ceiling. Another process
 is never asked to give back directly: it sees the budget it has left shrink, and its lower classes shed (§5, `later`).
 

@@ -38,6 +38,7 @@ export type SessionStill = { frame: number; t: number; file: string; noGlyph?: s
 
 /** A running `moga-gpu --serve`: asked in order, answered in order. */
 type Engine = {
+  pool: string;
   ask(req: object, bytes?: Buffer): Effect.Effect<Answer, Error>;
   permit: Semaphore.Semaphore;
   loaded: Loaded | null;
@@ -55,8 +56,8 @@ const frame = (b: Buffer) => {
   return [len, b];
 };
 
-function start(dir: string): Engine {
-  const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir, ...engineMemoryArgs()], {
+function start(dir: string, memory: string[]): Engine {
+  const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir, ...memory], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const waiting: ((a: Answer | Error) => void)[] = [];
@@ -71,6 +72,7 @@ function start(dir: string): Engine {
   };
   hold(false);
   const engine: Engine = {
+    pool: memory[1]!,
     permit: Semaphore.makeUnsafe(1),
     loaded: null,
     ended: null,
@@ -118,7 +120,12 @@ const engineOf = (dir: string) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       let e = kept.get(dir);
-      if (!e || e.ended) kept.set(dir, (e = start(dir)));
+      const memory = engineMemoryArgs();
+      if (e && !e.users && e.pool !== memory[1]) {
+        letGoOfEngine(dir);
+        e = undefined;
+      }
+      if (!e || e.ended) kept.set(dir, (e = start(dir, memory)));
       clearTimeout(e.idle);
       e.users++;
       return e;

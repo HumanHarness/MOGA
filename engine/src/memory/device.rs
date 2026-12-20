@@ -301,6 +301,23 @@ mod tests {
     }
 
     #[test]
+    fn node_and_engine_share_the_same_examples() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            pool: u64,
+            left: u64,
+            all: Vec<Holding>,
+        }
+        let cases: Vec<Case> = serde_json::from_str(include_str!("holdings.json")).unwrap();
+        for c in cases {
+            assert_eq!(
+                available(c.pool * MIB, Some(1536 * MIB), &c.all),
+                c.left * MIB
+            );
+        }
+    }
+
+    #[test]
     fn engine_counts_only_firm_charges_and_one_window_reserve() {
         let holding = |what: &str, mib, later| Holding {
             pid: 1,
@@ -338,6 +355,15 @@ mod tests {
         assert_eq!(ledger.budget(), 128 * MIB);
         assert_eq!((said.what.as_str(), said.mib), ("engine", 32));
         assert!(others(&dir, 0, said.at + STALE.as_millis() as u64).is_empty());
+        device.set_budget(0);
+        while ledger.budget() != 0 {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(ledger.over());
+        drop(_frames);
+        assert_eq!(ledger.used(), 0);
+        assert!(!ledger.over());
         drop(device);
         assert!(!dir.join(format!("{}.json", said.pid)).exists());
         let _ = std::fs::remove_dir_all(&home);

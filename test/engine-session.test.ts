@@ -14,7 +14,8 @@ import { PNG } from 'pngjs';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { sessionStills } from '../ops/engine-session.ts';
+import { setMemoryCap, memoryCap } from '../ops/memory.ts';
+import { letGoOfEngine, keptEngines, sessionStills } from '../ops/engine-session.ts';
 import { engineStills } from '../ops/engine-draw.ts';
 import { others } from '../ops/memory-ledger.ts';
 import { home } from '../ops/projects.ts';
@@ -180,4 +181,52 @@ test('a still with a video no decoder draws fails and names it', { skip }, async
   await assert.rejects(registry.run('export_frame', { composition: 'film', out: 'out/f.png' }, ctx), /frame 0: .*media\/broken\.mp4/);
   assert.equal(fs.existsSync(path.join(dir, 'out/f.png')), false);
   await ctx.renderer.close();
+});
+
+test('a kept engine takes a changed pool on its next idle draw', async (t) => {
+  const dir = project();
+  const old = memoryCap();
+  const starts: string[][] = [];
+  const exits: Promise<void>[] = [];
+  const spawn = childProcess.spawn;
+  const stub = t.mock.method(childProcess, 'spawn', (_bin: string, args: string[]) => {
+    assert.ok(!fs.existsSync(path.join(home(), 'memory', process.pid + '.json')));
+    starts.push(args.slice(-3));
+    const p = spawn(
+      process.execPath,
+      [
+        '-e',
+        `
+      process.stdin.on('data', () => {
+        const json = Buffer.from(JSON.stringify({error:'test reply'}));
+        const len = Buffer.alloc(4);
+        len.writeUInt32LE(json.length);
+        process.stdout.write(Buffer.concat([len,json,Buffer.alloc(4)]));
+      });
+    `,
+      ],
+      { windowsHide: true },
+    );
+    p.stdin.once('finish', () => p.ref());
+    exits.push(new Promise<void>((resolve) => p.once('close', () => resolve())));
+    return p;
+  });
+  syncBuiltinESMExports();
+  try {
+    for (const cap of [2, 2, 1, 1.75]) {
+      setMemoryCap(cap);
+      await assert.rejects(Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [0], { outDir: out() })), /test reply/);
+    }
+    assert.deepEqual(
+      starts,
+      [2, 1, 1.75].map((cap) => engineMemoryArgs(cap)),
+    );
+  } finally {
+    stub.mock.restore();
+    syncBuiltinESMExports();
+    setMemoryCap(old);
+    letGoOfEngine(path.resolve(dir));
+    assert.equal(keptEngines(), 0);
+    await Promise.race([Promise.all(exits), new Promise((_, reject) => setTimeout(() => reject(new Error('engine still running')), 5000).unref())]);
+  }
 });
