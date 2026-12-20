@@ -1,5 +1,6 @@
 --------------------------- MODULE CacheStrip ---------------------------
 EXTENDS Naturals
+CONSTANT GuardReplies
 VARIABLES live, load, pending, held, green, checked, blue, timer
 vars == <<live, load, pending, held, green, checked, blue, timer>>
 Frames == {0, 1}
@@ -10,7 +11,7 @@ Sample == /\ live
           /\ pending' = {load} /\ timer' = TRUE
           /\ UNCHANGED <<live,load,checked,blue>>
 Reply(id, files) ==
-    IF live /\ id \in pending THEN
+    IF live /\ pending # {} /\ (GuardReplies => id \in pending) /\ id <= load THEN
         /\ blue' = files /\ checked' = <<id,files>> /\ pending' = {}
         /\ UNCHANGED <<live,load,held,green,timer>>
     ELSE UNCHANGED vars

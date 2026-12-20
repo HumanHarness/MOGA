@@ -15,6 +15,7 @@ test/backgrounds.test.ts
 test/bake-compression.test.ts
 test/bake-expression.test.ts
 test/bake-key.test.ts
+test/baked-http.test.ts
 test/bench-gpu.test.ts
 test/bench-tobs.test.ts
 test/beta-rpc.test.ts
@@ -413,8 +414,8 @@ test/test-temp.test.ts
 test/text-animator.test.ts
 test/time-view.test.ts
 test/timeline-add.test.ts
-test/timeline-cache.test.ts
 test/timeline-audio.test.ts
+test/timeline-cache.test.ts
 test/timeline-delete.test.ts
 test/timeline-edit.test.ts
 test/timeline-group.test.ts
