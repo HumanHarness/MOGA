@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { anchor, defaultPen, inLayer, pathAttrs } from '../core/pen.ts';
-import { editTop, graphOf } from '../core/node-edits.ts';
+import { anchor, defaultPen, inLayer, pathAttrs, shapeAttrs, shapeBounds, type ShapeTag } from '../core/pen.ts';
+import { broken, editTop, graphOf } from '../core/node-edits.ts';
 import { convertPath } from '../core/path-convert.ts';
 import { printTree } from '../core/tsx-tree.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { compileTsxSources } from '../ops/tsx-compile.ts';
 import { blendOutline, lifted, movePart, onCurve, readOutline, splitAt, toggleAnchor, writeOutline } from '../core/pen-edit.ts';
 import { penTarget, paintTrack, penClock, pickedPath } from '../studio/features/pen-target.ts';
+import { newId } from '../studio/features/graph-gesture.ts';
 import { valueOf } from '../core/tsx-values.ts';
 import { tsxParams } from '../studio/features/tsx-keys.ts';
 
@@ -317,4 +318,89 @@ test('pen paint sampling respects alpha, tokens and easing, and edits preserve a
     ).source(2),
     widths,
   );
+});
+
+test('shapeBounds handles drag slop, shift/alt modifiers, zoom scale and equal-aspect shapes', () => {
+  // below drag slop or zero-area returns null
+  assert.equal(shapeBounds('Rect', [100, 100], [102, 102], 1, 4), null);
+  assert.equal(shapeBounds('Rect', [100, 100], [140, 100], 1, 4), null);
+  assert.equal(shapeBounds('Ellipse', [100, 100], [100, 140], 1, 4), null);
+  // normal drag (positive dx, negative dy)
+  assert.deepEqual(shapeBounds('Rect', [260, 160], [300, 110], 1, 4), { x: 280, y: 135, w: 40, h: 50 });
+  // shift constrains Rect/Ellipse to equal width and height
+  assert.deepEqual(shapeBounds('Rect', [260, 160], [300, 110], 1, 4, { shift: true }), { x: 285, y: 135, w: 50, h: 50 });
+  // alt drags from centre
+  assert.deepEqual(shapeBounds('Rect', [260, 160], [300, 110], 1, 4, { alt: true }), { x: 260, y: 160, w: 80, h: 100 });
+  // shift + alt with zoom factor k = 2 (matches studio/test/shape.test.tsx Shift+F9)
+  assert.deepEqual(shapeBounds('Ellipse', [130, 80], [90, 60], 2, 4, { shift: true, alt: true }), { x: 130, y: 80, w: 80, h: 80 });
+  // Polygon and Star always constrain equal aspect even without Shift
+  assert.deepEqual(shapeBounds('Polygon', [260, 160], [300, 110], 1, 4), { x: 285, y: 135, w: 50, h: 50 });
+  assert.deepEqual(shapeBounds('Star', [260, 160], [300, 110], 1, 4, { alt: true }), { x: 260, y: 160, w: 100, h: 100 });
+});
+
+for (const tag of ['Rect', 'Ellipse', 'Polygon', 'Star'] as const satisfies readonly ShapeTag[])
+  test(`drawing ${tag} creates a wired layer that compiles cleanly across all paint modes and supports selection and path conversion`, async () => {
+    const bounds = shapeBounds(tag, [260, 160], [300, 110], 1, 4)!;
+    const style = { ...defaultPen, fill: '#ccaa55', stroke: '#336699', strokeWidth: 2.5 };
+    for (const mode of ['both', 'fill', 'stroke'] as const) {
+      const attrs = shapeAttrs(tag, bounds, 1.5, { ...style, fillOn: mode !== 'stroke', strokeOn: mode !== 'fill' });
+      assert.equal(attrs.fill, mode !== 'stroke' ? '"#ccaa55"' : undefined);
+      assert.equal(attrs.stroke, mode !== 'fill' ? '"#336699"' : undefined);
+      assert.equal(attrs.strokeWidth, mode !== 'fill' ? '{2.5}' : undefined);
+      const tree = composition();
+      const id = newId(
+        tag,
+        tree.root[0]!.children.map((c) => c.id),
+      );
+      const r = editTop(tree.root[0]!, { edit: 'add', node: { tag, id, attrs } });
+      assert.ok(r.ok, r.ok ? '' : r.why);
+      const layer = r.layer.children[0]!;
+      assert.equal(layer.tag, 'Layer');
+      assert.equal(layer.id, tag.toLowerCase() + '1');
+      assert.equal(layer.attrs.start, '{1.5}');
+      assert.equal(layer.attrs.x, attrs.x);
+      assert.equal(layer.attrs.y, attrs.y);
+      assert.deepEqual(broken(layer), []);
+      assert.deepEqual(graphOf(layer).drawn, ['shape']);
+      const nextTree = { ...tree, root: [r.layer] };
+      // Compiler accepts the generated TSX with zero diagnostics
+      const compiled = await compileTsxSources('test.tsx', { 'test.tsx': printTree(nextTree) });
+      assert.ok(compiled.composition, JSON.stringify(compiled.diagnostics));
+      assert.deepEqual(compiled.diagnostics, []);
+      // Selecting the layer exposes the shape node to the paint panel
+      const picked = pickedPath(nextTree, { kind: 'layer', layer: layer.id }, true);
+      assert.ok(picked);
+      assert.equal(picked.node.tag, tag);
+      assert.equal(picked.node.id, 'shape');
+      // Converting the created shape to a Path in place also compiles cleanly
+      const converted = convertPath(nextTree, `${layer.id}/shape`);
+      await check(printTree(converted));
+    }
+  });
+
+test('drawing several shapes in one composition produces unique layer ids and compiles cleanly', async () => {
+  let tree = composition();
+  const drawnIds: string[] = [];
+  for (const [tag, dx, dy] of [
+    ['Rect', 40, 50],
+    ['Rect', 60, 30],
+    ['Ellipse', 50, 50],
+    ['Polygon', 40, -50],
+    ['Star', -40, 50],
+  ] as const) {
+    const id = newId(
+      tag,
+      tree.root[0]!.children.map((c) => c.id),
+    );
+    const bounds = shapeBounds(tag, [200, 150], [200 + dx, 150 + dy], 1, 4)!;
+    const attrs = shapeAttrs(tag, bounds, 0);
+    const r = editTop(tree.root[0]!, { edit: 'add', node: { tag, id, attrs } });
+    assert.ok(r.ok, r.ok ? '' : r.why);
+    drawnIds.push(id);
+    tree = { ...tree, root: [r.layer] };
+  }
+  assert.deepEqual(drawnIds, ['rect1', 'rect2', 'ellipse1', 'polygon1', 'star1']);
+  const compiled = await compileTsxSources('test.tsx', { 'test.tsx': printTree(tree) });
+  assert.ok(compiled.composition, JSON.stringify(compiled.diagnostics));
+  assert.deepEqual(compiled.diagnostics, []);
 });

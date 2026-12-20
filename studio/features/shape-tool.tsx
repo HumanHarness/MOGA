@@ -1,5 +1,5 @@
 import { Canvas, token } from 'nsh';
-import { paintAttrs, type PenStyle } from '../../core/pen.ts';
+import { shapeAttrs, shapeBounds, type PenStyle, type ShapeBounds } from '../../core/pen.ts';
 import { newId } from './graph-gesture';
 import { scoped } from '../scope';
 import { composition, playhead } from '../store';
@@ -10,8 +10,7 @@ import { shapeTag, type Shape } from './shape-menu';
 import { tsxShown } from './stage-page';
 import { editTsx, tsxOpen } from './tsx-open';
 
-type Bounds = { x: number; y: number; w: number; h: number };
-type Draft = { file: string; tag: Shape; start: number; x: number; y: number; bounds: Bounds | null };
+type Draft = { file: string; tag: Shape; start: number; x: number; y: number; bounds: ShapeBounds | null };
 const draft = scoped<Draft | null>(null);
 export function cancelShape() {
   const held = !!draft();
@@ -25,18 +24,7 @@ export function shapePress(e: Point, k: number) {
 export function shapeMove(e: Point, k: number) {
   const d = draft();
   if (!d) return false;
-  const dx = e.locationX / k - d.x,
-    dy = e.locationY / k - d.y;
-  const size = Math.max(Math.abs(dx), Math.abs(dy));
-  const equal = e.modifiers?.shift || d.tag === 'Polygon' || d.tag === 'Star';
-  const w = equal ? size : Math.abs(dx),
-    h = equal ? size : Math.abs(dy);
-  const bounds =
-    size * k < DRAG_SLOP || !w || !h
-      ? null
-      : e.modifiers?.alt
-        ? { x: d.x, y: d.y, w: w * 2, h: h * 2 }
-        : { x: d.x + (dx < 0 ? -w : w) / 2, y: d.y + (dy < 0 ? -h : h) / 2, w, h };
+  const bounds = shapeBounds(d.tag, [d.x, d.y], [e.locationX / k, e.locationY / k], k, DRAG_SLOP, e.modifiers);
   draft.set({ ...d, bounds });
   return true;
 }
@@ -46,25 +34,12 @@ export function shapeRelease(style: PenStyle) {
   cancelShape();
   const root = tsxOpen()?.tree.root[0];
   if (!root || !d.bounds || d.file !== tsxShown()) return true;
-  const { x, y, w, h } = d.bounds;
   const tag = d.tag;
   const id = newId(
     tag,
     root.children.map((c) => c.id),
   );
-  const number = (n: number) => '{' + +n.toFixed(4) + '}';
-  const attrs: Record<string, string> = { x: number(x), y: number(y), start: '{' + d.start + '}', ...paintAttrs(true, style) };
-  if (tag === 'Rect' || tag === 'Ellipse') {
-    attrs.w = number(w);
-    attrs.h = number(h);
-  } else {
-    attrs.radius = number(w / 2);
-    if (tag === 'Polygon') attrs.sides = '{6}';
-    else {
-      attrs.points = '{5}';
-      attrs.inner = '{0.5}';
-    }
-  }
+  const attrs = shapeAttrs(tag, d.bounds, d.start, style);
   void editTsx({ layer: null, edit: { edit: 'add', node: { tag, id, attrs } } });
   return true;
 }

@@ -584,10 +584,14 @@ export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] 
   return out;
 }
 
+/** Primitive shapes that `editTop` wraps in a new `<Layer>` with `<Draw>` and `<Output>` (the Pen and Shape tools). */
+const TOP_SHAPES = new Set(['Path', 'Rect', 'Ellipse', 'Polygon', 'Star']);
+
 /** One edit of what is written straight in the composition for people and agents (write_tsx_nodes with no layer): a
- * `<Note>` or `<Marker>` added, deleted, renamed, or a value of one set (`text`, `about`, `at`). A note there is about
- * what the composition holds, its layers. Anything else straight in the composition is refused: layers are edited by
- * their own writes. `comp` is the `<Composition>`. */
+ * `<Note>`, `<Section>` or `<Marker>` added, deleted, renamed, or a value of one set (`text`, `about`, `of`, `at`),
+ * or a primitive shape (`Path`, `Rect`, `Ellipse`, `Polygon`, `Star`) added in a new wired `<Layer>`. A note there is
+ * about what the composition holds, its layers. Anything else straight in the composition is refused: layers are
+ * edited by their own writes. `comp` is the `<Composition>`. */
 export function editTop(comp: TsxEl, e: NodeEdit): Written {
   const mine = (id: string) => comp.children.find((c) => c.id === id && isNote(c));
   const names = new Set(comp.children.filter((c) => !isNote(c)).map((c) => c.id));
@@ -595,12 +599,23 @@ export function editTop(comp: TsxEl, e: NodeEdit): Written {
   const put = (children: TsxEl[]): Written => ({ ok: true, layer: { ...comp, children } });
   switch (e.edit) {
     case 'add': {
-      if (e.node.tag === 'Path') {
-        if (comp.children.some((c) => c.tag === 'Track')) return refuse('A path needs a layer composition');
+      if (TOP_SHAPES.has(e.node.tag)) {
+        const isPathNode = e.node.tag === 'Path';
+        if (comp.children.some((c) => c.tag === 'Track')) return refuse(isPathNode ? 'A path needs a layer composition' : 'A shape needs a layer composition');
         if (comp.children.some((c) => c.id === e.node.id)) return refuse('That layer id is taken');
-        const { start, ...attrs } = e.node.attrs ?? {};
-        const layer = newLayer(e.node.id, start ? { start } : {});
-        const added = addNode(layer, { tag: 'Path', id: 'outline', attrs }, e.inputs);
+        if (isPathNode) {
+          const { start, ...attrs } = e.node.attrs ?? {};
+          const layer = newLayer(e.node.id, start ? { start } : {});
+          const added = addNode(layer, { tag: 'Path', id: 'outline', attrs }, e.inputs);
+          return added.ok ? put([...comp.children, added.layer]) : added;
+        }
+        const { start, x, y, ...attrs } = e.node.attrs ?? {};
+        const layerAttrs: Record<string, string> = {};
+        if (start) layerAttrs.start = start;
+        if (x) layerAttrs.x = x;
+        if (y) layerAttrs.y = y;
+        const layer = newLayer(e.node.id, layerAttrs);
+        const added = addNode(layer, { tag: e.node.tag, id: 'shape', attrs }, e.inputs);
         return added.ok ? put([...comp.children, added.layer]) : added;
       }
       if (!NOTES.has(e.node.tag)) return refuse(`straight in the composition this writes a <Note>, a <Section> or a <Marker>, not <${e.node.tag}>`);

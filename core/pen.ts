@@ -77,3 +77,35 @@ export function paintAttrs(closed: boolean, style: PenStyle) {
     ...(!filled || style.strokeOn ? { stroke: JSON.stringify(style.stroke), strokeWidth: '{' + style.strokeWidth + '}' } : {}),
   };
 }
+
+export type ShapeTag = 'Rect' | 'Ellipse' | 'Polygon' | 'Star';
+export type ShapeBounds = { x: number; y: number; w: number; h: number };
+
+export function shapeBounds(tag: ShapeTag, from: XY, to: XY, k: number, slop: number, modifiers?: { shift?: boolean; alt?: boolean }): ShapeBounds | null {
+  const dx = to[0] - from[0],
+    dy = to[1] - from[1];
+  const size = Math.max(Math.abs(dx), Math.abs(dy));
+  const equal = Boolean(modifiers?.shift || tag === 'Polygon' || tag === 'Star');
+  const w = equal ? size : Math.abs(dx),
+    h = equal ? size : Math.abs(dy);
+  if (size * k < slop || !w || !h) return null;
+  if (modifiers?.alt) return { x: from[0], y: from[1], w: w * 2, h: h * 2 };
+  return { x: from[0] + (dx < 0 ? -w : w) / 2, y: from[1] + (dy < 0 ? -h : h) / 2, w, h };
+}
+
+export function shapeAttrs(tag: ShapeTag, bounds: ShapeBounds, start: number, style: PenStyle = defaultPen): Record<string, string> {
+  const number = (n: number) => '{' + +n.toFixed(4) + '}';
+  const attrs: Record<string, string> = { x: number(bounds.x), y: number(bounds.y), start: '{' + start + '}', ...paintAttrs(true, style) };
+  if (tag === 'Rect' || tag === 'Ellipse') {
+    attrs.w = number(bounds.w);
+    attrs.h = number(bounds.h);
+  } else {
+    attrs.radius = number(bounds.w / 2);
+    if (tag === 'Polygon') attrs.sides = '{6}';
+    else {
+      attrs.points = '{5}';
+      attrs.inner = '{0.5}';
+    }
+  }
+  return attrs;
+}

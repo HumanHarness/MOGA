@@ -216,7 +216,7 @@ test('a section names what it holds: kept empty when they all go, its `of` writt
   assert.deepEqual(broken(empty.layer), []);
 });
 
-test('straight in the composition only notes and markers are written', () => {
+test('straight in the composition only notes, markers and drawn shapes are written', () => {
   const comp = tree.root[0]!;
   const m = editTop(comp, { edit: 'add', node: { id: 'drop', tag: 'Marker', attrs: { at: '{1.5}', text: '"the beat"' } } });
   assert.ok(m.ok);
@@ -227,7 +227,9 @@ test('straight in the composition only notes and markers are written', () => {
     !editTop(m.layer, { edit: 'add', node: { id: 'x', tag: 'Note', attrs: { about: '{ref("bar")}' } } }).ok,
     'a node of a layer is not in the composition',
   );
-  assert.ok(!editTop(m.layer, { edit: 'add', node: { id: 'x', tag: 'Rect' } }).ok, 'a layer is not written here');
+  for (const tag of ['Text', 'Layer', 'Group', 'Blur', 'Union']) {
+    assert.ok(!editTop(m.layer, { edit: 'add', node: { id: 'x', tag } }).ok, `<${tag}> is not written straight in the composition`);
+  }
   assert.ok(!editTop(m.layer, { edit: 'delete', nodes: ['badge'] }).ok, 'nor deleted');
   const moved = editTop(n.layer, { edit: 'value', node: 'drop', attr: 'at', value: '{2}' });
   assert.ok(moved.ok);
@@ -239,6 +241,50 @@ test('straight in the composition only notes and markers are written', () => {
   const d = editTop(r.layer, { edit: 'delete', nodes: ['plan-2', 'drop'] });
   assert.ok(d.ok);
   assert.equal(printTree({ ...tree, root: [d.layer] }), printTree(tree), 'added and deleted: the file as it was');
+});
+
+test('editTop wraps Rect, Ellipse, Polygon and Star in wired layers and refuses track compositions or duplicate ids', () => {
+  const comp = tree.root[0]!;
+  const specs: Array<{ tag: string; id: string; attrs: Record<string, string> }> = [
+    { tag: 'Rect', id: 'rect1', attrs: { x: '{280}', y: '{135}', start: '{1}', w: '{40}', h: '{50}', fill: '"#123456"' } },
+    { tag: 'Ellipse', id: 'ellipse1', attrs: { x: '{130}', y: '{80}', start: '{0}', w: '{80}', h: '{80}', stroke: '"#654321"', strokeWidth: '{4}' } },
+    { tag: 'Polygon', id: 'polygon1', attrs: { x: '{200}', y: '{150}', start: '{0.5}', radius: '{25}', sides: '{6}', fill: '"#123456"' } },
+    { tag: 'Star', id: 'star1', attrs: { x: '{320}', y: '{240}', start: '{2}', radius: '{30}', points: '{5}', inner: '{0.5}', fill: '"#123456"' } },
+  ];
+  let current = comp;
+  for (const spec of specs) {
+    const res = editTop(current, { edit: 'add', node: spec });
+    assert.ok(res.ok, res.ok ? '' : res.why);
+    const layer = res.layer.children.at(-1)!;
+    assert.equal(layer.tag, 'Layer');
+    assert.equal(layer.id, spec.id);
+    assert.equal(layer.attrs.start, spec.attrs.start);
+    assert.equal(layer.attrs.x, spec.attrs.x);
+    assert.equal(layer.attrs.y, spec.attrs.y);
+    assert.deepEqual(broken(layer), []);
+    assert.deepEqual(graphOf(layer).drawn, ['shape']);
+    const shape = layer.children.find((c) => c.id === 'shape')!;
+    assert.equal(shape.tag, spec.tag);
+    assert.equal(shape.attrs.start, undefined);
+    assert.equal(shape.attrs.x, undefined);
+    assert.equal(shape.attrs.y, undefined);
+    // round-trip through TSX printer and parser
+    const text = printTree({ ...tree, root: [res.layer] });
+    assert.equal(printTree(parseTsx(text)), text);
+    // duplicate layer id is refused
+    const dup = editTop(res.layer, { edit: 'add', node: spec });
+    assert.ok(!dup.ok);
+    // inputs are refused for primitive shapes
+    const withInputs = editTop(res.layer, { edit: 'add', node: { ...spec, id: spec.id + '_in' }, inputs: ['badge'] });
+    assert.ok(!withInputs.ok);
+    current = res.layer;
+  }
+  // Track compositions refuse top-level shapes
+  const tracked = parseTsx(`export default (<Composition id="t" width={640} height={360} duration={3} fps={30}><Track id="t1" /></Composition>);`).root[0]!;
+  for (const tag of ['Rect', 'Ellipse', 'Polygon', 'Star', 'Path']) {
+    const refused = editTop(tracked, { edit: 'add', node: { id: 's1', tag } });
+    assert.ok(!refused.ok, `<${tag}> should be refused in a track composition`);
+  }
 });
 
 for (let seed = 1; seed <= SEEDS; seed++) {

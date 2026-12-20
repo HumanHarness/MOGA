@@ -97,7 +97,7 @@ export const TSX_OPERATIONS: Operation[] = [
         layer: {
           type: ['string', 'null'],
           description:
-            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its notes, sections and markers, or add a Path in a new Layer (node id names the layer, start goes on the layer)',
+            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its notes, sections and markers, or add a Path, Rect, Ellipse, Polygon or Star in a new Layer (node id names the layer; start goes on the layer, and x/y go on the layer for Rect, Ellipse, Polygon and Star)',
         },
         edit: {
           type: 'object',

@@ -104,6 +104,51 @@ test('one undo removes a finished path with its layer and wires, or restores a c
   assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), before);
 });
 
+test('write_tsx_nodes adds Rect, Ellipse, Polygon and Star layers and undoes each cleanly', async () => {
+  const path = 'compositions/layers.tsx';
+  const before = parseTsx(fs.readFileSync(file, 'utf8'));
+  const cases = [
+    {
+      id: 'rect1',
+      tag: 'Rect',
+      attrs: {
+        x: '{280}',
+        y: '{135}',
+        start: '{0}',
+        w: '{40}',
+        h: '{50}',
+        fill: '"{md.sys.color.primary-container}"',
+        stroke: '"{md.sys.color.primary}"',
+        strokeWidth: '{4}',
+      },
+    },
+    { id: 'ellipse1', tag: 'Ellipse', attrs: { x: '{130}', y: '{80}', start: '{0.5}', w: '{80}', h: '{80}', fill: '"{md.sys.color.primary-container}"' } },
+    {
+      id: 'polygon1',
+      tag: 'Polygon',
+      attrs: { x: '{285}', y: '{135}', start: '{1}', radius: '{25}', sides: '{6}', stroke: '"{md.sys.color.primary}"', strokeWidth: '{4}' },
+    },
+    {
+      id: 'star1',
+      tag: 'Star',
+      attrs: { x: '{285}', y: '{135}', start: '{1.5}', radius: '{25}', points: '{5}', inner: '{0.5}', fill: '"{md.sys.color.primary-container}"' },
+    },
+  ] as const;
+  for (const c of cases) {
+    await run('write_tsx_nodes', { path, layer: null, edit: { edit: 'add', node: c } });
+    const tree = parseTsx(fs.readFileSync(file, 'utf8'));
+    const layer = tree.root[0]!.children.find((l) => l.id === c.id)!;
+    assert.equal(layer.tag, 'Layer');
+    assert.equal(layer.attrs.x, c.attrs.x);
+    assert.equal(layer.attrs.y, c.attrs.y);
+    assert.equal(layer.attrs.start, c.attrs.start);
+    const shape = layer.children.find((n) => n.id === 'shape')!;
+    assert.equal(shape.tag, c.tag);
+    await run('undo', {});
+    assert.deepEqual(parseTsx(fs.readFileSync(file, 'utf8')), before);
+  }
+});
+
 test('a diff between versions names the element and attribute that changed', async () => {
   const from = history.head(ctx.project)!.id;
   await run('set_tsx_attr', { path: 'compositions/layers.tsx', element: 'dot', attr: 'fill', value: '"#ff0000"' });
