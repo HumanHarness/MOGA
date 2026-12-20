@@ -229,7 +229,7 @@ Hear(c) ==
                      \* until the room answers that change, it stays on top of another copy's
                      pending == waiting[c] # 0 /\ ~answered
                      next == IF here /\ (local[c] # base \/ pending) THEN local[c] ELSE m.v
-                     mine == m.by = c /\ g # 0 /\ m.seq = g
+                     mine == m.by = c /\ g # 0 /\ m.seq = g /\ m.v = sent[c]
                      want == IF local[c] # IBase(c) THEN local[c] ELSE IF ~mine /\ Alive(c, g) THEN sent[c] ELSE m.v
                  IN /\ local' = [local EXCEPT ![c] = next]
                     /\ shadow' = [shadow EXCEPT ![c] = m.v] /\ crev' = [crev EXCEPT ![c] = m.rev]
@@ -402,8 +402,25 @@ Twin(c) ==
   /\ UNCHANGED <<files, rev, log, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent, took,
                  gwait, kept, once, reader, clean, edits, fails, fresh, dirty>>
 
+\* Another process edits the same folder while a change is on the wire.
+\* With exclusive ownership (Twin, Keeps), Edit changes the shared disk;
+\* only the owner can Flush. Before ownership (TwinShared), a second
+\* process could already have sent different content under that same
+\* number. It wins the race, the real change is then ignored by Take.
+TwinEdit(c, v) ==
+  /\ Twins /\ waiting[c] # 0 /\ v # sent[c] /\ joined[c]
+  /\ IF Keeps THEN Edit(c, v)
+     ELSE /\ drops < MaxDrops /\ waiting[c] > last[c]
+          /\ files' = v /\ rev' = rev + 1 /\ drops' = drops + 1
+          /\ log' = Append(log, Applied(rev', v, c, waiting[c], ep[c]))
+          /\ down' = Broadcast(Applied(rev', v, c, waiting[c], ep[c]))
+          /\ last' = [last EXCEPT ![c] = waiting[c]]
+          /\ took' = [took EXCEPT ![c] = waiting[c]]
+          /\ UNCHANGED <<waits, up, late, joined, ep, live, shadow, crev, local, seqn, waiting, sent,
+                         gwait, kept, once, reader, clean, edits, fails, fresh, dirty>>
+
 Next ==
-  \/ \E c \in Copies, v \in Values : Edit(c, v)
+  \/ \E c \in Copies, v \in Values : Edit(c, v) \/ TwinEdit(c, v)
   \/ \E c \in Copies : Flush(c) \/ Take(c, "up") \/ Take(c, "late") \/ TakeMedia(c) \/ Hear(c) \/ Drop(c) \/ Back(c)
                     \/ Promote(c) \/ TakeFail(c, "up") \/ TakeFail(c, "late") \/ HearRetry(c) \/ Timeout(c)
                     \/ Quit(c) \/ Look(c) \/ Settle(c) \/ Twin(c)

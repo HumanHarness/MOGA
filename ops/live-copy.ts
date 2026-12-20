@@ -1,6 +1,7 @@
 // Live sync for one copy (docs/decisions/sync.md). Measure changes against the room's shadow under
 // the project lock. Until the room answers, keep unacknowledged edits on top (ops/live-link.ts).
 import { LiveAsks } from './live-asks.ts';
+import { ownCopy } from './live-owner.ts';
 import { Fences } from './live-fence.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -156,8 +157,9 @@ export class LiveSync {
     if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => (!syncedBytes(f) || needsProjectFiles(f)) && !branchHash(f)));
     if (this.kept.restored && this.shadow) this.link = { s: 'connecting', unsure: this.kept.restored };
   }
-
+  private release?: () => void;
   start() {
+    if (this.o.keep) this.release ??= ownCopy(path.join(this.dir, '.moga', 'sync.lock'));
     // started again (paused after LINK_GIVE_UP_MS offline): what was written while stopped is measured, as after a restart
     if (this.stopped && this.shadow) for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     this.stopped = false;
@@ -170,6 +172,8 @@ export class LiveSync {
     return this;
   }
   stop() {
+    this.release?.();
+    this.release = undefined;
     this.stopped = true;
     this.rejoining.clear();
     this.stamps.stop();
@@ -258,7 +262,6 @@ export class LiveSync {
 
   /** Sends what is held back once nothing holds it (a turn ended). */
   poke = () => void (this.dirty.size && this.schedule());
-
   private schedule() {
     if (this.timer) return;
     this.timer = setTimeout(() => {
@@ -267,7 +270,6 @@ export class LiveSync {
       this.queue(() => this.flush());
     }, this.o.gather ?? 30);
   }
-
   private queue(fn: () => void | Promise<void>) {
     this.chain = this.chain
       .then(fn)
@@ -342,7 +344,6 @@ export class LiveSync {
     // the socket dropped meanwhile: never sent, so nothing is unsure; the change is still on disk and measured again
     if ((this.link as Link) === up) send();
   }
-
   private open() {
     const l = this.link;
     const unsure = l.s === 'offline' || l.s === 'connecting' || l.s === 'error' ? l.unsure : undefined;
@@ -795,6 +796,5 @@ export class LiveSync {
     }
     if (this.stamps.saw(this.dir, wrote).length) this.o.onRemote?.(wrote); // its own writes are not the person's
   }
-
   private localPaths = () => livePaths(this.dir, (rel) => this.carries(rel));
 }

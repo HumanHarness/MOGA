@@ -71,6 +71,7 @@ const EXPECT = {
   // behind): the room answers a change at or below it ("ignored") and a hello's answer says it, so the copy numbers
   // past it and sends again at once; every rule holds, and no copy waits on the watchdog (NoWait)
   Twin: 'pass',
+  TwinShared: 'Kept or Knows violated',
   // before: the room answered nothing, and the copy waited ANSWER_MS (a minute) for the watchdog
   TwinSilent: 'NoWait violated',
 };

@@ -35,7 +35,7 @@ import {
   type Progress,
 } from './cloud.ts';
 import { liveDownload } from './cloud-files.ts';
-import { home, idOf, onMoved } from './projects.ts';
+import { idOf, onMoved } from './projects.ts';
 import { projectE2ee, sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
@@ -43,34 +43,17 @@ import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
 import { checkedPath } from './branch-migrate.ts';
 import { onWritten, WRITTEN } from './write-signal.ts';
 import { putBackKept, restorable } from './live-over.ts';
-import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
+import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import { askOffline, GATE_WORDS, unknownOutcome } from './ask-words.ts';
 import { personsEdits, theirEdits } from './live-fence.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
+import { ownCopy, copyRecord, readAgreed, SyncBusy, syncDir, roomsFile, agreedFile, copyFile, forgetAgreed } from './live-owner.ts';
 import { coded } from '../core/error-code.ts';
 
 export { LiveSync, type Agreed, type CopyRecord, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
 
-const syncDir = () => path.join(home(), 'sync');
-const roomsFile = () => path.join(syncDir(), 'rooms.json');
-const agreedFile = (room: string) => path.join(syncDir(), `${room}.json`);
-/** Who this computer's copy is to the room (live-copy.ts CopyRecord), kept apart from what it agreed: written before each
- * change goes out, where the agreed files are written a moment after they change. */
-const copyFile = (room: string) => path.join(syncDir(), `${room}.copy.json`);
-function readCopy(room: string): CopyRecord | null {
-  try {
-    const c = JSON.parse(fs.readFileSync(copyFile(room), 'utf8')) as CopyRecord;
-    return typeof c.id === 'string' && typeof c.seq === 'number' ? c : null;
-  } catch {
-    return null;
-  }
-}
-const forgetAgreed = (room: string) => {
-  fs.rmSync(agreedFile(room), { force: true });
-  fs.rmSync(copyFile(room), { force: true });
-};
 /** Each project's room by its id, when it joined a room other than its own cloud project's (false: from before every
  * cloud project was live, when one could be turned off; read as no entry). */
 type Rooms = Record<string, string | false>;
@@ -93,14 +76,6 @@ onMoved.add((from, to) => {
   delete r[idOf(from)];
   saveRooms(r);
 });
-function readAgreed(room: string): (Agreed & { through?: string | null }) | null {
-  try {
-    return JSON.parse(fs.readFileSync(agreedFile(room), 'utf8')) as Agreed & { through?: string | null };
-  } catch {
-    return null;
-  }
-}
-
 /** The commit another device's change is recorded as here: its author, operation and words when it carried one
  * commit; several, as one commit in their words, by their author when they share one; the device it came from. */
 export function commitOf(from: Origin | undefined): { author: history.Author; op: string; message: string; device?: Origin['device'] } {
@@ -371,6 +346,16 @@ function viewOf(dir: string): ShareView | null {
 
 function begin(dir: string, room: string): LiveSync {
   end(dir);
+  const release = host.keep && !viewOf(dir) ? ownCopy(copyFile(room) + '.lock') : () => {};
+  try {
+    return openCopy(dir, room, release);
+  } catch (e) {
+    release();
+    throw e;
+  }
+}
+function openCopy(dir: string, room: string, release: () => void): LiveSync {
+  let closed = false;
   let saving: ReturnType<typeof setTimeout> | null = null;
   let last: Agreed | null = null;
   let offlineSince: number | null = null;
@@ -378,7 +363,7 @@ function begin(dir: string, room: string): LiveSync {
   // a viewer keeps nothing agreed (its owner's copy on this computer may share the room): it takes the room whole on
   // joining, and sends nothing (live-copy.ts share)
   const view = viewOf(dir);
-  const kept = view ? null : readAgreed(room);
+  const kept = view ? null : readAgreed(agreedFile(room));
   const keep = view ? undefined : host.keep;
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
@@ -423,9 +408,9 @@ function begin(dir: string, room: string): LiveSync {
       sent = history.head(project)!.id;
     },
     agreed: kept,
-    ...(keep ? { copy: readCopy(room), keep: (c: CopyRecord) => (fs.mkdirSync(syncDir(), { recursive: true }), keep(copyFile(room), JSON.stringify(c))) } : {}),
+    ...(keep ? copyRecord(room, keep, () => closed) : {}),
     onAgreed: (a) => {
-      if (view) return;
+      if (view || closed) return;
       last = a;
       saving ??= setTimeout(() => {
         saving = null;
@@ -443,14 +428,18 @@ function begin(dir: string, room: string): LiveSync {
     },
     onPresence: (by, list, device, fresh) => present?.heard(by, list, device, fresh),
   });
+  sync.start();
   present = presenceLink(dir, (list, fresh) => sync.sayPresence(list, fresh));
   const watching = writes.watch(dir, (abs) => sync.noteWrite(abs));
   const unwatch = () => {
     watching();
     present?.stop();
+    closed = true;
+    if (saving) clearTimeout(saving);
+    release();
   };
   running.set(dir, { sync, unwatch, at: Date.now(), account: view ? undefined : session()?.user.id });
-  return sync.start();
+  return sync;
 }
 /** Files on their way, here, or up to the Hub from here or another device, said to the Studio at most once a second
  * each. */
@@ -691,7 +680,7 @@ export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; delete
   // setLiveSync), so it is getting there, not offline
   const status: SyncStatus = firstSaveRunning(dir)
     ? { room, state: 'connecting', rev: 0, joining: true }
-    : { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 };
+    : { room, state: 'offline', rev: readAgreed(agreedFile(room))?.rev ?? 0 };
   // a CLI command or an agent's MCP server only edits the files (sync.md, "On a computer"): it cannot see the room, so
   // it says who can instead of reading as a project that lost its connection
   return host.on
@@ -759,7 +748,13 @@ export function resumeLiveSync(dir: string) {
   if (r?.switched) return;
   const again = !!r && isDevicesFull(r.sync.status().error) && Date.now() - r.at > AGAIN_MS;
   // a viewer needs no account: its link is its key
-  if (room && (r?.sync.room !== room || again) && (token() || viewOf(dir))) begin(dir, room);
+  if (room && (r?.sync.room !== room || again) && (token() || viewOf(dir))) {
+    try {
+      begin(dir, room);
+    } catch (e) {
+      if (!(e instanceof SyncBusy)) throw e; // keepLive retries after the owner exits
+    }
+  }
 }
 
 /** Deletes the cloud projects failed turn-ons made (ops/project-link.ts unmade); one the Hub cannot reach now stays
