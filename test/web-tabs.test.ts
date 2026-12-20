@@ -392,3 +392,41 @@ test('OPFS full during the first launch keeps a usable project until space retur
   await started(page);
   assert.match((await source(page))!, /id="one"/);
 });
+
+test('two tabs add, edit, rename and delete files across repeated closes', { skip: !!real, timeout: 60000 }, async (t) => {
+  type Tab = typeof import('../web/test/mirror-exercise.ts');
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  await context.route(base, (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
+  async function openTab() {
+    const page = await context.newPage();
+    await page.goto(base);
+    await page.evaluate(async (url) => {
+      await import(url);
+    }, base + 'mirror-test.js');
+    return page;
+  }
+  const a = await openTab();
+  assert.ok(await a.evaluate(() => (globalThis as unknown as Tab).deletionTest()));
+  const b = await openTab();
+  await b.evaluate(() => (globalThis as unknown as Tab).reopen([]));
+  const [left, right] = await Promise.all([
+    a.evaluate(() => (globalThis as unknown as Tab).exercise(7814, 'left')),
+    b.evaluate(() => (globalThis as unknown as Tab).exercise(9917, 'right')),
+  ]);
+  await Promise.all([a.close(), b.close()]);
+  const expected = { ...left, ...right };
+  for (let i = 0; i < 4; i++) {
+    const page = await openTab();
+    assert.deepEqual(await page.evaluate((names) => (globalThis as unknown as Tab).reopen(names), Object.keys(expected)), expected);
+    assert.deepEqual(
+      await page.evaluate(async () => {
+        const { held, pending } = await navigator.locks.query();
+        return [...(held ?? []), ...(pending ?? [])].filter((lock) => lock.name === 'moga-opfs');
+      }),
+      [],
+    );
+    await page.close();
+    assert.equal(context.pages().length, 0);
+  }
+});

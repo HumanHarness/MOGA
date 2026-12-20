@@ -541,3 +541,18 @@ test('the page asks before the tab closes while a change is only in the tab, and
   // a tab in memory sends no mark: the last one stays
   assert.equal(data.get(KEPT_KEY), '{"projects":[{"name":"Mine"}]}');
 });
+
+test('successive page listeners stop receiving storage changes when released', () => {
+  const local = new Local();
+  let calls = 0;
+  for (let i = 0; i < 24; i++) {
+    const stop = local.onChange(() => calls++);
+    local.writing(true);
+    local.writing(false);
+    assert.equal(calls, 2 * (i + 1));
+    stop();
+    local.writing(true);
+    local.writing(false);
+    assert.equal(calls, 2 * (i + 1));
+  }
+});

@@ -1,9 +1,8 @@
 // Model-checks formal/opfs/OpfsMirror.tla with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below); formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 /** What each config gives on the code as it is at the sync commit (see .agents/skills/verify-opfs-mirror). */
 const EXPECT = {
@@ -22,6 +21,15 @@ const EXPECT = {
 };
 
 check(here, 'OpfsMirror', EXPECT, [
+  {
+    module: 'LazyRead',
+    expect: {
+      LazyRead: 'pass',
+      LazyBefore: 'DeletedStaysGone violated',
+      LazyFileOnly: 'DeletedStaysGone violated',
+      LazyUnlocked: 'DeletedStaysGone violated',
+    },
+  },
   {
     module: 'TabRecovery',
     expect: {

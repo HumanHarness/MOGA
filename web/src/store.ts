@@ -299,7 +299,7 @@ async function readStart(root: FileSystemDirectoryHandle, kept: string | null | 
     // the start screen's list needs (its name, the package it came from)
     // a write the tab never finished is dropped now, a project's too: its folder may not be opened for a long time
     if (rel.endsWith(TMP)) {
-      await removeOpfs(root, rel);
+      await removeOpfs(root, rel).catch(() => {});
       continue;
     }
     if (rel === SENTINEL) {
@@ -348,7 +348,7 @@ const known = () => (agreed(`${PROJECT}/moga.json`) !== undefined ? [`${PROJECT.
 async function take(root: FileSystemDirectoryHandle, rel: string, file: File, handle?: FileSystemFileHandle): Promise<boolean> {
   // a write the tab never finished: the file beside the one it was to replace (opfs-writer.ts), which stays as it was
   if (rel.endsWith(TMP)) {
-    await removeOpfs(root, rel);
+    await removeOpfs(root, rel).catch(() => {});
     return false;
   }
   // an older MOGA (and a browser that cannot move a file) made a file empty before writing its bytes, so a reload in
@@ -356,7 +356,7 @@ async function take(root: FileSystemDirectoryHandle, rel: string, file: File, ha
   // written
   if (!file.size && rel.endsWith('.json')) return false;
   const abs = `${ROOT}/${rel}`;
-  const changed = () => touched.has(abs) || parked.has(abs) || fs.existsSync(abs);
+  const changed = () => pendingChange(abs) || fs.existsSync(abs);
   if (changed()) return true;
   if (handle && BAKED.test(abs)) {
     keepCold(abs, file.size, file.lastModified, handle);
@@ -394,14 +394,16 @@ export function ensureProject(dir: string): Promise<void> {
   if (!unloaded.has(d)) return Promise.resolve();
   let p = unloaded.get(d);
   if (!p) {
-    p = loadFolder(d).then(
-      () => void unloaded.delete(d),
-      (err) => {
-        // tried again by the next ask
-        unloaded.set(d, null);
-        throw err;
-      },
-    );
+    // Keep the snapshot and its installation together. Otherwise a mirror can
+    // consume a deletion from touched, or a peer update can pass an unloaded folder.
+    p = alone(async () => {
+      await loadFolder(d);
+      unloaded.delete(d);
+    }).catch((err) => {
+      // tried again by the next ask
+      unloaded.set(d, null);
+      throw err;
+    });
     unloaded.set(d, p);
   }
   return p;
@@ -474,6 +476,14 @@ export const TRIES = 3;
 /** Each file whose last write failed, with the failures in a row. */
 const failures = new Map<string, number>();
 const parked = new Set<string>();
+
+function pendingChange(abs: string) {
+  // Recursive removal and rename only mark the directory.
+  for (let p = abs; p.length > ROOT.length; p = p.slice(0, p.lastIndexOf('/'))) {
+    if (touched.has(p) || parked.has(p)) return true;
+  }
+  return false;
+}
 
 /** A return to the foreground gives failed writes a fresh, bounded retry budget. Read
  * the current contents, so a new edit or deletion while full wins over the old one. */
@@ -561,7 +571,12 @@ async function mirror(): Promise<void> {
     }
     const files = !fs.existsSync(p) ? null : fs.statSync(p).isDirectory() ? listFiles(p) : [p];
     if (!files) {
-      await removeOpfs(root, p.slice(ROOT.length + 1));
+      try {
+        await removeOpfs(root, p.slice(ROOT.length + 1));
+      } catch (err) {
+        failed(p, err);
+        continue;
+      }
       local.stored(p);
       remember(p, null);
       failures.delete(p);
@@ -687,7 +702,7 @@ async function intoMemory(want: Map<string, Take>) {
     const run = () => {
       for (const abs of files) {
         const { expect, data } = want.get(abs)!;
-        if (touched.has(abs) || parked.has(abs)) continue;
+        if (pendingChange(abs)) continue;
         if (expect !== undefined && (fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null) !== expect) continue;
         if (data === null) fs.rmSync(abs, { recursive: true, force: true });
         else put(abs, data);
@@ -721,12 +736,15 @@ hear((paths) => {
     const want = new Map<string, Take>();
     // a project another tab deleted, which this tab holds: let go here too (closed, so nothing serves or syncs it, and
     // quietly: storage has it removed already), or this tab would list it again and write it back
-    const removed = await removedFolders(paths, {
+    const changed = (abs: string) => writtenIn(abs, touched, failures.keys(), parked) || local.refusedIn(abs);
+    const candidates = await removedFolders(paths, {
       holds: (abs) => abs !== PROJECT && isProjectFolder(abs) && (unloaded.has(abs) || fs.existsSync(`${abs}/moga.json`)),
       stored: async (abs) => (await readOpfs(root, `${abs.slice(ROOT.length + 1)}/moga.json`)) !== null,
       // written here and not stored yet: to mirror, failed and tried again, parked, or refused (and said)
-      changed: (abs) => writtenIn(abs, touched, failures.keys(), parked) || local.refusedIn(abs),
+      changed,
     });
+    // A local write can land during any of the metadata reads above.
+    const removed = candidates.filter((d) => !changed(d));
     for (const d of removed) {
       closeProject(idOf(d), d);
       // nothing of it is only here now: the page no longer asks for it
@@ -784,6 +802,7 @@ function failed(p: string, err: unknown) {
 /** Starts over from the sample project. */
 export async function reset(): Promise<void> {
   const top = await navigator.storage.getDirectory();
+  forget(ROOT);
   await top.removeEntry(OPFS_DIR, { recursive: true }).catch(() => {});
   vol.reset();
   parked.clear();

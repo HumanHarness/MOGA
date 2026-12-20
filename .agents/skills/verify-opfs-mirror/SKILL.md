@@ -57,8 +57,14 @@ Assumed and not modeled:
 - One file written to OPFS is whole, old or new. `createWritable` puts its swap file in place on close, and `opfs-writer.ts` moves a whole temporary file in.
 - `removeEntry(…, { recursive: true })` removes a folder whole or not at all.
 - The model only requires a gone folder to be removed before the paths in it. The code also removes every gone path before it writes, which is a stricter order.
-- Projects other than the starter, and the lazy read of a project's files (`ensureProject`), which reads the same files that boot would.
+- Projects other than the starter. Lazy reads are checked separately below.
 - Storage exhaustion is checked separately by `formal/opfs/TabRecovery.tla` and `formal/opfs/StorageLoss.tla` in the same runner.
+
+## Deletion while opening a project
+
+The original 24 configs do not split a lazy read at the await in `store.ts take`. `LazyRead.tla` checks a file read racing a local deletion of that file or its folder. With Web Locks, `ensureProject` holds the mirror lock from enumeration through installation, and `pendingChange` checks ancestors too. `LazyRead.cfg` passes. `LazyBefore` (d86875f65), `LazyFileOnly` (only the file checked), and `LazyUnlocked` (a mirror can claim the deletion during the read) must violate `DeletedStaysGone`. This model assumes successful removal and one snapshot. It does not check lock progress, peer deliveries, retries or a browser without Web Locks.
+
+`test/web-tabs.test.ts` runs the mirror directly in blank tabs when built with its test entry. Replay the two sequences with seeds 7814 and 9917 in `web/test/mirror-exercise.ts`. They use distinct paths in one project. The deterministic cases inject a recursive deletion during a read, a refused removal, interrupted startup files and a merge queued behind an operation through a full retry budget.
 
 ## Full or emptied storage
 
