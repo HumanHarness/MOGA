@@ -14,7 +14,23 @@ import { middleHeld, previewZoom, ZoomedFrame, type FrameZoom } from './preview-
 import { frameLayout, noteFrame } from './pick-toolbar';
 import type { Region } from '../api';
 import { rpc, WEB } from '../api';
-import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
+import {
+  activeTab,
+  asset,
+  composition,
+  info,
+  reference,
+  mediaFile,
+  docItem,
+  noteOn,
+  playhead,
+  playing,
+  quote,
+  selection,
+  timeline,
+  duration,
+  refresh,
+} from '../store';
 import { CommentButton, StillPane } from './item-notes';
 import { viewOnlyNow } from './read-only';
 import { TsxCode } from './tsx-code-panel';
@@ -71,10 +87,11 @@ import { layoutDragging } from '../ui/collapse';
 import { StageFrame } from './stage-frame';
 import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { PenOverlay, penPress, penMove, penRelease, resetPen } from './pen-tool';
-import { tsxShown } from './stage-page';
+import { tsxShown, stageHtml } from './stage-page';
+import { tsxState } from './tsx-open';
 import { canvasHover } from './element-hover';
 import { frameEffectDrop } from './preview-effect-drop';
-import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, stageHtml, trace, pickAt, stageOwner } from './preview-stage';
+import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
 import { Outlines, regionNow } from './preview-outlines';
@@ -435,6 +452,9 @@ function Canvas(props: {
 
 // a composition in TSX is shown by the engine page (stage-page.ts)
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem() || tsxShown()));
+/** The frame stands, its stage page loading, from the moment a TSX tab is in front: the page's script and Wasm start
+ * while read_tsx is still under way rather than after it, and its skeleton shows in place of the empty preview. */
+const framed = scopedComputed(() => showing() || (activeTab()?.kind === 'tsx' && !!tsxState().path));
 /** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
 const sourceItem = () => docItem() || (composition() && layerSource() ? `composition:${composition()}` : '');
 const still = () => !!(tsxShown() && layerSource()) || !!((mediaFile() && !soundTab()) || marketOn() || (sourceItem() && (!layerFocus() || layerSource())));
@@ -640,7 +660,7 @@ export function PreviewPane() {
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
-                <If when={showing()} else={<Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+                <If when={framed()} else={<Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
                     {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
                     <If when={!soundTab()} else={<SoundFrame room={room()} />}>

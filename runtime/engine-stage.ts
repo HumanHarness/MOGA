@@ -693,4 +693,8 @@ addEventListener('message', (e) => {
     }),
   );
 });
+// The engine starts now, not at the first load: its Wasm is fetched and compiled while the Studio still reads what it
+// will ask for (a TSX tab's file is read in full before its load is sent). A start that fails is tried again, and its
+// error said, by that load (boot).
+void boot();
 reply({ type: 'hello', engine: true });

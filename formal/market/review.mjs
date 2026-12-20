@@ -246,7 +246,7 @@ test('failed frame releases playback timer', () => {
 test('late frame failure cannot replace the next theme', async () => {
   const draw = Promise.withResolvers();
   let deliver, answer;
-  const listener = fragment('runtime/engine-stage.ts', "addEventListener('message'", "reply({ type: 'hello'");
+  const listener = fragment('runtime/engine-stage.ts', "addEventListener('message'", 'void boot();');
   runInNewContext(listener, {
     addEventListener: (_, fn) => {
       deliver = fn;
