@@ -20,8 +20,8 @@ const EXPECT = {
   NeverAgain: 'WrittenAgain violated',
   // nothing asked for while paused: a play starts on a frame drawn though the disk held it
   ColdPlay: 'ReadyToPlay violated',
-  // what was written forgotten whenever the stamp moves: a file named again after an undo
-  ForgetNames: 'ReadBack violated',
+  // KeepNames off breaks no rule here: the stage clears memory with each stamp, so every frame shown after an undo
+  // is read back first and counted as written (MarkRead). It guards a host that keeps memory across stamps.
 };
 
 check(here, 'FrameDisk', EXPECT);

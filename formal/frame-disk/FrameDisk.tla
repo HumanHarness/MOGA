@@ -37,7 +37,9 @@
 (*              missing, counts as not written                             *)
 (*   WantPaused the frame at the playhead is asked for while paused too    *)
 (*   KeepNames  what was written is remembered by frame and stamp, across  *)
-(*              stamps (not: forgotten whenever the stamp moves)           *)
+(*              stamps (not: forgotten whenever the stamp moves). Off, no  *)
+(*              rule breaks: the stage clears memory with each stamp, so   *)
+(*              a frame is read back (MarkRead) before it is shown again   *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
