@@ -12,6 +12,7 @@ import { deliverExport } from './export-delivery';
 import { exportDestination } from './folder';
 import { launching, loadProject, switchProject, tell, tellError } from '../store';
 import { finishSignIn, linkedCloud, openCloud, signInAway } from './cloud-link';
+import { restoreHome } from './home-nav';
 import { linkedShare, openShare } from './public-share';
 import { loadAccount, requireSignIn } from './account';
 import { t as tr } from 'nsh/i18n';
@@ -159,6 +160,7 @@ export async function readAll(r: Response, at: (done: number, total: number) => 
  * is open. */
 export async function openLinked(): Promise<boolean> {
   if (!WEB) return false;
+  const owner = here();
   // NSH runs the Studio in a frame of the page: the address is the page's
   const page = (globalThis.top ?? globalThis) as Window;
   // back from the sign-in page a cloud project's address sent the person to: signed in now, the address as it was
@@ -176,6 +178,7 @@ export async function openLinked(): Promise<boolean> {
     // through NSH, which keeps the page's address (features/place.ts reads it from there)
     await UrlScheme.setUrl(back.back);
     await loadAccount().catch(() => null);
+    if (!owner.closed) owner.run(restoreHome);
   }
   const href = page.location.href;
   const cloud = linkedCloud(href);

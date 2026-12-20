@@ -3,6 +3,8 @@
 // them away. Pictures land in out/studio-nsh/timeline-group-*.png. Against a running `moga serve` with the seeded demo
 // (node scripts/studio-seed.ts): nsh test --target web test/timeline-group.test.tsx (it undoes what it wrote).
 import { expect, open, test } from 'nsh/test';
+// MOGA's own keys on track compositions, which these steps press (剪映's are the default)
+const MOGA_KEYS = JSON.stringify({ tracks: 'moga' });
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -16,7 +18,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 1000,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.keys.presets': MOGA_KEYS, 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     await app.keyboard.press('mod+k');

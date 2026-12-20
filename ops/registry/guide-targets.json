@@ -1181,6 +1181,13 @@
       "file": "studio/features/account.tsx"
     },
     {
+      "id": "*-progress",
+      "panel": null,
+      "panels": ["market", "preview"],
+      "kind": "LinearProgress",
+      "file": "studio/features/market-player.tsx"
+    },
+    {
       "id": "*-provider",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -6989,6 +6996,20 @@
       "panel": null,
       "panels": ["market", "preview"],
       "kind": "EngineView",
+      "file": "studio/features/market-stage.tsx"
+    },
+    {
+      "id": "market-preview-loading",
+      "panel": null,
+      "panels": ["market", "preview"],
+      "kind": "View",
+      "file": "studio/features/market-stage.tsx"
+    },
+    {
+      "id": "market-preview-phase",
+      "panel": null,
+      "panels": ["market", "preview"],
+      "kind": "Text",
       "file": "studio/features/market-stage.tsx"
     },
     {
@@ -14723,7 +14744,7 @@
       "id": "copy-note",
       "panel": "preview",
       "kind": "View",
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview-copy-note.tsx"
     },
     {
       "id": "doc-json",
@@ -16001,7 +16022,7 @@
         "en": "Change the original too",
         "zh": "也改原件"
       },
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview-copy-note.tsx"
     },
     {
       "id": "update-original-cancel",
@@ -16011,7 +16032,7 @@
         "en": "Cancel",
         "zh": "取消"
       },
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview-copy-note.tsx"
     },
     {
       "id": "update-original-confirm",
@@ -16021,7 +16042,7 @@
         "en": "Write back",
         "zh": "写回原件"
       },
-      "file": "studio/features/preview.tsx"
+      "file": "studio/features/preview-copy-note.tsx"
     },
     {
       "id": "viewpoint",

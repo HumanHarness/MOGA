@@ -50,7 +50,7 @@ export const isMediaFilter = (f: string | undefined): f is MediaFilter => !!f &&
 export const isItemFilter = (f: string | undefined): f is ItemFilter => !!f && (ITEM_FILTERS as readonly string[]).includes(f);
 
 /** The Marketplace's filters, in the order its chips show them (the site's). */
-export const PACKAGE_FILTERS: readonly PackageFilter[] = ['all', 'project', 'bundle', ...ITEM_FILTERS, 'image', 'video', 'music', 'sfx'];
+export { marketFilters as PACKAGE_FILTERS } from '../../core/home-link.ts';
 
 /** A media file's type from its name, for a file the Hub says nothing about (published before media said what they are). */
 const typeOfName = (name: string) => {

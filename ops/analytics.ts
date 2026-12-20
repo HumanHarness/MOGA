@@ -78,6 +78,9 @@ export const EVENTS = {
   feedback_shared: ['feedback_id', 'kind', 'verdict', 'session', 'messages', 'screenshot', 'framed', 'bytes', 'stored', 'report_key', 'tries'],
   preview_load_failed: [],
   logs_exported: ['scope'],
+  /** The editor a person said they come from when MOGA first set up (moga, jianying, premiere, resolve, finalcut,
+   * aftereffects): it picks their keys, and says which editors people come from. */
+  editor_chosen: ['editor'],
 } as const;
 export type EventName = keyof typeof EVENTS;
 
