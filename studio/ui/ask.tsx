@@ -11,6 +11,8 @@ import { Icon } from './icon';
 type Ask = { title: string; body?: string; action: string; name?: string; answer: (a: string | null) => void };
 const asking = signal<Ask | null>(null);
 const typed = signal('');
+/** Whether a confirmation or rename dialog is open right now. */
+export const askOpen = () => !!asking();
 
 function ask(o: Omit<Ask, 'answer'>): Promise<string | null> {
   asking()?.answer(null);

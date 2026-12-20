@@ -2,19 +2,20 @@
 // everywhere, on a track composition, on a layer composition or over the graph view (key-presets.ts), and a scope's
 // keys come from the preset chosen for it (MOGA's, DaVinci Resolve's, Premiere Pro's or After Effects',
 // presets/keys/*.json) with the person's own on top.
-import { effect, keymap, signal, Storage } from 'nsh';
-import { actionsIn, normal, slot, type Action, type Scope } from './key-presets';
-import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
+import { effect, keymap, signal } from 'nsh';
+import { actionsIn, type Action, type Scope } from './key-presets';
+import { keysAt, PRESETS, scopesNow, scopesOfAction, shown } from './key-store';
+import { setActionKeys, step, takenFromAction, zoomAndSay } from './shortcut-keys';
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
-import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+export { step, zoomAndSay } from './shortcut-keys';
+import { composition, info, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, timeline } from './store';
 import { settingsOpen } from './features/settings-open';
-import { rpc } from './api';
-import { paramWrites } from './timeline-read';
-import { here } from './scope';
+import { formatDialog, openFormat } from './features/format';
+import { exportDialog } from './features/export';
+import { viewOnlyNow } from './features/project-access';
+import { askOpen } from './ui/ask';
 import { newWindow } from './windows';
-import { opName } from './features/history';
-import { undoLook } from './features/visibility';
 import {
   focusSay,
   commentOnPreviewed,
@@ -30,7 +31,7 @@ import {
   writing,
 } from './features/feedback';
 import { t as tr } from 'nsh/i18n';
-import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
+import { resetZoom, zoomIn, zoomOut, ZOOMS } from './ui/zoom';
 import { heardKeyboard } from './ui/keyboard';
 import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
@@ -66,36 +67,6 @@ const toFrame = (f: number) => seek(Math.max(0, Math.min(Math.round(f), Math.max
 const frameNow = () => Math.round(playhead() * fps());
 /** Scene starts (and the end), for jumping cut to cut. */
 const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start), ...cameraCuts(), end()])].sort((a, b) => a - b);
-
-/** Undo or redo the last change to the project, a person's or an agent's, and say which (its keys, and the play
- * bar's buttons). */
-export async function step(name: 'undo' | 'redo') {
-  // showing everything again (visibility.tsx) is the newest step until the project changes
-  if (name === 'undo' && undoLook()) return;
-  const w = here();
-  try {
-    const r = await (name === 'undo' ? rpc('undo', {}, w) : rpc('redo', {}, w));
-    await w.run(() => {
-      // An element tab can read from the parameter cache when the timeline
-      // only includes its children. Invalidate that cache before the reload.
-      paramWrites.update((n) => n + 1);
-      return loadProject();
-    });
-    // the server says "撤回：set_format teaser"; in words, in the app's language: Undid: change format teaser
-    const m = /^(撤回|重做)：([a-z_]+)(.*)$/s.exec(r.message);
-    w.run(() => tell(m ? tr(m[1] === '撤回' ? 'shortcut.undid' : 'shortcut.redid', { what: opName(m[2]!) + m[3] }) : r.message));
-  } catch (e) {
-    w.run(() =>
-      /nothing to/.test(String(e)) ? tell(name === 'undo' ? tr('shortcut.nothing_to_undo') : tr('shortcut.nothing_to_redo')) : tellError(String(e), e),
-    );
-  }
-}
-
-/** Zooms the interface and says to what, for a moment, as a browser shows its zoom. */
-export function zoomAndSay(how: () => void) {
-  how();
-  tell(tr('shortcut.ui_zoom_now', { zoom: zoomLabel() }));
-}
 
 /** Actions the app menu carries with their keys (macOS's View menu): while it is set, the menu takes those keys. */
 export const MENU_ACTIONS = ['ui-zoom-in', 'ui-zoom-out', 'ui-zoom-reset'];
@@ -648,6 +619,17 @@ export const ACTIONS: Action[] = [
     },
     run: () => void newWindow(),
   },
+  {
+    // the New Composition modal: only while a writable project is open and no dialog or overlay is already open
+    id: 'new-composition',
+    get label() {
+      return tr('shortcut.new_composition');
+    },
+    run: () => {
+      if (!info() || viewOnlyNow() || !free() || formatDialog() || exportDialog() || askOpen()) return;
+      openFormat('new');
+    },
+  },
   // Ctrl/⌘ and a number press the rail's switch at that spot, as a click does (a panel showing flashes). In a browser
   // those keys switch its tabs, so there it is Ctrl+Shift and a number, Ctrl on a Mac too (⌘⇧3, 4 and 5 are macOS's
   // screenshots)
@@ -703,41 +685,11 @@ export const keysFor = (id: string) => {
   return a ? keysOf(a) || undefined : undefined;
 };
 
-/** The keys of every action of `scope` now. */
-const keysOfScope = (scope: Scope) => actionsOf(scope).map((a): [string, string | null] => [a.id, keysAt(scope, a.id) || null]);
+/** Sets action `id`'s keys in `scope` (empty: back to the preset's). */
+export const setKeys = (scope: Scope, id: string, keys: string): string | null => setActionKeys(scope, id, keys, actionsOf, byId);
 
-/** Sets action `id`'s keys in `scope` (empty: back to the preset's). Says why when they cannot be used: they are not a
- * keystroke, or another action has them in the same scope, or everywhere (or, for a key everywhere, in any scope). */
-export function setKeys(scope: Scope, id: string, keys: string): string | null {
-  const k = normal(keys);
-  const next = { ...custom() };
-  const key = slot(scope, id);
-  if (!k || same(k, presetKeysAt(scope, id))) delete next[key];
-  else {
-    if (!shown(k)) return tr('shortcut.not_keys', { keys });
-    const near: Scope[] = scope === 'all' ? ['all', 'tracks', 'layers', 'graph'] : [scope, 'all'];
-    for (const s of near) {
-      const other = keysOfScope(s).find(([a, j]) => !(s === scope && a === id) && j && same(j, k));
-      if (other) return tr('shortcut.taken', { keys: shown(k)!, action: byId(other[0])!.label });
-    }
-    next[key] = k;
-  }
-  custom.set(next);
-  void Storage.setItem('moga.keys', JSON.stringify(next));
-  return null;
-}
-
-/** Where a key action `id` has everywhere does something else instead (a preset took it there, Preset.over): the scope and
- * that action, for Settings to say so. */
-export function takenFrom(id: string): { scope: Scope; action: Action } | null {
-  const k = keysAt('all', id);
-  if (!k) return null;
-  for (const scope of ['tracks', 'layers', 'graph'] as const) {
-    const hit = keysOfScope(scope).find(([, j]) => j && same(j, k));
-    if (hit) return { scope, action: byId(hit[0])! };
-  }
-  return null;
-}
+/** Where a key action `id` has everywhere does something else instead (Preset.over), for Settings to say so. */
+export const takenFrom = (id: string): { scope: Scope; action: Action } | null => takenFromAction(id, actionsOf, byId);
 
 /** Binds every action in the window; bound again when the person changes a key or a preset. Not while typing in a
  * field. One key may do one thing in each scope: when it is pressed, the first scope that applies here and binds it

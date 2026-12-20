@@ -19,6 +19,7 @@ import { here, scoped } from '../scope';
 import { GuideLayer } from './guide';
 import { editJsonComposition } from './json-composition';
 import { errorWords } from './error-words';
+import { openComposition } from './open-composition';
 import { exactFps } from '../../core/rate.ts';
 
 /** Shapes a composition can take; each offers its common sizes (short video is 9:16). */
@@ -90,6 +91,8 @@ function ratioOf(w: number, h: number) {
 export const formatDialog = scoped<'new' | 'edit' | null>(null);
 
 const name = scoped('');
+type CompositionKind = 'layers' | 'tracks';
+const kind = scoped<CompositionKind>('layers');
 const shape = scoped<Shape>('wide');
 const size = scoped('1920x1080');
 const w = scoped('1920');
@@ -116,6 +119,7 @@ export function openFormat(mode: 'new' | 'edit') {
   const cur = mode === 'edit' && tl ? `${tl.width}x${tl.height}` : '1920x1080';
   const rate = mode === 'edit' && tl ? String(tl.fps) : '30';
   name.set('');
+  kind.set('layers');
   shape.set(shapeOf(cur));
   size.set(cur);
   w.set(cur.split('x')[0]);
@@ -169,16 +173,30 @@ export function FormatDialog() {
     const w = here();
     // what the dialog says now, in this window: the focus may move to another window while the requests run
     const made = name();
+    const timelineKind = kind();
     const comp = composition();
     const bg = ground().trim();
     const duration = lengthOf(length())!;
     const lengthChanged = length().trim() !== hadLength().trim();
     try {
       if (formatDialog() === 'new') {
-        await rpc('new_composition', { name: made, width, height, fps: f, duration, background: bg || CLEAR }, w);
+        const created = await rpc(
+          'new_composition',
+          {
+            name: made,
+            width,
+            height,
+            fps: f,
+            duration,
+            background: bg || CLEAR,
+            ...(timelineKind === 'tracks' ? { timeline: 'tracks' } : {}),
+          },
+          w,
+        );
         await w.run(loadProject);
         w.run(() => {
-          openTab({ kind: 'composition', name: made });
+          if ('path' in created) openTab({ kind: 'tsx', name: created.path });
+          else openComposition(made);
           tell(tr('format.created', { name: made, size: `${width}×${height}`, fps: String(f) }));
         });
       } else {
@@ -209,18 +227,35 @@ export function FormatDialog() {
       </Text>
       <Scroll class="shrink" contentClass="gap-(--space-5)" testID="format-body">
         {formatDialog() === 'new' ? (
-          <View class="gap-(--space-2)">
-            <Text class={label}>{tr('format.name')}</Text>
-            <TextField
-              value={name()}
-              onChange={name.set}
-              onSubmit={save}
-              autoFocus
-              label={tr('format.name_label')}
-              placeholder={tr('format.name_placeholder')}
-              testID="format-name"
-            />
-          </View>
+          <>
+            <View class="gap-(--space-2)">
+              <Text class={label}>{tr('format.name')}</Text>
+              <TextField
+                value={name()}
+                onChange={name.set}
+                onSubmit={save}
+                autoFocus
+                label={tr('format.name_label')}
+                placeholder={tr('format.name_placeholder')}
+                testID="format-name"
+              />
+            </View>
+            <View class="gap-(--space-2)">
+              <Text class={label}>{tr('format.kind')}</Text>
+              <Segmented
+                value={kind()}
+                onChange={kind.set}
+                testID="format-kind"
+                items={[
+                  { value: 'layers', label: tr('format.kind_layers') },
+                  { value: 'tracks', label: tr('format.kind_tracks') },
+                ]}
+              />
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="format-kind-body">
+                {kind() === 'tracks' ? tr('format.kind_tracks_body') : tr('format.kind_layers_body')}
+              </Text>
+            </View>
+          </>
         ) : null}
         <View class="gap-(--space-3)">
           <Text class={label}>{tr('format.size')}</Text>

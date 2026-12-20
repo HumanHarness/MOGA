@@ -57,6 +57,64 @@ test('new_composition writes TSX when asked, JSON by default in a project withou
   await assert.rejects(registry.run('new_composition', { name: 'old', tsx: true }, ctx), /exists already, in JSON/);
 });
 
+test('new_composition with timeline: "tracks" writes a TSX track composition that passes lint, timeline_rows and add_elements', async () => {
+  const { dir, ctx } = project();
+  const r = await registry.run('new_composition', { name: 'edit', timeline: 'tracks', width: 1280, height: 720, fps: 30, duration: 6 }, ctx);
+  assert.deepEqual(r, {
+    name: 'edit',
+    path: 'compositions/edit.tsx',
+    meta: { width: 1280, height: 720, fps: 30, duration: 6 },
+  });
+  assert.equal(
+    read(dir, 'edit'),
+    [
+      'export default (',
+      '  <Composition',
+      '    id="edit"',
+      '    background="transparent"',
+      '    duration={6}',
+      '    fps={30}',
+      '    height={720}',
+      '    theme="light"',
+      '    timeline="tracks"',
+      '    width={1280}',
+      '  >',
+      '    <Track id="v1" />',
+      '  </Composition>',
+      ');',
+      '',
+    ].join('\n'),
+  );
+  const lint = (await registry.run('lint', { composition: 'edit' }, ctx)) as { errors: number };
+  assert.equal(lint.errors, 0);
+  const rows = (await registry.run('timeline_rows', { composition: 'edit' }, ctx)) as {
+    layout: string;
+    rows: { id: string; label: string; clips: unknown[] }[];
+  };
+  assert.equal(rows.layout, 'tracks');
+  assert.deepEqual(
+    rows.rows.map((row) => ({ id: row.id, label: row.label, clips: row.clips.length })),
+    [{ id: 'v1', label: '1', clips: 0 }],
+  );
+  // Clips and tracks can be added right away on the new track composition
+  await registry.run('add_elements', { composition: 'edit', items: [{ kind: 'text' }], start: 0, end: 2 }, ctx);
+  const afterAdd = (await registry.run('timeline_rows', { composition: 'edit' }, ctx)) as {
+    layout: string;
+    rows: { id: string; clips: { element: string }[] }[];
+  };
+  assert.equal(afterAdd.layout, 'tracks');
+  assert.equal(afterAdd.rows[0]!.clips.length, 1);
+  assert.match(afterAdd.rows[0]!.clips[0]!.element, /^v1\//);
+  const addedTrack = (await registry.run('add_track', { composition: 'edit' }, ctx)) as { track: string; tracks: string[] };
+  assert.deepEqual(addedTrack.tracks, ['v1', 'v2']);
+
+  // Explicit timeline: "layers" creates a standard layer composition
+  await registry.run('new_composition', { name: 'layered', timeline: 'layers' }, ctx);
+  assert.doesNotMatch(read(dir, 'layered'), /timeline="tracks"|<Track/);
+  const layeredRows = (await registry.run('timeline_rows', { composition: 'layered' }, ctx)) as { layout: string };
+  assert.equal(layeredRows.layout, 'layers');
+});
+
 test('put_composition writes a TSX composition whole, in canonical layout, refused when it would not compile', async () => {
   const { dir, ctx } = project();
   const text = `export default (<Composition id="card" width={640} height={360} fps={30} duration={2}><Rect id="plate" w={100} fill="#fff" h={50} /></Composition>);`;

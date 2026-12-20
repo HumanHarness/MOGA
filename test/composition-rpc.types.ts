@@ -22,7 +22,10 @@ async function compositions(base: string) {
   void requestOperation(base, 'delete_reference', { name: 'media/ref.mov' });
   // @ts-expect-error marks are kept or deleted
   void requestOperation(base, 'delete_asset', { name: 'title', examples: 'some' });
-  const made = await (await requestOperation(base, 'new_composition', { name: 'fresh', fps: 24 })).json();
+  // @ts-expect-error timeline is layers or tracks
+  void requestOperation(base, 'new_composition', { name: 'bad', timeline: 'edit' });
+  const made = await (await requestOperation(base, 'new_composition', { name: 'fresh', fps: 24, timeline: 'tracks' })).json();
+  void requestOperation(base, 'new_composition', { name: 'layered', timeline: 'layers' });
   if (made.ok) void made.result.meta?.fps?.toFixed();
   const gone = await (await requestOperation(base, 'delete_reference', { path: 'media/ref.mov' })).json();
   if (gone.ok) void ('unlinked' in gone.result ? gone.result.unlinked : gone.result.deleted).trim();

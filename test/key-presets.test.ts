@@ -188,5 +188,6 @@ test('layer edit shortcuts coexist with B, the track presets and personal bindin
       assert.equal(key('cut'), null);
       assert.equal(key('split-alternate'), null);
     }
+    assert.equal(presetKeys('all', 'new-composition', PRESETS, {}, os), os.web ? 'alt+n' : 'mod+n');
   }
 });

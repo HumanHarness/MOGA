@@ -20,6 +20,7 @@ import { dragAt, draggingTab, dropAt } from '../panels';
 import { clearHover } from './element-hover';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat } from './format';
+import { keysHere } from '../key-store';
 import { TabPeek } from './tab-card';
 import { startPublishItems } from './publish';
 import { tabItem } from './publish-pick';
@@ -150,7 +151,12 @@ export const listNeeds = () => listContent() + listFoot() + 2;
 
 export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = {}) {
   const items = computed(() => [
-    { value: 'new:composition', title: tr('preview.new_composition'), icon: 'layers-plus' as const },
+    {
+      value: 'new:composition',
+      title: tr('preview.new_composition'),
+      icon: 'layers-plus' as const,
+      shortcut: keysHere('new-composition') || undefined,
+    },
     ...(info()?.compositions ?? []).map((c) => ({
       value: `composition:${c.name}`,
       title: `${tr('preview.kind.composition')} · ${c.title}`,

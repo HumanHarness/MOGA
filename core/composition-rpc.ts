@@ -75,6 +75,12 @@ export const compositionInputs = {
       label: LABEL,
       icon: ICON,
       tags: TAGS_INPUT,
+      timeline: {
+        enum: ['layers', 'tracks'],
+        default: 'layers',
+        description:
+          'Kind of composition: "layers" (layer composition, one row per element, default) or "tracks" (track composition, elements on numbered tracks)',
+      },
       tsx: {
         type: 'boolean',
         description:

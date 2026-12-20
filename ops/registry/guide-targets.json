@@ -4931,14 +4931,14 @@
     {
       "id": "format-body",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Scroll",
       "file": "studio/features/format.tsx"
     },
     {
       "id": "format-cancel",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Cancel",
@@ -4949,14 +4949,14 @@
     {
       "id": "format-dialog",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Dialog",
       "file": "studio/features/format.tsx"
     },
     {
       "id": "format-duration",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Seconds, or frames like 1f",
@@ -4967,7 +4967,7 @@
     {
       "id": "format-fps",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Frames per second",
@@ -4978,7 +4978,7 @@
     {
       "id": "format-ground",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Colour token or colour",
@@ -4989,14 +4989,14 @@
     {
       "id": "format-ground-body",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/format.tsx"
     },
     {
       "id": "format-height",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Height (pixels)",
@@ -5005,9 +5005,23 @@
       "file": "studio/features/format.tsx"
     },
     {
+      "id": "format-kind",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Segmented",
+      "file": "studio/features/format.tsx"
+    },
+    {
+      "id": "format-kind-body",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Text",
+      "file": "studio/features/format.tsx"
+    },
+    {
       "id": "format-name",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Composition name",
@@ -5018,7 +5032,7 @@
     {
       "id": "format-one-frame",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "label": {
         "en": "One frame",
@@ -5029,7 +5043,7 @@
     {
       "id": "format-save",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Create",
@@ -5040,14 +5054,14 @@
     {
       "id": "format-summary",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Text",
       "file": "studio/features/format.tsx"
     },
     {
       "id": "format-swap",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Button",
       "label": {
         "en": "Swap",
@@ -5058,7 +5072,7 @@
     {
       "id": "format-width",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "TextField",
       "label": {
         "en": "Width (pixels)",
@@ -5388,14 +5402,14 @@
     {
       "id": "ground",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/format.tsx"
     },
     {
       "id": "ground-*",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/format.tsx"
     },
@@ -10629,7 +10643,7 @@
     {
       "id": "shape",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Segmented",
       "file": "studio/features/format.tsx"
     },
@@ -10787,7 +10801,7 @@
     {
       "id": "size-*x*",
       "panel": null,
-      "panels": ["library", "preview"],
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
       "kind": "Chip",
       "file": "studio/features/format.tsx"
     },

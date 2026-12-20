@@ -241,6 +241,16 @@ shortcut.new_window:
   de: 'Neues Fenster'
   fr: 'Nouvelle fenêtre'
   pt: 'Nova janela'
+shortcut.new_composition:
+  en: 'New composition'
+  zh: '新建合成'
+  zh-Hant: '新建合成'
+  ja: '新規コンポジション'
+  ko: '새 컴포지션'
+  es: 'Composición nueva'
+  de: 'Neue Komposition'
+  fr: 'Nouvelle composition'
+  pt: 'Nova composição'
 shortcut.settings:
   en: 'Open Settings'
   zh: '打开设置'

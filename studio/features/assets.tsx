@@ -63,6 +63,7 @@ import {
 } from './assets-library';
 export { type Imported, browse, hideDemoRows, libraryRows, libraryView, localDetail, setView, showDemoRows } from './assets-library';
 import { openFormat } from './format';
+import { keysHere } from '../key-store';
 import { phone } from './phone-mode';
 import { secondPress } from './double-press';
 import { togglesOne } from '../ui/held';
@@ -630,7 +631,15 @@ export function AssetsPane() {
           />
           <ExportPicked rows={pickedRows()} />
           <View class="flex-1" />
-          <IconButton icon="layers-plus" label={tr('preview.new_composition')} onPress={() => openFormat('new')} testID="new-composition" />
+          <IconButton
+            icon="layers-plus"
+            label={tr('preview.new_composition')}
+            hint={
+              keysHere('new-composition') ? tr('preview.with_keys', { label: tr('preview.new_composition'), keys: keysHere('new-composition') }) : undefined
+            }
+            onPress={() => openFormat('new')}
+            testID="new-composition"
+          />
           <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => void makeFolder()} testID="new-folder" />
         </View>
         <ActiveFilters toggle={toggle} />

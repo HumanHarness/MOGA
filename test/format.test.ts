@@ -115,3 +115,29 @@ test('a crop is the part of a nested composition that is fitted into the box', (
   assert.deepEqual(fitNested({ crop: { x: 150, y: 0, w: 100, h: 100 } }, 50, 100, 200, 100).crop, { x: 150, y: 0, w: 50, h: 100 });
   assert.equal(fitNested({ crop: { x: 200, y: 0, w: 10, h: 10 } }, 50, 100, 200, 100).crop, null);
 });
+
+test('new_composition with timeline: "tracks" creates a JSON track composition passing lint, timeline_rows and add_elements', async () => {
+  const created = await run('new_composition', { name: 'cut-json', timeline: 'tracks', width: 1280, height: 720, fps: 30, duration: 6 });
+  assert.equal(created.name, 'cut-json');
+  const raw = ctx.project.get('compositions', 'cut-json') as { timeline?: string; tracks?: { id: string }[]; elements?: unknown[] };
+  assert.equal(raw.timeline, 'tracks');
+  assert.deepEqual(raw.tracks, [{ id: 'v1' }]);
+  assert.deepEqual(raw.elements, []);
+  const lint = await run('lint', { composition: 'cut-json', render: false });
+  assert.equal(lint.errors, 0);
+  const rows = await run('timeline_rows', { composition: 'cut-json' });
+  assert.equal(rows.layout, 'tracks');
+  assert.deepEqual(
+    rows.rows.map((r: { id: string; label: string; clips: unknown[] }) => ({ id: r.id, label: r.label, clips: r.clips.length })),
+    [{ id: 'v1', label: '1', clips: 0 }],
+  );
+  await run('add_elements', { composition: 'cut-json', items: [{ kind: 'text' }], start: 0, end: 2 });
+  const after = await run('timeline_rows', { composition: 'cut-json' });
+  assert.equal(after.rows[0].clips.length, 1);
+  // Default (or timeline: "layers") creates a layer composition with no tracks
+  await run('new_composition', { name: 'layers-json', timeline: 'layers' });
+  const layered = ctx.project.get('compositions', 'layers-json') as { timeline?: string; tracks?: unknown };
+  assert.equal(layered.timeline, undefined);
+  assert.equal(layered.tracks, undefined);
+  await assert.rejects(run('new_composition', { name: 'bad-kind', timeline: 'edit' }), /timeline/);
+});
