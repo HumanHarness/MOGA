@@ -47,7 +47,7 @@
 
 | #   | 工作流                                  | 文件                                                           | 仓库 / 分支                                                                                                                                                | PR                                                         | 状态                         | 机器                                |
 | --- | --------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------- | ----------------------------------- |
-| 1   | 云同步（#2041–#2054）                   | [cloud-sync.md](workstreams/cloud-sync.md)                     | MOGA，3 个修复分支 `claude/project-thread-uh71ld-{sync2,orgfix,stream}`                                                                                    | 未开；#2266（送组织）                                      | 进行中，有回归               | Mac（UAT）、BEAR-PC（Windows 双人） |
+| 1   | 云同步（#2041–#2054）                   | [cloud-sync.md](workstreams/cloud-sync.md)                     | MOGA，3 个修复分支 `claude/project-thread-uh71ld-{sync2,orgfix,stream}`（orgfix、stream 先别接）                                                           | 未开；#2266（送组织）                                      | 进行中，有回归               | Mac（UAT）、BEAR-PC（Windows 双人） |
 | 2   | 素材市场改成共享图层                    | [market-layers.md](workstreams/market-layers.md)               | MOGA `claude/project-thread-jn8ksg`、`claude/download-priority`、`claude/import-states`；site `claude/project-thread-jn8ksg`；nsh `claude/coloured-cursor` | MOGA #2270、#2286、#2294、#2278、#2283；site #137；nsh #12 | #2270 等用户看 UAT；其余草稿 | Mac mini                            |
 | 3   | 播放缓冲与磁盘帧缓存                    | [playback-buffering.md](workstreams/playback-buffering.md)     | MOGA `claude/read-ahead-disk-179774310823730`                                                                                                              | #2284                                                      | 进行中 + 待测                | BEAR-PC                             |
 | 4   | 显示器时钟 / 声卡时钟播放               | [audio-clock.md](workstreams/audio-clock.md)                   | nsh `claude/project-thread-53aen6`；MOGA 同名分支                                                                                                          | nsh #11、MOGA #2232                                        | 待测                         | Mac mini、BEAR-PC                   |
@@ -70,7 +70,8 @@
 ### 1. 云同步 — [cloud-sync.md](workstreams/cloud-sync.md)
 
 - 已合：#2062 到 #2281 一长串（文件里有清单）。UAT 在 2026-12-20 用 Mac 复测过 #2042 的 Mac 部分，全部通过。
-- **三个修复分支没在远端**（交接时）：`sync2` 推送前检查有 7 个回归测试没过；`orgfix`、`stream` 推送被中止。别的线程可能正在把它们推上去：先 `git ls-remote origin 'refs/heads/claude/project-thread-uh71ld-*'`。还没有的话，用项目文件里的备份恢复（`/mnt/project-files/handoff/{sync2,orgfix,stream}.bundle`，命令在 cloud-sync.md），合上最新 `feature/wgpu`，**推上去**，各开 draft PR。
+- **⚠ 先不要接手 `orgfix` 和 `stream`**（用户 2026-12-20 的要求）：这两个分支正在推送到远端。在它们出现在远端、并且本节更新之前，新的 agent 不要做这两项，也不要用 bundle 自己恢复。
+- `sync2` 已在远端（WIP，用户同意过一次 `--no-verify`），推送前检查有 7 个回归测试没过，见下一条；还没开 PR。
   - `sync2`：先在根上修好 `test/live-agent-attribution.test.ts:105`、`test/live-agent-handoff.test.ts:44/273/291/559`、`test/live-first-join.test.ts:60`（很可能是新的 `ignored`/fence 应答或 `FileStamps.saw` 和租约、ask 互相影响）。
   - `orgfix`：重跑 `pnpm lint`；没在真 WorkOS 上试过。
   - `stream`：被杀掉的下载要从头再来；web memfs 仍整文件缓存。
