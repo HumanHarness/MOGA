@@ -90,15 +90,14 @@ function index(els: TsxElement[], duration: number) {
       const el = list[k]!;
       const id = el.id;
       const path = prefix + id;
-      // through() lowers Glow and Shadow to this pair. The suffixes alone are legal authored ids.
-      const picture = list[k + 1];
-      const effect = picture?.id === id + ':picture' && el.children?.[0]?.id === id + ':shape';
       const start = at + (el.start ?? 0);
       const end = el.duration !== undefined ? start + el.duration : el.start === undefined ? until : undefined;
       if (ids.has(id)) shared.add(id);
       ids.add(id);
       entries.push({ id, parent, path, el, start, end });
-      if (effect) {
+      // through() draws a masked or blurred copy immediately before the original picture.
+      const picture = list[k + 1];
+      if (picture && el.children?.[0]?.effectPass) {
         k++;
         walk(picture.children ?? [], parent, prefix + picture.id + '/', at, until);
         continue;

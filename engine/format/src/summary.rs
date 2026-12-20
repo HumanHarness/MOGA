@@ -11,6 +11,9 @@ use crate::format::{Comp, Diagnostic, Node, Output, Param, Value, shifted};
 pub struct Element {
     pub id: String,
     pub kind: String,
+    /// An extra draw made by Glow or Shadow, never an authored group.
+    #[serde(rename = "effectPass", skip_serializing_if = "std::ops::Not::not")]
+    pub effect_pass: bool,
     /// seconds from its parent's start, when written as a number
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<f64>,
@@ -55,6 +58,7 @@ fn element(n: &Node, c: &Comp) -> Element {
     Element {
         id: n.id.clone(),
         kind: format!("{:?}", n.kind),
+        effect_pass: n.effect_pass,
         start: number(n, "start"),
         duration: number(n, "duration"),
         children: n.children.iter().map(|k| element(k, c)).collect(),

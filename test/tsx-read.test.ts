@@ -92,6 +92,24 @@ test('timeline at a time gives each element drawn, its box and where it sits', a
   assert.ok(both[1]!.elements.find((e) => e.element === 'plate')!.box.x > plate.box.x, 'the plate moves right');
 });
 
+test('authored groups keep their ownership even when their names and order match a generated effect pair', async () => {
+  const { ctx } = project(`export default (
+    <Composition id="film" width={640} height={360} duration={4} fps={30}>
+      <Group id="a"><Group id="a:shape"><Rect id="left" x={40} y={50} w={20} h={20} /></Group></Group>
+      <Group id="a:picture"><Rect id="right" x={90} y={50} w={20} h={20} /></Group>
+    </Composition>
+  );`);
+  const frame = (await registry.run('elements_at', { composition: 'film', t: 1 }, ctx)) as PlacedFrame;
+  const parents = new Map(frame.elements.map((e) => [e.element, e.in]));
+  assert.equal(parents.get('left'), 'a:shape');
+  assert.equal(parents.get('right'), 'a:picture');
+  const overview = (await registry.run('timeline', { composition: 'film' }, ctx)) as TimelineOverview;
+  assert.deepEqual(
+    overview.tracks.map((t) => t.track),
+    ['a', 'a:shape', 'left', 'a:picture', 'right'],
+  );
+});
+
 test('near ranks each copy by its own box and accepts a picked child path', async () => {
   const { ctx } = project(`export default (
     <Composition id="film" width={640} height={360} duration={4} fps={30}>
