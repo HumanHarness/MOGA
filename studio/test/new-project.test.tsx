@@ -10,7 +10,7 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`a new project opens on its main composition (${colorScheme})`, async () => {
-    const app = await open('./tsx-follow-entry.tsx', {
+    let app = await open('./tsx-follow-entry.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
@@ -105,6 +105,26 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(500);
     expect(app.shows('id:error-notice')).toBe(false);
     await app.screenshot(out(`rename-${colorScheme}`));
+    // Launch a fresh Studio runtime on the same project. The pin and its origin
+    // must come from saved storage, with no in-memory tab or pin state.
+    const storage = app.storage();
+    expect(!!storage['moga.project']).toBe(true);
+    app = await open('./tsx-follow-entry.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { ...storage, 'moga.launcher': 'off' },
+    });
+    await app.waitFor(next, { timeout: 20000 });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    expect(app.accessibility(next)?.label).toBe('主合成');
+    expect(savedPins()).toEqual([{ kind: 'tsx', name: 'compositions/intro.tsx', origin }]);
+    await app.keyboard.press('f8');
+    await app.waitUntil(() => app.accessibility(next)?.selected === false);
+    await app.press(next);
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.keyboard.press('f7');
     await app.waitFor(next, { state: 'gone', timeout: 10000 });
     await app.wait(500);
@@ -113,4 +133,4 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !!app.storage()['test.remaining']);
     expect(JSON.parse(app.storage()['test.remaining']!)).toEqual([0, 0, 0, 0, 0, null, false]);
     expect(app.shows('id:error-notice')).toBe(false);
-  }, 90000);
+  }, 140000);

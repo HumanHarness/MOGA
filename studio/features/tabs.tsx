@@ -24,7 +24,7 @@ import { TabPeek } from './tab-card';
 import { startPublishItems } from './publish';
 import { tabItem } from './publish-pick';
 import { flipTabs, iconsOnly, otherSide, tabsPlace } from './tab-layout';
-import { boxOf, columnRef, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
+import { boxOf, columnArea, columnRef, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
 import { bind, here, scoped } from '../scope';
 import { othersOn, RowFaces } from './presence-rows';
 
@@ -207,6 +207,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
   // handle, the same bar between the tabs where it goes in, the same chip under the pointer, counted top to bottom.
   const dragged = signal<number | null>(null);
   let row: ViewRef | undefined;
+  const rememberList = columnArea('list');
   const along = (p: { x: number; y: number }) => p.y;
   const tabDrag = (i: number): DragMoves => {
     let boxes: Box[] = [];
@@ -308,7 +309,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
       class="min-h-0 shrink gap-(--space-1)"
       ref={(r: ViewRef) => {
         row = r;
-        columnRefs().list = r;
+        rememberList(r);
       }}
       testID="tabs-vertical"
     >

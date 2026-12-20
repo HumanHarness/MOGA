@@ -2,9 +2,9 @@
 // pinned to the top of the tab column, where it stays, in the order the person put it, after its tab is closed. A
 // pinned tab that is open shows there instead of in the list of open tabs. Kept on this device for each project
 // (`moga.pins.<project>`).
-import { cleanup, Storage, type ViewRef } from 'nsh';
+import { cleanup, Storage, untracked, type ViewRef } from 'nsh';
 import { projectId } from '../api';
-import { here, perScope, scoped, scopeEffect } from '../scope';
+import { perScope, scoped, scopeEffect, scopes } from '../scope';
 import { info, tabs, type Tab } from '../store';
 
 export type Pin = Pick<Tab, 'kind' | 'name' | 'origin'>;
@@ -18,54 +18,102 @@ const storeKey = () => {
   const id = projectId() || info()?.id;
   return id ? `moga.pins.${id}` : '';
 };
-// the project's pins come in when the project does (and go when another one opens in this window)
-const loaded = perScope(() => ({ key: '' }));
-scopeEffect(() => {
-  const key = storeKey();
-  const l = loaded();
-  if (key === l.key) return;
-  l.key = key;
-  pins.set([]);
-  if (!key) return;
-  const s = here();
-  void Storage.getItem(key)
-    .then((v) =>
-      s.run(() => {
-        if (l.key !== key || !v) return;
-        const list = JSON.parse(v) as Pin[];
-        if (Array.isArray(list)) pins.set(list.filter((p) => p && typeof p.kind === 'string' && typeof p.name === 'string'));
-      }),
-    )
-    .catch(() => {});
-});
-const save = (list: Pin[]) => {
-  pins.set(list);
-  const key = storeKey();
-  if (key) void Storage.setItem(key, JSON.stringify(list)).catch(() => {});
-};
+// All windows of this project edit one ordered list. Replay actions taken during
+// the first read, and serialize writes even across closing the last window.
+type Change = (list: Pin[]) => Pin[];
+type Shelf = { key: string; list: Pin[]; pending: Change[] | null };
+const loaded = perScope((): { shelf?: Shelf } => ({}));
+const loading = new Map<string, Shelf>();
+const writes = new Map<string, Promise<void>>();
+export const restoredPins = perScope((): { check?: () => void } => ({}));
 
-/** Pins `t` at spot `at` among the pins (the end when left out); a pin already there moves to that spot. */
+function publish(shelf: Shelf, restore = false) {
+  for (const w of untracked(scopes))
+    if (loaded(w).shelf === shelf) {
+      pins.of(w).set(shelf.list);
+      if (restore && shelf.list.length) w.run(() => restoredPins().check?.());
+    }
+}
+function persist({ key, list }: Shelf) {
+  const write = (writes.get(key) ?? Promise.resolve()).then(() => Storage.setItem(key, JSON.stringify(list))).catch(() => {});
+  writes.set(key, write);
+  void write.then(() => {
+    if (writes.get(key) === write) writes.delete(key);
+  });
+}
+async function restore(shelf: Shelf) {
+  const { key } = shelf;
+  loading.set(key, shelf);
+  await writes.get(key);
+  let list: Pin[] = [];
+  try {
+    const raw = await Storage.getItem(key);
+    const parsed: unknown = raw && JSON.parse(raw);
+    if (Array.isArray(parsed))
+      list = parsed.filter((p) => p && typeof p.kind === 'string' && typeof p.name === 'string' && (p.origin === undefined || typeof p.origin === 'string'));
+  } catch {
+    /* unreadable local preferences */
+  }
+  const changes = shelf.pending ?? [];
+  shelf.pending = null;
+  shelf.list = changes.reduce((before, change) => change(before), list);
+  loading.delete(key);
+  publish(shelf, true);
+  if (changes.length) persist(shelf);
+}
+function connect() {
+  const key = storeKey();
+  const own = loaded();
+  if (own.shelf?.key === key) return own.shelf;
+  if (!key) {
+    own.shelf = undefined;
+    pins.set([]);
+    return;
+  }
+  const shared =
+    loading.get(key) ??
+    untracked(scopes)
+      .map((w) => loaded(w).shelf)
+      .find((x) => x?.key === key);
+  const shelf: Shelf = shared ?? { key, list: [], pending: [] };
+  own.shelf = shelf;
+  pins.set(shelf.list);
+  if (!shared) void restore(shelf);
+  return shelf;
+}
+scopeEffect(() => {
+  connect();
+});
+function changePins(change: Change) {
+  const shelf = connect();
+  if (!shelf) return pins.update(change);
+  shelf.pending?.push(change);
+  const next = change(shelf.list);
+  if (next === shelf.list) return;
+  shelf.list = next;
+  publish(shelf);
+  if (!shelf.pending) persist(shelf);
+}
+
+/** Pins t at spot at among the pins, moving an existing pin to that spot. */
 export function pin(t: Tab, at?: number) {
   if (!pinnable(t)) return;
-  const list = pins().filter((p) => pinKey(p) !== pinKey(t));
-  list.splice(Math.max(0, Math.min(list.length, at ?? list.length)), 0, {
-    kind: t.kind,
-    name: t.name,
-    origin: t.origin ?? (t.kind === 'tsx' ? info()?.tsxOrigins?.[t.name] : undefined),
+  const item = { kind: t.kind, name: t.name, origin: t.origin ?? (t.kind === 'tsx' ? info()?.tsxOrigins?.[t.name] : undefined) };
+  changePins((before) => {
+    const list = before.filter((p) => pinKey(p) !== pinKey(item));
+    list.splice(Math.max(0, Math.min(list.length, at ?? list.length)), 0, item);
+    return list;
   });
-  save(list);
 }
 export function unpin(t: Pin) {
-  save(pins().filter((p) => pinKey(p) !== pinKey(t)));
+  changePins((before) => before.filter((p) => pinKey(p) !== pinKey(t)));
 }
-/** Points every pin at what `to` now calls what it opens (it was renamed), in its place; one that would duplicate a pin
- * goes. */
 export function renamePins(to: (p: Pin) => Pin | null) {
-  const list = pins()
-    .map(to)
-    .filter((p) => p !== null);
-  if (list.length === pins().length && list.every((p, j) => p === pins()[j])) return;
-  save(list.filter((p, j) => list.findIndex((x) => pinKey(x) === pinKey(p)) === j));
+  changePins((before) => {
+    const list = before.map(to).filter((p) => p !== null);
+    if (list.length === before.length && list.every((p, j) => p === before[j])) return before;
+    return list.filter((p, j) => list.findIndex((x) => pinKey(x) === pinKey(p)) === j);
+  });
 }
 /** The tab a pin opens, when it is open now. */
 export const openIndex = (p: Pin) => tabs().findIndex((t) => pinKey(t) === pinKey(p));
@@ -78,6 +126,16 @@ export const columnRefs = perScope(() => ({
   list: undefined as ViewRef | undefined,
   tabs: new Map<string, ViewRef>(),
 }));
+export function columnArea(key: 'grid' | 'list') {
+  const refs = columnRefs();
+  let mine: ViewRef | undefined;
+  cleanup(() => {
+    if (refs[key] === mine) refs[key] = undefined;
+  });
+  return (ref: ViewRef) => {
+    refs[key] = mine = ref;
+  };
+}
 // A replaced row may already have registered the same key when its predecessor unmounts.
 export function columnRef(rows: Map<string, ViewRef>, key: string) {
   let mine: ViewRef | undefined;

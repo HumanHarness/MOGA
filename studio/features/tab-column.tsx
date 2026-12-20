@@ -13,7 +13,7 @@ import { bind, here } from '../scope';
 import { noteHandle } from '../ui/collapse';
 import { clearHover } from './element-hover';
 import { active, openTab, tabs } from '../store';
-import { boxOf, columnRef, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
+import { boxOf, columnArea, columnRef, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
 import { columnSizes } from './preview-layout';
 import { secondPress } from './double-press';
@@ -227,7 +227,7 @@ function PinGrid(props: { room: number }) {
   ];
   return (
     <View
-      ref={bind((r: ViewRef) => (columnRefs().grid = r))}
+      ref={columnArea('grid')}
       class="flex-row flex-wrap gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high p-(--space-2)"
       style={{ minHeight: (pins().length ? CELL : emptyHeight()) + 2 * GAP }}
       onLayout={bind((e) => width.set(e.bounds.size.width - 2 * GAP))}
