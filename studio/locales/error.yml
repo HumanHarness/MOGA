@@ -301,6 +301,16 @@ error.hub_offline:
   de: 'MOGA online ist nicht erreichbar: prüfe die Verbindung'
   fr: 'Impossible de joindre MOGA en ligne : vérifiez la connexion'
   pt: 'Não foi possível conectar ao MOGA online: verifique a conexão'
+error.download_cancelled:
+  en: 'Stopped'
+  zh: '已停止'
+  zh-Hant: '已停止'
+  ja: '停止しました'
+  ko: '중지됨'
+  es: 'Detenido'
+  de: 'Gestoppt'
+  fr: 'Arrêté'
+  pt: 'Parado'
 error.extension_denied:
   en: '“%{name}” is not allowed to do this in this project'
   zh: '“%{name}”没有获准在这个项目里做这件事'
