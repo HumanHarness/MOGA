@@ -1194,16 +1194,50 @@ impl Stage {
     }
 }
 
-fn image_frame(t: f64, fps: f64, duration: Option<f64>) -> i64 {
+fn image_frame(t: f64, fps: f64, frames: Option<i64>) -> i64 {
     let frame = (t * fps + 1e-6).floor() as i64;
-    duration.map_or(frame, |d| frame.min(((d * fps).ceil() as i64 - 1).max(0)))
+    frames.map_or(frame, |count| frame.min((count - 1).max(0)))
 }
 
 #[test]
 fn end_redraw_uses_the_final_image() {
-    assert_eq!(image_frame(80., 30., Some(80.)), 2399);
-    assert_eq!(image_frame(80.01, 30., Some(80.01)), 2400);
-    assert_eq!(image_frame(0., 30., Some(0.)), 0);
+    let mut comp = format::compile(
+        r#"export default (<Composition id="c" width={40} height={40} fps={30} duration={80}></Composition>);"#,
+    )
+    .comp
+    .unwrap();
+    for (num, den, count) in [(30, 1, 31), (30000, 1001, 247), (24, 1, 1), (60, 1, 2)] {
+        comp.rate = Rate::new(num, den);
+        let fps = comp.rate.fps();
+        let duration = count as f64 / fps;
+        comp.duration = duration;
+        let frames = Some(comp.frames());
+        assert_eq!(frames, Some(count));
+        let mut play = Playback::new();
+        play.set_playing(true);
+        play.now(Duration::ZERO, duration, None);
+        let last = play.now(
+            Duration::from_secs_f64(duration - 0.5 / fps),
+            duration,
+            None,
+        );
+        assert!(!last.ended);
+        assert_eq!(image_frame(last.t, fps, frames), count - 1);
+        let end = play.now(Duration::from_secs(10), duration, None);
+        assert!(end.ended);
+        assert_eq!(image_frame(end.t, fps, frames), count - 1);
+        let paused = play.now(Duration::from_secs(11), duration, None);
+        assert!(!paused.ended);
+        assert_eq!(paused.t, duration);
+        assert_eq!(image_frame(paused.t, fps, frames), count - 1);
+    }
+    comp.rate = Rate::new(30, 1);
+    comp.duration = 80.;
+    assert_eq!(image_frame(80., 30., Some(comp.frames())), 2399);
+    comp.duration = 80.01;
+    assert_eq!(image_frame(80.01, 30., Some(comp.frames())), 2400);
+    assert_eq!(image_frame(0., 30., Some(0)), 0);
+    assert_eq!(image_frame(1., 30., None), 30);
 }
 
 impl GpuRenderer for Stage {
@@ -1456,7 +1490,9 @@ impl GpuRenderer for Stage {
         // The ended event and playhead own the duration. The image at that
         // boundary is still the final frame, including on paused redraws.
         let fps = rate.num as f64 / rate.den.max(1) as f64;
-        let film = image_frame(t, fps, session.comp.as_ref().map(|c| c.duration));
+        let frames = session.comp.as_ref().map(|c| c.frames());
+        let film = image_frame(t, fps, frames);
+        let ends = frames.unwrap_or(0);
         let at = At {
             frame: film,
             rate: *rate,
@@ -1601,10 +1637,6 @@ impl GpuRenderer for Stage {
             && let Some(cache) = &mut self.cache
         {
             let fps = rate.num as f64 / rate.den.max(1) as f64;
-            let ends = session
-                .comp
-                .as_ref()
-                .map_or(0, |c| (c.duration * fps).ceil() as i64);
             let format = frame.target().texture().format();
             for f in (film + 1..=film + (fps * PREROLL).ceil() as i64).take_while(|&f| f < ends) {
                 cache.want(
@@ -1624,10 +1656,6 @@ impl GpuRenderer for Stage {
                 self.heavy.played(was, fps, cost > 1.0 / fps);
             }
             self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none(), film));
-            let ends = session
-                .comp
-                .as_ref()
-                .map_or(0, |c| (c.duration * fps).ceil() as i64);
             let (view, placed, seen) = ((width, height), self.placed, self.seen_n);
             let ahead = (film + 1..=film + (fps * PREROLL).ceil() as i64)
                 .take_while(|&f| f < ends)
@@ -1654,10 +1682,8 @@ impl GpuRenderer for Stage {
             self.rested = None;
         } else if self.fill_failures < FILL_TRIES
             && let Some(cache) = &mut self.cache
-            && let Some(comp) = &session.comp
+            && session.comp.is_some()
         {
-            let fps = rate.num as f64 / rate.den.max(1) as f64;
-            let ends = (comp.duration * fps).ceil() as i64;
             let size = (width, height, frame.target().texture().format());
             let placed = self.placed;
             let seen = self.seen_n;
