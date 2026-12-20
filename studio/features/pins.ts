@@ -3,6 +3,8 @@
 // pinned tab that is open shows there instead of in the list of open tabs. Kept on this device for each project
 // (`moga.pins.<project>`).
 import { cleanup, Storage, untracked, type ViewRef } from 'nsh';
+import { t as tr } from 'nsh/i18n';
+import { tellError } from '../error-notice';
 import { projectId } from '../api';
 import { perScope, scoped, scopeEffect, scopes } from '../scope';
 import { info, tabs, type Tab } from '../store';
@@ -21,7 +23,7 @@ const storeKey = () => {
 // All windows of this project edit one ordered list. Replay actions taken during
 // the first read, and serialize writes even across closing the last window.
 type Change = (list: Pin[]) => Pin[];
-type Shelf = { key: string; list: Pin[]; pending: Change[] | null };
+type Shelf = { key: string; list: Pin[]; saved: Pin[]; pending: Change[] | null; unread: boolean };
 const loaded = perScope((): { shelf?: Shelf } => ({}));
 const loading = new Map<string, Shelf>();
 const writes = new Map<string, Promise<void>>();
@@ -34,8 +36,24 @@ function publish(shelf: Shelf, restore = false) {
       if (restore && shelf.list.length) w.run(() => restoredPins().check?.());
     }
 }
-function persist({ key, list }: Shelf) {
-  const write = (writes.get(key) ?? Promise.resolve()).then(() => Storage.setItem(key, JSON.stringify(list))).catch(() => {});
+function report(shelf: Shelf, error: unknown) {
+  for (const w of untracked(scopes)) if (loaded(w).shelf === shelf) w.run(() => tellError(tr('error.pins_storage'), error));
+}
+function persist(shelf: Shelf) {
+  const { key, list } = shelf;
+  const write = (writes.get(key) ?? Promise.resolve()).then(async () => {
+    try {
+      await Storage.setItem(key, JSON.stringify(list));
+      shelf.saved = list;
+    } catch (error) {
+      // A later snapshot includes this change. Only roll back the latest one.
+      if (shelf.list === list) {
+        shelf.list = shelf.saved;
+        publish(shelf);
+      }
+      report(shelf, error);
+    }
+  });
   writes.set(key, write);
   void write.then(() => {
     if (writes.get(key) === write) writes.delete(key);
@@ -48,12 +66,24 @@ async function restore(shelf: Shelf) {
   let list: Pin[] = [];
   try {
     const raw = await Storage.getItem(key);
-    const parsed: unknown = raw && JSON.parse(raw);
-    if (Array.isArray(parsed))
-      list = parsed.filter((p) => p && typeof p.kind === 'string' && typeof p.name === 'string' && (p.origin === undefined || typeof p.origin === 'string'));
-  } catch {
-    /* unreadable local preferences */
+    const parsed: unknown = raw == null ? [] : JSON.parse(raw);
+    if (
+      !Array.isArray(parsed) ||
+      !parsed.every((p) => p && typeof p.kind === 'string' && typeof p.name === 'string' && (p.origin === undefined || typeof p.origin === 'string'))
+    )
+      throw new Error('Invalid pinned tabs');
+    list = parsed;
+  } catch (error) {
+    // Never write an empty baseline over preferences that we could not read.
+    loading.delete(key);
+    shelf.unread = true;
+    shelf.pending = [];
+    shelf.list = shelf.saved;
+    publish(shelf);
+    report(shelf, error);
+    return;
   }
+  shelf.saved = list;
   const changes = shelf.pending ?? [];
   shelf.pending = null;
   shelf.list = changes.reduce((before, change) => change(before), list);
@@ -75,7 +105,7 @@ function connect() {
     untracked(scopes)
       .map((w) => loaded(w).shelf)
       .find((x) => x?.key === key);
-  const shelf: Shelf = shared ?? { key, list: [], pending: [] };
+  const shelf: Shelf = shared ?? { key, list: [], saved: [], pending: [], unread: false };
   own.shelf = shelf;
   pins.set(shelf.list);
   if (!shared) void restore(shelf);
@@ -87,6 +117,10 @@ scopeEffect(() => {
 function changePins(change: Change) {
   const shelf = connect();
   if (!shelf) return pins.update(change);
+  if (shelf.unread) {
+    shelf.unread = false;
+    void restore(shelf);
+  }
   shelf.pending?.push(change);
   const next = change(shelf.list);
   if (next === shelf.list) return;

@@ -461,3 +461,13 @@ error.tsx_identity:
   de: 'Komposition unbekannt. Aktualisiere Studio und Host und öffne die Komposition erneut.'
   fr: 'Composition non identifiée. Mettez à jour Studio et Host et rouvrez la composition.'
   pt: 'Não foi possível identificar a composição. Atualize o Studio e o Host e abra a composição novamente.'
+error.pins_storage:
+  en: 'Could not read or save pinned tabs. Check device storage and try again.'
+  zh: '无法读取或保存固定的标签。请检查设备存储后重试。'
+  zh-Hant: '無法讀取或儲存固定的分頁。請檢查裝置儲存空間後重試。'
+  ja: '固定タブを読み込むか保存できませんでした。ストレージを確認して再試行してください。'
+  ko: '고정한 탭을 읽거나 저장할 수 없습니다. 기기 저장 공간을 확인하고 다시 시도하세요.'
+  es: 'No se pudieron leer o guardar las pestañas fijadas. Revisa el almacenamiento y vuelve a intentarlo.'
+  de: 'Angeheftete Tabs konnten nicht gelesen oder gespeichert werden. Prüfe den Speicher und versuche es erneut.'
+  fr: 'Lecture ou enregistrement des onglets épinglés impossible. Vérifiez le stockage et réessayez.'
+  pt: 'Não foi possível ler ou salvar as abas fixadas. Verifique o armazenamento e tente novamente.'
