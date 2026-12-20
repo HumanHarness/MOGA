@@ -22,9 +22,9 @@
 //! `time` (`viewpoint`) so the Studio takes no box measured from another, and told with `viewpoint` `{ n }` once a frame
 //! is drawn from it. Events: `loaded`
 //! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
-//! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
+//! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, plays, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
-//! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, `unplayable` `{ src, message, html, failed }` for an `<Html>` page the page server could not draw (or the page server itself, `src` empty: crate::pages), and `ended`.
+//! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, `unplayable` `{ src, message, html, failed }` for an `<Html>` page the page server could not draw (or the page server itself, `src` empty: crate::pages), and `ended` `{ plays }`.
 //!
 //! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
@@ -723,6 +723,10 @@ pub struct Stage {
     /// afresh each draw makes even equal predictions disagree.
     view_epoch: Option<Instant>,
     last_target: Option<Instant>,
+    plays: u64,
+    // Props can stay unchanged across a restart even though now() stopped at the end.
+    requested_playing: bool,
+    requested_t: f64,
     /// the Studio's newest frame request, answered with `shown` once a frame is drawn for it
     request: Option<i64>,
     /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
@@ -1188,7 +1192,7 @@ impl Stage {
         self.slowed = now.slowed;
         self.heard = now.t;
         if now.ended {
-            events.push(("ended", json!({})));
+            events.push(("ended", json!({ "plays": self.plays })));
             return duration;
         }
         // the frame that holds t, drawn at its start as an export draws it
@@ -1294,12 +1298,17 @@ impl GpuRenderer for Stage {
                 }
             },
             "t" => {
-                self.playback
-                    .seek(value.and_then(JsonValue::as_f64).unwrap_or(0.0));
+                self.requested_t = value.and_then(JsonValue::as_f64).unwrap_or(0.0);
+                self.playback.seek(self.requested_t);
                 self.last = None;
             }
             // a play asked while playing (Home, a layer's stretch played over): from `t` again, its clips cued again
             "plays" => {
+                self.plays = value.and_then(JsonValue::as_f64).unwrap_or(0.0) as u64;
+                if !self.playback.playing() {
+                    self.playback.seek(self.requested_t);
+                    self.playback.set_playing(self.requested_playing);
+                }
                 self.playback.restart();
                 self.last = None;
             }
@@ -1377,6 +1386,7 @@ impl GpuRenderer for Stage {
             }
             "playing" => {
                 let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
+                self.requested_playing = playing;
                 if self.playback.set_playing(playing) {
                     self.last = None;
                 }
@@ -1531,7 +1541,7 @@ impl GpuRenderer for Stage {
                 return;
             }
             self.stats.shown(film, shown_at);
-            let mut time = json!({ "t": t, "viewpoint": self.seen_n });
+            let mut time = json!({ "t": t, "viewpoint": self.seen_n, "plays": self.plays });
             if !self.follow.is_empty()
                 && let Ok(Step::Done(boxes)) = session.answer(
                     Request::Boxes {
@@ -1992,6 +2002,22 @@ mod tests {
         ));
         assert!(!tracks(r#"<Video id="a" src="a.mp4" w={100} h={100} />"#));
         assert!(!tracks(r#"<Rect id="r" w={10} h={10} />"#));
+    }
+
+    #[test]
+    fn a_restart_before_delivery_of_ended_plays_again_from_the_same_time() {
+        let mut stage = Stage::default();
+        stage.set_prop("t", Some(&json!(1.0)));
+        stage.set_prop("plays", Some(&json!(7)));
+        stage.set_prop("playing", Some(&json!(true)));
+        let mut events = vec![];
+        // No composition, so duration is zero and the first tick ends this play.
+        stage.now(Duration::ZERO, &mut events);
+        assert!(!stage.playback.playing());
+        stage.set_prop("plays", Some(&json!(8)));
+        assert!(stage.playback.playing());
+        assert_eq!(stage.playback.now(Duration::ZERO, 10.0, None).t, 1.0);
+        assert_eq!(events, [("ended", json!({ "plays": 7 }))]);
     }
 
     #[test]

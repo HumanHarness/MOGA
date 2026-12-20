@@ -65,6 +65,8 @@ export const st = perScope(() => ({
   heardAt: 0,
   sentSeq: 0,
   sentAt: 0,
+  /** Each play, including a loop within the same load, owns its reports. */
+  playId: 0,
   /** Frames reported by the stage during the current playback run, and when the first landed (ms). */
   playFrames: 0,
   playAt: 0,
@@ -99,7 +101,7 @@ function playAt(t: number) {
   own.headT = t;
   own.lastT = -1;
   playhead.set(t);
-  post({ type: 'play', t });
+  post({ type: 'play', t, playId: ++own.playId });
 }
 /** Where the whole frame is in the stage, which is only the part of it inside the preview's canvas (preview-zoom.tsx). */
 export const stageFrame = scoped<(() => PreviewFrame) | null>(null);
@@ -482,13 +484,17 @@ scopeEffect(() => {
 
 export function onMessage(data: string, source?: WebViewRef | null) {
   if (source !== undefined && (!source || source !== st().web)) return;
-  let m: { type: string; engine?: boolean; componentTags?: string[]; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
+  let m: { type: string; playId?: number; engine?: boolean; componentTags?: string[]; seq?: number; message?: string };
   try {
     m = JSON.parse(data);
   } catch {
     return;
   }
-  if ((m.type === 'time' || m.type === 'ended') && (!playing() || !st().web || !st().drawnKey || st().drawnKey !== st().loadKey)) return;
+  if (
+    (m.type === 'time' || m.type === 'ended') &&
+    ((m.playId !== undefined && m.playId !== st().playId) || !playing() || !st().web || !st().drawnKey || st().drawnKey !== st().loadKey)
+  )
+    return;
   st().heardAt = now();
   if (m.seq === undefined || m.seq === st().loadSeq) proxyFeedback(m);
   if (unplayable(m)) return;

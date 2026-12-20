@@ -64,6 +64,9 @@ const tlc = jar();
 const java = process.env.JAVA ?? 'java';
 let wrong = 0;
 const cases = [
+  { model: 'PlayReports', cfg: 'PlayReports', want: 'pass' },
+  { model: 'PlayReports', cfg: 'LateTime', want: 'NoRollback violated' },
+  { model: 'PlayReports', cfg: 'LateEnd', want: 'NoFalseEnd violated' },
   { model: 'PreviewPlayback', cfg: 'PreviewPlayback', want: 'pass' },
   ...['SampledResume', 'EqualSeek'].map((cfg) => ({ model: 'PreviewPlayback', cfg, want: 'HoldsFrame violated' })),
   ...['ReleasedPort', 'InactiveReport', 'OldLoaded'].map((cfg) => ({ model: 'PreviewPlayback', cfg, want: 'IgnoresLate violated' })),

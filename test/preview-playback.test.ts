@@ -14,8 +14,8 @@ const feedbackCode = bridge('feedback.ts');
 const native = bridge('native-stage.tsx');
 const signal = <T>(value: T) => Object.assign(() => value, { set: (next: T) => (value = next) });
 type Ref = { postMessage(data: string): void };
-type Renderer = { onLoaded(data: object): void; onTime(data: { t: number }): void; onEnded(): void };
-type Command = { type: string; t?: number; seq?: number };
+type Renderer = { onLoaded(data: object): void; onTime(data: { t: number; plays?: number }): void; onEnded(data?: { plays?: number }): void };
+type Command = { type: string; t?: number; seq?: number; playId?: number };
 
 function studio() {
   let ms = 100;
@@ -126,7 +126,12 @@ function studio() {
     ms += dt;
     renderer.onTime({ t: frame / 30 });
   };
-  const last = () => sent.at(-1);
+  const last = () => {
+    const command = sent.at(-1);
+    if (!command) return;
+    const { playId: _, ...rest } = command;
+    return rest;
+  };
   return {
     p,
     mount,
@@ -304,6 +309,105 @@ test('a batched seek to the displayed sample overrides a newer stage report', ()
   assert.deepEqual(s.last(), { type: 'frame', t: 56 / 30 });
 });
 
+test('queued native time and end after pause, seek or a layer loop belong to the previous play', () => {
+  for (const action of ['pause', 'seek', 'loop']) {
+    const s = studio();
+    s.play();
+    s.time(30);
+    const old = { plays: 1 };
+    if (action === 'loop') {
+      s.span.set({ from: 1, to: 2 });
+      s.time(60);
+    } else {
+      if (action === 'pause') s.play(false);
+      else s.seek(5);
+      s.play();
+    }
+    const count = s.sent.length;
+    s.renderer.onTime({ ...old, t: 3 });
+    s.renderer.onEnded(old);
+    assert.equal(s.playing(), true, action);
+    assert.equal(s.sent.length, count, action);
+    s.play(false);
+    assert.equal(s.playhead(), action === 'seek' ? 5 : 1, action);
+    s.span.set(null);
+    s.play();
+    s.renderer.onTime({ plays: 3, t: 6 });
+    s.renderer.onEnded({ plays: 3 });
+    assert.equal(s.playing(), false);
+    assert.equal(s.playhead(), 10 - 1 / 30);
+    s.close();
+  }
+});
+
+test('monkey: queued stage reports across plays of one composition', () => {
+  const ops = ['time', 'end', 'deliver', 'pause', 'seek', 'play', 'loop'] as const;
+  for (let seed = 1; seed <= 12; seed++) {
+    const s = studio();
+    const queue: Command[] = [];
+    let state = seed;
+    let playId = 0;
+    let active = false;
+    let ended = false;
+    let held = 0;
+    const started = () => {
+      assert.equal(s.sent.at(-1)?.playId, ++playId);
+      active = true;
+      ended = false;
+    };
+    for (let i = 0; i < 250; i++) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      const op = ops[(state >>> 8) % ops.length]!;
+      const why = JSON.stringify({ seed, i, op, playId });
+      switch (op) {
+        case 'time':
+        case 'end':
+          if (active && !ended) {
+            ended = op === 'end';
+            queue.push({ type: ended ? 'ended' : 'time', t: 3, playId });
+          }
+          break;
+        case 'deliver': {
+          const m = queue.shift();
+          if (!m) break;
+          s.p.onMessage(JSON.stringify(m));
+          if (active && m.playId === playId) {
+            active = m.type === 'time';
+            held = active ? 3 : 10 - 1 / 30;
+          }
+          break;
+        }
+        case 'pause':
+        case 'seek':
+          if (op === 'seek') s.seek((held = 1));
+          else s.play(false);
+          active = false;
+          break;
+        case 'play':
+          if (active) break;
+          if (held === 10 - 1 / 30) held = 0;
+          s.play();
+          started();
+          break;
+        case 'loop':
+          if (!active || ended || queue.length) break;
+          s.span.set({ from: 1, to: 2 });
+          s.p.onMessage(JSON.stringify({ type: 'time', t: 2, playId }));
+          s.span.set(null);
+          held = 1;
+          started();
+          break;
+      }
+      assert.equal(s.playing(), active, why);
+      if (!active) assert.equal(s.playhead(), held, why);
+    }
+    s.close();
+    const before = [s.playhead(), s.playing(), s.sent.length];
+    for (const m of queue) s.p.onMessage(JSON.stringify(m));
+    assert.deepEqual([s.playhead(), s.playing(), s.sent.length], before);
+  }
+});
+
 test('a queued end cannot move a paused playhead', () => {
   const s = studio();
   s.play();
@@ -342,10 +446,90 @@ test('released renderer callbacks are inert even after replacement', () => {
   s.close();
 });
 
+test('DOM stage stamps the outgoing report before the port queues it and keeps legacy replies', () => {
+  const queue: Command[] = [];
+  let receive!: (event: { data: string }) => void;
+  let report!: (t: number | null) => void;
+  const noop = () => undefined;
+  const imports = {
+    onMounted: noop,
+    quietMenu: noop,
+    served: noop,
+    askVia: noop,
+    handSoundTo: noop,
+    comparisonSound: noop,
+    tally: { frames: 0 },
+    span: (_name: string, f: () => void) => f(),
+  };
+  runInNewContext(bridge('../../runtime/host.ts'), {
+    module: {},
+    require: () => imports,
+    window: {
+      nsh: { postMessage: (data: string) => queue.push(JSON.parse(data)) },
+      MOGA: { play: (_t: number, cb: typeof report) => (report = cb) },
+    },
+    visualViewport: null,
+    performance: { now: () => 10 },
+    requestAnimationFrame: noop,
+    setInterval: noop,
+    addEventListener: (name: string, cb: typeof receive) => {
+      if (name === 'message') receive = cb;
+    },
+  });
+  const play = (playId?: number) => receive({ data: JSON.stringify({ type: 'play', t: 0, playId }) });
+  play(41);
+  report(1);
+  report(null);
+  play(42);
+  report(2);
+  play();
+  report(null);
+  assert.deepEqual(queue, [
+    { type: 'hello' },
+    { type: 'time', t: 1, playId: 41 },
+    { type: 'ended', playId: 41 },
+    { type: 'time', t: 2, playId: 42 },
+    { type: 'ended' },
+  ]);
+});
+
+test('two worker pauses separated by a play each resolve on their own frame', async () => {
+  const module = { exports: {} as typeof import('../runtime/engine-client.ts') };
+  const commands: { moga: string; playId?: number }[] = [];
+  let deliver!: (frame: number) => void;
+  class Worker {
+    onmessage!: (e: { data: object }) => void;
+    postMessage(m: { moga: string; playId?: number }) {
+      commands.push(m);
+      if (m.moga === 'open') {
+        deliver = (frame) => this.onmessage({ data: { moga: 'paused', frame } });
+        this.onmessage({ data: { moga: 'opened' } });
+      }
+    }
+  }
+  const source = readFileSync(new URL('../runtime/engine-client.ts', import.meta.url), 'utf8');
+  const { code } = transformSync(source, { loader: 'ts', format: 'cjs', define: { 'import.meta.url': JSON.stringify('https://example.test/client') } });
+  runInNewContext(code, { module, require: () => ({}), URL, Worker });
+  const canvas = { transferControlToOffscreen: () => ({}) } as HTMLCanvasElement;
+  const client = await module.exports.openEngine(canvas, () => {});
+  client.play(0, [], 41);
+  const first = client.pause();
+  client.play(100, [], 42);
+  const second = client.pause();
+  assert.deepEqual(
+    commands.filter((m) => m.moga === 'play').map((m) => m.playId),
+    [41, 42],
+  );
+  deliver(7);
+  deliver(101);
+  assert.deepEqual(await Promise.all([first, second]), [7, 101]);
+});
+
 test('Web engine messages resume at 57 after overlapping loads and ignore a retired port', async () => {
   const s = studio();
   s.close();
   const frames: number[] = [];
+  const ids: number[] = [];
   const replies: Command[] = [];
   let receive: (e: { data: string }) => void;
   let report!: (event: object) => void;
@@ -368,7 +552,10 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
       report = callback;
       return {
         ask: async () => ({ answer: { diagnostics: [], rate: { num: 30, den: 1 }, duration: 10 } }),
-        play: (frame: number) => frames.push(frame),
+        play: (frame: number, _follow: string[], playId: number) => {
+          frames.push(frame);
+          ids.push(playId);
+        },
         pause: async () => 57,
       };
     },
@@ -396,6 +583,16 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
   await flush();
   assert.equal(replies.filter((r) => r.type === 'loaded').length, 2);
   assert.deepEqual(frames, [0, 57]);
+  assert.ok(ids[1]! > ids[0]!);
+  const count = replies.length;
+  report({ moga: 'time', frame: 99, playId: ids[0] });
+  report({ moga: 'ended', frame: 300, playId: ids[0] });
+  assert.equal(replies.length, count);
+  report({ moga: 'time', frame: 57, playId: ids[1] });
+  assert.deepEqual(replies.at(-1), { type: 'time', t: 57 / 30, playId: ids[1] });
+  // This one passed the engine page before the restart but was still in the port.
+  s.p.onMessage(JSON.stringify({ type: 'ended', playId: ids[0] }), port);
+  assert.equal(s.playing(), true);
   s.p.releaseStage(port);
   const replacement = s.mount();
   replacement.onLoaded({ fps: 30, duration: 10 });

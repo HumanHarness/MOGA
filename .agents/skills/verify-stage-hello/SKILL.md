@@ -27,6 +27,8 @@ The same runner checks `formal/stage/PreviewReload.tla` after the first paint. S
 
 ### Playback during a refresh
 
+`formal/stage/PlayReports.tla` holds one report in flight on one view and composition. The play number comes from the command at emission (Rust `plays` or the page and worker’s `playId`). Pause, seek, replay, a loop and release can intervene before delivery. `LateTime` and `LateEnd` remove the check for one report kind each. The model assumes updated senders. The bridge tests below also exercise legacy reports with no number.
+
 `formal/stage/PreviewPlayback.tla` starts at frame 56. It splits elapsed time since the last playhead sample at 1000/15 ms. A report of 57 before the next sample must survive a refresh or pause. A batched seek to 56, rewind, loop or end takes precedence. Run `node --test test/preview-playback.test.ts` for the Studio bridges, the Web engine page with a controlled engine, and seeded playback commands.
 
 | Config | Expected |

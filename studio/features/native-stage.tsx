@@ -68,8 +68,8 @@ const makeStage = () =>
     {
       loaded: Loaded;
       error: { message: string; seq?: number };
-      time: { t: number; boxes?: EngineBox[]; viewpoint?: number };
-      ended: Record<string, never>;
+      time: { t: number; plays?: number; boxes?: EngineBox[]; viewpoint?: number };
+      ended: { plays?: number };
       shown: { request: number; t: number };
       answer: Answer;
       waiting: { waiting: boolean };
@@ -226,6 +226,8 @@ export function EngineView(props: {
   const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
   // in the window's scope, after an await too
   let closed = false;
+  // Rust stamps events before frame.emit queues them. Check before changing the renderer's own state.
+  const stale = (id?: number) => closed || (id !== undefined && id !== untracked(plays));
   const say = (m: object) => {
     if (!closed) w.run(() => props.onMessage(JSON.stringify(m)));
   };
@@ -496,7 +498,8 @@ export function EngineView(props: {
         if (follow.length) await sayFollowed();
         say({ type: 'shown', ...d });
       })}
-      onTime={bind((d: { t: number; boxes?: EngineBox[]; viewpoint?: number }) => {
+      onTime={bind((d: { t: number; plays?: number; boxes?: EngineBox[]; viewpoint?: number }) => {
+        if (stale(d.plays)) return;
         now = d.t;
         say(d.boxes && follow.length ? { type: 'time', t: d.t, boxes: withScenes(toBoxes(d.boxes)), viewpoint: d.viewpoint ?? 0 } : { type: 'time', t: d.t });
       })}
@@ -513,7 +516,8 @@ export function EngineView(props: {
       onWaiting={bind((d: { waiting: boolean }) => say({ type: 'waiting', waiting: d.waiting }))}
       // an <Html> page the page server could not draw, or the page server itself: told as the engine page tells it
       onUnplayable={bind((d: { src: string; message: string; html: true; failed: true }) => say({ type: 'unplayable', ...d }))}
-      onEnded={bind(() => {
+      onEnded={bind((d: { plays?: number }) => {
+        if (stale(d?.plays)) return;
         playing.set(false);
         now = meta?.duration ?? now;
         t.set(now);

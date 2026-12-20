@@ -4,7 +4,7 @@
 // engine protocol (engine/src/protocol.rs) through runtime/engine-serve.ts; runtime/engine-client.ts is the page's side.
 //   page → { moga: 'open', canvas?, opts? } (the canvas transferred)   ← { moga: 'opened' } or { moga: 'failed', error }
 //   page → { id, ask, bytes? }                                   ← { id, answer, bytes? } (bytes transferred)
-//   page → { moga: 'play', from, follow }                        ← { moga: 'time', frame, boxes? }…, { moga: 'ended', frame }
+//   page → { moga: 'play', from, follow, playId? }               ← { moga: 'time', frame, boxes?, playId? }…, { moga: 'ended', frame, playId? }
 //                                                                ← { moga: 'unplayable', src, error } (whenever a clip cannot be decoded)
 //   page → { moga: 'pause' }                                     ← { moga: 'paused', frame }
 //   page → { moga: 'pages-drawn', id, drawn, errors }            ← { moga: 'draw-pages', id, pages, budget, shim? }
@@ -14,7 +14,7 @@ import type { PagesDrawn } from './engine-pages.ts';
 
 type In =
   | { moga: 'open'; canvas?: OffscreenCanvas; opts?: EngineOptions }
-  | { moga: 'play'; from: number; follow: string[] }
+  | { moga: 'play'; from: number; follow: string[]; playId?: number }
   | { moga: 'pause' }
   | { id: number; ask: Ask; bytes?: Uint8Array }
   | ({ moga: 'pages-drawn'; id: number } & PagesDrawn);
@@ -56,7 +56,7 @@ me.onmessage = async (e) => {
   }
   if (!server) return;
   const s = await server;
-  if ('moga' in m && m.moga === 'play') return s.play(m.from, m.follow);
+  if ('moga' in m && m.moga === 'play') return s.play(m.from, m.follow, m.playId);
   if ('moga' in m && m.moga === 'pause') return me.postMessage({ moga: 'paused', frame: s.pause() });
   if ('id' in m) {
     const a = await s.ask(m.ask, m.bytes).catch(

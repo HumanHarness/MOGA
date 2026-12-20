@@ -10,7 +10,7 @@ export type { At, Meta, PlayEvent, Rate } from './engine-serve.ts';
 export type EngineClient = {
   /** One request of the protocol; an answer `{ error }` is thrown. */
   ask<T = unknown>(req: Ask, bytes?: Uint8Array): Promise<{ answer: T; bytes?: Uint8Array }>;
-  play(from: number, follow: string[]): void;
+  play(from: number, follow: string[], playId?: number): void;
   /** Stops playing; answers the frame last drawn. */
   pause(): Promise<number>;
   /** Where the engine runs: in its worker, or on this page. */
@@ -41,7 +41,8 @@ export async function openEngine(
     });
     const offscreen = canvas.transferControlToOffscreen();
     const waiting = new Map<number, (a: Answered) => void>();
-    let paused: ((frame: number) => void) | null = null;
+    // Worker pause answers are FIFO. A second pause may be sent before the first answer arrives.
+    const paused: ((frame: number) => void)[] = [];
     let next = 0;
     const opened = new Promise<void>((resolve, reject) => {
       worker.onerror = (e) => reject(new Error(e.message || 'the engine worker did not start'));
@@ -54,7 +55,7 @@ export async function openEngine(
         } & Answered;
         if (m.moga === 'opened') return resolve();
         if (m.moga === 'failed') return reject(new Error(m.error));
-        if (m.moga === 'paused') return paused?.(m.frame!);
+        if (m.moga === 'paused') return paused.shift()?.(m.frame!);
         if (m.moga === 'draw-pages') {
           const d = m as unknown as { id: number; pages: PageWanted[]; budget: number; shim?: string };
           shim ||= d.shim ?? '';
@@ -87,10 +88,10 @@ export async function openEngine(
           waiting.set(id, resolve);
           worker.postMessage({ id, ask: req, bytes }, bytes ? [bytes.buffer as ArrayBuffer] : []);
         }).then(failed) as Promise<{ answer: never; bytes?: Uint8Array }>,
-      play: (from, follow) => worker.postMessage({ moga: 'play', from, follow }),
+      play: (from, follow, playId) => worker.postMessage({ moga: 'play', from, follow, playId }),
       pause: () =>
         new Promise<number>((resolve) => {
-          paused = resolve;
+          paused.push(resolve);
           worker.postMessage({ moga: 'pause' });
         }),
     };

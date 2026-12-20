@@ -32,6 +32,7 @@ type Msg = {
   t?: number;
   to?: number;
   seq?: number;
+  playId?: number;
   request?: number;
   composition?: string;
   /** a TSX composition of the project, by path (compositions/<name>.tsx), loaded as written */
@@ -115,6 +116,7 @@ let duration = 0;
 let rate: Rate = { num: 30, den: 1 };
 let t = 0;
 let running = false;
+let playId: number | undefined;
 let loadGen = 0;
 /** Each element the Studio can pick, by id, with the group (scene) it is in (ops/engine-preview.ts `pickable`). */
 let owners: Record<string, string> = {};
@@ -187,11 +189,11 @@ let reported = 0;
 function onPlay(e: PlayEvent) {
   if (e.moga === 'unplayable')
     return reply({ type: 'unplayable', src: e.src, message: e.error, ...(e.html ? { html: true } : {}), ...(e.failed ? { failed: true } : {}) });
-  if (!running) return;
+  if (!running || (e.playId !== undefined && e.playId !== playId)) return;
   if (e.moga === 'ended') {
     running = false;
     t = duration;
-    return reply({ type: 'ended' });
+    return reply({ type: 'ended', playId: e.playId });
   }
   t = secondsOf(e.frame, rate);
   tally.frames++;
@@ -200,7 +202,7 @@ function onPlay(e: PlayEvent) {
     reply({ type: 'perf', t, frames: e.frame, painted: 0, still: 0, layers: 0, decodedSamples: e.decodedSamples, decodeLate: e.decodeLate });
   }
   const boxes = e.boxes ? withScenes(toBoxes(e.boxes as EngineBox[])) : null;
-  reply(boxes && follow.length ? { type: 'time', t, boxes } : { type: 'time', t });
+  reply({ type: 'time', t, playId: e.playId, ...(boxes && follow.length ? { boxes } : {}) });
 }
 
 async function boot(): Promise<EngineClient> {
@@ -366,7 +368,11 @@ async function askSpans(e: EngineClient, u: NonNullable<typeof untuned>, over: T
 async function stop(e: EngineClient | null) {
   if (!running) return;
   running = false;
-  if (e) t = secondsOf(await e.pause(), rate);
+  const stopped = playId;
+  if (e) {
+    const frame = await e.pause();
+    if (!running && stopped === playId) t = secondsOf(frame, rate);
+  }
 }
 
 const comparison = comparisonSound(
@@ -590,15 +596,18 @@ async function handle(m: Msg) {
   }
   if (m.type === 'play' && typeof m.t === 'number') {
     running = true;
+    playId = m.playId;
     return e.play(
       frameOf(m.t, rate),
       follow.map((p) => p.layer),
+      m.playId,
     );
   }
   if (m.type === 'tune') return tune(m.tune ?? null);
   if (m.type === 'pause') {
+    const stopped = playId;
     await stop(e);
-    return reply({ type: 'time', t });
+    if (!running && stopped === playId) return reply({ type: 'time', t, playId: stopped });
   }
 }
 
