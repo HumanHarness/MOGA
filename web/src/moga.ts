@@ -7,14 +7,14 @@ import { Project } from '../../ops/project.ts';
 // web/src/engine-draw.ts in the bundle (vite.config.ts tabModules)
 import { stageCss } from './engine-draw.ts';
 import { EngineRenderer } from '../../ops/engine-draw.ts';
-import { acknowledgement, outerRun } from './acknowledge.ts';
+import { acknowledgement, captureEdits, outerRun } from './acknowledge.ts';
 import { registry as kernel, UIStream } from '../../ops/registry.ts';
 import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts';
 import type { Context } from '../../ops/context.ts';
 import { openChats } from '../../ops/open-chats.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary, local, PROJECT, resumeMirror, unloadedProjects } from './store.ts';
+import { boot, ensureProject, flush, HOME, hubSession, keepThrough, loadLibrary, local, mirror, PROJECT, resumeMirror, unloadedProjects } from './store.ts';
 import { localCopy } from '../../ops/cloud-sync.ts';
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
@@ -87,7 +87,7 @@ export async function start(
   step('project');
   const r = await boot(o.kept);
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
-  setInterval(() => void flush(), 1000);
+  setInterval(() => void flush(false), 1000);
   if (typeof document !== 'undefined')
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) resumeMirror();
@@ -96,7 +96,7 @@ export async function start(
   // listed with the others the person makes, so the Studio's project list switches back to it (as `moga serve` does);
   // once only: marked opened on every load, it went to the top of 最近 over the project the person was really in
   if (!listProjects().some((p) => p.id === idOf(PROJECT))) openProject(PROJECT);
-  bindEngine({ registry, confirm, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
+  bindEngine({ registry, edit, confirm, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
   // the start's own writes are made: from now on a write in a tab in memory is a change to lose, and the page keeps
   // the mark of the stored projects (local-copy.ts)
   local.started();
@@ -170,7 +170,7 @@ export function contextOf(dir: string): Context {
 onClosed.add((_id, dir) => dir !== PROJECT && contexts.delete(dir));
 
 function changed() {
-  void flush();
+  void flush(false);
   listeners.forEach((f) => f());
 }
 export function onChange(f: () => void): () => void {
@@ -215,8 +215,14 @@ kernel.runOp = async (name: string, input: unknown, c: Context) => {
   return runOp(name, input, c);
 };
 
-const confirm = acknowledgement(flush, () => !local.memory && !local.unsaved());
+const edit = captureEdits(mirror.capture);
+const confirm = acknowledgement(mirror);
 export const registry = {
   ...kernel,
-  run: outerRun(kernel.operations, kernel.run.bind(kernel), (result) => (result instanceof UIStream ? Promise.resolve(result) : confirm(result))),
+  run: outerRun(
+    kernel.operations,
+    kernel.run.bind(kernel),
+    (result, changes) => (result instanceof UIStream ? Promise.resolve(result) : confirm(result, changes)),
+    edit,
+  ),
 };

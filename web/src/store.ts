@@ -2,6 +2,8 @@
 // lives in memory while the tab is open and is mirrored to the origin private file system (OPFS), where it survives a
 // reload and where the service worker (sw.ts) serves media/ to the stage. First visit: an empty project; the sample is
 // opened from the Marketplace like any project there (its components' builds come with the page: web/vite.config.ts).
+import type { Mirror } from './acknowledge.ts';
+import { mirrorQueue } from './mirror-queue.ts';
 import { workerWrite } from './worker-write.ts';
 import { Buffer } from 'buffer';
 import fs, { touched, vol, written } from './node/fs.ts';
@@ -417,22 +419,52 @@ function listFiles(dir: string): string[] {
   });
 }
 
-/** Mirrors what the last operations wrote or removed to OPFS. One mirror runs at a time: the next waits for it and
- * then takes everything written meanwhile, so an older body never lands after a newer one. A file whose write failed
- * (storage full) is tried again by the next mirrors, alone (never the whole folder it was written with), and put aside after
- * `TRIES` failures until the tab resumes or the file changes: the mirror runs every second (moga.ts), so a file that never fits must not be
- * written again every second for as long as the tab is open (the lag and the iPad's memory running out after #513).
- * Never rejects. */
-export function flush(): Promise<void> {
-  if (nextFlush) return nextFlush;
-  if (!flushing) return (flushing = flushOnce().finally(() => (flushing = null)));
-  return (nextFlush = flushing.then(() => {
-    nextFlush = null;
-    return flush();
-  }));
+// Keep each project (including its recursive removals) in one ordered queue.
+// Home records have their own queue. A cross-project edit waits for every queue it touched.
+const owner = (p: string) => projectFolder(p.slice(ROOT.length + 1) + '/-') ?? p.split('/')[2]!;
+const queue = mirrorQueue(alone, prepare, (active) => local.writing(waiting() || active));
+const revisions = new Map<string, { latest: number; through: number }>();
+let revision = 0;
+export const mirror: Mirror = {
+  capture(changes) {
+    const note = (p: string) => {
+      if (local.memory || !p.startsWith(ROOT + '/')) return;
+      const progress = revisions.get(p) ?? { latest: 0, through: 0 };
+      progress.latest = ++revision;
+      revisions.set(p, progress);
+      changes.set(p, { revision, progress });
+    };
+    written.add(note);
+    return () => {
+      written.delete(note);
+    };
+  },
+  async confirm(changes, signal) {
+    if (local.memory) return false;
+    // Join the pass scheduled by changed(), then allow one follow-up for
+    // a transient failure or an edit superseded during close.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const projects = new Set<string>();
+      for (const [p, v] of changes) if (v.progress.through < v.revision) projects.add(owner(p));
+      if (!projects.size || signal.aborted) break;
+      await Promise.all([...projects].map((project) => queue.enqueue(project, signal)));
+    }
+    return [...changes.values()].every((v) => v.progress.through >= v.revision);
+  },
+};
+
+export async function flush(wait = true): Promise<void> {
+  if (local.memory) {
+    touched.clear();
+    revisions.clear();
+    local.writing(false);
+    return;
+  }
+  const projects = new Set([...touched].filter((p) => p.startsWith(ROOT + '/')).map(owner));
+  if (wait) for (const project of queue.active.keys()) projects.add(project);
+  if (!projects.size && (look || sentinel.idle())) projects.add('');
+  await Promise.all([...projects].map((project) => queue.enqueue(project, wait ? undefined : false)));
 }
-let flushing: Promise<void> | null = null;
-let nextFlush: Promise<void> | null = null;
 /** How many mirrors in a row may fail to write one file before it is left as it is in OPFS. */
 export const TRIES = 3;
 /** Each file whose last write failed, with the failures in a row. */
@@ -454,7 +486,7 @@ export function resumeMirror() {
   look = true;
   for (const p of parked) touched.add(p);
   parked.clear();
-  void flush();
+  void flush(false);
 }
 
 export const hubSession = (abs: string) => abs === HOME + '/hub.json' || abs === HOME + '/.moga/hub.json';
@@ -487,47 +519,70 @@ async function mirrorSession(root: FileSystemDirectoryHandle, abs: string) {
   return true;
 }
 
-function flushOnce(): Promise<void> {
-  // one tab's mirror at a time, so another tab's never lands in the middle of this one's (tabs.ts)
-  return Promise.resolve()
-    .then(() => alone(mirror))
-    .catch((err) => console.warn('[moga] mirror unavailable', err))
-    .finally(() => local.writing(waiting()));
+async function inspectStorage() {
+  const root = await opfs();
+  return { root, seen: await sentinel.look(root, known()) };
 }
-async function mirror(): Promise<void> {
-  // a tab that started in memory stores nothing this visit (boot)
-  if (local.memory) return void touched.clear();
+
+async function prepare() {
+  look = false;
+  const { root, seen } = await inspectStorage().catch((err) => {
+    for (const p of [...touched]) {
+      if (!p.startsWith(ROOT + '/')) continue;
+      touched.delete(p);
+      failed(p, err);
+    }
+    throw err;
+  });
+  // Repair is origin-wide, before any project can join this lock.
+  if (seen !== 'kept') {
+    for (const p of await emptiedUnder(root, seen, emptied)) touched.add(p);
+    for (const project of new Set([...touched].filter((p) => p.startsWith(ROOT + '/')).map(owner))) void queue.enqueue(project, false);
+  }
+  let keeping: Promise<void> | undefined;
+  return async (project: string) => {
+    const paths = [...touched].filter((p) => p.startsWith(ROOT + '/') && owner(p) === project);
+    const version = revision;
+    for (const p of paths) touched.delete(p);
+    try {
+      const { wrote, completed } = await mirrorPaths(root, paths);
+      for (const p of completed) {
+        const progress = revisions.get(p);
+        if (!progress || progress.latest > version || pendingChange(p) || local.refusedIn(p)) continue;
+        if ([...touched].some((f) => f.startsWith(p + '/'))) continue;
+        progress.through = progress.latest;
+        revisions.delete(p);
+      }
+      const why = sentinel.due(seen, wrote);
+      if (why) await (keeping ??= keepSentinel(root, why));
+    } catch (err) {
+      for (const p of paths) failed(p, err);
+    }
+  };
+}
+async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
   // what is gone first, a folder before what was in it (it goes whole), then what is written: in the order they were
   // touched, a project's moga.json could go before its folder, and a tab ended between the two left a folder with
   // files but no moga.json (formal/opfs/OpfsMirror.tla, DirFirst)
   const gone = (p: string) => !fs.existsSync(p);
-  const order = (ps: string[]) => ps.sort((a, b) => (gone(a) === gone(b) ? (gone(a) ? a.length - b.length : 0) : gone(a) ? -1 : 1));
-  const claimed = order([...touched].filter((p) => p.startsWith(ROOT + '/')));
-  for (const p of claimed) touched.delete(p);
-  try {
-    await mirrorPaths(claimed, order);
-  } catch (err) {
-    for (const p of claimed) failed(p, err);
-  }
-}
-async function mirrorPaths(paths: string[], order: (paths: string[]) => string[]) {
-  // an idle tab still looks every few seconds (storage-loss.ts LOOK_EVERY)
-  if (!paths.length && !look && !sentinel.idle()) return;
-  look = false;
-  const root = await opfs();
-  // the browser emptied storage under the open tab (or another tab found it so and wrote its memory back): the whole of
-  // memory is written again, not only what changed (StorageLoss.tla, StorageTabs.tla); then the mirror's own file, so
-  // the next mirror does not take it for emptied again
-  const seen = await sentinel.look(root, known());
-  if (seen !== 'kept') paths = order([...new Set([...paths, ...(await emptiedUnder(root, seen, emptied))])]);
-  if (!paths.length && !sentinel.due(seen, false)) return;
+  paths.sort((a, b) => (gone(a) === gone(b) ? (gone(a) ? a.length - b.length : 0) : gone(a) ? -1 : 1));
   const told: string[] = [];
+  const completed = new Set<string>();
   const mergedHere = new Map<string, Take>();
+  for (const p of paths) parked.delete(p);
   for (const p of paths) {
-    parked.delete(p);
+    // A recursive deletion may have arrived during an earlier close. Leave
+    // its children for the next pass, after the folder itself.
+    if (pendingChange(p)) {
+      touched.add(p);
+      continue;
+    }
     if (hubSession(p)) {
       try {
-        if (await mirrorSession(root, p)) told.push(p);
+        if (await mirrorSession(root, p)) {
+          told.push(p);
+          completed.add(p);
+        }
         failures.delete(p);
         local.stored(p);
       } catch (err) {
@@ -546,6 +601,9 @@ async function mirrorPaths(paths: string[], order: (paths: string[]) => string[]
       local.stored(p);
       remember(p, null);
       failures.delete(p);
+      for (const f of parked) if (f.startsWith(p + '/')) parked.delete(f);
+      for (const f of revisions.keys()) if (f.startsWith(p + '/') && !touched.has(f)) revisions.delete(f);
+      completed.add(p);
       told.push(p);
       continue;
     }
@@ -561,7 +619,10 @@ async function mirrorPaths(paths: string[], order: (paths: string[]) => string[]
           // A delayed delivery can land under the project lock while OPFS is being read.
           // Never compare the old bytes against its new baseline. A new local edit
           // retains its own place in the next mirror.
-          if (agreed(f) !== was || touched.has(f)) continue;
+          if (agreed(f) !== was || pendingChange(f)) {
+            touched.add(f);
+            continue;
+          }
           if (theirs !== null && theirs !== was) {
             const folder = projectFolder(rel);
             const file = folder ? rel.slice(folder.length + 1) : f;
@@ -590,17 +651,18 @@ async function mirrorPaths(paths: string[], order: (paths: string[]) => string[]
         parked.delete(f);
         failures.delete(f);
         local.stored(f);
+        completed.add(f);
         told.push(f);
       } catch (err) {
         failed(f, err);
       }
     }
+    if (files.every((f) => completed.has(f))) completed.add(p);
   }
-  const why = sentinel.due(seen, told.length > 0);
-  if (why) await keepSentinel(root, why);
   tell(told);
   local.mirrored(told);
   if (mergedHere.size) void intoMemory(mergedHere);
+  return { wrote: told.length > 0, completed };
 }
 
 /** What the tab does when storage was emptied under it (storage-emptied.ts), given the store's own parts. */
@@ -695,7 +757,7 @@ hear((paths) => {
     // read even by a tab whose own generation was never written (storage full at its start)
     sentinel.told();
     local.writing(true);
-    void flush();
+    void flush(false);
   }
   void alone(async () => {
     const root = await opfs();

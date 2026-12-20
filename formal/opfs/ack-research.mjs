@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { store } from './ack-module.mjs';
-import { acknowledgement, outerRun } from '../../web/src/acknowledge.ts';
+import { acknowledgement, captureEdits, outerRun } from '../../web/src/acknowledge.ts';
 import { Unconfirmed } from '../../core/unconfirmed.ts';
 import { workerWrite } from '../../web/src/worker-write.ts';
 import { leaveGuard } from '../../web/src/leave-guard.ts';
@@ -58,7 +58,10 @@ async function tab({ worker = false, limit } = {}) {
   }
   const dir = (prefix) => ({
     getDirectoryHandle: (name) => dir(prefix + name + '/'),
-    removeEntry: (name) => disk.delete('/' + prefix + name),
+    removeEntry: (name) => {
+      const path = '/' + prefix + name;
+      for (const p of disk.keys()) if (p === path || p.startsWith(path + '/')) disk.delete(p);
+    },
     getFileHandle: (name) => ({
       createWritable: async () => {
         let buf;
@@ -91,12 +94,13 @@ async function tab({ worker = false, limit } = {}) {
     fs: { existsSync: (p) => memory.has(p), statSync: () => ({ isDirectory: () => false }), readFileSync: (p) => memory.get(p) },
   });
   const { local, flush } = api;
-  const changed = () => void flush();
+  const changed = () => void flush(false);
   local.onChange(page.hear);
   local.started();
   function write(path, value) {
-    if (value === null) memory.delete(path);
-    else memory.set(path, Buffer.from(value));
+    if (value === null) {
+      for (const p of memory.keys()) if (p === path || p.startsWith(path + '/')) memory.delete(p);
+    } else memory.set(path, Buffer.from(value));
     touched.add(path);
     written.forEach((f) => f(path));
   }
@@ -106,7 +110,8 @@ async function tab({ worker = false, limit } = {}) {
       { name: 'create', writes: true },
     ],
     (_, fn) => fn(),
-    acknowledgement(flush, () => !local.memory && !local.unsaved(), limit),
+    acknowledgement(api.mirror, limit),
+    captureEdits(api.mirror.capture),
   );
   async function answer(mutates, fn) {
     try {
@@ -328,44 +333,47 @@ test('a synchronous re-entry queues behind the lock and the next pass remains us
   assert.equal(await a.edit('C'), 'ok');
 });
 
-test('worker timeout rejects every pending write, ignores stale replies and clears timers', async (t) => {
+test('a failed worker request cannot release a sibling still installing a file', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const workers = [];
   const write = workerWrite(() => {
     const w = {
-      dead: false,
       terminate() {
         this.dead = true;
       },
-      postMessage({ id }) {
-        this.id = id;
-      },
+      postMessage() {},
     };
     workers.push(w);
     return w;
-  }, 100);
-  const first = Promise.allSettled([write('a'), write('b')]);
-  t.mock.timers.tick(100);
-  assert.deepEqual(
-    (await first).map((r) => r.status),
-    ['rejected', 'rejected'],
-  );
+  });
+  let settled = false;
+  const slow = write('a').finally(() => (settled = true));
+  const failed = write('b');
+  workers[0].onmessage({ data: { id: 2, error: 'refused' } });
+  await assert.rejects(failed, /refused/);
+  t.mock.timers.tick(60000);
+  await Promise.resolve();
+  assert.equal(settled, false);
+  assert.ok(!workers[0].dead);
+  workers[0].onmessage({ data: { id: 1 } });
+  await slow;
+  const crash = write('c');
+  workers[0].onerror({ message: 'crash' });
+  await assert.rejects(crash, /crash/);
   assert.ok(workers[0].dead);
-  const next = write('c');
+  const next = write('d');
   workers[0].onerror({ message: 'late' });
-  workers[1].onmessage({ data: { id: workers[1].id } });
+  workers[1].onmessage({ data: { id: 4 } });
   await next;
-  t.mock.timers.tick(200);
-  assert.equal(workers[1].dead, false);
   workers[1].postMessage = () => {
     throw new Error('clone');
   };
-  await assert.rejects(write('d'), /clone/);
+  await assert.rejects(write('e'), /clone/);
   assert.ok(workers[1].dead);
   await assert.rejects(
     workerWrite(() => {
       throw new Error('start');
-    })('e'),
+    })('f'),
     /start/,
   );
 });
@@ -481,7 +489,226 @@ test('nested calls finish inside the project lock and only the outer reply waits
       calls.push('confirm');
       return result;
     },
+    captureEdits(() => () => {}),
   );
   assert.equal(await outer('outer'), 'commit');
   assert.deepEqual(calls, ['outer', 'inner', 'confirm']);
+});
+
+const other = '/moga/home/.moga/projects/other/moga.json';
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+const change = (a, path, value) =>
+  a.answer('create', () => {
+    a.write(path, value);
+    return 'saved';
+  });
+
+for (const worker of [false, true])
+  test('blocked close isolates projects and retains the lock across fresh deadlines, worker=' + worker, async (t) => {
+    const a = await tab({ worker });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const gate = a.pause();
+    const first = change(a, file, 'A');
+    await gate.entered;
+    const b = change(a, other, 'B');
+    await turn();
+    assert.equal(a.disk.get(other), 'B');
+    assert.equal(await b, 'saved');
+    assert.equal(a.local.unsaved(), true);
+    t.mock.timers.tick(15000);
+    assert.equal(await first, 'unconfirmed');
+    let settled = false;
+    const later = change(a, file, 'new').finally(() => (settled = true));
+    await turn();
+    t.mock.timers.tick(14999);
+    await turn();
+    assert.equal(settled, false);
+    assert.equal(a.trace.includes('release'), false);
+    assert.equal(a.disk.has(file), false);
+    gate.release();
+    assert.equal(await later, 'saved');
+    await turn();
+    assert.equal(a.disk.get(file), 'new');
+    assert.equal(a.local.unsaved(), false);
+    assert.equal(a.trace.filter((x) => x === 'release').length, 1);
+    assert.equal(a.trace.filter((x) => x === 'request').length, 1);
+  });
+
+test('a parked refusal guards the tab but only withholds receipts that include that file', async () => {
+  const a = await tab();
+  a.errors.push(...Array(3).fill('QuotaExceededError'));
+  assert.equal(await change(a, file, 'A'), 'unconfirmed');
+  await a.flush();
+  assert.equal(a.touched.size, 0);
+  for (const path of [other, history]) {
+    assert.equal(await change(a, path, 'B'), 'saved');
+    assert.equal(a.disk.get(path), 'B');
+  }
+  assert.equal(a.local.unsaved(), true);
+  assert.deepEqual(a.local.copy('/moga/home/.moga/projects/other'), { state: 'unsaved', files: [], elsewhere: 1 });
+  a.resumeMirror();
+  await a.flush();
+  assert.equal(a.local.unsaved(), false);
+});
+
+test('one edit across projects waits for both and never replays after timeout', async (t) => {
+  const a = await tab();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const gate = a.pause();
+  let calls = 0;
+  const reply = a.answer('create', async () => {
+    calls++;
+    a.write(file, 'A');
+    await Promise.resolve();
+    a.write(other, 'B');
+    return 'both';
+  });
+  await gate.entered;
+  await turn();
+  assert.equal(a.disk.get(other), 'B');
+  t.mock.timers.tick(15000);
+  assert.equal(await reply, 'unconfirmed');
+  const remove = change(a, project, null);
+  await turn();
+  assert.equal(a.trace.includes('release'), false);
+  gate.release();
+  assert.equal(await remove, 'saved');
+  await turn();
+  assert.equal(a.disk.has(file), false);
+  assert.equal(a.disk.get(other), 'B');
+  assert.equal(calls, 1);
+  assert.equal(a.local.unsaved(), false);
+});
+
+for (const seed of [2296, 7529])
+  test('seeded project interleavings ' + seed, async (t) => {
+    const a = await tab();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let state = seed;
+    for (let round = 0; round < 12; round++) {
+      const gate = a.pause();
+      const blocked = change(a, file, 'old');
+      await gate.entered;
+      const pending = [];
+      let latest = 'old';
+      for (let i = 0; i < 8; i++) {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        const value = round + '/' + i;
+        switch (state >>> 30) {
+          case 0:
+          case 1:
+            latest = state >>> 30 ? value : null;
+            pending.push(change(a, file, latest));
+            break;
+          case 2:
+            a.changed();
+            break;
+          case 3:
+            assert.equal(await change(a, other, value), 'saved');
+            assert.equal(a.disk.get(other), value);
+        }
+      }
+      await turn();
+      t.mock.timers.tick(15000);
+      assert.equal(await blocked, 'unconfirmed');
+      assert.ok((await Promise.all(pending)).every((x) => x === 'unconfirmed'));
+      gate.release();
+      await a.flush();
+      await turn();
+      assert.equal(a.disk.get(file), latest ?? undefined);
+      assert.equal(a.local.unsaved(), false);
+      assert.equal(a.trace.filter((x) => x === 'release').length, a.trace.filter((x) => x === 'request').length);
+    }
+  });
+
+test('an expired receipt behind another tab detaches and the next edit gets a full wait', async (t) => {
+  const a = await tab();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const held = Promise.withResolvers();
+  const peer = navigator.locks.request('moga-opfs', () => held.promise);
+  const first = change(a, file, 'old');
+  await turn();
+  t.mock.timers.tick(15000);
+  assert.equal(await first, 'unconfirmed');
+  const second = change(a, file, 'new');
+  await turn();
+  t.mock.timers.tick(14999);
+  assert.equal(a.disk.size, 0);
+  held.resolve();
+  await peer;
+  assert.equal(await second, 'saved');
+  await turn();
+  assert.equal(a.disk.get(file), 'new');
+  assert.equal(a.trace.filter((x) => x.startsWith('writing ')).length, 1);
+  assert.equal(a.trace.filter((x) => x === 'release').length, 2);
+});
+
+test('a second tab cannot enter between a blocked close and its replacement', async () => {
+  const a = await tab();
+  const gate = a.pause();
+  const first = change(a, file, 'old');
+  await gate.entered;
+  let observed;
+  const peer = navigator.locks.request('moga-opfs', async () => {
+    observed = a.disk.get(file);
+  });
+  const latest = change(a, file, 'new');
+  await turn();
+  assert.equal(await change(a, other, 'independent'), 'saved');
+  assert.equal(observed, undefined);
+  gate.release();
+  await Promise.all([first, latest, peer]);
+  assert.equal(observed, 'new');
+  assert.equal(a.trace.filter((x) => x === 'release').length, 2);
+});
+
+test('an operation that throws releases capture without resubmitting the edit', async () => {
+  const a = await tab();
+  let calls = 0;
+  await assert.rejects(
+    a.run('edit', async () => {
+      calls++;
+      a.write(file, 'partial');
+      throw new Error('failed');
+    }),
+    /failed/,
+  );
+  assert.equal(await change(a, other, 'B'), 'saved');
+  assert.equal(calls, 1);
+  assert.equal(a.disk.get(other), 'B');
+  await a.flush();
+  assert.equal(a.local.unsaved(), false);
+});
+
+test('a timed out lock wait drops its listeners before the lock becomes available', async (t) => {
+  const a = await tab();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const held = Promise.withResolvers();
+  const peer = navigator.locks.request('moga-opfs', () => held.promise);
+  const add = AbortSignal.prototype.addEventListener,
+    remove = AbortSignal.prototype.removeEventListener;
+  const listeners = new Set();
+  t.mock.method(AbortSignal.prototype, 'addEventListener', function (name, fn, ...args) {
+    if (name === 'abort') listeners.add(fn);
+    return add.call(this, name, fn, ...args);
+  });
+  t.mock.method(AbortSignal.prototype, 'removeEventListener', function (name, fn, ...args) {
+    if (name === 'abort') listeners.delete(fn);
+    return remove.call(this, name, fn, ...args);
+  });
+  for (let i = 0; i < 5; i++) {
+    const pending = change(a, file, String(i));
+    await turn();
+    assert.equal(listeners.size, 1);
+    t.mock.timers.tick(15000);
+    assert.equal(await pending, 'unconfirmed');
+    assert.equal(listeners.size, 0);
+  }
+  held.resolve();
+  await peer;
+  await a.flush();
+  await turn();
+  assert.equal(a.disk.get(file), '4');
+  assert.equal(a.local.unsaved(), false);
+  assert.equal(a.trace.filter((x) => x === 'release').length, 2);
 });

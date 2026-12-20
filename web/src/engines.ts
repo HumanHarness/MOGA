@@ -4,6 +4,7 @@
 // called in the tab, with the names, descriptions and schemas the MCP server gives, and the file tools (read, write,
 // edit, ls, find, grep) over the project in browser storage; no bash, as a tab has no shell. Services a page cannot call
 // directly go through this site's relay (worker.ts).
+import type { captureEdits, acknowledgement } from './acknowledge.ts';
 import { Unconfirmed } from '../../core/unconfirmed.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +34,12 @@ type Registry = {
   operations: { name: string; description: string; input: object; image?: boolean }[];
   run(name: string, input: unknown, ctx: Context): Promise<unknown>;
 };
-let bound: { registry: Registry; confirm: (result: unknown) => Promise<unknown>; ctx: (projectDir?: string) => Context } | null = null;
+let bound: {
+  registry: Registry;
+  edit: ReturnType<typeof captureEdits>;
+  confirm: ReturnType<typeof acknowledgement>;
+  ctx: (projectDir?: string) => Context;
+} | null = null;
 /** MOGA in the tab hands the engine its registry and context once they exist (the registry imports this module). */
 export function bindEngine(b: typeof bound) {
   bound = b;
@@ -85,14 +91,15 @@ function registryTools(projectDir: string): Tools {
 
 function webFiles(i: TurnInput): Tools {
   const files = fileTools(i);
-  const confirm = bound!.confirm;
+  const { edit, confirm } = bound!;
   return {
     ...files,
     async call(name, input) {
-      const result = await files.call(name, input);
-      if (result.ok && (name === 'write' || name === 'edit')) {
+      if (name !== 'write' && name !== 'edit') return files.call(name, input);
+      const { result, changes } = await edit(() => files.call(name, input));
+      if (result.ok) {
         try {
-          await confirm(result);
+          await confirm(result, changes);
         } catch (e) {
           if (!(e instanceof Unconfirmed)) throw e;
           return { ...result, text: result.text + '\n' + e.message };
