@@ -30,14 +30,14 @@ Rename == LET to == IF file = "main" THEN "intro" ELSE "main"
 Delete == /\ pending = 0 /\ file' = "" /\ tab' = "" /\ pin' = ""
           /\ kept' = FALSE /\ selected' = IF selected = "tab" THEN "" ELSE selected
           /\ UNCHANGED <<component,title,pending>>
-Close == /\ tab # "" /\ pending = 0 /\ tab' = ""
+Close == /\ tab # "" /\ tab' = ""
          /\ selected' = IF selected = "tab" THEN "" ELSE selected
          /\ UNCHANGED <<file,title,pin,component,pending,kept>>
 Reopen == /\ pin # "" /\ tab' = pin /\ selected' = "tab"
           /\ UNCHANGED <<file,title,pin,component,pending,kept>>
 Pin == /\ tab # "" /\ pin' = tab /\ kept' = TRUE
        /\ UNCHANGED <<file,title,tab,selected,component,pending>>
-PickComponent == /\ pending = 0 /\ component' = "components/main.tsx" /\ selected' = "component"
+PickComponent == /\ component' = "components/main.tsx" /\ selected' = "component"
                  /\ UNCHANGED <<file,title,tab,pin,pending,kept>>
 Untitle == /\ title' = "" /\ UNCHANGED <<file,tab,pin,selected,component,pending,kept>>
 Edit == /\ selected = "tab" /\ pending < 2 /\ pending' = pending + 1
@@ -49,7 +49,7 @@ Studio == /\ screen = "studio" /\ file # "" /\ UNCHANGED <<screen,layout,editor>
 Next == Create \/ Setup \/ Finish \/ Studio
 Spec == Init /\ [][Next]_vars
 Current == /\ tab \in {"",file} /\ pin \in {"",file} /\ (kept <=> pin # "")
-           /\ (selected = "tab" => tab # "") /\ (pending > 0 => selected = "tab")
+           /\ (selected = "tab" => tab # "") /\ (pending > 0 => file # "")
            /\ (selected = "component" => component = "components/main.tsx")
 Label(path) == IF path = component THEN "main" ELSE IF title = "" THEN path ELSE title
 Titles == /\ (tab # "" => Label(tab) = IF title = "" THEN file ELSE title)

@@ -1,3 +1,4 @@
+import { runRpcOperation } from '../ops/operation.ts';
 // get_composition, set_format and delete_composition on a TSX composition (ops/registry/tsx-compositions.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,7 +72,7 @@ test('rename moves a TSX composition to its new name, and what imports it follow
 
 test('an edit from before an offline rename cannot write the replacement at the original path', async () => {
   const { dir, ctx } = project();
-  const read = async () => registry.run('info', {}, ctx) as Promise<import('../core/project-info.ts').ProjectInfo>;
+  const read = () => runRpcOperation('info', {}, ctx);
   const origin = (await read()).tsxOrigins?.['compositions/film.tsx'];
   const file = path.join(dir, 'compositions/film.tsx');
   await registry.run('rename', { kind: 'composition', from: 'film', to: 'intro' }, ctx);
@@ -87,3 +88,57 @@ test('an edit from before an offline rename cannot write the replacement at the 
   await registry.run('set_tsx_attr', { ...edit, path: 'compositions/intro.tsx' }, ctx);
   assert.match(fs.readFileSync(path.join(dir, 'compositions/intro.tsx'), 'utf8'), /x=\{11\}/);
 });
+
+const operations = ['new_composition', 'rename', 'delete_composition', 'info', 'history', 'set_tsx_attr', 'read_tsx'] as const;
+for (const seed of [811, 812])
+  test('composition origins under real operations, seed ' + seed, async () => {
+    const { ctx } = project();
+    const seen = new Set<string>();
+    const run = (op: (typeof operations)[number], input: object) => {
+      seen.add(op);
+      return registry.run(op, input, ctx);
+    };
+    const info = () => {
+      seen.add('info');
+      return runRpcOperation('info', {}, ctx);
+    };
+    let state = seed;
+    const pick = <T>(list: T[]) => list[(state = (Math.imul(state, 1664525) + 1013904223) >>> 0) % list.length]!;
+    const file = (name: string) => 'compositions/' + name + '.tsx';
+    const names = ['red', 'blue', 'green', 'yellow'];
+    const live = new Map<string, string>();
+    const retired = new Set<string>();
+    const start = (await info()).tsxOrigins?.[file('film')];
+    assert.ok(start);
+    live.set('film', start);
+    for (let i = 0; i < 48; i++) {
+      const free = names.filter((n) => !live.has(n));
+      const occupied = [...live.keys()];
+      const from = pick(occupied);
+      const to = pick(free);
+      const op = pick(operations);
+      if (op === 'new_composition' && to) {
+        await run(op, { name: to, tsx: true });
+        const id = (await info()).tsxOrigins?.[file(to)];
+        assert.ok(id && !retired.has(id) && ![...live.values()].includes(id));
+        live.set(to, id);
+      } else if (op === 'rename' && to) {
+        await run(op, { kind: 'composition', from, to });
+        live.set(to, live.get(from)!);
+        live.delete(from);
+      } else if (op === 'delete_composition' && occupied.length > 1) {
+        await run(op, { name: from });
+        retired.add(live.get(from)!);
+        live.delete(from);
+      } else if (op === 'set_tsx_attr') {
+        const edit = { path: file(from), element: from, attr: 'width', value: '{' + (1400 + i * 2) + '}' };
+        if (retired.size) await assert.rejects(run(op, { ...edit, ifOrigin: pick([...retired]) }), /changed/);
+        await run(op, { ...edit, ifOrigin: live.get(from) });
+      } else if (op === 'read_tsx') await run(op, { path: file(from), ifOrigin: live.get(from) });
+      else if (op === 'history') await run(op, { limit: 2 });
+      const now = await info();
+      for (const [name, id] of live) assert.equal(now.tsxOrigins?.[file(name)], id, 'step ' + i + ' ' + op);
+      for (const name of [...names, 'film']) if (!live.has(name)) assert.equal(now.tsxOrigins?.[file(name)], undefined);
+    }
+    assert.deepEqual(seen, new Set(operations));
+  });
