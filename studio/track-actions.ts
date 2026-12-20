@@ -3,8 +3,8 @@
 // Which scopes have them, and their keys, are the presets' (presets/keys/*.json).
 import { t as tr, type Translations } from 'nsh/i18n';
 import type { Action } from './key-presets';
-import { insertGap, nudgePicked, pickForward, pickUnder, rippleTrimToPlayhead } from './features/timeline-quick';
 import { pressEdgeFollow } from './features/timeline-edge-follow';
+import { insertGap, nudgePicked, pickForward, pickUnder, rippleTrimToPlayhead } from './features/timeline-quick';
 import { pasteInsert } from './features/timeline-paste';
 import { separatePicked, timelineTool } from './features/timeline-tools';
 import { nestClips, nestable } from './features/precompose';
