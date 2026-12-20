@@ -11,7 +11,12 @@ export function stageStyles(html: string, page: URL): string[] {
 
 export function sourceChars(files: Record<string, string>) {
   const chars = new Set<number>();
-  for (const text of Object.values(files)) for (const ch of text) chars.add(ch.codePointAt(0)!);
+  for (const text of Object.values(files)) {
+    // A leading description can mention glyphs the layer never draws. Once code begins,
+    // even a line starting with // can belong to a template literal or JSX text.
+    const body = text.replace(/^(?:\s*\/\/[^\r\n\u2028\u2029]*)+/, '');
+    for (const ch of body) chars.add(ch.codePointAt(0)!);
+  }
   return chars;
 }
 

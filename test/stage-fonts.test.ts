@@ -22,3 +22,16 @@ test('a later source can request additional font subsets, including from package
   assert.ok(coversSource([[0x4e00, 0x9fff]], next));
   assert.ok(coversSource([[0x1f600, 0x1f600]], next));
 });
+
+test('button documentation does not download emoji, but visible arrows and emoji still do', () => {
+  const emoji: [number, number][] = [
+    [0x2194, 0x2199],
+    [0x1f600, 0x1f600],
+  ];
+  const button = '\uFEFF// sizes\r\n  // round ↔ square\r\n\nexport default <Text text="Get started" />';
+  assert.equal(coversSource(emoji, sourceChars({ 'button.tsx': button })), false);
+  for (const text of ['↔', '😀']) {
+    const source = 'export const label = `first line\n// ' + text + '`';
+    assert.ok(coversSource(emoji, sourceChars({ 'button.tsx': button, 'label.tsx': source })));
+  }
+});
