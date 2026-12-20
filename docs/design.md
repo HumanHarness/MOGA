@@ -192,6 +192,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/number-precision.ts`
   - `core/tsx-dependencies.ts`
   - `core/tsx-time.ts`
+  - `core/tsx-split.ts`
   - `core/tsx-clip-edit.ts`
   - `core/tsx-tracks.ts`
   - `core/captions.ts`

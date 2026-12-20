@@ -314,7 +314,10 @@ export const tsxMove = (ctx: Context, rel: string, i: TsxTimelineInput & { eleme
   onTracks(ctx, rel) ? trackMove(ctx, rel, i) : tsxMoveElements(ctx, rel, i);
 export const tsxTrim = (ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) =>
   onTracks(ctx, rel) ? trackTrim(ctx, rel, i) : tsxTrimElements(ctx, rel, i);
-export const tsxSplit = (ctx: Context, rel: string, i: { element: string; at: Time }) =>
+export const tsxSplit = (ctx: Context, rel: string, i: { element: string; at: Time; base?: string }) =>
   onTracks(ctx, rel) ? trackSplit(ctx, rel, i) : tsxSplitElement(ctx, rel, i);
-export const tsxDelete = (ctx: Context, rel: string, i: { elements: string[]; ripple?: boolean }) =>
-  onTracks(ctx, rel) ? trackDelete(ctx, rel, i) : tsxDeleteElements(ctx, rel, i);
+export function tsxDelete(ctx: Context, rel: string, i: { elements: string[]; ripple?: boolean; cut?: boolean; base?: string }) {
+  if (!onTracks(ctx, rel)) return tsxDeleteElements(ctx, rel, i);
+  if (i.cut) throw new Error('cut is for layer compositions');
+  return trackDelete(ctx, rel, i);
+}
