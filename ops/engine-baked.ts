@@ -163,26 +163,31 @@ export function keptFrames(projectDir: string, names: string[], kind: BakedKind 
 }
 
 /** Keeps a baked frame: written beside its name and renamed onto it, so a reader never finds half a file; then the
- * folder is kept within `budget` (the preview's bake budget; at most a tab's in a browser). */
-export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Array, inTab = false, kind: BakedKind = 'engine'): void {
+ * folder is kept within `budget` (the preview's bake budget; at most a tab's in a browser). Returns true only if the frame survived pruning. */
+export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Array, inTab = false, kind: BakedKind = 'engine'): boolean {
   const file = bakedFramePath(projectDir, name, kind);
   if (!file) throw new Error(`not a baked frame's name: ${name}`);
   if (!bytes.length || bytes.length > MOST) throw new Error(`a baked frame of ${bytes.length} bytes`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
-  fs.writeFileSync(tmp, bytes);
+  let renamed = false;
   try {
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    // a name is a key of everything the frame draws, so a file kept under it already is this frame: on Windows it
-    // cannot be renamed onto while a reader holds it open, and needs no replacing
-    if (!fs.existsSync(file)) throw e;
-    usedBakedFrame(file);
+    fs.writeFileSync(tmp, bytes);
+    try {
+      fs.renameSync(tmp, file);
+      renamed = true;
+    } catch (e) {
+      // A Windows reader can prevent replacement. A damaged frame also has the right name.
+      if (fs.statSync(file, { throwIfNoEntry: false })?.size !== bytes.length || !fs.readFileSync(file).equals(bytes)) throw e;
+      usedBakedFrame(file);
+    }
+  } finally {
+    if (!renamed) fs.rmSync(tmp, { force: true });
   }
   const out = path.join(projectDir, 'out');
   const as = kind === 'engine' ? 'baked' : 'pages';
   noteHeld(out, as, pruneBakedFrames(projectDir, within(out, as, budgetOf(kind, inTab)), kind).bytes);
+  return fs.existsSync(file);
 }
 
 /** A baked frame was read: its time is now, so the frames used longest ago go first past the budget. */

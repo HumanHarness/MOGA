@@ -14,16 +14,19 @@ Callback == /\ phase \in {"poll", "encode"} /\ mapped = "pending"
             /\ UNCHANGED <<phase, file, remembered, lost>>
 PollDone == /\ phase = "poll" /\ phase' = "encode"
             /\ UNCHANGED <<mapped, file, remembered, lost>>
-Finish == /\ phase = "encode" /\ (WaitForMap => mapped # "pending")
+Finish(result) ==
+          /\ phase = "encode" /\ (WaitForMap => mapped # "pending")
           /\ phase' = "idle"
-          /\ file' \in (IF mapped = "ok" THEN BOOLEAN ELSE {FALSE})
-          /\ remembered' = (~CheckPut \/ file')
+          /\ (mapped # "ok" => result = "failed")
+          /\ file' = (result \in {"stored", "identical"})
+          /\ remembered' = (file' \/ (~CheckPut /\ result \in {"pruned", "corrupt"}))
           /\ lost' = (mapped = "pending")
           /\ UNCHANGED mapped
 PrunedMiss == /\ phase = "idle" /\ file
               /\ file' = FALSE /\ remembered' = FALSE
               /\ UNCHANGED <<phase, mapped, lost>>
-Next == Keep \/ Callback \/ PollDone \/ Finish \/ PrunedMiss
+Next == Keep \/ Callback \/ PollDone \/ PrunedMiss
+        \/ (\E result \in {"stored", "identical", "pruned", "corrupt", "failed"} : Finish(result))
 Spec == Init /\ [][Next]_vars
 CallbackObserved == ~lost
 Retryable == phase = "idle" => remembered = file

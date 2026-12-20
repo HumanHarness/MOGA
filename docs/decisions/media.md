@@ -323,7 +323,8 @@ thread: the copy back from the GPU is waited for and the frame encoded and hande
 most three frames (`IN_FLIGHT`, 33 MB each at 4K) are on their way; one kept while that many are is written the
 next time it is shown from memory. The writer waits for the map callback even after the GPU submission completes.
 Another thread polling the device can still be delivering that callback. Only a successful store write counts as
-written. A failed copy or write leaves the frame eligible for another attempt on its next showing
+written. The server confirms a PUT with 204 only after pruning. If Windows prevents replacement, the existing
+file must match byte for byte. A failed copy or write leaves the frame eligible for another attempt on its next showing
 (`formal/frame-disk/FrameWrite.tla`). `moga-play` and tests keep them in a folder of their own (`disk::Folder`). While the preview rests, the stage
 fills the frames of the seconds that played slow, nearest the playhead first, as the web version bakes them
 (`playback::Heavy`): a second is heavy when more than a tenth of its frames took longer than their time (exact) or

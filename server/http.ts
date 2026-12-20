@@ -261,8 +261,8 @@ export function createHandler(
         if (req.method === 'PUT') {
           const chunks: Buffer[] = [];
           for await (const c of req) chunks.push(c as Buffer);
-          putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
-          return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
+          const saved = putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
+          return void res.writeHead(saved ? 204 : 507, { 'cache-control': 'no-store' }).end();
         }
         const f = bakedFramePath(project.dir, name, kind);
         if (!f || !sendFile(res, f)) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
