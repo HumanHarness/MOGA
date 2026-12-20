@@ -707,8 +707,9 @@ test("an insert at a frame inside a nested composition's clip cuts it into two w
   assert.deepEqual([p.clip('nest-2').children[0]!.id, p.clock('nest-2').id, p.clock('nest-2').children[0]!.id], ['fit', 'clock', 'c']);
   assert.equal(p.clock('nest').attrs.duration, '{0.5}');
   assert.equal(p.clock('nest-2').attrs.start, '{7}');
-  // its remapped time keeps its keys, which move with it: at its start it plays 1.5 s in
-  assert.match(p.clock('nest-2').attrs.time!, /at: -0\.5, value: 1\b/);
+  // its remapped time splits its keys at the cut: the first ends at 1.5 s, the second starts at local 0 playing 1.5 s in
+  assert.match(p.clock('nest').attrs.time!, /at: 0\.5, value: 1\.5\b/);
+  assert.match(p.clock('nest-2').attrs.time!, /at: 0, value: 1\.5\b/);
   assert.equal(p.clock('nest-2').children[0]!.attrs.offset, undefined);
   assert.equal(overlapIn(p.tree()), null);
 });

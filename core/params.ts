@@ -572,6 +572,25 @@ export function splitStop(stops: Stop[], t: number, fps: number, mix: (a: unknow
   return put({ t: at, v: here, ...(b.ease !== undefined ? { ease: b.ease } : {}) }, b);
 }
 
+/** Divides a param's stops at frame `rel` (seconds `relS`) into left and right halves for `split_element`. */
+export function splitParamStops(
+  stops: Stop[],
+  rel: number,
+  relS: number,
+  fps: number,
+  mix: (a: unknown, b: unknown, p: number) => unknown,
+  here: unknown,
+): { left: Stop[]; right: Stop[] } {
+  const f = (s: Stop) => Math.round(s.t * fps);
+  if (f(stops[stops.length - 1]!) < rel) return { left: stops, right: [{ t: 0, v: here ?? stops[stops.length - 1]!.v }] };
+  if (f(stops[0]!) > rel) return { left: [{ t: 0, v: here ?? stops[0]!.v }], right: stops.map((s) => ({ ...s, t: (f(s) - rel) / fps })) };
+  const both = splitStop(stops, relS, fps, mix, here);
+  return {
+    left: both.filter((s) => f(s) <= rel),
+    right: both.filter((s) => f(s) >= rel).map((s, k) => ({ ...s, t: (f(s) - rel) / fps, ...(k === 0 ? { ease: undefined } : {}) })),
+  };
+}
+
 /** The tokens a list of params needs to be drawn between its keyframes by anyone else (the Studio works out the values
  * at the playhead itself): those its values and stops name, and the curve a stop that names none moves on. */
 export function paramTokens(params: { value?: unknown; stops?: Stop[] }[], tokens: Tokens): Tokens {

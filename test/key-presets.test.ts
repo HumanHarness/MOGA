@@ -119,10 +119,27 @@ test('the products match their own documented keys for what MOGA has', () => {
   assert.equal(k('jianying', 'tracks', 'magnetic'), 'p');
   // After Effects: Ctrl/Cmd+Shift+D splits a layer, Alt+[ and ] trim, [ and ] move, B and N set the work area
   assert.equal(k('aftereffects', 'layers', 'split'), 'mod+shift+d');
+  assert.equal(k('aftereffects', 'layers', 'split-2'), null);
   assert.equal(k('aftereffects', 'layers', 'trim-head'), 'alt+[');
   assert.equal(k('aftereffects', 'layers', 'move-tail'), ']');
   assert.equal(k('aftereffects', 'layers', 'mark-in'), 'b');
   assert.equal(k('aftereffects', 'layers', 'shuttle-back'), null);
+  // Forward Delete (delete-2) works across presets without clashing with Resolve's Windows/Linux Delete
+  for (const preset of ['moga', 'jianying', 'premiere', 'finalcut']) {
+    assert.equal(k(preset, 'tracks', 'delete-2', PLATFORMS[0]), 'delete');
+    assert.equal(k(preset, 'tracks', 'delete-2', PLATFORMS[1]), 'delete');
+  }
+  assert.equal(k('resolve', 'tracks', 'delete-2', PLATFORMS[0]), 'delete');
+  assert.equal(k('resolve', 'tracks', 'delete-2', PLATFORMS[1]), null);
+  for (const preset of ['moga', 'aftereffects']) {
+    assert.equal(k(preset, 'layers', 'delete-2', PLATFORMS[0]), 'delete');
+    assert.equal(k(preset, 'layers', 'delete-2', PLATFORMS[1]), 'delete');
+  }
+  // Cut (Ctrl/Cmd+X) everywhere, and AE-style layer split (Ctrl/Cmd+Shift+D) in MOGA's default layer preset
+  assert.equal(presetKeys('all', 'cut', PRESETS, {}, PLATFORMS[0]!), 'mod+x');
+  assert.equal(presetKeys('all', 'cut', PRESETS, {}, PLATFORMS[1]!), 'mod+x');
+  assert.equal(presetKeys('layers', 'split-2', PRESETS, {}, PLATFORMS[0]!), 'mod+shift+d');
+  assert.equal(presetKeys('layers', 'split-2', PRESETS, {}, PLATFORMS[1]!), 'mod+shift+d');
 });
 
 test("剪映's keys are the track compositions' until a preset is chosen, MOGA's elsewhere", () => {

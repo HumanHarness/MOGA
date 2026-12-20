@@ -23,7 +23,7 @@ import { transcribeEntries } from './transcribe';
 import { clipCaptions } from './captions';
 import { pickLayer } from './feedback';
 import { splitPicked, trimToPlayhead } from './timeline-split';
-import { copyPicked, duplicatePicked } from './timeline-paste';
+import { copyPicked, cutPicked, duplicatePicked } from './timeline-paste';
 import { deletePicked } from './delete-elements';
 import { labelOfClip } from './timeline-looks';
 import { layerName } from './labels';
@@ -86,6 +86,7 @@ export function clipMenu(c: RowClip, locked: boolean, w = here()): MenuEntries {
       testID: `menu-clip-trim-tail-${c.element}`,
     },
     { type: 'separator' },
+    { label: tr('timeline.clip_cut'), icon: 'scissors', shortcut: keysFor('cut'), onSelect: on(() => cutPicked(w)), testID: `menu-clip-cut-${c.element}` },
     { label: tr('timeline.clip_copy'), icon: 'copy', shortcut: keysFor('copy'), onSelect: on(copyPicked), testID: `menu-clip-copy-${c.element}` },
     {
       label: tr('timeline.clip_duplicate'),

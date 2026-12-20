@@ -20,6 +20,7 @@
       "time-zoom-out": "mod+minus",
       "time-zoom-fit": "shift+z",
       "delete": "alt+mod+backspace",
+      "delete-2": "delete",
       "ripple-delete": "backspace",
       "split": "mod+b",
       "trim-head": "alt+[",

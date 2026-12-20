@@ -164,6 +164,32 @@ export function copyPickedKeys(picked: ReadonlySet<string> = keyPicked()): boole
   return true;
 }
 
+/** ⌘X with keyframes picked: copies them for ⌘V and deletes them in one change. False when none are picked. */
+export function cutPickedKeys(w = here(), picked: ReadonlySet<string> = keyPicked()): boolean {
+  const r = rows();
+  if (!picked.size || !r) return false;
+  const fps = r.fps;
+  const copied = [...picked].map(keyOf).flatMap((k) => {
+    const p = keyParams()[k.element];
+    const stop = p?.params.find((x) => x.name === k.name)?.stops?.find((s) => Math.round(s.t * fps) === k.frame);
+    if (!p || !stop) return [];
+    return [{ element: k.element, name: k.name, at: Math.round(p.start * fps) + k.frame, v: stop.v, ...(stop.ease !== undefined ? { ease: stop.ease } : {}) }];
+  });
+  if (!copied.length) return false;
+  const base = r.version ? { base: r.version } : {};
+  void rpc('delete_keyframes', { composition: timelineComposition(), keys: keysInput(picked, fps), ...base }, w).then(
+    () =>
+      w.run(() => {
+        keyPicked.set(new Set([...keyPicked()].filter((id) => !picked.has(id))));
+        keyClip.set(copied);
+        tell(tr('timeline.keys_cut', { count: copied.length }));
+        return refresh();
+      }),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
+  );
+  return true;
+}
+
 /** ⌘V: the copied keyframes pasted at the playhead, the earliest there, one change (paste_keyframes); picked after.
  * False when none are copied. */
 export function pasteKeys(w = here()): boolean {

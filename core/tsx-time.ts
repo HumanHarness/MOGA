@@ -10,6 +10,9 @@ import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { isDiscrete, trackKind } from './tsx-inputs.ts';
 import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { sourceOf, textSource, valueAt, valueOf, type Stop } from './tsx-values.ts';
+import { splitBezier } from './params.ts';
+import { clamp, spring } from './core.ts';
+import { namedEase } from './eases.ts';
 import type { Refusal } from './error-code.ts';
 
 /** One timeline edit. Times are seconds on the composition's clock; `by` is signed seconds. */
@@ -99,6 +102,254 @@ export function spanOf(els: TsxEl[], at: number, end: number, rate = 1): [number
 const num = (n: number) => `{${round(n)}}`;
 // Keep cut times exact. Rounding a frame boundary up to six decimals can delay the cut by one frame.
 const clipTime = (el: TsxEl, n: number) => (el.tag === 'Camera' ? `{${n}}` : num(n));
+
+type Bezier = [number, number, number, number];
+
+const EASE_TOKENS: Record<string, Bezier> = {
+  '{md.sys.motion.easing.emphasized}': [0.2, 0, 0, 1],
+  '{md.sys.motion.easing.emphasized-decelerate}': [0.05, 0.7, 0.1, 1],
+  '{md.sys.motion.easing.emphasized-accelerate}': [0.3, 0, 0.8, 0.15],
+  '{md.sys.motion.easing.standard}': [0.2, 0, 0, 1],
+  '{md.sys.motion.easing.standard-decelerate}': [0, 0, 0, 1],
+  '{md.sys.motion.easing.standard-accelerate}': [0.3, 0, 1, 1],
+  '{md.sys.motion.easing.linear}': [0, 0, 1, 1],
+};
+
+const SPRING_TOKENS: Record<string, { k: number; z: number }> = {
+  '{md.sys.motion.spring.expressive.spatial.fast}': { k: 800, z: 0.6 },
+  '{md.sys.motion.spring.expressive.spatial.default}': { k: 380, z: 0.8 },
+  '{md.sys.motion.spring.expressive.spatial.slow}': { k: 200, z: 0.8 },
+  '{md.sys.motion.spring.expressive.effects.fast}': { k: 3800, z: 1 },
+  '{md.sys.motion.spring.expressive.effects.default}': { k: 1600, z: 1 },
+  '{md.sys.motion.spring.expressive.effects.slow}': { k: 800, z: 1 },
+  '{md.sys.motion.spring.standard.spatial.fast}': { k: 1400, z: 0.9 },
+  '{md.sys.motion.spring.standard.spatial.default}': { k: 700, z: 0.9 },
+  '{md.sys.motion.spring.standard.spatial.slow}': { k: 300, z: 0.9 },
+  '{md.sys.motion.spring.standard.effects.fast}': { k: 3800, z: 1 },
+  '{md.sys.motion.spring.standard.effects.default}': { k: 1600, z: 1 },
+  '{md.sys.motion.spring.standard.effects.slow}': { k: 800, z: 1 },
+};
+
+const EXACT_CUBIC: Record<string, Bezier> = {
+  in: [1 / 3, 0, 2 / 3, 0],
+  out: [1 / 3, 1, 2 / 3, 1],
+  inCubic: [1 / 3, 0, 2 / 3, 0],
+  outCubic: [1 / 3, 1, 2 / 3, 1],
+  inQuad: [1 / 3, 0, 2 / 3, 1 / 3],
+  outQuad: [1 / 3, 2 / 3, 2 / 3, 1],
+};
+
+/** Parses a CSS hex or rgb/rgba color into straight [r, g, b, a] in 0..1, or null. */
+function parseRgba(v: unknown): [number, number, number, number] | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(s);
+  if (hex) {
+    let h = hex[1]!;
+    if (h.length === 3 || h.length === 4) h = [...h].map((c) => c + c).join('');
+    const r = parseInt(h.slice(0, 2), 16) / 255;
+    const g = parseInt(h.slice(2, 4), 16) / 255;
+    const b = parseInt(h.slice(4, 6), 16) / 255;
+    const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
+    return [r, g, b, a];
+  }
+  const rgb = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(s);
+  if (rgb) {
+    return [Number(rgb[1]) / 255, Number(rgb[2]) / 255, Number(rgb[3]) / 255, rgb[4] === undefined ? 1 : Number(rgb[4])];
+  }
+  return null;
+}
+
+/** Mixes two TSX keyframe values at progress `p` (premultiplied sRGB for colors, matching engine KeySpace::Srgb). */
+function mixStopValue(a: Stop['value'], b: Stop['value'], p: number): Stop['value'] {
+  if (typeof a === 'number' && typeof b === 'number') return round(a + (b - a) * p);
+  const ca = parseRgba(a);
+  const cb = parseRgba(b);
+  if (ca && cb) {
+    const t = clamp(p, 0, 1);
+    const pa = [ca[0] * ca[3], ca[1] * ca[3], ca[2] * ca[3], ca[3]];
+    const pb = [cb[0] * cb[3], cb[1] * cb[3], cb[2] * cb[3], cb[3]];
+    const pm = [0, 1, 2, 3].map((k) => pa[k]! + (pb[k]! - pa[k]!) * t);
+    const alpha = clamp(pm[3]!, 0, 1);
+    if (alpha <= 1e-6) return 'rgba(0, 0, 0, 0)';
+    const ch = [0, 1, 2].map((k) => Math.round(clamp(pm[k]! / alpha, 0, 1) * 255));
+    if (alpha >= 0.9999) return '#' + ch.map((x) => x.toString(16).padStart(2, '0')).join('');
+    return `rgba(${ch[0]}, ${ch[1]}, ${ch[2]}, ${+alpha.toFixed(4)})`;
+  }
+  if (a === b) return a;
+  return p < 0.5 ? a : b;
+}
+
+/** Cubic bezier representation of a Fritsch-Carlson auto-tangent smooth segment, matching engine/format keys.rs. */
+function smoothBezier(stops: Stop[], i: number): Bezier | null {
+  if (!stops.every((s) => typeof s.value === 'number')) return null;
+  const a = stops[i - 1]!,
+    b = stops[i]!;
+  const span = b.at - a.at;
+  const dv = (b.value as number) - (a.value as number);
+  if (span <= 1e-9 || Math.abs(dv) <= 1e-9) return null;
+  const slope = (k: number) => {
+    if (k === 0 || k + 1 >= stops.length) return 0;
+    const p = stops[k - 1]!,
+      c = stops[k]!,
+      n = stops[k + 1]!;
+    const left = ((c.value as number) - (p.value as number)) / Math.max(c.at - p.at, 1e-9);
+    const right = ((n.value as number) - (c.value as number)) / Math.max(n.at - c.at, 1e-9);
+    if (left * right <= 0) return 0;
+    const m = ((n.value as number) - (p.value as number)) / Math.max(n.at - p.at, 1e-9);
+    return Math.sign(m) * Math.min(Math.abs(m), 3 * Math.min(Math.abs(left), Math.abs(right)));
+  };
+  const third = span / 3;
+  return [1 / 3, (slope(i - 1) * third) / dv, 2 / 3, 1 - (slope(i) * third) / dv];
+}
+
+/** Parses a TSX ease into an exact cubic bezier when possible. */
+function bezierOf(ease: Stop['ease'], stops: Stop[], i: number): Bezier | null {
+  if (Array.isArray(ease) && ease.length === 4 && ease.every((n) => typeof n === 'number' && Number.isFinite(n))) return ease as Bezier;
+  if (typeof ease !== 'string') return null;
+  if (ease === 'smooth') return smoothBezier(stops, i);
+  if (EASE_TOKENS[ease]) return EASE_TOKENS[ease]!;
+  if (EXACT_CUBIC[ease]) return EXACT_CUBIC[ease]!;
+  const m = /^cubic-bezier\(\s*([^)]+)\s*\)$/.exec(ease);
+  if (m) {
+    const nums = m[1]!.split(',').map((x) => Number(x.trim()));
+    if (nums.length === 4 && nums.every(Number.isFinite) && nums[0]! >= 0 && nums[0]! <= 1 && nums[2]! >= 0 && nums[2]! <= 1) return nums as Bezier;
+  }
+  return null;
+}
+
+/** Evaluates a non-bezier TSX ease (spring token or named curve) at progress `u` and segment elapsed time `elapsed`. */
+function evalEase(ease: string, u: number, elapsed: number): number {
+  const sp = SPRING_TOKENS[ease];
+  if (sp) return spring(elapsed, sp.k, sp.z);
+  const aliased = ease === 'inOut' ? 'inOutCubic' : ease === 'in' ? 'inCubic' : ease === 'out' ? 'outCubic' : ease;
+  const fn = namedEase(aliased);
+  return fn ? fn(u) : u;
+}
+
+/** Splits a TSX attribute's keyframe stops at local time `cut`, preserving values, timing and curves across both halves. */
+export function splitStops(stops: Stop[], cut: number, discrete = false): { head: Stop[]; tail: Stop[] } {
+  const sorted = [...stops].sort((a, b) => a.at - b.at);
+  const cutAt = round(cut);
+  const rebase = (s: Stop): Stop => ({ ...s, at: round(s.at - cut) });
+  const withoutEase = (s: Stop, at: number): Stop => ({ at, value: s.value });
+
+  // Case 3: keyframe exactly at the split boundary
+  const exact = sorted.findIndex((s) => Math.abs(s.at - cut) < SAME);
+  if (exact >= 0) {
+    return {
+      head: sorted.slice(0, exact + 1),
+      tail: [withoutEase(sorted[exact]!, 0), ...sorted.slice(exact + 1).map(rebase)],
+    };
+  }
+
+  // Case 5: all keyframes strictly before the split -> second half holds final value at local time 0
+  if (sorted[sorted.length - 1]!.at < cut - SAME) {
+    return {
+      head: sorted,
+      tail: [{ at: 0, value: sorted[sorted.length - 1]!.value }],
+    };
+  }
+
+  // Case 6: all keyframes strictly after the split -> first half holds first value, second keeps rebased keyframes
+  if (sorted[0]!.at > cut + SAME) {
+    return {
+      head: [{ at: 0, value: sorted[0]!.value }],
+      tail: sorted.map(rebase),
+    };
+  }
+
+  // Case 4: animated segment crosses the split boundary (a.at < cut < b.at)
+  const i = sorted.findIndex((s) => s.at > cut);
+  const a = sorted[i - 1]!;
+  const b = sorted[i]!;
+  const isDiscreteStops = discrete || (!sorted.every((s) => typeof s.value === 'number') && (!parseRgba(a.value) || !parseRgba(b.value)));
+  if (isDiscreteStops || b.ease === 'hold') {
+    const holdEase = b.ease === 'hold' ? { ease: 'hold' as const } : {};
+    return {
+      head: [...sorted.slice(0, i), { at: cutAt, value: a.value, ...holdEase }],
+      tail: [{ at: 0, value: a.value }, ...sorted.slice(i).map(rebase)],
+    };
+  }
+
+  const span = b.at - a.at;
+  const u = clamp((cut - a.at) / span, 0, 1);
+  const bez = bezierOf(b.ease, sorted, i);
+  if (bez) {
+    const { p, left, right } = splitBezier(bez, u);
+    const mid = mixStopValue(a.value, b.value, p);
+    return {
+      head: [...sorted.slice(0, i), { at: cutAt, value: mid, ease: left }],
+      tail: [{ at: 0, value: mid }, { ...b, at: round(b.at - cut), ease: right }, ...sorted.slice(i + 1).map(rebase)],
+    };
+  }
+
+  if (b.ease === undefined || b.ease === 'linear') {
+    const mid = mixStopValue(a.value, b.value, u);
+    return {
+      head: [...sorted.slice(0, i), { at: cutAt, value: mid, ...(b.ease ? { ease: b.ease } : {}) }],
+      tail: [{ at: 0, value: mid }, ...sorted.slice(i).map(rebase)],
+    };
+  }
+
+  const p = evalEase(b.ease as string, u, cut - a.at);
+  const mid = mixStopValue(a.value, b.value, p);
+  return {
+    head: [...sorted.slice(0, i), { at: cutAt, value: mid, ease: b.ease }],
+    tail: [{ at: 0, value: mid }, ...sorted.slice(i).map(rebase)],
+  };
+}
+
+/** Splits every keyframed attribute of `el` at local time `cut` into head and tail attribute maps. */
+function splitAttrs(tree: TsxTree, el: TsxEl, cut: number): { head: Record<string, string>; tail: Record<string, string> } {
+  const head: Record<string, string> = {};
+  const tail: Record<string, string> = {};
+  for (const [k, src] of Object.entries(el.attrs)) {
+    const v = valueOf(src);
+    if (v.kind === 'keys') {
+      const discrete = isDiscrete(trackKind(tree, el, k, src) ?? '');
+      const parts = splitStops(v.stops, cut, discrete);
+      head[k] = canonValue(sourceOf({ ...v, stops: parts.head }));
+      tail[k] = canonValue(sourceOf({ ...v, stops: parts.tail }));
+    } else {
+      head[k] = src;
+      tail[k] = src;
+    }
+  }
+  return { head, tail };
+}
+
+/** Splits children of `el` at local time `cut`: nodes sharing `el`'s clock get their keyframes split on both halves;
+ * timed sub-elements inside a group keep their start on head and shift on tail. */
+function splitChildren(tree: TsxTree, el: TsxEl, cut: number): { head: TsxEl[]; tail: TsxEl[] } {
+  if (playsIn(el) && el.tag !== 'Video' && el.tag !== 'Audio' && el.tag !== 'Html') return { head: el.children, tail: el.children };
+  if (el.attrs.time !== undefined) return { head: el.children, tail: el.children };
+  const head: TsxEl[] = [];
+  const tail: TsxEl[] = [];
+  for (const c of el.children) {
+    const s = numberOf(c, 'start');
+    if (el.tag === 'Layer' || (s === undefined && c.attrs.duration === undefined && !playsIn(c))) {
+      const attrs = splitAttrs(tree, c, cut);
+      const kids = splitChildren(tree, c, cut);
+      head.push({ ...c, attrs: attrs.head, children: kids.head });
+      tail.push({ ...c, attrs: attrs.tail, children: kids.tail });
+    } else if (typeof s !== 'number' && s !== undefined) {
+      head.push(c);
+      tail.push(c);
+    } else {
+      head.push(c);
+      if (playsIn(c) && (s ?? 0) - cut < -SAME) {
+        const attrs = playedIn(c, { ...c.attrs, start: num(0) }, -((s ?? 0) - cut));
+        if (!('why' in attrs)) {
+          tail.push({ ...c, attrs });
+          continue;
+        }
+      }
+      tail.push({ ...c, attrs: { ...c.attrs, start: num((s ?? 0) - cut) } });
+    }
+  }
+  return { head, tail };
+}
 
 /** The element's keyframe lists, each shifted by `by` seconds (a head trim keeps them at their times). */
 export function shiftKeys(el: TsxEl, by: number): Record<string, string> {
@@ -249,6 +500,9 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const f = found(tree, [e.element]);
   if ('why' in f) return refuse(f);
   const { path, el } = f[0]!;
+  const locked = el.attrs.locked !== undefined ? valueOf(el.attrs.locked) : null;
+  if (locked?.kind === 'switch' && locked.on)
+    return refuse({ code: 'element/locked', args: { id: el.id }, why: `\`${el.id}\` is locked: unlock it first (set_layers locked false)` });
   const w = windowOf(tree, path);
   if ('why' in w) return refuse(w);
   const frame = 1 / fpsOf(tree);
@@ -260,13 +514,15 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const id = e.id ?? freeId(el.id, taken);
   if (taken.has(id)) return refuse(`\`${id}\` is taken`);
   const cut = e.at - w.start;
-  const head: TsxEl = { ...el, attrs: { ...el.attrs, duration: clipTime(el, cut) } };
-  const tailAttrs = playedIn(el, shiftKeys(el, -cut), cut);
+  const splitElAttrs = splitAttrs(tree, el, cut);
+  const kids = splitChildren(tree, el, cut);
+  const head: TsxEl = { ...el, attrs: { ...splitElAttrs.head, duration: clipTime(el, cut) }, children: kids.head };
+  const tailAttrs = playedIn(el, splitElAttrs.tail, cut);
   if ('why' in tailAttrs) return refuse(tailAttrs.why as string);
   tailAttrs.start = clipTime(el, e.at - w.parentStart);
   if (el.attrs.duration !== undefined) tailAttrs.duration = clipTime(el, end - e.at);
   // its children keep their ids: they are told apart by their path (core/tsx-attr.ts findElement)
-  const tail: TsxEl = { ...el, id, attrs: tailAttrs, children: shiftChildren(el, -cut) };
+  const tail: TsxEl = { ...el, id, attrs: tailAttrs, children: kids.tail };
   const place = (list: TsxEl[]) => list.flatMap((c) => (c.id === el.id ? [head, tail] : [c]));
   const root = parent.length ? swapAt(tree.root, parent, (p) => ({ ...p, children: place(p.children) })) : place(tree.root);
   return { ok: true, tree: { ...tree, root } };

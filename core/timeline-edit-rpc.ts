@@ -273,6 +273,11 @@ export const timelineEditInputs = {
       composition: { ...editFields.composition, description: 'The composition the copies go into' },
       base: editFields.base,
       from: { type: 'string', description: 'The composition the elements are in (default: the same one, as a duplicate)' },
+      from_version: {
+        type: 'string',
+        description:
+          'A history commit id to read `from` at (append `^` for its parent commit, e.g. right before a cut deleted the elements). Omit to read `from` as it is now.',
+      },
       elements: { ...editFields.elements, description: 'Element ids or names to copy (top-level), keeping their times to each other' },
       at: {
         type: 'number',

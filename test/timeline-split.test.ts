@@ -34,10 +34,17 @@ function frames(composition: string, id: string): Map<number, string> {
   }
   return out;
 }
-/** The same picture: numbers within a thousandth (the split's curves are written to six decimals). */
+/** The same picture: numbers within a thousandth (curves are written to six decimals), hex colors within 1/255 channel quantization. */
+const hexRgb = (s: unknown) => (typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s) ? [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) : null);
 const close = (a: string, b: string) => {
   const [x, y] = [JSON.parse(a), JSON.parse(b)] as unknown[][];
-  return x.every((v, k) => (typeof v === 'number' ? Math.abs(v - (y[k] as number)) < 1e-3 : JSON.stringify(v) === JSON.stringify(y[k])));
+  return x.every((v, k) => {
+    if (typeof v === 'number') return Math.abs(v - (y[k] as number)) < 1e-3;
+    const ca = hexRgb(v),
+      cb = hexRgb(y[k]);
+    if (ca && cb) return ca.every((c, j) => Math.abs(c - cb[j]!) <= 1);
+    return JSON.stringify(v) === JSON.stringify(y[k]);
+  });
 };
 
 test('split_element: cut in two at a moment, the copy above it starting there, keyframes divided, every frame as it was', async () => {
@@ -127,4 +134,49 @@ test('split_element: refused on a locked element, and on a stale base when the e
   const now = history.head(ctx.project)!.id;
   await run('set_layers', { composition: 'lk', elements: ['a'], label: 'red' });
   assert.equal((await run('split_element', { composition: 'lk', element: 'b', at: 1, base: now })).added, 'b-2');
+});
+
+test('split_element: JSON keyframes all-before, all-after, exact-at-cut, and color crossing preserve every frame', async () => {
+  await put('kf', {
+    version: 2,
+    meta,
+    elements: [
+      {
+        id: 'box',
+        type: 'shape',
+        start: 0,
+        end: 6,
+        props: { x: 10, y: 20, opacity: 1, fill: '#ff0000' },
+        anim: [
+          // all before split at 3
+          { prop: 'y', at: 0, from: 20, to: 120, ease: 'linear', dur: 1 },
+          // all after split at 3
+          { prop: 'x', at: 4, from: 50, to: 150, ease: 'linear', dur: 1 },
+          // color crossing split at 3
+          { prop: 'fill', at: 1, from: '#ff0000', to: '#0000ff', ease: 'linear', dur: 4 },
+        ],
+      },
+    ],
+  });
+  const before = frames('kf', 'box');
+  const r = await run('split_element', { composition: 'kf', element: 'box', at: 3 });
+  assert.equal(r.added, 'box-2');
+  const after = new Map([...frames('kf', 'box'), ...frames('kf', 'box-2')]);
+  assert.deepEqual([...after.keys()], [...before.keys()]);
+  for (const [f, v] of before) assert.ok(close(after.get(f)!, v), `frame ${f}: ${after.get(f)} != ${v}`);
+  // First half has no x keyframes after its end (at 0 holding 50); second half has rebased x at 1..2
+  const leftX = el('kf', 'box').anim!.filter((s) => s.prop === 'x');
+  assert.equal(leftX.length, 1);
+  assert.equal(leftX[0]!.at, 0);
+  assert.equal(leftX[0]!.to, 50);
+  const rightX = el('kf', 'box-2').anim!.filter((s) => s.prop === 'x');
+  assert.equal(rightX.length, 1);
+  assert.equal(rightX[0]!.at, 1);
+  assert.equal(rightX[0]!.from, 50);
+  assert.equal(rightX[0]!.to, 150);
+  // Second half holds final y=120 at local 0
+  const rightY = el('kf', 'box-2').anim!.filter((s) => s.prop === 'y');
+  assert.equal(rightY.length, 1);
+  assert.equal(rightY[0]!.at, 0);
+  assert.equal(rightY[0]!.to, 120);
 });

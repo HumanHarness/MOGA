@@ -3,6 +3,8 @@
 // core/timeline-edit-rpc.ts.
 import { mutateComposition } from './editing.ts';
 import { MG } from '../project.ts';
+import * as history from '../history.ts';
+import type { Context } from '../context.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { isTrackComposition, trackIssues, onLockedTrack, trackLocked } from '../../core/tracks.ts';
 import { checkBase, find, overwriteUnder, partId, placeAll, timeOf, type Placed } from './timeline-edit.ts';
@@ -56,6 +58,17 @@ export function liftFree(d: Doc, el: Layer, fps: number, bpm: number | undefined
   return el.track;
 }
 
+/** Resolves a history version reference (a commit id, or `<commitId>^` for its parent). */
+export function resolveVersion(ctx: Context, version: string): string {
+  if (version.endsWith('^')) {
+    const id = version.slice(0, -1);
+    const c = history.get(ctx.project, id);
+    if (!c.parent) throw new Error(`commit "${id}" has no parent`);
+    return c.parent;
+  }
+  return history.get(ctx.project, version).id;
+}
+
 export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
   rpcOperation('paste_elements', {
     fr: 'FR1',
@@ -66,7 +79,11 @@ export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
       if (i.insert) throw new Error('insert is for a TSX track composition: this one is in JSON (overwrite or free)');
       const target = ctx.project.get('compositions', i.composition) as Doc;
       const fromName = i.from ?? i.composition;
-      const source = fromName === i.composition ? target : (ctx.project.get('compositions', fromName) as Doc);
+      const source = i.from_version
+        ? (history.show(ctx.project, resolveVersion(ctx, i.from_version), `compositions/${fromName}.json`) as Doc)
+        : fromName === i.composition
+          ? target
+          : (ctx.project.get('compositions', fromName) as Doc);
       const c = ctx.project.compiled({ composition: i.composition });
       const { fps, bpm } = c.meta;
       const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
@@ -110,8 +127,9 @@ export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
           else delete el.track;
           return el;
         });
-        // a duplicate draws just above what it copies; a paste from elsewhere on top
-        const last = fromName === i.composition ? Math.max(...picked.map((p) => list.findIndex((l) => l.id === p.el.id))) : list.length - 1;
+        // a duplicate draws just above what it copies; a paste from elsewhere or after a cut lands on top
+        const indices = fromName === i.composition ? picked.map((p) => list.findIndex((l) => l.id === p.el.id)).filter((k) => k >= 0) : [];
+        const last = indices.length ? Math.max(...indices) : list.length - 1;
         list.splice(last + 1, 0, ...copies);
         for (const el of copies) {
           const p = placeAll(d, fps, bpm, length).get(el.id)!;

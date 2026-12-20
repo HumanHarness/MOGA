@@ -20,6 +20,7 @@
       "time-zoom-out": "minus",
       "time-zoom-fit": "\\",
       "delete": "backspace",
+      "delete-2": "delete",
       "ripple-delete": {
         "mac": "shift+backspace",
         "other": "shift+delete"

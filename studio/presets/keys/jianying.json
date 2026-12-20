@@ -21,6 +21,7 @@
       "time-zoom-out": "mod+minus",
       "time-zoom-fit": null,
       "delete": "backspace",
+      "delete-2": "delete",
       "ripple-delete": null,
       "split": "mod+b",
       "trim-head": "q",

@@ -331,6 +331,16 @@ shortcut.delete:
   de: 'Auswahl aus der Komposition löschen'
   fr: 'Supprimer la sélection de la composition'
   pt: 'Excluir da composição o que está selecionado'
+shortcut.delete_2:
+  en: 'Delete what is picked (other key)'
+  zh: '删除选中的元素（另一个键）'
+  zh-Hant: '刪除選中的元素（另一個鍵）'
+  ja: '選択した要素を削除（別のキー）'
+  ko: '선택한 요소 삭제(다른 키)'
+  es: 'Eliminar lo seleccionado (otra tecla)'
+  de: 'Auswahl löschen (andere Taste)'
+  fr: 'Supprimer la sélection (autre touche)'
+  pt: 'Excluir o que está selecionado (outra tecla)'
 shortcut.ui_zoom_in:
   en: 'Zoom In'
   zh: '放大界面'
@@ -421,6 +431,16 @@ shortcut.paste_keys:
   de: 'Kopiertes am Abspielkopf einfügen'
   fr: 'Coller ce qui a été copié à la tête de lecture'
   pt: 'Colar o que foi copiado no cursor'
+shortcut.cut:
+  en: 'Cut the picked keyframes or elements'
+  zh: '剪切选中的关键帧或元素'
+  zh-Hant: '剪下選取的關鍵影格或元素'
+  ja: '選択したキーフレームか要素を切り取り'
+  ko: '선택한 키프레임이나 요소 잘라내기'
+  es: 'Cortar los fotogramas clave o elementos elegidos'
+  de: 'Gewählte Keyframes oder Elemente ausschneiden'
+  fr: 'Couper les images clés ou éléments choisis'
+  pt: 'Recortar os quadros-chave ou elementos escolhidos'
 shortcut.copy:
   en: 'Copy the picked keyframes or elements'
   zh: '复制选中的关键帧或元素'
@@ -451,6 +471,16 @@ shortcut.split:
   de: 'Gewähltes Element am Abspielkopf teilen'
   fr: "Couper l'élément choisi à la tête de lecture"
   pt: 'Dividir o elemento escolhido no cursor'
+shortcut.split_2:
+  en: 'Split the picked layer at the playhead (other key)'
+  zh: '在播放头处分割选中的图层（另一个键）'
+  zh-Hant: '在播放頭處分割選取的圖層（另一個鍵）'
+  ja: '選択したレイヤーを再生ヘッドで分割（別のキー）'
+  ko: '선택한 레이어를 재생 헤드에서 분할(다른 키)'
+  es: 'Dividir la capa elegida en el cabezal (otra tecla)'
+  de: 'Gewählte Ebene am Abspielkopf teilen (andere Taste)'
+  fr: 'Couper le calque choisi à la tête de lecture (autre touche)'
+  pt: 'Dividir a camada escolhida no cursor (outra tecla)'
 shortcut.ripple_delete:
   en: 'Delete what is picked and close the gap'
   zh: '删除选中内容并合拢空隙'

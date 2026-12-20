@@ -7,16 +7,18 @@ import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { here, scoped } from '../scope';
-import { playhead, refresh, selection, tell, timelineComposition } from '../store';
+import { playhead, refresh, selection, tell, tellError, timelineComposition } from '../store';
 import { deletable } from './delete-elements';
-import { copyPickedKeys, keyClip } from './held-picked';
+import { clearHover } from './element-hover';
+import { copyPickedKeys, cutPickedKeys, keyClip } from './held-picked';
 import { rows } from './timeline-rows';
+import { magneticOn, trackOfElement } from './timeline-gaps';
 import { errorWords } from './error-words';
 
-/** The elements ⌘C copied, and the composition they are in, for ⌘V. */
-export const elementClip = scoped<{ from: string; elements: string[] } | null>(null);
+/** The elements ⌘C or ⌘X copied, and the composition (and history version when cut) they came from, for ⌘V. */
+export const elementClip = scoped<{ from: string; elements: string[]; from_version?: string } | null>(null);
 
-function paste(input: { from: string; elements: string[]; at?: number }, w = here(), insert = false) {
+function paste(input: { from: string; elements: string[]; from_version?: string; at?: number }, w = here(), insert = false) {
   const name = untracked(timelineComposition);
   if (!name) return;
   const r = untracked(rows);
@@ -64,12 +66,47 @@ export function copyPicked(): boolean {
   return true;
 }
 
+/** ⌘X: the picked keyframes, else the picked elements, kept for ⌘V and deleted in one change. False when nothing is picked. */
+export function cutPicked(w = here()): boolean {
+  if (cutPickedKeys(w)) {
+    elementClip.set(null);
+    return true;
+  }
+  const name = untracked(timelineComposition);
+  const ids = deletable(untracked(selection));
+  if (!name || !ids.length) return false;
+  const r = untracked(rows);
+  const ripple = r?.layout === 'tracks' && ids.every((id) => magneticOn(trackOfElement(id)));
+  void rpc('delete_elements', { composition: name, elements: ids, ...(ripple ? { ripple } : {}), ...(r?.version ? { base: r.version } : {}) }, w).then(
+    async () => {
+      w.run(() => {
+        clearHover();
+        selection.set(null);
+        if (r?.version) {
+          elementClip.set({ from: name, elements: ids, from_version: r.version });
+          keyClip.set([]);
+        }
+      });
+      await w.run(refresh);
+      w.run(() => {
+        const after = untracked(rows)?.version;
+        const fromVersion = after ? `${after}^` : (r?.version ?? undefined);
+        elementClip.set({ from: name, elements: ids, ...(fromVersion ? { from_version: fromVersion } : {}) });
+        keyClip.set([]);
+        tell(tr('timeline.cut', { count: ids.length }));
+      });
+    },
+    (e: unknown) => w.run(() => tellError(errorWords(e), e)),
+  );
+  return true;
+}
+
 /** ⌘V (when no keyframes are copied): the copied elements at the playhead, the earliest there. */
 export function pasteElements(w = here()): boolean {
   const c = untracked(elementClip);
   if (!c) return false;
   const fps = untracked(rows)?.fps ?? 30;
-  paste({ ...c, at: Math.round(untracked(playhead) * fps) / fps }, w);
+  paste({ ...c, at: Math.max(0, Math.round(untracked(playhead) * fps) / fps) }, w);
   return true;
 }
 
@@ -79,6 +116,6 @@ export function pasteInsert(w = here()): boolean {
   const c = untracked(elementClip);
   if (!c || untracked(rows)?.layout !== 'tracks') return false;
   const fps = untracked(rows)?.fps ?? 30;
-  paste({ ...c, at: Math.round(untracked(playhead) * fps) / fps }, w, true);
+  paste({ ...c, at: Math.max(0, Math.round(untracked(playhead) * fps) / fps) }, w, true);
   return true;
 }

@@ -47,7 +47,7 @@ import { closePickedGap, toggleMagnetic } from './features/timeline-gaps';
 import { moveLayer, moveToPlayhead, splitPicked, trimToPlayhead } from './features/timeline-split';
 import { shuttleBack, shuttleForward, shuttleStop } from './features/shuttle';
 import { TRACK_ACTIONS } from './track-actions';
-import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
+import { copyPicked, cutPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
@@ -118,6 +118,15 @@ export const keyLabel = (id: string) => {
 const RAIL_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 /** The action that presses the rail's switch at `index` (from 0), if it has one. */
 export const railAction = (index: number) => ACTIONS.find((a) => a.id === `rail-${index + 1}`);
+
+const labeled = (key: string, a: Omit<Action, 'label'>): Action => ({
+  ...a,
+  get label() {
+    return tr(key);
+  },
+});
+
+const deleteAction = () => void (undoPoint() || deleteFocusedKey() || deletePickedKeys() || closePickedGap() || deletePicked());
 
 export const ACTIONS: Action[] = [
   {
@@ -397,139 +406,33 @@ export const ACTIONS: Action[] = [
     run: () => setParamsView({ snap: !snapping() }),
   },
   // the timeline's time zoom (timeline-view.ts), as the keys of §7.6: = in, - out, \ the whole composition
-  {
-    id: 'time-zoom-in',
-    get label() {
-      return tr('shortcut.time_zoom_in');
-    },
-    run: zoomTimeIn,
-  },
-  {
-    id: 'time-zoom-out',
-    get label() {
-      return tr('shortcut.time_zoom_out');
-    },
-    run: zoomTimeOut,
-  },
-  {
-    id: 'time-zoom-fit',
-    get label() {
-      return tr('shortcut.time_zoom_fit');
-    },
-    run: fitTime,
-  },
-  {
-    id: 'delete',
-    get label() {
-      return tr('shortcut.delete');
-    },
-    // the Mac's delete key (Backspace elsewhere): the keyframe picked out on the play bar goes (key-edit.ts), else the
-    // keyframes picked on the timeline (held-picked.ts), else what is picked leaves the composition; one undo brings it
-    // back
-    run: () => void (undoPoint() || deleteFocusedKey() || deletePickedKeys() || closePickedGap() || deletePicked()),
-  },
-  {
-    id: 'ripple-delete',
-    get label() {
-      return tr('shortcut.ripple_delete');
-    },
-    // what is picked leaves the composition and, in a track composition, what comes after closes the gap
-    run: () => void (closePickedGap() || deletePicked({ ripple: true })),
-  },
-  {
-    id: 'layer-up',
-    get label() {
-      return tr('rail.move_up');
-    },
-    run: () => moveLayer('forward'),
-  },
-  {
-    id: 'layer-down',
-    get label() {
-      return tr('rail.move_down');
-    },
-    run: () => moveLayer('backward'),
-  },
-  {
-    id: 'trim-head',
-    get label() {
-      return tr('shortcut.trim_head');
-    },
-    // the picked element starts at the playhead (timeline-split.ts), as Alt+[ does in Premiere
-    run: () => void trimToPlayhead('head'),
-  },
-  {
-    id: 'trim-tail',
-    get label() {
-      return tr('shortcut.trim_tail');
-    },
-    run: () => void trimToPlayhead('tail'),
-  },
-  {
-    id: 'move-head',
-    get label() {
-      return tr('shortcut.move_head');
-    },
-    // the picked element moved so it starts at the playhead, its length kept (timeline-split.ts), as [ in After Effects
-    run: () => void moveToPlayhead('head'),
-  },
-  {
-    id: 'move-tail',
-    get label() {
-      return tr('shortcut.move_tail');
-    },
-    run: () => void moveToPlayhead('tail'),
-  },
+  labeled('shortcut.time_zoom_in', { id: 'time-zoom-in', run: zoomTimeIn }),
+  labeled('shortcut.time_zoom_out', { id: 'time-zoom-out', run: zoomTimeOut }),
+  labeled('shortcut.time_zoom_fit', { id: 'time-zoom-fit', run: fitTime }),
+  // the Mac's delete key (Backspace elsewhere) and Forward Delete: keyframe on play bar, else picked keyframes, else gap, else picked elements
+  labeled('shortcut.delete', { id: 'delete', run: deleteAction }),
+  labeled('shortcut.delete_2', { id: 'delete-2', run: deleteAction }),
+  // what is picked leaves the composition and, in a track composition, what comes after closes the gap
+  labeled('shortcut.ripple_delete', { id: 'ripple-delete', run: () => void (closePickedGap() || deletePicked({ ripple: true })) }),
+  labeled('rail.move_up', { id: 'layer-up', run: () => moveLayer('forward') }),
+  labeled('rail.move_down', { id: 'layer-down', run: () => moveLayer('backward') }),
+  // Alt+[ / Alt+]: trim head or tail to playhead; [ / ]: move head or tail to playhead
+  labeled('shortcut.trim_head', { id: 'trim-head', run: () => void trimToPlayhead('head') }),
+  labeled('shortcut.trim_tail', { id: 'trim-tail', run: () => void trimToPlayhead('tail') }),
+  labeled('shortcut.move_head', { id: 'move-head', run: () => void moveToPlayhead('head') }),
+  labeled('shortcut.move_tail', { id: 'move-tail', run: () => void moveToPlayhead('tail') }),
   ...TRACK_ACTIONS,
-  {
-    id: 'split',
-    get label() {
-      return tr('shortcut.split');
-    },
-    // the picked element cut in two at the playhead (timeline-split.ts), as B does in Premiere and DaVinci
-    run: () => void splitPicked(),
-  },
-  {
-    id: 'duplicate',
-    get label() {
-      return tr('shortcut.duplicate');
-    },
-    // what is picked, copied right after itself (timeline-paste.ts)
-    run: () => void duplicatePicked(),
-  },
-  {
-    id: 'group',
-    get label() {
-      return tr('shortcut.group');
-    },
-    // the picked layers in one group layer (timeline-group.tsx)
-    run: () => void groupPicked(),
-  },
-  {
-    id: 'ungroup',
-    get label() {
-      return tr('shortcut.ungroup');
-    },
-    // the picked layers' group layer taken away, the layers left where they are
-    run: () => void ungroupPicked(),
-  },
-  {
-    id: 'copy',
-    get label() {
-      return tr('shortcut.copy');
-    },
-    // the picked keyframes, else what is picked, kept for ⌘V (timeline-paste.ts); text selected on the page still copies
-    passThrough: true,
-    run: () => void copyPicked(),
-  },
-  {
-    id: 'paste-keys',
-    get label() {
-      return tr('shortcut.paste_keys');
-    },
-    // the keyframes copied, else the elements copied, at the playhead (held-picked.ts, timeline-paste.ts)
-    run: () => void (pasteKeys() || pasteElements()),
-  },
+  // B (and After Effects' Ctrl/⌘+Shift+D on layers): the picked element cut in two at the playhead (timeline-split.ts)
+  labeled('shortcut.split', { id: 'split', run: () => void splitPicked() }),
+  labeled('shortcut.split_2', { id: 'split-2', run: () => void splitPicked() }),
+  // what is picked, copied right after itself (timeline-paste.ts)
+  labeled('shortcut.duplicate', { id: 'duplicate', run: () => void duplicatePicked() }),
+  labeled('shortcut.group', { id: 'group', run: () => void groupPicked() }),
+  labeled('shortcut.ungroup', { id: 'ungroup', run: () => void ungroupPicked() }),
+  // ⌘X / ⌘C / ⌘V: picked keyframes, else picked elements; text selected on the page still cuts/copies
+  labeled('shortcut.cut', { id: 'cut', passThrough: true, run: () => void cutPicked() }),
+  labeled('shortcut.copy', { id: 'copy', passThrough: true, run: () => void copyPicked() }),
+  labeled('shortcut.paste_keys', { id: 'paste-keys', run: () => void (pasteKeys() || pasteElements()) }),
   {
     id: 'shape-tool',
     get label() {

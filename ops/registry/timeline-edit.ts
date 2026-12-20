@@ -1,7 +1,7 @@
 // The timeline's operations (docs/decisions/timeline.md §5), each one commit keeping §3; inputs: core/timeline-edit-rpc.ts.
 import { videoPath } from '../media-ids.ts';
 import { elementOf, mutateComposition, paramTarget } from './editing.ts';
-import { elementParams, paramSegments, splitStop, type ElementParams, type Stop } from '../../core/params.ts';
+import { elementParams, paramSegments, splitParamStops, type ElementParams, type Stop } from '../../core/params.ts';
 import { mixValue } from '../../core/core.ts';
 import { MG, type Project } from '../project.ts';
 import * as history from '../history.ts';
@@ -563,15 +563,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const cuts = params.flatMap((p) => {
         const stops = ('stops' in p ? (p.stops as Stop[]) : undefined) ?? [];
         if (!p.keyable || !stops.length) return [];
-        const both = splitStop(stops, relS, fps, mix, at[p.prop] ?? p.value);
-        const f = (s: Stop) => Math.round(s.t * fps);
-        return [
-          {
-            prop: p.prop,
-            left: both.filter((s) => f(s) <= rel),
-            right: both.filter((s) => f(s) >= rel).map((s, k) => ({ ...s, t: (f(s) - rel) / fps, ...(k === 0 ? { ease: undefined } : {}) })),
-          },
-        ];
+        return [{ prop: p.prop, ...splitParamStops(stops, rel, relS, fps, mix, at[p.prop] ?? p.value) }];
       });
       let added = '';
       mutateComposition(ctx, i.composition, (d) => {

@@ -22,6 +22,10 @@
         "mac": "backspace",
         "other": "delete"
       },
+      "delete-2": {
+        "mac": "delete",
+        "other": null
+      },
       "ripple-delete": {
         "mac": "shift+backspace",
         "other": "backspace"

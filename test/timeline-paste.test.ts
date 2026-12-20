@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
+import * as history from '../ops/history.ts';
 import type { Doc, Layer } from '../core/types.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -106,4 +107,36 @@ test('paste_elements into a layer composition: from another composition, on top,
   await assert.rejects(run('paste_elements', { composition: 'tc', from: 'lc', elements: ['p'], at: 16 }), /give track/);
   await run('paste_elements', { composition: 'tc', from: 'lc', elements: ['p'], at: 16, track: 'v2' });
   assert.equal(el('tc', 'p').track, 'v2');
+});
+
+test('paste_elements after cut (from_version) pastes on top with keyframes and supports multiple pastes', async () => {
+  await run('put_composition', {
+    name: 'cut_lc',
+    composition: {
+      version: 2,
+      meta,
+      elements: [
+        clip('bg', undefined, 0, 10),
+        clip('hero', undefined, 1, 4, { anim: [{ prop: 'x', at: 0, dur: 2, from: 0, to: 100, ease: 'linear' }] }),
+        clip('fg', undefined, 0, 10),
+      ],
+    },
+  });
+  await run('delete_elements', { composition: 'cut_lc', elements: ['hero'] });
+  const delCommit = history.head(ctx.project)!.id;
+  assert.deepEqual(
+    read('cut_lc').elements!.map((e) => e.id),
+    ['bg', 'fg'],
+  );
+  // Pasting the cut layer places it on top (after fg), keeping original id & keyframes
+  const first = await run('paste_elements', { composition: 'cut_lc', from: 'cut_lc', from_version: `${delCommit}^`, elements: ['hero'], at: 5 });
+  assert.deepEqual(first.elements, [{ element: 'hero', start: 5, end: 8 }]);
+  assert.deepEqual(
+    read('cut_lc').elements!.map((e) => e.id),
+    ['bg', 'fg', 'hero'],
+  );
+  assert.deepEqual(el('cut_lc', 'hero').anim, [{ prop: 'x', at: 0, dur: 2, from: 0, to: 100, ease: 'linear' }]);
+  // Pasting a second time still works and allocates a free id
+  const second = await run('paste_elements', { composition: 'cut_lc', from: 'cut_lc', from_version: `${delCommit}^`, elements: ['hero'], at: 9 });
+  assert.deepEqual(second.elements, [{ element: 'hero-2', start: 9, end: 12 }]);
 });
