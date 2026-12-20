@@ -24,8 +24,7 @@ import { paramLooks, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
 import { editTsx } from './tsx-open';
-import { sourceOf, valueOf } from '../../core/tsx-values.ts';
-import { attributes, keyEdit, tsxParams, type KeyAsk } from './tsx-keys';
+import { attributes, editParamKeys, tsxParams, type KeyAsk } from './tsx-keys';
 import { soundKinds } from './sound-menu';
 
 import type { Params, Param, Stop } from '../param-data';
@@ -412,9 +411,10 @@ function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, n
  * why it was refused; a change the list cannot take is said here, with why, and nothing is written. */
 function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string, v: unknown): Promise<boolean> {
   const p = untracked(params);
-  const at = p?.tsx === path ? p.params.find((y) => y.name === (input.name ?? name))?.node : undefined;
+  const x = p?.tsx === path ? p.params.find((y) => y.name === (input.name ?? name)) : undefined;
+  const at = x?.node;
   const tree = untracked(tsxOpen)?.tree;
-  if (!at || !tree) {
+  if (!p || !at || !tree) {
     undraftIf(name, v);
     return Promise.resolve(false);
   }
@@ -425,26 +425,8 @@ function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string
     undraftIf(name, v);
     return ok;
   };
-  const offset = at.offset ?? 0;
-  const x = p?.params.find((y) => y.name === (input.name ?? name));
-  if (input.ease && input.ease !== 'hold' && x && ['boolean', 'choice', 'text'].includes(x.type)) return Promise.resolve(done(false));
-  const r =
-    src !== undefined &&
-    x?.keyable &&
-    !['keys', 'source', 'ref'].includes(valueOf(src).kind) &&
-    (typeof input.value === 'string' || typeof input.value === 'boolean' || (typeof input.value === 'number' && Number.isFinite(input.value))) &&
-    input.t !== undefined &&
-    input.t >= offset
-      ? {
-          src: sourceOf({
-            kind: 'keys',
-            numeric: typeof input.value === 'number',
-            stops: [{ at: frameOf(input.t, p!.fps) / p!.fps - offset, value: input.value }],
-          }),
-        }
-      : src !== undefined
-        ? keyEdit(src, input, p!.fps, offset)
-        : ({ refused: 'not_keyed' } as const);
+  if (!item) return Promise.resolve(done(false));
+  const r = editParamKeys(x, src, input, p.fps);
   if ('refused' in r) {
     tell(tr(`preview.tsx_key_refused.${r.refused}`));
     return Promise.resolve(done(false));

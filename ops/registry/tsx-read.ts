@@ -1,5 +1,5 @@
 import { projectFindings } from '../tsx-rules.ts';
-import { rigControls } from '../../core/tsx-inputs.ts';
+import { attributes } from '../../core/tsx-properties.ts';
 import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
 import { reads } from '../../core/tsx-dependencies.ts';
 // The read operations on a TSX composition (compositions/<name>.tsx): what `timeline`, `elements_at` and `lint`
@@ -16,7 +16,7 @@ import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
 import { tsxFiles } from '../tsx-files.ts';
-import { instanceAttrs, trackKind, resting } from '../../core/tsx-inputs.ts';
+import { instanceAttrs, trackKind, resting, rigControls, keyable } from '../../core/tsx-inputs.ts';
 import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
@@ -25,7 +25,7 @@ import { numberOf } from '../../core/tsx-time.ts';
 import { isTrackTree, lanes, switchOf } from '../../core/tsx-tracks.ts';
 import { probeMedia, readAhead } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
-import { canSwitchDepth, inDepth, depthInfo } from '../../core/layer-depth.ts';
+import { canSwitchDepth, inDepth, depthInfo, visibleTransform } from '../../core/layer-depth.ts';
 import {
   tsxCameras,
   compileTsx,
@@ -273,7 +273,7 @@ const unitLook = (name: string) => {
   return u ? { step: u.step, ...(u.unit ? { unit: u.unit } : {}) } : {};
 };
 
-/** `element_params` for a TSX composition: each attribute written on the element, in the order written, with its type,
+/** `element_params` for a TSX composition: written attributes followed by the same defaults as the preview, with its type,
  * its value where it rests (as the compiler works it out; its source when it is not one value), and its numeric
  * keyframes ({ t, v }, as the file writes their times). With t (seconds from the element's start), now: each value
  * then. */
@@ -300,7 +300,8 @@ export async function tsxElementParams(
   const edges = dependencies(tree).edges.filter((e) => e.from.path === found.path.join('/') && e.kind === 'prop');
   const proposal = i.proposeMapping ? planMapping(tree, path, i.proposeMapping) : undefined;
   const rig = rigControls(el);
-  const params = Object.entries(instanceAttrs(el, tree))
+  const soundEffect = found.parent === 'Audio' || found.parent === 'Video';
+  const params = Object.entries(soundEffect ? instanceAttrs(el, tree) : attributes(el, tree))
     .filter(([name]) => name !== 'id')
     .map(([name, src]) => {
       const control = rig[name];
@@ -336,7 +337,7 @@ export async function tsxElementParams(
           : {}),
         ...(drives.length ? { drives } : {}),
         type: control?.type === 'choice' || control?.type === 'element' ? ('choice' as const) : (type ?? paramType(p).type),
-        keyable: !!type,
+        keyable: !!type && keyable(el.tag, name) && visibleTransform(tree, el, name),
         value: control?.type.startsWith('point')
           ? ['x', 'y', 'z'].slice(0, control.type === 'point2' ? 2 : 3).map((axis) => rest.get(name + '.' + axis)?.value)
           : (p?.value ?? resting(v) ?? src),
@@ -382,7 +383,7 @@ async function withEffectTable(tag: string, params: ElementParams['params']) {
       keyable: d.keys,
     };
     const at = params.findIndex((p) => p.name === d.id);
-    if (at >= 0) params[at] = { ...params[at]!, ...look };
+    if (at >= 0) params[at] = { ...params[at]!, ...look, keyable: params[at]!.keyable && d.keys };
     else params.push({ name: d.id, prop: d.id, type: 'number', value: d.defaultValue, ...look });
   }
   const c = kind.choice;

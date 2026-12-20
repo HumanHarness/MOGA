@@ -132,8 +132,8 @@ test('element_params lists the attributes written, with their type, value and ke
   assert.deepEqual([p.start, p.end], [1, 3]);
   assert.deepEqual(
     p.params.map((x) => x.name),
-    ['w', 'h', 'x', 'y', 'fill'],
-    'in the order written',
+    ['w', 'h', 'x', 'y', 'fill', 'scale', 'rotate', 'opacity', 'scaleX', 'scaleY'],
+    'in the order written, then unwritten transform values',
   );
   const x = p.params.find((q) => q.name === 'x')!;
   assert.equal(x.type, 'number');
@@ -408,4 +408,46 @@ test('CLI lint names the capped emitter once and clears the warning below capaci
   assert.match(warning, /spout.*10,000.*truncated.*oldest first/);
   fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), source);
   assert.match(lint(), /film: no lint issues/);
+});
+
+test('timeline layers expose the same resting values as preview and refuse keys on fixed choices', async () => {
+  const { ctx } = project(`export default (
+    <Composition id="film" width={720} height={480} fps={30} duration={4}>
+      <Camera id="cam" lens="50mm" shutter={120} />
+      <Null id="rig" />
+      <Group id="group" />
+      <Grade id="grade" exposure={0.2} />
+      <Text id="title" text="Hi" weight={500} rotate={t => 90*t} />
+      <Image id="photo" src="photo.png" />
+      <Video id="movie" src="movie.mp4" speed={2} pitch="keep" fadeOut={1} />
+      <Audio id="song" src="song.wav" />
+    </Composition>);`);
+  const read = async (element: string) => {
+    const p = (await registry.run('element_params', { composition: 'film', element }, ctx)) as ElementParams;
+    return new Map(p.params.map((x) => [x.name, x]));
+  };
+  for (const [element, name, value] of [
+    ['cam', 'focusDistance', 1000],
+    ['cam', 'lens', 1000],
+    ['rig', 'rotateX', 0],
+    ['group', 'opacity', 1],
+    ['grade', 'opacity', 1],
+    ['title', 'opacity', 1],
+    ['photo', 'logEnabled', true],
+    ['movie', 'volume', 1],
+    ['song', 'volume', 1],
+  ] as const) {
+    const x = (await read(element)).get(name);
+    assert.ok(x?.keyable, element + '/' + name);
+    assert.equal(x.value, value);
+  }
+  for (const [element, name] of [
+    ['cam', 'shutter'],
+    ['title', 'weight'],
+    ['title', 'rotate'],
+    ['movie', 'fadeOut'],
+    ['movie', 'pitch'],
+  ] as const)
+    assert.equal((await read(element)).get(name)?.keyable, false, element + '/' + name);
+  await assert.rejects(registry.run('set_param', { composition: 'film', element: 'movie', name: 'pitch', t: 1, value: 'shift' }, ctx), /cannot be keyframed/);
 });
