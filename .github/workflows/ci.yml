@@ -383,7 +383,9 @@ jobs:
       - if: ${{ matrix.model == 'bake-cache' }}
         run: pnpm exec playwright install --only-shell chromium
       - if: ${{ matrix.model == 'opfs' }}
-        run: node formal/opfs/ack-research.mjs
+        run: |
+          node formal/opfs/ack-research.mjs
+          node --import ./test/home.ts formal/opfs/completion.mjs
       - run: node formal/${{ matrix.model }}/check.mjs
   # The engine's outside renderer on Linux (engine/src/outside/cef.rs, issue #1234): moga-gpu built with --features cef,
   # which also builds the code macOS shares, and the CEF tests (engine/tests/outside_cef.rs): each outside fixture

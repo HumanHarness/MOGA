@@ -168,8 +168,11 @@ export class Chats {
   readonly held = new Held<Message, Chat>();
   /** What the agent asked and waits on: question id → its chat and the answer to give. */
   private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean, answers?: Answers) => void }>();
+  /** The tab starts saving even when nobody is listening. Only the stream waits, outside the turn. */
+  beginTurnSave?: () => { write: <T>(run: () => T) => T; finish: () => Promise<boolean> };
+  private lastSave = new Map<string, Promise<boolean>>();
   // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
-  private live = new Map<string, { reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
+  private live = new Map<string, { saved?: Promise<boolean>; reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
   /** What the agent's file writes are checked against (files.ts turnWrites); none in a test that opens them alone. */
   private checks?: WriteChecks;
   constructor(project: Project, repo: string, checks?: WriteChecks) {
@@ -622,6 +625,7 @@ export class Chats {
     /** The api engine's model service to answer with from here on. */
     provider?: string;
     background?: boolean;
+    stream?: boolean;
     /** A message the person did not write (Message.from). */
     from?: Message['from'];
     reports?: Message['reports'];
@@ -641,7 +645,12 @@ export class Chats {
     const again = had && answered(had.messages, i.chat, i.message, !!this.held.running(i.chat), (r) => this.live.get(i.chat)?.reply === r);
     if (again) return { chat: had, reply: again };
     // under the lock (history.checkpointLocked), and before what follows, which runs in one go
-    const checkpoint = await versions.checkpointLocked(this.project);
+    const save = i.background ? this.beginTurnSave?.() : undefined;
+    const write = save?.write ?? (<T>(run: () => T) => run());
+    // A background request acknowledges the initial message separately. A
+    // stream has only its terminal receipt, which includes the initial writes.
+    const initial = i.stream ? write : <T>(run: () => T) => run();
+    const checkpoint = await versions.checkpointLocked(this.project, initial);
     const held = this.held.running(i.chat);
     if (held) {
       const m = this.held.add(held, userMessage(i, held.messages), !!i.queue);
@@ -655,7 +664,7 @@ export class Chats {
       // a new engine cannot resume another engine's session, nor answer with the last one's model
       c.engine = to;
       delete c.session;
-      fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true });
+      initial(() => fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true }));
       delete c.model;
       delete c.provider;
     }
@@ -700,17 +709,23 @@ export class Chats {
     };
     if (!c.messages.length && c.title === '新对话') c.title = i.text.slice(0, 24) || (i.skill ? '/' + i.skill : c.title);
     this.held.after(c, user, reply);
-    this.save(c);
+    initial(() => this.save(c));
     this.held.start(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
     const here = startWorking(this.project.dir, () => this.stop(c.id));
-    const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
+    const live = {
+      saved: undefined as Promise<boolean> | undefined,
+      reply: reply.id,
+      events: [] as TurnEvent[],
+      end: undefined as Message | undefined,
+      listeners: new Set<() => void>(),
+    };
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
     // what the turn's model calls used; `read`: how much the model read on its last request, how big the conversation has grown
     const used = turnUsage(c.engine, { chat: c.id, turn: reply.id }, this.project.name);
-    const flush = throttled(() => this.save(c));
+    const flush = throttled(() => write(() => this.save(c)));
     // every step of the turn, and every operation it runs in this process, carries the turn in the log (FR11)
     const scope = { chat: c.id, turn: reply.id };
     log('info', 'agent.turn', { ...scope, data: { engine: c.engine, skill: i.skill ?? null, chars: i.text.length } });
@@ -790,11 +805,12 @@ export class Chats {
           reply.usage = timeTurn(reply.usage, reply.at, this.project.name);
           if (r.model) reply.model = r.model;
           const seen = on ? { composition: on, index: this.current(on, form), ...(form ? { pointed: true } : {}) } : undefined;
-          if (api && r.transcript) this.keep(c.id, { transcript: r.transcript, tokens: used.read, ...(seen ? { seen } : {}) });
+          const transcript = r.transcript;
+          if (api && transcript) write(() => this.keep(c.id, { transcript, tokens: used.read, ...(seen ? { seen } : {}) }));
           // a session the engine started over read only this turn's change: the next message brings the whole index
           if (!api && r.session)
-            if (seen && (!c.session || r.session === c.session)) this.keep(c.id, { seen });
-            else fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true });
+            if (seen && (!c.session || r.session === c.session)) write(() => this.keep(c.id, { seen }));
+            else write(() => fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true }));
           if (r.session) c.session = r.session;
           log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { ...used.totals(r.model), tools: r.tools.length, ...reply.usage } });
         })
@@ -810,11 +826,13 @@ export class Chats {
         .finally(async () => {
           // what the agent changed with its own tools since its last operation is this turn's (history.settleLocked); history
           // that cannot be written does not end the turn badly, the next change records it
-          await versions.settleLocked(this.project, { kind: 'agent', surface: 'mcp', by: { chat: c.id, message: reply.id } }).catch(() => {});
+          await versions.settleLocked(this.project, { kind: 'agent', surface: 'mcp', by: { chat: c.id, message: reply.id } }, write).catch(() => {});
           this.running.delete(c.id);
           this.held.end(c);
           stopWorking(here);
           flush(true);
+          live.saved = save?.finish();
+          if (live.saved) this.lastSave.set(c.id, live.saved);
           live.end = reply;
           tell();
           if (this.live.get(c.id) === live) this.live.delete(c.id);
@@ -861,7 +879,10 @@ export class Chats {
     const live = this.live.get(id);
     return createUIMessageStream({
       execute: async ({ writer }) => {
-        if (!live) return;
+        const report = async (saved?: Promise<boolean>) => {
+          if (saved && !(await saved)) writer.write({ type: 'data-unconfirmed', data: { applied: true, saved: false }, transient: true });
+        };
+        if (!live) return report(this.lastSave.get(id));
         writer.write({ type: 'start', messageId: live.reply });
         let sent = 0;
         let n = 0;
@@ -906,6 +927,7 @@ export class Chats {
             live.listeners.add(f);
           });
         }
+        await report(live.saved);
         if (live.end?.status === 'error') writer.write({ type: 'error', errorText: live.end.error ?? 'error' });
         else writer.write({ type: 'finish' });
       },

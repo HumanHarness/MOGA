@@ -425,10 +425,13 @@ const owner = (p: string) => projectFolder(p.slice(ROOT.length + 1) + '/-') ?? p
 const queue = mirrorQueue(alone, prepare, (active) => local.writing(waiting() || active));
 const revisions = new Map<string, { latest: number; through: number }>();
 let revision = 0;
+let capturing: Changes | undefined;
 export const mirror: Mirror = {
   capture(changes) {
+    const previous = capturing;
+    capturing = changes;
     const note = (p: string) => {
-      if (local.memory || !p.startsWith(ROOT + '/')) return;
+      if (capturing !== changes || local.memory || !p.startsWith(ROOT + '/')) return;
       const progress = revisions.get(p) ?? { latest: 0, through: 0 };
       progress.latest = ++revision;
       revisions.set(p, progress);
@@ -436,6 +439,7 @@ export const mirror: Mirror = {
     };
     written.add(note);
     return () => {
+      capturing = previous;
       written.delete(note);
     };
   },

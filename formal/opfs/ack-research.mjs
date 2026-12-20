@@ -1,5 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { backgroundSave, saveBackground } from '../../web/src/background-save.ts';
 import { store } from './ack-module.mjs';
 import { acknowledgement, captureEdits, outerRun } from '../../web/src/acknowledge.ts';
 import { Unconfirmed } from '../../core/unconfirmed.ts';
@@ -711,4 +712,57 @@ test('a timed out lock wait drops its listeners before the lock becomes availabl
   assert.equal(a.disk.get(file), '4');
   assert.equal(a.local.unsaved(), false);
   assert.equal(a.trace.filter((x) => x === 'release').length, 2);
+});
+
+test('a background close owns only its writes inside an overlapping foreground edit', async () => {
+  const a = await tab();
+  backgroundSave.capture = a.mirror.capture;
+  backgroundSave.confirm = acknowledgement(a.mirror);
+  const job = saveBackground();
+  const gate = a.pause();
+  const foreground = a.answer(true, async () => {
+    job.write(() => a.write(file, 'A'));
+    const saved = job.finish();
+    await gate.entered;
+    a.write(other, 'B');
+    return { saved };
+  });
+  const { saved } = await foreground;
+  assert.equal(a.disk.get(other), 'B');
+  assert.equal(a.disk.has(file), false);
+  assert.equal(a.local.unsaved(), true);
+  gate.release();
+  assert.equal(await saved, true);
+  assert.equal(a.disk.get(file), 'A');
+  await a.flush();
+  assert.equal(a.local.unsaved(), false);
+});
+
+test('two background receipts survive a timeout and late close without replay', async (t) => {
+  const a = await tab();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  backgroundSave.capture = a.mirror.capture;
+  backgroundSave.confirm = acknowledgement(a.mirror);
+  const gate = a.pause();
+  const first = saveBackground();
+  const second = saveBackground();
+  first.write(() => a.write(file, 'old'));
+  const stalled = first.finish();
+  await gate.entered;
+  second.write(() => a.write(other, 'B'));
+  assert.equal(await second.finish(), true);
+  assert.equal(a.disk.get(other), 'B');
+  t.mock.timers.tick(15000);
+  assert.equal(await stalled, false);
+  assert.equal(a.local.unsaved(), true);
+  assert.equal(a.trace.includes('release'), false);
+  const replacement = saveBackground();
+  replacement.write(() => a.write(file, 'new'));
+  const later = replacement.finish();
+  gate.release();
+  assert.equal(await later, true);
+  await turn();
+  assert.equal(a.disk.get(file), 'new');
+  assert.equal(a.local.unsaved(), false);
+  assert.equal(a.trace.filter((x) => x === 'release').length, 1);
 });

@@ -25,6 +25,7 @@ check(here, 'OpfsMirror', EXPECT, [
     module: 'ProjectMirror',
     expect: {
       ProjectMirror: 'pass',
+      EmptyReceipt: 'BackgroundDurable violated',
       SerialMirror: 'CanStart violated',
       GlobalReceipt: 'Independent violated',
       ExpiredReceipt: 'FreshWait violated',
