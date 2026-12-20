@@ -182,6 +182,7 @@ test/history-atomic.test.ts
 test/history-list.test.ts
 test/history.test.ts
 test/home-account.test.ts
+test/home-link.test.ts
 test/hub-admins.test.ts
 test/hub-at-rest.test.ts
 test/hub-billing-dodo.test.ts

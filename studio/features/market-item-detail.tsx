@@ -170,7 +170,13 @@ export function DetailHead(props: { title: string; page?: boolean; onBack: () =>
 /** The ground a detail view covers the list with: the page's own on the Home, the panel's in the rail. */
 export const detailGround = (page?: boolean) => (page ? 'bg-surface-container-lowest' : 'bg-surface-container-low');
 
-export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: Pick<Items, 'found'>; onPackage: (c: HubCard) => void; page?: boolean }) {
+export function MarketItemDetail(props: {
+  item: Signal<HubItem | null>;
+  from?: Pick<Items, 'found'>;
+  onPackage: (c: HubCard) => void;
+  onBack?: () => void;
+  page?: boolean;
+}) {
   const i = () => props.item()!;
   const importing = signal('');
   // its own word on whether it is in (导入 here marks the list it was opened from too)
@@ -183,7 +189,8 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
   });
   const back = () => {
     if (sounding() && sounding() === i().audio) stopSound();
-    props.item.set(null);
+    if (props.onBack) props.onBack();
+    else props.item.set(null);
   };
   return (
     <View class={`absolute inset-0 gap-(--space-2) ${detailGround(props.page)}`} testID="item-detail">
@@ -205,7 +212,7 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
               onPress={() => {
                 // read before 返回 empties the view: after it there is no item to read its package from
                 const pack = i().package;
-                back();
+                props.item.set(null);
                 props.onPackage(pack);
               }}
               accessibilityLabel={tr('market.view_pack')}
