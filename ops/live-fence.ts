@@ -119,11 +119,12 @@ export class Fences {
       const restore = aside.filter((f) => !review.has(f));
       // For existing files replay the person's recorded patches only. Keep
       // the whole local version available even if a scan mixed both writers.
+      const persons = c.persons?.(recovery, restore);
       const scanned = new Set((commits ?? []).filter(isScan).flatMap((c) => c.changes.map((x) => x.path)));
-      for (const f of restore) if (f !== chat && f in local && (!commits || scanned.has(f))) review.add(f);
+      for (const f of restore) if (f !== chat && f in local && (!commits || scanned.has(f) || persons?.missing?.has(f))) review.add(f);
       // Include deletions: a missing local file has no entry in read().
       for (const f of aside) if (!(f in local)) local[f] = undefined;
-      const kept = setAside(this.dir, { id: run.ask }, shadow, local, theirs, c.persons?.(recovery, restore));
+      const kept = setAside(this.dir, { id: run.ask }, shadow, local, theirs, persons);
       markReview(this.dir, run.ask, run.chat, [...review]);
       if (turns && kept.files.includes(chat)) kept.back[chat] = personalConversation(local[chat], shadow[chat], run, turns);
       c.write(kept.files, kept.back);
@@ -156,10 +157,11 @@ export class Fences {
       const later = changed.filter((f) => !theirs.has(f) && c.unread(f));
       for (const f of later) this.later.add(f);
       const aside = changed.filter((f) => !theirs.has(f) && !same(shadow[f], local[f]));
-      const kept = setAside(this.dir, ask, shadow, local, theirs, c.persons?.(run, aside));
+      const persons = c.persons?.(run, aside);
+      const kept = setAside(this.dir, ask, shadow, local, theirs, persons);
       const commits = afterMarker(this.dir, run.historyHead);
       const scanned = new Set(commits?.filter(unattributed).flatMap((c) => c.changes.map((x) => x.path)));
-      const review = kept.files.filter((f) => !f.startsWith('chats/') && local[f] !== undefined && (!commits || scanned.has(f)));
+      const review = kept.files.filter((f) => !f.startsWith('chats/') && local[f] !== undefined && (!commits || scanned.has(f) || persons?.missing?.has(f)));
       markReview(this.dir, ask.id, ask.chat, review);
       c.write(kept.files, kept.back);
       // A restored file can still carry the person's edits. Keep those pending even after recording the write's stamp.
@@ -409,6 +411,7 @@ export function personsEdits(project: { dir: string }, run: Attribution, files: 
   const own = runsOwn(project.dir, run);
   const edits = new Map<string, Patch[]>();
   const whole = new Map<string, string>();
+  const missing = new Set<string>();
   const runs: Patch[] = [];
   const held: Patch[] = [];
   const patchesOf = (f: string, change: history.Change): Patch[] =>
@@ -419,8 +422,19 @@ export function personsEdits(project: { dir: string }, run: Attribution, files: 
     const mine = own(c);
     for (const change of c.changes) {
       const f = change.path;
-      if (!files.includes(f)) continue;
-      const patches = patchesOf(f, change);
+      if (!files.includes(f) || missing.has(f)) continue;
+      let patches: Patch[];
+      try {
+        patches = patchesOf(f, change);
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+        // A pruned object breaks this file's patch chain. Preserve the disk
+        // version for review and continue replaying independent files.
+        missing.add(f);
+        edits.delete(f);
+        whole.delete(f);
+        continue;
+      }
       if (mine) {
         runs.push(...patches);
         continue;
@@ -437,7 +451,7 @@ export function personsEdits(project: { dir: string }, run: Attribution, files: 
       }
     }
   }
-  return { edits, whole };
+  return { edits, whole, missing };
 }
 
 /** A change that sets a value at once, whatever was inside it: a whole file, or a list or object set whole. */

@@ -265,6 +265,7 @@ test("a whole value the person set over the run's edit is kept aside, not writte
     put('TASTE.md', 'base\nrun\n');
     put('compositions/a.json', { title: 'run', tags: ['x', 'run'] });
     history.record(p, { author: { kind: 'agent', surface: 'mcp', by: { chat: 'cf', message: 'r1' } }, op: 'files', message: 'the run' });
+    const toolBody = history.head(p)!.tree['compositions/a.json']!;
     const person = { title: 'person', tags: ['x', 'run', 'p'], note: 'p' };
     put('TASTE.md', 'base\nrun\nperson\n');
     put('compositions/a.json', person);
@@ -297,6 +298,14 @@ test("a whole value the person set over the run's edit is kept aside, not writte
     assert.equal(aside('person/TASTE.md'), 'base\nrun\nperson\n', "the person's version is kept aside");
     assert.deepEqual(JSON.parse(aside('person/compositions/a.json')), { ...person, last: true });
     assert.equal(aside('TASTE.md'), 'base\nrun\nperson\n', 'and what was on disk, as the run left it');
+    fs.unlinkSync(history.objectFile(p, toolBody));
+    const incomplete = personsEdits(p, run, files);
+    assert.ok(incomplete.missing?.has('compositions/a.json'));
+    assert.equal(incomplete.edits.has('compositions/a.json'), false);
+    assert.ok(incomplete.whole.has('TASTE.md'), 'the other file still has a complete history');
+    const restored = setAside(dir, { id: 'gap' }, room, local, new Set(), incomplete);
+    assert.deepEqual(restored.back, room);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, restored.dir, 'compositions/a.json'), 'utf8')), local['compositions/a.json']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

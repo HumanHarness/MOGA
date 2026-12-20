@@ -19,7 +19,7 @@ export type Attribution = Run & { recovery?: Commit[] };
 /** The person's edits to files a run also changed (live-fence.ts personsEdits): those written back over the room's
  * version (edits), and, for a file where the person set a whole value (a text or media file, a list without ids) that
  * already held the run's edit, where the person's version of it is (whole: an absolute path), kept aside instead. */
-export type Persons = { edits: Map<string, Patch[]>; whole: Map<string, string> };
+export type Persons = { edits: Map<string, Patch[]>; whole: Map<string, string>; missing?: Set<string> };
 
 /** What a socket must do for live sync: the browser's WebSocket and Node's are both this. */
 export type Socket = {
