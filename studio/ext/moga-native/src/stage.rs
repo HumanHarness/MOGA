@@ -216,6 +216,7 @@ impl Compiled {
 
 /// What the loader answers a load or a tune with.
 enum Fetched {
+    Loading(Option<u64>),
     /// the source compiled, by its hash (0 for one loaded with values tuned)
     Compiled(u64, Box<Compiled>),
     /// the source drawn with values tuned and not yet written (or with none any more, `over` false): its composition, the
@@ -248,7 +249,11 @@ struct Loader {
 /// What the loader is asked.
 enum Ask {
     /// a load's URL; `tuned` when it carries values tuned and not yet written, so its source is no base for a tune
-    Load { url: String, tuned: bool },
+    Load {
+        url: String,
+        tuned: bool,
+        strip: Option<u64>,
+    },
     /// values tuned on what was loaded last (`tune`), with the tune's number (`Stage::tunes`)
     Tune(Tune, u64),
 }
@@ -296,15 +301,16 @@ impl Loader {
                     let (mut load, mut tune) = (None, None);
                     for ask in std::iter::once(first).chain(asked.try_iter()) {
                         match ask {
-                            Ask::Load { url, tuned } => {
-                                load = Some((url, tuned));
+                            Ask::Load { url, tuned, strip } => {
+                                load = Some((url, tuned, strip));
                                 tune = None;
                             }
                             Ask::Tune(t, seq) => tune = Some((t, seq)),
                         }
                     }
                     let mut answered = vec![];
-                    if let Some((url, tuned)) = load {
+                    if let Some((url, tuned, strip)) = load {
+                        answered.push(Fetched::Loading(strip));
                         let origin = url
                             .split_once("/api/engine-source")
                             .map(|(o, _)| o.to_owned());
@@ -696,6 +702,14 @@ impl Ticker {
         Self { due }
     }
 
+    // A final paused sample must not postpone read-back or filling.
+    fn by(&self, at: Instant) {
+        let (lock, changed) = &*self.due;
+        let mut due = lock.lock().unwrap_or_else(|e| e.into_inner());
+        due.0 = Some(due.0.map_or(at, |old| old.min(at)));
+        changed.notify_one();
+    }
+
     /// Wakes the view at `at`, in place of any time asked before.
     fn at(&self, at: Instant) {
         let (lock, changed) = &*self.due;
@@ -725,6 +739,9 @@ pub struct Stage {
     shown: Option<Loaded>,
     /// the load last taken (`load`)
     source: Option<String>,
+    loading_strip: Option<u64>,
+    strip: Option<u64>,
+    reported: Option<Instant>,
     /// fetches and compiles the sources loaded (made with the first)
     loader: Option<Loader>,
     /// the hash of the source drawn (0: none)
@@ -916,6 +933,10 @@ impl Stage {
                 }
             };
             match fetched {
+                Fetched::Loading(strip) => {
+                    self.loading_strip = strip;
+                    self.strip = None;
+                }
                 Fetched::Stamp(stamp) => {
                     if stamp != self.stamp {
                         if let Some(cache) = &mut self.cache {
@@ -1069,7 +1090,9 @@ impl Stage {
     }
 
     /// Answers a load with what is drawn.
-    fn loaded(&self, events: &mut Vec<(&'static str, JsonValue)>) {
+    fn loaded(&mut self, events: &mut Vec<(&'static str, JsonValue)>) {
+        self.strip = self.loading_strip;
+        self.reported = None;
         let Some(loaded) = &self.shown else {
             return;
         };
@@ -1209,6 +1232,9 @@ impl GpuRenderer for Stage {
                         .split_once('?')
                         .is_some_and(|(_, q)| q.split('&').any(|p| p.starts_with("tune=")));
                     self.ask(Ask::Load {
+                        strip: load
+                            .split_once(' ')
+                            .and_then(|(id, _)| id.strip_prefix("strip-")?.parse().ok()),
                         url: url.to_owned(),
                         tuned,
                     });
@@ -1667,6 +1693,46 @@ impl GpuRenderer for Stage {
                     self.fill_failures += 1;
                 }
             }
+        }
+        // A complete replacement around the playhead. Never walk the place map or touch the
+        // store here. Only place keys are discoverable by playback after reopening.
+        if let (Some(seq), Some(cache), Some(comp)) = (self.strip, &self.cache, &session.comp)
+            && self
+                .reported
+                .is_none_or(|last| begun.duration_since(last) >= Duration::from_millis(300))
+        {
+            self.reported = Some(begun);
+            let fps = rate.num as f64 / rate.den.max(1) as f64;
+            let end = (comp.duration * fps).ceil() as i64;
+            let from = (film - 128).min(end - 256).max(0);
+            let mut memory = Vec::new();
+            let mut names = Vec::new();
+            for f in from..end.min(from + 256) {
+                let p = place_of(f, (width, height), self.placed, self.seen_n);
+                if !self.stamp.is_empty() && cache.holds_place(p) {
+                    memory.push(f);
+                }
+                if !self.stamp.is_empty()
+                    && frame.target().texture().format().block_copy_size(None) == Some(4)
+                {
+                    names.push(moga_gpu::frame_cache::disk::name(
+                        cache.place_key(p),
+                        &self.stamp,
+                        width,
+                        height,
+                        frame.target().texture().format(),
+                    ));
+                }
+            }
+            events.push((
+                "cached",
+                json!({ "seq": seq, "fps": fps, "from": from, "memory": memory, "names": names }),
+            ));
+        } else if self.strip.is_some()
+            && !self.playback.playing()
+            && let (Some(last), Some(ticker)) = (self.reported, &self.ticker)
+        {
+            ticker.by(last + Duration::from_millis(300));
         }
         // kept for a frame shown from the cache too: exact playing holds the film to the frame after it
         self.last = self
