@@ -16,6 +16,7 @@ import { mode } from '../store';
 import { bind, here, scoped, scopeEffect } from '../scope';
 import type { HubItem } from './market-items';
 import { marketStageTarget, readLayer } from './market-stage-target';
+import { splashDone } from './splash';
 import { ownTime, Player } from './market-player';
 
 type BodyWheel = NonNullable<Parameters<typeof Player>[0]['bodyWheel']>;
@@ -130,6 +131,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   // its own clock: a step a frame while it plays, from the start again at its end
   effect(() => {
     if (props.closing?.() || !own.playing() || !ready()) return;
+    if (WEB && layer && !splashDone()) return;
     const fps = own.time.fps();
     let timer: ReturnType<typeof setInterval> | undefined;
     let paint: number | undefined;
@@ -142,8 +144,12 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
     // The engine painted under the loading cover. Let the host present the uncovered
     // frame before starting its clock, even if layout stalls on first open.
     if (layer && typeof requestAnimationFrame === 'function') {
-      paint = requestAnimationFrame(() => {
-        paint = requestAnimationFrame(start);
+      paint = requestAnimationFrame((first) => {
+        const presented = (now: number) => {
+          if (now - first >= 1000 / fps) start();
+          else paint = requestAnimationFrame(presented);
+        };
+        paint = requestAnimationFrame(presented);
       });
     } else start();
     return () => {
