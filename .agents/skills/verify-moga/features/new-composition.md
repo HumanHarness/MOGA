@@ -13,7 +13,7 @@ Open a project and press Shift+N. Name the composition, choose Track composition
 
 ```sh
 node cli/moga.ts new_composition cut --tsx --timeline tracks --project "$RUN/project"
-node cli/moga.ts timeline_rows cut --project "$RUN/project"
+node cli/moga.ts timeline_rows --composition cut --project "$RUN/project"
 node scripts/tests.ts fast test/composition-rpc.test.ts test/key-presets.test.ts test/locales.test.ts
 node formal/new-composition/check.mjs
 pnpm web:build
