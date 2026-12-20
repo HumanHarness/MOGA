@@ -572,6 +572,8 @@ fn clock(clip: &Node) -> &Node {
 #[derive(Debug, Clone)]
 pub struct Node {
     pub id: String,
+    /// A Glow or Shadow's extra shape or colour fill, never a selectable element.
+    pub(crate) effect_pass: bool,
     pub kind: Kind,
     pub props: Props,
     pub children: Vec<Node>,
@@ -1586,6 +1588,7 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
         children,
         parent: None,
         motion_path: None,
+        effect_pass: false,
         memo: Memo::default(),
     }
 }
@@ -1634,6 +1637,7 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
             }
             let mut shape = picture.clone();
             shape.id = format!("{}:shape", effect.id);
+            shape.effect_pass = true;
             let color = take("color").or((!glow).then(|| fixed(Value::Str("#000000".into()))));
             let copy = match color {
                 // the picture's alpha, in one colour: a colour as large as anything is drawn, through it
@@ -1643,15 +1647,9 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
                     fill.insert("w", fixed(Value::Num(1e5)));
                     fill.insert("h", fixed(Value::Num(1e5)));
                     fill.insert("fill", color);
-                    made(
-                        effect.id.clone(),
-                        Kind::Group,
-                        props,
-                        vec![
-                            shape,
-                            made(format!("{}:color", effect.id), Kind::Rect, fill, vec![]),
-                        ],
-                    )
+                    let mut color = made(format!("{}:color", effect.id), Kind::Rect, fill, vec![]);
+                    color.effect_pass = true;
+                    made(effect.id.clone(), Kind::Group, props, vec![shape, color])
                 }
                 None => made(effect.id.clone(), Kind::Group, props, vec![shape]),
             };
@@ -6428,6 +6426,7 @@ impl Compiler<'_, '_> {
             children: vec![template?],
             parent: None,
             motion_path: None,
+            effect_pass: false,
             memo: Memo::default(),
         })
     }
@@ -6593,6 +6592,7 @@ impl Compiler<'_, '_> {
             children: clips.into_iter().map(|(_, n)| n).collect(),
             parent: None,
             motion_path: None,
+            effect_pass: false,
             memo: Memo::default(),
         })
     }
@@ -7015,6 +7015,7 @@ impl Compiler<'_, '_> {
             children,
             parent: None,
             motion_path: None,
+            effect_pass: false,
             memo: Memo::default(),
         })
     }
@@ -7305,6 +7306,7 @@ impl Compiler<'_, '_> {
             props: own,
             parent: None,
             motion_path: None,
+            effect_pass: false,
             memo: Memo::default(),
         })
     }
@@ -12209,6 +12211,7 @@ impl Comp {
             children.push(Node {
                 parent: None,
                 motion_path: None,
+                effect_pass: false,
                 memo: Memo::default(),
                 id: "ground".into(),
                 kind: Kind::Rect,
@@ -12240,6 +12243,7 @@ impl Comp {
             body: vec![Node {
                 parent: None,
                 motion_path: None,
+                effect_pass: false,
                 memo: Memo::default(),
                 id: self.id,
                 kind: Kind::Group,
@@ -12256,6 +12260,7 @@ impl Node {
         Node {
             parent: None,
             motion_path: None,
+            effect_pass: self.effect_pass,
             memo: Memo::default(),
             id: format!("{prefix}/{}", self.id),
             kind: self.kind,
@@ -12404,6 +12409,7 @@ impl Node {
         Node {
             parent: None,
             motion_path: None,
+            effect_pass: self.effect_pass,
             memo: Memo::default(),
             id: format!("{}-{n}", self.id),
             kind: self.kind,
@@ -14245,6 +14251,7 @@ impl Node {
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
                     m.push(crate::boxes::Mark {
+                        effect_pass: self.effect_pass,
                         id: self.id.clone(),
                         start,
                         end: items.len(),
@@ -15454,6 +15461,7 @@ fn contents(
             MARKS.with(|m| {
                 if let Some(m) = m.borrow_mut().as_mut() {
                     m.push(crate::boxes::Mark {
+                        effect_pass: ch.effect_pass,
                         id: ch.id.clone(),
                         start: items.len() - 1,
                         end: items.len(),
