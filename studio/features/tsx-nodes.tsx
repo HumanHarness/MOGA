@@ -2,6 +2,8 @@ import { RightMenu } from '../ui/menu';
 import { layerMenu } from './layer-menu';
 import { isSoundEffect, soundEntries, soundKinds } from './sound-menu';
 import { EffectRow } from './effect-rows';
+import { EffectAdd } from './effect-add';
+import { LayerEffectAdd } from './layer-effect-add';
 // Navigation and property disclosure are independent. Every editor reads the same file and draft.
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
@@ -510,15 +512,23 @@ function LayerRow(props: { layer: TsxEl }) {
           onKeys={() => showKeys(props.layer.id)}
           properties={!!own()}
           tools={
-            <If when={own() && !keys() && canSwitchDepth(props.layer)}>
-              <RowSwitch
-                icon="box"
-                on={deep()}
-                label={deep() ? tr('timeline.switch_flat') : tr('timeline.switch_depth')}
-                testID={'tsx-depth-' + props.layer.id}
-                onPress={() => void editTsx({ set: { element: props.layer.id, attr: 'threeD', value: deep() ? '{false}' : '{true}' } })}
-              />
-            </If>
+            <>
+              <If when={sound() && composition() && !viewOnlyNow() && !keys()}>
+                <EffectAdd composition={composition()!} element={clipName()} id={props.layer.id} />
+              </If>
+              <If when={props.layer.tag === 'Layer' && !viewOnlyNow() && !keys()}>
+                <LayerEffectAdd layer={props.layer} />
+              </If>
+              <If when={own() && !keys() && canSwitchDepth(props.layer)}>
+                <RowSwitch
+                  icon="box"
+                  on={deep()}
+                  label={deep() ? tr('timeline.switch_flat') : tr('timeline.switch_depth')}
+                  testID={'tsx-depth-' + props.layer.id}
+                  onPress={() => void editTsx({ set: { element: props.layer.id, attr: 'threeD', value: deep() ? '{false}' : '{true}' } })}
+                />
+              </If>
+            </>
           }
           toggleProperties={() => {
             if (keys()) return showKeys(props.layer.id);

@@ -2111,6 +2111,16 @@ timeline.clip_voice:
   de: 'Stimme verändern'
   fr: 'Changer la voix'
   pt: 'Mudar a voz'
+timeline.effect_add:
+  en: 'Add an effect or a voice'
+  zh: '添加音效或变声'
+  zh-Hant: '新增音效或變聲'
+  ja: 'エフェクトや声を追加'
+  ko: '효과나 음성 추가'
+  es: 'Añadir efecto o voz'
+  de: 'Effekt oder Stimme hinzufügen'
+  fr: 'Ajouter un effet ou une voix'
+  pt: 'Adicionar efeito ou voz'
 timeline.effect_remove:
   en: 'Remove effect'
   zh: '删除音效'
