@@ -15,6 +15,12 @@ import { ENCODE_DEFAULTS, type Encode } from './encode.ts';
 import type { Target } from './project.ts';
 import { cefEnv, cefFound } from './cef.ts';
 import { PAGE_FRAME_BUDGET, within } from './disk-budget.ts';
+import { memoryBudget, UI_GIB } from './memory.ts';
+
+/** The drawing pool and the window share already left out of it, in bytes. The child reads live holdings itself. */
+export function engineMemoryArgs(budget = memoryBudget()): string[] {
+  return ['--memory-budget', String(Math.floor(Math.max(0, budget - UI_GIB) * 2 ** 30)), String(UI_GIB * 2 ** 30)];
+}
 
 const ENGINE = path.resolve(import.meta.dirname, '../engine');
 /** The converter: engine/convert.ts in a checkout, dist/convert.js beside dist/moga.js in a package (the npm package

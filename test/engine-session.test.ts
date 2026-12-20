@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import childProcess, { execFileSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { Effect, Fiber } from 'effect';
 import { PNG } from 'pngjs';
 import { tmpProject } from './helpers.ts';
@@ -15,10 +16,44 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { sessionStills } from '../ops/engine-session.ts';
 import { engineStills } from '../ops/engine-draw.ts';
-import { engineBinary } from '../ops/engine-render.ts';
+import { others } from '../ops/memory-ledger.ts';
+import { home } from '../ops/projects.ts';
+import { engineBinary, engineMemoryArgs } from '../ops/engine-render.ts';
 
 const real = engineBinary();
 const skip = !fs.existsSync(real) && 'moga-gpu is not built';
+
+test('cancelling a one-shot draw stops its child and frees its holding', async (t) => {
+  const dir = project();
+  const controller = new AbortController();
+  const spawn = childProcess.spawn;
+  let pid = 0;
+  const stub = t.mock.method(childProcess, 'spawn', (bin: string, args: string[]) => {
+    assert.equal(bin, engineBinary());
+    if (args.includes('--summary')) return spawn(process.execPath, ['-e', 'console.log(JSON.stringify({composition:{fps:30}}))']);
+    assert.deepEqual(args.slice(-3), engineMemoryArgs());
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)']);
+    pid = child.pid!;
+    const memory = path.join(home(), 'memory');
+    fs.mkdirSync(memory, { recursive: true });
+    fs.writeFileSync(path.join(memory, pid + '.json'), JSON.stringify({ pid, mib: 32, what: 'engine', at: Date.now() }));
+    child.once('spawn', () => controller.abort());
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(engineStills(dir, 'compositions/film.tsx', [0], { outDir: out() }, controller.signal), { name: 'AbortError' });
+    assert.ok(pid);
+    assert.equal(
+      others().some((h) => h.pid === pid),
+      false,
+    );
+    assert.equal(fs.existsSync(path.join(home(), 'memory', pid + '.json')), false);
+  } finally {
+    stub.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
 
 const film = `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={4}>
@@ -99,10 +134,16 @@ test('a still stopped part way leaves the next one its own answers, and an ended
   const [s] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [0], { outDir: out(), width: 160 })))!;
   assert.equal(read(s!.file).width, 160, 'the answer read is the one asked');
 
-  for (const pid of serving(dir)) process.kill(pid, 'SIGKILL');
+  const pids = serving(dir);
+  assert.equal(pids.length, 1);
+  const holding = path.join(home(), 'memory', pids[0] + '.json');
+  assert.equal(JSON.parse(fs.readFileSync(holding, 'utf8')).what, 'engine');
+  for (const pid of pids) process.kill(pid, 'SIGKILL');
   // gone, and this process told so: Windows takes longer over it than 100 ms
   for (const until = Date.now() + 20_000; serving(dir).length && Date.now() < until;) await new Promise((r) => setTimeout(r, 50));
   await new Promise((r) => setTimeout(r, 100));
+  others();
+  assert.equal(fs.existsSync(holding), false, 'the next reader removes the killed engine’s holding');
   const [t] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [30], { outDir: out() })))!;
   assert.equal(read(t!.file).width, 320);
   assert.equal(serving(dir).length, 1);

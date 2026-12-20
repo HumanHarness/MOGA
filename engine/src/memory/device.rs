@@ -18,7 +18,7 @@
 //!
 //! [UI_GIB]: ../../../../ops/memory.ts
 
-use super::{Class, Ledger};
+use super::{Class, DEFAULT_BUDGET, Ledger};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -101,9 +101,13 @@ fn alive(pid: u32) -> bool {
         };
         // SAFETY: the handle OpenProcess returns is checked, read once and closed here; `code` is a live local.
         unsafe {
-            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-                // gone, or another user's we may not open: counted only while its file is fresh
-                return true;
+            let process = match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                Ok(process) => process,
+                // A missing PID is invalid. Keep counting a process we cannot query for lack of rights.
+                Err(e) => {
+                    return e.code()
+                        != windows::Win32::Foundation::ERROR_INVALID_PARAMETER.to_hresult();
+                }
             };
             let mut code = 0u32;
             let ok = GetExitCodeProcess(process, &mut code).is_ok();
@@ -145,19 +149,50 @@ struct Shared {
 impl Device {
     /// Starts saying `ledger`'s holding as `what` in `home`'s `memory/`, sized to `budget` bytes of the account.
     pub fn start(ledger: Arc<Ledger>, home: &Path, budget: u64, what: &str) -> Self {
+        Self::start_account(ledger, home, budget, what, None)
+    }
+
+    /// The parent has already set aside the window share. Only the child reports its charges.
+    pub fn engine(pool: u64, window: u64) -> Option<Self> {
+        let ledger = Ledger::shared();
+        ledger.set_budget(pool.min(DEFAULT_BUDGET));
+        let home = moga_home()?;
+        Some(Self::start_account(
+            ledger,
+            &home,
+            pool,
+            "engine",
+            Some(window),
+        ))
+    }
+
+    fn start_account(
+        ledger: Arc<Ledger>,
+        home: &Path,
+        budget: u64,
+        what: &str,
+        window: Option<u64>,
+    ) -> Self {
         let shared = Arc::new(Shared {
             budget: AtomicU64::new(budget),
             stop: Mutex::new(false),
             wake: Condvar::new(),
         });
         let dir = home.join("memory");
+        if window.is_some() {
+            ledger.set_budget(available(
+                budget,
+                window,
+                &others(&dir, std::process::id(), now_ms()),
+            ));
+        }
         let what = what.to_owned();
         let thread = {
             let shared = shared.clone();
             // sched: upkeep via ledger
             std::thread::Builder::new()
                 .name("moga-memory-device".into())
-                .spawn(move || run(&ledger, &dir, &what, &shared))
+                .spawn(move || run(&ledger, &dir, &what, &shared, window))
                 .ok()
         };
         Self { shared, thread }
@@ -180,19 +215,36 @@ impl Drop for Device {
     }
 }
 
-fn run(ledger: &Ledger, dir: &Path, what: &str, shared: &Shared) {
+fn available(pool: u64, window: Option<u64>, holdings: &[Holding]) -> u64 {
+    let Some(reserve) = window else {
+        return pool.saturating_sub(holdings.iter().map(|h| h.mib).sum::<u64>() * MIB);
+    };
+    // Match countedMiB in ops/memory-ledger.ts, including a single reserve across all windows.
+    let mut windows = 0;
+    let mut rest = pool;
+    for h in holdings {
+        let firm = h.mib.saturating_sub(h.later).saturating_mul(MIB);
+        if h.what == "window" {
+            windows += firm;
+        } else {
+            rest = rest.saturating_sub(firm);
+        }
+    }
+    rest.saturating_sub(windows.saturating_sub(reserve))
+        .min(DEFAULT_BUDGET)
+}
+
+fn run(ledger: &Ledger, dir: &Path, what: &str, shared: &Shared, window: Option<u64>) {
     let pid = std::process::id();
     let file = dir.join(format!("{pid}.json"));
     let mut said: Option<(u64, u64, u64)> = None;
     loop {
         let now = now_ms();
-        let others: u64 = others(dir, pid, now).iter().map(|h| h.mib).sum();
-        ledger.set_budget(
-            shared
-                .budget
-                .load(Ordering::Relaxed)
-                .saturating_sub(others * MIB),
-        );
+        ledger.set_budget(available(
+            shared.budget.load(Ordering::Relaxed),
+            window,
+            &others(dir, pid, now),
+        ));
         let mib = ledger.used().div_ceil(MIB);
         let later = (ledger.held(Class::Later) + ledger.held(Class::Upkeep)) / MIB;
         let due = said.is_none_or(|(m, l, at)| {
@@ -238,10 +290,57 @@ mod tests {
     use super::*;
 
     fn temp() -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("moga-device-{}-{}", std::process::id(), now_ms()));
+        let dir = std::env::temp_dir().join(format!(
+            "moga-device-{}-{:?}-{}",
+            std::process::id(),
+            std::thread::current().id(),
+            now_ms()
+        ));
         std::fs::create_dir_all(dir.join("memory")).unwrap();
         dir
+    }
+
+    #[test]
+    fn engine_counts_only_firm_charges_and_one_window_reserve() {
+        let holding = |what: &str, mib, later| Holding {
+            pid: 1,
+            mib,
+            later,
+            what: what.into(),
+            at: now_ms(),
+        };
+        let all = [
+            holding("window", 1200, 100),
+            holding("window", 500, 0),
+            holding("node", 100, 0),
+            holding("engine", 200, 50),
+        ];
+        assert_eq!(available(800 * MIB, Some(1500 * MIB), &all), 450 * MIB);
+        assert_eq!(available(100 * MIB, Some(1500 * MIB), &all), 0);
+        assert_eq!(available(2 * DEFAULT_BUDGET, Some(0), &[]), DEFAULT_BUDGET);
+    }
+
+    #[test]
+    fn engine_reports_its_own_charges_until_shutdown_or_expiry() {
+        let home = temp();
+        let dir = home.join("memory");
+        let ledger = Arc::new(Ledger::new(0));
+        let _frames = ledger.charge(Class::Asked, 32 * MIB);
+        let device = Device::start_account(ledger.clone(), &home, 128 * MIB, "engine", Some(0));
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let said = loop {
+            if let Some(h) = others(&dir, 0, now_ms()).pop() {
+                break h;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(ledger.budget(), 128 * MIB);
+        assert_eq!((said.what.as_str(), said.mib), ("engine", 32));
+        assert!(others(&dir, 0, said.at + STALE.as_millis() as u64).is_empty());
+        drop(device);
+        assert!(!dir.join(format!("{}.json", said.pid)).exists());
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

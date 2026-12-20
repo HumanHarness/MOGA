@@ -118,7 +118,10 @@ hold a borrowing, holdings of a lower class that said how to give back are asked
 class and the largest first); the borrowing is refused this time and tries again later. A `now` borrowing, what a
 person's hand waits on (an extension panel opening), is granted from a small reserve past the pool (`NOW_RESERVE_GIB`,
 0.25 GiB) rather than refused. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
-speech process): their memory is its holding in the device ledger, so no child writes one of its own. Another process
+speech process). Their memory is its holding in the device ledger. TSX draws and kept sessions run
+`moga-gpu --memory-budget <pool bytes> <window bytes>`. The parent leaves the window share out of the pool
+and books no memory for these draws. The engine reports its own charges as `engine` and deducts the other
+processes’ firm holdings as Node does, keeping its existing read-ahead ceiling. Another process
 is never asked to give back directly: it sees the budget it has left shrink, and its lower classes shed (§5, `later`).
 
 ### Cores by share
@@ -142,9 +145,8 @@ threads free whichever starts first.
 <a id="plan"></a>
 _Planned; each is a sub-issue of #2100._
 
-- **The native process and the engine's children in the device budget** (#2102, after #2091): the Studio's native
-  process writes its preview's holding (§5) from the engine's ledger, which spends by class; the frame caches (#2094,
-  #2095) are born in it; `moga-gpu` and the other children are handed their share on the command line.
+- **Other children in the device budget** (#2102). Pass shares to ffmpeg and speech where supported,
+  keeping a single owner for each holding. Check the Studio, an export and two MCP servers together.
 - **Cores by priority** (#2103). The engine's `Turns` becomes the turns every worker kind takes (decoding, particles
   #2085, encoding, CPU colour conversion), and `ops/proxy-jobs.ts` the queue every heavy Node job joins (audio
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.

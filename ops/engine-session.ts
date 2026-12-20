@@ -21,7 +21,7 @@ import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { Effect, Semaphore, type Scope } from 'effect';
 import type { PageWanted } from '../runtime/engine-pages.ts';
-import { engineBinary } from './engine-render.ts';
+import { engineBinary, engineMemoryArgs } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { partReader } from './parts.ts';
 import { writePng } from './png-work.ts';
@@ -56,7 +56,7 @@ const frame = (b: Buffer) => {
 };
 
 function start(dir: string): Engine {
-  const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir], {
+  const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir, ...engineMemoryArgs()], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const waiting: ((a: Answer | Error) => void)[] = [];
