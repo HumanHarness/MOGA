@@ -86,6 +86,19 @@ const HEAD_MS = 1000 / 15;
 export const post = (m: object) => {
   if (!untracked(comparing)) st().web?.postMessage(JSON.stringify(m));
 };
+/** Between Studio redraws the stage can already be several frames ahead. A moved playhead takes precedence. */
+function heldTime() {
+  const own = st();
+  const t = untracked(playhead);
+  return own.lastT >= 0 && t === own.headT ? own.lastT : t;
+}
+function playAt(t: number) {
+  const own = st();
+  own.headT = t;
+  own.lastT = -1;
+  playhead.set(t);
+  post({ type: 'play', t });
+}
 /** Where the whole frame is in the stage, which is only the part of it inside the preview's canvas (preview-zoom.tsx). */
 export const stageFrame = scoped<(() => PreviewFrame) | null>(null);
 /** Tells the stage where the frame is (host.ts "view", native-stage.tsx): zoomed in, it costs no more pictures than the
@@ -213,6 +226,7 @@ export function usesStageComponent(tag: string): boolean {
 /** Nothing is drawn any more (a new page, a page gone): the next load covers the frame until it draws. */
 function forget() {
   const own = st();
+  own.headT = own.lastT = -1;
   own.geometry.reset();
   own.lastView = null;
   own.drawnKey = '';
@@ -491,7 +505,8 @@ export function onMessage(data: string) {
     load();
   } else if (m.type === 'loaded') {
     // a late answer to a load that a newer one replaced: the newer one answers for itself
-    if (m.seq !== undefined && m.seq !== st().loadSeq) return;
+    if (!st().web || (m.seq !== undefined && m.seq !== st().loadSeq)) return;
+    const refresh = st().drawnKey === st().loadKey;
     note('info', 'stage.loaded', { ok: true, ms: Date.now() - st().loadAt, data: { seq: m.seq ?? null } });
     st().restarts = 0;
     mark(st().loadSeq, 'drawn');
@@ -511,7 +526,7 @@ export function onMessage(data: string) {
     ready.set(true);
     drawnRevision.set(st().loadSeq);
     if (reference() && showingOriginal()) post({ type: 'previewOriginal', held: true });
-    if (playing()) post({ type: 'play', t: playhead() });
+    if (playing()) playAt(refresh ? heldTime() : playhead());
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'shown') {
     const { request, t } = m as { request?: number; t?: number };
@@ -537,8 +552,7 @@ export function onMessage(data: string) {
     // a layer's tab plays its element's stretch over and over, and with loop on the work area (timeline.md §7.5)
     const span = layerSpan() ?? (looping() ? workArea() : null);
     if (span && t >= span.to - 1e-6) {
-      playhead.set(span.from);
-      post({ type: 'play', t: span.from });
+      playAt(span.from);
       return;
     }
     const b = (m as { boxes?: FollowedBox[] }).boxes;
@@ -570,11 +584,11 @@ export function onMessage(data: string) {
     const from = layerSpan()?.from ?? (looping() ? (workArea()?.from ?? 0) : null);
     if (from === null) {
       // it stops on the last frame, where the next play starts it again from the beginning
+      st().lastT = -1;
       playhead.set(lastFrame());
       return playing.set(false);
     }
-    playhead.set(from);
-    post({ type: 'play', t: from });
+    playAt(from);
   } else if (['hit', 'near', 'drawn', 'values', 'point', 'poses'].includes(m.type)) st().geometry.receive(m as GeometryReply);
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
@@ -594,6 +608,7 @@ export function load() {
   trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
   const own = st();
   own.loadKey = untracked(target);
+  if (own.loadKey !== own.drawnKey) own.headT = own.lastT = -1;
   own.componentTags = null;
   clearTimeout(own.slowTimer);
   slow.set(false);
@@ -733,7 +748,7 @@ scopeEffect(() => {
     own.playAt = 0;
     own.playFrames = 0;
     // paused, the playhead lands on the frame the stage last showed, unless it was moved meanwhile
-    if (own.lastT >= 0 && untracked(playhead) === own.headT) playhead.set(own.lastT);
+    playhead.set(heldTime());
     own.headT = own.lastT = -1;
     return;
   }
@@ -745,7 +760,7 @@ scopeEffect(() => {
     // a layer's tab played from the end of its stretch starts it again
     const span = untracked(layerSpan);
     if (span && untracked(playhead) >= span.to - 1 / (untracked(timeline)?.fps ?? 30)) playhead.set(span.from);
-    if (untracked(ready)) post({ type: 'play', t: untracked(playhead) });
+    if (untracked(ready)) playAt(untracked(playhead));
     return;
   }
   st().timer = compareClock(looping);
