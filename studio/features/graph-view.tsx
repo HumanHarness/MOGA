@@ -3,13 +3,8 @@
 // graph.json or the input layout. Dashed wires mark references in expressions. Draw lists the top node last.
 // Picks are shared across panels through tsx-pick.ts.
 //
-// Writing (TB11; graph-gesture.ts is what a hand does, formal/graph-held checks it): a box's header held moves the box,
-// drawn under the hand at once and written once as it is let go (place_nodes, through held-graph.ts); an output's dot
-// held draws a wire, the inputs that take it marked and the rest dimmed, the reason said beside the pointer, written
-// once as it is let go over one that takes it (write_tsx_nodes link, or Draw's list); a wire picked is cut, a node
-// picked deleted, a node added from the node search (graph-search.tsx). Frames are drawn around boxes, moved with what they hold, resized,
-// renamed and deleted (place_nodes frame). Ctrl/⌘ + the wheel zooms, the wheel scrolls, and a held drag near an edge
-// scrolls on. Where the view was moved and zoomed to is the Studio's, never the file's.
+// A box moves under the hand. On release held-graph.ts writes its position with the chain edit
+// if dropped on a wire, or with place_nodes otherwise. Scroll and zoom stay in the Studio.
 import { RigGraph, ControlsButton } from './graph-rig';
 import { rigFocus } from './rig-field';
 import { MappingDetail, focusedMap } from './graph-focus';
@@ -525,18 +520,6 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
               />
             )}
           </Each>
-          {/* where a box or a card let go goes into the chain: a + on the lit wire */}
-          <If when={curves().find((c) => dropWire(id()) && keyOf(c.wire) === keyOf(dropWire(id())!))}>
-            {(c) => (
-              <View
-                class="absolute items-center justify-center rounded-(--radius-full) bg-primary shadow-md"
-                style={{ left: mid(c()).x - 11, top: mid(c()).y - 11, width: 22, height: 22, pointerEvents: 'none' }}
-                testID="graph-drop-plus"
-              >
-                <Icon name="plus" size={14} tone="primary-foreground" />
-              </View>
-            )}
-          </If>
           <Each of={boxesComing()} key={(b) => b.id}>
             {(b) => <View class={COMING} style={{ left: b().x, top: b().y, width: BOX_W, height: boxHeight(b()) }} testID={`graph-coming-${b().id}`} />}
           </Each>
@@ -586,6 +569,18 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
               <Text class={`${SMALL} text-inverse-on-surface`}>{linkSaid(link()!)}</Text>
             </View>
           </If>
+          {/* where a box or a card let go goes into the chain: a + on the lit wire */}
+          <If when={curves().find((c) => dropWire(id()) && keyOf(c.wire) === keyOf(dropWire(id())!))}>
+            {(c) => (
+              <View
+                class="absolute items-center justify-center rounded-(--radius-full) bg-primary shadow-md"
+                style={{ left: mid(c()).x - 11, top: mid(c()).y - 11, width: 22, height: 22, pointerEvents: 'none' }}
+                testID="graph-drop-plus"
+              >
+                <Icon name="plus" size={14} tone="primary-foreground" />
+              </View>
+            )}
+          </If>
         </Surface>
         <NodeFind layer={props.layer} ctl={props.ctl} boxes={() => graph().boxes} />
       </View>
@@ -615,6 +610,8 @@ function NodeBox(props: {
 }) {
   const b = () => props.box;
   const layer = () => props.layer.id;
+  const opacity = () =>
+    gestureNow() === 'moving' && placeDraft(layer(), b().id) ? 0.55 : props.mark === 'refuses' || lookDimmed(props.layer, b().id) ? 0.4 : 1;
   const head = () =>
     props.mark === 'takes'
       ? 'bg-tertiary-container'
@@ -693,7 +690,13 @@ function NodeBox(props: {
   return (
     <View
       class={`absolute rounded-(--radius-sm) bg-surface-container ${props.picked ? 'shadow-lg' : 'shadow-sm'}`}
-      style={{ left: b().x, top: b().y, width: BOX_W, height: boxHeight(b()), opacity: props.mark === 'refuses' || lookDimmed(props.layer, b().id) ? 0.4 : 1 }}
+      style={{
+        left: b().x,
+        top: b().y,
+        width: BOX_W,
+        height: boxHeight(b()),
+        opacity: opacity(),
+      }}
       testID={`graph-box-${b().id}${props.mark ? `-${props.mark}` : ''}`}
     >
       <View
