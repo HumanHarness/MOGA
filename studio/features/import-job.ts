@@ -13,10 +13,10 @@ export const JOB: Table<JobState> = {
   // its work starts: sent (a file from this computer), fetched, or written at once; too big; stopped
   waiting: ['queued', 'sending', 'downloading', 'saving', 'done', 'failed', 'cancelled'],
   // a download waiting for a connection that more urgent ones hold (ops/download.ts priority), or paused for one
-  queued: ['downloading', 'retrying', 'saving', 'failed', 'cancelled'],
+  queued: ['downloading', 'retrying', 'saving', 'done', 'failed', 'cancelled'],
   sending: ['saving', 'done', 'failed', 'cancelled'],
   downloading: ['queued', 'retrying', 'saving', 'done', 'failed', 'cancelled'],
-  retrying: ['queued', 'downloading', 'saving', 'failed', 'cancelled'],
+  retrying: ['queued', 'downloading', 'saving', 'done', 'failed', 'cancelled'],
   saving: ['done', 'failed', 'cancelled'],
   done: [],
   // retried: the same job starts again

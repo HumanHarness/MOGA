@@ -551,7 +551,7 @@ export const fraction = (j: Job): number | null =>
     ? 1
     : j.state === 'waiting'
       ? 0
-      : (j.state === 'sending' || j.state === 'downloading' || j.state === 'retrying') && j.bytes
+      : (j.state === 'queued' || j.state === 'sending' || j.state === 'downloading' || j.state === 'retrying') && j.bytes
         ? Math.min(1, j.done / j.bytes)
         : null;
 const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
