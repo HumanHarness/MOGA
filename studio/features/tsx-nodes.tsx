@@ -24,7 +24,7 @@ import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
 import { perScope, scoped, scopedComputed } from '../scope';
 import { Button, IconButton, RowSwitch } from '../ui/button';
-import { PropertyRow } from './param-rows';
+import { PropertyRow, TsxKeyButton } from './param-rows';
 import { Branch, NODE_HEIGHT } from './preview-branch';
 import { Row } from './tsx-tree-row';
 import { cameraMark, nodeIcon, nodeLabel } from './node-look';
@@ -38,8 +38,7 @@ import { rigControls } from '../../core/tsx-inputs.ts';
 import { RigField, showRig } from './rig-field';
 import { Field } from './tsx-field';
 import { valueOf } from '../../core/tsx-values.ts';
-import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
-import { PARAM_LOOK } from '../ui/param-look';
+import { byName, focusParam, params, type Param } from './params';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
 import { CameraValues, showSection } from './camera-values';
 import { attrLabel, rotationLabel } from './attr-labels';
@@ -619,8 +618,7 @@ function LayerRow(props: { layer: TsxEl }) {
 
 function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: boolean }) {
   const transform = computed(() => (props.layer ? [] : transformOf(tsxState().tree, props.node)));
-  // its transform shown at the defaults it is drawn with where it does not write them (tsx-transform-3d.ts)
-  const sources = computed(() => ({ ...Object.fromEntries(transform()), ...attributes(props.node, tsxState().tree ?? undefined) }));
+  const sources = computed(() => attributes(props.node, tsxState().tree ?? undefined));
   const visibleNames = () => {
     const attrs = Object.keys(sources()).filter(
       (a) => visibleTransform(tsxState().tree, props.node, a) && a !== 'id' && (props.only || !Object.hasOwn(rigControls(props.node), a)),
@@ -631,7 +629,7 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
     return [...new Set([...own, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'src'].includes(a))])];
   };
   // scale, scaleX, scaleY and scaleZ as one row with a proportion lock (scale-row.tsx), where the first of them stands
-  const oneScale = computed(() => !props.layer && scaleRowFits(sources()));
+  const oneScale = computed(() => !props.layer && props.node.tag !== 'Text' && scaleRowFits(sources()));
   const names = computed(() => {
     const shown = visibleNames().filter((a) => !props.only || byName().get([props.layer, props.node.id, a].filter(Boolean).join('/'))?.stops?.length);
     if (!oneScale()) return shown;
@@ -753,19 +751,7 @@ export function ValueRow(props: RowProps & { graph?: boolean; nested?: boolean }
             else={
               <>
                 <Field engineValue={engineValue} param={x()} control={control} v={v()} at={at} id={id()} source={source} />
-                <If when={x()?.keyable ? x() : null}>
-                  {(item) => (
-                    <IconButton
-                      size="sm"
-                      testID={id() + '-key'}
-                      icon={stopHere(params()!, item()) ? 'diamond-filled' : 'diamond-plus'}
-                      label={stopHere(params()!, item()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
-                      tone={PARAM_LOOK[lookOf(params()!, item().name)].ink}
-                      disabled={playhead() < (item().node?.offset ?? 0)}
-                      onPress={() => void toggleKey(params()!, item())}
-                    />
-                  )}
-                </If>
+                <TsxKeyButton x={x()} id={id() + '-key'} />
               </>
             }
           >

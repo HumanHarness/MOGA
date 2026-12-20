@@ -7,6 +7,7 @@
       "redo": "mod+shift+z",
       "redo-2": "mod+y",
       "play": "space",
+      "edge-follow": "r",
       "prev-frame": "left",
       "next-frame": "right",
       "prev-second": "shift+left",
@@ -39,6 +40,7 @@
       "ui-zoom-in-2": "mod+shift+plus",
       "ui-zoom-out": "mod+minus",
       "ui-zoom-reset": "mod+0",
+      "new-composition": "shift+n",
       "new-window": "mod+shift+n",
       "settings": "mod+,",
       "rail-1": {
