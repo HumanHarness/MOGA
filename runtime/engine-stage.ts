@@ -442,6 +442,7 @@ async function load(m: Msg) {
     tune: m.tune ?? null,
   };
   held = m.tune?.$look ? { $look: m.tune.$look } : null;
+  if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'source' });
   const got = await source(e, () => gen === loadGen);
   if (!got) return;
   const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
@@ -453,7 +454,11 @@ async function load(m: Msg) {
   rate = meta.rate;
   owners = got.pickable ?? {};
   duration = meta.duration;
+  if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'draw' });
   await draw(e);
+  // WebGPU submission can return before the browser presents anything. Give the first
+  // frame a paint opportunity before the marketplace starts sending playback frames.
+  if (m.package && gen === loadGen) await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
   if (gen !== loadGen) return;
   const fps = rate.num / rate.den;
   reply({

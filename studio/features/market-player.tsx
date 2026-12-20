@@ -9,6 +9,7 @@
 import { signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Hint, IconButton } from '../ui/button';
+import { LinearProgress } from '../ui/progress';
 import { Slider } from '../ui/scrub';
 import { scrubCursor } from '../ui/cursors';
 import { bind } from '../scope';
@@ -147,7 +148,13 @@ export function Player(props: {
           <View class="absolute inset-0" style={{ cursor: scrubCursor(g.held()) }} onWheel={props.inline ? g.aroundWheel : g.frameWheel} />
         </View>
       </View>
-      <MediaBar time={props.time} title={props.title} disabled={props.ready === false} testID={props.testID} />
+      {props.ready === false ? (
+        <View class="h-10 justify-center">
+          <LinearProgress testID={`${props.testID}-progress`} />
+        </View>
+      ) : (
+        <MediaBar time={props.time} title={props.title} testID={props.testID} />
+      )}
     </View>
   );
 }

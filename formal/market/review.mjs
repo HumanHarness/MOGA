@@ -55,7 +55,7 @@ function mount(i = item, native = false) {
       body +
       `
     web = view;
-    return { ready, failed, content, message, own, doc, idle: () => drawing === undefined && pending === undefined };
+    return { ready, phase, failed, content, message, own, doc, idle: () => drawing === undefined && pending === undefined };
   })()`,
     {
       view: { postMessage: (data) => posts.push(JSON.parse(data)) },
@@ -187,6 +187,26 @@ test('seeded market operations, release timers and drop answers after switching'
   }
   close();
 });
+test('loading follows the current layer until first paint and ignores late progress', () => {
+  const s = mount();
+  s.send({ type: 'hello' });
+  assert.equal(s.phase(), 'start');
+  s.send({ type: 'loading', seq: 1, phase: 'source' });
+  assert.equal(s.phase(), 'source');
+  s.send({ type: 'loading', seq: 1, phase: 'draw' });
+  assert.equal(s.phase(), 'draw');
+  assert.equal(s.timers.size, 0);
+  s.mode.set('dark');
+  s.send({ type: 'loading', seq: 1, phase: 'draw' });
+  assert.equal(s.phase(), 'start');
+  s.send({ type: 'loaded', seq: 2, duration: 4.5 });
+  s.send({ type: 'loading', seq: 2, phase: 'source' });
+  assert.equal(s.phase(), 'start');
+  assert.equal(s.ready(), true);
+  s.dispose();
+  assert.equal(s.timers.size, 0);
+});
+
 function playing() {
   const s = mount();
   s.send({ type: 'hello' });
@@ -386,7 +406,7 @@ test('Home and an open project forward the same package query under their own ba
 test('built stage registers Latin once, then only the additional subset for a second source', async () => {
   const helpers = await import('../../runtime/stage-fonts.ts');
   const requests = [];
-  const add = runInNewContext(fragment(stage, 'const sheetsAdded', '/** What is loaded:') + 'addFonts', {
+  const add = runInNewContext(fragment(stage, 'const sheetsAdded', '/** What is loaded:').replaceAll('import.meta.url', 'document.baseURI') + 'addFonts', {
     ...helpers,
     URL,
     document: { baseURI: 'https://example.test/runtime/engine-stage.html' },

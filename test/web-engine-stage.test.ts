@@ -58,7 +58,7 @@ globalThis.standIn = (async () => {
     addEventListener('message', async (e) => {
       if (e.source !== frame.contentWindow || typeof e.data !== 'string') return;
       const m = JSON.parse(e.data);
-      heard.push(m.type === 'fetch' ? 'fetch ' + m.url : m.type);
+      heard.push(m.type === 'fetch' ? 'fetch ' + m.url : m.type === 'loading' ? 'loading ' + m.phase : m.type);
       const post = (r) => frame.contentWindow.postMessage(JSON.stringify(r), '*');
       globalThis.post = post;
       if (m.type === 'hello') post(market ? { type: 'load', ...${JSON.stringify(market.target)}, theme: 'dark', seq: 1 } : { type: 'load', tsx: 'compositions/card.tsx', theme: 'light', seq: 1 });
@@ -188,6 +188,11 @@ export default () => <Rect id="pulse" w={[{at:0,value:40},{at:3,value:500}]} h={
   const stage = got.result?.stage;
   assert.equal(stage?.type, 'loaded', JSON.stringify({ got, requests }));
   assert.deepEqual([stage.duration, stage.fps], [5, 24]);
+  const events = await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard);
+  assert.deepEqual(
+    events.filter((event) => event.startsWith('loading ') || event === 'loaded'),
+    ['loading source', 'loading draw', 'loaded'],
+  );
   assert.ok(requests.includes('/v1/blobs/' + manifest.hash + '?preview=1'));
   assert.ok(!requests.some((url) => url.includes('/builds/')));
   const { PNG } = await import('pngjs');
