@@ -28,7 +28,7 @@ function setup(t: TestContext) {
     upload: async (abs, _rel, f) => {
       data.set(f.sha256, fs.readFileSync(abs));
     },
-    fetch: async (_rel, f) => data.get(f.sha256)!,
+    fetch: async (_rel, f, into) => (fs.writeFileSync(into, data.get(f.sha256)!), 'fetched'),
   };
   const join = async (dir: string, agreed?: Agreed) => {
     const sync = new LiveSync(dir, 'p', { token: () => 'good', connect: () => room.connect('good'), gather: 0, media, agreed }).start();

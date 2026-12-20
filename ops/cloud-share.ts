@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { authed, call, hubUrl, token } from './hub.ts';
-import { byBytes, cloudOf, cloudSave, fetchFile, freeDir, inParallel, openTuning, writeInto, type OpenResult } from './cloud.ts';
+import { byBytes, cloudOf, cloudSave, fetchInto, freeDir, inParallel, openTuning, writeInto, type OpenResult } from './cloud.ts';
+import { inMemory } from './cloud-fetch.ts';
 import { listProjects, openProject } from './projects.ts';
 import { addLater, comesLater, mediaLater, type Later } from './media-later.ts';
 import type { Progress } from './cloud.ts';
@@ -123,12 +124,17 @@ async function writeShared(
       openTuning.atOnce,
       async (same, signal) => {
         const [rel, v] = same[0]!;
-        const bytes = v.$bytes.size ? await fetchFile(`share=${t}`, rel, v.$bytes, { signal }) : new Uint8Array();
-        for (const [r] of same) writeInto(dir, r, bytes);
+        await fetchInto(
+          dir,
+          same.map(([r]) => r),
+          v.$bytes,
+          `share=${t}`,
+          { signal },
+        );
         done += v.$bytes.size * same.length;
         o.progress?.({ done, total, message: rel });
       },
-      (same) => same[0]![1].$bytes.size,
+      (same) => inMemory(same[0]![1].$bytes.size),
       openTuning.budget,
       o.signal,
     );

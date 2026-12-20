@@ -147,7 +147,7 @@ export function sealOf(dir: string): Seal | null {
 }
 
 /** sealOf, or null when this device cannot open the project's files (reading what comes in: a file that is sealed then
- * says so as it arrives, openFile). */
+ * says so as it arrives, openPiece). */
 export function trySealOf(dir: string): Seal | null {
   try {
     return sealOf(dir);
@@ -176,22 +176,17 @@ export function openChunk(seal: Seal, sha256: string, index: number, sealed: Uin
   return new Uint8Array(Buffer.concat([d.update(sealed.subarray(0, sealed.length - SEAL_OVERHEAD)), d.final()]));
 }
 
-/** A file's bytes from its chunks as the Hub sent them: as they came when they hash to the file's sha256 (sent before
- * the project was sealed), else opened with seal. Throws when neither gives the file. */
-export function openFile(parts: Uint8Array[], f: { size: number; sha256: string }, seal: Seal | null | undefined, rel: string): Uint8Array {
-  const plain = Buffer.concat(parts);
-  const sum = (b: Uint8Array) => 'sha256-' + crypto.createHash('sha256').update(b).digest('hex');
-  if (plain.length === f.size && sum(plain) === f.sha256) return plain;
-  if (seal && plain.length === f.size + parts.length * SEAL_OVERHEAD) {
-    let opened: Uint8Array;
-    try {
-      opened = Buffer.concat(parts.map((p, i) => openChunk(seal, f.sha256, i, p)));
-    } catch {
-      throw new Error(`${rel} is end-to-end encrypted with a key this device does not have`);
-    }
-    if (opened.length === f.size && sum(opened) === f.sha256) return opened;
+/** The index-th piece of a file as the Hub sent it, plain: as it came when it is the plain piece's length (sent before
+ * the project was sealed), else opened with seal when it is a sealed piece's. Pieces come one at a time (cloud-fetch.ts),
+ * so a file is never held whole; the caller checks the whole file's sha256 once every piece is in. `piece` is the plain
+ * piece's length, CHUNK bytes but the last. */
+export function openPiece(got: Uint8Array, index: number, piece: number, f: { sha256: string }, seal: Seal | null | undefined, rel: string): Uint8Array {
+  if (got.length === piece) return got;
+  if (got.length !== piece + SEAL_OVERHEAD) throw new Error(`${rel} did not arrive whole; open it again`);
+  if (!seal) throw new Error(`${rel} is end-to-end encrypted and this device has no key for it: enter the recovery code with e2ee_unlock`);
+  try {
+    return openChunk(seal, f.sha256, index, got);
+  } catch {
+    throw new Error(`${rel} is end-to-end encrypted with a key this device does not have`);
   }
-  if (!seal && plain.length === f.size + parts.length * SEAL_OVERHEAD)
-    throw new Error(`${rel} is end-to-end encrypted and this device has no key for it: enter the recovery code with e2ee_unlock`);
-  throw new Error(`${rel} did not arrive whole; open it again`);
 }

@@ -19,9 +19,10 @@ import path from 'node:path';
 import { COVER_FILE, home, idOf, onMoved, openProject, viewIn, type ProjectEntry } from './projects.ts';
 import { authed, call, hubAnswer, hubStatus, hubUrl, token, type HubUser } from './hub.ts';
 import { addLater, comesLater, comingPointers, dropLater, mediaLater, pointer } from './media-later.ts';
-import { download, downloadGroup, type Download } from './download.ts';
-import { writeFileAtomic } from './write-atomic.ts';
-import { openFile, SEAL_OVERHEAD, sealChunk, sealOf, type Seal } from './seal.ts';
+import { downloadGroup, type Download } from './download.ts';
+import { fetchPlaced, fetchTo, hubChunks, inMemory, type FetchOptions } from './cloud-fetch.ts';
+import { tempBeside, writeFileAtomic } from './write-atomic.ts';
+import { sealChunk, sealOf, type Seal } from './seal.ts';
 import { projectSource, syncKind } from './sync-kinds.ts';
 import { recoverIfPending } from './history.ts';
 import { branchHash } from '../core/branch-file.ts';
@@ -508,37 +509,6 @@ type Info = (CloudCard | OwnCard) & { snapshots?: { id: string; size: number; fi
 const info = (id: string) => call<Info>(`/v1/projects/${encodeURIComponent(id)}`, { headers: authed() });
 export const projectInfo = info;
 
-/** A file of a snapshot, its chunks one after another, checked whole; onBytes hears each new byte of them as it comes (a
- * large file moves a bar while it downloads, not only once it is in). seal opens a sealed project's chunks (seal.ts). */
-export async function fetchFile(
-  project: string,
-  rel: string,
-  f: ManifestFile,
-  o: Progress & { onBytes?: (n: number) => void; seal?: Seal | null },
-): Promise<Uint8Array> {
-  const parts: Uint8Array[] = [];
-  for (const c of f.chunks) {
-    let seen = 0;
-    const heard = (d: Download) => {
-      o.onProgress?.(d);
-      if (d.received > seen) o.onBytes?.(d.received - seen);
-      seen = Math.max(seen, d.received);
-    };
-    parts.push(
-      await download(`${hubUrl()}/v1/chunks/${c}?${project.startsWith('share=') ? project : `project=${project}`}`, {
-        label: rel,
-        headers: authed(),
-        sha256: c,
-        key: `cloud-${c.slice(7, 39)}`,
-        maxBytes: CHUNK + SEAL_OVERHEAD,
-        ...(o.onProgress || o.onBytes ? { onProgress: heard } : {}),
-        ...(o.signal ? { signal: o.signal } : {}),
-      }),
-    );
-  }
-  return openFile(parts, f, o.seal, rel);
-}
-
 /** One file's hashes as a snapshot names it (live sync's bytes, sync.md#media): from the cache while its size, time and
  * sealing are the same. */
 export function hashFile(abs: string, rel: string, cache: Record<string, Cached>, seal: Seal | null = null): ManifestFile {
@@ -579,19 +549,31 @@ export async function uploadFile(
   const st = fs.statSync(abs);
   return sendChunks([{ rel, abs, size: st.size, mtimeMs: st.mtimeMs }], { format: 1, name: rel, files: { [rel]: f } }, o, o.seal);
 }
-/** One file of a live-synced project (its room's cloud project), fetched by its chunks and checked whole. */
-export const fetchBytes = (project: string, rel: string, f: ManifestFile, o: Progress & { onBytes?: (n: number) => void; seal?: Seal | null } = {}) =>
-  fetchFile(project, rel, f, o);
-
 export function writeInto(dir: string, rel: string, bytes: Uint8Array) {
+  const f = placeOf(dir, rel, h(bytes));
+  if (branchHash(rel)) publish(f, bytes);
+  else fs.writeFileSync(f, bytes);
+}
+/** Where rel goes in dir, its folder made: refused outside the project, and for a branch file whose bytes (sha256) are
+ * not the ones its name says. */
+function placeOf(dir: string, rel: string, sha256: string) {
   const hash = branchHash(rel);
-  if (rel.startsWith('.branches/') && (!hash || h(bytes) !== 'sha256-' + hash)) throw new Error(`Invalid branch file: ${rel}`);
+  if (rel.startsWith('.branches/') && (!hash || sha256 !== 'sha256-' + hash)) throw new Error(`Invalid branch file: ${rel}`);
   const f = checkedPath(dir, ...rel.split('/'));
   if (!path.resolve(f).startsWith(path.resolve(dir) + path.sep)) throw new Error(`${rel} is outside the project`);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  if (hash) publish(f, bytes);
-  else fs.writeFileSync(f, bytes);
+  return f;
 }
+/** Fetches f once from a cloud project (or `share=<token>`'s link) a chunk at a time and puts it at every path of rels in
+ * dir, each whole (cloud-fetch.ts). */
+export const fetchInto = (dir: string, rels: string[], f: ManifestFile, project: string, o: FetchOptions = {}) =>
+  fetchPlaced(
+    rels.map((r) => placeOf(dir, r, f.sha256)),
+    rels[0]!,
+    f,
+    hubChunks(project),
+    o,
+  );
 
 export const freeDir = (name: string) => {
   const base = name.replace(/[\\/:*?"<>|]/g, '-') || 'project';
@@ -627,10 +609,14 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
     // (with the files that are its very bytes: its copy in the version history)
     const groups = byBytes(files, ([, f]) => f);
     const config = groups.find((g) => g.some(([rel]) => rel === 'moga.json'));
-    if (config) {
-      const bytes = await fetchFile(id, 'moga.json', config[0]![1], { signal: all.signal });
-      for (const [rel] of config) writeInto(dir, rel, bytes);
-    }
+    if (config)
+      await fetchInto(
+        dir,
+        config.map(([rel]) => rel),
+        config[0]![1],
+        id,
+        { signal: all.signal },
+      );
     const seal = sealOf(dir);
     // several files at once: one after another, each small file waits a whole round trip (224 files took a minute)
     await inParallel(
@@ -644,13 +630,18 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
           counted += n;
           all.add(n);
         };
-        const bytes = f.size ? await fetchFile(id, rel, f, { signal, onBytes: count, seal }) : new Uint8Array();
-        for (const [r] of same) writeInto(dir, r, bytes);
+        await fetchInto(
+          dir,
+          same.map(([r]) => r),
+          f,
+          id,
+          { signal, onBytes: count, seal },
+        );
         done += f.size * same.length;
         all.add(f.size * same.length - counted);
         o.progress?.({ done, total, message: rel });
       },
-      (same) => same[0]![1].size,
+      (same) => inMemory(same[0]![1].size),
       openTuning.budget,
       all.signal,
     );
@@ -727,29 +718,40 @@ export async function cloudPull(
   // (with the files that are its very bytes)
   const groups = byBytes(changed, ([, f]) => f);
   const config = groups.find((g) => g.some(([rel]) => rel === 'moga.json'));
-  const place = (same: [string, ManifestFile][], bytes: Uint8Array) => {
-    for (const [rel, f] of same) {
-      const merged = rel === COMMITS && !!mine[rel];
-      writeInto(d, rel, merged ? bothLogs(fs.readFileSync(checkedPath(d, ...rel.split('/'))), bytes) : bytes);
+  // fetched a chunk at a time and put at each path whole (cloud-fetch.ts); the version history's log is fetched beside
+  // itself and its lines added to this folder's
+  const place = async (same: [string, ManifestFile][], o2: FetchOptions) => {
+    const f = same[0]![1];
+    const merged = (rel: string) => rel === COMMITS && !!mine[rel];
+    const plain = same.filter(([rel]) => !merged(rel)).map(([rel]) => rel);
+    if (plain.length) await fetchInto(d, plain, f, s.project, o2);
+    for (const [rel] of same.filter(([rel]) => merged(rel))) {
+      const at = checkedPath(d, ...rel.split('/'));
+      const tmp = tempBeside(at);
+      await fetchTo(tmp, rel, f, hubChunks(s.project), o2);
+      try {
+        writeInto(d, rel, bothLogs(fs.readFileSync(at), fs.readFileSync(tmp)));
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    }
+    for (const [rel] of same) {
       // the cloud's very bytes: their hashes are known (written), so the next look does not read them again
-      if (!merged) written(d, [[rel, f]], s.cache);
+      if (!merged(rel)) written(d, [[rel, f]], s.cache);
       else delete s.cache[rel];
       // a file still to come is here now, in the cloud's newer version
       dropLater(d, rel);
       updated.push(rel);
     }
   };
-  if (config) place(config, await fetchFile(s.project, 'moga.json', config[0]![1], o));
+  if (config) await place(config, o);
   const seal = sealOf(d);
   // fetched together like an open; a file is written as it arrives, so a failure leaves base as it was and pulls again
   await inParallel(
     groups.filter((g) => g !== config),
     openTuning.atOnce,
-    async (same, signal) => {
-      const [first, f] = same[0]!;
-      place(same, f.size ? await fetchFile(s.project, first, f, { ...o, signal, seal }) : new Uint8Array());
-    },
-    (same) => same[0]![1].size,
+    (same, signal) => place(same, { ...o, signal, seal }),
+    (same) => inMemory(same[0]![1].size),
     openTuning.budget,
     o.signal,
   );
