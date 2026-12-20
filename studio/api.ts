@@ -163,7 +163,8 @@ export function rpc(
 export function rpc(name: 'lookup', input: { ref: string }, s?: Win, signal?: AbortSignal): Promise<OpenedRef>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, signal?: AbortSignal): Promise<RpcResults[N]>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
-  if (input && typeof input === 'object' && 'ifOrigin' in input) return op<RpcResults[N]>(name, input, s, signal);
+  const body: unknown = input;
+  if (body && typeof body === 'object' && 'ifOrigin' in body) return op<RpcResults[N]>(name, body, s, signal);
   return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
 }
 
