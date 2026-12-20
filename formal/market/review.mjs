@@ -32,7 +32,7 @@ function mount(i = item, native = false) {
     read.set = (next) => {
       if (Object.is(value, next)) return;
       value = next;
-      for (const run of [...listeners]) run();
+      for (const run of listeners) run();
     };
     cleanup.push(() => listeners.clear());
     return read;
