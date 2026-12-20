@@ -36,7 +36,7 @@ import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { tabComposition } from './features/history-list';
 import { frontAfter } from './features/tabs-gone';
-import { tsxEvent, tsxFormat, tsxState } from './features/tsx-open';
+import { readIdentity, tsxEvent, tsxFormat, tsxState } from './features/tsx-open';
 import { leaveFront } from './features/frame-owner';
 export { tsxOpen } from './features/tsx-open';
 import { loadRows } from './features/timeline-rows';
@@ -410,6 +410,12 @@ function show(i: number) {
   // a TSX tab brought forward has just asked for its file (the open above): not asked again
   void refresh({ after: asked });
 }
+readIdentity.advertised = () => !!info()?.tsxOrigins;
+readIdentity.confirm = (path, origin) => {
+  const tab = tabs()[active()];
+  if (tab?.kind === 'tsx' && tab.name === path && !tab.origin) tabs.update((list) => list.map((x) => (x === tab ? { ...x, origin } : x)));
+};
+
 /** Opens a composition or an asset in a tab, or goes to its tab when it is open already. */
 export function openTab(t: Tab) {
   keep();

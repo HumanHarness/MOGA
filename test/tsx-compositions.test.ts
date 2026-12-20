@@ -89,6 +89,24 @@ test('an edit from before an offline rename cannot write the replacement at the 
   assert.match(fs.readFileSync(path.join(dir, 'compositions/intro.tsx'), 'utf8'), /x=\{11\}/);
 });
 
+test('read_tsx confirms a library open before info and guarded HTTP edits survive name reuse', async () => {
+  const { dir, ctx } = project();
+  const http = { ...ctx, surface: 'http' as const };
+  const file = 'compositions/film.tsx';
+  const read = await registry.run('read_tsx', { path: file }, http);
+  assert.ok(read && typeof read === 'object' && 'origin' in read && typeof read.origin === 'string');
+  const edit = { path: file, element: 'ground', attr: 'x', value: '{20}' };
+  await assert.rejects(registry.run('set_tsx_attr', edit, http), /Update Studio/);
+  await registry.run('set_tsx_attr', edit, { ...ctx, surface: 'cli' });
+  await registry.run('rename', { kind: 'composition', from: 'film', to: 'intro' }, ctx);
+  await registry.run('new_composition', { name: 'film', tsx: true }, ctx);
+  const replacement = fs.readFileSync(path.join(dir, file), 'utf8');
+  await assert.rejects(registry.run('set_tsx_attr', { ...edit, ifOrigin: read.origin }, http), /changed/);
+  assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), replacement);
+  await registry.run('set_tsx_attr', { ...edit, value: '{30}', path: 'compositions/intro.tsx', ifOrigin: read.origin }, http);
+  assert.match(fs.readFileSync(path.join(dir, 'compositions/intro.tsx'), 'utf8'), /x=\{30\}/);
+});
+
 const operations = ['new_composition', 'rename', 'delete_composition', 'info', 'history', 'set_tsx_attr', 'read_tsx'] as const;
 for (const seed of [811, 812])
   test('composition origins under real operations, seed ' + seed, async () => {

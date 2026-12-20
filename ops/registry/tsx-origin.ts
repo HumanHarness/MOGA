@@ -27,6 +27,10 @@ function origins(project: Project) {
   return ids;
 }
 
+export function tsxOrigin(project: Project, path: string) {
+  return origins(project).get(path) ?? initial(path);
+}
+
 export function tsxOrigins(project: Project, names: string[]) {
   const ids = origins(project);
   return Object.fromEntries(
@@ -61,10 +65,11 @@ export function guardOrigin(op: Operation): Operation {
     ...op,
     input: { ...op.input, properties: { ...op.input.properties, ifOrigin } },
     run(ctx, { ifOrigin, ...input }, prepared) {
+      if (op.name !== 'read_tsx' && ctx.surface === 'http' && !ctx.by && !ctx.client && !ifOrigin)
+        throw coded('tsx/identity', {}, 'Cannot confirm the composition. Update Studio and the Host, then reopen the composition.');
       if (ifOrigin !== undefined) {
-        const path = input.path ?? 'compositions/' + input.composition + '.tsx';
-        if ((origins(ctx.project).get(path) ?? initial(path)) !== ifOrigin)
-          throw coded('timeline/changed', {}, 'The composition at this path changed. Reopen it before editing.');
+        const path = input.path ?? (isComposition(input.composition) ? input.composition : 'compositions/' + input.composition + '.tsx');
+        if (tsxOrigin(ctx.project, path) !== ifOrigin) throw coded('timeline/changed', {}, 'The composition at this path changed. Reopen it before editing.');
       }
       return op.run(ctx, input, prepared);
     },

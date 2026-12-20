@@ -15,7 +15,7 @@ import { type Commit, missing, destinations, sameVersion, showsAny, trackedItem,
 export function dropGone(gone: Gone[]) {
   if (!gone.length) return;
   for (const file of [tsxState(), ...(tsxState().draining ?? [])])
-    if (file.path && showsAny({ kind: 'tsx', name: file.path }, gone)) tsxEvent({ type: 'abandon', path: file.path });
+    if (file.path && showsAny({ kind: 'tsx', name: file.path }, gone)) tsxEvent({ type: 'abandon', path: file.path, origin: file.origin });
   closeTabsWhere((t) => showsAny(t, gone));
   for (const p of pins()) if (showsAny(p, gone)) unpin(p);
 }
@@ -33,8 +33,8 @@ function reconcile(to: ReturnType<typeof destinations>) {
   for (const file of files) {
     if (!file.path) continue;
     const next = to({ kind: 'tsx', name: file.path, origin: file.origin });
-    if (!next) tsxEvent({ type: 'abandon', path: file.path });
-    else if (next.name !== file.path || next.origin !== file.origin) tsxEvent({ type: 'rename', from: file.path, path: next.name, origin: next.origin });
+    if (!next) tsxEvent({ type: 'abandon', path: file.path, origin: file.origin });
+    else if (next.name !== file.path) tsxEvent({ type: 'rename', from: file.path, path: next.name, origin: file.origin });
   }
   closeTabsWhere((t) => !staying.has(t));
   const left = tabs();

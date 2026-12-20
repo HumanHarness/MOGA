@@ -16,6 +16,7 @@ export const ERROR_CODES = {
   'asset/taken': ['name'],
   'branch/unknown': ['branch'],
   'timeline/changed': [],
+  'tsx/identity': [],
   'account/signed_out': [],
   'hub/offline': [],
   'cloud/full': ['used', 'quota'],

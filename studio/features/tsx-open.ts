@@ -5,10 +5,12 @@
 // (it goes up only after the file was written).
 import type { FrameEdit, GraphFile } from '../../core/node-places.ts';
 import { formatOf, type TsxLines, type TsxTree } from '../../core/tsx-tree.ts';
+import { tellError } from '../error-notice';
+import { t as tr } from 'nsh/i18n';
 import { op, rpc } from '../api';
 import { here, perScope, scoped, scopedComputed, type Win } from '../scope';
 import { flashFor } from './tsx-code';
-import { CLOSED, step, type TsxEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
+import { abandoned, CLOSED, step, type TsxEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
 
 export const tsxState = scoped<TsxState>(CLOSED);
 
@@ -54,23 +56,10 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
     if (after.revision !== before.revision) flash(before, after);
     const w = waiting(s);
     const files = [before, ...(before.draining ?? [])];
-    const key = (file: typeof before) => file.origin ?? file.path;
-    if (e.type === 'rename') {
-      const old = files.find((x) => x.path === (e.from ?? before.path) && (!e.origin || !x.origin || x.origin === e.origin));
-      const from = old && key(old);
-      const to = old?.origin ?? e.origin ?? e.path;
-      if (from && from !== to) {
-        const edits = w.edits.get(from);
-        if (edits) {
-          w.edits.delete(from);
-          w.edits.set(to, edits);
-        }
-      }
-    }
     if (e.type === 'abandon') {
       for (const file of files) {
-        const id = key(file);
-        if (id && (!e.path || e.path === file.path)) {
+        const id = file.origin;
+        if (id && abandoned(file, e)) {
           w.edits.get(id)?.forEach((done) => done(false));
           w.edits.delete(id);
         }
@@ -78,7 +67,7 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
     }
     if (e.type === 'written' || e.type === 'refused' || e.type === 'unread') {
       const owner = files.find((x) => x.flight?.n === e.n);
-      const id = owner && key(owner);
+      const id = owner?.origin;
       const edits = id && w.edits.get(id);
       if (id && edits) {
         edits.splice(0, e.type === 'unread' ? edits.length : 1).forEach((done) => done(e.type === 'written'));
@@ -105,22 +94,40 @@ function flash(before: TsxState, after: TsxState) {
   setTimeout(() => s.run(() => tsxFlash()?.revision === revision && tsxFlash.set(null)), FLASH_MS);
 }
 
+// A pin may outlive the Host that issued it. Only trust a guarded read
+// on a Host advertising origins, or an origin returned with the file itself.
+export const readIdentity: { advertised?: () => boolean; confirm?: (path: string, origin: string) => void } = {};
+const unavailable = () => tr('error.tsx_identity') || 'Cannot confirm the composition. Update Studio and the Host, then reopen it.';
+
+export function editOrigin(path: string, s: Win = here()) {
+  const state = tsxState.of(s)();
+  if (state.path === path && state.phase === 'ready' && state.origin) return state.origin;
+  s.run(() => tellError(unavailable()));
+  return undefined;
+}
+
 function send(o: TsxSend, s: Win) {
   const state = tsxState.of(s)();
   const origin = [state, ...(state.draining ?? [])].find((x) => x.flight?.n === o.n)?.origin;
+  const advertised = s.run(() => readIdentity.advertised?.());
   const guard = origin ? { ifOrigin: origin } : {};
   const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
   if (o.type === 'read')
-    void op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { ...guard, path: o.path }, s).then(
-      (r) => (
+    void op<{ origin?: string; tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { ...guard, path: o.path }, s).then(
+      (r) =>
         s.run(() => {
-          if (tsxState().flight?.n === o.n) tsxLines.set({ text: r.text, lines: r.lines });
+          if (tsxState().flight?.n !== o.n) return;
+          const confirmed = r.origin ?? (advertised ? origin : undefined);
+          if (typeof confirmed !== 'string' || !confirmed || (origin && origin !== confirmed))
+            return tsxEvent({ type: 'unread', n: o.n, why: unavailable() }, s);
+          tsxLines.set({ text: r.text, lines: r.lines });
+          readIdentity.confirm?.(o.path, confirmed);
+          tsxEvent({ type: 'read', n: o.n, origin: confirmed, tree: r.tree, text: r.text, places: r.places ?? null }, s);
         }),
-        tsxEvent({ type: 'read', n: o.n, tree: r.tree, text: r.text, places: r.places ?? null }, s)
-      ),
       (err) => tsxEvent({ type: 'unread', n: o.n, why: why(err) }, s),
     );
   else {
+    if (!origin) return tsxEvent({ type: 'refused', n: o.n, why: unavailable() }, s);
     const written =
       'parent' in o.edit
         ? op('set_parent', { ...guard, composition: o.path.slice('compositions/'.length, -4), ...o.edit.parent }, s).then(() =>
@@ -183,10 +190,14 @@ function send(o: TsxSend, s: Win) {
 export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
   return new Promise((done) => {
     const state = tsxState.of(s)();
+    if (s.closed) return done(false);
     if (!state.path || state.phase !== 'ready') done(false);
-    else {
+    else if (!state.origin) {
+      s.run(() => tellError(unavailable()));
+      return done(false);
+    } else {
       const edits = waiting(s).edits;
-      const id = state.origin ?? state.path;
+      const id = state.origin;
       const queue = edits.get(id) ?? [];
       queue.push(done);
       edits.set(id, queue);
@@ -203,8 +214,9 @@ export function placeTsx(
   change: { at?: Record<string, { x: number; y: number }>; frame?: FrameEdit | FrameEdit[] },
   s: Win = here(),
 ): Promise<boolean> {
-  const { path, origin } = s.run(tsxState);
-  if (!path) return Promise.resolve(false);
+  const { path } = s.run(tsxState);
+  const origin = path && editOrigin(path, s);
+  if (!path || !origin) return Promise.resolve(false);
   return op<{ path: string; places: GraphFile }>('place_nodes', { path, layer, ...change, ifOrigin: origin }, s).then(
     (r) => {
       tsxEvent({ type: 'placed', path: r.path, places: r.places }, s);

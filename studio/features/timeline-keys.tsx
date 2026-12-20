@@ -15,6 +15,7 @@ import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
+import { editOrigin } from './tsx-open';
 import { op, rpc } from '../api';
 import { here, scoped } from '../scope';
 import { keyedElements, keyParams, loadKeys, opened, pickedOn, rows, type Opened } from './timeline-rows';
@@ -196,9 +197,11 @@ export function KeyHeader(props: { row: TimelineRow & { depth?: number }; param:
     const now = props.row.tsx && !at ? valueAt(p(), name, untracked(playhead), true) : undefined;
     if (props.row.tsx && !at && now === undefined) return;
     const tsx = props.row.tsx ? tsxKeyToggle(stops(), at, t, now) : null;
+    const ifOrigin = tsx?.op === 'set_tsx_attr' ? editOrigin(c, w) : undefined;
+    if (tsx?.op === 'set_tsx_attr' && !ifOrigin) return;
     const done =
       tsx?.op === 'set_tsx_attr'
-        ? op('set_tsx_attr', { path: c, element, attr: name, value: tsx.value }, w)
+        ? op('set_tsx_attr', { path: c, ifOrigin, element, attr: name, value: tsx.value }, w)
         : rpc('set_param', { composition: c, element, name, ...(tsx ? tsx.input : { t, ...(at ? { remove: true } : { split: true }) }) }, w);
     void done.then(
       () => w.run(refresh),

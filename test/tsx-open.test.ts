@@ -235,3 +235,25 @@ test('a reused path opens a separate file while the original queue follows the r
   assert.equal(next.text, null);
   assert.deepEqual(writes, [{ type: 'write', path: target, n: 4, edit: edit.edit }]);
 });
+
+test('deleting old B after moving A to B cancels only the old queue', () => {
+  const a = 'compositions/a.tsx',
+    b = 'compositions/b.tsx';
+  let s = CLOSED;
+  function apply(event: TsxEvent) {
+    const [next, out] = step(s, event);
+    s = next;
+    return out;
+  }
+  for (const path of [b, a]) {
+    apply({ type: 'open', path, origin: path });
+    apply({ type: 'read', n: s.asked, text: path, tree: tree(path) });
+    for (const value of ['one', 'two']) apply({ type: 'edit', edit: { set: { element: 'title', attr: 'text', value } } });
+  }
+  apply({ type: 'rename', from: a, path: b, origin: a });
+  apply({ type: 'abandon', path: b, origin: b });
+  assert.equal(s.origin, a);
+  assert.deepEqual(s.draining, []);
+  assert.deepEqual(apply({ type: 'written', n: 2, text: 'old', tree: tree('old') }), []);
+  assert.equal(apply({ type: 'written', n: 4, text: 'one', tree: tree('one') })[0]?.path, b);
+});

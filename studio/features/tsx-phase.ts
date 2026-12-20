@@ -80,13 +80,13 @@ type FileState = {
 export type TsxEvent =
   | { type: 'open'; path: string; origin?: string }
   | { type: 'close' }
-  | { type: 'abandon'; path?: string }
+  | { type: 'abandon'; path?: string; origin?: string }
   | { type: 'rename'; path: string; from?: string; origin?: string }
   /** The file may have changed (live sync, an agent, the history): read it again. `after`: the number of the last
    * request sent when the change was heard; a read sent after that (lastRead above it) answers the file with the change,
    * so none more is owed. Without it, read again whatever was sent. */
   | { type: 'reread'; after?: number }
-  | { type: 'read'; n: number; tree: TsxTree; text: string; places?: GraphFile | null }
+  | { type: 'read'; n: number; origin?: string; tree: TsxTree; text: string; places?: GraphFile | null }
   | { type: 'unread'; n: number; why: string }
   | { type: 'edit'; edit: TsxEdit }
   | { type: 'written'; n: number; tree: TsxTree; text: string; places?: GraphFile | null }
@@ -138,13 +138,17 @@ function send(s: TsxState): [TsxState, TsxSend[]] {
   return [s, []];
 }
 
+export function abandoned(file: FileState, e: Extract<TsxEvent, { type: 'abandon' }>) {
+  return !e.path || (e.origin ? file.origin === e.origin : !file.origin && file.path === e.path);
+}
+
 export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
   const { draining = [], ...front } = s;
-  const matches = (file: FileState, destination: { origin?: string }) => !file.origin || !destination.origin || file.origin === destination.origin;
+  const matches = (file: FileState, destination: { origin?: string }) => file.origin === destination.origin;
   const background = draining.find((x) => ('n' in e ? x.flight?.n === e.n : e.type === 'rename' && x.path === e.from && matches(x, e)));
   if (e.type === 'abandon') {
-    const keep = draining.filter((x) => e.path && x.path !== e.path);
-    return [{ ...(!e.path || e.path === s.path ? { ...CLOSED, asked: s.asked, lastRead: s.lastRead } : front), draining: keep }, []];
+    const keep = draining.filter((x) => !abandoned(x, e));
+    return [{ ...(abandoned(s, e) ? { ...CLOSED, asked: s.asked, lastRead: s.lastRead } : front), draining: keep }, []];
   }
   if (background) {
     const [next, out] = fileStep({ ...background, asked: s.asked, owed: false }, e);
@@ -174,9 +178,8 @@ function fileStep(s: TsxState, e: Exclude<TsxEvent, { type: 'abandon' }>): [TsxS
       // Discard a read of the old path. A write already sent still gets its answer,
       // and the rest of the queue goes to the new path before the next read.
       if (!s.path) return [s, []];
-      const origin = s.origin ?? e.origin;
-      if (s.path === e.path) return [origin === s.origin ? s : { ...s, origin }, []];
-      return send({ ...s, origin, path: e.path, flight: s.flight?.read ? null : s.flight, owed: true });
+      if (s.path === e.path) return [s, []];
+      return send({ ...s, path: e.path, flight: s.flight?.read ? null : s.flight, owed: true });
     case 'close':
       return [{ ...CLOSED, asked: s.asked, lastRead: s.lastRead }, []];
     case 'reread':
@@ -190,7 +193,7 @@ function fileStep(s: TsxState, e: Exclude<TsxEvent, { type: 'abandon' }>): [TsxS
       const answered = { ...s, flight: null };
       return send(
         e.type === 'read'
-          ? took(answered, e.tree, e.text, e.places)
+          ? took({ ...answered, origin: s.origin ?? e.origin }, e.tree, e.text, e.places)
           : {
               ...answered,
               phase: 'failed',
