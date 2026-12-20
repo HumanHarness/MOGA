@@ -202,7 +202,13 @@ export async function serve(env: Env, port = 0) {
   const pending: Promise<unknown>[] = [];
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
+    try {
+      for await (const c of req) chunks.push(c as Buffer);
+    } catch {
+      // the client went while sending its body (a save cancelled half way through a chunk): no one to answer, and
+      // thrown here it would end the process this Hub shares with its client
+      return void res.destroy();
+    }
     // the client's address, as Cloudflare hands it over (a download counts once per IP a day); a test may name another
     const headers = { 'cf-connecting-ip': req.socket.remoteAddress ?? 'local', ...(req.headers as Record<string, string>) };
     const r = await worker.fetch(
