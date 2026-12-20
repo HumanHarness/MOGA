@@ -1,9 +1,9 @@
 // Model-checks formal/billing/Billing.tla (an organization's lifecycle as its payments move it) once per config and
 // compares each result with EXPECT. See formal/tlc.mjs.
-import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = fileURLToPath(new URL('.', import.meta.url));
 /** What each config gives on the code as it is (hub/org-life.ts, hub/space.ts applyOrgEvent, hub/orgs.ts remove). */
 const EXPECT = process.env.ONLY
   ? { [process.env.ONLY]: 'pass' }
@@ -17,4 +17,5 @@ const EXPECT = process.env.ONLY
       // deleting it leaves its members in it
       NoTeardown: 'NobodyInDeleted violated',
     };
-check(here, 'Billing', EXPECT);
+if (process.env.ONLY === 'Gifts') check(here, 'Gifts', EXPECT);
+check(here, 'Billing', EXPECT, process.env.ONLY ? [] : [{ module: 'Gifts', expect: { Gifts: 'pass' } }]);

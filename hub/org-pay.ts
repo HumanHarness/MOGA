@@ -87,6 +87,8 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   const cur = had.sub ?? null;
   const from = orgStateOf(had, ev.now);
   if (from === 'deleted') return 'stale';
+  // A retired order cannot renew or resize a gift, even after its end.
+  if (had.gift && (ev.orderId === cur?.orderId || ev.kind === 'change' || ev.kind === 'seats')) return 'stale';
   const prepaid = ev.kind === 'prepaid' || ev.kind === 'seats';
   let to: OrgState;
   let periodEnd: string | null;

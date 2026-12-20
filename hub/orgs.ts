@@ -135,6 +135,10 @@ async function make(env: Env, owner: string, name: string): Promise<{ org: { id:
   const m = await workos<{ id: string }>(env, '/user_management/organization_memberships', {
     method: 'POST',
     body: JSON.stringify({ user_id: owner, organization_id: org.id }),
+  }).catch(async (error: unknown) => {
+    // No Hub profile yet, so the pending-organization sweep cannot find this one.
+    await workos(env, '/organizations/' + encodeURIComponent(org.id), { method: 'DELETE' });
+    throw error;
   });
   const profile: OrgProfile = { name, owner, seats: 0, quota: null, plan: null, created: now(), state: 'pending', sub: null };
   await orgAsk(env, org.id, { op: 'org', set: profile });
@@ -159,27 +163,35 @@ async function personOf(env: Env, owner: string): Promise<string | null> {
  * same name does, since that is a second try of a gift that went through. */
 async function give(env: Env, who: Who, req: Request, u: URL): Promise<Response> {
   const b = (await req.json().catch(() => ({}))) as { owner?: string; name?: string; seats?: number; plan?: string; until?: string | null };
-  const name = String(b.name ?? '').trim();
+  const name = typeof b?.name === 'string' ? b.name.trim() : '';
   if (!name || name.length > 80) return fail(400, 'an organization is named in 1 to 80 characters');
   const plan = b.plan ?? 'team';
   const bad = orgPlanFault({ plan, until: b.until });
   if (bad) return fail(400, bad);
   const least = ORG_PLANS[plan as OrgPlanName].minSeats;
-  const seats = b.seats ?? least;
+  const seats = b.seats === undefined ? least : b.seats;
   if (!Number.isInteger(seats) || seats < least || seats > 1000) return fail(400, `seats is a whole number from ${least} to 1000`);
-  const owner = await personOf(env, String(b.owner ?? '').trim());
+  if (typeof b.owner !== 'string') return fail(400, 'owner is an email or user id');
+  const owner = await personOf(env, b.owner.trim());
   if (!owner) return fail(404, 'nobody with that email or id has signed in to this Hub: ask them to sign in to MOGA once, then give it');
-  for (const [id, role] of Object.entries(await refreshOrgs(env, owner))) {
-    if (role !== 'owner') continue;
-    const o = (await orgAsk(env, id, { op: 'org' })).org;
-    if (o && o.name === name && orgStateOf(o) !== 'deleted' && !expired(o))
-      return fail(409, `they already own an organization named ${name} (${id}): set its plan and seats instead (hub_plan)`);
+  const claim = { name, token: crypto.randomUUID() };
+  if (!(await orgAsk(env, owner, { op: 'orgs', giftClaim: claim })).ok) return fail(409, 'already giving them an organization of that name');
+  try {
+    for (const [id, role] of Object.entries(await refreshOrgs(env, owner))) {
+      if (role !== 'owner') continue;
+      const o = (await orgAsk(env, id, { op: 'org' })).org;
+      if (o && o.name === name && orgStateOf(o) !== 'deleted' && !expired(o))
+        return fail(409, `they already own an organization named ${name} (${id}): set its plan and seats instead (hub_plan)`);
+    }
+    const { org, profile } = await make(env, owner, name);
+    const gift = { until: b.until ? new Date(b.until).toISOString() : null };
+    const opened = await orgAsk(env, org.id, { op: 'org', expected: profile, set: { plan, seats, gift, state: moveOrg('pending', 'active') } });
+    if (opened.ok === false) return fail(409, 'organization changed while giving it');
+    await audit(env, who, 'org_give', org.id, { name, owner, plan, seats, until: gift.until });
+    return json(await view(env, org.id, u), 201, 'no-store');
+  } finally {
+    await orgAsk(env, owner, { op: 'orgs', giftClaim: { ...claim, release: true } });
   }
-  const { org } = await make(env, owner, name);
-  const gift = { until: b.until ? new Date(b.until).toISOString() : null };
-  await orgAsk(env, org.id, { op: 'org', set: { plan, seats, gift, state: moveOrg('pending', 'active') } });
-  await audit(env, who, 'org_give', org.id, { name, owner, plan, seats, until: gift.until });
-  return json(await view(env, org.id, u), 201, 'no-store');
 }
 
 async function create(env: Env, who: Who, req: Request, u: URL): Promise<Response> {

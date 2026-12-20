@@ -7,7 +7,7 @@ import http from 'node:http';
 import { createHash } from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
-import { session } from '../hub/space.ts';
+import { orgAsk, orgEventAsk, session } from '../hub/space.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +21,7 @@ const memberships: { id: string; user_id: string; organization_id: string; statu
 const invitations: { id: string; email: string; organization_id: string; state: string }[] = [];
 /** WorkOS's people; Dee has an account there and never signed in to this Hub. */
 const people = ['ana', 'bo', 'cy', 'dee'].map((x) => ({ id: `user_${x}`, email: `${x}@example.com` }));
+let refuseMembership = false;
 let n = 0;
 /** An id as WorkOS's sort: padded, so a later one sorts after (om_000010 after om_000009, as ULIDs do). */
 const nextId = (p: string) => `${p}_${String(++n).padStart(6, '0')}`;
@@ -45,6 +46,7 @@ const workos = http.createServer(async (req, res) => {
     return res.writeHead(202, { 'content-type': 'text/plain' }).end('Accepted');
   }
   if (u.pathname === '/user_management/organization_memberships' && req.method === 'POST') {
+    if (refuseMembership) return send({ message: 'unavailable' }, 503);
     const m = { id: nextId('om'), user_id: b.user_id, organization_id: b.organization_id, status: 'active' };
     memberships.push(m);
     return send(m, 201);
@@ -82,7 +84,13 @@ const workos = http.createServer(async (req, res) => {
   send({ message: `no route ${req.method} ${u.pathname}` }, 404);
 });
 await new Promise<void>((r) => workos.listen(0, '127.0.0.1', r));
-after(() => workos.close());
+function close(server: http.Server) {
+  return new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+    server.closeAllConnections();
+  });
+}
+after(() => close(workos));
 
 const env: Env = {
   DB: d1(),
@@ -91,8 +99,11 @@ const env: Env = {
   WORKOS_API_KEY: 'sk_test',
   WORKOS_API: `http://127.0.0.1:${(workos.address() as { port: number }).port}`,
 };
-const { server, url } = await serve(env);
-after(() => server.close());
+const { server, url, pending } = await serve(env);
+after(async () => {
+  await close(server);
+  while (pending.length) await Promise.all(pending.splice(0));
+});
 
 const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).digest('hex')}`;
 
@@ -192,11 +203,124 @@ test('refused: not staff, nobody signed in with that email, seats or an end that
   assert.equal(orgs.size, count, 'nothing made at WorkOS');
 });
 
-test('hub_org_give gives one as the person who runs the Hub', async () => {
-  process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+test('hub_org_give gives one as the person who runs the Hub', async (t) => {
+  const previous = { ...process.env };
+  const project = tmpProject();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  t.after(() => {
+    for (const key of ['MOGA_HOME', 'MOGA_HUB_URL', 'MOGA_HUB_TOKEN']) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+    for (const dir of [project, home]) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  process.env.MOGA_HOME = home;
   process.env.MOGA_HUB_URL = url;
   process.env.MOGA_HUB_TOKEN = 'secret';
-  const r = (await registry.run('hub_org_give', { owner: 'cy@example.com', name: 'From the CLI', seats: 2 }, createContext(tmpProject()))) as any;
-  delete process.env.MOGA_HUB_TOKEN;
+  const r = (await registry.run('hub_org_give', { owner: 'cy@example.com', name: 'From the CLI', seats: 2 }, createContext(project))) as any;
   assert.deepEqual([r.owner, r.state, r.seats, r.gift], ['user_cy', 'active', 2, { until: null }]);
+});
+
+test('membership failure releases the name and removes the empty WorkOS organization', async () => {
+  const body = { owner: 'user_ana', name: 'Retry' };
+  const count = orgs.size;
+  refuseMembership = true;
+  try {
+    assert.ok((await give(body)).status >= 400);
+  } finally {
+    refuseMembership = false;
+  }
+  assert.equal(orgs.size, count);
+  assert.equal((await give(body)).status, 201);
+});
+
+test('two staff gifts race, then a payment wins over a stale plan edit', async () => {
+  const name = 'Race';
+  const results = await Promise.all(['user_ana', 'ana@example.com'].map((owner) => give({ owner, name, until: later(1) })));
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
+  assert.equal([...orgs.values()].filter((o) => o.name === name).length, 1);
+  const id = results.find((r) => r.status === 201)!.body.id;
+  const expected = (await orgAsk(env, id, { op: 'org' })).org!;
+  const now = later(0);
+  const event = {
+    dedupKey: 'paid',
+    eventType: 'subscription.activated',
+    kind: 'subscription',
+    months: null,
+    mode: 'test',
+    orderId: 'order',
+    externalId: 'x',
+    seats: 3,
+    interval: 'monthly',
+    plan: 'team',
+    periodEnd: later(30),
+    eventAt: now,
+    now,
+  } as const;
+  const answers = await Promise.all([orgEventAsk(env, id, event), orgEventAsk(env, id, event)]);
+  assert.deepEqual(answers.map((a) => a.billingOutcome).sort(), ['applied', 'duplicate']);
+  assert.equal((await orgAsk(env, id, { op: 'org', expected, set: { gift: { until: null } } })).ok, false);
+  assert.equal((await moga('/v1/admin/plans/' + id, { until: later(2) })).status, 409);
+  const paid = (await orgAsk(env, id, { op: 'org' })).org!;
+  assert.deepEqual([paid.gift, paid.sub?.orderId], [null, 'order']);
+});
+
+const operations = ['give', 'repeat', 'expire', 'revoke', 'extend', 'forever', 'seats', 'denied', 'invalid'] as const;
+test('gift monkey, replay with GIFT_SEED', async (t) => {
+  const seed = Number(process.env.GIFT_SEED ?? 2266);
+  let x = seed >>> 0;
+  const random = () => (x = (Math.imul(x, 1664525) + 1013904223) >>> 0);
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const owner = 'user_ana',
+    name = 'Monkey';
+  const created = await give({ owner, name, until: later(1) });
+  assert.equal(created.status, 201);
+  const path = '/v1/admin/plans/' + created.body.id;
+  let end: string | null | undefined = later(1);
+  let seats = 1;
+  const seen = new Set<string>();
+  for (let step = 0; step < 108; step++) {
+    const op = operations[step < operations.length ? step : random() % operations.length]!;
+    seen.add(op);
+    const msg = JSON.stringify({ seed, step, op });
+    switch (op) {
+      case 'give':
+        end = later(1);
+        assert.equal((await moga(path, { plan: 'team', until: end })).status, 200, msg);
+        break;
+      case 'repeat':
+        assert.equal((await give({ owner, name })).status, 409, msg);
+        break;
+      case 'expire':
+        t.mock.timers.tick(86400000);
+        break;
+      case 'revoke':
+        assert.equal((await moga(path, { plan: null })).status, 200, msg);
+        end = undefined;
+        break;
+      case 'extend':
+      case 'forever': {
+        const until = op === 'forever' ? null : later(1);
+        assert.equal((await moga(path, { until })).status, end === undefined ? 400 : 200, msg);
+        if (end !== undefined) end = until;
+        break;
+      }
+      case 'seats':
+        seats = random() % 2 ? 1000 : 1;
+        assert.equal((await moga(path, { seats })).status, 200, msg);
+        break;
+      case 'denied':
+        assert.equal((await ana(path, { method: 'PUT', body: { plan: 'team' } })).status, 403, msg);
+        break;
+      case 'invalid':
+        for (const body of [{ until: later(0) }, { until: ['2032-01-01'] }, { seats: 1001 }, { seats: 1.5 }])
+          assert.equal((await moga(path, body)).status, 400, msg);
+        break;
+    }
+    const got = (await moga(path, undefined, 'GET')).body;
+    const active = end === null || (end !== undefined && end > later(0));
+    assert.deepEqual([got.state, got.gift?.until, got.seats], [active ? 'active' : 'suspended', end, seats], msg);
+  }
+  t.diagnostic(JSON.stringify({ seed, operations: [...seen] }));
 });

@@ -34,7 +34,7 @@ export type Member = { user: string; role: Role; membership: string | null };
 
 export type OrgsAsk =
   /** an organization: make or change its profile (set), and read it with its members */
-  | { op: 'org'; set?: Partial<OrgProfile> }
+  | { op: 'org'; expected?: OrgProfile; set?: Partial<OrgProfile> }
   /** an organization's member: omit role to check, give a role to change the one they have (ok: whether they were
    * there; membership: the one it changed) or null to remove (ok: removed or not there). A change or a removal of its
    * owner is refused (ok false, owner true): an admin's ask read the roster before a hand-on may have made them the
@@ -68,6 +68,7 @@ export type OrgsAsk =
   | {
       op: 'orgs';
       begin?: boolean;
+      giftClaim?: { name: string; token: string; release?: boolean };
       set?: Record<string, Role>;
       found?: Record<string, string>;
       staff?: boolean;
@@ -163,6 +164,17 @@ export class OrgRecords {
 
   private orgs(a: Extract<OrgsAsk, { op: 'orgs' }>): OrgsAnswer {
     return this.sql.tx(() => {
+      // Serialize same-name gifts across Workers. Discard abandoned claims on the next request.
+      if (a.giftClaim) {
+        const { name, token, release } = a.giftClaim;
+        const now = Date.now();
+        const claims = this.json<{ name: string; token: string; end: number }[]>('gift_claims', []).filter((c) => c.end > now);
+        if (claims.some((c) => c.name === name && c.token !== token)) return { ok: false };
+        const remaining = claims.filter((c) => c.name !== name);
+        if (!release) remaining.push({ name, token, end: now + 300_000 });
+        this.setMeta('gift_claims', JSON.stringify(remaining));
+        return { ok: true };
+      }
       if (a.begin) return { ...this.mine(), ticket: this.next() };
       const stamps = this.json<Record<string, Stamp>>('orgs_stamps', {});
       const change = a.add ?? a.put;
@@ -270,7 +282,11 @@ export class OrgRecords {
       });
     if (a.op === 'hand') return this.hand(a.from, a.to);
     if (a.op === 'org') {
-      if (a.set) this.setMeta('org', JSON.stringify({ ...this.org().org, ...a.set }));
+      if (a.set) {
+        const current = this.org().org;
+        if (a.expected && JSON.stringify(current) !== JSON.stringify(a.expected)) return { ok: false };
+        this.setMeta('org', JSON.stringify({ ...current, ...a.set }));
+      }
       return this.org();
     }
     // a member. A live room checks one person. Do not return the organization's entire roster on every edit.

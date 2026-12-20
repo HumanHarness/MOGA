@@ -79,6 +79,9 @@ test('one MOGA gave works until its end, then is suspended at once; a payment en
     ...o,
   });
   assert.equal(orgAfter(gift(day(40)), ev({})), 'stale');
+  for (const eventType of ['subscription.renewed', 'subscription.activated', 'subscription.uncanceled']) {
+    for (const now of [day(39), day(40)]) assert.equal(orgAfter(gift(day(40)), ev({ eventType, now })), 'stale');
+  }
   const paid = orgAfter(gift(day(40)), ev({ orderId: 'new', eventType: 'subscription.activated', eventAt: day(41), now: day(41) }));
   assert.ok(paid !== 'stale');
   assert.deepEqual([paid.state, paid.seats, paid.gift], ['active', 2, null]);

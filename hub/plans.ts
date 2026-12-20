@@ -231,11 +231,12 @@ export function pastLimit(editing: { device: string | null; joined: number }[], 
 export type OrgPlanName = keyof typeof ORG_PLANS;
 /** Why MOGA cannot set an organization's plan, seats or end as asked; null when it can. */
 export function orgPlanFault(b: { plan?: string | null; seats?: number; until?: string | null }, at = new Date().toISOString()): string | null {
-  if (b.plan !== undefined && b.plan !== null && !Object.hasOwn(ORG_PLANS, b.plan))
+  if (b.plan !== undefined && b.plan !== null && (typeof b.plan !== 'string' || !Object.hasOwn(ORG_PLANS, b.plan)))
     return `an organization's plan is one of ${Object.keys(ORG_PLANS).join(', ')}`;
   const min = b.plan ? ORG_PLANS[b.plan as OrgPlanName].minSeats : 0;
   if (b.seats !== undefined && b.plan && b.seats < min) return `${b.plan} has at least ${min} seats`;
   if (b.until === undefined || b.until === null) return null;
+  if (typeof b.until !== 'string' || !/^\d{4}-\d{2}-\d{2}T/i.test(b.until)) return 'until is an ISO time, or null for no end';
   const end = Date.parse(b.until);
   if (!Number.isFinite(end)) return 'until is an ISO time, or null for no end';
   return end <= Date.parse(at) ? 'until is in the past' : null;
@@ -274,7 +275,8 @@ export async function planRoute(req: Request, env: Env, u: URL): Promise<Respons
     if (!had) return fail(404, 'no such organization');
     const from = orgStateOf(had);
     if (from === 'deleted') return fail(409, 'that organization is deleted');
-    const bad = orgPlanFault({ plan, seats: b.seats, until: b.until });
+    if (b.seats !== undefined && (!Number.isInteger(b.seats) || b.seats < 0 || b.seats > 1000)) return fail(400, 'invalid seat count');
+    const bad = orgPlanFault({ plan: plan === undefined ? had.plan : plan, seats: b.seats, until: b.until });
     if (bad) return fail(400, bad);
     // what its owner pays for has its own end: MOGA may add to it, not end it
     const pays = !!had.sub && !had.gift && (from === 'active' || from === 'canceling' || from === 'past_due');
@@ -294,7 +296,9 @@ export async function planRoute(req: Request, env: Env, u: URL): Promise<Respons
           : {}),
       ...(b.grants ? { grants: b.grants } : {}),
     };
-    const o = (await orgAsk(env, id, { op: 'org', set })).org;
+    const answer = await orgAsk(env, id, { op: 'org', expected: had, set });
+    if (answer.ok === false) return fail(409, 'organization changed, read it again');
+    const o = answer.org;
     if (o) await audit(env, who, 'plan', id, set);
     return o ? json({ id, ...o, state: orgStateOf(o), quota: orgQuota(o) }, 200, 'no-store') : fail(404, 'no such organization');
   }
