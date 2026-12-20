@@ -33,14 +33,20 @@ const NO_NODE: Record<string, string> = {
   unitGlyph: 'scrambles its units through glyphs',
 };
 
-/** The text's attributes that place it in its composition and time (the engine's PLACE, and its time): a `<Units>`
- * draws its units in its own place, not its text's, so these move onto the `<Units>`. */
-const PLACEMENT = [
+/** The text's attributes that place it in its composition and time (the engine's PLACE and its time).
+ * When a Layer or Units draws the text, that container takes these attributes. */
+export const TEXT_PLACEMENT = [
   'start',
   'duration',
   'x',
   'y',
+  'anchorX',
+  'anchorY',
   'position',
+  'motionPath',
+  'motionProgress',
+  'threeD',
+  'originZ',
   'rotate',
   'rotateX',
   'rotateY',
@@ -208,13 +214,13 @@ export function textToUnits(tree: TsxTree, element: string): AttrWritten & { uni
   const units = freeId(`${el.id}-units`, taken);
   taken.add(units);
   const unit = freeId(`${el.id}-unit`, taken);
-  const own = Object.fromEntries(Object.entries(el.attrs).filter(([a]) => !isAnimatorAttr(a) && !PLACEMENT.includes(a)));
+  const own = Object.fromEntries(Object.entries(el.attrs).filter(([a]) => !isAnimatorAttr(a) && !TEXT_PLACEMENT.includes(a)));
   const wrapper: TsxEl = {
     id: units,
     tag: 'Units',
     ...(el.lead ? { lead: el.lead } : {}),
     attrs: {
-      ...Object.fromEntries(PLACEMENT.filter((a) => el.attrs[a] !== undefined).map((a) => [a, el.attrs[a]!])),
+      ...Object.fromEntries(TEXT_PLACEMENT.filter((a) => el.attrs[a] !== undefined).map((a) => [a, el.attrs[a]!])),
       split: el.attrs.split!,
     },
     children: [

@@ -143,7 +143,7 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   one of the four effects with its values set), searched by name, what it does and the effect's kind, as the node search
   searches nodes. The palette's own search finds them too. Enter adds the one highlighted to the wand's layer, else to
   each layer picked (tab column, timeline or graph); a layer that cannot take a picture effect (a picture, a video, a
-  layer without Draw and Output) is skipped, and one notice says how many were added and which were not. Each add is
+  generic layer missing Draw or Output) is skipped, and one notice says how many were added and which were not. Each add is
   written as the node search writes it (`addKind`), at the end of the chain before Output; with one layer its row opens,
   so its values open under the layer. Each card shows what its effect does: one sample picture drawn by the engine
   (`scripts/effect-previews.ts`), its left half as it is and its right half with the effect, drawn again whenever a
@@ -158,6 +158,11 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   `studio/features/palette-effects.ts`, `studio/features/palette-effect-targets.tsx`,
   `studio/features/preview-effect-drop.ts`; `test/effect-presets.test.ts`; `studio/test/palette-effects.test.tsx`;
   `formal/effect-drag`.
+- On a standalone `<Text>`, adding the first Blur, Glow, Shadow or Grade writes a `<Layer>` with the same id, timing,
+  switches and transform. It draws one editable Text node with the original words, styling and animator. Draw feeds
+  the effect and Output shows it. A second drop on the glyphs adds to the same chain. One undo restores the standalone
+  text. Removing the last effect leaves the layer and its drawing available for further edits. See
+  `formal/text-effects`, `test/text-effects-monkey.test.ts` and `studio/test/text-effects.test.tsx`.
 - A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
   and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
   away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now
