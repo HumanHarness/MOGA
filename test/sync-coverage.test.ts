@@ -127,3 +127,25 @@ test('a legacy record still opens, but an active lease requires a readable basel
   fs.writeFileSync(agreedFile(room), '{}');
   assert.throws(open);
 });
+
+test('a failed first agreement is retried even if the storage mirror already shows the file', async () => {
+  const room = crypto.randomUUID();
+  const base = { rev: 1, files: { 'moga.json': { name: 'Test' } } };
+  const active = { ask: 'ask-one', epoch: 1, chat: 'chat', message: 'ask-one', since: new Date().toISOString() };
+  let attempts = 0;
+  const record = copyRecord(
+    room,
+    async (file, text) => {
+      fs.writeFileSync(file, text);
+      if (file === agreedFile(room) && ++attempts === 1) throw Error('mirror failed');
+    },
+    () => false,
+    () => base,
+  );
+  const copy = { id: 'copy-one', seq: 1, active };
+  await assert.rejects(record.keep(copy), /mirror failed/);
+  assert.equal(readCopy(copyFile(room)), null);
+  await record.keep(copy);
+  assert.equal(attempts, 2);
+  assert.deepEqual(readCopy(copyFile(room)), copy);
+});

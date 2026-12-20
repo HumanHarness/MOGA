@@ -125,6 +125,7 @@ export function copyRecord(
   const file = copyFile(room);
   const copy = readCopy(file);
   if (copy?.active && !agreed) throw new DamagedCopy();
+  let hasBase = !!agreed;
   return {
     copy,
     keep: async (c: CopyRecord) => {
@@ -132,10 +133,11 @@ export function copyRecord(
       fs.mkdirSync(syncDir(), { recursive: true });
       // On the very first join the delayed agreement may not exist yet.
       // Without a base a restart would treat the run's disk as its baseline.
-      if (c.active && !fs.existsSync(agreedFile(room))) {
+      if (c.active && !hasBase) {
         const base = baseline();
         if (!base) throw new Error('No agreement for this chat lease');
         await keep(agreedFile(room), JSON.stringify(base));
+        hasBase = true;
         if (closed()) throw new SyncBusy();
       }
       await keep(file, JSON.stringify(c));

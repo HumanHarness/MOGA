@@ -172,8 +172,10 @@ export class CopyKeep {
    * sent is written here, else a later value of another copy's would be taken for one made here on the next start. */
   async settle(link: Link) {
     if (!this.unsure || unsureOf(link) || flightOf(link)) return;
-    if (this.keep && !(await this.put({ id: this.id, seq: this.seq }))) throw new KeepFailed();
+    // A concurrent turn checkpoint must queue behind this settlement
+    // without putting the old flight back into the record.
     this.unsure = false;
+    if (this.keep && !(await this.put({ id: this.id, seq: this.seq }))) throw new KeepFailed();
   }
 
   // The phone writes through asynchronously. A settlement or completion
