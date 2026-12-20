@@ -2,7 +2,7 @@
 // system's appearance, the colour the Studio is tinted with, and which layout to start from. The start screen and the
 // invite-code screen offer the language; the rest is asked when the first project opens (LayoutDialog); Settings shows
 // the same controls.
-import { Image, signal, Storage, Text, View, type JSX } from 'nsh';
+import { Image, signal, Storage, Text, View, type ImageAsset, type JSX } from 'nsh';
 import { Button as Press, Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
@@ -183,7 +183,7 @@ function Pane(props: { grow: number; children: JSX.Element }) {
     </View>
   );
 }
-const Bar = (props: { w: string; tone?: string; h?: number }) => (
+const Bar = (props: { w: `${number}%`; tone?: string; h?: number }) => (
   <View class={`rounded-(--radius-full) ${props.tone ?? 'bg-outline/55'}`} style={{ width: props.w, height: props.h ?? 3 }} />
 );
 /** Each layout drawn as a sketch of its window in the theme's own colours, so it reads the same in light and dark and
@@ -287,7 +287,7 @@ const editorNow = (): Editor =>
   (Object.keys(EDITORS) as Editor[]).find((e) => EDITORS[e].tracks === presetNow('tracks') && EDITORS[e].layers === presetNow('layers')) ?? 'moga';
 /** Each editor as the picker shows it: its own app icon (presets/editors/, from its maker's store listing or, for
  * Adobe's, the CC0 SVG Logos set), and its name. MOGA's is its own mark. */
-const EDITOR_ITEMS: { value: Editor; label: () => string; icon?: string }[] = [
+const EDITOR_ITEMS: { value: Editor; label: () => string; icon?: ImageAsset }[] = [
   { value: 'jianying', label: () => tr('preset.editor_jianying'), icon: jianyingIcon },
   { value: 'premiere', label: () => 'Premiere Pro', icon: premiereIcon },
   { value: 'resolve', label: () => 'DaVinci Resolve', icon: resolveIcon },
