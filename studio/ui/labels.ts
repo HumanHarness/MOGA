@@ -71,6 +71,7 @@ export const TAG_KIND: Record<string, string> = {
   Audio: 'audio',
   Html: 'html',
   Shader: 'code',
+  Step: 'code',
   Emitter: 'motion',
   Solver: 'motion',
   Instances: 'motion',

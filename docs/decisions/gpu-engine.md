@@ -892,7 +892,8 @@ faded and blended as any picture is. The same path serves the web, as naga is pu
 
 A filter is written once as a shader file, a component whose one element is a `<Shader>` reading `uIn`, and imported
 where it is used; its instance is that `<Shader>` as an effect of its layer, its `params` the node's values
-([nodes](nodes.md#node-catalogue)). MOGA's presets are files of that kind in `engine/library/shaders/`.
+([nodes](nodes.md#node-catalogue)). MOGA's presets are files of that kind in `engine/library/shaders/`. A filter may be
+drawn in several `<Step>`s, each reading the pictures of those before it ([nodes](nodes.md#node-catalogue)); bloom is.
 
 ## Before and after: the comparison video (#1238)
 

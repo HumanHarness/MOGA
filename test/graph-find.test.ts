@@ -14,6 +14,14 @@ import { newId, STARTS } from '../studio/features/graph-gesture.ts';
 import { layerGraph } from '../studio/features/graph-model.ts';
 
 const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
+// the effects a fixture may import, by their paths in the repository
+const LIBRARY = path.join(DIR, '../../library/shaders');
+const library = Object.fromEntries(
+  fs
+    .readdirSync(LIBRARY)
+    .filter((f) => f.endsWith('.tsx'))
+    .map((f) => [`engine/library/shaders/${f}`, fs.readFileSync(path.join(LIBRARY, f), 'utf8')]),
+);
 const layers = fs
   .readdirSync(DIR)
   .filter((f) => f.endsWith('.tsx'))
@@ -190,8 +198,9 @@ test('every kind the search adds, with what it starts with, compiles without an 
         );
         assert.ok(w.ok, `${name} ${f.tag}`);
         if (!w.ok) continue;
-        const sources = { [file]: printTsx({ ...tree, root: swap(tree.root, w.layer) }) };
-        const errors = (await compileTsxSources(file, sources)).diagnostics.filter((d) => d.severity === 'error');
+        const entry = `engine/fixture/source/${file}`;
+        const sources = { ...library, [entry]: printTsx({ ...tree, root: swap(tree.root, w.layer) }) };
+        const errors = (await compileTsxSources(entry, sources)).diagnostics.filter((d) => d.severity === 'error');
         assert.deepEqual(
           errors.map((d) => `${d.code}: ${d.message}`),
           [],

@@ -14,6 +14,8 @@ import { createContext } from '../ops/context.ts';
 import { contentHash, readAny, readPackage, sha, zipPackage, type ProjectManifest } from '../ops/package-format.ts';
 import { compositionNames } from '../ops/tsx-list.ts';
 import { tmpProject } from './helpers.ts';
+import { checkGrain, picture, shaderFiles } from './shader-files.ts';
+import { grainPreview, grainPng } from './shader-preview.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const bucket = r2();
@@ -101,6 +103,32 @@ test('a project written in TSX packs every composition, its media and the compos
   // opening it brings back the same three
   const opened = await run(createContext(tmpProject()), 'open_pack', { data: Buffer.from(fs.readFileSync(r.file)).toString('base64'), name: 'TSX orbit' });
   assert.deepEqual(compositionNames(createContext(opened.dir).project), ['linked', 'orbit', 'tracks']);
+});
+
+test('a project package carries the picture an imported shader samples', async () => {
+  const ctx = createContext(tmpProject('sample'));
+  const d = ctx.project.dir;
+  fs.mkdirSync(path.join(d, 'components'), { recursive: true });
+  fs.copyFileSync(path.join(d, 'media/coffee.webp'), path.join(d, 'media/noise.webp'));
+  fs.writeFileSync(
+    path.join(d, 'components/grain.tsx'),
+    'export default () => (<Shader id="s" uNoise="media/noise.webp" frag="uniform sampler2D uNoise; void main() { gl_FragColor = texture2D(uNoise, gl_FragCoord.xy / uRes); }" />);',
+  );
+  fs.writeFileSync(
+    path.join(d, 'compositions/grain.tsx'),
+    `import Grain from "../components/grain.tsx";
+export default <Composition id="film" width={320} height={180} fps={30} duration={2}>
+  <Layer id="l">
+    <Rect id="r" w={50} h={50} fill="#ffffff" />
+    <Draw id="draw" in={[ref("r")]} />
+    <Grain id="g" in={ref("draw")} />
+    <Output id="o" in={ref("g")} />
+  </Layer>
+</Composition>;`,
+  );
+  const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'grain', composition: 'grain', preview: false });
+  const opened = await run(createContext(tmpProject()), 'open_pack', { data: Buffer.from(fs.readFileSync(r.file)).toString('base64'), name: 'Grain' });
+  for (const f of ['components/grain.tsx', 'media/noise.webp']) assert.deepEqual(fs.readFileSync(path.join(opened.dir, f)), fs.readFileSync(path.join(d, f)));
 });
 
 test('a project package opens as a new project; it never goes into an open one', async () => {
@@ -236,4 +264,20 @@ test('a file of a project opened from the Hub, lost from where it was, is downlo
   for (const f of ['studio-take.webm', 'coffee.webp'])
     assert.ok(fs.readFileSync(path.join(opened.dir, 'media', f)).equals(fs.readFileSync(path.join(ctx.project.dir, 'media', f))), f);
   assert.deepEqual(await run(copy, 'missing_media'), []);
+});
+
+test('a project package reopens a shader imported by package name without unused pictures', async (t) => {
+  const ctx = createContext(tmpProject());
+  const bytes = grainPng(32);
+  for (const [rel, data] of Object.entries({ ...shaderFiles, [picture]: bytes, 'media/unused.png': bytes })) {
+    fs.mkdirSync(path.dirname(path.join(ctx.project.dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(ctx.project.dir, rel), data);
+  }
+  const pack = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'texture', composition: 'plate', preview: false });
+  const copy = await run(createContext(tmpProject()), 'open_pack', { data: fs.readFileSync(pack.file).toString('base64'), name: 'Texture' });
+  fs.writeFileSync(path.join(ctx.project.dir, picture), grainPng(200));
+  await checkGrain(copy.dir, bytes);
+  const preview = await grainPreview(t, copy.dir);
+  await preview(bytes);
+  assert.ok(!fs.existsSync(path.join(copy.dir, 'media/unused.png')));
 });
