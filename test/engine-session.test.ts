@@ -146,8 +146,8 @@ test('a still stopped part way leaves the next one its own answers, and an ended
   await new Promise((r) => setTimeout(r, 100));
   others();
   assert.equal(fs.existsSync(holding), false, 'the next reader removes the killed engine’s holding');
-  const [t] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [30], { outDir: out() })))!;
-  assert.equal(read(t!.file).width, 320);
+  const [restarted] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [30], { outDir: out() })))!;
+  assert.equal(read(restarted!.file).width, 320);
   assert.equal(serving(dir).length, 1);
 });
 
