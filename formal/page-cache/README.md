@@ -25,3 +25,7 @@ acknowledged bakes. `DropPending` exits while frames are still queued.
 It assumes successful writes, room for the files and no forced kill.
 The texture monkey checks distinct names before dropping the cache, and
 the CEF integration test checks the directory after the server exits.
+
+`BrowserStart` covers the first cache miss, successful and failed browser
+starts, and disk hits after either outcome. `EagerBrowser` starts on a hit
+and `RetryBrowser` attempts to initialize CEF twice in one process.

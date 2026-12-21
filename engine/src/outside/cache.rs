@@ -12,6 +12,7 @@
 //! the frames used longest ago go first, down to four fifths of it, as the other caches of out/baked/ do.
 
 use super::{Got, Mode, OutsideRenderer, Request};
+use std::cell::LazyCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -50,9 +51,12 @@ struct Seen {
     hash: u128,
 }
 
+type Renderer = Result<Box<dyn OutsideRenderer>, String>;
+type Start = Box<dyn FnOnce() -> Renderer>;
+
 /// An outside renderer whose exact frames are kept on disk (see the module).
 pub struct Cached {
-    inner: Box<dyn OutsideRenderer>,
+    inner: LazyCell<Renderer, Start>,
     /// the project's folder, which a page's src is relative to
     base: PathBuf,
     dir: PathBuf,
@@ -71,9 +75,10 @@ pub struct Cached {
 }
 
 impl Cached {
-    /// `inner` with its exact frames kept in `dir` (made if missing), at most `budget` bytes of them.
+    /// Keep exact frames in `dir` (made if missing), at most `budget` bytes. Start the
+    /// browser only on a miss. CEF can start once per process, so keep a failure too.
     pub fn new(
-        inner: Box<dyn OutsideRenderer>,
+        start: impl FnOnce() -> Renderer + 'static,
         base: impl Into<PathBuf>,
         dir: impl Into<PathBuf>,
         budget: u64,
@@ -87,7 +92,7 @@ impl Cached {
             .spawn(move || write_frames(&at, budget, take))
             .map_err(|e| format!("page frames: {e}"))?;
         Ok(Self {
-            inner,
+            inner: LazyCell::new(Box::new(start)),
             base: base.into(),
             dir,
             files: HashMap::new(),
@@ -328,7 +333,8 @@ impl OutsideRenderer for Cached {
         }
         self.holds.remove(target);
         self.asked = true;
-        let got = self.inner.frame(device, queue, request, target)?;
+        let inner = self.inner.as_mut().map_err(|error| error.clone())?;
+        let got = inner.frame(device, queue, request, target)?;
         if got == Got::Fresh {
             self.count(|c| c.drawn += 1);
             if let Some(own) = own {
@@ -340,8 +346,10 @@ impl OutsideRenderer for Cached {
     }
 
     fn pump(&mut self, budget: Duration) {
-        if std::mem::take(&mut self.asked) {
-            self.inner.pump(budget);
+        if std::mem::take(&mut self.asked)
+            && let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner)
+        {
+            inner.pump(budget);
         }
     }
 
@@ -349,7 +357,9 @@ impl OutsideRenderer for Cached {
         if let Some(device) = self.device.clone() {
             self.hand_copies(&device);
         }
-        self.inner.end_frame();
+        if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+            inner.end_frame();
+        }
         // A bake draws into a fresh texture. Keeping its key would keep the whole texture alive.
         self.holds.clear();
         // a page's files may change before the next frame (the Studio edits them): found again then
@@ -365,7 +375,9 @@ impl OutsideRenderer for Cached {
     }
 
     fn reloads(&self) -> usize {
-        self.inner.reloads()
+        LazyCell::get(&self.inner)
+            .and_then(|r| r.as_ref().ok())
+            .map_or(0, |inner| inner.reloads())
     }
 }
 
@@ -488,7 +500,7 @@ mod tests {
 
     fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture) -> Vec<u8> {
         let mut c = Cached {
-            inner: Box::new(Flat(Default::default())),
+            inner: LazyCell::new(Box::new(|| unreachable!())),
             base: PathBuf::new(),
             dir: PathBuf::new(),
             files: HashMap::new(),
@@ -540,7 +552,7 @@ mod tests {
         };
         let project = tempdir("textures");
         let mut cache = Cached::new(
-            Box::new(Flat(Default::default())),
+            || Ok(Box::new(Flat(Default::default()))),
             &project,
             project.join("out/baked/pages"),
             1 << 30,
@@ -632,8 +644,14 @@ mod tests {
         };
         let run = |frames: &[(f64, Mode)]| {
             let asked = Rc::new(RefCell::new(vec![]));
+            let starts = Rc::new(std::cell::Cell::new(0));
+            let started = starts.clone();
+            let calls = asked.clone();
             let mut c = Cached::new(
-                Box::new(Flat(asked.clone())),
+                move || {
+                    started.set(started.get() + 1);
+                    Ok(Box::new(Flat(calls)))
+                },
                 &project,
                 project.join("out/baked/pages"),
                 1 << 30,
@@ -649,7 +667,10 @@ mod tests {
                 c.end_frame();
                 seen.push(read_back(&device, &queue, &target));
             }
+            c.pump(Duration::ZERO);
+            assert_eq!(c.reloads(), 0);
             let counts = c.counts().get();
+            assert_eq!(starts.get(), usize::from(counts.drawn > 0));
             drop(c);
             (asked.take(), counts, seen)
         };
@@ -669,6 +690,44 @@ mod tests {
         assert_eq!(asked, Vec::<i64>::new());
         assert_eq!(counts.kept, 2);
         assert_eq!(again, drawn);
+        // A failed browser start is terminal for misses, but warm frames stay usable.
+        let attempts = Rc::new(std::cell::Cell::new(0));
+        let counter = attempts.clone();
+        let mut failed = Cached::new(
+            move || {
+                counter.set(counter.get() + 1);
+                Err("no browser".into())
+            },
+            &project,
+            project.join("out/baked/pages"),
+            1 << 30,
+        )
+        .unwrap();
+        let mut seed = 0xbac0u32;
+        let target = texture(&device, 40, 20);
+        let mut missed = false;
+        for step in 0..64 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let frame = if step == 0 { 0 } else { seed >> 30 };
+            let mode = if seed & 1 == 0 { preview } else { Mode::Export };
+            let result = failed.frame(
+                &device,
+                &queue,
+                &request(f64::from(frame) / 30.0, mode),
+                &target,
+            );
+            if frame < 2 {
+                assert_eq!(result, Ok(Got::Fresh));
+            } else {
+                missed = true;
+                assert_eq!(result, Err("no browser".into()));
+            }
+            failed.pump(Duration::ZERO);
+            failed.end_frame();
+            assert_eq!(attempts.get(), usize::from(missed));
+        }
+        assert!(missed);
+        drop(failed);
         // a frame only previewed is kept for previews, not exports
         let (asked, _, _) = run(&[(2.0 / 30.0, preview)]);
         assert_eq!(asked, vec![2]);
