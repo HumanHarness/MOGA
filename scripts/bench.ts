@@ -188,8 +188,10 @@ for (const name of measures('render') ? COMPOSITIONS : []) {
 // ---- scrub: the stage page paints a drag across the film
 const server = await listen(createStageHandler(ctx.project), 0);
 const port = (server.address() as { port: number }).port;
-// on a Mac, full Chromium: the headless shell decodes video in software only, unlike the Studio's web view
-const browser = await chromium.launch(process.platform === 'darwin' ? { channel: 'chromium' } : {});
+// The Windows and Mac headless shells can lack the hardware H.264 decoder the stage asks for.
+// Use full Chromium headlessly on both, so playback can use WebCodecs instead of requesting a still per frame.
+const full = process.platform === 'darwin' || process.platform === 'win32';
+const browser = await chromium.launch(full ? { channel: 'chromium' } : {});
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   await page.goto(`http://127.0.0.1:${port}/runtime/stage.html`);
