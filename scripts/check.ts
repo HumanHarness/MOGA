@@ -17,7 +17,7 @@ import { changedFiles, reaches, reachesUi, SKIP } from './changes.ts';
 import { PROJECTS, reached } from './scene-ci.ts';
 import { parallelChecks, testGroups, runChecks, type CheckLane } from './check-plan.ts';
 import { holdBadPorts } from './hold-ports.ts';
-import { remaining, retryFiles } from './check-report.ts';
+import { remaining, retryBatches, retryPlan } from './check-report.ts';
 import { testArgs, testFiles } from './tests.ts';
 
 // Nothing a check starts opens a Finder, Explorer or folder window on the person's screen (ops/reveal.ts).
@@ -121,7 +121,7 @@ const steps: Step[] = [
 
 /** Kill a stalled step and its children. A test suite has longer while its tests still finish (`progress`, its report):
  * how long they take in all follows the computer, not whether one hangs. */
-function run(cmd: string[], limit: number, progress?: string): Promise<{ code: number; timedOut: boolean }> {
+function run(cmd: string[], limit: number, progress?: string[], start = Date.now()): Promise<{ code: number; timedOut: boolean }> {
   return new Promise((done) => {
     const win = process.platform === 'win32';
     // its own process group, so a kill reaches the pnpm, node and Chromium processes below it
@@ -136,12 +136,15 @@ function run(cmd: string[], limit: number, progress?: string): Promise<{ code: n
         // already gone
       }
     };
-    const start = Date.now();
-    let timer = setTimeout(expire, limit);
+    let timer = setTimeout(expire, Math.max(1, start + limit - Date.now()));
     function expire() {
       if (progress) {
-        const report = fs.statSync(progress, { throwIfNoEntry: false });
-        const left = remaining(start, Date.now(), report?.size ? report.mtimeMs : start, limit);
+        let last = start;
+        for (const file of progress) {
+          const report = fs.statSync(file, { throwIfNoEntry: false });
+          if (report?.size) last = Math.max(last, report.mtimeMs);
+        }
+        const left = remaining(start, Date.now(), last, limit);
         if (left > 0) {
           console.log(`check: tests are still finishing, checking again in ${Math.ceil(left / 1000)}s`);
           timer = setTimeout(expire, left);
@@ -185,24 +188,30 @@ async function check(s: Step) {
   else {
     const ts = testScript(s.tests);
     const first = path.join(scratch, `${s.tests}-1.json`);
-    r = await run(testCmd(ts, ts.files, first), s.limit, first);
-    const pending = r.timedOut || interrupted ? [] : retryFiles(first, ts.files, r.code);
+    r = await run(testCmd(ts, ts.files, first), s.limit, [first]);
+    const plan = r.timedOut || interrupted ? { pending: [], drain: [] } : retryPlan(first, ts.files, r.code);
+    const { pending } = plan;
     if (pending.length) {
       const which = pending.length === ts.files.length ? 'the whole suite' : pending.join(', ');
       const reason = r.code === 0 ? 'incomplete report' : 'test failure';
       console.log(`\ncheck: ${s.name}: ${reason}, running ${which} once more\n`);
-      const again = path.join(scratch, `${s.tests}-2.json`);
-      // A synchronous file can exit before its last events reach the parent under --test-force-exit.
-      // Let those files drain naturally on retry, still bounded by the step timeout.
-      const retry = r.code === 0 ? { flags: ts.flags.filter((flag) => flag !== '--test-force-exit') } : ts;
-      r = await run(testCmd(retry, pending, again), s.limit, again);
-      if (r.code === 0) {
-        const missing = retryFiles(again, pending, r.code);
+      // Only entries missing their summary need to drain. Other files may leave handles open.
+      // Both batches share the retry's inactivity window and absolute deadline.
+      const start = Date.now();
+      const reports: string[] = [];
+      for (const batch of retryBatches(plan, ts.flags)) {
+        const again = path.join(scratch, `${s.tests}-retry-${reports.length}.json`);
+        reports.push(again);
+        r = await run(testCmd(batch, batch.files, again), s.limit, reports, start);
+        if (r.code !== 0) break;
+        const missing = retryPlan(again, batch.files, r.code).pending;
         if (missing.length) {
           console.error(`check: no successful result after retry for ${missing.join(', ')}`);
           r.code = 1;
-        } else note = ` (${reason}, passed on a second run: ${which})`;
+          break;
+        }
       }
+      if (r.code === 0) note = ` (${reason}, passed on a second run: ${which})`;
     }
   }
   const secs = ((Date.now() - t) / 1000).toFixed(1);
