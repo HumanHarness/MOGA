@@ -44,12 +44,14 @@ globalThis.fetch = async (url, init) => {
       at += op === 'undo' ? -1 : 1;
       return ok({ message: op });
     case 'write_tsx_nodes': {
+      if (input.tsxEdit?.ifOrigin !== path) throw new Error('Wrong drawing identity');
+      const { edit } = input.tsxEdit;
       const comp = history[at]!;
       // Shape insertion is covered separately (#2306). Here the shape tool gets a successful write.
       const added =
-        input.edit.node.tag === 'Rect'
-          ? { ok: true, layer: { ...comp, children: [...comp.children, { ...input.edit.node, children: [] }] } }
-          : editTop(comp, input.edit);
+        edit.node.tag === 'Rect'
+          ? { ok: true, layer: { ...comp, children: [...comp.children, { ...edit.node, children: [] }] } }
+          : editTop(comp, edit);
       if (!added.ok) throw new Error('Drawing refused');
       history.splice(at + 1, Infinity, added.layer);
       at++;
