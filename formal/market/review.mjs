@@ -584,8 +584,9 @@ test('the package load brackets its first engine draw so Back can release withou
   const s = openDetail();
   const painting = Promise.withResolvers();
   const done = Promise.withResolvers();
-  const load = runInNewContext(fragment(stage, 'async function load(m:', '/** A tuned placing') + 'load', {
+  const load = runInNewContext(fragment(stage, 'async function load(', 'async function handle(') + 'load', {
     loadGen: 0,
+    running: false,
     t: 0,
     comparison: { load() {} },
     boot: async () => ({ ask: async ({ op }) => ({ answer: op === 'meta' ? { rate: { num: 30, den: 1 }, duration: 2 } : null }) }),
