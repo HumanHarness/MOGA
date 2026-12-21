@@ -26,7 +26,7 @@ import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, 
 import { answered, askApp, askVia } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
-import { served } from './footage.ts';
+import { reachedServer, served } from './footage.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -113,6 +113,8 @@ function applyView(m: Msg) {
 
 /** The project's root, where the page's ../ paths lead (the page is <root>/runtime/engine-stage.html). */
 const projectRoot = new URL('../', document.baseURI).href;
+// A sandboxed srcdoc has no origin even with a local MOGA server drawing its HTML pages.
+if (new URL(document.baseURI).searchParams.get('served') === '1') reachedServer();
 /** The site's own files, fetched as they are even where the project is the site's root: the engine's build, the
  * shipped faces and the Studio's scripts. */
 const SITE = /^\/(engine|assets|@[a-z]+|node_modules|runtime\/[^/]+\.ts)\b/;
@@ -132,6 +134,8 @@ if (!served()) {
     const range = new Headers(input instanceof Request ? input.headers : init?.headers).get('range');
     return askApp(url.href.slice(projectRoot.length), range ? { headers: { range } } : undefined);
   };
+}
+if (!served() || window.origin === 'null') {
   // a frame of no origin may start no sound: its sounds go to the Studio, which heard the tap on play
   // (studio/features/stage-sound.ts), named by their paths in the project; the stage server's streams are this
   // page's, so the Studio decodes each file whole
@@ -203,6 +207,7 @@ function onPlay(e: PlayEvent) {
   if (!running) return;
   if (e.moga === 'ended') {
     running = false;
+    comparison.stop();
     t = duration;
     return reply({ type: 'ended' });
   }
@@ -436,6 +441,7 @@ async function askSpans(e: EngineClient, u: NonNullable<typeof untuned>, over: T
 async function stop(e: EngineClient | null) {
   if (!running) return;
   running = false;
+  comparison.stop();
   if (e) t = secondsOf(await e.pause(), rate);
 }
 
@@ -683,6 +689,7 @@ async function handle(m: Msg) {
   }
   if (m.type === 'play' && typeof m.t === 'number') {
     running = true;
+    if (!(await comparison.play(m.t))) return;
     return e.play(
       frameOf(m.t, rate),
       follow.map((p) => p.layer),
