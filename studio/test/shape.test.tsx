@@ -47,13 +47,13 @@ for (const tag of ['Rect', 'Ellipse', 'Polygon', 'Star']) {
     expect(attrs.strokeWidth).toBe('{4}');
     expect(!!attrs.fill && !!attrs.stroke).toBe(true);
     if (tag === 'Ellipse') {
-      expect(attrs.x).toBe('{130}');
-      expect(attrs.y).toBe('{80}');
+      expect(drawn.attrs.x).toBe('{130}');
+      expect(drawn.attrs.y).toBe('{80}');
       expect(attrs.w).toBe('{80}');
       expect(attrs.h).toBe('{80}');
     } else if (tag === 'Rect') {
-      expect(attrs.x).toBe('{280}');
-      expect(attrs.y).toBe('{135}');
+      expect(drawn.attrs.x).toBe('{280}');
+      expect(drawn.attrs.y).toBe('{135}');
       expect(attrs.w).toBe('{40}');
       expect(attrs.h).toBe('{50}');
     } else {

@@ -129,12 +129,12 @@ const fromHere = (m: SoundMsg): SoundMsg =>
  * (the host's `tune`). */
 type Tuned = Record<string, Record<string, unknown>>;
 const frame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
-const tuneOf = perScope(() => ({
+const tuneOf = perScope((w) => ({
   over: null as Tuned | null,
   on: '', // what the stage showed when it was tuned (loadWhat)
   /** What was tuned is written: the next load carries none (until then the stage keeps drawing it). */
   ends: false,
-  gate: frameGate<Tuned | null>((over) => post({ type: 'tune', tune: over }), frame),
+  gate: frameGate<Tuned | null>((over) => w.run(() => post({ type: 'tune', tune: over })), frame),
   /** Who waits for the stage to draw the document's own values again (untune). */
   back: [] as (() => void)[],
 }));

@@ -9,7 +9,7 @@ import { broken } from '../core/node-edits.ts';
 import { defaultPen } from '../core/pen.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
-import { tsxBoxesAt } from '../ops/tsx-compile.ts';
+import { tsxBoxesAt, type TsxBox } from '../ops/tsx-compile.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { shapeEdit, type ShapeDraft } from '../studio/features/shape-gesture.ts';
 import { tmpProject } from './helpers.ts';
@@ -106,6 +106,15 @@ test(`preview shapes and undo, seed ${seed}`, async (t) => {
         assert.equal(new Set(ids).size, 2 * expected.length);
         const visible = boxes.frames.map((frame) => frame.filter((b) => b.visible && ids.includes(b.id)).map((b) => b.id));
         assert.deepEqual(visible, [[], ids]);
+        for (const layer of layers) {
+          const box: TsxBox = boxes.frames[1]!.find((b) => b.id === layer.id)!;
+          const [a, b, c, d, x, y] = box.matrix;
+          assert.deepEqual(
+            [a! * box.anchorX + c! * box.anchorY + x!, b! * box.anchorX + d! * box.anchorY + y!],
+            [130, 80],
+            `anchor of ${layer.id} at the centre of the drag`,
+          );
+        }
       }
     }
     if (steps >= 240 && seed === 2306) {

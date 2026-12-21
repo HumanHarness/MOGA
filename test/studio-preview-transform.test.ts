@@ -18,6 +18,7 @@ test('touch one corner with the marquee, then move, stretch, turn and undo in th
     `export default (
     <Composition id="main" width={960} height={540} fps={30} duration={4} background="#edf0f5">
       <Rect id="card" x={480} y={270} w={300} h={160} fill="#f0c020" />
+      <Text id="title" x={690} y={80} size={54} text="远程创作" color="#1420cf" />
     </Composition>
   );`,
   );
@@ -28,11 +29,20 @@ test('touch one corner with the marquee, then move, stretch, turn and undo in th
   const { page, errors, takeOps, stage: previewStage } = await openStudio(browser, base, { engine: 'chromium', project });
   const mouse = page.mouse;
   const bounds = async (id: string) => {
-    const el = page.getByTestId(id);
-    await el.waitFor({ state: 'visible', timeout: 10000 });
-    const b = await el.boundingBox();
-    assert.ok(b, id);
-    return b;
+    // A stage reply can replace the selection between a visibility check and a second DOM read.
+    const rect = await page.waitForFunction(
+      (id) => {
+        const box = document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+        if (box?.width && box.height) return { x: box.x, y: box.y, width: box.width, height: box.height };
+        return null;
+      },
+      id,
+      { timeout: 10000 },
+    );
+    const box = await rect.jsonValue();
+    await rect.dispose();
+    assert.ok(box, id);
+    return box;
   };
   const frame = await bounds('stage-zoomed');
   const x = frame.x + frame.width / 2,
@@ -151,5 +161,39 @@ test('touch one corner with the marquee, then move, stretch, turn and undo in th
   await page.keyboard.press('Control+z');
   await changed('height', wider.height);
   await cardPixel(wider.x + wider.width / 2 + 20, wider.y - 30, false);
+
+  // Compare the blue glyphs with the selection independently of the stage's box messages.
+  const lineX = frame.x + (frame.width * 690) / 960;
+  const lineY = frame.y + (frame.height * 80) / 540;
+  await mouse.click(lineX, lineY);
+  const title = await bounds('picked-box-title');
+  async function textInBox() {
+    const box = await bounds('picked-box-title');
+    const clip = { x: frame.x, y: box.y, width: frame.width, height: box.height };
+    const { data, width } = PNG.sync.read(await page.screenshot({ clip }));
+    let left = width,
+      right = -1;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! > 70 || data[i + 1]! > 90 || data[i + 2]! < 150) continue;
+      const col = (i / 4) % width;
+      left = Math.min(left, col);
+      right = Math.max(right, col);
+    }
+    return right > left && Math.abs(frame.x + (left + right) / 2 - (box.x + box.width / 2)) < 4;
+  }
+  async function checkText(expectedX: number) {
+    for (let i = 0; i < 20; i++) {
+      if (Math.abs((await bounds('picked-box-title')).x - expectedX) < 3 && (await textInBox())) return;
+      await page.waitForTimeout(50);
+    }
+    assert.fail(`the title and selection should both reach x=${expectedX}`);
+  }
+  await checkText(title.x);
+  await hold(lineX, lineY, -frame.width / 4, 0);
+  await checkText(title.x - frame.width / 4);
+  await page.keyboard.press('Escape');
+  await mouse.up();
+  await checkText(title.x);
+  assert.equal(takeOps().transform_elements ?? 0, 0);
   assert.deepEqual(errors, []);
 });

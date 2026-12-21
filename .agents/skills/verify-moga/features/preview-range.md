@@ -126,8 +126,10 @@ for registry and Studio edit replay. The action set and invariants are in that t
 
 In a TSX layer composition, seek to one second. Press Q, drag a rectangle and release.
 Use the shape menu to repeat with an ellipse, polygon and star. Draw a second star.
-Check that each drag adds one layer at the playhead and all five shapes remain visible
-after reopening. Press Escape during a drag and release. Nothing should be added.
+Check that each drag adds one layer at the playhead with its anchor at the centre
+of the drag. Turn the rectangle and check that its centre stays put. Undo the turn.
+Check that all five shapes remain visible after reopening. Press Escape during a drag
+and release. Nothing should be added.
 Undo once and check that only the second star disappears. Seek before one second
 and check that none of the new shapes are drawn.
 
