@@ -225,7 +225,7 @@ impl Playback {
             return None;
         }
         self.cued = true;
-        Some(painter.cue(t, PREROLL, until, |p, s| comp.frame_lay(s, &mut *p)))
+        Some(painter.cue(t, PREROLL, until, |p, s| comp.clip_frame_lay(s, &mut *p)))
     }
 
     /// Reads ahead the clips of the cuts the film shows in the next [`crate::media::PREROLL_STEPS`] × [`PREROLL`]
@@ -241,8 +241,8 @@ impl Playback {
             return;
         }
         if let Some(at) = self.ahead_due(t, comp.duration) {
-            let soon = comp.frame_lay(at, &mut *painter);
-            painter.preroll_from(t, at, &soon, |p, s| comp.frame_lay(s, &mut *p));
+            let soon = comp.clip_frame_lay(at, &mut *painter);
+            painter.preroll_from(t, at, &soon, |p, s| comp.clip_frame_lay(s, &mut *p));
         }
     }
 
@@ -414,6 +414,64 @@ pub fn exact(t: f64, last: i64, rate: Rate) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preroll_selects_the_draws_video_frames_through_seeks_and_cuts() {
+        use crate::scene::{Frame, Item};
+        let videos = |frame: Frame| {
+            frame
+                .items
+                .into_iter()
+                .filter_map(|item| match item {
+                    Item::Video {
+                        src,
+                        id,
+                        still,
+                        fps,
+                        ..
+                    } => Some((src, id, still, fps)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut painter = Painter::new(false);
+        for extra in ["", r#"<Camera id="camera" x={320} y={180} zoom={1}/>"#] {
+            let src = format!(
+                r#"export default <Composition id="film" width={{640}} height={{360}} fps={{30}} duration={{8}}>
+                <Repeat id="stars" count={{100}} columns={{10}} gap={{10}}><Rect id="star" w={{2}} h={{2}}/></Repeat>
+                <Group id="shift" start={{1}} offset={{0.5}} speed={{2}} duration={{3}}>
+                  <Video id="inside" src="one.mp4" start={{0.5}} offset={{1}} speed={{0.5}} duration={{4}}/>
+                  <Video id="hidden" src="hidden.mp4" when={{0}}/>
+                </Group>
+                <Video id="second" src="two.mp4" start={{3}} duration={{3}}/>
+                {extra}
+            </Composition>;"#
+            );
+            let out = crate::format::compile(&src);
+            assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+            let comp = out.comp.unwrap();
+            let mut seed = 2284_u32;
+            let mut seen = std::collections::HashSet::new();
+            for frame in [0, 29, 30, 89, 90, 91, 179, 180, 239, 0, 90, 29]
+                .into_iter()
+                .chain((0..256).map(|_| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    seed % 240
+                }))
+            {
+                let t = f64::from(frame) / 30.;
+                let full = comp.frame_lay(t, &mut painter);
+                let ahead = comp.clip_frame_lay(t, &mut painter);
+                if extra.is_empty() {
+                    assert!(ahead.items.len() < full.items.len());
+                }
+                let expected = videos(full);
+                seen.extend(expected.iter().map(|v| v.0.clone()));
+                assert_eq!(videos(ahead), expected, "frame {frame}");
+            }
+            assert_eq!(seen, ["one.mp4".to_owned(), "two.mp4".to_owned()].into());
+        }
+    }
 
     const R30: Rate = Rate { num: 30, den: 1 };
 
