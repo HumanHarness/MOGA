@@ -493,10 +493,17 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 
   Then the tab: the library lists each composition in TSX (`browse`, a row with its `tsx` file), opened in a `tsx` tab.
   What the tab does with its file is one state machine, `studio/features/tsx-phase.ts`: reading, ready, writing or
-  failed (with why), said in the column at all times; one request in flight at a time, a read asked for meanwhile (the
+  failed (with why), said in the column at all times; one request in flight per file, a read asked for meanwhile (the
   project changed) owed until it is answered, unless a read sent since the change was heard already has it (so a file
   just opened, while the project's own files settle, is read once and not twice), edits made meanwhile sent in order, each written or refused with why
-  (shown until the next edit). `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
+  (shown until the next edit). Closing a tab lets its accepted edits finish. Reopening joins the same queue.
+  Deleting the composition or leaving the project cancels unsent edits. The Studio saves the origin returned by
+  `info` with each TSX pin. It follows that origin across renames within this copy and supplies it as `ifOrigin`
+  on reads and edits. The operation checks it again under the write lock before changing the file. A new
+  composition at the old path therefore cannot inherit the old edits. Older pins without an origin can only
+  follow a missing path through history until their first refresh.
+
+  `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
   which goes up only when the text changed, after it was written. The column lists the layers, a layer's nodes with
   what each is (drawn, used, unused) and a node's values by kind (`core/tsx-values.ts`): a number with its
   ◇ (keyframes started at the playhead) or, keyed, its ◆ (a keyframe set there) and its value at the playhead (the engine's, `valuesAt`, asked for the playhead, the file's revision and the open nodes;

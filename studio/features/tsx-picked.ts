@@ -6,6 +6,10 @@ import { tsxOpen } from './tsx-open';
 import { NONE, shownPick, type TsxPick } from './tsx-pick';
 import { followTsxPick } from './node-pick';
 
+export function renamePick(from: string, to: string) {
+  made.update((m) => (m?.path === from ? { ...m, path: to } : m));
+}
+
 /** The pick as made, with the file it was made in. */
 const made = scoped<{ path: string; pick: TsxPick } | null>(null);
 
