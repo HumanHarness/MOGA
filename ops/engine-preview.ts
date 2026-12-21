@@ -18,10 +18,10 @@ import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
 import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
+import { parseTsx, TsxError } from './tsx-format-reader.ts';
+import { tsxImports } from './tsx-imports.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
-
-const IMPORT = /^\s*import\s+[\w$]+\s+from\s+["']([^"']+)["']/gm;
 
 /** The source at `file` and each file it imports in turn, keyed by absolute path with forward slashes (the engine
  * resolves an import against the importing file's path), with the project's moga.json (the nearest up from it) and
@@ -39,9 +39,15 @@ export function sourceFiles(file: string, at?: { root: string; read: (rel: strin
     if (k in files || (!at && !fs.existsSync(f))) return;
     const text = read(f);
     files[k] = text;
-    for (const m of text.matchAll(IMPORT))
-      if (m[1]!.startsWith('.')) walk(path.resolve(path.dirname(f), m[1]!));
-      else if (m[1]!.startsWith('@')) walk(path.join(root, 'packages', ...m[1]!.split('/')));
+    if (!text.includes('import')) return;
+    let tree: TsxTree;
+    try {
+      tree = parseTsx(text);
+    } catch (e) {
+      if (e instanceof TsxError) return; // The compiler locates the error in the original source.
+      throw e;
+    }
+    for (const im of tsxImports(root, { rel: path.relative(root, f), tree })) walk(im.abs);
   };
   walk(file);
   return { entry: key(file), files };
