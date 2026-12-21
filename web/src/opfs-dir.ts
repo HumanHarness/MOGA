@@ -13,7 +13,9 @@ export async function removeOpfs(root: FileSystemDirectoryHandle, rel: string) {
   try {
     const { dir, name } = await dirFor(root, rel, false);
     await dir.removeEntry(name, { recursive: true });
-  } catch {}
+  } catch (err) {
+    if ((err as Error).name !== 'NotFoundError') throw err;
+  }
 }
 
 export async function* walk(d: FileSystemDirectoryHandle, prefix = ''): AsyncGenerator<[string, File, FileSystemFileHandle]> {

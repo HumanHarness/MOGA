@@ -6,7 +6,7 @@ export const op = (page: Page, name: string, input: object) =>
   page.evaluate(
     async ([n, i]) => (await fetch(`/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
     [name, input] as const,
-  ) as Promise<{ ok: boolean; result: any; error?: string; code?: string }>;
+  ) as Promise<{ ok: boolean; applied?: boolean; result: any; error?: string; code?: string }>;
 
 export async function openText(page: Page, path: string) {
   const read = await op(page, 'read_tsx', { path });

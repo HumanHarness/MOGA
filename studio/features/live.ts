@@ -273,6 +273,7 @@ export function followProject() {
                 extensions?: true;
               };
               if (e.job) {
+                if (e.job.saved === false) w.run(cloudStatusNow);
                 w.run(() => heardProxy(e.job!));
                 w.run(() => heardTranscription(e.job!));
                 continue;
