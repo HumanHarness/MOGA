@@ -476,8 +476,9 @@ async function inspectStorage() {
 async function prepare() {
   look = false;
   const { root, seen } = await inspectStorage().catch((err) => {
-    for (const p of [...touched]) {
-      if (!p.startsWith(ROOT + '/')) continue;
+    // A failure can requeue the path. Charge each path once per inspection.
+    const paths = [...touched].filter((p) => p.startsWith(ROOT + '/'));
+    for (const p of paths) {
       touched.delete(p);
       failed(p, err);
     }
