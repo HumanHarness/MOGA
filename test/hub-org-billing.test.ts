@@ -470,3 +470,57 @@ for (const tag of ['reverse', 'reverseGift', 'equal', 'late'])
     assert.equal((await send('canceling', 2, 'stop', 1)).state, 'canceling');
     assert.equal((await send('canceled', 2, 'end', 2)).state, 'suspended');
   });
+
+for (const reverse of [true, false])
+  for (const scenario of ['pending', 'seats', 'legacy']) {
+    test(`overlapping prepaid orders ${scenario}, reverse=${reverse}`, async (t) => {
+      const tag = scenario + (reverse ? 'Back' : 'Front');
+      const owner = await person('user_' + tag);
+      const made = await owner('/v1/orgs', { body: { name: tag, pay: 'prepaid' } });
+      const id = made.body.id;
+      const path = '/v1/orgs/' + id;
+      const buy = async (body: unknown) => {
+        const r = await owner(path + '/checkout', { body });
+        assert.equal(r.status, 201);
+        return r.body.checkout_id as string;
+      };
+      const send = async (x: string, suffix = '') => (await deliver('order.completed', { orderId: 'ORD' + x, orderMerchantExternalId: x }, x + suffix)).body;
+      const initial = made.body.checkout.checkout_id as string;
+      let end: string | undefined;
+      if (scenario !== 'pending') end = (await send(initial)).until;
+      const orders = [scenario === 'pending' ? initial : await buy({ seats: 5 }), await buy({ months: 1 })];
+      assert.notEqual(orders[0], orders[1]);
+      if (scenario === 'legacy') {
+        // A payment credited before the space kept order IDs has only its D1 receipt.
+        for (const body of [{ months: 1 }, { seats: 8 }]) {
+          const paid = await buy(body);
+          await env.DB.prepare("UPDATE billing_test_checkouts SET order_id=?,origin_order_id=NULL,status='paid' WHERE external_id=?")
+            .bind('ORD' + paid, paid)
+            .run();
+          assert.equal((await send(paid, '-redelivered')).outcome, 'duplicate');
+        }
+        const unchanged = (await owner(path)).body;
+        assert.deepEqual([unchanged.seats, unchanged.billing.period_end], [1, end]);
+        for (const x of orders) await env.DB.prepare('UPDATE billing_test_checkouts SET origin_order_id=NULL WHERE external_id=?').bind(x).run();
+      }
+      if (reverse) orders.reverse();
+      for (const x of orders) {
+        const paid = await send(x);
+        assert.equal(paid.outcome, 'applied');
+        end ??= paid.until;
+      }
+      for (const x of orders) {
+        assert.equal((await send(x)).outcome, 'duplicate');
+        assert.equal((await send(x, '-again')).outcome, 'duplicate');
+      }
+      const before = (await owner(path)).body;
+      const current = scenario === 'pending' ? 1 : 5;
+      assert.deepEqual(
+        [before.seats, before.billing.seats, before.quota, before.billing.period_end],
+        [current, current, current * GB * 100, addMonths(end!, 1)],
+      );
+      t.mock.timers.enable({ apis: ['Date'], now: Date.parse(end!) });
+      const after = (await owner(path)).body;
+      assert.deepEqual([after.seats, after.billing.seats, after.quota, after.state], [1, 1, GB * 100, 'active']);
+    });
+  }

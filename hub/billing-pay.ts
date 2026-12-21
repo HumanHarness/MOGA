@@ -300,18 +300,21 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
     );
   }
   if (seats === null || seats <= sub.seats) return fail(400, `seats: more than ${sub.seats} (fewer seats are bought with the next period: months)`);
-  if (!sub.periodEnd || sub.periodEnd <= t) return fail(409, 'its prepaid period is over; buy the next one (months)');
+  const current = sub.periods?.find((p) => p.until > t);
+  const end = current?.until ?? sub.periodEnd;
+  if (!end || end <= t) return fail(409, 'its prepaid period is over; buy the next one (months)');
   return openCheckout(
     env,
     cfg,
     {
       ...base,
+      originOrderId: current?.orderId ?? base.originOrderId,
       kind: 'seats',
       interval: null,
       months: null,
       seats,
       productId,
-      amountUsd: prorateUsd(offer('team').monthly.usd * (seats - sub.seats), sub.periodEnd, t),
+      amountUsd: prorateUsd(offer('team').monthly.usd * (seats - sub.seats), end, t),
     },
     look,
   );

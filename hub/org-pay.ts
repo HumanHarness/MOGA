@@ -22,6 +22,9 @@ export type OrgSubEvent = {
   months: number | null;
   /** The order this checkout was opened against, from the Hub binding. */
   originOrderId: string | null;
+  /** Only a verified, pending one-time checkout can lack an order before it. */
+  unboundPrepaidAt?: string;
+  settled?: boolean;
   mode: 'test' | 'live';
   orderId: string;
   externalId: string;
@@ -65,6 +68,7 @@ export type OrgSubscription = {
   interval: BillingInterval;
   /** One group of prepaid periods remains addressable across concurrent extensions. */
   prepaidRoot?: string | null;
+  periods?: SeatPeriod[];
   orderId: string | null;
   externalId: string | null;
   periodEnd: string | null;
@@ -83,6 +87,23 @@ export function addMonths(iso: string, months: number): string {
   return d.toISOString();
 }
 
+type SeatPeriod = { since: string; orderId: string | null; seats: number; until: string };
+
+/** Old profiles kept one paid period. Keep the purchase boundary even for adjacent equal seat counts:
+ * an outstanding prorated checkout may still name the earlier end. */
+function periodsOf(sub: OrgSubscription | null, now: string): SeatPeriod[] {
+  if (sub?.pay !== 'prepaid' || !sub.periodEnd) return [];
+  return (sub.periods ?? [{ since: '', orderId: sub.orderId, seats: sub.seats, until: sub.periodEnd }]).filter((p) => p.until > now);
+}
+
+export function currentSeats(profile: OrgProfile | null, now = new Date().toISOString()): OrgProfile | null {
+  if (!profile?.sub?.periods || profile.gift) return profile;
+  const sub = profile.sub;
+  const seats = (periodsOf(sub, now)[0] ?? sub.periods?.at(-1))?.seats;
+  if (seats === undefined || (seats === profile.seats && seats === sub.seats)) return profile;
+  return { ...profile, seats, sub: { ...sub, seats } };
+}
+
 /** An organization after one verified payment event, or 'stale' when the event changes nothing: every move checked
  * against org-life.ts's table, a deleted organization stays deleted. A subscription's events move it as they say; a
  * paid prepaid period makes it active until a later date (from its end if one is still running, else from now); seats
@@ -98,10 +119,18 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   const same = cur?.orderId === ev.orderId;
   const replaces = ev.kind === 'change' && ev.eventType === 'subscription.plan_changed';
   const root = cur?.pay === 'prepaid' ? (cur.prepaidRoot ?? cur.orderId) : null;
-  const extension = ev.kind === 'prepaid' && root && ev.originOrderId === root;
-  if (!extension && (!same || replaces) && ev.originOrderId !== (cur?.orderId ?? null)) return 'stale';
+  const periods = periodsOf(cur, ev.now);
+  const unbound = ev.unboundPrepaidAt && !ev.originOrderId && cur?.pay === 'prepaid';
+  const extension = ev.kind === 'prepaid' && (unbound || (root && ev.originOrderId === root));
+  const seatPeriod =
+    ev.kind === 'seats'
+      ? periods.find((p) =>
+          unbound ? p.since <= ev.unboundPrepaidAt! && ev.unboundPrepaidAt! < p.until : !!ev.originOrderId && p.orderId === ev.originOrderId,
+        )
+      : undefined;
+  if (!extension && !seatPeriod && (!same || replaces) && ev.originOrderId !== (cur?.orderId ?? null)) return 'stale';
   if (replaces && (from === 'suspended' || cur?.pay !== 'subscription')) return 'stale';
-  if (ev.kind === 'seats' && cur?.pay !== 'prepaid') return 'stale';
+  if (ev.kind === 'seats' && !seatPeriod) return 'stale';
   const prepaid = ev.kind === 'prepaid' || ev.kind === 'seats';
   let to: OrgState;
   let periodEnd: string | null;
@@ -112,7 +141,14 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
     to = moveOrg(from, from === 'canceling' ? 'canceling' : 'active');
     // a prepaid period still running is extended; anything else (a subscription that ended early) starts from now
     const base = cur?.pay === 'prepaid' && cur.periodEnd && cur.periodEnd > ev.now ? cur.periodEnd : ev.now;
-    periodEnd = ev.kind === 'seats' ? (cur?.periodEnd ?? null) : addMonths(base, ev.months ?? 1);
+    if (seatPeriod) {
+      const index = periods.indexOf(seatPeriod);
+      periods[index] = { ...seatPeriod, seats: Math.max(seatPeriod.seats, ev.seats) };
+    } else {
+      periods.push({ since: base, orderId, seats, until: addMonths(base, ev.months ?? 1) });
+    }
+    periodEnd = periods.at(-1)!.until;
+    seats = periods[0]!.seats;
   } else {
     // The first proof of payment can be a renewal. A delayed activation must
     // neither shorten that period nor remove a gift for an already expired one.
@@ -145,7 +181,7 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
       seats,
       interval: ev.interval,
       orderId,
-      ...(prepaid ? { prepaidRoot: extension || ev.kind === 'seats' ? root : orderId } : {}),
+      ...(prepaid ? { periods, prepaidRoot: extension || ev.kind === 'seats' ? root : orderId } : {}),
       externalId: ev.externalId,
       periodEnd,
       status,

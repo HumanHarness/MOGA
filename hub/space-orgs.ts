@@ -27,7 +27,7 @@
 //                               the Hub took away, nor takes away what they added, and a role change never gives back an
 //                               organization WorkOS ended (put changes only one the record has).
 import type { Role } from './base.ts';
-import type { OrgProfile } from './org-pay.ts';
+import { currentSeats, type OrgProfile } from './org-pay.ts';
 
 type Row = Record<string, unknown>;
 type Sql = { all(q: string, ...a: unknown[]): Row[]; tx<T>(fn: () => T): T };
@@ -166,7 +166,7 @@ export class OrgRecords {
 
   org(): Pick<OrgsAnswer, 'org' | 'members'> {
     return {
-      org: this.json<OrgProfile | null>('org', null),
+      org: currentSeats(this.json<OrgProfile | null>('org', null)),
       members: this.sql.all(`SELECT user, role, membership FROM members ORDER BY rowid`).map((r) => ({
         user: String(r.user),
         role: r.role as Role,

@@ -447,6 +447,7 @@ export const EXPECTED_ORDER_STATUS: Record<string, string> = {
 const ONCE = new Set<string>(['prepaid', 'upgrade', 'seats']);
 
 type CheckoutRow = {
+  created_at: string;
   external_id: string;
   user_id: string;
   env: string;
@@ -657,6 +658,8 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
       kind,
       months: binding.months,
       originOrderId: binding.origin_order_id,
+      unboundPrepaidAt: ONCE.has(kind) && binding.status === 'pending' && binding.origin_order_id === null ? binding.created_at : undefined,
+      settled: ONCE.has(kind) && binding.status === 'paid',
       mode: 'test',
       orderId,
       externalId: binding.external_id,

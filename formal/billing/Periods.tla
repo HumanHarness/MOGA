@@ -3,9 +3,10 @@ EXTENDS Naturals, FiniteSets
 \* One checkout, optionally gifted before payment. End 0 is expired.
 \* Two prepaid extensions opened against one root can arrive in either
 \* order under distinct delivery IDs. A retired root cannot add time.
-VARIABLES method, gift, paidThrough, receipts, delivered, canceled
-vars == <<method, gift, paidThrough, receipts, delivered, canceled>>
-Init == /\ method \in {"prepaid", "subscription"}
+VARIABLES now, seatEnd, method, gift, paidThrough, receipts, delivered, canceled
+vars == <<now, seatEnd, method, gift, paidThrough, receipts, delivered, canceled>>
+Init == /\ now = 0 /\ seatEnd = 0
+        /\ method \in {"prepaid", "subscription"}
         /\ gift \in BOOLEAN /\ paidThrough = 0 /\ receipts = {}
         /\ delivered = {} /\ canceled = FALSE
 Prepay(id,root) ==
@@ -24,12 +25,21 @@ Period(n) ==
   /\ UNCHANGED <<method, receipts, canceled>>
 Cancel == /\ method = "subscription" /\ paidThrough > 0 /\ canceled' = TRUE
           /\ UNCHANGED <<method, receipts, delivered, paidThrough, gift>>
-Next == \/ \E id \in {1,2} : Prepay(id,"current")
+Payments == \/ \E id \in {1,2} : Prepay(id,"current")
         \/ Prepay(3,"retired")
         \/ \E n \in 0..2 : Period(n)
         \/ Cancel
+\* A seat purchase for the first period must keep its original end
+\* even if another paid period was added before delivery.
+Seats == /\ method = "prepaid" /\ paidThrough > 0 /\ now = 0
+         /\ seatEnd' = 1
+         /\ UNCHANGED <<now,method,gift,paidThrough,receipts,delivered,canceled>>
+Tick == /\ now < 2 /\ now' = now + 1
+        /\ UNCHANGED <<seatEnd,method,gift,paidThrough,receipts,delivered,canceled>>
+Next == (Payments /\ UNCHANGED <<now,seatEnd>>) \/ Seats \/ Tick
 Spec == Init /\ [][Next]_vars
-Correct == /\ receipts \subseteq {1,2}
+Correct == /\ seatEnd \in {0,1} /\ seatEnd <= paidThrough
+            /\ receipts \subseteq {1,2}
            /\ (method = "prepaid" => paidThrough = Cardinality(receipts))
            /\ (method = "subscription" =>
                 paidThrough = (IF 2 \in delivered THEN 2 ELSE IF 1 \in delivered THEN 1 ELSE 0))

@@ -1,3 +1,8 @@
+import { DatabaseSync } from 'node:sqlite';
+import { SpaceCore } from '../hub/space.ts';
+import { orgQuota } from '../hub/plans.ts';
+import os from 'node:os';
+import path from 'node:path';
 // An organization's and a person's billing lifecycles (hub/org-life.ts, docs/decisions/hub.md#lifecycle): the tables,
 // what each state allows each role, time moving a state on, and the TLA+ model checking the same table.
 import { test } from 'node:test';
@@ -211,4 +216,97 @@ test('gift checkout monkey replays staff edits, expiry and retired deliveries wi
       }
     }
   }
+});
+
+test('an interrupted prepaid write can retry after restart, a lost response cannot add a second month', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'org-restart-'));
+  const file = path.join(dir, 'db');
+  let db = new DatabaseSync(file);
+  t.after(() => {
+    if (db.isOpen) db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const open = () =>
+    new SpaceCore({
+      all: (q, ...args) => db.prepare(q).all(...(args as never[])) as Record<string, unknown>[],
+      tx(fn) {
+        db.exec('BEGIN');
+        try {
+          const result = fn();
+          db.exec('COMMIT');
+          return result;
+        } catch (e) {
+          db.exec('ROLLBACK');
+          throw e;
+        }
+      },
+    });
+  let core = open();
+  const restart = () => {
+    db.close();
+    db = new DatabaseSync(file);
+    core = open();
+  };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(day(1)) });
+  const original = org({
+    state: 'active',
+    plan: 'team',
+    sub: {
+      pay: 'prepaid',
+      orderId: 'old',
+      seats: 1,
+      interval: 'monthly',
+      mode: 'test',
+      status: 'active',
+      periodEnd: day(10),
+      externalId: 'old',
+      eventAt: day(0),
+    },
+  });
+  core.answer({ op: 'org', set: original });
+  const purchase: OrgSubEvent = {
+    kind: 'prepaid',
+    months: 1,
+    mode: 'test',
+    orderId: 'next',
+    originOrderId: null,
+    unboundPrepaidAt: day(1),
+    eventType: 'order.completed',
+    externalId: 'checkout',
+    seats: 1,
+    interval: 'monthly',
+    plan: 'team',
+    periodEnd: null,
+    eventAt: day(1),
+    now: day(1),
+    dedupKey: 'payment',
+  };
+  const send = (overrides: Partial<OrgSubEvent> = {}) => core.answer({ op: 'org_event', event: { ...purchase, ...overrides } });
+  const read = () => core.answer({ op: 'org' }).org!;
+  assert.equal(send({ settled: true, unboundPrepaidAt: undefined, orderId: 'retired', dedupKey: 'old-event' }).billingOutcome, 'duplicate');
+  assert.deepEqual(read(), original);
+  db.exec("CREATE TEMP TRIGGER fail_profile BEFORE UPDATE ON meta WHEN NEW.k='org' BEGIN SELECT RAISE(ABORT,'write failed'); END");
+  assert.throws(() => send(), /write failed/);
+  restart();
+  assert.deepEqual(read(), original);
+  send(); // The client loses this response.
+  restart();
+  assert.equal(send().billingOutcome, 'duplicate');
+  assert.equal(send({ dedupKey: 'another' }).billingOutcome, 'duplicate');
+  assert.equal(read().sub?.periodEnd, addMonths(day(10), 1));
+  const seats = { kind: 'seats', orderId: 'extra', dedupKey: 'extra', seats: 5, months: null } as const;
+  assert.equal(send(seats).billingOutcome, 'applied');
+  restart();
+  assert.equal(send(seats).billingOutcome, 'duplicate');
+  for (const [now, n] of [
+    [Date.parse(day(10)) - 1, 5],
+    [Date.parse(day(10)), 1],
+    [Date.parse(day(10)) + 1, 1],
+  ] as const) {
+    t.mock.timers.setTime(now);
+    const o = read();
+    assert.deepEqual([o.seats, o.sub?.seats, orgQuota(o), orgStateOf(o)], [n, n, n * 100 * 1024 ** 3, 'active']);
+  }
+  assert.equal(send({ ...seats, orderId: 'late', dedupKey: 'late', now: day(10) }).billingOutcome, 'stale');
+  assert.equal(read().seats, 1);
 });
