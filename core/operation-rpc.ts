@@ -298,6 +298,11 @@ export const rpcInputs = {
     required: ['path'],
     properties: { path: { type: 'string', minLength: 1, description: 'Project media path or media id.' } },
   },
+  cached_frames: {
+    type: 'object',
+    required: ['names'],
+    properties: { names: { type: 'array', maxItems: 256, items: { type: 'string', pattern: '^[0-9a-f]{32}\\.rgba\\.z$' } } },
+  },
   media_state: {
     type: 'object',
     properties: {
@@ -464,6 +469,7 @@ export type RpcResults = CurvePresetResults &
     fetch_media: FetchedMedia[] | PendingMedia[];
     downloads: Download[] | Download;
     source_uses: SourceUse[];
+    cached_frames: string[];
     media_state: MediaState[];
     info: ProjectInfo;
     list_feedback_tags: string[];
