@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { cacheTotal, IN_USE_MS, KEEP_ORDER, MIB, type CacheKind } from './disk-budget.ts';
+import { cacheTotal, IN_USE_MS, KEEP_ORDER, MIB, type CacheKind } from './disk-limits.ts';
 
 const folders = { footage: 'footage', baked: 'baked/engine', pages: 'baked/pages', frames: 'cache/frames', covers: 'covers', strips: 'strips' };
 const native = () => typeof process !== 'undefined' && !!process.getBuiltinModule;

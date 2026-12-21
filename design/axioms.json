@@ -100,6 +100,7 @@
         "ops/footage-cache.ts",
         "ops/peaks.ts",
         "ops/disk-budget.ts",
+        "ops/disk-limits.ts",
         "ops/volume-cache.ts",
         "ops/proxy.ts",
         "ops/proxy-work.ts",
