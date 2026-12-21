@@ -43,7 +43,7 @@ for (const http of [false, true])
         server.closeAllConnections();
         server.close();
       });
-    const call = async (input: Record<string, unknown>) => {
+    const call = async (input: object) => {
       const body = 'tsxEdit' in input ? input : { composition, elements: ['v1/b'], overwrite: true, by: 15, ...input };
       if (!server) return registry.run('move_elements', body, ctx);
       const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/ops/move_elements`, {
@@ -66,7 +66,7 @@ for (const http of [false, true])
       commits(ctx.project).length,
       undoState(ctx.project),
     ];
-    const reject = async (input: Record<string, unknown>) => {
+    const reject = async (input: object) => {
       const before = snapshot();
       await assert.rejects(call(input), { code: 'timeline/changed' });
       assert.deepEqual(snapshot(), before);
