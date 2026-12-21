@@ -36,6 +36,14 @@ export function bindProxyQueue(dir: string, queue: Queue, onError: (event: strin
   };
 }
 
+/** On Windows, NVENC held about 320 MiB more than libx264 for a short proxy
+ * with similar elapsed time. Limit the software preference to that workload. */
+export function preferSoftwareProxy(platform: NodeJS.Platform, spec: ProxySpec, width: number, height: number, frames: number) {
+  return (
+    platform === 'win32' && spec.format === 'h264' && spec.size <= 720 && frames <= 120 && Math.max(width, height) <= 1920 && Math.min(width, height) <= 1080
+  );
+}
+
 async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, source: Awaited<ReturnType<typeof proxyProbe>>): Promise<Encoder> {
   const { signal, progress } = control;
   const total = source.times.length;
@@ -51,6 +59,17 @@ async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, sourc
     return encoder;
   };
   if (v.spec.format === 'h264') {
+    if (preferSoftwareProxy(process.platform, v.spec, source.width, source.height, total)) {
+      try {
+        return await control.software(() => run('libx264'));
+      } catch (e) {
+        signal.throwIfAborted();
+        // A hardware-only FFmpeg build may lack libx264. Keep the software slot
+        // while retrying so this job still owns its place and memory lease.
+        if (!/unknown encoder|encoder .*not found/i.test(String(e))) throw e;
+        return run('h264_nvenc', 10_000);
+      }
+    }
     for (const encoder of encoders)
       try {
         // Leave time for software even if both hardware drivers hang during initialization.

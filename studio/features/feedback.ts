@@ -61,7 +61,10 @@ export const timeless = () => !composition() && !!noteOn() && !timeline() && !so
 /** How long the clock a comment's time is on runs: the film's (a composition in TSX has no timeline response; its own
  * `duration` says), a reference video's or a sound's. */
 export const clockEnd = () => duration();
+/** A seek can pause at exactly the last sampled playhead in the same batch. */
+export const seekCount = scoped(0);
 export const seek = (t: number) => {
+  if (untracked(playing)) seekCount.set(untracked(seekCount) + 1);
   playing.set(false);
   playhead.set(Math.max(0, t));
 };

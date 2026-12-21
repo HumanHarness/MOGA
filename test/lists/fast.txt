@@ -350,6 +350,7 @@ test/presets.test.ts
 test/preview-canvas-monkey.test.ts
 test/preview-framing.test.ts
 test/preview-layout.test.ts
+test/preview-playback.test.ts
 test/preview-steady-lint.test.ts
 test/preview-view-walk.test.ts
 test/preview-view.test.ts

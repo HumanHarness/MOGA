@@ -602,18 +602,23 @@ fn run() -> Result<(), String> {
                 any(target_os = "macos", target_os = "linux", windows)
             ))]
             Some("cef") => {
-                let cef = Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?);
+                use moga_gpu::outside::cef::Cef;
                 // html/unexact draws each frame twice to compare them: a frame kept from the first would pass unseen
                 match page_cache.as_deref().filter(|_| !unexact) {
                     Some(dir) => {
-                        let cached =
-                            moga_gpu::outside::cache::Cached::new(cef, &project, dir, page_budget)?;
+                        let base = project.clone();
+                        let cached = moga_gpu::outside::cache::Cached::new(
+                            move || Ok(Box::new(Cef::new(base)?)),
+                            &project,
+                            dir,
+                            page_budget,
+                        )?;
                         let counts = cached.counts();
                         gpu.outside = Some(Box::new(cached));
                         Some(counts)
                     }
                     None => {
-                        gpu.outside = Some(cef);
+                        gpu.outside = Some(Box::new(Cef::new(project.clone())?));
                         None
                     }
                 }
@@ -1402,12 +1407,16 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
-    let browser = Box::new(moga_gpu::outside::cef::Cef::new(project)?);
+    use moga_gpu::outside::cef::Cef;
+    let base = project.to_owned();
     let mut cef: Box<dyn OutsideRenderer> = match cache {
         Some(dir) => Box::new(moga_gpu::outside::cache::Cached::new(
-            browser, project, dir, budget,
+            move || Ok(Box::new(Cef::new(base)?)),
+            project,
+            dir,
+            budget,
         )?),
-        None => browser,
+        None => Box::new(Cef::new(base)?),
     };
     let mut held: std::collections::HashMap<String, Page> = Default::default();
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
