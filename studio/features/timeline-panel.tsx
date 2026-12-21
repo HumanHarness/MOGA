@@ -1,14 +1,7 @@
-// The timeline panel: the open composition's tracks (or, in a composition without tracks, its layers), top first. Each
-// row has its timeline row header (its type icon in its layer label colour, pressed to pick another; its name, cut in
-// the middle when too long and pressed twice to rename it; and a layer's four layer row switches in fixed columns:
-// visible, solo, lock, sound) and a lane with its clips on the composition's clock, the
-// playhead across them; over the lanes the time ruler, pressed to move the playhead, and the cache bar
-// (timeline-ruler.tsx). A search field over the headers filters the rows by name; the gap between headers and lanes is
-// dragged to size the headers. A press on a clip picks it, as a press on the stage does; either edge of a clip is dragged
-// to trim it (held-timing.ts): the playhead can follow the edge, and letting go writes one trim.
-// Its body dragged moves it along time and, in a track composition, onto the track under the hand (one move). A lane's
-// empty space boxes elements with a stretch (timeline-lane-box.ts); the work area is a band behind the lanes.
-// A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
+// Timeline rows show tracks or layers, with headers and clip lanes below the ruler and cache bar.
+// Headers support selection, renaming, switches, search and resizing. Drag a clip body to move it,
+// an edge to trim it, or empty space to select a group. Each drop writes a single edit.
+// See timeline-rows.ts for timeline_rows and held-timing.ts for the drag preview.
 // Design: docs/decisions/timeline.md §7.8–7.12 and §7.17, docs/decisions/studio.md#timeline-panel.
 import { Scroll, signal, Text, untracked, View, type GestureResponderEvent, type PinchEvent, type WheelEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
