@@ -7053,17 +7053,21 @@ impl Compiler<'_, '_> {
         }
         // a page reads its own length (`moga.duration`): the clip it is in
         if kind == Kind::Html && !props.contains_key("duration") {
-            let clip = self.clip.last().copied().unwrap_or((0.0, 0.0));
             let start = match props.get("start") {
                 Some(Param::Fixed(Value::Num(s))) => *s,
                 _ => 0.0,
             };
-            props.insert(
-                "duration",
-                Param::Fixed(Value::Num(
+            let duration = match self.clip.last() {
+                Some(clip) => Param::Fixed(Value::Num(
                     shifted(clip.1, -start, self.rate.fps()).max(0.0),
                 )),
-            );
+                None => Param::Expr(Program::new(&Expr::Bin(
+                    Op::Elapsed(self.rate),
+                    Box::new(Expr::Arg(ARG_DURATION)),
+                    Box::new(Expr::Num(start)),
+                ))),
+            };
+            props.insert("duration", duration);
         }
         // what it holds counts from its own start too: a group reads it in its own time, anything else on its
         // container's clock

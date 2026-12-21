@@ -52,6 +52,13 @@ function onPath(tool: string): boolean {
   return (process.env.PATH ?? '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, tool)));
 }
 
+export function setupWebTools(): void {
+  if (process.platform !== 'linux') return;
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    if (!onPath('llvm-ar') || !onPath('clang')) execFileSync('sh', [path.join(ROOT, 'scripts/nsh-llvm.sh')], { stdio: 'inherit' });
+  } else if (!onPath('llvm-ar')) console.warn('packaging for the web needs clang and llvm (llvm-ar): install them from your distribution');
+}
+
 /** The fork's prebuilt CLI for this revision, where one is released (Linux x86_64: the cloud and CI; the fork's
  * `MOGA CLI` workflow publishes `cli-<rev>` for each commit of its main), put where `cargo build --release` would put
  * it: nsh finds its checkout from the binary's own path, a cargo profile folder (`.cargo-lock`) in the checkout's
@@ -118,10 +125,7 @@ function setup(): string {
   execFileSync('rustup', ['target', 'add', 'wasm32-unknown-unknown'], { cwd: dir, stdio: 'inherit' });
   // and the runtime's C code (zstd) is compiled for wasm32 by clang and archived by llvm-ar, as NSH's own website
   // workflow installs them: GitHub's Ubuntu runners have clang but no llvm-ar
-  if (process.platform === 'linux' && !onPath('llvm-ar')) {
-    if (process.env.GITHUB_ACTIONS) execFileSync('sh', ['-c', 'sudo apt-get update -q && sudo apt-get install -y -q clang llvm'], { stdio: 'inherit' });
-    else console.warn('packaging for the web needs clang and llvm (llvm-ar): install them from your distribution');
-  }
+  setupWebTools();
   if (process.env.GITHUB_PATH) fs.appendFileSync(process.env.GITHUB_PATH, `${bin}\n`);
   return bin;
 }
