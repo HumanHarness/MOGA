@@ -32,15 +32,17 @@ let shimSent = false;
 const drawPages: DrawPages = (pages, budget, shim) =>
   new Promise((resolve) => {
     const id = pageAsks++;
-    drawing.set(id, resolve);
     me.postMessage({ moga: 'draw-pages', id, pages, budget, ...(shimSent ? {} : { shim }) });
+    drawing.set(id, resolve);
     shimSent = true;
   });
 
 me.onmessage = async (e) => {
   const m = e.data;
   if ('moga' in m && m.moga === 'pages-drawn') {
-    drawing.get(m.id)?.({ drawn: m.drawn, errors: m.errors });
+    const receive = drawing.get(m.id);
+    if (receive) receive({ drawn: m.drawn, errors: m.errors });
+    else for (const d of m.drawn) d.bitmap.close();
     return drawing.delete(m.id);
   }
   if ('moga' in m && m.moga === 'open') {

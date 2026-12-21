@@ -252,7 +252,15 @@ async function boot(): Promise<EngineClient> {
   return engine;
 }
 
-const draw = (e: EngineClient) => e.ask({ op: 'draw', at: at(t) });
+const draw = async (e: EngineClient) => {
+  const gen = loadGen;
+  try {
+    return await e.ask({ op: 'draw', at: at(t), ...(shown?.package ? { market: true } : {}) });
+  } catch (error) {
+    if (shown?.package && gen === loadGen) e.marketPage?.('');
+    throw error;
+  }
+};
 
 /** Each sheet's text as last added: a sheet that changes (the project's, when a font is added to it) is added again. */
 const sheetsAdded = new Map<string, string>();
@@ -381,6 +389,7 @@ async function source(
     entry?: string;
     files?: Record<string, string>;
     sheets?: string[];
+    deviceHtml?: string;
     fonts?: PackageFonts;
     skipped?: string;
     error?: string;
@@ -393,6 +402,7 @@ async function source(
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
   // An older server can ignore the requested version and hand back the working file.
   if (s.version !== undefined && (got.version !== s.version || got.branch !== s.branch)) throw new Error('version not found: ' + s.version);
+  if (s.package) e.marketPage?.(got.deviceHtml ?? '');
   progress?.('fonts');
   await addFonts(e, got.sheets ?? [], got.files);
   if (got.fonts) await addSheet(e, got.entry, got.fonts);
@@ -472,6 +482,7 @@ async function load(m: Msg) {
   const e = await boot();
   await stop(e);
   if (gen !== loadGen) return;
+  if (m.package) e.marketPage?.('');
   shown = {
     package: m.package,
     item: m.item,
@@ -734,4 +745,7 @@ addEventListener('message', (e) => {
 // will ask for (a TSX tab's file is read in full before its load is sent). A start that fails is tried again, and its
 // error said, by that load (boot).
 void boot();
+addEventListener('pagehide', () => {
+  if (shown?.package) ready?.marketPage?.('');
+});
 reply({ type: 'hello', engine: true });
