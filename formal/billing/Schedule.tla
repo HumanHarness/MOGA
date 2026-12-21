@@ -24,7 +24,7 @@ Post(o) ==
         THEN /\ review' = review \cup {o} /\ UNCHANGED <<paid,periods,extra>>
         ELSE /\ paid' = paid \cup {o} /\ UNCHANGED review
              /\ periods' = IF o = "X" THEN periods ELSE insert
-             /\ extra' = extra \/ o = "X"
+             /\ extra' = (extra \/ o = "X")
      /\ UNCHANGED <<clock,invite>>
 Invite == /\ invite = "none" /\ Active > 1
           /\ ("B" \notin paid \/ Fault = "Overbook")
