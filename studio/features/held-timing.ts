@@ -10,7 +10,8 @@ import { untracked } from 'nsh';
 import { rpc } from '../api';
 import { edgePreview } from './timeline-edge-follow';
 import { refresh, tell } from '../store';
-import { here, scoped } from '../scope';
+import { here, scoped, scopedComputed, scopedLinked } from '../scope';
+import { rows, rowsOf } from './timeline-rows';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
 import { tuneAll, untune } from './preview-stage';
@@ -113,32 +114,38 @@ export type MoveTo = {
   ripple?: boolean;
 };
 
-/** Where a clip is drawn while it is held or being written, from where the document has it; null: where it is. */
-export const moveDraft = scoped<({ element: string; members?: string[] } & MoveTo) | null>(null);
+type MoveDraft = { element: string; members?: string[] } & MoveTo;
+// Only a released move waits for new rows. Applying its offset to the new positions moves the clip twice
+// while the stage is still loading. That load and a previous write coming back must leave a new drag alone.
+const dragging = scoped<MoveDraft | null>(null);
+const moveBase = scopedComputed(() => JSON.stringify([rowsOf(), rows()?.version]));
+const submitted = scopedLinked<MoveDraft | null>(() => (moveBase(), null));
+export const moveDraft = scopedComputed(() => dragging() ?? submitted());
 
 const STAY: MoveTo = { by: 0, track: null, dy: 0 };
-const same = (a: MoveTo, b: MoveTo) =>
-  a.by === b.by &&
-  a.track === b.track &&
-  a.dy === b.dy &&
-  !!a.insert === !!b.insert &&
-  !!a.overwrite === !!b.overwrite &&
-  a.newTrack === b.newTrack &&
-  !!a.ripple === !!b.ripple;
 
 /** The `move` adapter: the clip drawn that far over (and onto that track) while held, one move_elements by whole frames
  * when let go, the rows keeping it there until they have read the move back. The playhead stays where it is. */
 export function moveHeld(d: MoveDrag): Adapter {
   const w = here();
-  const show = (to: MoveTo | null) =>
-    w.run(() => moveDraft.set(to === null ? null : { element: d.element, ...(d.members ? { members: d.members } : {}), ...to }));
+  let shown: MoveDraft | undefined;
+  const clear = () =>
+    w.run(() => {
+      if (untracked(submitted) === shown) submitted.set(null);
+      if (untracked(dragging) === shown) {
+        dragging.set(null);
+        void untune();
+      }
+    });
   return {
     key: `move:${d.element}`,
     frame: 'tuned',
     doc: () => STAY,
     draw: (to) => {
       const move = to as MoveTo;
-      show(move);
+      const draft = { element: d.element, ...(d.members ? { members: d.members } : {}), ...move };
+      shown = draft;
+      w.run(() => dragging.set(draft));
       const by = frameOf(move.by, d.fps);
       w.run(() =>
         tuneAll(
@@ -187,18 +194,18 @@ export function moveHeld(d: MoveDrag): Adapter {
       );
     },
     settle: async (written) => {
-      const drawn = w.run(() => untune(written));
+      const drawn = w.run(() => {
+        if (shown && untracked(dragging) === shown) {
+          submitted.set(shown);
+          dragging.set(null);
+        }
+        return untune(written);
+      });
       if (await written.catch(() => false)) await w.run(refresh);
       await drawn;
     },
-    drop: (v) => {
-      const now = w.run(() => untracked(moveDraft));
-      if (now?.element === d.element && same(now, v as MoveTo)) show(null);
-    },
-    undraw: () => {
-      show(null);
-      void w.run(() => untune());
-    },
+    drop: clear,
+    undraw: clear,
   };
 }
 
