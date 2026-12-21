@@ -219,7 +219,7 @@ function send(o: TsxSend, s: Win) {
                             ? { ...guard, path: o.path, sets: o.edit.sets }
                             : 'set' in o.edit
                               ? { ...guard, path: o.path, ...o.edit.set }
-                              : { ...guard, path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+                              : { ...guard, path: o.path, ...o.edit },
               s,
             );
     void written.then(

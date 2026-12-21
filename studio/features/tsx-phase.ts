@@ -13,7 +13,7 @@ import type { TextConversion } from '../../core/text-convert.ts';
 
 /** One edit of one layer's nodes, or (layer null) of the notes and sections written straight in the composition, as
  * write_tsx_nodes takes it. */
-export type LayerEdit = { layer: string | null; edit: NodeEdit };
+export type LayerEdit = { layer: string | null; edit: NodeEdit; at?: Record<string, { x: number; y: number }> };
 /** One attribute of any element (a `<Layer>`'s parent or matte), as set_tsx_attr takes it: its source, or null to take
  * it away. */
 export type AttrEdit = {

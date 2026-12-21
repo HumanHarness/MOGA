@@ -4270,6 +4270,27 @@
       "features": ["preview-elements"]
     },
     {
+      "id": "effect-drag-cue-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/effect-drop-cue.tsx"
+    },
+    {
+      "id": "effect-drop-lane-*-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/effect-drop-cue.tsx"
+    },
+    {
+      "id": "effect-drop-row-*-*",
+      "panel": null,
+      "panels": ["chat", "graph", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/effect-drop-cue.tsx"
+    },
+    {
       "id": "element-look-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "moga-gesture-pad", "preview", "timeline"],
@@ -13535,6 +13556,12 @@
       },
       "file": "studio/features/graph-view.tsx",
       "features": ["graph-edit"]
+    },
+    {
+      "id": "graph-drop-plus",
+      "panel": "graph",
+      "kind": "View",
+      "file": "studio/features/graph-view.tsx"
     },
     {
       "id": "graph-edit-definition",
