@@ -6994,17 +6994,21 @@ impl Compiler<'_, '_> {
         }
         // a page reads its own length (`moga.duration`): the clip it is in
         if kind == Kind::Html && !props.contains_key("duration") {
-            let clip = self.clip.last().copied().unwrap_or((0.0, 0.0));
             let start = match props.get("start") {
                 Some(Param::Fixed(Value::Num(s))) => *s,
                 _ => 0.0,
             };
-            props.insert(
-                "duration",
-                Param::Fixed(Value::Num(
+            let duration = match self.clip.last() {
+                Some(clip) => Param::Fixed(Value::Num(
                     shifted(clip.1, -start, self.rate.fps()).max(0.0),
                 )),
-            );
+                None => Param::Expr(Program::new(&Expr::Bin(
+                    Op::Elapsed(self.rate),
+                    Box::new(Expr::Arg(ARG_DURATION)),
+                    Box::new(Expr::Num(start)),
+                ))),
+            };
+            props.insert("duration", duration);
         }
         // what it holds counts from its own start too: a group reads it in its own time, anything else on its
         // container's clock
@@ -19890,6 +19894,42 @@ export default (
         assert_eq!((num("c/bar-0", "w"), num("c/bar-1", "w")), (420.0, 315.0));
         assert_eq!((num("c/bar-0", "h"), num("c/bar-1", "h")), (20.0, 30.0));
         assert_eq!((num("c/bar-0", "x"), num("c/bar-1", "x")), (-5.0, 12.5));
+    }
+
+    #[test]
+    fn an_imported_page_uses_the_remaining_instance_time() {
+        let files = HashMap::from([
+            (
+                "page.tsx",
+                r#"export default () => (<Html id="p" start={1} src="page.html" />);"#,
+            ),
+            (
+                "main.tsx",
+                r#"import Page from "./page.tsx";
+export default (
+  <Composition id="c" width={320} height={200} fps={30} duration={6}>
+    <Page id="a" duration={3} />
+    <Page id="b" duration={5} />
+  </Composition>
+);"#,
+            ),
+        ]);
+        let out = compile_files("main.tsx", &|p| files.get(p).map(|s| s.to_string()));
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let pages = |time| {
+            comp.frame(time)
+                .items
+                .into_iter()
+                .filter_map(|item| match item {
+                    Item::Outside { t, duration, .. } => Some((t, duration)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(pages(0.5).is_empty());
+        assert_eq!(pages(2.0), [(1.0, 2.0), (1.0, 4.0)]);
+        assert_eq!(pages(4.0), [(3.0, 4.0)]);
     }
 
     #[test]
