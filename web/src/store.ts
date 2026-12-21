@@ -545,7 +545,7 @@ async function mirrorPaths(root: FileSystemDirectoryHandle, paths: string[]) {
       remember(p, null);
       failures.delete(p);
       for (const f of parked) if (f.startsWith(p + '/')) parked.delete(f);
-      progress.forgetChildren(p);
+      progress.removed(p, completed);
       completed.add(p);
       told.push(p);
       continue;

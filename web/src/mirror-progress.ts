@@ -97,8 +97,9 @@ export function trackMirror(
       revisions.delete(p);
     }
   }
-  function forgetChildren(p: string) {
-    for (const f of revisions.keys()) if (f.startsWith(p + '/') && !touched.has(f)) revisions.delete(f);
+  function removed(p: string, completed: Set<string>) {
+    // A lock and its owner can disappear in the same pass. Advance their receipts together under complete’s version check.
+    for (const f of revisions.keys()) if (f.startsWith(p + '/')) completed.add(f);
   }
-  return { mirror, flush, failed, failures, parked, pendingChange, complete, forgetChildren, version: () => revision };
+  return { mirror, flush, failed, failures, parked, pendingChange, complete, removed, version: () => revision };
 }
