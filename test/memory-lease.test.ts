@@ -29,7 +29,7 @@ test('two jobs at once share the pool; the second still gets its first page when
   const b = holdPages('stage', 8, BUDGET);
   assert.equal(b.n, 1); // nothing left, but every job goes on with one
   const c = holdPages('page', 3, BUDGET);
-  assert.equal(c.n, 3); // 0.75 left: the first page goes without its share, two more at 0.2
+  assert.equal(c.n, 1); // a forced first page cannot authorize additional unbacked work
   a.release();
   b.release();
   c.release();
@@ -93,5 +93,15 @@ test('a borrowing that does not fit asks lower classes to give back, and a now b
     assert.equal(poolState().held, 0);
   } finally {
     setMemoryCap(0);
+  }
+});
+
+test('a forced first page cannot borrow for extra pages from a half GiB remainder', () => {
+  const first = holdPages('page', 3, 2);
+  try {
+    assert.equal(first.n, 1);
+    assert.equal(poolState().held, 1);
+  } finally {
+    first.release();
   }
 });

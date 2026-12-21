@@ -11,8 +11,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
 import { holdCores, shareOf } from './cores.ts';
+import { errorCode } from '../core/error-code.ts';
 import { audioCodecOf, audioCodecRefusal, ENCODE_DEFAULTS } from './encode.ts';
-import { engineCommand, engineEncodeArgs, engineMemoryArgs, hasPages } from './engine-render.ts';
+import { ENGINE_MEMORY_UPGRADE, engineCommand, engineEncodeArgs, engineMemoryArgs, hasPages } from './engine-render.ts';
 import { projectWorking } from './project-working.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import { soundReport, type SoundMaster } from '../core/sound-track.ts';
@@ -45,6 +46,7 @@ const gpu = (args: string[], pages = false, project?: string, signal?: AbortSign
     p.on('close', (code) => {
       signal?.removeEventListener('abort', abort);
       if (signal?.aborted) reject(signal.reason);
+      else if (code && project && /unknown (argument|option).*--memory-budget/i.test(err)) reject(new Error(ENGINE_MEMORY_UPGRADE));
       else resolve({ code, out, err });
     });
   });
@@ -274,7 +276,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions, s
 }
 
 const attempt = <A>(f: (signal: AbortSignal) => Promise<A>) =>
-  Effect.tryPromise({ try: f, catch: (e) => new RenderError({ message: (e as Error)?.message ?? String(e) }) });
+  Effect.tryPromise({ try: f, catch: (e) => new RenderError({ ...errorCode(e), message: (e as Error)?.message ?? String(e) }) });
 
 /** The renderer, with a TSX composition's stills and videos drawn by the engine. */
 export class EngineRenderer extends Renderer {

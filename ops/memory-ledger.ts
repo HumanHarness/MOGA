@@ -8,8 +8,7 @@
 //   Studio's native process writes its preview's (the engine's ledger, engine/src/memory/device.rs) as `"window"`,
 //   with `later`, what it holds for later and gives back. A pool counts the window only past the UI_GIB it keeps for
 //   it, and nobody's `later` (countedMiB).
-// - A file whose process is gone is removed by whoever reads it next; one not written for STALE_MS counts for nothing
-//   (a process whose pid was reused, or that hung).
+// - A file whose process is gone is removed by whoever reads it next; a stale live report still constrains admission.
 // - Only display and core counts use the one-second cache. Admission also counts provisional claims.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,13 +16,13 @@ import { UI_GIB } from './memory.ts';
 import { home } from './home.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
-/** A holding older than this is not counted: every live process rewrites its file when it takes or gives back. */
+/** Display omits holdings older than this: every live process rewrites its file when it takes or gives back. */
 export const STALE_MS = 6 * 60 * 60_000;
 const READ_MS = 1000;
 
 /** `later`: MiB of `mib` held for later work, given back when asked (the engine's ledger writes it). `cores`: the
  * threads its heavy work runs on now (ops/cores.ts). */
-export type Holding = { pid: number; mib: number; later?: number; cores?: number; what: string; at: number };
+export type Holding = { covered?: string[]; uncovered?: number; pid: number; mib: number; later?: number; cores?: number; what: string; at: number };
 /** What the Studio's native process, the window the preview plays in, writes as its `what`. */
 export const WINDOW = 'window';
 
@@ -36,7 +35,7 @@ const alive = (pid: number) => {
     return true;
   } catch (e) {
     // EPERM: alive, another user's
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
+    return (e as NodeJS.ErrnoException).code !== 'ESRCH';
   }
 };
 
@@ -45,6 +44,13 @@ const alive = (pid: number) => {
 const claimName = /^(\d+)\.(\d+)\.([a-f0-9-]+)\.claim$/;
 const active = new Set<string>();
 const started = Date.now() - (process.uptime?.() ?? 0) * 1000;
+function publish(amount: number) {
+  fs.mkdirSync(dir(), { recursive: true });
+  const file = path.join(dir(), `${process.pid}.${amount}.${crypto.randomUUID()}.claim`);
+  fs.writeFileSync(file, '', { flag: 'wx' });
+  active.add(file);
+  return file;
+}
 function withdraw(file: string) {
   try {
     fs.rmSync(file, { force: true });
@@ -60,11 +66,8 @@ export function claimMiB(amount: number, room: number): (() => void) | undefined
   if (!Number.isSafeInteger(amount) || amount <= 0 || !(amount <= room)) return;
   let file: string | undefined;
   try {
-    fs.mkdirSync(dir(), { recursive: true });
-    const name = path.join(dir(), `${process.pid}.${amount}.${crypto.randomUUID()}.claim`);
-    fs.writeFileSync(name, '', { flag: 'wx' });
+    const name = publish(amount);
     file = name;
-    active.add(file);
     if (amount + countedMiB(scan(Date.now(), true)) <= room) return () => withdraw(name);
   } catch {
     // Cannot establish a claim or see the other claims. Refuse this borrowing.
@@ -78,7 +81,7 @@ export function others(now = Date.now()): Holding[] {
 }
 
 function scan(now: number, admission: boolean): Holding[] {
-  const claims = new Map<number, number>();
+  const claims = new Map<string, Holding & { files: Map<string, number> }>();
   let names: string[];
   try {
     names = fs.readdirSync(dir());
@@ -96,7 +99,7 @@ function scan(now: number, admission: boolean): Holding[] {
       if (pid === process.pid) {
         // Another isolate in this process can own a claim too. Only reap one older than the process.
         try {
-          if (fs.statSync(file).mtimeMs < started) {
+          if (fs.statSync(file).mtimeMs + 2000 < started) {
             withdraw(file);
             continue;
           }
@@ -107,7 +110,15 @@ function scan(now: number, admission: boolean): Holding[] {
         withdraw(file);
         continue;
       }
-      if (admission) claims.set(pid, (claims.get(pid) ?? 0) + Number(claim[2]));
+      if (admission) {
+        // Native claims start with a single hex digit and a dash. Node writes UUIDs.
+        const what = claim[3].startsWith('a-') ? WINDOW : claim[3].startsWith('e-') ? 'engine' : 'node';
+        const key = pid + ':' + what;
+        const total = claims.get(key) ?? { pid, what, mib: 0, at: now, files: new Map<string, number>() };
+        total.files.set(name, Number(claim[2]));
+        total.mib += Number(claim[2]);
+        claims.set(key, total);
+      }
       continue;
     }
     const pid = Number(/^(\d+)\.json$/.exec(name)?.[1]);
@@ -119,16 +130,32 @@ function scan(now: number, admission: boolean): Holding[] {
     }
     try {
       const h = JSON.parse(fs.readFileSync(file, 'utf8')) as Holding;
-      if ((h.mib > 0 || (h.cores ?? 0) > 0) && now - h.at < STALE_MS) out.push({ ...h, pid });
+      if (admission && (!Number.isSafeInteger(h.mib) || h.mib < 0 || !Number.isFinite(h.at))) throw Error('invalid holding');
+      if ((h.mib > 0 || (h.cores ?? 0) > 0) && (admission || now - h.at < STALE_MS)) out.push({ ...h, pid });
     } catch {
-      // being written by its process: counted next time
+      if (admission) throw Error('incomplete memory report');
     }
   }
-  // The JSON includes committed claims and any now reserve. Count overlapping amounts once.
-  for (const [pid, mib] of claims) {
-    const report = out.find((h) => h.pid === pid && h.what === 'node');
-    if (report) report.mib = Math.max(report.mib, mib);
-    else out.push({ pid, mib, what: 'node', at: now });
+  // Refuse a torn directory traversal. Nonces are never reused, even on release and immediate re-borrow.
+  if (admission) {
+    if ([...active].some((file) => !names.includes(path.basename(file)))) throw Error('memory claim missing');
+    const relevant = (list: string[]) =>
+      list
+        .filter((n) => n.endsWith('.claim') || n.endsWith('.json'))
+        .sort()
+        .join('\n');
+    if (relevant(names) !== relevant(fs.readdirSync(dir()))) throw Error('memory claims changed');
+  }
+  // A report overlaps only the exact claims it names. A pending claim by the same PID is additional.
+  for (const claim of claims.values()) {
+    const report = out.find((h) => h.pid === claim.pid && h.what === claim.what);
+    if (report) {
+      let covered = 0;
+      for (const name of new Set(report.covered ?? [])) covered += claim.files.get(name) ?? 0;
+      const firm = Math.max(0, report.mib - (report.later ?? 0));
+      report.mib = claim.mib + Math.max(firm - covered, report.uncovered ?? 0);
+      report.later = 0;
+    } else out.push(claim);
   }
   return out;
 }
@@ -164,12 +191,19 @@ export const othersCores = (now = Date.now()): number => read(now).cores;
 let reserved = 0;
 export const reservedMiB = () => reserved;
 export function reserveChild(mib: number): () => void {
+  let file: string | undefined;
+  try {
+    if (mib > 0) file = publish(mib);
+  } catch {
+    /* forced work still appears in the compatibility report */
+  }
   reserved += mib;
   say();
   let live = true;
   return () => {
     if (!live) return;
     live = false;
+    if (file) withdraw(file);
     reserved -= mib;
     say();
   };
@@ -180,13 +214,14 @@ let written = '';
 let exiting = false;
 function say(): void {
   const mib = mine.mib + reserved;
-  const text = mib > 0 || mine.cores > 0 ? JSON.stringify({ ...mine, mib, cores: mine.cores || undefined }) : '';
+  const covered = [...active].map((f) => path.basename(f));
+  const text = mib > 0 || mine.cores > 0 ? JSON.stringify({ ...mine, mib, covered, cores: mine.cores || undefined }) : '';
   if (text === written || exiting) return;
   written = text;
   try {
     if (text) {
       fs.mkdirSync(dir(), { recursive: true });
-      const h: Holding = { pid: process.pid, mib, ...(mine.cores ? { cores: mine.cores } : {}), what: mine.what, at: Date.now() };
+      const h: Holding = { pid: process.pid, covered, mib, ...(mine.cores ? { cores: mine.cores } : {}), what: mine.what, at: Date.now() };
       writeFileAtomic(own(), JSON.stringify(h) + '\n');
     } else fs.rmSync(own(), { force: true });
   } catch {

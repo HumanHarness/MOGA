@@ -11,14 +11,15 @@
 //!   Another process counts only the rest when it sizes its own share, so a job a person started (`asked`) never
 //!   waits on a frame cache filling for later; when that job then holds the memory, this ledger's budget shrinks
 //!   and its later holders shed ([`Ledger::over`]).
-//! - A file whose process is gone counts for nothing (the Node readers remove it); nor does one not written for
-//!   [`STALE`], so a live process rewrites its own at least every [`REWRITE`] even when nothing changed.
+//! - Display ignores reports older than [`STALE`]. Admission keeps counting live owners until release or exit.
 //! - The window is `what: "window"`: the Node processes keep [UI_GIB] of the budget for it already, and count only
 //!   what it holds past that.
 //!
 //! [UI_GIB]: ../../../../ops/memory.ts
 
+mod admission;
 use super::{Class, DEFAULT_BUDGET, Ledger};
+use admission::Grants;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -28,7 +29,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const MIB: u64 = 1 << 20;
 /// How often the others' holdings are read and this one's said: a lease waits on it, a frame cache fills for seconds.
 const EVERY: Duration = Duration::from_secs(1);
-/// A holding not written for this long counts for nothing (`ops/memory-ledger.ts` `STALE_MS`).
+/// A holding not written for this long drops out of the display (`ops/memory-ledger.ts` `STALE_MS`).
 pub const STALE: Duration = Duration::from_secs(6 * 60 * 60);
 /// A live process rewrites its holding this often, changed or not, so it never goes stale.
 const REWRITE: Duration = Duration::from_secs(60 * 60);
@@ -48,6 +49,10 @@ pub fn moga_home() -> Option<PathBuf> {
 /// One process's holding as its file says it.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Holding {
+    #[serde(default)]
+    pub covered: Vec<String>,
+    #[serde(default)]
+    pub uncovered: u64,
     pub pid: u32,
     pub mib: u64,
     /// MiB of `mib` held for later, given back when asked
@@ -91,7 +96,7 @@ fn alive(pid: u32) -> bool {
     {
         // SAFETY: signal 0 only checks that the process exists and may be signalled; nothing is sent.
         let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
-        r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+        r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
     }
     #[cfg(windows)]
     {
@@ -155,7 +160,7 @@ impl Device {
     /// The parent has already set aside the window share. Only the child reports its charges.
     pub fn engine(pool: u64, window: u64) -> Option<Self> {
         let ledger = Ledger::shared();
-        ledger.set_budget(pool.min(DEFAULT_BUDGET));
+        ledger.set_budget(0);
         let home = moga_home()?;
         Some(Self::start_account(
             ledger,
@@ -179,22 +184,24 @@ impl Device {
             wake: Condvar::new(),
         });
         let dir = home.join("memory");
+        ledger.set_budget(0);
+        let mut grants = Grants::default();
         if window.is_some() {
-            ledger.set_budget(available(
-                budget,
-                window,
-                &others(&dir, std::process::id(), now_ms()),
-            ));
+            grants.refresh(&ledger, &dir, budget, window);
         }
         let what = what.to_owned();
         let thread = {
             let shared = shared.clone();
+            let ledger = ledger.clone();
             // sched: upkeep via ledger
             std::thread::Builder::new()
                 .name("moga-memory-device".into())
-                .spawn(move || run(&ledger, &dir, &what, &shared, window))
+                .spawn(move || run(&ledger, &dir, &what, &shared, window, grants))
                 .ok()
         };
+        if thread.is_none() {
+            ledger.set_budget(0);
+        }
         Self { shared, thread }
     }
 
@@ -217,15 +224,17 @@ impl Drop for Device {
 
 fn available(pool: u64, window: Option<u64>, holdings: &[Holding]) -> u64 {
     let Some(reserve) = window else {
-        return pool.saturating_sub(holdings.iter().map(|h| h.mib).sum::<u64>() * MIB);
+        return holdings
+            .iter()
+            .fold(pool, |n, h| n.saturating_sub(h.mib.saturating_mul(MIB)));
     };
     // Match countedMiB in ops/memory-ledger.ts, including a single reserve across all windows.
-    let mut windows = 0;
+    let mut windows = 0u64;
     let mut rest = pool;
     for h in holdings {
         let firm = h.mib.saturating_sub(h.later).saturating_mul(MIB);
         if h.what == "window" {
-            windows += firm;
+            windows = windows.saturating_add(firm);
         } else {
             rest = rest.saturating_sub(firm);
         }
@@ -234,33 +243,40 @@ fn available(pool: u64, window: Option<u64>, holdings: &[Holding]) -> u64 {
         .min(DEFAULT_BUDGET)
 }
 
-fn run(ledger: &Ledger, dir: &Path, what: &str, shared: &Shared, window: Option<u64>) {
+fn run(
+    ledger: &Ledger,
+    dir: &Path,
+    what: &str,
+    shared: &Shared,
+    window: Option<u64>,
+    mut grants: Grants,
+) {
     let pid = std::process::id();
     let file = dir.join(format!("{pid}.json"));
-    let mut said: Option<(u64, u64, u64)> = None;
+    let mut said: Option<Holding> = None;
     loop {
         let now = now_ms();
-        ledger.set_budget(available(
-            shared.budget.load(Ordering::Relaxed),
-            window,
-            &others(dir, pid, now),
-        ));
+        grants.refresh(ledger, dir, shared.budget.load(Ordering::Relaxed), window);
         let mib = ledger.used().div_ceil(MIB);
         let later = (ledger.held(Class::Later) + ledger.held(Class::Upkeep)) / MIB;
-        let due = said.is_none_or(|(m, l, at)| {
-            m != mib || l != later || now.saturating_sub(at) >= REWRITE.as_millis() as u64
+        let holding = Holding {
+            pid,
+            mib,
+            later,
+            what: what.to_owned(),
+            covered: grants.names(),
+            uncovered: ledger.uncovered().div_ceil(MIB),
+            at: now,
+        };
+        let due = said.as_ref().is_none_or(|old| {
+            old.mib != mib
+                || old.later != later
+                || old.covered != holding.covered
+                || old.uncovered != holding.uncovered
+                || now.saturating_sub(old.at) >= REWRITE.as_millis() as u64
         });
-        if due {
-            let holding = Holding {
-                pid,
-                mib,
-                later,
-                what: what.to_owned(),
-                at: now,
-            };
-            if write(dir, &file, &holding).is_ok() {
-                said = Some((mib, later, now));
-            }
+        if due && write(dir, &file, &holding).is_ok() {
+            said = Some(holding);
         }
         let stop = shared.stop.lock().unwrap_or_else(|e| e.into_inner());
         let (stop, _) = shared
@@ -271,6 +287,7 @@ fn run(ledger: &Ledger, dir: &Path, what: &str, shared: &Shared, window: Option<
             break;
         }
     }
+    ledger.set_budget(0);
     let _ = std::fs::remove_file(&file);
 }
 
@@ -301,6 +318,37 @@ mod tests {
     }
 
     #[test]
+    fn an_unreachable_account_cannot_expand_a_grant_or_reuse_an_unlinked_claim() {
+        let home = temp();
+        let dir = home.join("memory");
+        let ledger = Ledger::new(0);
+        let mut grants = Grants::default();
+        grants.refresh(&ledger, &dir, 512 * MIB, Some(0));
+        assert_eq!(ledger.budget(), 128 * MIB);
+        let old = dir.join(&grants.names()[0]);
+        grants.refresh(&ledger, &dir, 96 * MIB, Some(0));
+        assert_eq!(ledger.budget(), 96 * MIB);
+        assert!(!old.exists());
+        assert_eq!(grants.names().len(), 1);
+        let old = dir.join(&grants.names()[0]);
+        assert!(old.exists());
+        let blocked = home.join("blocked");
+        std::fs::write(&blocked, []).unwrap();
+        grants.refresh(&ledger, &blocked, 512 * MIB, Some(0));
+        assert_eq!(ledger.budget(), 64 * MIB);
+        std::fs::remove_file(&old).unwrap();
+        grants.refresh(&ledger, &dir, 0, Some(0));
+        assert!(grants.names().is_empty());
+        assert_eq!(ledger.budget(), 0);
+        grants.refresh(&ledger, &dir, 64 * MIB, Some(0));
+        assert_eq!(ledger.budget(), 64 * MIB);
+        assert!(!old.exists());
+        drop(grants);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn node_and_engine_share_the_same_examples() {
         #[derive(serde::Deserialize)]
         struct Case {
@@ -320,6 +368,8 @@ mod tests {
     #[test]
     fn engine_counts_only_firm_charges_and_one_window_reserve() {
         let holding = |what: &str, mib, later| Holding {
+            covered: vec![],
+            uncovered: 0,
             pid: 1,
             mib,
             later,
@@ -352,7 +402,8 @@ mod tests {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(20));
         };
-        assert_eq!(ledger.budget(), 128 * MIB);
+        assert_eq!(said.uncovered, 32);
+        assert_eq!(ledger.budget(), (128 - 32) * MIB);
         assert_eq!((said.what.as_str(), said.mib), ("engine", 32));
         assert!(others(&dir, 0, said.at + STALE.as_millis() as u64).is_empty());
         device.set_budget(0);
@@ -377,6 +428,8 @@ mod tests {
         // another live process (this test's parent stands in: alive, not this pid) holds 300 MiB, 100 of it later
         let other = std::os::unix::process::parent_id();
         let them = Holding {
+            covered: vec![],
+            uncovered: 0,
             pid: other,
             mib: 300,
             later: 100,
@@ -408,7 +461,7 @@ mod tests {
         while !own.exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(ledger.budget(), (1024 - 300) * MIB);
+        assert_eq!(ledger.budget(), (1024 - 300 - 50) * MIB);
         let said: Holding = serde_json::from_slice(&std::fs::read(&own).unwrap()).unwrap();
         assert_eq!(
             (said.mib, said.later, said.what.as_str()),

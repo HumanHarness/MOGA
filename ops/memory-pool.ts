@@ -14,7 +14,7 @@
 //   from a small reserve past the pool rather than refused. A process borrows for the children it starts: their memory
 //   is its own holding.
 import { availableGiB, COST, MIB_PER_GIB, NOW_RESERVE_GIB, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
-import { claimMiB, countedMiB, holdingNow, others, othersMiB, reservedMiB } from './memory-ledger.ts';
+import { claimMiB, countedMiB, holdingNow, others, othersMiB, reserveChild, reservedMiB } from './memory-ledger.ts';
 
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
 
@@ -25,14 +25,14 @@ const hold = (n: number) => holdingNow((held += n));
  * No permit is held while waiting for a peer. The reserve is accounted for separately. */
 function tryTake(n: number, budget = memoryBudget()) {
   if (n === 0) return () => {};
-  const room = mib(budget - UI_GIB) - (held - beyond) - reservedMiB();
+  const room = mib(budget - UI_GIB) - held - reservedMiB();
   if (n + countedMiB(others()) > room) return;
   const withdraw = claimMiB(n, room);
   if (!withdraw) return;
   hold(n);
   return () => {
-    hold(-n);
     withdraw();
+    hold(-n);
   };
 }
 
@@ -70,11 +70,12 @@ export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: ()
   const free = availableGiB();
   const roomy = free === undefined || free >= reserveGiB() + cost;
   const fromPool = roomy && tryTake(n);
+  let emergency: (() => void) | undefined;
   if (!fromPool) {
     askBack(cls, n);
     if (cls !== 'now' || beyond + n > mib(NOW_RESERVE_GIB)) return;
     beyond += n;
-    hold(n);
+    emergency = reserveChild(n);
   }
   const b: Borrowing = { cls, mib: n, giveBack: o.giveBack, asked: false };
   borrowings.add(b);
@@ -82,7 +83,7 @@ export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: ()
     if (!borrowings.delete(b)) return;
     if (fromPool) fromPool();
     else {
-      hold(-n);
+      emergency?.();
       beyond -= n;
     }
   };
@@ -92,7 +93,8 @@ export function takePages(kind: PageKind, want: number, budget?: number) {
   const cost = COST[kind];
   const releases: Array<() => void> = [];
   const first = tryTake(mib(cost.base + cost.each), budget);
-  if (first) releases.push(first);
+  if (!first) return { n: 1, releases: [reserveChild(mib(cost.base + cost.each))] };
+  releases.push(first);
   let n = 1;
   for (; n < Math.max(1, want); n++) {
     const release = tryTake(mib(cost.each), budget);

@@ -91,23 +91,31 @@ The budget in `ops/memory.ts` is the device's, but each process kept a pool of a
 agent's MCP server and the command line each counted on the whole. Each process now says what it holds in the MOGA
 home, one file a process (`<home>/memory/<pid>.json`: `pid`, `mib`, `what`, `at`; `ops/memory-ledger.ts`), written
 whole whenever what it holds changes and removed as it exits, and its pool is the budget less what the other live
-processes hold (display and core counts cache this for one second). A file whose process is gone is removed by whoever reads it next; one not
-written for six hours counts for nothing. A job's first page is still always granted, so a full device slows work
+processes hold (display and core counts cache this for one second). A file whose process is gone is removed by whoever reads it next; display
+and core counts omit reports older than six hours. A job's first page is still always granted, so a full device slows work
 down rather than stopping it.
 
-For ordinary Node borrowings and pages charged to the pool, a snapshot alone cannot grant memory. Each borrower
-creates an empty `<pid>.<MiB>.<uuid>.claim` beside the JSON before checking again and keeps it until release.
-The last claimant to publish sees earlier outstanding claims. A conflict may refuse both, with no waiting or
-retry loop. Failure to create a claim or list the directory refuses the borrowing. Count the larger of each
-Node process's reported MiB and its total claims so a published borrowing counts once. Release, cancellation
-and exit remove the exact claim. Readers reap a dead PID's claims. A new Node owner can discard files older
-than its process start. If an unrelated process inherits the PID before cleanup, its predecessor's claims
-can conservatively take room until it exits.
+Node borrowers and the native account publish an immutable `<pid>.<MiB>.<nonce>.claim` before
+validating an increase. Node uses UUIDs. A nonce starting with `e-` identifies an engine grant and
+`a-` a window grant. The window reserve applies once across the sum of all windows. A validator
+reads the directory twice. A changed set or unreadable live report refuses growth. Two contenders
+can both withdraw. After release the next request can retry. The native worker polls off the drawing
+thread, lowers its local allowance before unlinking and returns idle increments. A drawing thread
+only updates local atomics. Existing work can outlive a cap reduction.
 
-This protects cooperating Node borrowers at a common fixed cap on a local filesystem. A lower cap does not
-revoke existing loans. The first page and the per-process now reserve remain exceptions. The preview's first
-frame and other charges belong to the engine's local ledger (#2091). Periodic reports, reclaimable later memory
-and legacy writers can still overlap new work. A drawing thread neither creates claims nor waits for a borrower.
+JSON reports name the exact files they cover. Read each marker once, then add any firm usage
+beyond matching markers, including at least the reported `uncovered` portion. A forced charge
+keeps its uncovered bytes until drop, even if a later grant could pay for it. A prepaid child
+uses its caller's permit. A forced first page reports its cost and cannot launch extra pages.
+The first page, a required frame, and emergency work can still exceed admission. This is a bound
+on cooperating grants at one fixed cap and one local home, not a bound on RSS.
+
+A dead process's markers are reclaimed on the next scan. A stale timestamp alone never frees a
+live owner's grant. An inaccessible PID or a reused PID can conservatively keep room unavailable.
+A disconnected native worker can retain at most 64 MiB of its existing allowance and cannot grow.
+An unconnected process starts without shared permits. Older JSON reports without coverage count
+in full alongside markers. Old readers that ignore claims cannot provide mutual exclusion. Upgrade
+all participants together. A kept engine must acknowledge protocol 1 when loading a composition.
 
 Any process may write a holding in the JSON format. The Studio's native process, the window the preview plays in, says
 what the engine's ledger holds (`engine/src/memory/device.rs`; the preview's frames and the extensions' views beside
@@ -116,8 +124,7 @@ budget (`memory` on the preview, from the server's `memory` operation) only when
 Two fields keep the classes across processes:
 
 - `later`: what a holding keeps for later work (the engine's `Later` and `Upkeep` classes), which it gives back when
-  asked. A pool counts only the rest of another process's holding, so a job a person started never waits on a frame
-  cache filling for later. Once that job holds the memory, the window's budget shrinks and its later holders shed:
+  asked. Reports discount this portion. A grant remains reserved until its marker goes away. Once that job holds the memory, the window's budget shrinks and its later holders shed:
   giving back across processes happens through the budgets, with no message between them.
 - the window: every Node pool already keeps `UI_GIB` of the budget for the Studio's window, so it counts what the
   window holds only past that (`countedMiB`).

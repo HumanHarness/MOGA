@@ -22,6 +22,8 @@ export function engineMemoryArgs(budget = memoryBudget()): string[] {
   return ['--memory-budget', String(Math.floor(Math.max(0, budget - UI_GIB) * 2 ** 30)), String(UI_GIB * 2 ** 30)];
 }
 
+export const ENGINE_MEMORY_UPGRADE = 'This moga-gpu does not support shared memory admission. Rebuild the engine or update MOGA_GPU.';
+
 const ENGINE = path.resolve(import.meta.dirname, '../engine');
 /** The converter: engine/convert.ts in a checkout, dist/convert.js beside dist/moga.js in a package (the npm package
  * and the desktop app's engine, scripts/npm-package.ts and scripts/engine-build.ts), which carry no engine/ sources. */

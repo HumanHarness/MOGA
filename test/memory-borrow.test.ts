@@ -103,7 +103,7 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     assert.equal((await a.run('take')).granted, false);
     assert.equal((await a.run('now')).granted, true);
     await a.run('release');
-    assert.deepEqual(await a.run('pages'), { granted: true, held: 0 });
+    assert.deepEqual(await a.run('pages'), { granted: true, held: 1 });
     await a.run('release');
     await b.run('release');
     cap(64);
@@ -151,8 +151,9 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     // Both intents exist before B validates. A refusal must not strand the next call.
     await a.pause('published');
     await b.pause('published');
-    assert.equal((await b.run('resume')).granted, false);
-    assert.equal((await a.run('resume')).granted, true);
+    assert.equal((await a.run('resume')).granted, false); // B appeared during A's scan
+    assert.equal((await b.run('resume')).granted, false); // A withdrew during B's scan
+    assert.equal((await a.run('take')).granted, true);
     await a.run('release');
     assert.deepEqual(fs.readdirSync(dir), []);
 
@@ -209,4 +210,61 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     await Promise.all([a.stop(), b.stop()]);
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('a real native session and Node contend for the last 64 MiB and recover after exit', { timeout: 60000 }, async (t) => {
+  const { engineBinary } = await import('../ops/engine-render.ts');
+  const bin = engineBinary();
+  if (!fs.existsSync(bin)) return t.skip('build moga-gpu for mixed admission');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'native-borrow-'));
+  const dir = path.join(home, 'memory');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ memory: 1.5625 }));
+  const peer = borrower(home);
+  const start = () => {
+    const p = spawn(bin, ['--serve', '--memory-budget', String(64 * 2 ** 20), String(1536 * 2 ** 20)], {
+      windowsHide: true,
+      env: { ...process.env, MOGA_HOME: home, MOGA_FILE_MANAGER: 'off' },
+      stdio: ['pipe', 'ignore', 'inherit'],
+    });
+    const closed = once(p, 'close');
+    const granted = () => fs.readdirSync(dir).some((n) => n.startsWith(p.pid + '.64.e-'));
+    const wait = async (check: () => boolean) => {
+      const end = Date.now() + 15000;
+      while (!check()) {
+        assert.ok(p.exitCode === null && Date.now() < end, 'native memory report or claim did not arrive');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    };
+    t.after(async () => {
+      if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
+      await closed;
+    });
+    return { p, closed, granted, wait, ready: () => wait(() => fs.existsSync(path.join(dir, p.pid + '.json'))) };
+  };
+  t.after(async () => {
+    await peer.stop();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  // Pause Node after its balance check. The native claim must be visible even without a usage report.
+  await peer.pause();
+  const first = start();
+  await first.ready();
+  assert.ok(first.granted());
+  assert.equal((await peer.run('resume')).granted, false);
+  first.p.stdin.end();
+  assert.equal((await first.closed)[0], 0);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  // Reverse the winner. The engine retries after a release and its immutable claim survives a crash.
+  assert.equal((await peer.run('take')).granted, true);
+  const second = start();
+  await second.ready();
+  assert.equal(second.granted(), false);
+  await peer.run('release');
+  await second.wait(second.granted);
+  second.p.kill('SIGKILL');
+  await second.closed;
+  assert.equal((await peer.run('take')).granted, true);
+  await peer.run('release');
+  assert.deepEqual(fs.readdirSync(dir), []);
 });

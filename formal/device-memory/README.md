@@ -25,3 +25,14 @@ still apply to asynchronous reports. An engine charge records memory already hel
 The real-process test in `test/memory-borrow.test.ts` pauses after directory reads and after claim publication.
 
 CI tracks ops/memory-ledger.ts, ops/memory-lease.ts, ops/ffmpeg.ts and ops/proxy-jobs.ts.
+
+Shared models the same last unit as Race after the window reserve. The engine and Node
+publish before validating, keep the exact claim during a grant, lower their allowance
+before unlinking, and leave a marker on crash. Losing contact never withdraws a live
+owner's marker. Both contenders may fail and retry. NoOverlap checks safety even if a
+validated borrower pauses before spending. Progress requires eventual reconnection,
+a quiet peer and weak fairness for scans, retries, cleanup and release. This is not a
+starvation bound under permanent contention. The model treats a successful scan as
+one observation. The tests separately replace a claim between directory reads and
+check a native child against a Node process in both orders. The unit represents
+admission only. Forced work and the RSS of a process are outside this invariant.

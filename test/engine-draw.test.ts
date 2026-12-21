@@ -13,6 +13,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { range, toFrame } from '../ops/registry/inputs.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
+import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
 import { engineBinary, engineMemoryArgs } from '../ops/engine-render.ts';
 
 const film = `export default (
@@ -29,7 +30,7 @@ const film = `export default (
 const standIn = { skip: process.platform === 'win32' && 'the stand-in engine is a script with a #! line' };
 
 // the stand-in: --summary, --out (frames from..to by step), --encode (an MP4 of from..to)
-const fake = (dir: string) => {
+const fake = (dir: string, mode: 'current' | 'legacy' | 'sound' = 'current') => {
   const png = path.join(dir, 'frame.png');
   spawnSync(ffmpeg(), ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=32x18', '-frames:v', '1', png]);
   const bin = path.join(dir, 'moga-gpu');
@@ -39,6 +40,7 @@ const fake = (dir: string) => {
 const fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process');
 const a = process.argv.slice(2), v = (k) => a[a.indexOf(k) + 1], has = (k) => a.includes(k);
 fs.appendFileSync(${JSON.stringify(path.join(dir, 'calls'))}, a.join(' ') + '\\n');
+const mode = ${JSON.stringify(mode)};
 if (has('--serve')) {
   // the engine protocol: { width, height } and RGBA for pixels, a 4-byte length before each part
   let buf = Buffer.alloc(0), json = null;
@@ -57,7 +59,7 @@ if (has('--serve')) {
       if (!json) { json = JSON.parse(part.toString()); continue; }
       const req = json;
       json = null;
-      if (req.op === 'load') put({ diagnostics: [] });
+      if (req.op === 'load') put({ diagnostics: [], memoryProtocol: mode==='legacy'?undefined:1 });
       else if (req.op === 'meta') put({ width: 320, height: 180, rate: { num: 30, den: 1 }, frames: 120, duration: 4 });
       else if (req.op === 'pageBake') put({ pages: [], none: true });
       else if (req.op === 'pixels') put({ width: 32, height: 18 }, Buffer.alloc(32 * 18 * 4, 255));
@@ -67,10 +69,11 @@ if (has('--serve')) {
   return;
 }
 if (has('--summary')) {
-  console.log(JSON.stringify({ composition: { id: 'film', width: 320, height: 180, fps: 30, duration: 4, elements: [] }, diagnostics: [] }));
+  console.log(JSON.stringify({ composition: { id: 'film', width: 320, height: 180, fps: 30, duration: 4, elements: [], sounds: mode==="sound"?[{video:true,src:"media/a.mp4",dur:4}]:[] }, diagnostics: [] }));
   process.exit(0);
 }
 const from = Number(v('--from')), to = Number(v('--to')), step = has('--step') ? Number(v('--step')) : 1;
+if (mode==='legacy') { console.error('unknown argument --memory-budget'); process.exit(1); }
 if (has('--encode')) {
   const n = to - from + 1;
   const r = spawnSync(${JSON.stringify(ffmpeg())}, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=30', '-frames:v', String(n), '-pix_fmt', 'yuv420p', v('--encode')]);
@@ -308,3 +311,30 @@ export default function Timed() {return <Rect id="box" w={120} h={120} fill="#ff
     assert.deepEqual(fs.readdirSync(path.join(dir, 'out/tmp/compositions')), []);
   },
 );
+
+test('a TSX video probe reports media/memory through the render job', standIn, async (t) => {
+  const { dir, ctx } = project();
+  t.after(() => ctx.renderer.close());
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media/a.mp4'), 'probe must be refused before reading');
+  const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-'));
+  await withGpu(fake(tools, 'sound'), async () => {
+    setMemoryCap(UI_GIB);
+    t.after(() => setMemoryCap(0));
+    const r = ctx.renderer;
+    const out = path.join(dir, 'film.mp4');
+    const job = r.start('render', {}, () => r.videoE({ composition: 'film' }, { out, range: range(ctx, { composition: 'film' }) }));
+    const failed = await r.wait(job.id);
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.code, 'media/memory', failed.error);
+    assert.equal(fs.existsSync(out), false);
+  });
+});
+test('an old engine cannot silently ignore the serve budget or fail with an opaque argument error', standIn, async (t) => {
+  const { ctx } = project();
+  t.after(() => ctx.renderer.close());
+  await withGpu(fake(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-')), 'legacy'), async () => {
+    await assert.rejects(async () => registry.run('still', { composition: 'film', t: [0] }, ctx), /update MOGA_GPU/);
+    await assert.rejects(async () => registry.run('render', { composition: 'film', to: 1 }, ctx), /update MOGA_GPU/);
+  });
+});

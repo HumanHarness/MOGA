@@ -1229,7 +1229,10 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
             .map_err(|e| format!("request: {e}"))
             .and_then(|req| {
                 let load = matches!(req, Request::Load { .. });
-                let step = session.answer(req, (!bytes.is_empty()).then_some(&bytes[..]))?;
+                let mut step = session.answer(req, (!bytes.is_empty()).then_some(&bytes[..]))?;
+                if load && let Step::Done(v) = &mut step {
+                    v["memoryProtocol"] = 1.into();
+                }
                 if load && let Some(chars) = session.comp.as_ref().map(|c| c.chars()) {
                     for (f, added) in faces.iter().zip(added.iter_mut()) {
                         if !*added {

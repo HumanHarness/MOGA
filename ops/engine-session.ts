@@ -21,7 +21,7 @@ import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { Effect, Semaphore, type Scope } from 'effect';
 import type { PageWanted } from '../runtime/engine-pages.ts';
-import { engineBinary, engineMemoryArgs } from './engine-render.ts';
+import { engineBinary, engineMemoryArgs, ENGINE_MEMORY_UPGRADE } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { partReader } from './parts.ts';
 import { writePng } from './png-work.ts';
@@ -171,6 +171,10 @@ const load = (e: Engine, dir: string, rel: string) =>
     if (e.loaded?.key === key) return e.loaded;
     e.loaded = null;
     const checked = yield* fail(`load ${rel}`, yield* e.ask({ op: 'load', entry: src.entry, files: src.files }));
+    if (checked.json.memoryProtocol !== 1) {
+      e.close();
+      return yield* Effect.fail(new Error(ENGINE_MEMORY_UPGRADE));
+    }
     const diagnostics = (checked.json.diagnostics ?? []) as { severity: string; line: number; column: number; message: string }[];
     const errors = diagnostics.filter((d) => d.severity === 'error');
     if (errors.length)
