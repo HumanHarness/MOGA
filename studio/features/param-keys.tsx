@@ -34,7 +34,7 @@ import { seek } from './feedback';
 import { tokenList } from './choices';
 import { valueFocus } from './adjusted';
 import { samplerOf, tokenMap } from './curve-maths';
-import { addGhost, closeValue, focusMoved, focusedKey, ghost, pressKey } from './key-edit';
+import { addGhost, focusMoved, focusedKey, ghost, pressKey, valueOpen } from './key-edit';
 import { KeyPopover } from './key-popover';
 import { focusValue } from './param-chips';
 import { cancelStop, dropStop, holdStop, type KeyDrag } from './held-keys';
@@ -193,8 +193,8 @@ export function KeyRow(props: { from: number; to: number }) {
     const dx = inContent(e).pageX - x0;
     // under DRAG_PX it is still a press
     if (!moved && Math.abs(dx) < DRAG_PX) return;
-    // the value left open before this drag is written as the drag starts
-    if (!moved) closeValue();
+    // Holding the stop commits the previous field through the same window holder.
+    if (!moved) valueOpen.set(null);
     moved = true;
     const per = span() / Math.max(1, width());
     const raw = d.t + dx * per;

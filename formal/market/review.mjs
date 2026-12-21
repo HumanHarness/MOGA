@@ -602,7 +602,7 @@ test('the package load brackets its first engine draw so Back can release withou
   const painting = Promise.withResolvers();
   const done = Promise.withResolvers();
   const load = runInNewContext(
-    fragment(stage, 'async function stop(', 'const comparison =') + fragment(stage, 'async function load(m:', '/** A tuned placing') + 'load',
+    fragment(stage, 'async function stop(', 'const comparison =') + fragment(stage, 'async function load(', 'async function handle(') + 'load',
     {
       ...transportState(),
       comparison: { load() {} },

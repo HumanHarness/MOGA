@@ -17,6 +17,7 @@ import { handSoundTo, setVolume } from './sound.ts';
 import { comparisonSound } from './compare-sound.ts';
 import { engineMixer } from './engine-sound.ts';
 import { picks, type Box, type Outline } from './region.ts';
+import { drawnBoxes, followedBoxes, type PreviewBox } from '../core/preview-boxes.ts';
 import { nearestOver } from '../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
@@ -67,8 +68,6 @@ type Msg = {
   viewportHeight?: number;
 };
 type Tune = Record<string, Record<string, unknown>>;
-/** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
-type EngineBox = { id: string; quad: [number, number][]; visible: boolean; drawn?: boolean; within?: string[]; units?: [number, number][][] };
 type PackageFonts = { css: string; files: Record<string, string> };
 type Face = {
   family: string;
@@ -171,42 +170,22 @@ let height = 0;
 /** The frame that holds `seconds`, as the engine is asked for it. */
 const at = (seconds: number): At => ({ frame: frameOf(seconds, rate), rate });
 
-/** Boxes as the engine answers them, each as the box around its corners. */
-const toBoxes = (got: EngineBox[]) =>
-  got
-    // drawn, on the frame or on the canvas around it (preview-view.ts)
-    .filter((b) => b.drawn ?? b.visible)
-    .map((b) => {
-      const xs = b.quad.map((q) => q[0]),
-        ys = b.quad.map((q) => q[1]);
-      const x = Math.min(...xs),
-        y = Math.min(...ys);
-      return {
-        id: b.id,
-        box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
-        within: b.within ?? [],
-        // a split text's units as drawn, for the Studio's overlay of them (studio/features/preview-units.tsx)
-        ...(b.units?.length ? { units: b.units } : {}),
-      };
-    });
-
-/** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
-async function boxesAt(seconds: number, ids: string[]): Promise<{ id: string; box: Box; within: string[]; units?: [number, number][][] }[]> {
+async function boxesAt(seconds: number, ids: string[]) {
   if (!ready || !ids.length) return [];
-  return toBoxes((await ready.ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })).answer);
+  return drawnBoxes((await ready.ask<PreviewBox[]>({ op: 'boxes', at: at(seconds), ids })).answer);
 }
-const withScenes = (got: { id: string; box: Box; units?: [number, number][][] }[]) =>
-  got.flatMap(({ id, box, units }) => {
-    const p = follow.find((f) => f.layer === id);
-    return p ? [{ scene: p.scene, layer: id, box, ...(units ? { units } : {}) }] : [];
-  });
-const followed = async () =>
-  withScenes(
-    await boxesAt(
-      t,
-      follow.map((p) => p.layer),
-    ),
+/** A later pick or load can replace the one whose boxes the engine is measuring. */
+async function reportBoxes(command?: number) {
+  const picks = follow;
+  const seconds = t;
+  const gen = loadGen;
+  const boxes = await boxesAt(
+    seconds,
+    picks.map((p) => p.layer),
   );
+  if ((command === undefined || command === transport) && follow === picks && t === seconds && gen === loadGen)
+    reply({ type: 'boxes', t, boxes: followedBoxes(boxes, picks) });
+}
 /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
 const drawnAt = async (seconds: number) =>
   (await boxesAt(seconds, Object.keys(owners).filter(shownHere))).map(({ id, box }) => ({ element: id, scene: owners[id]!, box }));
@@ -243,7 +222,7 @@ function onPlay(e: PlayEvent) {
     reported = performance.now();
     reply({ type: 'perf', t, frames: e.frame, painted: 0, still: 0, layers: 0, decodedSamples: e.decodedSamples, decodeLate: e.decodeLate });
   }
-  const boxes = e.boxes ? withScenes(toBoxes(e.boxes as EngineBox[])) : null;
+  const boxes = e.boxes ? followedBoxes(drawnBoxes(e.boxes as PreviewBox[]), follow) : null;
   reply({ type: 'time', t, playId: e.playId, ...(boxes && follow.length ? { boxes } : {}) });
 }
 
@@ -421,6 +400,7 @@ async function source(
   for (const req of colourChanges(e, got.colours ?? {})) await e.ask(req);
   const working = workingChange(e, got.working ?? null);
   if (working) await e.ask(working);
+  if (!gen()) return false;
   // the spans the engine keeps are this load's from here on: a tune meanwhile loads again rather than set them
   untuned = null;
   progress?.('compile');
@@ -449,11 +429,10 @@ async function compile(e: EngineClient, entry: string, files: Record<string, str
 
 const tunedProps = (over: Tune) => Object.entries(over).flatMap(([id, ps]) => Object.keys(ps).map((prop) => id + '/' + prop));
 
-/** Asks the engine for the spans of the untuned load that the tune sets and were not asked for before; false when
- * none was missing. */
-async function askSpans(e: EngineClient, u: NonNullable<typeof untuned>, over: Tune): Promise<boolean> {
+/** Ask only for spans this load has not supplied yet. */
+async function askSpans(e: EngineClient, u: NonNullable<typeof untuned>, over: Tune) {
   const missing = tunedProps(over).filter((p) => !u.spans.has(p));
-  if (!missing.length) return false;
+  if (!missing.length) return;
   // a prop is its id and its name, split at the last '/' (an id can hold '/', a prop cannot)
   const props = missing.map((p) => [p.slice(0, p.lastIndexOf('/')), p.slice(p.lastIndexOf('/') + 1)]);
   const got = (await e.ask<Editable[]>({ op: 'editable', props })).answer;
@@ -462,7 +441,6 @@ async function askSpans(e: EngineClient, u: NonNullable<typeof untuned>, over: T
     const p = missing.find((p) => span.path === p || span.path.startsWith(p + '/keys/'));
     if (p) u.spans.get(p)!.push(span);
   }
-  return true;
 }
 
 async function stop(e: EngineClient | null, command: number) {
@@ -486,11 +464,8 @@ const comparison = comparisonSound(
 async function load(m: Msg) {
   comparison.load();
   const gen = ++loadGen;
-  const e = await boot();
-  if (gen !== loadGen) return;
-  await stop(e, ++transport);
-  if (gen !== loadGen) return;
-  if (m.package) e.marketPage?.('');
+  tuning = true;
+  untuned = null;
   shown = {
     package: m.package,
     item: m.item,
@@ -503,6 +478,12 @@ async function load(m: Msg) {
     tune: m.tune ?? null,
   };
   held = m.tune?.$look ? { $look: m.tune.$look } : null;
+  const e = await boot();
+  if (gen !== loadGen) return;
+  await stop(e, ++transport);
+  if (gen !== loadGen) return;
+  if (m.package) e.marketPage?.('');
+  const loading = shown;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'source' });
   const got = await source(e, () => gen === loadGen, m.package ? (phase) => reply({ type: 'loading', seq: m.seq, phase }) : undefined);
   if (!got) return;
@@ -517,7 +498,8 @@ async function load(m: Msg) {
   duration = meta.duration;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'draw' });
   const drawnTime = t;
-  await draw(e);
+  // A second drag may already be underway by the time the previous write loads.
+  await drawLatest(e, gen, loading);
   // WebGPU submission can return before the browser presents anything. Give the first
   // frame a paint opportunity before the marketplace starts sending playback frames.
   if (m.package && gen === loadGen)
@@ -549,60 +531,59 @@ async function load(m: Msg) {
   });
 }
 
-/** A tuned placing number is set in the untuned source and compiled again here (runtime/engine-tune.ts), at once; any
- * other tune is converted with the composition and loaded again (about a second: the converter runs each time), the
- * frame shown staying until it lands, and tunes that come meanwhile are taken together once it does. */
+/** One tune in flight per load. While it draws, keep only the latest pointer position. */
 let tuning = false;
-/** What a load holds while values are tuned by hand: the one step of a layer shown alone (`$look`, ops/engine-preview.ts
- * `lookOnly`), which a tune keeps and only the next load lets go. */
+/** The one step of a layer shown alone stays in effect until the next load. */
 let held: Tune | null = null;
-async function tune(tuned: Tune | null) {
-  if (!shown || !ready || shown.version !== undefined) return;
-  const over = held ? { ...tuned, ...held } : tuned;
-  const e = ready;
-  shown = { ...shown, tune: over };
-  if (tuning) return;
+
+/** Set the compiled composition's params in memory, as the native stage does. A property the engine
+ * cannot change in place still goes through the source editor or the converter. */
+async function applyTune(e: EngineClient, gen: number, over: Tune | null) {
   const u = untuned;
-  // the spans the tune sets, asked for until none is missing; a tune that comes meanwhile is taken with them, the
-  // newest written last (each is compiled as it stands when its spans are in)
-  while (u && untuned === u && shown?.tune && (await askSpans(e, u, shown.tune)));
-  if (!shown) return;
-  const now = shown.tune;
-  // a load that came meanwhile has spans of its own: the tune loads again with it
-  const fast =
-    u &&
-    untuned === u &&
-    (now
+  if (u) {
+    if ((await e.ask<boolean>({ op: 'tune', over })).answer) return;
+    if (gen !== loadGen || u !== untuned || shown?.tune !== over) return;
+    if (over) await askSpans(e, u, over);
+    if (gen !== loadGen || u !== untuned || shown?.tune !== over) return;
+    const sourceText = u.files[u.entry]!;
+    const fast = over
       ? tunedSource(
-          u.files[u.entry]!,
-          tunedProps(now).flatMap((p) => u.spans.get(p) ?? []),
-          now,
+          sourceText,
+          tunedProps(over).flatMap((p) => u.spans.get(p) ?? []),
+          over,
           !!shown.tsx,
         )
-      : u.files[u.entry]!);
-  if (u && fast) {
-    await compile(
-      e,
-      u.entry,
-      {
-        ...u.files,
-        [u.entry]: fast,
-      },
-      true,
-    );
-    if (!running) await draw(e);
-    return;
+      : sourceText;
+    if (fast) return compile(e, u.entry, { ...u.files, [u.entry]: fast }, !!over);
   }
+  await source(e, () => gen === loadGen);
+}
+
+async function tune(tuned: Tune | null) {
+  if (!shown || !ready || shown.version !== undefined) return;
+  const e = ready;
+  shown = { ...shown, tune: held ? { ...tuned, ...held } : tuned };
+  if (tuning) return;
   tuning = true;
+  await drawLatest(e, loadGen);
+}
+
+async function drawLatest(e: EngineClient, gen: number, loaded?: NonNullable<typeof shown>) {
   try {
-    for (let want = shown.tune; ; want = shown.tune) {
-      const gen = loadGen;
-      const got = await source(e, () => gen === loadGen);
-      if (!got || shown.tune === want) break;
+    while (shown && gen === loadGen) {
+      const current = shown;
+      if (current !== loaded) await applyTune(e, gen, current.tune);
+      if (gen !== loadGen) return;
+      if (!running) {
+        await draw(e);
+        if (gen !== loadGen) return;
+        // A load gets its own frame request after 'loaded', stamped with the new document revision.
+        if (!loaded && current === shown && follow.length) await reportBoxes();
+      }
+      if (current === shown) return;
     }
-    if (!running) await draw(e);
   } finally {
-    tuning = false;
+    if (gen === loadGen) tuning = false;
   }
 }
 
@@ -621,16 +602,13 @@ async function handle(m: Msg) {
     t = m.t;
     if (ready) await draw(ready);
     if (command !== transport || gen !== loadGen) return;
-    if (follow.length) {
-      const boxes = await followed();
-      if (command !== transport || gen !== loadGen) return;
-      reply({ type: 'boxes', t, boxes });
-    }
+    if (follow.length) await reportBoxes(command);
+    if (command !== transport || gen !== loadGen) return;
     return reply({ type: 'shown', t, request: m.request, seq: m.seq });
   }
   if (m.type === 'follow') {
     follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
-    return reply({ type: 'boxes', t, boxes: await followed() });
+    return reportBoxes();
   }
   const e = ready;
   if (!e) return;

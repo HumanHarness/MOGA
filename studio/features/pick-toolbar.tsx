@@ -21,6 +21,7 @@ import { settingsOpen } from './settings-open';
 import { KeyActions } from './key-actions';
 import { looping } from './preview-stage';
 import { centrePicked, pickedBoxes, transforming } from './transform-box';
+import { pickLabels } from './pick-labels';
 import { keyLabel } from '../shortcuts';
 import { pickedNode } from './node-pick';
 import { isOpen } from '../panels';
@@ -152,9 +153,11 @@ export function PickToolbar() {
     const h = hand() ?? { x: a.w / 2, y: a.h / 2 };
     const by = box ?? { x: h.x, y: h.y, w: 0, h: 0 };
     const x = Math.max(EDGE, Math.min(by.x + by.w / 2 - s.w / 2, a.w - s.w - EDGE));
-    const below = by.y + by.h + GAP;
+    // Leave the name tab below the box and the rotation handle above it clear.
+    const below = by.y + by.h + (box && pickLabels() ? 34 : GAP);
+    const above = by.y - (box ? 36 : GAP) - s.h;
     // A captured drag can end outside the window, even when it started on a visible row.
-    const y = Math.max(EDGE, Math.min(below + s.h + EDGE <= a.h ? below : by.y - GAP - s.h, a.h - s.h - EDGE));
+    const y = Math.max(EDGE, Math.min(below + s.h + EDGE <= a.h ? below : above, a.h - s.h - EDGE));
     return { x, y };
   };
   return (

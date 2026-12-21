@@ -14,7 +14,7 @@ import { info, launching, tell, tellError } from '../store';
 import { here, onScope, scoped, scopedComputed, type Win } from '../scope';
 import { account } from './account';
 import { when } from './history';
-import { cancelHeld } from './held-value';
+import { cancelHeld } from './held-stage';
 
 type Status = CloudSyncStatus;
 type Live = LiveState;

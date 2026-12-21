@@ -33,7 +33,7 @@ import { MiddleText } from '../ui/middle-text';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { NumberField } from '../ui/scrub';
 import { Picker } from '../ui/select';
-import { heldField } from './held-timing';
+import { heldField } from './held-stage';
 import { errorWords } from './error-words';
 
 /** The engine's stagger when a split text writes none (format.rs: one frame at 30 fps). */
