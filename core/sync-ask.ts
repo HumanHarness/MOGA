@@ -7,6 +7,8 @@ export type Device = { id: string; name: string };
 /** A message sent to a chat from a copy that is not its home device (sync.md#chats): the room keeps it until the home
  * device has run it, and tells every copy it waits. input is chat_send's, without stream. */
 export type Ask = { id: string; chat: string; home: Device; input: Record<string, unknown>; at: string };
+// Local status only. The copies awaiting review and their markers stay on this device.
+export type Fenced = { ask: string; chat: string; files: string[]; dir: string; review?: string[] };
 /** An ask's lease: the room gave the home device's copy this epoch when it took the ask. */
 export type Lease = { ask: string; epoch: number };
 /** Where an ask is in the room: waiting for its home, taken under a lease, or unknown (a lease ended with something

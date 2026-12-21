@@ -23,9 +23,13 @@ export class Rejoin {
     this.hello = hello;
     this.first = first;
   }
-  /** Turned away (again): the next hello after a longer wait. */
-  refused() {
+  /** The socket last turned away: the room may say ACCESS_ENDED on it more than once before it closes. */
+  private by?: object;
+  /** Turned away (again) on `socket`: the next hello after a longer wait; once per socket. */
+  refused(socket?: object | null) {
+    if (socket && socket === this.by) return;
     this.clear();
+    this.by = socket ?? undefined;
     this.timer = setTimeout(() => ((this.timer = null), this.hello()), rejoinWait(this.tries++, this.first));
     (this.timer as { unref?: () => void }).unref?.();
   }
@@ -35,6 +39,7 @@ export class Rejoin {
     this.tries = 0;
   }
   clear() {
+    this.by = undefined;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
