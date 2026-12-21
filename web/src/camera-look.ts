@@ -1,4 +1,4 @@
-/// <reference types="vite/client" />
+/// <reference types="vite/types/importMeta.d.ts" />
 
 import { parseCube, type Cube } from '../../core/grade.ts';
 import type { PageLook } from '../../core/colour-interpretations.ts';
