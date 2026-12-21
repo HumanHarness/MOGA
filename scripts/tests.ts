@@ -22,12 +22,13 @@ export const LISTS = {
 
 export type List = keyof typeof LISTS;
 
-// Run the long operation sequences alongside the rest of fast in CI. Local runs keep the whole list.
-const longWalks = new Set(['test/monkey.test.ts', 'test/monkey-ways.test.ts', 'test/monkey-sync.test.ts', 'test/tsx-sync-monkey.test.ts']);
+// Run random walks and the converter's exhaustive feature pairs alongside the rest of fast.
+// Keep new monkey files on the same runner. Local runs still use the whole fast list.
+const longWalks = (file: string) => file === 'test/convert-space.test.ts' || /(?:^|[-/])monkey(?:-|\.test\.ts$)/.test(file);
 
 export function fastGroup(group: string): string[] {
   if (group !== 'monkey' && group !== 'other') throw new Error(`Unknown fast test group: ${group}`);
-  return testFiles('fast').filter((file) => longWalks.has(file) === (group === 'monkey'));
+  return testFiles('fast').filter((file) => longWalks(file) === (group === 'monkey'));
 }
 
 /** The files a list names, as paths from the repository's root. */
