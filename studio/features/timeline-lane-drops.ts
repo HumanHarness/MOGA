@@ -10,10 +10,14 @@ import { effectDropAt } from './palette-effects';
 export { laneDrop };
 
 /** The lanes window's props, for the row under a point (rowsUnder's rowAt). */
-export const lanesTake = (rowAt: (y: number) => { line?: number; row?: string | null }) => ({
+export const lanesTake = (rowAt: (y: number) => { line?: number; row?: string | null; top?: number; h?: number }) => ({
   ...laneDropProps(rowAt),
-  ...effectDropAt(
-    (_x, y) => rowAt(y).row ?? null,
-    () => untracked(laneDrop)?.ref,
-  ),
+  ...effectDropAt('lane', (_x, y) => rowAt(y).row ?? null, {
+    view: () => untracked(laneDrop)?.ref,
+    // the lane under the hand, lit while the card is over it (effect-drop-cue.tsx)
+    aimAt: (_x, y) => {
+      const r = rowAt(y);
+      return r.row ? { id: r.row, lane: { top: r.top ?? 0, h: r.h ?? 0 } } : null;
+    },
+  }),
 });
