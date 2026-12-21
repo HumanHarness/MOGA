@@ -48,11 +48,13 @@ import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
 import { availableLocales, setLocale, t as tr } from 'nsh/i18n';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
-/** A time as a timestamp: m:ss.cc (0:04.97). */
+/** A time as a timestamp: m:ss.cc (0:04.97, or -0:00.50 before an element's start). */
 export const stamp = (t: number) => {
-  const cs = Math.round(Math.max(0, t) * 100);
-  const m = Math.floor(cs / 6000);
-  return `${m}:${String(Math.floor((cs % 6000) / 100)).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+  const cs = Math.round(t * 100);
+  const neg = cs < 0;
+  const a = Math.abs(cs);
+  const m = Math.floor(a / 6000);
+  return `${neg ? '-' : ''}${m}:${String(Math.floor((a % 6000) / 100)).padStart(2, '0')}.${String(a % 100).padStart(2, '0')}`;
 };
 /** How the preview's clock counts: a timestamp, or frames. Remembered. */
 export const timeUnit = signal<'time' | 'frame'>('time');
@@ -140,23 +142,12 @@ export async function restoreTo(commit: string, before = false, message?: string
   });
 }
 export const error = scoped('');
-/** A short word on what just happened (撤回了…, 引用了…), shown for a moment at the bottom of the window as a snack bar:
- * above all when it happened in another panel than the one pressed. `action` offers one step on (撤回, 去看看). */
-export type Notice = { text: string; action?: { label: string; run: () => void } };
-export const notice = scoped<Notice | null>(null);
 /** The palette (Ctrl/⌘+K) is open: one field to find and open an asset, a composition, a panel or a Settings page. */
 export const paletteOpen = scoped(false);
 /** A reference the palette's Shift+Enter puts into the message: the composer takes it at its caret when it had the
  * focus as the palette opened, else at the end, and keeps the focus for typing on. */
 export const citing = scoped<Ref | null>(null);
-const noticeTimer = perScope(() => ({ id: undefined as ReturnType<typeof setTimeout> | undefined }));
-export function tell(text: string, action?: Notice['action'], stay = false /* until pressed or replaced */) {
-  const s = here();
-  notice.set({ text, action });
-  clearTimeout(noticeTimer().id);
-  if (!stay) noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
-}
-export { tellError } from './error-notice';
+export { notice, tell, tellError, tellOnce, type Notice } from './error-notice';
 export const mode = computed<'light' | 'dark'>(() => (colorScheme() === 'dark' ? 'dark' : 'light'));
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with

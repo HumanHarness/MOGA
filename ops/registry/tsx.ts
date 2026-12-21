@@ -19,6 +19,7 @@ import { editTsx, placeTsxNodes, prepareTsxAttr, prepareTsxAttrs, readTsx, tsxCo
 import { compileTsx, type TsxSummary } from '../tsx-compile.ts';
 import { textToOutline, textToUnits, type TextConversion } from '../../core/text-convert.ts';
 import { convertPath } from '../../core/path-convert.ts';
+import { refused } from '../../core/error-code.ts';
 
 const AT = {
   type: 'object',
@@ -36,7 +37,7 @@ const VALUE = {
 function convertText(dir: string, rel: string, element: string, to: TextConversion) {
   const tree = readTsx(dir, rel).tree;
   const w = to === 'units' ? textToUnits(tree, element) : textToOutline(tree, element);
-  if (!w.ok) throw new Error(w.why);
+  if (!w.ok) throw refused(w);
   const { ok: _, tree: now, ...made } = w;
   return { ...writeTsxTree(dir, rel, now), ...made };
 }

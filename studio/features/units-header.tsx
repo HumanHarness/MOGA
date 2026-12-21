@@ -119,7 +119,7 @@ export function unitsConverter(element: string, composition: () => string, w = h
     if (!ifOrigin) return Promise.resolve(false);
     return op('convert_text', { path, ifOrigin, element, to }, w).then(
       () => w.run(refresh),
-      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+      (e: unknown) => w.run(() => tell(errorWords(e))),
     );
   };
 }

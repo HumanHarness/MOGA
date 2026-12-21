@@ -18,7 +18,6 @@ import {
   focusParam,
   focusedParam,
   liveValue,
-  momentOf,
   stopHere,
   toggleKey,
   keyed,
@@ -153,7 +152,7 @@ function Readout(props: { p: Params; x: Param }) {
         icon={here() ? 'diamond-filled' : 'diamond-plus'}
         tone={PARAM_LOOK[lookOf(props.p, props.x.name)].ink}
         label={here() ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
-        disabled={liveValue() == null || playhead() < props.p.start || playhead() > props.p.end || (props.x.node?.offset ?? 0) > momentOf(props.p)}
+        disabled={liveValue() == null}
         onPress={() => {
           playing.set(false);
           void toggleKey(props.p, props.x);

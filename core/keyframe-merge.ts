@@ -21,7 +21,7 @@ function keys(src: unknown): Key[] | undefined {
       (k, i) =>
         Number.isFinite(k.at) &&
         Number.isFinite(k.value) &&
-        k.at >= (stops[i - 1]?.at ?? 0) &&
+        (!i || k.at >= stops[i - 1]!.at) &&
         (k.ease === undefined || k.ease === 'hold' || k.ease === 'linear'),
     )
   )
@@ -41,7 +41,6 @@ function segments(v: unknown, prop: string): Segment[] | undefined {
         Number.isFinite(k.from) &&
         Number.isFinite(k.to) &&
         Number.isFinite(k.at + k.dur) &&
-        k.at >= 0 &&
         (!i || k.at >= v[i - 1].at + v[i - 1].dur) &&
         Object.keys(k).every((x) => ['prop', 'at', 'dur', 'from', 'to', 'ease'].includes(x)),
     )

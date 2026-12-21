@@ -6,6 +6,7 @@ import { t as tr } from 'nsh/i18n';
 import { fileUrl, rpc, type Note } from '../api';
 import { viewable } from '../in-app';
 import { info, tell } from '../store';
+import { errorWords } from './error-words';
 import { here } from '../scope';
 import { Chip } from '../ui/chip';
 import { Edge } from '../ui/pick-box';
@@ -59,7 +60,7 @@ export function NoteFrames(props: { note: Note }) {
       await rpc('import_file', { path: `${dir}/${n().frames![0]}`, name: `${tr('timeline.note_frame_file', { id: n().id })}.webp` }, s);
       s.run(() => tell(tr('timeline.note_frame_kept')));
     } catch (err) {
-      s.run(() => tell(err instanceof Error ? err.message : String(err)));
+      s.run(() => tell(errorWords(err)));
     }
   };
   return (

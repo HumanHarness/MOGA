@@ -15,6 +15,7 @@ import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
 import { here, retainForSave, scoped, scopedComputed, type Win } from './scope';
+import { coded } from '../core/error-code.ts';
 import { outPath, urlPath } from './file-url';
 import { enginePage, IN_APP_ORIGIN, inApp, inAppFetch } from './in-app';
 export { inApp, inAppStage, viewable } from './in-app';
@@ -37,7 +38,8 @@ const OWN = /^(?:\/p\/[^/]+)?\/api\//;
 if (WEB)
   (globalThis as { fetch: typeof fetch }).fetch = (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (lostWorker() && url.startsWith(page.location!.origin) && OWN.test(new URL(url).pathname)) return Promise.reject(new Error(NOT_RUNNING));
+    if (lostWorker() && url.startsWith(page.location!.origin) && OWN.test(new URL(url).pathname))
+      return Promise.reject(coded('web/worker_lost', {}, NOT_RUNNING));
     return (page as unknown as { fetch: typeof fetch }).fetch(input, init);
   };
 // the phone app: MOGA runs inside it (in-app.ts), answering IN_APP_ORIGIN; every other request goes out as before

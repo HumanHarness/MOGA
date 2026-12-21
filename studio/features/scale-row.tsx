@@ -48,7 +48,7 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
       if (Number.isFinite(n)) return n;
     }
     const v = written(attr);
-    return v.kind === 'number' ? v.n : v.kind === 'keys' ? valueAt(v.stops, Math.max(0, playhead() - offset)) : 1;
+    return v.kind === 'number' ? v.n : v.kind === 'keys' ? valueAt(v.stops, playhead() - offset) : 1;
   };
   const scales = (): Scales => ({
     scale: now('scale'),

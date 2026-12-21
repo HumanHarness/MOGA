@@ -9,7 +9,9 @@ import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { opFailed } from '../api';
 import { toldElsewhere } from '../error-notice';
-import { info, tell } from '../store';
+import { info, tellOnce } from '../store';
+import { errorCode } from '../../core/error-code.ts';
+import { errorWords } from './error-words';
 import { readerNow, syncStatus } from './project-access';
 export { viewOnlyNow } from './project-access';
 import { openSettingsAt } from './settings-open';
@@ -44,18 +46,26 @@ const REFUSED =
 /** The Hub's refusal of a new cloud project past the plan's count (hub/plans.ts projectLimit, Free: 3). */
 const PROJECT_LIMIT = /plan keeps at most (\d+) cloud projects/;
 
-toldElsewhere.is = (e) => REFUSED.test(e.message) || PROJECT_LIMIT.test(e.message);
+const READ_CODES = new Set(['project/read_only_view', 'project/read_only_devices', 'project/read_only_org', 'project/read_only_moved']);
+
+toldElsewhere.is = (e) => {
+  const c = errorCode(e)?.code;
+  return (c !== undefined && (READ_CODES.has(c) || c === 'cloud/project_limit')) || REFUSED.test(e.message) || PROJECT_LIMIT.test(e.message);
+};
 opFailed.hear = (e, s) => {
-  const limit = PROJECT_LIMIT.exec(e.message);
-  if (limit) return void s.run(() => tell(tr('cloud.limit_refused', { max: Number(limit[1]) }), { label: tr('cloud.upgrade'), run: toPlan }));
-  if (!REFUSED.test(e.message)) return;
-  const org = /organization may not edit/.test(e.message);
+  const c = errorCode(e);
+  const keep = errorWords(e);
+  const limit = c?.code === 'cloud/project_limit' ? Number(c.args.max) : Number(PROJECT_LIMIT.exec(e.message)?.[1] ?? NaN);
+  if (Number.isFinite(limit)) return void s.run(() => tellOnce(tr('cloud.limit_refused', { max: limit }), keep, { label: tr('cloud.upgrade'), run: toPlan }));
+  if (!(c && READ_CODES.has(c.code)) && !REFUSED.test(e.message)) return;
+  const org = c?.code === 'project/read_only_org' || /organization may not edit/.test(e.message);
+  const moved = c?.code === 'project/read_only_moved' || MOVED.test(e.message);
   s.run(() =>
-    info()?.view
-      ? tell(tr('public.view_chat'))
-      : MOVED.test(e.message)
-        ? tell(tr('cloud.read_refused_moved'))
-        : tell(tr(org ? 'cloud.read_body_org' : 'cloud.read_refused'), { label: tr('cloud.upgrade'), run: toPlan }),
+    info()?.view || c?.code === 'project/read_only_view'
+      ? tellOnce(tr('public.view_chat'), keep)
+      : moved
+        ? tellOnce(tr('cloud.read_refused_moved'), keep)
+        : tellOnce(tr(org ? 'cloud.read_body_org' : 'cloud.read_refused'), keep, { label: tr('cloud.upgrade'), run: toPlan }),
   );
 };
 
