@@ -283,10 +283,16 @@ fn every_built_in_transform_lands_on_the_gpu_where_it_does_on_the_cpu() {
     }
     let got = run(&mut gpu, &asked);
     let mut worst = (0.0f32, String::new());
+    let mut compared = 0;
     for ((name, c, cpu), gpu) in want.iter().zip(&got) {
         if cpu.iter().any(|v| !v.is_finite() || v.abs() > 1e30) {
             continue;
         }
+        assert!(
+            gpu.iter().all(|v| v.is_finite()),
+            "{name} of {c:?}: CPU {cpu:?}, GPU {gpu:?}"
+        );
+        compared += 1;
         let d = off(*cpu, *gpu);
         let allowed = if name.starts_with("ACES-OUTPUT") && name.ends_with("(inverse)") {
             ACES2_INVERSE_TOLERANCE
@@ -301,7 +307,12 @@ fn every_built_in_transform_lands_on_the_gpu_where_it_does_on_the_cpu() {
             worst = (d, name.clone());
         }
     }
-    eprintln!("{} colours, worst {:e} ({})", got.len(), worst.0, worst.1);
+    eprintln!(
+        "{compared} of {} colours compared, worst {:e} ({})",
+        got.len(),
+        worst.0,
+        worst.1
+    );
 }
 
 #[test]
@@ -386,7 +397,7 @@ fn aces_13_inverse_near_the_magenta_limit() {
         let scale = input[2] / rgb[2];
         let expected = reference.map(|v| v * scale);
         let cpu = program.apply_rgb(*input);
-        assert!(pixel.iter().all(|v| v.is_finite()));
+        assert!(cpu.iter().chain(&pixel).all(|v| v.is_finite()));
         assert!(
             off(expected, pixel) <= TOLERANCE && off(cpu, pixel) <= TOLERANCE,
             "{input:?} {cpu:?} {pixel:?}"

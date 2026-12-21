@@ -21,6 +21,7 @@ pub(crate) enum Op {
     Matrix {
         m: [[f32; 3]; 3],
         offset: [f32; 3],
+        fused: bool,
     },
     /// `ExponentTransform`: a power per channel; what happens below 0 is `negative`.
     Power {
@@ -408,6 +409,7 @@ impl Op {
         Op::Matrix {
             m: m.map(|r| r.map(|v| v as f32)),
             offset: offset.map(|v| v as f32),
+            fused: false,
         }
     }
 
@@ -653,11 +655,16 @@ impl Op {
     #[inline]
     pub(crate) fn apply(&self, p: &mut [f32; 3]) {
         match self {
-            Op::Matrix { m, offset } => {
+            Op::Matrix { m, offset, fused } => {
                 let v = *p;
                 for i in 0..3 {
-                    // Keep the product low bits through the sum, especially before inverse gamut compression.
-                    p[i] = m[i][2].mul_add(v[2], m[i][1].mul_add(v[1], m[i][0] * v[0])) + offset[i];
+                    let [r, g, b] = m[i];
+                    let dot = if *fused {
+                        b.mul_add(v[2], g.mul_add(v[1], r * v[0]))
+                    } else {
+                        r * v[0] + g * v[1] + b * v[2]
+                    };
+                    p[i] = dot + offset[i];
                 }
             }
             Op::Power { exponent, negative } => {
@@ -893,7 +900,7 @@ impl Op {
             out.extend(body);
         };
         match self {
-            Op::Matrix { m, offset } => op(
+            Op::Matrix { m, offset, .. } => op(
                 kind::MATRIX,
                 0.0,
                 0.0,
