@@ -13,6 +13,7 @@ export const downloadInputs = {
     type: 'object',
     properties: {
       list: { type: 'boolean', description: 'Only list what is still to come' },
+      background: { type: 'boolean', description: 'Let a named file wait for foreground downloads' },
       path: { type: 'string', description: 'Only this file (media/…)' },
     },
   },

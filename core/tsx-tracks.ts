@@ -8,7 +8,7 @@
 // `locked` track changes (I7). A refusal throws with why, in words the Studio shows as they are. Pure:
 // ops/registry/tsx-tracks.ts reads the file and writes the tree this answers.
 import { editTree } from './tsx-edits.ts';
-import { isFolder, numberOf, timeEdit, type TimeEdit } from './tsx-time.ts';
+import { isFolder, isTrackTree, numberOf, timeEdit, type TimeEdit } from './tsx-time.ts';
 import { swapAt } from './tsx-attr.ts';
 import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
@@ -22,12 +22,7 @@ export type Lane = { id: string; number: number; locked: boolean; sync: boolean;
 /** What sits in a track and is never drawn, so it has no place in time on it. */
 const UNTIMED = new Set(['Note', 'Section', 'Marker']);
 
-export const isTrackTree = (tree: TsxTree): boolean => {
-  const src = tree.root[0]?.attrs.timeline;
-  if (src === undefined) return false;
-  const v = valueOf(src);
-  return v.kind === 'text' && v.text === 'tracks';
-};
+export { isTrackTree } from './tsx-time.ts';
 
 /** Refuses a camera, a null or an adjustment (`what`) in a track composition: those are a layer composition's tools,
  * and a track composition is for cutting, in fixed 2D (docs/decisions/timeline.md, two kinds of composition; the

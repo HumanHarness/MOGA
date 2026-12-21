@@ -5,10 +5,11 @@
 // is worked out here on its keyframe list, into the source write_tsx_nodes writes, or refused with why: nothing is
 // silently left out. Pure.
 import { visibleTransform } from '../../core/layer-depth.ts';
-import { TRANSFORM } from './tsx-layers.ts';
+import { attributes } from '../../core/tsx-properties.ts';
+export { attributes };
 import { windowOf } from '../../core/tsx-time.ts';
 import { attributeOffset } from '../../core/tool-bindings.ts';
-import { layerLogAttrs, layerCstAttrs, instanceAttrs, trackKind, isDiscrete, keyable, resting } from '../../core/tsx-inputs.ts';
+import { trackKind, isDiscrete, keyable, lensPx, resting } from '../../core/tsx-inputs.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
@@ -16,7 +17,7 @@ import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { SoundEffectKind } from '../../core/sound-effect.ts';
 import type { NodeAt, Param, Params } from '../param-data.ts';
 import type { PropertyField } from './preview-layout.ts';
-import { sourceOf, valueOf, type Stop, type Value } from '../../core/tsx-values.ts';
+import { sourceOf, textSource, valueOf, type Stop, type Value } from '../../core/tsx-values.ts';
 
 /** The layers of a file, wherever they are in it. */
 export function layersOf(els: TsxEl[]): TsxEl[] {
@@ -31,16 +32,6 @@ function rootNumber(tree: TsxTree, attr: string, or: number): number {
 
 // Include the layer when siblings reuse a node id.
 export const nameOf = (at: NodeAt) => ('layer' in at ? at.layer + '/' + at.node : at.element) + '/' + at.attr;
-export function attributes(n: TsxEl, tree?: TsxTree) {
-  const attrs = { ...n.attrs, ...layerLogAttrs(n), ...layerCstAttrs(n), ...instanceAttrs(n, tree) };
-  if (n.tag === 'Layer') for (const key of TRANSFORM) attrs[key] ??= key === 'scale' || key === 'opacity' ? '{1}' : '{0}';
-  // a clip's speed is always there to change, 1 where it does not write one, and at another speed whether its sound
-  // keeps its pitch (docs/decisions/media.md#speed)
-  if ((n.tag === 'Video' || n.tag === 'Audio') && n.attrs.time === undefined) attrs.speed ??= '{1}';
-  if ((n.tag === 'Video' || n.tag === 'Audio') && (n.attrs.time !== undefined || attrs.speed !== '{1}')) attrs.pitch ??= '"keep"';
-  return attrs;
-}
-
 /** A slider's step for a span: a power of ten about a hundredth of it, so a few hundred stops cover it. */
 const stepOf = (span: number) => 10 ** Math.floor(Math.log10(span / 100));
 
@@ -132,13 +123,13 @@ export function tsxParams(
     rows.set(l, '');
     for (const n of l.children) rows.set(n, l.id);
   }
-  for (const [n, layer] of rows)
+  for (const [n, layer] of rows) {
+    const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id);
     for (const [attr, src] of Object.entries(includeResting ? attributes(n, tree) : n.attrs)) {
       if (!visibleTransform(tree, n, attr)) continue;
       const v = valueOf(src);
       const type = trackKind(tree, n, attr, src);
       if (!type || (!includeResting && v.kind !== 'keys')) continue;
-      const offset = layer ? (offsets.get(layer) ?? 0) : attributeOffset(tree, n.id);
       const node: NodeAt = layer ? { layer, node: n.id, attr, ...(offset ? { offset } : {}) } : { element: n.id, node: n.id, attr, offset };
       const stops = v.kind === 'keys' ? v.stops : [];
       if (bound.get(n)?.has(attr)) continue;
@@ -147,7 +138,7 @@ export function tsxParams(
         prop: attr,
         label: [layer, n.id, named(n.tag, attr)].filter(Boolean).join(' · '),
         type,
-        value: resting(v)!,
+        value: n.tag === 'Camera' && attr === 'lens' && v.kind === 'text' ? lensPx(src, rootNumber(tree, 'width', 1920)) : resting(v)!,
         keyable: keyable(n.tag, attr),
         stops: stops.map((s, i) => ({
           t: s.at + offset,
@@ -157,6 +148,7 @@ export function tsxParams(
         node,
       });
     }
+  }
   if (effects) params.push(...effectParams(tree, rows.keys(), effects, includeResting, named));
   return {
     element: path,
@@ -209,6 +201,7 @@ export function effectParams(
           type: 'options' in look ? 'choice' : 'number',
           value: resting(v)!,
           ...look,
+          keyable: look.keyable && v.kind !== 'source' && v.kind !== 'ref',
           stops: stops.map((s, i) => ({ t: s.at + offset, v: s.value, ...(s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}) })),
           node,
         });
@@ -252,6 +245,19 @@ const frame = (t: number, fps: number) => Math.round(t * fps);
 const onFrame = (t: number, fps: number) => frame(t, fps) / fps;
 const isEase = (e: unknown): e is Stop['ease'] =>
   typeof e === 'string' || (Array.isArray(e) && e.length === 4 && e.every((n) => typeof n === 'number' && Number.isFinite(n)));
+
+// Sound effects can get their resting value from the effect table alone.
+export function editParamKeys(x: Param, src: string | undefined, ask: KeyAsk, fps: number): ReturnType<typeof keyEdit> {
+  if (!x.keyable) return { refused: 'not_keyed' };
+  if (ask.ease && ask.ease !== 'hold' && isDiscrete(x.type)) return { refused: 'bad_ease' };
+  const offset = x.node?.offset ?? 0;
+  const v = src === undefined ? undefined : valueOf(src);
+  if (src !== undefined && v?.kind === 'keys') return keyEdit(src, ask, fps, offset);
+  if (v?.kind === 'source' || v?.kind === 'ref' || ask.t === undefined || ask.t < offset) return { refused: 'not_keyed' };
+  const value = ask.value;
+  if (typeof value !== 'string' && typeof value !== 'boolean' && !(typeof value === 'number' && Number.isFinite(value))) return { refused: 'bad_value' };
+  return { src: sourceOf({ kind: 'keys', numeric: typeof value === 'number', stops: [{ at: onFrame(ask.t, fps) - offset, value }] }) };
+}
 
 /** One change of a value's keyframes (`src`, its source) on a whole frame at `fps`: the source to write, or why not.
  * - a value at t: the keyframe there takes it, or one is made there (a number in a list of numbers, a text in one of
@@ -312,7 +318,7 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { sr
           ? sourceOf({ kind: 'number', n: last })
           : typeof last === 'boolean'
             ? sourceOf({ kind: 'switch', on: last })
-            : JSON.stringify(last),
+            : textSource(last),
     };
   }
   if (ask.to !== undefined) {

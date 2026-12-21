@@ -8,6 +8,7 @@ import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
 import { progressFrames } from './progress';
 import { KeyCap } from './keycap';
+import { carrying } from './carrying';
 
 /** danger-text: a text button for an action that ends something (退出登录), in the error colour. */
 type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger' | 'danger-text';
@@ -160,7 +161,11 @@ type IconVariant = 'standard' | 'tonal' | 'filled' | 'danger';
 /** The bubble an icon button names itself in; `off` keeps it away (a menu is open over it). */
 export function Hint(props: { children: string; off?: boolean }) {
   return (
-    <Tooltip class="max-w-72 rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={400} disabled={props.off || menuShowing()}>
+    <Tooltip
+      class="max-w-72 rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
+      delay={400}
+      disabled={props.off || menuShowing() || carrying()}
+    >
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">{props.children}</Text>
     </Tooltip>
   );
@@ -184,6 +189,8 @@ export function IconButton(props: {
   /** What its tooltip says, when more than its label (its keys); the label stays its accessible name. */
   hint?: string;
   onPress?: () => void;
+  onPressDown?: () => void;
+  onPressUp?: () => void;
   testID?: string;
 }) {
   const v = () => props.variant ?? 'standard';
@@ -211,6 +218,8 @@ export function IconButton(props: {
     <BaseButton
       ref={spot(props.testID, () => (props.disabled ? undefined : props.onPress))}
       onPress={props.onPress}
+      onPressDown={props.onPressDown}
+      onPressUp={props.onPressUp}
       disabled={props.disabled}
       // it takes no press now: say so before the press
       style={props.disabled ? { cursor: DISABLED } : undefined}

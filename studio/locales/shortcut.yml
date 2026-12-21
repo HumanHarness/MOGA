@@ -421,6 +421,16 @@ shortcut.paste_keys:
   de: 'Kopiertes am Abspielkopf einfügen'
   fr: 'Coller ce qui a été copié à la tête de lecture'
   pt: 'Colar o que foi copiado no cursor'
+shortcut.cut:
+  en: 'Cut the selected layers'
+  zh: '剪切选中的图层'
+  zh-Hant: '剪下選取的圖層'
+  ja: '選択したレイヤーをカット'
+  ko: '선택한 레이어 잘라내기'
+  es: 'Cortar las capas seleccionadas'
+  de: 'Ausgewählte Ebenen ausschneiden'
+  fr: 'Couper les calques sélectionnés'
+  pt: 'Recortar as camadas selecionadas'
 shortcut.copy:
   en: 'Copy the picked keyframes or elements'
   zh: '复制选中的关键帧或元素'

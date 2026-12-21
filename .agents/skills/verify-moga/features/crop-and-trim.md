@@ -26,3 +26,16 @@ Studio: `nsh test --target web test/crop-trim.test.tsx` against `moga serve` on 
 - A crop is a rectangle and is not keyframed (a moving reveal is `clipX/clipY/clipW/clipH`); a collapsed composition (`space: "shared"`) ignores it.
 - Image and video elements take no crop: nest the footage in a composition of its size and crop that.
 - In a layer's tab the play bar covers that element's stretch only: the trim strip is drawn on the bar's track and cut at its ends (a handle past an end is not drawn), and it does not show for the tab's own element. `nsh test --target web test/trim-bar-layer.test.tsx` checks it at iPad size, against a `main` whose inline `panel` (2–5 s) holds `tiles` (2–9 s).
+
+## Timeline edge preview
+
+Drag the head or tail of a layer in a layer composition, then a clip in a track composition. The playhead stays still.
+Press **Move the playhead with the trim edge** in the timeline header or tap **R**. The playhead now shows the first or last
+frame during a trim and returns on release. Hold **R** during a drag to reverse the switch temporarily. Release the key
+before the pointer, then try the other order. Repeat with the switch off. Escape or switching windows cancels a trim.
+Check that pressing R in the search field types the letter.
+
+From `studio`, run `node -e "require('node:fs').mkdirSync('../out/studio-nsh', { recursive: true })"` to prepare the screenshot folder.
+Then run `nsh test --target web test/edge-follow.test.tsx` for the panel in both layouts without a server.
+From the root run `node formal/edge-follow/check.mjs` and
+`SEED=2310 STEPS=2000 node --import ./test/home.ts --test test/edge-follow.test.ts test/key-presets.test.ts`.

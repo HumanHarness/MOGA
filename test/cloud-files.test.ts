@@ -1,6 +1,6 @@
 // A live copy started again asks for files its last run had already put in place (ops/cloud-files.ts hereAlready): it
 // looks at the file on disk first, its size and then its hash, a piece at a time, so a large file neither holds the
-// event loop while it is hashed nor fails to be read (a whole-file read stops at 2 GiB, and was fetched again).
+// event loop (nor its size in memory) while it is hashed nor fails to be read (a whole-file read stops at 2 GiB, and was fetched again).
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -31,16 +31,16 @@ test('a file already in place is hashed a piece at a time, never read whole, and
   assert.ok(here instanceof Promise, 'the hash is waited for, not worked out while the caller waits');
   const got = await here;
   clearInterval(tick);
-  assert.ok(got && Buffer.from(got).equals(bytes), 'the bytes in place are given');
+  assert.equal(got, true, 'the bytes in place are known to be the ones asked for');
   for (const m of whole) assert.equal(m.mock.callCount(), 0, 'the file was read whole');
   assert.ok(turns > 0, 'the event loop waited for the whole hash');
 
   // other bytes of the same size, and another size: fetched
   const other = new Uint8Array(bytes);
   other[other.length - 1]! ^= 1;
-  assert.equal(await hereAlready(dir, 'media/clip.mp4', describe(other)), null);
-  assert.equal(await hereAlready(dir, 'media/clip.mp4', { ...describe(bytes), size: bytes.length + 1 }), null);
-  assert.equal(await hereAlready(dir, 'media/none.mp4', describe(bytes)), null);
+  assert.equal(await hereAlready(dir, 'media/clip.mp4', describe(other)), false);
+  assert.equal(await hereAlready(dir, 'media/clip.mp4', { ...describe(bytes), size: bytes.length + 1 }), false);
+  assert.equal(await hereAlready(dir, 'media/none.mp4', describe(bytes)), false);
 });
 
 test('an open of a sealed project keeps no hash of its sealed files, only of moga.json, which says how they are sealed', (t) => {

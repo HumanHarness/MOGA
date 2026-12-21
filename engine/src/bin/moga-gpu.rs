@@ -988,6 +988,7 @@ impl Export {
         s.ten_bit = self.ten_bit;
         s.prioritize_speed = self.prioritize_speed;
         s.threads = self.threads;
+        s.frame_count = Some(frames.len());
         s.sound = self.sound.as_ref().map(Into::into);
         if let Some(k) = self.audio_kbps {
             s.audio_kbps = k;
