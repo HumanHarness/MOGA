@@ -173,6 +173,21 @@ test('the full CI matrix queues the longest models first without adding them to 
   assert.deepEqual(reachesFormal(['docs/guide.md']), []);
 });
 
+test('CI checks the cache strip when its samples, storage or display change', () => {
+  for (const file of [
+    'studio/features/cache-strip.ts',
+    'studio/features/cache-state.ts',
+    'studio/features/native-stage.tsx',
+    'studio/features/timeline-range.tsx',
+    'studio/ext/moga-native/src/stage.rs',
+    'ops/engine-baked.ts',
+    'formal/cache-strip/StaleReply.cfg',
+  ]) {
+    assert.ok(reachesFormal([file]).includes('cache-strip'), file);
+  }
+  assert.ok(!reachesFormal(['ops/tags.ts']).includes('cache-strip'));
+});
+
 test('the CI sync groups run every TLC config once with its original module and expected outcome', () => {
   const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
   const groups: string[] = workflow.jobs.sync.strategy.matrix.group;

@@ -86,6 +86,29 @@ fn place_of(film: i64, view: (u32, u32), placed: Option<Placed>, seen: u64) -> P
     }
 }
 
+/// Ask once per pause and place. Otherwise each wake would ask again for any disk hits
+/// that did not fit in memory.
+#[derive(Default)]
+struct PausedRead(Option<u128>);
+
+impl PausedRead {
+    fn window(
+        &mut self,
+        paused: Option<u128>,
+        film: i64,
+        fps: f64,
+        ends: i64,
+    ) -> std::ops::RangeInclusive<i64> {
+        let first = match paused {
+            None => film + 1,
+            Some(_) if paused == self.0 => ends,
+            Some(_) => film,
+        };
+        self.0 = paused;
+        first..=(film + (fps * PREROLL).ceil() as i64).min(ends - 1)
+    }
+}
+
 /// The matrix that draws a frame of `film` (width, height) into a view of `view` pixels: where `placed` says, or fitted
 /// and centred.
 fn placing(film: (f64, f64), view: (f64, f64), placed: Option<Placed>) -> [f64; 6] {
@@ -197,6 +220,7 @@ impl Compiled {
 
 /// What the loader answers a load or a tune with.
 enum Fetched {
+    Loading(Option<u64>, String),
     /// the source compiled, by its hash (0 for one loaded with values tuned)
     Compiled(u64, Box<Compiled>),
     /// the source drawn with values tuned and not yet written (or with none any more, `over` false): its composition, the
@@ -235,6 +259,7 @@ enum Ask {
         tuned: bool,
         drawn: u64,
         stamp: String,
+        strip: Option<u64>,
     },
     /// values tuned on what was loaded last (`tune`), with the tune's number (`Stage::tunes`)
     Tune(Tune, u64),
@@ -275,6 +300,7 @@ impl Loader {
                 let mut named: Option<Vec<String>> = None;
                 // the stamp of those files told last
                 let mut stamped = String::new();
+                let mut project = None;
                 // ends once the stage lets its loader go
                 while let Ok(first) = asked.recv() {
                     // of those waiting, the newest load and the newest tune after it: a tune before a load is of
@@ -288,8 +314,9 @@ impl Loader {
                                 tuned,
                                 drawn,
                                 stamp,
+                                strip,
                             } => {
-                                load = Some((seq, url, tuned, drawn, stamp));
+                                load = Some((seq, url, tuned, drawn, stamp, strip));
                                 tune = None;
                             }
                             Ask::Tune(t, seq) => tune = Some((t, seq)),
@@ -298,10 +325,16 @@ impl Loader {
                     let mut answered = vec![];
                     // A load already compiling can finish after the next one was requested.
                     let load_seq = load.as_ref().map_or(0, |(seq, ..)| *seq);
-                    if let Some((_, url, tuned, drawn, shown_stamp)) = load {
+                    if let Some((_, url, tuned, drawn, shown_stamp, strip)) = load {
                         let origin = url
                             .split_once("/api/engine-source")
                             .map(|(o, _)| o.to_owned());
+                        if project != origin {
+                            last = 0;
+                            untuned = None;
+                            project = origin.clone();
+                        }
+                        answered.push(Fetched::Loading(strip, origin.clone().unwrap_or_default()));
                         let mut stamp_now = None;
                         let drawn = match fetch(&url) {
                             Ok(body) => {
@@ -433,18 +466,23 @@ fn lay_out(drawn: &mut moga_gpu::scene::Frame, view: (u32, u32), placed: Option<
 /// bake budget (`ops/engine-baked.ts`), the store the web version's baked frames are kept in.
 struct Baked {
     origin: String,
+    timeout: Duration,
 }
 
 /// Where the frame cache keeps frames on disk: the server at `origin`.
 fn baked_store(origin: &str) -> Arc<dyn Store> {
     Arc::new(Baked {
         origin: origin.to_owned(),
+        timeout: Duration::from_secs(5),
     })
 }
 
 impl Store for Baked {
     fn get(&self, name: &str) -> Option<Vec<u8>> {
         let mut answer = ureq::get(format!("{}/baked/engine/{name}", self.origin))
+            .config()
+            .timeout_global(Some(self.timeout))
+            .build()
             .call()
             .ok()?;
         answer
@@ -455,9 +493,19 @@ impl Store for Baked {
             .ok()
     }
 
-    fn put(&self, name: &str, bytes: &[u8]) {
-        if let Err(e) = ureq::put(format!("{}/baked/engine/{name}", self.origin)).send(bytes) {
-            log::debug!("stage: frame not kept on disk: {e}");
+    fn put(&self, name: &str, bytes: &[u8]) -> bool {
+        // Disk joins this writer on close, including when the local server stops answering.
+        match ureq::put(format!("{}/baked/engine/{name}", self.origin))
+            .config()
+            .timeout_global(Some(self.timeout))
+            .build()
+            .send(bytes)
+        {
+            Ok(response) => response.status() == 204,
+            Err(e) => {
+                log::debug!("stage: frame not kept on disk: {e}");
+                false
+            }
         }
     }
 }
@@ -695,6 +743,14 @@ impl Ticker {
         Self { due }
     }
 
+    // A final paused sample must not postpone read-back or filling.
+    fn by(&self, at: Instant) {
+        let (lock, changed) = &*self.due;
+        let mut due = lock.lock().unwrap_or_else(|e| e.into_inner());
+        due.0 = Some(due.0.map_or(at, |old| old.min(at)));
+        changed.notify_one();
+    }
+
     /// Wakes the view at `at`, in place of any time asked before.
     fn at(&self, at: Instant) {
         let (lock, changed) = &*self.due;
@@ -727,6 +783,10 @@ pub struct Stage {
     shown: Option<Loaded>,
     /// the load last taken (`load`)
     source: Option<String>,
+    cache_view: Option<[f64; 2]>,
+    loading_strip: Option<u64>,
+    strip: Option<u64>,
+    reported: Option<Instant>,
     load_seq: u64,
     /// fetches and compiles the sources loaded (made with the first)
     loader: Option<Loader>,
@@ -778,6 +838,7 @@ pub struct Stage {
     played: Option<i64>,
     /// when the preview began to rest (paused, nothing asked of it): heavy seconds are filled once it has for [`REST`]
     rested: Option<Instant>,
+    paused_read: PausedRead,
     /// fills that kept nothing since the preview began to rest: past [`FILL_TRIES`] it stops filling
     fill_failures: u32,
     /// the composition whose seconds `heavy` counts
@@ -937,12 +998,26 @@ impl Stage {
             if load_seq != self.load_seq
                 && matches!(
                     fetched,
-                    Fetched::Stamp(_) | Fetched::Compiled(..) | Fetched::Unchanged(_)
+                    Fetched::Loading(..)
+                        | Fetched::Stamp(_)
+                        | Fetched::Compiled(..)
+                        | Fetched::Unchanged(_)
                 )
             {
                 continue;
             }
             match fetched {
+                Fetched::Loading(strip, origin) => {
+                    // A disk tier retains its store even when its stamp changes.
+                    if origin != self.origin {
+                        self.cache = None;
+                        self.shown = None;
+                        self.paused_read = PausedRead::default();
+                        self.origin = origin;
+                    }
+                    self.loading_strip = strip;
+                    self.strip = None;
+                }
                 Fetched::Stamp(stamp) => {
                     if stamp != self.stamp {
                         if let Some(cache) = &mut self.cache {
@@ -952,6 +1027,7 @@ impl Stage {
                             }
                         }
                         self.stamp = stamp;
+                        self.paused_read = PausedRead::default();
                     }
                 }
                 Fetched::Compiled(hash, mut compiled) => {
@@ -1095,7 +1171,9 @@ impl Stage {
     }
 
     /// Answers a load with what is drawn.
-    fn loaded(&self, seq: u64, events: &mut Vec<(&'static str, JsonValue)>) {
+    fn loaded(&mut self, seq: u64, events: &mut Vec<(&'static str, JsonValue)>) {
+        self.strip = self.loading_strip;
+        self.reported = None;
         let Some(loaded) = &self.shown else {
             return;
         };
@@ -1284,6 +1362,24 @@ impl Stage {
     }
 }
 
+// Keep a narrow viewport covered even if the person scrolls away from the playhead.
+fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::ops::Range<i64> {
+    let centre = match view {
+        Some([start, length]) if length > 0.0 => {
+            let left = (start * fps).floor() as i64;
+            let right = ((start + length) * fps).ceil() as i64;
+            if right - left <= 256 || film < left || film >= right {
+                left + (right - left) / 2
+            } else {
+                film
+            }
+        }
+        _ => film,
+    };
+    let from = (centre - 128).min(end - 256).max(0);
+    from..end.min(from + 256)
+}
+
 fn image_frame(t: f64, fps: f64, frames: Option<i64>) -> i64 {
     let frame = (t * fps + 1e-6).floor() as i64;
     frames.map_or(frame, |count| frame.min((count - 1).max(0)))
@@ -1356,18 +1452,19 @@ impl GpuRenderer for Stage {
                     // each load (a retry too) tries the renderer again: what the device refused may be gone
                     self.refused = None;
                     let url = load.split_once(' ').map_or(load, |(_, url)| url);
-                    if let Some((origin, _)) = url.split_once("/api/engine-source") {
-                        self.origin = origin.to_owned();
-                    }
                     let tuned = url
                         .split_once('?')
                         .is_some_and(|(_, q)| q.split('&').any(|p| p.starts_with("tune=")));
-                    let seq = load
-                        .split_once(' ')
-                        .and_then(|(n, _)| n.parse().ok())
-                        .unwrap_or(0);
+                    let token = load.split_once(' ').map_or("", |(id, _)| id);
+                    let (strip, number) =
+                        token.strip_prefix("strip-").map_or((None, token), |id| {
+                            let (generation, number) = id.split_once(':').unwrap_or((id, "0"));
+                            (generation.parse().ok(), number)
+                        });
+                    let seq = number.parse().unwrap_or(0);
                     self.load_seq = seq;
                     self.ask(Ask::Load {
+                        strip,
                         seq,
                         drawn: self.drawn,
                         stamp: self.stamp.clone(),
@@ -1413,6 +1510,9 @@ impl GpuRenderer for Stage {
             "view" => {
                 self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
                 self.last = None;
+            }
+            "cacheView" => {
+                self.cache_view = value.and_then(|v| serde_json::from_value(v.clone()).ok());
             }
             "viewpoint" => {
                 let seen = value.and_then(|v| serde_json::from_value::<Seen>(v.clone()).ok());
@@ -1744,13 +1844,12 @@ impl GpuRenderer for Stage {
         {
             self.playback.read_ahead(&mut session.painter, comp, t);
         }
-        // the frames of the next half second not held in memory are read back from disk, if they were kept there
-        if self.playback.playing()
-            && let Some(cache) = &mut self.cache
-        {
+        // A paused preview also asks for the playhead itself if the draw didn't keep it.
+        if let Some(cache) = &mut self.cache {
             let fps = rate.num as f64 / rate.den.max(1) as f64;
             let format = frame.target().texture().format();
-            for f in (film + 1..=film + (fps * PREROLL).ceil() as i64).take_while(|&f| f < ends) {
+            let paused = (!self.playback.playing()).then(|| cache.place_key(place));
+            for f in self.paused_read.window(paused, film, fps, ends) {
                 cache.want(
                     place_of(f, (width, height), self.placed, self.seen_n),
                     (width, height, format),
@@ -1790,9 +1889,20 @@ impl GpuRenderer for Stage {
             self.played = None;
         }
         // resting, the frames of the heavy seconds nearest the playhead are filled into the cache, one a draw
-        if self.playback.playing() || self.request.is_some() {
+        let resting = !self.playback.playing() && self.request.is_none();
+        if !resting {
             self.rested = None;
-        } else if self.fill_failures < FILL_TRIES
+        }
+        if !self.playback.playing() && self.cache.as_ref().is_some_and(FrameCache::reading_back) {
+            // The next tend takes in disk hits before we choose a missing frame to fill.
+            if resting {
+                self.rested.get_or_insert(begun);
+            }
+            if let Some(ticker) = &self.ticker {
+                ticker.at(Instant::now() + Duration::from_millis(30));
+            }
+        } else if resting
+            && self.fill_failures < FILL_TRIES
             && let Some(cache) = &mut self.cache
             && session.comp.is_some()
         {
@@ -1853,6 +1963,47 @@ impl GpuRenderer for Stage {
                     self.fill_failures += 1;
                 }
             }
+        }
+        // A complete replacement around the playhead. Never walk the place map or touch the
+        // store here. Only place keys are discoverable by playback after reopening.
+        if let (Some(seq), Some(cache), Some(comp)) = (self.strip, &self.cache, &session.comp)
+            && self
+                .reported
+                .is_none_or(|last| begun.duration_since(last) >= Duration::from_millis(300))
+        {
+            self.reported = Some(begun);
+            let fps = rate.num as f64 / rate.den.max(1) as f64;
+            let end = (comp.duration * fps).ceil() as i64;
+            let window = cache_window(film, end, fps, self.cache_view);
+            let from = window.start;
+            let mut memory = Vec::new();
+            let mut names = Vec::new();
+            for f in window {
+                let p = place_of(f, (width, height), self.placed, self.seen_n);
+                if !self.stamp.is_empty() && cache.holds_place(p) {
+                    memory.push(f);
+                }
+                if !self.stamp.is_empty()
+                    && frame.target().texture().format().block_copy_size(None) == Some(4)
+                {
+                    names.push(moga_gpu::frame_cache::disk::name(
+                        cache.place_key(p),
+                        &self.stamp,
+                        width,
+                        height,
+                        frame.target().texture().format(),
+                    ));
+                }
+            }
+            events.push((
+                "cached",
+                json!({ "seq": seq, "fps": fps, "from": from, "memory": memory, "names": names }),
+            ));
+        } else if self.strip.is_some()
+            && !self.playback.playing()
+            && let (Some(last), Some(ticker)) = (self.reported, &self.ticker)
+        {
+            ticker.by(last + Duration::from_millis(300));
         }
         self.starting = false;
         if starting {
@@ -1946,6 +2097,72 @@ mod tests {
             assert!(stage.shown.is_none() && stage.loader.is_none() && stage.source.is_none());
             assert!(handed.upgrade().is_none());
         }
+    }
+
+    #[test]
+    fn load_matches_the_report_and_the_cache_generation_independently() {
+        let mut stage = Stage::new();
+        let (asks, asked) = channel();
+        let (answer, answers) = channel();
+        stage.loader = Some(Loader { asks, answers });
+        stage.set_prop("load", Some(&json!("strip-17:4 film")));
+        let Ask::Load {
+            seq, strip, url, ..
+        } = asked.try_recv().unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((seq, strip, url.as_str()), (4, Some(17), "film"));
+        answer
+            .send((4, Fetched::Loading(strip, "current".into())))
+            .unwrap();
+        answer
+            .send((3, Fetched::Loading(Some(16), "old".into())))
+            .unwrap();
+        stage.take_loaded(&mut vec![]);
+        assert_eq!(stage.origin, "current");
+        assert_eq!(stage.loading_strip, Some(17));
+    }
+
+    #[test]
+    fn cache_window_tracks_scroll_and_clips_at_the_end() {
+        assert_eq!(cache_window(1, 1, 30.0, None), 0..1);
+        assert_eq!(cache_window(0, 0, 30.0, None), 0..0);
+        assert_eq!(cache_window(1000, 1000, 30.0, None), 744..1000);
+        assert_eq!(cache_window(0, 9000, 30.0, Some([100.0, 2.0])), 2902..3158);
+        assert_eq!(cache_window(500, 9000, 30.0, Some([0.0, 300.0])), 372..628);
+    }
+
+    #[test]
+    fn baked_stalled_server() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let store = Baked {
+            origin: format!("http://{}", listener.local_addr().unwrap()),
+            timeout: Duration::from_millis(100),
+        };
+        // The listener queues connections but sends no response. Close it even on regression.
+        let (tx, rx) = std::sync::mpsc::channel();
+        // sched: exempt test server watchdog
+        let peer = std::thread::spawn(move || {
+            let result = rx.recv_timeout(Duration::from_secs(5));
+            drop(listener);
+            result
+        });
+        assert!(!store.put("frame", b"data"));
+        assert!(store.get("frame").is_none());
+        let _ = tx.send(());
+        peer.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn paused_reads_stop_at_the_end_and_do_not_repeat_on_a_wake() {
+        let mut read = PausedRead::default();
+        assert_eq!(read.window(Some(1), 3, 30.0, 40), 3..=18);
+        assert!(read.window(Some(1), 3, 30.0, 40).is_empty());
+        assert_eq!(read.window(Some(2), 39, 30.0, 40), 39..=39);
+        assert_eq!(read.window(None, 3, 30.0, 40), 4..=18);
+        assert_eq!(read.window(Some(2), 39, 30.0, 40), 39..=39);
+        assert!(read.window(Some(3), 0, 30.0, 0).is_empty());
     }
 
     #[test]
@@ -2093,8 +2310,8 @@ mod tests {
                 .collect()
         };
         let before = at(&comp);
-        // b's text is no prop of a <Rect>: a is given back too, and the loader compiles the tune
-        let bad = serde_json::json!({ "a": { "x": 150 }, "b": { "text": "hi" } });
+        // An unknown property on b rolls back the change to a before the loader compiles the tune.
+        let bad = serde_json::json!({ "a": { "x": 150 }, "b": { "unknownProperty": 20 } });
         assert!(tune_in_place(&mut comp, &bad).is_none());
         assert_eq!(at(&comp), before);
         let good =

@@ -1,3 +1,4 @@
+import { closeCache } from './features/cache-strip';
 import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import { here, perScope, scoped, scopedComputed } from './scope';
@@ -285,6 +286,7 @@ export async function loadProject() {
 }
 /** Lets go of what this window showed of its project (tabs, conversation, library), to work on project `id` ('' none). */
 export function clearProject(id: string) {
+  closeCache(here());
   batch(() => {
     for (const s of [tabs, chats, versions, examples, itemNotes] as const) s.set([]);
     for (const s of [composition, asset, reference] as const) s.set('');
