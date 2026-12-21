@@ -6,6 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Local } from '../web/src/local-copy.ts';
+import { trackMirror } from '../web/src/mirror-progress.ts';
+import { mirrorQueue } from '../web/src/mirror-queue.ts';
+import type { Changes } from '../web/src/acknowledge.ts';
 import { LOOK_EVERY, removedFolders, SENTINEL, Sentinel, standIns, startAlone, writtenIn } from '../web/src/storage-loss.ts';
 import { KEPT_KEY, leaveGuard } from '../web/src/leave-guard.ts';
 
@@ -109,10 +112,10 @@ test('a write storage refused: the project says which files are only in this tab
   assert.equal(local.unsaved(), false);
 });
 
-test('a write still on its way to storage is not said in the status, but the page asks before the tab closes', () => {
+test('a write still on its way to storage is pending in the status, but the page asks before the tab closes', () => {
   const local = new Local();
   local.writing(true);
-  assert.deepEqual(local.copy('/moga/project'), { state: 'stored' });
+  assert.deepEqual(local.copy('/moga/project'), { state: 'pending' });
   assert.equal(local.unsaved(), true);
   local.writing(false);
   assert.equal(local.unsaved(), false);
@@ -540,4 +543,57 @@ test('the page asks before the tab closes while a change is only in the tab, and
   assert.equal(close(), false);
   // a tab in memory sends no mark: the last one stays
   assert.equal(data.get(KEPT_KEY), '{"projects":[{"name":"Mine"}]}');
+});
+
+test('successive page listeners stop receiving storage changes when released', () => {
+  const local = new Local();
+  let calls = 0;
+  for (let i = 0; i < 24; i++) {
+    const stop = local.onChange(() => calls++);
+    local.writing(true);
+    local.writing(false);
+    assert.equal(calls, 2 * (i + 1));
+    stop();
+    local.writing(true);
+    local.writing(false);
+    assert.equal(calls, 2 * (i + 1));
+  }
+});
+
+test('removing the history lock settles its owner but cannot acknowledge a later recreation', async () => {
+  const lock = '/moga/project/history/lock';
+  const owner = lock + '/owner';
+  const written = new Set<(p: string) => void>();
+  const queue = mirrorQueue(
+    (run) => run(),
+    async () => async () => {},
+    () => {},
+  );
+  const progress = trackMirror(
+    '/moga',
+    new Local(),
+    written,
+    new Set(),
+    () => 'project',
+    queue,
+    () => false,
+  );
+  const changes: Changes = new Map();
+  const stop = progress.mirror.capture(changes);
+  const note = (p: string) => written.forEach((f) => f(p));
+  note(owner);
+  note(lock);
+  const first = progress.version();
+  const completed = new Set([lock]);
+  progress.removed(lock, completed);
+  progress.complete(completed, first);
+  const signal = new AbortController().signal;
+  assert.equal(await progress.mirror.confirm(changes, signal), true);
+  note(owner);
+  progress.removed(lock, completed);
+  progress.complete(completed, first);
+  assert.equal(await progress.mirror.confirm(changes, signal), false);
+  progress.complete(new Set([owner]), progress.version());
+  stop();
+  assert.equal(await progress.mirror.confirm(changes, signal), true);
 });

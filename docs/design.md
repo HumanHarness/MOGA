@@ -438,6 +438,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/market-source.ts`
   - `ops/market-examples.ts`
   - `core/operation-rpc.ts`
+  - `core/unconfirmed.ts`
   - `core/library-rpc.ts`
   - `core/curve-preset-rpc.ts`
   - `core/performance-rpc.ts`

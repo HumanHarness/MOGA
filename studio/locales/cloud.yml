@@ -1401,6 +1401,16 @@ cloud.local_title:
   de: 'Nicht in diesem Browser gespeichert'
   fr: 'Non enregistré dans ce navigateur'
   pt: 'Não salvo neste navegador'
+cloud.local_pending:
+  en: 'Waiting for this browser to confirm the save. Keep this tab open and avoid reloading it.'
+  zh: '正在等待浏览器确认保存。请保持这个标签页打开，先不要刷新。'
+  zh-Hant: '正在等待瀏覽器確認儲存。請保持這個分頁開啟，先不要重新整理。'
+  ja: 'ブラウザからの保存確認を待っています。このタブを閉じたり、再読み込みしたりしないでください。'
+  ko: '브라우저의 저장 확인을 기다리고 있습니다. 이 탭을 닫거나 새로고침하지 마세요.'
+  es: 'Esperando a que el navegador confirme el guardado. Mantén esta pestaña abierta sin recargarla.'
+  de: 'Die Speicherbestätigung des Browsers steht noch aus. Lass diesen Tab geöffnet und lade ihn nicht neu.'
+  fr: 'En attente de la confirmation de l’enregistrement par le navigateur. Gardez cet onglet ouvert sans le recharger.'
+  pt: 'Aguardando a confirmação do salvamento pelo navegador. Mantenha esta aba aberta e não a recarregue.'
 cloud.local_memory:
   en: 'Changes in this tab are only in its memory, not saved to this browser: its storage is full, or it does not let sites keep files. Closing or reloading the tab loses them. Turn on cloud sync, or export what you need, to keep them.'
   zh: '这个标签页的改动只在内存里，没有保存到这个浏览器：浏览器存储空间已满，或者它不允许网站保存文件。关闭或刷新标签页会丢失这些改动。开启云端同步，或导出需要的内容，可以保留下来。'

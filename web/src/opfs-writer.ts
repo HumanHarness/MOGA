@@ -20,7 +20,7 @@ async function writeWhole(file: FileSystemFileHandle, data: Uint8Array) {
   const handle = await (file as unknown as { createSyncAccessHandle(): Promise<SyncHandle> }).createSyncAccessHandle();
   try {
     await handle.truncate(0);
-    await handle.write(data, { at: 0 });
+    if ((await handle.write(data, { at: 0 })) !== data.byteLength) throw new Error('Incomplete OPFS write');
     await handle.flush();
   } finally {
     await handle.close();

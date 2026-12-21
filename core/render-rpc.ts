@@ -151,6 +151,7 @@ export type Job = {
   kind: string;
   input: unknown;
   status: JobStatus;
+  saved?: false;
   /** A transcription fetching its model counts bytes; transcribing, it counts to 100. */
   stage?: 'queued' | 'probing' | 'encoding' | 'validating' | 'fetching' | 'transcribing';
   reason?: string;
