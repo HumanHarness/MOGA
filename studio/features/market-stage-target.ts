@@ -14,9 +14,9 @@ export async function readLayer(card: { hash?: string; visibility?: string; list
   const hash = card.hash;
   if (!hash || card.visibility !== 'public' || !card.listed || init.headers || !/(?:^|\/)api\/engine-source\?package=/.test(url)) return fetch(url, init);
   let cache: Cache;
-  const key = url + '&previewHash=' + encodeURIComponent(hash);
+  const key = url + '&placement=2&previewHash=' + encodeURIComponent(hash);
   try {
-    cache = await caches.open('moga-market-source-v1');
+    cache = await caches.open('moga-market-source-v2');
     const hit = await cache.match(key);
     if (hit && hit.headers.get('x-moga-preview-hash') === hash) return hit;
   } catch {
