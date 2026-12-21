@@ -45,10 +45,17 @@ pub enum Class {
 const CLASSES: usize = 6;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) struct RoomWake {
-    pub ready: std::sync::atomic::AtomicBool,
-    pub fits: Box<dyn Fn(&Ledger) -> bool + Send + Sync>,
-    pub wake: Box<dyn Fn() + Send + Sync>,
+pub struct RoomWake {
+    pub(crate) ready: std::sync::atomic::AtomicBool,
+    pub(crate) fits: Box<dyn Fn(&Ledger) -> bool + Send + Sync>,
+    pub(crate) wake: Box<dyn Fn() + Send + Sync>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl RoomWake {
+    pub fn ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
+    }
 }
 
 #[derive(Debug)]
@@ -94,6 +101,23 @@ impl Ledger {
         if self.budget.swap(bytes, Ordering::Relaxed) < bytes {
             self.released();
         }
+    }
+
+    /// A single wake when a deferred allocation fits. Dropping the handle cancels it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wake_for(
+        &self,
+        class: Class,
+        bytes: u64,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Arc<RoomWake> {
+        let waiter = Arc::new(RoomWake {
+            ready: Default::default(),
+            fits: Box::new(move |ledger| ledger.room_for(class, bytes)),
+            wake: Box::new(wake),
+        });
+        self.when_room(&waiter);
+        waiter
     }
 
     /// Install first, then check under the same lock as releases. A return

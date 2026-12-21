@@ -236,7 +236,7 @@ enum Fetched {
     Untuned(String, u64),
     /// the project's files as a kept frame's key takes them (`/api/baked-stamp`, of media the files the composition
     /// names), fetched with each load: a clip or a picture it uses changed under the same name changes it
-    Stamp(String),
+    Stamp(String, HashMap<String, u128>),
     /// the same source as the one compiled before it (by its hash): nothing compiled again
     Unchanged(u64),
     Failed(String),
@@ -299,6 +299,7 @@ impl Loader {
                 let mut untuned: Option<Untuned> = None;
                 // the files the composition compiled last names ([`files_named`]): None, every file
                 let mut named: Option<Vec<String>> = None;
+                let mut plan = crate::pages::Plan::default();
                 // the stamp of those files told last
                 let mut stamped = String::new();
                 let mut project = None;
@@ -350,9 +351,9 @@ impl Loader {
                                     && {
                                         let now = origin
                                             .as_deref()
-                                            .map(|o| stamp(o, named.as_deref()))
+                                            .map(|o| stamp(o, named.as_deref(), &plan))
                                             .unwrap_or_default();
-                                        let same = now == stamped;
+                                        let same = now.0 == stamped;
                                         stamp_now = Some(now);
                                         same
                                     };
@@ -365,12 +366,7 @@ impl Loader {
                                             last = if tuned { 0 } else { hash };
                                             untuned = (!tuned).then_some(base);
                                             named = files_named(&compiled.comp);
-                                            if moga_gpu::protocol::has_pages(&compiled.comp.nodes)
-                                                && let Some(files) = &mut named
-                                            {
-                                                // Include siblings read by local pages before looking up a place.
-                                                files.push("media".into());
-                                            }
+                                            plan = crate::pages::Plan::new(&compiled.comp);
                                             Fetched::Compiled(last, Box::new(compiled))
                                         }
                                         Err(message) => Fetched::Failed(message),
@@ -381,8 +377,10 @@ impl Loader {
                         };
                         // the stamp of the files it names, before it is drawn: frames are kept under the stamp
                         if let Some(origin) = &origin {
-                            stamped = stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref()));
-                            answered.push(Fetched::Stamp(stamped.clone()));
+                            let (next, folders) =
+                                stamp_now.unwrap_or_else(|| stamp(origin, named.as_deref(), &plan));
+                            stamped = next;
+                            answered.push(Fetched::Stamp(stamped.clone(), folders));
                         }
                         answered.push(drawn);
                     }
@@ -425,16 +423,31 @@ fn fetch(url: &str) -> Result<String, String> {
 /// The server's stamp for the project's files (`/api/baked-stamp`), of media only those `named` (every one with None):
 /// a clip the composition does not use, added or replaced, leaves its frames kept. Empty when the server does not
 /// answer, so frames are kept under the source alone.
-fn stamp(origin: &str, named: Option<&[String]>) -> String {
+fn stamp(
+    origin: &str,
+    named: Option<&[String]>,
+    plan: &crate::pages::Plan,
+) -> (String, HashMap<String, u128>) {
     let url = format!("{origin}/api/baked-stamp");
-    match named {
+    let mut stamp = match named {
         Some(files) => ureq::post(url).send_json(json!({ "files": files })),
         None => ureq::get(url).call(),
     }
     .ok()
     .and_then(|mut r| r.body_mut().read_json::<JsonValue>().ok())
     .and_then(|j| j["stamp"].as_str().map(str::to_owned))
-    .unwrap_or_default()
+    .unwrap_or_default();
+    let mut folders = HashMap::new();
+    if !stamp.is_empty() {
+        for src in plan.sources() {
+            let Some(hash) = crate::pages::folder(origin, src) else {
+                return Default::default();
+            };
+            folders.insert(src.clone(), hash);
+            stamp.push_str(&format!("-{hash:032x}"));
+        }
+    }
+    (stamp, folders)
 }
 
 /// Fills in a row that keep nothing (a clip that never comes, a frame that never draws whole, no room) before a resting
@@ -900,6 +913,8 @@ pub struct Stage {
     seen_told: u64,
     /// the `<Html>` pages the frames drawn want, asked of the server's page server (made with the first that has any)
     pages: Option<crate::pages::Pages>,
+    page_plan: crate::pages::Plan,
+    page_versions: HashMap<String, u128>,
     /// the session whose pages the renderer draws (`Session::handed`, by address): set again for each one loaded
     attached: usize,
 }
@@ -956,12 +971,25 @@ impl Stage {
         }
         self.attached = 0;
         self.pages = None;
+        self.page_plan = Default::default();
+        self.page_versions.clear();
         self.cache = None;
         self.print = None;
         self.paused_read = PausedRead::default();
         self.loading_strip = None;
         self.strip = None;
         self.reported = None;
+    }
+
+    // The renderer identifies a handed texture by occurrence, size and frame only.
+    // It cannot tell two generations with the same local clock apart.
+    fn cancel_pages(&mut self) {
+        if let Some(pages) = &mut self.pages {
+            pages.cancel();
+            if let Some(shown) = &self.shown {
+                *shown.session.handed.borrow_mut() = Handed::default();
+            }
+        }
     }
 
     /// What is drawn may have changed: the cache finds frames by the places of the composition as it stands now,
@@ -973,6 +1001,15 @@ impl Stage {
         }
         if let Some(shown) = &self.shown {
             *shown.session.handed.borrow_mut() = Handed::default();
+            self.page_plan = shown
+                .session
+                .comp
+                .as_ref()
+                .map(crate::pages::Plan::new)
+                .unwrap_or_default();
+            if self.page_plan.empty() {
+                self.pages = None;
+            }
         }
         let Some(now) = self.shown.as_ref().and_then(|s| s.session.fingerprint()) else {
             return;
@@ -1031,7 +1068,7 @@ impl Stage {
                 && matches!(
                     fetched,
                     Fetched::Loading(..)
-                        | Fetched::Stamp(_)
+                        | Fetched::Stamp(..)
                         | Fetched::Compiled(..)
                         | Fetched::Unchanged(_)
                 )
@@ -1049,7 +1086,15 @@ impl Stage {
                     self.loading_strip = strip;
                     self.strip = None;
                 }
-                Fetched::Stamp(stamp) => {
+                Fetched::Stamp(stamp, folders) => {
+                    if self.page_versions != folders {
+                        self.cancel_pages();
+                        self.page_versions = folders;
+                        if let Some(pages) = &mut self.pages {
+                            pages.bind(&self.page_versions);
+                        }
+                        self.last = None;
+                    }
                     if stamp != self.stamp {
                         if let Some(cache) = &mut self.cache {
                             cache.clear();
@@ -1534,18 +1579,14 @@ impl GpuRenderer for Stage {
                 }
             },
             "t" => {
-                if let Some(pages) = &mut self.pages {
-                    pages.cancel();
-                }
+                self.cancel_pages();
                 self.requested_t = value.and_then(JsonValue::as_f64).unwrap_or(0.0);
                 self.playback.seek(self.requested_t);
                 self.last = None;
             }
             // a play asked while playing (Home, a layer's stretch played over): from `t` again, its clips cued again
             "plays" => {
-                if let Some(pages) = &mut self.pages {
-                    pages.cancel();
-                }
+                self.cancel_pages();
                 self.plays = value.and_then(JsonValue::as_f64).unwrap_or(0.0) as u64;
                 if !self.playback.playing() {
                     self.playback.seek(self.requested_t);
@@ -1556,9 +1597,7 @@ impl GpuRenderer for Stage {
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
             "view" => {
-                if let Some(pages) = &mut self.pages {
-                    pages.cancel();
-                }
+                self.cancel_pages();
                 self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
                 self.last = None;
             }
@@ -1566,9 +1605,7 @@ impl GpuRenderer for Stage {
                 self.cache_view = value.and_then(|v| serde_json::from_value(v.clone()).ok());
             }
             "viewpoint" => {
-                if let Some(pages) = &mut self.pages {
-                    pages.cancel();
-                }
+                self.cancel_pages();
                 let seen = value.and_then(|v| serde_json::from_value::<Seen>(v.clone()).ok());
                 if seen != self.seen {
                     self.seen_n = seen.map_or(0, |s| s.n);
@@ -1744,14 +1781,11 @@ impl GpuRenderer for Stage {
             self.attached = handed;
         }
         let persistent = !self.compiled_tuned && self.here.is_none() && !self.stamp.is_empty();
-        if self.pages.is_none()
-            && !self.origin.is_empty()
-            && session
-                .comp
-                .as_ref()
-                .is_some_and(|c| moga_gpu::protocol::has_pages(&c.nodes))
-        {
+        if self.pages.is_none() && !self.origin.is_empty() && !self.page_plan.empty() {
             self.pages = crate::pages::Pages::new(self.waker.clone());
+            if let Some(pages) = &mut self.pages {
+                pages.bind(&self.page_versions);
+            }
         }
         if let Some(pages) = &mut self.pages {
             pages.take(self.playback.playing(), &mut events);
@@ -1902,6 +1936,7 @@ impl GpuRenderer for Stage {
             let playing = self.playback.playing();
             if playing
                 && film + 1 < ends
+                && self.page_plan.includes(film + 1)
                 && !cache.holds_place(place_of(
                     film + 1,
                     (width, height),
@@ -1921,7 +1956,7 @@ impl GpuRenderer for Stage {
                     film + 1,
                     true,
                     false,
-                    persistent,
+                    persistent && self.page_plan.eligible(&jobs),
                 );
             } else if !playing
                 && let Some(prims) = &prims
@@ -1935,7 +1970,7 @@ impl GpuRenderer for Stage {
                         film,
                         false,
                         false,
-                        persistent,
+                        persistent && self.page_plan.eligible(&prims.outside),
                     );
                 }
             }
@@ -2043,7 +2078,7 @@ impl GpuRenderer for Stage {
             if persistent
                 && held(cache, film)
                 && let Some(pages) = &mut self.pages
-                && let Some(f) = pages.next(film, ends)
+                && let Some(f) = pages.next(&self.page_plan, film, ends)
             {
                 if begun < due {
                     if let Some(ticker) = &self.ticker {
@@ -2059,7 +2094,7 @@ impl GpuRenderer for Stage {
                     {
                         lay_out(&mut drawn, (width, height), placed);
                         let jobs = session.painter.layout_only(&drawn).outside;
-                        if !jobs.is_empty() && jobs.iter().all(|j| crate::pages::local(&j.src)) {
+                        if self.page_plan.eligible(&jobs) {
                             let wanted = Handed::preview(&jobs);
                             let mut idle = Handed::default();
                             if pages.install(&mut idle, f, &wanted, true) {
@@ -2069,7 +2104,7 @@ impl GpuRenderer for Stage {
                             }
                         }
                     }
-                    if pages.available() {
+                    if pages.idle_ready() {
                         pages.advance();
                         if let Some(waker) = &self.waker {
                             waker.wake();
@@ -2783,7 +2818,9 @@ mod tests {
         stage.set_prop("playing", Some(&json!(true)));
         stage.set_prop("load", Some(&json!("2 new")));
         stage.set_prop("t", Some(&json!(3.)));
-        reply.send((1, Fetched::Stamp("old".into()))).unwrap();
+        reply
+            .send((1, Fetched::Stamp("old".into(), HashMap::new())))
+            .unwrap();
         reply.send((1, compiled())).unwrap();
         reply
             .send((2, Fetched::Failed("try again".into())))

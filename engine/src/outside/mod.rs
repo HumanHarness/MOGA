@@ -101,13 +101,23 @@ pub fn kept(src: &str) -> bool {
 /// frame, the clock shim, and whether it is an export's frame or a preview's. The same on every host: the desktop's
 /// kept frames (cache.rs) and those an engine with pages handed in keeps through its host (handed.rs) are one store.
 pub fn frame_name(request: &Request, folder: u128, export: bool) -> String {
+    name(request, folder, export, false)
+}
+
+/// Native sequence previews include exact local seconds as read by the page.
+/// Web and export names retain their original encoding.
+pub fn preview_name(request: &Request, folder: u128) -> String {
+    name(request, folder, false, true)
+}
+
+fn name(request: &Request, folder: u128, export: bool, exact: bool) -> String {
     use xxhash_rust::xxh3::Xxh3Default;
     let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
     // the frame as the renderer takes it (cef.rs): the shim's clock steps by whole frames
     let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
     let mut h = Xxh3Default::new();
     h.update(FRAME_VERSION.as_bytes());
-    if !export {
+    if exact {
         // The page reads local seconds as well as the integer frame.
         h.update(&request.t.to_bits().to_le_bytes());
     }
@@ -173,6 +183,11 @@ pub trait OutsideRenderer {
     /// The content name actually held by a texture, when backed by a versioned local page.
     fn page_name(&self, _target: &wgpu::Texture) -> Option<&str> {
         None
+    }
+
+    /// False when a page read something outside the versioned folder.
+    fn versioned(&self, _request: &Request) -> bool {
+        true
     }
 
     /// Forget a browser whose files or clock inputs have changed.

@@ -75,6 +75,59 @@ pub struct Wanted {
     pub owed: bool,
 }
 
+impl Wanted {
+    /// The HTTP relay reads and writes JSON. Preserve the exact decimal spellings
+    /// of native preview inputs without changing how other documents are parsed.
+    pub fn decimals(&self) -> Vec<String> {
+        [self.t, self.fps, self.duration]
+            .into_iter()
+            .chain(self.params.iter().filter_map(|(_, p)| match p {
+                super::ParamValue::Number(n) => Some(*n),
+                _ => None,
+            }))
+            .map(|value| value.to_string())
+            .collect()
+    }
+
+    pub fn restore_decimals(&mut self, numbers: &[String]) -> Result<(), String> {
+        let mut values = numbers.iter();
+        let mut next = || {
+            values
+                .next()
+                .and_then(|s| s.parse::<f64>().ok())
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| "invalid page number".to_string())
+        };
+        self.t = next()?;
+        self.fps = next()?;
+        self.duration = next()?;
+        for (_, p) in &mut self.params {
+            if let super::ParamValue::Number(n) = p {
+                *n = next()?;
+            }
+        }
+        if values.next().is_some() || self.fps <= 0.0 || frame_of(self.t, self.fps) != self.frame {
+            return Err("page clock disagrees with its frame".into());
+        }
+        Ok(())
+    }
+
+    pub fn preview_request(&self) -> Request<'_> {
+        Request {
+            src: &self.src,
+            t: self.t,
+            fps: self.fps,
+            css: self.css,
+            scale: self.scale,
+            params: &self.params,
+            duration: self.duration,
+            mode: super::Mode::Preview {
+                budget: std::time::Duration::ZERO,
+            },
+        }
+    }
+}
+
 /// The frames handed in, and the pages wanted by the frame drawn last.
 #[derive(Default)]
 pub struct Handed {
@@ -367,28 +420,23 @@ impl OutsideRenderer for HandedRenderer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{premultiply, unpremultiply};
-
-    #[test]
-    fn unpremultiplying_undoes_premultiplying() {
-        let straight = [200u8, 100, 0, 128, 10, 20, 30, 255, 99, 99, 99, 0];
-        let mut px = straight;
-        premultiply(&mut px);
-        unpremultiply(&mut px);
-        for (got, want) in px.iter().zip(straight).take(8) {
-            assert!(got.abs_diff(want) <= 1, "{px:?} from {straight:?}");
-        }
-        assert_eq!(px[11], 0);
-    }
-}
-
-#[cfg(all(test, feature = "cef"))]
 #[test]
 fn native_preview_clock_survives_json_at_every_page_version() {
     // These eight samples from a 30 fps page used to move by one ulp in --pages.
+    // (local frame, time received before the decimal sidecar). Keep both
+    // neighbours too, including the sample just beyond the end of the page.
+    let drift: [(i64, f64); 8] = [
+        (7, 0.23333333333333336),
+        (28, 0.9333333333333332),
+        (29, 0.9666666666666668),
+        (32, 1.0666666666666669),
+        (43, 1.4333333333333331),
+        (47, 1.5666666666666669),
+        (58, 1.9333333333333331),
+        (59, 1.9666666666666663),
+    ];
     let mut changed = vec![];
-    for frame in [7, 28, 29, 32, 43, 47, 58, 59] {
+    for frame in 0..=60 {
         let t = frame as f64 / 30.0;
         let w = Wanted {
             key: "media/pulse.html#0".into(),
@@ -406,28 +454,60 @@ fn native_preview_clock_survives_json_at_every_page_version() {
             names: vec![],
             owed: true,
         };
-        let got: Wanted = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
-        let key = |w: &Wanted| {
-            super::frame_name(
-                &Request {
-                    src: &w.src,
-                    t: w.t,
-                    fps: w.fps,
-                    css: w.css,
-                    scale: w.scale,
-                    params: &w.params,
-                    duration: w.duration,
-                    mode: super::Mode::Preview {
-                        budget: std::time::Duration::ZERO,
-                    },
-                },
-                0x3d40e7e7fbc9a035e57ba342f4d5e956,
-                false,
+        let relay = |original: &Wanted| {
+            let (mut got, decimals): (Wanted, Vec<String>) = serde_json::from_slice(
+                &serde_json::to_vec(&(original, original.decimals())).unwrap(),
             )
+            .unwrap();
+            got.restore_decimals(&decimals).unwrap();
+            got
         };
+        let got = relay(&w);
+        let key = |w: &Wanted| {
+            super::preview_name(&w.preview_request(), 0x3d40e7e7fbc9a035e57ba342f4d5e956)
+        };
+        if let Some((_, old)) = drift.iter().find(|(n, _)| *n == frame) {
+            let mut shifted = w.clone();
+            shifted.t = *old;
+            assert_ne!(key(&got), key(&shifted), "local frame {frame}");
+        }
+        let folder = 0x3d40e7e7fbc9a035e57ba342f4d5e956;
+        assert_ne!(
+            key(&w),
+            super::frame_name(&w.preview_request(), folder, false)
+        );
+        assert_ne!(
+            key(&w),
+            super::frame_name(&w.preview_request(), folder, true)
+        );
+        let mut parameterized = w.clone();
+        parameterized
+            .params
+            .push(("ratio".into(), super::ParamValue::Number(t)));
+        parameterized.duration = t + 3.0;
+        parameterized.scale = 1.25;
+        assert_eq!(key(&parameterized), key(&relay(&parameterized)));
+        assert!(parameterized.restore_decimals(&["NaN".into()]).is_err());
         if got.t.to_bits() != t.to_bits() || key(&got) != key(&w) {
             changed.push((frame, t, got.t, key(&w), key(&got)));
         }
     }
     assert!(changed.is_empty(), "{changed:?}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{premultiply, unpremultiply};
+
+    #[test]
+    fn unpremultiplying_undoes_premultiplying() {
+        let straight = [200u8, 100, 0, 128, 10, 20, 30, 255, 99, 99, 99, 0];
+        let mut px = straight;
+        premultiply(&mut px);
+        unpremultiply(&mut px);
+        for (got, want) in px.iter().zip(straight).take(8) {
+            assert!(got.abs_diff(want) <= 1, "{px:?} from {straight:?}");
+        }
+        assert_eq!(px[11], 0);
+    }
 }

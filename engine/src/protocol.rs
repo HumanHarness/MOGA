@@ -122,7 +122,7 @@ const fn yes() -> bool {
     true
 }
 
-pub fn has_pages(nodes: &[moga_format::format::Node]) -> bool {
+fn has_pages(nodes: &[moga_format::format::Node]) -> bool {
     nodes
         .iter()
         .any(|n| n.kind == moga_format::format::Kind::Html || has_pages(&n.children))
