@@ -227,6 +227,8 @@ export async function serveEngine(
     }
     return fromServer(list, budget);
   };
+  // Playing from a cached still should not start CEF just to ask ahead.
+  let fromDisk: { key: string; frame: number }[] = [];
   let tries = 0;
   const askPages = async (pages: PageWanted[], at: At) => {
     if (paging || noPages || (!playingNow && !pages.some((p) => p.owed))) return;
@@ -234,10 +236,26 @@ export async function serveEngine(
     try {
       // A paused seek to a kept page need not wake the page server. Playback also asks
       // ahead for pages already on screen. The canvas painter checks its own cache.
-      const owed = pages.filter((p) => p.owed);
+      let owed = pages.filter((p) => p.owed);
       const server = (opts.pages ?? 'server') === 'server';
+      // At open the engine has not yet learned the folder hashes. Lay out just this
+      // frame once they arrive, so even the first paused frame can use an exact bake.
+      const unnamed = owed.filter((p) => !p.names?.length && !/^https?:/i.test(p.src));
+      if (server && kept && !playingNow && unnamed.length) {
+        await kept.tell(unnamed.map((p) => p.src));
+        if (lastAt !== at || market) return;
+        const layout = await ask({ op: 'pageBake', at, count: 1 }).catch(() => null);
+        if (lastAt !== at || market) return;
+        const named = (layout?.answer as { pages?: PageWanted[] } | null)?.pages;
+        if (named)
+          owed = owed.map((p) => {
+            const hit = named.find((w) => w.key === p.key && w.frame === p.frame && w.width === p.width && w.height === p.height);
+            return !p.names?.length && hit ? { ...p, names: hit.names } : p;
+          });
+      }
       const fromFile = (playingNow || server) && kept ? await kept.fromKept(owed) : [];
-      const wanted = playingNow || !server ? pages : owed;
+      if (server && owed.length) fromDisk = fromFile;
+      const wanted = !server ? pages : !playingNow ? owed : pages.filter((p) => p.owed || !fromDisk.some((k) => k.key === p.key && k.frame === p.frame));
       const rest = fromFile.length ? wanted.filter((p) => !fromFile.some((k) => k.key === p.key)) : wanted;
       const drawn = rest.length ? await bring(playingNow ? rest.map(ahead) : rest, playingNow ? 12 : 120) : [];
       // the desktop app's Chromium still downloading (server/pages.ts): asked again in a second, drawn without pages
@@ -435,6 +453,7 @@ export async function serveEngine(
       // was drawn from it before goes
       if (req.op === 'interpret') {
         bake?.forget();
+        fromDisk = [];
         kept?.forget();
         pageBake?.forget();
         await media.interpret(String(req.src), typeof req.colour === 'string' ? req.colour : null);
@@ -455,6 +474,7 @@ export async function serveEngine(
       if (req.op === 'load' || req.op === 'shown') {
         if (market) lastAt = null;
         bake?.forget();
+        fromDisk = [];
         kept?.forget();
         pageBake?.forget();
       }

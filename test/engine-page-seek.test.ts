@@ -33,6 +33,7 @@ test('a late page catches up with the last paused seek only', async (t) => {
   const shown = new Set<number>();
   const name = (n: number) => n.toString(16).padStart(32, '0');
   stub(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url.includes('/api/page-folder?')) return Response.json({ hash: name(42) });
     if (url.endsWith('/api/pages')) {
       const { pages } = JSON.parse(String(init?.body));
       served.push(pages[0].frame);
@@ -49,9 +50,19 @@ test('a late page catches up with the last paused seek only', async (t) => {
   engine = {
     handle(msg: string) {
       const { op, at, frame } = JSON.parse(msg);
+      if (op === 'meta') return { json: JSON.stringify({ frames: shown.size === 1 ? 120 : 0, rate }) };
+      if (op === 'pageBake') return { json: JSON.stringify({ pages: [{ key: 'hud', frame: at.frame, width: 1, height: 1, names: [name(at.frame)] }] }) };
       if (op === 'draw') {
-        const page = { key: 'hud', src: 'hud.html', frame: at.frame, names: [name(at.frame)], width: 1, height: 1, owed: !shown.has(at.frame) };
-        return { json: JSON.stringify({ pages: [page, { ...page, key: 'ready', owed: false }] }) };
+        const page = {
+          key: 'hud',
+          src: 'hud.html',
+          frame: at.frame,
+          names: at.frame === 1 && !shown.has(1) ? [] : [name(at.frame)],
+          width: 1,
+          height: 1,
+          owed: !shown.has(at.frame),
+        };
+        return { json: JSON.stringify({ pages: at.frame === 1 ? [page] : [page, { ...page, key: 'ready', owed: false }] }) };
       }
       if (op === 'outsideKept') {
         files.push(frame);
@@ -67,6 +78,12 @@ test('a late page catches up with the last paused seek only', async (t) => {
     await paused.ask({ op: 'draw', at: { frame, rate } });
     await turn();
     assert.ok(shown.has(frame));
+    if (frame === 1) {
+      paused.play(1, []);
+      await turn();
+      paused.pause();
+      assert.deepEqual(served, [], 'opening a baked project and pressing play must not start CEF');
+    }
   }
   assert.deepEqual(files, [1, 3, 4]);
   assert.deepEqual(served, [2, 3], 'only missing and damaged frames wake the server');
