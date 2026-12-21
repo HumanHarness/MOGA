@@ -7,7 +7,8 @@ fn a_frame_pruned_during_put_is_not_confirmed() {
     assert!(folder.put("a.rgba.z", &[0; 90]));
     assert!(folder.put("a.rgba.z", &[1; 90]));
     assert!(!folder.put("b.rgba.z", &[2; 101]));
-    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(folder.get("a.rgba.z"), Some(vec![1; 90]));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -199,7 +200,7 @@ fn pressure_reopens_every_window() {
             c.tend(&gpu);
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        assert!(!c.holds_place(place(extra)));
+        assert!(c.holds_place(place(extra)));
         assert_eq!(c.stats().disk.read, 17);
         assert_eq!(c.stats().frames, 16);
         c.clear();
@@ -227,4 +228,158 @@ fn pressure_reopens_every_window() {
         );
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn full_window_persists_paint_and_admits_a_disk_hit() {
+    let store = Arc::new(TestStore::default());
+    let mut gpu = renderer();
+    let format = gpu.target(16, 8).format();
+    let mut painter = crate::Painter::new(false);
+    let red = frame("#ff0000", None);
+    let mut cache = with_disk(&store);
+    cache
+        .ledger
+        .set_budget(64 * 512 * HEADROOM / (HEADROOM - 1) + 1);
+    for film in 0..65 {
+        let place = Place {
+            at: film as u64,
+            film,
+        };
+        at_place(&mut cache, &mut gpu, &mut painter, &red, place);
+        assert!(cache.holds_place(place), "paint refused frame {film}");
+        assert!(cache.disk.as_mut().unwrap().wait_for_write());
+    }
+    assert_eq!(store.0.lock().unwrap().len(), 65);
+    let first = Place { at: 0, film: 0 };
+    assert!(!cache.holds_place(first));
+    read_back(&mut cache, &gpu, first, format);
+    assert!(cache.holds_place(first));
+    assert!(cache.ledger.peak() <= cache.ledger.budget());
+}
+
+#[test]
+fn full_window_uploads_over_a_resident() {
+    let store = Arc::new(TestStore::default());
+    let mut gpu = renderer();
+    let format = gpu.target(16, 8).format();
+    let mut painter = crate::Painter::new(false);
+    let red = frame("#ff0000", None);
+    let mut cache = with_disk(&store);
+    let tail = Place { at: 100, film: 100 };
+    at_place(&mut cache, &mut gpu, &mut painter, &red, tail);
+    assert!(cache.disk.as_mut().unwrap().wait_for_write());
+    cache.clear();
+    cache
+        .ledger
+        .set_budget(64 * 512 * HEADROOM / (HEADROOM - 1) + 1);
+    for film in 0..64 {
+        let place = Place {
+            at: film as u64,
+            film,
+        };
+        at_place(&mut cache, &mut gpu, &mut painter, &red, place);
+        assert!(cache.disk.as_mut().unwrap().wait_for_write());
+    }
+    read_back(&mut cache, &gpu, tail, format);
+    assert!(cache.holds_place(tail));
+}
+
+#[test]
+fn idle_retries_after_a_higher_priority_charge_leaves() {
+    let store = Arc::new(TestStore::default());
+    let mut cache = with_disk(&store);
+    let ledger = cache.ledger.clone();
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    // The frame fits but its padded readback does not.
+    ledger.set_budget(8192);
+    let pressure = ledger.charge(Class::Now, 4096);
+    at_place(
+        &mut cache,
+        &mut gpu,
+        &mut painter,
+        &frame("#ff0000", None),
+        SEVEN,
+    );
+    assert_eq!(cache.stats().disk.deferred, 1);
+    assert!(cache.maintain(&gpu));
+    assert_eq!(cache.stats().disk.pending_writes, 0);
+    drop(pressure);
+    assert!(!cache.maintain(&gpu));
+    assert!(cache.disk.as_mut().unwrap().wait_for_write());
+    assert_eq!(cache.stats().disk.retried, 1);
+    assert!(ledger.peak() <= ledger.budget());
+    drop(cache);
+    assert_eq!(ledger.used(), 0);
+}
+
+#[test]
+fn window_seed_2385() {
+    let mut seed = 2385_u32;
+    let mut gpu = renderer();
+    let format = gpu.target(16, 8).format();
+    let mut painter = crate::Painter::new(false);
+    let store = Arc::new(TestStore::default());
+    let mut cache = with_disk(&store);
+    let mut stamp = "stamp-a";
+    let mut film = 0;
+    let mut edit = 5;
+    let mut seen = [false; 8];
+    for n in 0..192 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let action = (seed >> 29) as usize;
+        seen[action] = true;
+        match action {
+            0 => film = (film + 1) % 80,
+            1 => film = i64::from(seed % 80),
+            2 => edit = 6,
+            3 => edit = 5,
+            4 => {
+                stamp = if stamp == "stamp-a" {
+                    "stamp-b"
+                } else {
+                    "stamp-a"
+                }
+            }
+            5 => {
+                let ledger = cache.ledger.clone();
+                cache = with_disk(&store);
+                assert_eq!(ledger.held(Class::Later), 0);
+            }
+            6 => cache.clear(),
+            _ => cache.give_way(),
+        }
+        cache.set_edit(edit, |_| true);
+        cache.keep_on_disk(store.clone(), stamp);
+        cache.playhead(film, film + 15);
+        let place = |film: i64| Place {
+            at: film as u64,
+            film,
+        };
+        for i in film..film + 32 {
+            cache.want(place(i), (16, 8, format));
+        }
+        assert!(cache.stats().disk.pending_reads <= 16);
+        let colour = if stamp == "stamp-a" {
+            if edit == 5 { "#ff0000" } else { "#00ff00" }
+        } else if edit == 5 {
+            "#0000ff"
+        } else {
+            "#ffffff"
+        };
+        let expected = frame(colour, None);
+        let (hit, px) = at_place(&mut cache, &mut gpu, &mut painter, &expected, place(film));
+        let mut reference = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+        let (_, want) = at_place(
+            &mut reference,
+            &mut gpu,
+            &mut painter,
+            &expected,
+            place(film),
+        );
+        assert_eq!(px, want, "seed 2385 step {n}, action {action}, hit {hit}");
+        assert!(cache.stats().disk.pending_writes <= disk::IN_FLIGHT);
+    }
+    assert!(seen.into_iter().all(|op| op));
 }

@@ -270,7 +270,7 @@ straight into the view: through the cache's texture, each miss of 16 tracks of 4
 where the film is (`Painter::follow_clips`, no painting): otherwise a stretch shown from the cache left each reader
 where it began, and on 16 tracks of 4K every clip of the frame after it waited on a seek at once (300–460 frames drawn
 without their clips' own, BEAR-PC). An exact preview does not tell them, since it would wait for frames the cached
-frame already shows. Once full it keeps what it has
+frame already shows. Without a disk store, a full cache keeps what it has
 rather than let a new frame push out an older one: a looping play longer than the cache otherwise let each frame go
 just before it came round again, and on 4K, where 1 GiB holds about 31 frames, the second round found none. Frames
 last shown before the latest edit, or of another view size, make room for new ones. Each reader sets four frames' room
@@ -321,7 +321,22 @@ playing paces itself (#2093). Places are keyed by the composition's identity, wh
 maps in order, so they name the same frames after the project is opened again. Writing never holds up the drawing
 thread: the copy back from the GPU is waited for and the frame encoded and handed over on a thread of its own, and at
 most three frames (`IN_FLIGHT`, 33 MB each at 4K) are on their way; one kept while that many are is written the
-next time it is shown from memory. The writer waits for the map callback even after the GPU submission completes.
+next time it is shown from memory or on an idle draw while still resident.
+
+With a disk store (#2385), the playhead and its upcoming half second stay in memory. A complete draw or an upload
+can replace the oldest resident outside that window, preferring frames without deferred writes. A pending write
+owns its copy independently of the resident. A deferred write owns no pixels and goes away with its resident.
+If the store stays slower than playback for longer than the window can absorb, some frames will need another pass.
+The stage keeps excluding Html frames. Exports never consult this cache.
+
+The reader queues up to 16 names including up to three charged reads. A jump outside the window, edit or stamp
+change retires old requests. An upload checks the current window again. Read grants cover the file and decoded
+pixels through transfer. Write grants cover padded readback and encoding buffers. Both borrow from the supplied
+ledger, with reads ranked ahead and writes later. A simple boxes-only redraw measured below the last successful
+read, decode and upload submission can skip prefetch. Video, particles and effects keep their prefetch because
+CPU submission time alone can miss their cost. Count a successful read, upload and first use separately.
+
+The writer waits for the map callback even after the GPU submission completes.
 Another thread polling the device can still be delivering that callback. The submission and callback share the
 five-second limit used for export readback. Each local frame GET or PUT also gets five seconds so a stalled
 server cannot hold the writer open indefinitely when the cache closes. Only a successful store write counts as

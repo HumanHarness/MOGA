@@ -7,9 +7,10 @@
 //! carries a checksum: a damaged one is a miss. Copies back from the GPU, encoding and writing are on a thread of
 //! their own, at most [`IN_FLIGHT`] frames at once: a frame kept while that many are on their way is kept in memory
 //! only, so writing never holds up the drawing thread or grows without bound, and is written the next time it is
-//! shown. Reads and decodes are on another.
+//! shown or at rest. The reader holds at most three grants, including decoded frames awaiting upload.
 
-use std::collections::HashSet;
+use crate::memory::{Charge, Class, Ledger};
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -25,6 +26,9 @@ use super::Place;
 pub trait Store: Send + Sync {
     /// The bytes kept as `name`, if any; a read counts as a use, so the frame is among the last to go.
     fn get(&self, name: &str) -> Option<Vec<u8>>;
+    fn limited(&self, name: &str, max: u64) -> Option<Vec<u8>> {
+        self.get(name).filter(|b| b.len() as u64 <= max)
+    }
     /// Keeps `bytes` as `name`, returning true only on a successful write.
     fn put(&self, name: &str, bytes: &[u8]) -> bool;
 }
@@ -50,8 +54,18 @@ impl Folder {
 
 impl Store for Folder {
     fn get(&self, name: &str) -> Option<Vec<u8>> {
+        self.limited(name, self.budget)
+    }
+    fn limited(&self, name: &str, max: u64) -> Option<Vec<u8>> {
+        use std::io::Read;
         let path = self.dir.join(name);
-        let bytes = std::fs::read(&path).ok()?;
+        let file = std::fs::File::open(&path).ok()?;
+        let size = file.metadata().ok()?.len();
+        if size > max {
+            return None;
+        }
+        let mut bytes = vec![0; usize::try_from(size).ok()?];
+        file.take(size).read_exact(&mut bytes).ok()?;
         if let Ok(f) = std::fs::File::options().write(true).open(&path) {
             let _ = f.set_modified(SystemTime::now());
         }
@@ -60,7 +74,7 @@ impl Store for Folder {
 
     fn put(&self, name: &str, bytes: &[u8]) -> bool {
         use crate::outside::cache::{LOW_WATER, folder_bytes, prune};
-        if std::fs::create_dir_all(&self.dir).is_err() {
+        if bytes.len() as u64 > self.budget || std::fs::create_dir_all(&self.dir).is_err() {
             return false;
         }
         // counted before the first write, so it is not counted twice
@@ -112,6 +126,8 @@ pub fn name(
 
 /// A frame being copied back from the GPU, to be written once the copy is done.
 struct Write {
+    reservation: Option<Charge>,
+    generation: usize,
     device: wgpu::Device,
     buffer: wgpu::Buffer,
     done: Receiver<bool>,
@@ -123,6 +139,7 @@ struct Write {
 
 /// A frame to read: its key, where it shows, the composition it was asked in, its file, and its size.
 struct Read {
+    epoch: usize,
     key: u128,
     /// the file was written whole under this name, as far as this cache knows when asking: missing, it was pruned
     kept: bool,
@@ -134,6 +151,9 @@ struct Read {
 
 /// A frame read: what was asked, and its pixels when the store had it whole.
 pub(crate) struct Loaded {
+    pub reservation: Charge,
+    pub latency: Duration,
+    epoch: usize,
     pub key: u128,
     /// see [`Read::kept`]
     kept: bool,
@@ -148,7 +168,12 @@ pub(crate) struct Loaded {
 pub(crate) struct Disk {
     stamp: String,
     writes: Sender<Write>,
-    reads: Sender<Read>,
+    reads: Sender<(Read, Charge)>,
+    queue: VecDeque<Read>,
+    epoch: Arc<AtomicUsize>,
+    generation: Arc<AtomicUsize>,
+    pub retry: HashSet<u128>,
+    pub ledger: Arc<Ledger>,
     loaded: Receiver<Loaded>,
     /// frames copied back or queued to be written, not yet written
     in_flight: Arc<AtomicUsize>,
@@ -162,6 +187,7 @@ pub(crate) struct Disk {
     put: Receiver<(String, bool)>,
     /// reads asked and not yet answered
     pending: usize,
+    pub read_bytes: u64,
     pub stats: DiskStats,
     // Keep last so the channels close before a synchronous drop waits for writes.
     workers: Workers,
@@ -184,6 +210,7 @@ impl Drop for Workers {
 
 impl Drop for Disk {
     fn drop(&mut self) {
+        self.cancel();
         if let Some(owner) = &self.owner {
             // Only handles leave the view. The channels close before the last owner can join.
             owner
@@ -210,8 +237,8 @@ impl DiskSlot {
         store: impl FnOnce() -> Arc<dyn Store>,
         stamp: &str,
     ) {
-        if let Some(disk) = &mut cache.disk {
-            disk.set_stamp(stamp);
+        if cache.disk.is_some() {
+            cache.update_stamp(stamp);
             return;
         }
         let mut retiring = self.retiring.lock().unwrap_or_else(|e| e.into_inner());
@@ -222,6 +249,7 @@ impl DiskSlot {
         if retiring.is_empty() {
             drop(retiring);
             let mut disk = Disk::new(store(), stamp);
+            disk.ledger = cache.ledger.clone();
             disk.owner = Some(self.clone());
             cache.disk = Some(disk);
         }
@@ -231,10 +259,14 @@ impl DiskSlot {
 impl Disk {
     pub fn new(store: Arc<dyn Store>, stamp: &str) -> Self {
         let (writes, write_rx) = channel::<Write>();
-        let (reads, read_rx) = channel::<Read>();
+        let (reads, read_rx) = channel::<(Read, Charge)>();
         let (loaded_tx, loaded) = channel::<Loaded>();
         let (put_tx, put) = channel();
         let in_flight = Arc::new(AtomicUsize::new(0));
+        let epoch = Arc::new(AtomicUsize::new(0));
+        let current = epoch.clone();
+        let generation = Arc::new(AtomicUsize::new(0));
+        let source = generation.clone();
         let writer = {
             let (store, in_flight) = (store.clone(), in_flight.clone());
             // sched: later via disk (the files go to the preview's bake budget, out/baked/engine/)
@@ -242,24 +274,41 @@ impl Disk {
                 .name("moga frame cache write".into())
                 .spawn(move || {
                     while let Ok(mut w) = write_rx.recv() {
-                        let kept = encode(&mut w, Duration::from_secs(5))
-                            .is_some_and(|bytes| store.put(&w.name, &bytes));
+                        // The file name is immutable even if a PUT already in progress finishes after a switch.
+                        let kept = source.load(Ordering::Acquire) == w.generation
+                            && encode(&mut w, Duration::from_secs(5)).is_some_and(|bytes| {
+                                source.load(Ordering::Acquire) == w.generation
+                                    && store.put(&w.name, &bytes)
+                            });
+                        drop(w.buffer);
+                        drop(w.reservation);
                         in_flight.fetch_sub(1, Ordering::Relaxed);
                         let _ = put_tx.send((w.name, kept));
                     }
                 })
                 .ok()
         };
-        // sched: ahead via ledger (what it reads is charged when the cache takes it in, FrameCache::tend)
+        // sched: ahead via ledger (dispatch reserves the file and decoded pixels until upload)
         let reader = std::thread::Builder::new()
             .name("moga frame cache read".into())
             .spawn(move || {
-                while let Ok(r) = read_rx.recv() {
+                while let Ok((r, reservation)) = read_rx.recv() {
+                    let start = Instant::now();
                     let (w, h, _) = r.size;
-                    let px = store.get(&r.name).and_then(|bytes| {
-                        crate::baked::decode_bands(&r.name, &bytes, (w * h * 4) as usize).ok()
-                    });
+                    let raw = u64::from(w) * u64::from(h) * 4;
+                    let px = (current.load(Ordering::Acquire) == r.epoch)
+                        .then(|| store.limited(&r.name, reservation.bytes() - raw))
+                        .flatten()
+                        .and_then(|bytes| {
+                            if current.load(Ordering::Acquire) != r.epoch {
+                                return None;
+                            }
+                            crate::baked::decode_bands(&r.name, &bytes, raw as usize).ok()
+                        });
                     let loaded = Loaded {
+                        reservation,
+                        latency: start.elapsed(),
+                        epoch: r.epoch,
                         key: r.key,
                         kept: r.kept,
                         name: r.name,
@@ -278,6 +327,11 @@ impl Disk {
             stamp: stamp.to_owned(),
             writes,
             reads,
+            epoch,
+            generation,
+            queue: VecDeque::new(),
+            retry: HashSet::new(),
+            ledger: Ledger::shared(),
             loaded,
             in_flight,
             asked: HashSet::new(),
@@ -285,6 +339,7 @@ impl Disk {
             writing: HashSet::new(),
             put,
             pending: 0,
+            read_bytes: 0,
             stats: DiskStats::default(),
             workers: Workers { writer, reader },
             owner: None,
@@ -292,16 +347,29 @@ impl Disk {
     }
 
     /// The project's files now stand as `stamp` names them: frames are named anew, and asked for again.
+    pub fn matches(&self, stamp: &str) -> bool {
+        self.stamp == stamp
+    }
     pub fn set_stamp(&mut self, stamp: &str) {
         if stamp != self.stamp {
+            self.generation.fetch_add(1, Ordering::AcqRel);
             self.stamp = stamp.to_owned();
-            self.asked.clear();
+            self.cancel();
+            self.retry.clear();
         }
     }
 
     /// Whether frames of this format can be written: four bytes a pixel.
     pub fn takes(format: wgpu::TextureFormat) -> bool {
         format.block_copy_size(None) == Some(4)
+    }
+
+    pub fn write_bytes(width: u32, height: u32) -> u64 {
+        let padded =
+            (u64::from(width) * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT.into());
+        u64::from(height)
+            .saturating_mul(padded + u64::from(width) * 16)
+            .saturating_add(512)
     }
 
     /// Starts copying `texture`, kept under `key`, back from the GPU to be written; nothing when it was written under
@@ -314,14 +382,22 @@ impl Disk {
         let name = name(key, &self.stamp, width, height, format);
         self.settle();
         if self.writing.contains(&name) || self.written.contains(&name) {
-            return;
-        }
-        if self.in_flight.load(Ordering::Relaxed) >= IN_FLIGHT {
-            self.stats.skipped += 1;
+            self.retry.remove(&key);
             return;
         }
         let padded = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
             * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        // Map, unpadded pixels, predictor, compressed bands and assembled file.
+        let bytes = Self::write_bytes(width, height);
+        if self.in_flight.load(Ordering::Relaxed) >= IN_FLIGHT || !self.admit(bytes) {
+            self.retry.insert(key);
+            self.stats.skipped += 1;
+            return;
+        }
+        let reservation = self.ledger.charge(Class::Later, bytes);
+        if self.retry.remove(&key) {
+            self.stats.retried += 1;
+        }
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("moga frame cache to disk"),
             size: u64::from(padded) * u64::from(height),
@@ -348,6 +424,8 @@ impl Disk {
         });
         self.in_flight.fetch_add(1, Ordering::Relaxed);
         let write = Write {
+            reservation: Some(reservation),
+            generation: self.generation.load(Ordering::Acquire),
             device: gpu.device.clone(),
             buffer,
             done,
@@ -387,12 +465,22 @@ impl Disk {
             return;
         }
         let name = name(key, &self.stamp, size.0, size.1, size.2);
+        if self.pending + self.queue.len() >= 16
+            || self.writing.contains(&name)
+            || self.asked.contains(&name)
+        {
+            return;
+        }
+        if self.asked.len() >= WRITTEN_MOST {
+            self.asked.clear();
+        }
         if !self.asked.insert(name.clone()) {
             return;
         }
         self.settle();
         let kept = self.written.contains(&name) && !self.writing.contains(&name);
         let read = Read {
+            epoch: self.epoch.load(Ordering::Acquire),
             key,
             kept,
             place,
@@ -400,14 +488,59 @@ impl Disk {
             name,
             size,
         };
-        if self.reads.send(read).is_ok() {
-            self.pending += 1;
+        self.queue.push_back(read);
+        self.dispatch();
+    }
+
+    pub fn cancel(&mut self) {
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+        self.queue.clear();
+        self.asked.clear();
+    }
+
+    fn admit(&self, bytes: u64) -> bool {
+        self.ledger.used().saturating_add(bytes) <= self.ledger.budget()
+            && self.ledger.room_beside(Class::Later, bytes)
+    }
+
+    fn dispatch(&mut self) {
+        while self.pending < IN_FLIGHT
+            && let Some(r) = self.queue.front()
+        {
+            let raw = u64::from(r.size.0)
+                .saturating_mul(u64::from(r.size.1))
+                .saturating_mul(4);
+            let free = self.ledger.budget().saturating_sub(self.ledger.used());
+            let bytes = raw.saturating_mul(3).saturating_add(512).min(free);
+            if bytes < raw.saturating_mul(2) || !self.admit(bytes) {
+                if self.pending > 0 {
+                    break;
+                }
+                let r = self.queue.pop_front().unwrap();
+                self.asked.remove(&r.name);
+                self.stats.yielded += 1;
+                continue;
+            }
+            let r = self.queue.pop_front().unwrap();
+            let reservation = self.ledger.charge(Class::Ahead, bytes);
+            if self.reads.send((r, reservation)).is_ok() {
+                self.pending += 1;
+                self.read_bytes += bytes;
+            }
         }
     }
 
-    /// Whether reads asked for are not answered yet.
     pub fn reading(&self) -> bool {
-        self.pending > 0
+        self.pending > 0 || !self.queue.is_empty()
+    }
+
+    pub fn snapshot(&self) -> DiskStats {
+        DiskStats {
+            pending_reads: self.pending + self.queue.len(),
+            pending_writes: self.writing.len(),
+            deferred: self.retry.len(),
+            ..self.stats
+        }
     }
 
     fn finish(&mut self, (name, kept): (String, bool)) -> bool {
@@ -419,7 +552,7 @@ impl Disk {
         kept
     }
 
-    fn settle(&mut self) {
+    pub fn settle(&mut self) {
         while let Ok(result) = self.put.try_recv() {
             self.finish(result);
         }
@@ -461,7 +594,16 @@ impl Disk {
     pub fn take_loaded(&mut self) -> Vec<Loaded> {
         self.settle();
         let mut out = vec![];
-        while let Ok(l) = self.loaded.try_recv() {
+        self.dispatch();
+        while out.len() < IN_FLIGHT
+            && let Ok(l) = self.loaded.try_recv()
+        {
+            self.read_bytes -= l.reservation.bytes();
+            if l.epoch != self.epoch.load(Ordering::Acquire) {
+                self.pending -= 1;
+                self.stats.cancelled += 1;
+                continue;
+            }
             self.pending = self.pending.saturating_sub(1);
             let (w, h, f) = l.size;
             let file = name(l.key, &self.stamp, w, h, f);
@@ -563,6 +705,8 @@ fn submission_done_before_the_map_callback() {
 fn pending_write(gpu: &crate::gpu::Renderer) -> (Sender<bool>, Write) {
     let (tell, done) = channel();
     let write = Write {
+        reservation: None,
+        generation: 0,
         device: gpu.device.clone(),
         buffer: gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,

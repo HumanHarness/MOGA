@@ -479,6 +479,9 @@ fn baked_store(origin: &str) -> Arc<dyn Store> {
 
 impl Store for Baked {
     fn get(&self, name: &str) -> Option<Vec<u8>> {
+        self.limited(name, 64 << 20)
+    }
+    fn limited(&self, name: &str, max: u64) -> Option<Vec<u8>> {
         let mut answer = ureq::get(format!("{}/baked/engine/{name}", self.origin))
             .config()
             .timeout_global(Some(self.timeout))
@@ -488,7 +491,7 @@ impl Store for Baked {
         answer
             .body_mut()
             .with_config()
-            .limit(64 << 20)
+            .limit(max.min(64 << 20))
             .read_to_vec()
             .ok()
     }
@@ -1793,6 +1796,7 @@ impl GpuRenderer for Stage {
             self.disk
                 .attach(cache, || baked_store(&self.origin), &self.stamp);
         }
+        cache.playhead(film, (film + (fps * PREROLL).ceil() as i64).min(ends - 1));
         cache.give_way();
         cache.tend(gpu);
         let place = place_of(film, (width, height), self.placed, self.seen_n);
@@ -1833,6 +1837,15 @@ impl GpuRenderer for Stage {
                     && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
+                if whole
+                    && prims.pictures.is_empty()
+                    && prims
+                        .ops
+                        .iter()
+                        .all(|op| matches!(op, moga_gpu::Op::Box(_)))
+                {
+                    cache.note_redraw(key, begun.elapsed());
+                }
                 Some(prims)
             }
         };
@@ -1917,6 +1930,13 @@ impl GpuRenderer for Stage {
         }
         // resting, the frames of the heavy seconds nearest the playhead are filled into the cache, one a draw
         let resting = !self.playback.playing() && self.request.is_none();
+        if resting
+            && let Some(cache) = &mut self.cache
+            && cache.maintain(gpu)
+            && let Some(ticker) = &self.ticker
+        {
+            ticker.at(Instant::now() + Duration::from_millis(30));
+        }
         if !resting {
             self.rested = None;
         }
