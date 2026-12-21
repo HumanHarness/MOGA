@@ -8,10 +8,13 @@
 //! the sound card's own thread mixes the windows it holds into each buffer it asks for. A window not in by its time
 //! plays silence there rather than wait.
 //!
-//! The stage is the clock: each frame it draws while playing tells where the film is and when (`Speaker::at`). The
-//! sound card's thread plays on from there by its own samples and moves to where the stage is only when the two have
-//! come apart by more than [`SLIP`] (a seek, a play from elsewhere, a frame the stage dropped); exact playing that
-//! falls behind the clock (#1534) mutes it until the stage catches up.
+//! Playing in real time with sound, the sound card is the clock (#2227): the card plays on by its own samples from
+//! where a play or a seek put it, and says which film time leaves the speakers when ([`Speaker::heard`], smoothed
+//! by [`CardClock`]); the stage shows the frame due then and tells the speaker where it is, which is where the card
+//! already is, so the sound is never moved while it plays. Exact playing (#1534) is paced by its frames instead: the
+//! stage is the clock, each frame it draws tells where the film is and when (`Speaker::at`), and the card moves to
+//! where the stage is only when the two have come apart by more than [`SLIP`]; falling behind the clock mutes it
+//! until the stage catches up. Each such move while playing on is counted ([`Speaker::corrections`]).
 //!
 //! A sound at another speed is read along its time map as the export reads it (engine/src/mix.rs `Stretch`: its
 //! pitch kept, or moved with its speed; silent where it holds a frame), each sound keeping the grains it laid last, so
@@ -22,7 +25,7 @@
 //! (`Chain::preroll`) before, so a filter's ring and a compressor's release are as the whole mix has them.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -62,15 +65,76 @@ struct State {
     film: f64,
     at: Option<Instant>,
     volume: f32,
+    /// counts the moves (a play, a pause, a seek, playing jumping): the card goes to where the film is at once, and
+    /// its clock read before is not the film's any more
+    moves: u64,
+    /// where the film was when playing last moved: nothing before it is heard
+    start: f64,
 }
 
 impl State {
-    /// Where the film is at `now`.
+    /// Where the film is at `now`: before `at` too, on the way to it (a play starts where its first frame is shown,
+    /// which the card may reach first).
     fn film_at(&self, now: Instant) -> f64 {
         match (self.playing, self.at) {
-            (true, Some(at)) => self.film + now.saturating_duration_since(at).as_secs_f64(),
+            (true, Some(at)) => self.film + signed_secs(now, at),
             _ => self.film,
         }
+    }
+}
+
+/// `to - from` in seconds, below zero when `to` is earlier.
+fn signed_secs(to: Instant, from: Instant) -> f64 {
+    if to >= from {
+        to.duration_since(from).as_secs_f64()
+    } else {
+        -from.duration_since(to).as_secs_f64()
+    }
+}
+
+/// The sound card's clock (#2227): the film's time of the sample that leaves the speakers at an instant, as the card
+/// plays it. The card counts its samples exactly, but each buffer's instant is read off the system's clock when the
+/// card asks for it, which jitters by a callback's lateness; a frame chosen by that time would judder at a film
+/// frame's edge. So each buffer moves the clock only a share ([`CardClock::FOLLOW`]) of the way to where its samples
+/// say it is: the jitter averages out, and the card's drift against the system's clock (parts per million) is
+/// followed within microseconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CardClock {
+    /// an instant, and the film's time heard then
+    at: Instant,
+    film: f64,
+    /// the move it counts from ([`State::moves`])
+    moves: u64,
+}
+
+impl CardClock {
+    /// The share of the way to its samples' time each buffer moves the clock.
+    const FOLLOW: f64 = 1.0 / 16.0;
+    /// Further from its samples than this, the clock is set to them: the card skipped or started again.
+    const LOST: f64 = 0.02;
+    /// Heard nothing from the card for this long, the clock is not trusted: the device stopped or went.
+    const STALE: Duration = Duration::from_millis(250);
+
+    /// The clock after a buffer whose first sample, at the film's `film`, leaves the speakers at `at`.
+    fn heard(last: Option<Self>, at: Instant, film: f64, moves: u64) -> Self {
+        let film = match last {
+            Some(last) if last.moves == moves => {
+                let expected = last.film_at(at);
+                let off = film - expected;
+                if off.abs() > Self::LOST {
+                    film
+                } else {
+                    expected + off * Self::FOLLOW
+                }
+            }
+            _ => film,
+        };
+        Self { at, film, moves }
+    }
+
+    /// The film's time heard at `at`.
+    fn film_at(&self, at: Instant) -> f64 {
+        self.film + signed_secs(at, self.at)
     }
 }
 
@@ -100,6 +164,10 @@ struct Shared {
     cache: Mutex<Cache>,
     /// no output device could be opened: nothing plays
     silent: AtomicBool,
+    /// the card's clock while it plays the film ([`Speaker::heard`])
+    clock: Mutex<Option<CardClock>>,
+    /// times the card was moved to where the stage is while playing on (no seek, play or pause asked it)
+    corrections: AtomicU64,
 }
 
 /// The stage's sound: the sound card's stream and the thread reading samples, both ended when it drops.
@@ -121,6 +189,8 @@ impl Speaker {
             }),
             cache: Mutex::new(Cache::default()),
             silent: AtomicBool::new(false),
+            clock: Mutex::new(None),
+            corrections: AtomicU64::new(0),
         });
         let (nudge, nudged) = channel::<()>();
         // the stream stays on the thread that made it (not every platform's stream may move between threads)
@@ -169,7 +239,8 @@ impl Speaker {
         let _ = self.nudge.send(());
     }
 
-    /// Where the film is: `film` seconds at `at`, playing on from there or held, muted or not.
+    /// Where the film is: `film` seconds at `at`, playing on from there or held, muted or not. A play, a pause or a
+    /// film more than [`SLIP`] from where it ran on to is a move: the card goes there at once.
     pub fn at(&self, film: f64, at: Instant, playing: bool, muted: bool) {
         let mut state = self.shared.state.lock().expect("sound state");
         let moved = state.playing != playing || (state.film_at(at) - film).abs() > SLIP;
@@ -177,16 +248,47 @@ impl Speaker {
         state.at = Some(at);
         state.playing = playing;
         state.muted = muted;
+        if moved {
+            state.moves += 1;
+            state.start = film;
+        }
         drop(state);
         if moved {
             let _ = self.nudge.send(());
         }
     }
 
+    /// The film's time leaving the speakers at `at`, by the sound card's clock: while the card plays the film from
+    /// where it was last moved to, unmuted. None until its first buffer since, and when it has not asked for one
+    /// lately.
+    pub fn heard(&self, at: Instant) -> Option<f64> {
+        heard(&self.shared, at, Instant::now())
+    }
+
+    /// Times the card was moved to where the stage is while playing on, since it was made: none while the card is
+    /// the clock.
+    pub fn corrections(&self) -> u64 {
+        self.shared.corrections.load(Ordering::Relaxed)
+    }
+
     /// The listening volume (0 mutes; up to 1.5).
     pub fn volume(&self, volume: f32) {
         self.shared.state.lock().expect("sound state").volume = volume.max(0.0);
     }
+}
+
+/// [`Speaker::heard`] at `now`.
+fn heard(shared: &Shared, at: Instant, now: Instant) -> Option<f64> {
+    let moves = {
+        let state = shared.state.lock().expect("sound state");
+        if !state.playing || state.muted || state.sounds.is_empty() {
+            return None;
+        }
+        state.moves
+    };
+    let clock = (*shared.clock.lock().expect("sound clock"))?;
+    (clock.moves == moves && now.saturating_duration_since(clock.at) < CardClock::STALE)
+        .then(|| clock.film_at(at))
 }
 
 /// The voices of `sounds` (those under media/, which the stage server reads), their samples read from `origin`.
@@ -278,6 +380,10 @@ struct Mixer {
     load: u64,
     /// buffers played silent because the reading thread held the state or the samples at that moment
     busy: usize,
+    /// the move of the film's the card last played from ([`State::moves`])
+    moves: u64,
+    /// the card's clock as it last told it
+    clock: Option<CardClock>,
     /// each sound's grains, by its place in the load's sounds (engine/src/mix.rs `Stretch`)
     stretches: Vec<Stretch>,
     /// each sound's effects running, by its place in the load's sounds
@@ -293,6 +399,8 @@ impl Mixer {
             pos: None,
             load: 0,
             busy: 0,
+            moves: 0,
+            clock: None,
             stretches: Vec::new(),
             effects: Vec::new(),
             limiter: None,
@@ -302,19 +410,32 @@ impl Mixer {
     /// `out` (stereo, interleaved, at the card's rate) mixed for the buffer the card plays from `heard` on; silence
     /// when nothing plays, or when the state or the samples are busy elsewhere for the moment.
     fn fill(&mut self, shared: &Shared, heard: Instant, out: &mut [f32]) {
+        let frames = out.len() / CHANNELS;
         let Ok(state) = shared.state.try_lock() else {
-            self.pos = None;
+            // silent for this buffer, its time played on: the card keeps its place, and its clock
+            self.pos = self.pos.map(|pos| pos + frames as f64 / self.rate);
             self.busy += 1;
             return;
         };
-        if !state.playing || state.muted || state.sounds.is_empty() || state.volume == 0.0 {
+        if !state.playing || state.muted || state.sounds.is_empty() {
             self.pos = None;
+            self.clock = None;
             return;
         }
         let film = state.film_at(heard);
         let pos = match self.pos {
-            Some(pos) if self.load == state.load && (pos - film).abs() <= SLIP => pos,
-            _ => {
+            Some(pos)
+                if self.load == state.load
+                    && self.moves == state.moves
+                    && (pos - film).abs() <= SLIP =>
+            {
+                pos
+            }
+            pos => {
+                // a move nobody asked for: the stage and the card came apart while playing on
+                if pos.is_some() && self.load == state.load && self.moves == state.moves {
+                    shared.corrections.fetch_add(1, Ordering::Relaxed);
+                }
                 self.limiter = None;
                 film
             }
@@ -324,8 +445,17 @@ impl Mixer {
             self.effects = state.sounds.iter().map(|v| Fx::new(&v.sound)).collect();
         }
         self.load = state.load;
-        let frames = out.len() / CHANNELS;
+        self.moves = state.moves;
         self.pos = Some(pos + frames as f64 / self.rate);
+        // the card's clock goes on at the listening volume 0 too: playing does not change clocks with it
+        let clock = CardClock::heard(self.clock, heard, pos, state.moves);
+        self.clock = Some(clock);
+        if let Ok(mut told) = shared.clock.try_lock() {
+            *told = Some(clock);
+        }
+        if state.volume == 0.0 {
+            return;
+        }
         let Ok(cache) = shared.cache.try_lock() else {
             self.busy += 1;
             return;
@@ -349,6 +479,9 @@ impl Mixer {
                 mix_through(&v.sound, *have, pos, self.rate, out, stretch, fx, window);
             }
         }
+        // a play's samples before where it starts are not heard: the card reached them before its first frame showed
+        let early = (((state.start - pos) * self.rate).ceil().max(0.0) as usize).min(frames);
+        out[..early * CHANNELS].fill(0.0);
         // the composition's master as the export applies it (its gain, then its limiter), then the listening volume,
         // which only the speakers hear
         let master = &state.master;
@@ -1092,6 +1225,8 @@ mod tests {
                 making: HashMap::new(),
             }),
             silent: AtomicBool::new(false),
+            clock: Mutex::new(None),
+            corrections: AtomicU64::new(0),
         };
         let mut mixer = Mixer::new(RATE as f64);
         let buffer = 480; // 10 ms
@@ -1121,6 +1256,126 @@ mod tests {
         let mut out = vec![0f32; buffer * CHANNELS];
         mixer.fill(&shared, start + Duration::from_millis(300), &mut out);
         assert!(out.iter().all(|v| *v == 0.0));
+    }
+
+    /// A 5-minute play whose sound card runs 0.1 % fast against the display, each buffer's instant read 2 ms late
+    /// at most: drawn on the display's clock (the stage telling the card where the film is), the card is moved
+    /// back to the picture again and again; drawn on the card's (#2227), never, and the picture stays within a
+    /// millisecond of the sound heard.
+    #[test]
+    fn a_play_on_the_cards_clock_never_moves_the_sound() {
+        fn play(on_card: bool) -> (u64, f64) {
+            let shared = Shared {
+                state: Mutex::new(State {
+                    load: 1,
+                    sounds: vec![Voice {
+                        sound: sound(0.0, 0.0, None),
+                        url: "http://s/sound?src=media/a.wav".into(),
+                        file: 0,
+                    }],
+                    volume: 1.0,
+                    ..State::default()
+                }),
+                cache: Mutex::new(Cache::default()),
+                silent: AtomicBool::new(false),
+                clock: Mutex::new(None),
+                corrections: AtomicU64::new(0),
+            };
+            let start = Instant::now();
+            let at = |secs: f64| start + Duration::from_secs_f64(secs);
+            let mut mixer = Mixer::new(RATE as f64);
+            let buffer = 480; // 10 ms of the card's samples, played in 10 ms / 1.001 of the system's
+            let card_period = 0.010 / 1.001;
+            let display_period = 1.0 / 60.0;
+            let latency = 0.020;
+            let (mut card, mut display) = (0usize, 1usize);
+            let mut worst: f64 = 0.0;
+            // the last buffer's first sample: when it truly leaves the speakers, and its film time
+            let mut played: Option<(f64, f64)> = None;
+            // the play starts at 2 s, its first frame shown at the first display frame
+            let first = at(display_period);
+            {
+                let mut state = shared.state.lock().unwrap();
+                state.playing = true;
+                state.film = 2.0;
+                state.start = 2.0;
+                state.at = Some(first);
+                state.moves = 1;
+            }
+            let display_t = |d: usize| 2.0 + (d as f64 - 1.0) * display_period;
+            while display as f64 * display_period < 300.0 {
+                let next_card = card as f64 * card_period;
+                let next_display = display as f64 * display_period;
+                if next_card <= next_display {
+                    // the callback runs up to 2 ms late; it reads the time then
+                    let late = ((card * 7919) % 2000) as f64 * 1e-6;
+                    let heard = at(next_card + late + latency);
+                    let mut out = vec![0f32; buffer * CHANNELS];
+                    mixer.fill(&shared, heard, &mut out);
+                    if let Some(pos) = mixer.pos {
+                        played = Some((next_card + latency, pos - buffer as f64 / RATE as f64));
+                    }
+                    card += 1;
+                } else {
+                    let shown = at(next_display);
+                    let now = at(next_display - 0.012);
+                    let t = if on_card {
+                        heard(&shared, shown, now).unwrap_or_else(|| display_t(display))
+                    } else {
+                        display_t(display)
+                    };
+                    // what is truly heard at `shown`: the card's samples, at its own rate
+                    if let Some((when, pos)) = played
+                        && display as f64 * display_period > 1.0
+                    {
+                        worst = worst.max((t - (pos + (next_display - when) * 1.001)).abs());
+                    }
+                    let mut state = shared.state.lock().unwrap();
+                    let moved = (state.film_at(shown) - t).abs() > SLIP;
+                    state.film = t;
+                    state.at = Some(shown);
+                    if moved {
+                        state.moves += 1;
+                        state.start = t;
+                    }
+                    drop(state);
+                    display += 1;
+                }
+            }
+            (shared.corrections.load(Ordering::Relaxed), worst)
+        }
+        let (moved, _) = play(false);
+        assert!(
+            moved >= 5,
+            "the display's clock moved the card {moved} times"
+        );
+        let (moved, worst) = play(true);
+        assert_eq!(moved, 0, "the card's clock moved it");
+        assert!(worst < 0.002, "the picture was {worst} s from the sound");
+    }
+
+    /// The card's clock follows its samples, not each buffer's jittery instant: 2 ms of jitter becomes well under one.
+    #[test]
+    fn the_cards_clock_smooths_its_buffers_instants() {
+        let start = Instant::now();
+        let mut clock = None;
+        let mut worst: f64 = 0.0;
+        for k in 0..2000usize {
+            let film = k as f64 * 0.01;
+            let jitter = ((k * 7919) % 2000) as f64 * 1e-6;
+            let c = CardClock::heard(
+                clock,
+                start + Duration::from_secs_f64(film + jitter),
+                film,
+                1,
+            );
+            clock = Some(c);
+            if k > 200 {
+                let truth = start + Duration::from_secs_f64(film + 0.001);
+                worst = worst.max((c.film_at(truth) - film).abs());
+            }
+        }
+        assert!(worst < 0.0005, "{worst}");
     }
 
     /// The composition's master is heard as the export applies it: a sine at full scale raised 6 dB and held under
@@ -1161,6 +1416,8 @@ mod tests {
                 making: HashMap::new(),
             }),
             silent: AtomicBool::new(false),
+            clock: Mutex::new(None),
+            corrections: AtomicU64::new(0),
         };
         let mut mixer = Mixer::new(RATE as f64);
         let mut heard = vec![];
@@ -1213,6 +1470,8 @@ mod tests {
             }),
             cache: Mutex::new(Cache::default()),
             silent: AtomicBool::new(false),
+            clock: Mutex::new(None),
+            corrections: AtomicU64::new(0),
         });
         let (nudge, nudged) = channel::<()>();
         let read = shared.clone();
