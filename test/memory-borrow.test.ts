@@ -148,7 +148,18 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     assert.equal(fs.existsSync(old), false);
     assert.equal((await b.run('take')).granted, false);
     await a.run('release');
-    // Both intents exist before B validates. A refusal must not strand the next call.
+    // B observes A and withdraws before A reads again. Both of A's snapshots
+    // contain just A, so it can proceed. B cannot reclaim a slow, live A's share.
+    await a.pause('published');
+    await b.pause('published');
+    assert.equal((await b.run('resume')).granted, false);
+    assert.equal((await a.run('resume')).granted, true);
+    assert.equal((await b.run('take')).granted, false);
+    await a.run('release');
+    assert.equal((await b.run('take')).granted, true);
+    await b.run('release');
+    assert.deepEqual(fs.readdirSync(dir), []);
+    // Reverse validation order so both snapshots change. Progress requires a retry.
     await a.pause('published');
     await b.pause('published');
     assert.equal((await a.run('resume')).granted, false); // B appeared during A's scan
