@@ -67,6 +67,13 @@ const EXPECT = {
   DeafSend: 'Kept violated',
   // ...and an edit whose every event was dropped waited for good (nothing else heard, nothing sent)
   DeafLate: 'temporal violated',
+  // #2042: the room's fence for a copy's id passes its own numbers (another process as the same copy, a kept record
+  // behind): the room answers a change at or below it ("ignored") and a hello's answer says it, so the copy numbers
+  // past it and sends again at once; every rule holds, and no copy waits on the watchdog (NoWait)
+  Twin: 'pass',
+  TwinShared: 'Kept or Knows violated',
+  // before: the room answered nothing, and the copy waited ANSWER_MS (a minute) for the watchdog
+  TwinSilent: 'NoWait violated',
 };
 
 // ops/history.ts after delivery. The room's wire protocol is checked separately above.
@@ -163,6 +170,17 @@ const REJOIN = {
 
 const models = [
   {
+    module: 'Upgrade',
+    expect: {
+      Upgrade: 'pass',
+      UpgradeSockets: 'Safe violated',
+      UpgradeLog: 'Safe violated',
+      UpgradeLegacy: 'Safe violated',
+      UpgradeSeat: 'Free violated',
+      UpgradeOverwrite: 'Safe violated',
+    },
+  },
+  {
     module: 'StreamFetch',
     expect: {
       StreamFetch: 'pass',
@@ -175,11 +193,27 @@ const models = [
     },
   },
   { module: 'Room', expect: EXPECT },
+  { module: 'Session', expect: { Session: 'pass', SessionRetry: 'Legal violated', SessionLeak: 'Takeover violated' } },
   { module: 'LongAway', expect: LONG_AWAY },
   { module: 'Status', expect: STATUS },
   { module: 'Rejoin', expect: REJOIN },
   { module: 'MultiFile', expect: MULTI_FILE },
   { module: 'CrashWrite', expect: CRASH_WRITE },
+  {
+    module: 'Ownership',
+    expect: {
+      Ownership: 'pass',
+      OwnershipClock: 'NoStaleWrite violated',
+      OwnershipOutside: 'NoStaleWrite violated',
+      OwnershipSilent: 'Review violated',
+      OwnershipTruncate: 'NoStaleWrite violated',
+      OwnershipIgnore: 'NoStaleWrite violated',
+      OwnershipAside: 'Personal violated',
+    },
+  },
+  { module: 'Fence', expect: { Fence: 'pass', FenceClock: 'Safe violated', FenceMemory: 'Review violated' } },
+  { module: 'Wake', expect: { Wake: 'pass', WakeBefore: 'Own violated', WakeReplay: 'Own violated', WakeDrop: 'Kept violated' } },
+  { module: 'Busy', expect: { Busy: 'pass', BusyEnglish: 'Actionable violated', BusyStorm: 'Manual violated' } },
   { module: 'Undo', expect: UNDO },
   { module: 'Save', expect: SAVE },
   { module: 'Collections', expect: COLLECTIONS },

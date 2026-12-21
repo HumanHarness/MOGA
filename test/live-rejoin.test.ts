@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
-import { rejoinWait } from '../ops/live-rejoin.ts';
+import { Rejoin, rejoinWait } from '../ops/live-rejoin.ts';
 import type { FromRoom } from '../core/sync-patch.ts';
 import { F, memoryRoom, project, settle, write } from './live-room.ts';
 import { LOG } from '../hub/room.ts';
@@ -61,13 +61,12 @@ test('a member added back rejoins at once on reconnect; what they changed while 
   edit(b, 'a', 50); // kept here while turned away
   edit(a, 'b', 70); // another member edits meanwhile
   await settle();
-  // includes: the join's own write of moga.json is seen at the first look after it, and no send measures it away while
-  // turned away
-  assert.ok(b.status().pending?.includes(F));
+  // only the person's edit waits: the join's own write of moga.json is not theirs
+  assert.deepEqual(b.status().pending, [F]);
   b.rejoin();
   await settle();
   assert.equal(b.status().state, 'error', 'still not a member: turned away again, its edit still here');
-  assert.ok(b.status().pending?.includes(F));
+  assert.deepEqual(b.status().pending, [F]);
   assert.equal(b.status().unconfirmed, undefined);
   const before = room.applied.length;
   room.admit('bo');
@@ -119,6 +118,22 @@ test('the backoff is bounded: a copy turned away for good asks at most every ten
   assert.equal(rejoinWait(1), 120_000);
   assert.equal(rejoinWait(10), 600_000);
   assert.equal(rejoinWait(1000), 600_000);
+});
+
+test('two refusals on one socket count once: the first wait is not doubled', async () => {
+  let hellos = 0;
+  const r = new Rejoin(() => hellos++, 40);
+  const socket = {};
+  r.refused(socket);
+  r.refused(socket); // the room said ACCESS_ENDED twice before the socket closed
+  await wait(60);
+  assert.equal(hellos, 1, 'asked again after the first wait (40 ms), not the second (80 ms)');
+  r.refused({}); // the next socket turned away: the second wait
+  await wait(60);
+  assert.equal(hellos, 1);
+  await wait(40);
+  assert.equal(hellos, 2);
+  r.clear();
 });
 
 test('a change on its way when the copy was turned away is never sent again over a later edit once it rejoins', async (t) => {

@@ -58,7 +58,11 @@ export function saveDeviceKey(secret: Uint8Array) {
   fs.mkdirSync(home(), { recursive: true });
   const f: KeyFile = { format: 1, secret: Buffer.from(secret).toString('base64url'), created: new Date().toISOString() };
   writeFileAtomic(keyFile(), JSON.stringify(f, null, 2), { mode: 0o600 });
+  for (const fn of keySaved) fn();
 }
+/** Who hears that this process put a key on the device (e2ee_setup, e2ee_unlock): live sync's copies holding media for it
+ * (live-sealed.ts KeyWait). A key put there by another process is found at their next retry. */
+export const keySaved = new Set<() => void>();
 export const newAccountKey = () => new Uint8Array(crypto.randomBytes(32));
 
 // ——— the recovery code: the key in Crockford base32, two checksum bytes after it, in groups of five ———

@@ -7,6 +7,7 @@
 // once it can be read (a document held as live-tsx.ts holds one, bytes fetched as live-sealed.ts FetchStamps begins one).
 // One the room removed meanwhile is removed here once it can be read, unless it changed here since (`each`).
 import fs from 'node:fs';
+import { logError } from '../core/log.ts';
 import path from 'node:path';
 import { isBytes, same, type Bytes, type Files } from '../core/sync-patch.ts';
 import { renameWhenFree, tempBeside } from './write-atomic.ts';
@@ -40,6 +41,11 @@ export class Unread {
   constructor(dirty: Set<string>, again: () => void) {
     this.dirty = dirty;
     this.again = again;
+  }
+
+  stop() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
   }
 
   /** Each file read with `read` into a new Files. One there that cannot be read now takes its value in `known` (the
@@ -143,7 +149,21 @@ export class Arrived {
 
   /** Removes a file fetched (fetch) that was neither put in place nor kept: no longer wanted, or the copy stopped. */
   release(file: string | undefined | null) {
-    if (file && file !== 'here' && fs.existsSync(file) && ![...this.kept.values()].some((k) => k.file === file)) fs.rmSync(file, { force: true });
+    if (!file || file === 'here' || [...this.kept.values()].some((k) => k.file === file)) return;
+    fs.rmSync(file, { force: true });
+  }
+
+  /** A scanner can briefly hold a closed download. Cleanup must never strand a fetch in the active set. */
+  finish(file: string | undefined | null) {
+    try {
+      this.release(file);
+    } catch {
+      try {
+        this.release(file);
+      } catch (e) {
+        logError('sync.release', e);
+      }
+    }
   }
 
   /** Keeps the bytes fetched into `file` for f as `want` (none: the ones kept already; 'here': the file in place held

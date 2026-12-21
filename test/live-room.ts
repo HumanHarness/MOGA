@@ -102,6 +102,11 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
     restart() {
       core = new RoomCore(store);
     },
+    readDevice(device: string, limit: number | null) {
+      const copy = [...sockets.values()].find((x) => x.joined && x.device === device);
+      if (!copy) throw new Error('No joined copy on ' + device);
+      this.read(copy.s, limit);
+    },
     /** The room makes the copy on this socket a reader (limit) or an editor again (null), as Room does on a plan change. */
     read(socket: Socket, limit: number | null) {
       for (const x of sockets.values()) if (x.s === socket) x.read = limit !== null;
