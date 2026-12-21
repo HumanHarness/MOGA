@@ -16,7 +16,7 @@ const KEEPING = 2;
 
 type Pixels = { width: number; height: number; rgba: Uint8Array };
 
-export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, base: string) {
+export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, base: string, ownMode = false) {
   const url = (p: string) => new URL(p, base).href;
   /** Each page's folder told to the engine, by src. */
   const told = new Map<string, Promise<void>>();
@@ -24,10 +24,13 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
   const absent = new Set<string>();
   /** Drawn pages' pixels by key and frame, until the engine names that frame. */
   const held = new Map<string, Pixels>();
-  let keeping = 0;
+  const identity = (w: PageWanted) => JSON.stringify([w.key, w.src, w.frame, w.fps, w.css, w.scale, w.state]);
+  let keeping = 0,
+    epoch = 0;
 
   /** Tells the engine the folder of each page in `srcs` it does not know yet: their frames are named from then on. */
   const tell = (srcs: string[]): Promise<unknown> => {
+    const at = epoch;
     for (const src of srcs) {
       if (told.has(src) || /^https?:/i.test(src)) continue;
       told.set(
@@ -35,7 +38,7 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
         fetch(url(`/api/page-folder?src=${encodeURIComponent(src)}`))
           .then((r) => r.json() as Promise<{ hash?: string | null }>)
           .then(async ({ hash }) => {
-            if (hash) await ask({ op: 'pageFolders', folders: { [src]: hash } });
+            if (at === epoch && hash) await ask({ op: 'pageFolders', folders: { [src]: hash } });
           })
           .catch(() => {}),
       );
@@ -46,18 +49,21 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
 
   /** Hands in each page of `list` whose frame is kept; the pages that came. */
   const fromKept = async (list: PageWanted[]): Promise<{ key: string; frame: number }[]> => {
+    const at = epoch;
     learn(list);
     const came: { key: string; frame: number }[] = [];
     for (const w of list) {
-      for (const name of w.names ?? []) {
+      for (const name of (ownMode ? w.names?.slice(-1) : w.names) ?? []) {
         if (absent.has(name)) continue;
         const file = `${name}.rgba.z`;
         const res = await fetch(url(`/baked/pages/${file}`)).catch(() => null);
+        if (epoch !== at) break;
         if (!res?.ok) {
           absent.add(name);
           continue;
         }
         const bytes = new Uint8Array(await res.arrayBuffer());
+        if (epoch !== at) break;
         const a = await ask({ op: 'outsideKept', key: w.key, frame: w.frame, name: file, width: w.width, height: w.height }, bytes);
         if ((a.answer as { miss?: string } | null)?.miss) {
           absent.add(name);
@@ -70,14 +76,18 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
     return came;
   };
 
-  const put = async (name: string, px: Pixels) => {
+  const put = async (name: string, px: Pixels, signal?: AbortSignal) => {
+    const at = epoch;
     keeping++;
     try {
       const file = `${name}.rgba.z`;
       const enc = await ask({ op: 'encodePage', name: file, width: px.width }, px.rgba);
-      if (!enc.bytes) return;
-      const res = await fetch(url(`/baked/pages/${file}`), { method: 'PUT', body: enc.bytes as BufferSource }).catch(() => null);
+      if (!enc.bytes || signal?.aborted || at !== epoch) return false;
+      const res = await fetch(url(`/baked/pages/${file}`), { method: 'PUT', signal, body: enc.bytes as BufferSource }).catch(() => null);
       if (res?.ok) absent.delete(name);
+      return !!res?.ok;
+    } catch {
+      return false;
     } finally {
       keeping--;
     }
@@ -100,14 +110,14 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
     if (!px) return;
     const name = w.names?.[w.names.length - 1];
     if (name) return void put(name, px);
-    held.set(`${w.key}@${w.frame}`, px);
+    held.set(identity(w), px);
     if (held.size > HELD) held.delete(held.keys().next().value!);
   };
 
   /** The pages a drawn frame wanted, with their names: what was drawn of them ahead is kept now. */
   const named = (pages: PageWanted[]) => {
     for (const w of pages) {
-      const id = `${w.key}@${w.frame}`;
+      const id = identity(w);
       const px = held.get(id);
       const name = w.names?.[w.names.length - 1];
       if (!px || !name) continue;
@@ -117,13 +127,15 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
   };
 
   /** A page frame baked ahead (runtime/engine-page-bake.ts), kept under its name; done once it is written. */
-  const bake = async (name: string, bitmap: ImageBitmap) => {
+  const bake = async (name: string, bitmap: ImageBitmap, signal?: AbortSignal) => {
     const px = pixels(bitmap);
-    if (px) await put(name, px);
+    return px ? put(name, px, signal) : false;
   };
 
   /** A new composition, or the project's files changed: folders are hashed again. */
   const forget = () => {
+    epoch++;
+    absent.clear();
     told.clear();
     held.clear();
   };

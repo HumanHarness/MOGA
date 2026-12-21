@@ -37,6 +37,7 @@ type Wasm = {
   default(input?: { module_or_path: ArrayBuffer }): Promise<unknown>;
   createEngine(target?: OffscreenCanvas | HTMLCanvasElement): Promise<{
     handle(request: string, bytes?: Uint8Array): Promise<{ json: string; bytes?: Uint8Array }>;
+    resetPages?(preview: boolean): void;
     handPage(key: string, frame: number, bitmap: ImageBitmap): void;
   }>;
   pageShim(): string;
@@ -75,7 +76,7 @@ export type EngineOptions = {
   files?: ProjectFiles;
 };
 /** Draws pages on the page's thread (runtime/engine-pages.ts), given the engine's clock shim. */
-export type DrawPages = (pages: PageWanted[], budget: number, shim: string) => Promise<PagesDrawn>;
+export type DrawPages = (pages: PageWanted[], budget: number, shim: string, signal?: AbortSignal) => Promise<PagesDrawn>;
 
 export async function serveEngine(
   target: OffscreenCanvas | HTMLCanvasElement | undefined,
@@ -89,8 +90,10 @@ export async function serveEngine(
   const engine = await pkg.createEngine(target);
   // one request at a time: the engine is borrowed for the whole of each, a read back included
   let queue: Promise<unknown> = Promise.resolve();
+  let pageEpoch = 0;
   const ask = (req: Ask, bytes?: Uint8Array): Promise<Answered> => {
     const run = queue.then(async () => {
+      if (req.op === 'load' || req.op === 'tune' || req.op === 'shown') engine.resetPages?.(!!target && opts.pages === 'canvas' && !req.market);
       const a = await engine.handle(JSON.stringify(req), bytes);
       return {
         answer: JSON.parse(a.json),
@@ -121,7 +124,7 @@ export async function serveEngine(
   const ahead = (w: PageWanted) => ({ ...w, t: w.t + 1 / w.fps, frame: w.frame + 1, owed: true, names: [] });
   // pages this browser draws: their frames kept, as the desktop keeps them (runtime/engine-page-frames.ts)
   // (and by the page server's cache, --page-cache, on the desktop: these name its frames for the bake)
-  const kept = (opts.pages === 'canvas' && drawPages) || (opts.pages ?? 'server') === 'server' ? pageFrames(ask, originBase()) : null;
+  const kept = (opts.pages === 'canvas' && drawPages) || (opts.pages ?? 'server') === 'server' ? pageFrames(ask, originBase(), opts.pages === 'canvas') : null;
   /** The page server's frames for `list`, handed in; the pages that came. */
   const fromServer = async (list: PageWanted[], budget: number) => {
     const began = performance.now();
@@ -152,36 +155,62 @@ export async function serveEngine(
   };
   let shim = '';
   /** This browser's frames for `list` (HTML-in-Canvas), handed in as they are, on the GPU. */
-  const fromCanvas = async (list: PageWanted[], budget: number) => {
+  const fromCanvas = async (list: PageWanted[], budget: number, signal?: AbortSignal) => {
+    const epoch = pageEpoch;
     const began = performance.now();
     // a frame kept is handed in from its file, not drawn
     const fromFile = kept ? await kept.fromKept(list) : [];
+    if (signal?.aborted || epoch !== pageEpoch) return [];
     const rest = list.filter((w) => !fromFile.some((k) => k.key === w.key));
-    const got = rest.length ? await drawPages!(rest, budget, (shim ||= pkg.pageShim())) : { drawn: [], errors: [] };
+    const got = rest.length ? await drawPages!(rest, budget, (shim ||= pkg.pageShim()), signal) : { drawn: [], errors: [] };
     const drawn = performance.now();
     stats.asks++;
     stats.fetchMs += drawn - began;
-    for (const d of got.drawn) {
-      const w = rest.find((x) => x.key === d.key);
-      if (w && kept) kept.keep({ ...w, frame: d.frame }, d.bitmap);
-      const run = queue.then(() => engine.handPage(d.key, d.frame, d.bitmap));
-      queue = run.catch(() => {});
-      await run;
+    let handed = 0;
+    try {
+      for (const d of got.drawn) {
+        const w = rest.find((x) => x.key === d.key);
+        if (signal?.aborted || epoch !== pageEpoch || !w || d.frame !== w.frame || d.bitmap.width !== w.width || d.bitmap.height !== w.height) return [];
+        if (!got.errors.length) kept?.keep(w, d.bitmap);
+        const run = queue.then(() => {
+          if (!signal?.aborted && epoch === pageEpoch) {
+            engine.handPage(d.key, d.frame, d.bitmap);
+            handed++;
+          }
+        });
+        queue = run.catch(() => {});
+        await run;
+        if (signal?.aborted || epoch !== pageEpoch) return [];
+      }
+    } finally {
+      for (const d of got.drawn.slice(handed)) d.bitmap.close();
     }
     stats.handMs += performance.now() - drawn;
     for (const e of got.errors) pageFailed(e.key.split('#')[0]!, e.error);
     return [...fromFile, ...got.drawn.map(({ key, frame }) => ({ key, frame }))];
   };
   /** One page frame drawn exactly here and kept: by this browser, or by the desktop's page server. */
-  const bakeOne = async (w: PageWanted, name: string): Promise<boolean> => {
+  const bakeOne = async (w: PageWanted, name: string, signal: AbortSignal): Promise<boolean> => {
     if (opts.pages === 'canvas') {
-      const got = await drawPages!([w], 20_000, (shim ||= pkg.pageShim()));
+      const got = await drawPages!([w], 20_000, (shim ||= pkg.pageShim()), signal);
       const d = got.drawn[0];
       for (const e of got.errors) console.warn(`moga: html bake ${w.src}: ${e.error}`);
-      if (!d || d.frame !== w.frame) return false;
-      await kept!.bake(name, d.bitmap);
-      d.bitmap.close();
-      return true;
+      try {
+        if (
+          signal.aborted ||
+          !d ||
+          got.errors.length ||
+          got.drawn.length !== 1 ||
+          d.key !== w.key ||
+          d.frame !== w.frame ||
+          d.bitmap.width !== w.width ||
+          d.bitmap.height !== w.height
+        )
+          return false;
+        return await kept!.bake(name, d.bitmap, signal);
+      } finally {
+        for (const item of got.drawn) item.bitmap.close();
+      }
     }
     const res = await fetch(pagesUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pages: [w], bake: true }) });
     const buf = new Uint8Array(await res.arrayBuffer());
@@ -196,6 +225,7 @@ export async function serveEngine(
         ask,
         frames: kept,
         bake: bakeOne,
+        preview: opts.pages === 'canvas',
         keptOf: async (names) => {
           const res = await fetch(new URL(`/api/pages-kept?names=${names.join(',')}`, originBase()).href).catch(() => null);
           return res?.ok ? (((await res.json()) as { kept?: string[] }).kept ?? []) : [];
@@ -214,8 +244,8 @@ export async function serveEngine(
     emit({ moga: 'unplayable', src, error, html: true, failed: true });
   };
   /** The frames of the pages in `list` drawn and handed in, by whoever draws them here; the pages that came. */
-  const bring = (list: PageWanted[], budget: number): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
-    if (opts.pages === 'canvas' && drawPages) return fromCanvas(list, budget);
+  const bring = (list: PageWanted[], budget: number, signal?: AbortSignal): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
+    if (opts.pages === 'canvas' && drawPages) return fromCanvas(list, budget, signal);
     if (opts.pages === 'none' || opts.pages === 'canvas') {
       // a browser without HTML-in-Canvas draws no page: said once for each
       for (const w of list)
@@ -257,7 +287,7 @@ export async function serveEngine(
       if (server && owed.length) fromDisk = fromFile;
       const wanted = !server ? pages : !playingNow ? owed : pages.filter((p) => p.owed || !fromDisk.some((k) => k.key === p.key && k.frame === p.frame));
       const rest = fromFile.length ? wanted.filter((p) => !fromFile.some((k) => k.key === p.key)) : wanted;
-      const drawn = rest.length ? await bring(playingNow ? rest.map(ahead) : rest, playingNow ? 12 : 120) : [];
+      const drawn = rest.length ? await bring(playingNow && server ? rest.map(ahead) : rest, server && playingNow ? 12 : 120) : [];
       // the desktop app's Chromium still downloading (server/pages.ts): asked again in a second, drawn without pages
       if (drawn === WAITING) {
         setTimeout(() => lastAt === at && void askPages(pages, at), 1000);
@@ -283,17 +313,20 @@ export async function serveEngine(
     }
   };
   /** Reads `req` back once every clip frame and page it shows has come: what an export and a check do. */
-  const exactly = async (req: Ask): Promise<Answered> => {
+  const exactly = async (req: Ask, signal?: AbortSignal): Promise<Answered> => {
     for (let i = 0; ; i++) {
+      signal?.throwIfAborted();
       const a = await media.exact(req);
+      signal?.throwIfAborted();
       const owed = ((a.answer as { pages?: PageWanted[] } | null)?.pages ?? []).filter((p) => p.owed);
-      if (!owed.length || i >= 20) return a;
-      const came = await bring(owed, 20_000);
+      if (!owed.length) return a;
+      if (i >= 20) throw new Error('page capture did not settle');
+      const came = await bring(owed, 20_000, signal);
       if (came === WAITING) {
         await new Promise((r) => setTimeout(r, 1000));
         continue;
       }
-      if (!came.length) return a;
+      if (!came.length) throw new Error('page capture incomplete');
     }
   };
   let playing = 0;
@@ -389,7 +422,8 @@ export async function serveEngine(
     return a;
   };
   // the preview's own bake (runtime/engine-bake.ts): what it cannot play in time is baked while it rests
-  const bake = target && !opts.opfs && !opts.files ? baker(ask, exactly, originBase()) : null;
+  const bake =
+    target && !opts.opfs && !opts.files ? baker(ask, exactly, originBase(), opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v1:' : '') : null;
   let restRate: Rate | null = null;
   const later = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 1000 / 60));
   const play = (from: number, follow: string[], playId?: number) => {
@@ -454,6 +488,7 @@ export async function serveEngine(
       if (req.op === 'interpret') {
         bake?.forget();
         fromDisk = [];
+        pageEpoch++;
         kept?.forget();
         pageBake?.forget();
         await media.interpret(String(req.src), typeof req.colour === 'string' ? req.colour : null);
@@ -475,6 +510,7 @@ export async function serveEngine(
         if (market) lastAt = null;
         bake?.forget();
         fromDisk = [];
+        pageEpoch++;
         kept?.forget();
         pageBake?.forget();
       }

@@ -39,9 +39,10 @@ const FAILED = 0xffff,
 /** Whether this browser can draw a page into a canvas (Chrome and Edge today): a feature test, not the browser's name. */
 export const drawsPages = () =>
   typeof CanvasRenderingContext2D !== 'undefined' &&
-  'drawElementImage' in CanvasRenderingContext2D.prototype &&
+  typeof (CanvasRenderingContext2D.prototype as Draws).drawElementImage === 'function' &&
   typeof HTMLCanvasElement !== 'undefined' &&
-  'requestPaint' in HTMLCanvasElement.prototype;
+  typeof (HTMLCanvasElement.prototype as PaintCanvas).requestPaint === 'function' &&
+  typeof createImageBitmap === 'function';
 
 /** The page's HTML with a base for its relative URLs and the shim before anything of its own. */
 export function withShim(html: string, shim: string, href: string): string {
@@ -100,13 +101,98 @@ export function deviceDocument(src: string, html: string, shim: string) {
   );
 }
 
+/** A caller that has already authorized and verified these bytes binds them to one source.
+ * This is not a resolver and is never populated from page metadata. */
+export type VerifiedPage = { readonly src: string; readonly html: string };
+export const captureHeader = '<!doctype html><meta name="moga-capture" content="canvas-v1">';
+export const transfersPages = () =>
+  typeof OffscreenCanvas !== 'undefined' &&
+  typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function' &&
+  typeof MessageChannel === 'function' &&
+  typeof ImageBitmap === 'function';
+
+const unsupported = 'page capture unsupported';
+
+// Installed before author code. The author supplies the complete surface on every frame.
+// Restrict the visual tree to that surface and transparent wrappers. Never guess by selector.
+function captureDocument(html: string, shim: string, nonce: string) {
+  const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+  const bridge = `(() => {
+    const tick = requestAnimationFrame.bind(window);
+    ${shim.replace(/<\/script/gi, '<\\/script')}
+    const shadows = new WeakSet();
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function(init) { shadows.add(this); return attach.call(this,init); };
+    const clock = window.__moga;
+    let surface, presented;
+    let active = false;
+    window.moga.onFrame(() => { active = true; });
+    window.moga.present = canvas => {
+      if (active) { surface = canvas; presented = window.moga.frame; }
+    };
+    function complete(canvas) {
+      if (!(canvas instanceof HTMLCanvasElement) || !canvas.isConnected || !canvas.width || !canvas.height) return false;
+      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+      if (gl ? gl.isContextLost() || !gl.getContextAttributes()?.preserveDrawingBuffer : !canvas.getContext('2d')) return false;
+      for (let node = canvas; node; node = node.parentElement) {
+        const s = getComputedStyle(node), r = node.getBoundingClientRect();
+        if (r.x || r.y || r.width !== innerWidth || r.height !== innerHeight || shadows.has(node) || node.shadowRoot ||
+            s.visibility !== 'visible' || s.contentVisibility === 'hidden' || s.backgroundColor !== 'rgba(0, 0, 0, 0)' ||
+            s.backgroundImage !== 'none' || s.boxShadow !== 'none' || s.borderRadius !== '0px' ||
+            s.clipPath !== 'none' || s.clip !== 'auto' || s.maskImage !== 'none' || s.filter !== 'none' ||
+            s.transform !== 'none' || s.rotate !== 'none' || s.translate !== 'none' || s.scale !== 'none' ||
+            s.mixBlendMode !== 'normal' || s.outlineStyle !== 'none' || s.objectFit !== 'fill' ||
+            (node !== canvas && s.opacity !== '1') || node.offsetWidth !== node.clientWidth || node.offsetHeight !== node.clientHeight ||
+            ['Top','Bottom','Left','Right'].some(side => s['padding'+side] !== '0px') ||
+            ['::before','::after'].some(p => !['none','normal'].includes(getComputedStyle(node,p).content))) return false;
+        for (const child of node.childNodes) {
+          if (child.nodeType === 3 && child.data.trim()) return false;
+          if (child.nodeType !== 1 || child.contains(canvas)) continue;
+          if (node === document.documentElement && child.localName === 'moga-frame' && shadows.has(child) && child.getBoundingClientRect().top === innerHeight - ${MARKER}) continue;
+          if (!['HEAD','SCRIPT','STYLE','META'].includes(child.tagName) || getComputedStyle(child).display !== 'none') return false;
+        }
+      }
+      return true;
+    }
+    addEventListener('message', function connect(e) {
+      if (e.source !== parent || e.origin !== ${JSON.stringify(window.origin)} || e.data !== '${nonce}' || e.ports.length !== 1) return;
+      removeEventListener('message', connect);
+      const port = e.ports[0];
+      port.onmessage = ({data}) => {
+        const {generation,frame,fps,state,width,height} = data;
+        const fail = error => port.postMessage({generation,frame,error});
+        active = false;
+        surface = presented = undefined;
+        try { clock.goto(frame,fps,state); } catch { return fail('page clock failed'); }
+        tick(function check() {
+          try {
+            const shown = clock.shown();
+            if (shown === ${FAILED} || shown === ${LATE}) return fail('page clock failed');
+            if (shown !== frame + 1 || clock.frame() !== frame) return tick(check);
+            if (presented !== frame || !complete(surface)) return fail('${unsupported}');
+            active = false;
+            const target = new OffscreenCanvas(width,height);
+            const g = target.getContext('2d');
+            g.globalAlpha = Number(getComputedStyle(surface).opacity);
+            g.drawImage(surface,0,0,surface.width,surface.height*(innerHeight-${MARKER})/innerHeight,0,0,width,height);
+            const bitmap = target.transferToImageBitmap();
+            try { port.postMessage({generation,frame,width,height,bitmap},[bitmap]); }
+            catch (error) { bitmap.close(); throw error; }
+          } catch { fail('page capture failed'); }
+        });
+      };
+    });
+  })();`;
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><script>${bridge}</script>` + html.slice(captureHeader.length);
+}
+
 const tick = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 /**
  * Draws pages on this page: `url` says where a page's src is read from, `shim` is the clock the engine gives
  * (`pageShim`). One page is drawn at a time.
  */
-export function pageDrawer(url: (src: string) => string, shim: string, device?: string) {
+export function pageDrawer(url: (src: string) => string, shim: string, device?: string | VerifiedPage) {
   const canvas = document.createElement('canvas') as PaintCanvas;
   canvas.setAttribute('layoutsubtree', '');
   canvas.setAttribute('content', 'drawable');
@@ -114,45 +200,80 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
   canvas.style.cssText = 'position:fixed;left:0;top:0;z-index:-1;pointer-events:none';
   const g = canvas.getContext('2d') as Draws;
   document.body.appendChild(canvas);
-  let disposed = false;
-  type Page = { port?: MessagePort; release?: () => void; cancel?: () => void; src: string; iframe: HTMLIFrameElement; ready: Promise<void>; at: number };
+  let disposed = false,
+    generation = 0;
+  type Page = {
+    exact?: boolean;
+    port?: MessagePort;
+    release?: () => void;
+    cancel?: () => void;
+    src: string;
+    iframe: HTMLIFrameElement;
+    ready: Promise<void>;
+    at: number;
+  };
   const pages = new Map<string, Page>();
   let chain: Promise<unknown> = Promise.resolve();
 
   const open = (w: PageWanted): Page => {
     const iframe = document.createElement('iframe');
     iframe.setAttribute('drawable', '');
-    if (device !== undefined) {
+    const p: Page = { src: w.src, iframe, at: -1, ready: Promise.resolve() };
+    pages.set(w.key, p);
+    const isolated = (doc: string, nonce: string | null) => {
       iframe.setAttribute('sandbox', 'allow-scripts');
-      iframe.srcdoc = deviceDocument(w.src, device, shim);
+      iframe.srcdoc = doc;
       const channel = new MessageChannel();
-      const p: Page = { src: w.src, iframe, at: -1, port: channel.port1, release: () => channel.port2.close(), ready: Promise.resolve() };
+      p.exact = nonce !== null;
+      p.port = channel.port1;
+      p.release = () => channel.port2.close();
       iframe.onload = () => {
         iframe.onload = null;
         p.release = undefined;
         try {
-          iframe.contentWindow!.postMessage(null, '*', [channel.port2]);
+          iframe.contentWindow!.postMessage(nonce, '*', [channel.port2]);
         } catch {
           channel.port2.close();
           p.cancel?.();
         }
       };
-      pages.set(w.key, p);
       canvas.appendChild(iframe);
+    };
+    if (typeof device === 'string') {
+      isolated(deviceDocument(w.src, device, shim), null);
       return p;
     }
-    const ready = (async () => {
-      const href = new URL(url(w.src), location.href).href;
-      const res = await fetch(href);
-      if (!res.ok) throw new Error(`${w.src}: ${res.status}`);
-      const loaded = new Promise((r) => iframe.addEventListener('load', r, { once: true }));
-      iframe.srcdoc = withShim(await res.text(), shim, href);
+    const controller = new AbortController();
+    p.release = () => controller.abort();
+    p.ready = (async () => {
+      let html: string,
+        href = '';
+      if (device) {
+        if (device.src !== w.src || !device.html) throw new Error('page source denied');
+        html = device.html;
+      } else {
+        href = new URL(url(w.src), location.href).href;
+        const res = await fetch(href, { signal: controller.signal });
+        if (!res.ok) throw new Error(`${w.src}: ${res.status}`);
+        html = await res.text();
+        if (controller.signal.aborted) throw new Error('closed');
+      }
+      if (html.startsWith(captureHeader)) {
+        if (!transfersPages()) throw new Error(unsupported);
+        const nonce = crypto.getRandomValues(new Uint32Array(4)).join('-');
+        isolated(captureDocument(html, shim, nonce), nonce);
+        return;
+      }
+      if (device || !drawsPages()) throw new Error(unsupported);
+      const loaded = new Promise<void>((resolve, reject) => {
+        controller.signal.addEventListener('abort', () => reject(new Error('closed')), { once: true });
+        iframe.addEventListener('load', () => resolve(), { once: true });
+      });
+      iframe.srcdoc = withShim(html, shim, href);
       canvas.appendChild(iframe);
       await loaded;
     })();
-    ready.catch(() => {});
-    const p = { src: w.src, iframe, ready, at: -1 };
-    pages.set(w.key, p);
+    p.ready.catch(() => {});
     return p;
   };
   const close = (key: string) => {
@@ -161,8 +282,8 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     if (p?.port) {
       p.iframe.onload = null;
       p.port.close();
-      p.release?.();
     }
+    p?.release?.();
     p?.iframe.remove();
     pages.delete(key);
   };
@@ -170,6 +291,16 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
   /** One page at its frame, as the browser paints it; null if it did not show that frame within `budget` ms. */
   const one = async (w: PageWanted, budget: number): Promise<ImageBitmap | null> => {
     if (disposed) throw new Error('closed');
+    if (
+      typeof device !== 'string' &&
+      (!Number.isSafeInteger(w.frame) ||
+        w.frame < 0 ||
+        w.frame + 1 >= LATE ||
+        ![...w.css, w.width, w.height].every((n) => Number.isSafeInteger(n) && n > 0) ||
+        !Number.isFinite(w.fps) ||
+        w.fps <= 0)
+    )
+      throw new Error('invalid page frame');
     let p = pages.get(w.key);
     // another page under the same key, or one that cannot go back in time (no `seek`): loaded again
     const win = () => p!.iframe.contentWindow as (Window & { __moga?: Shim; seek?: unknown }) | null;
@@ -184,13 +315,24 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     canvas.style.width = `${Math.max(cw, parseFloat(canvas.style.width) || 0)}px`;
     canvas.style.height = `${Math.max(ch + MARKER, parseFloat(canvas.style.height) || 0)}px`;
     const start = performance.now();
-    await p.ready;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        p.ready,
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('page load timeout')), budget);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
     if (disposed) throw new Error('closed');
     if (p.port) {
       const page = p,
         port = p.port;
       return new Promise<ImageBitmap>((resolve, reject) => {
-        const finish = (bitmap?: ImageBitmap) => {
+        const id = ++generation;
+        const finish = (bitmap?: ImageBitmap, error = 'package page failed') => {
           clearTimeout(timer);
           // A transfer already queued when the budget ran out still owns its pixels.
           port.onmessage = ({ data }) => data?.bitmap?.close();
@@ -198,19 +340,21 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
           if (bitmap) {
             page.at = w.frame;
             resolve(bitmap);
-          } else reject(new Error('package page failed'));
+          } else reject(new Error(error));
         };
         const timer = setTimeout(() => finish(), budget);
         page.cancel = () => finish();
         port.onmessage = ({ data }) => {
-          if (data?.frame === w.frame && data.bitmap?.width === w.width && data.bitmap.height === w.height) finish(data.bitmap);
+          const valid = !page.exact || (data?.generation === id && data.width === w.width && data.height === w.height && data.bitmap instanceof ImageBitmap);
+          if (valid && data?.frame === w.frame && data.bitmap?.width === w.width && data.bitmap.height === w.height) finish(data.bitmap);
           else {
-            data?.bitmap?.close();
-            finish();
+            data?.bitmap?.close?.();
+            if (page.exact && Number.isSafeInteger(data?.generation) && data.generation < id) return;
+            finish(undefined, page.exact ? (data?.error === unsupported ? unsupported : 'page capture failed') : undefined);
           }
         };
         try {
-          port.postMessage({ frame: w.frame, fps: w.fps, state: w.state ?? null, width: w.width, height: w.height });
+          port.postMessage({ generation: id, frame: w.frame, fps: w.fps, state: w.state ?? null, width: w.width, height: w.height });
         } catch {
           finish();
         }
@@ -218,15 +362,16 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     } else {
       const shim = win()?.__moga;
       if (!shim) throw new Error(`${w.src}: the page has no clock (it did not load)`);
-      if (p.at !== w.frame) shim.goto(w.frame, w.fps, w.state ?? null);
+      shim.goto(w.frame, w.fps, w.state ?? null);
+      if (p.at === w.frame) await tick();
       p.at = w.frame;
       for (;;) {
         const shown = shim.shown();
-        if (shown === w.frame + 1) break;
+        if (shown === w.frame + 1 && shim.frame() === w.frame) break;
         if (shown === FAILED)
           throw new Error(p.iframe.contentDocument?.documentElement.dataset.mogaComponentError || `frame ${w.frame}: its seek or moga.onFrame failed`);
         if (shown === LATE) throw new Error(`frame ${w.frame}: moga.onFrame or a video did not settle`);
-        if (performance.now() - start > budget) return null;
+        if (performance.now() - start > budget) throw new Error('page clock timeout');
         await tick();
       }
     }
@@ -252,6 +397,17 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         canvas.onpaint = null;
         clearTimeout(late);
         try {
+          // A paint notification alone can accompany a blank iframe. Check the shim's
+          // 16-bit marker in the same paint, even when every content pixel is transparent.
+          if (cw < 64 || W < 64 || H < MARKER) throw new Error(unsupported);
+          g.reset();
+          g.drawElementImage(p.iframe, 0, -ch, cw, ch + MARKER);
+          const row = g.getImageData(0, 2, 64, 1).data;
+          for (let bit = 0; bit < 16; bit++) {
+            const i = (bit * 4 + 2) * 4;
+            const expected = (w.frame + 1) & (1 << (15 - bit)) ? 255 : 0;
+            if (row[i + 3] !== 255 || row[i] !== expected) throw new Error(unsupported);
+          }
           g.reset();
           g.drawElementImage(p.iframe, 0, 0, W, H);
           resolve();
@@ -280,7 +436,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
           if (disposed) bitmap?.close();
           else if (bitmap) out.drawn.push({ key: w.key, frame: w.frame, bitmap });
         } catch (e) {
-          if (device !== undefined) close(w.key);
+          close(w.key);
           out.errors.push({ key: w.key, error: e instanceof Error ? e.message : String(e) });
         }
       }

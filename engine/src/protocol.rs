@@ -85,8 +85,8 @@
 //!   { op: "outsideKept", key, frame, name, width, height } + a kept page frame's file → {} with that frame handed in
 //!                                              as the page's, or `{ miss }` when the file does not decode
 //!   { op: "encodePage", name, width } + straight RGBA → {} + the page frame as a kept file (premultiplied, MOG2)
-//!   { op: "pageBake", at, count }              → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
-//!                                              (at most PAGE_BAKE_MOST), as an export asks for them, named, once each;
+//!   { op: "pageBake", at, count, preview? }    → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
+//!                                              (at most PAGE_BAKE_MOST), named once each in the requested mode (default export);
 //!                                              laid out only, for a host baking `<Html>` elements ahead of the playhead;
 //!                                              `unhashed`: pages whose folders it should hash first (`pageFolders`);
 //!                                              `none: true` when the composition has no `<Html>` element at all
@@ -388,10 +388,12 @@ pub enum Request {
         width: usize,
     },
     /// The page frames of `count` frames from `at` on, for a host baking `<Html>` elements whole ahead of the
-    /// playhead: each frame's pages as an export asks for them, named as they are kept, once each.
+    /// playhead: each frame's pages in the requested mode (export by default), named as they are kept, once each.
     PageBake {
         at: At,
         count: u32,
+        #[serde(default)]
+        preview: bool,
     },
 }
 
@@ -937,7 +939,7 @@ impl Session {
                     crate::baked::encode(&name, &px, width),
                 ));
             }
-            Request::PageBake { at, count } => {
+            Request::PageBake { at, count, preview } => {
                 // a composition with no `<Html>` element has no page frames anywhere: the host stops at once, and no
                 // frame is laid out for nothing
                 let comp = self.comp()?;
@@ -964,7 +966,7 @@ impl Session {
                             unhashed.insert(job.src.clone());
                         }
                     }
-                    for w in handed.to_bake(&prims.outside) {
+                    for w in handed.to_bake(&prims.outside, !preview) {
                         if names.insert(w.names[0].clone()) {
                             pages.push(w);
                         }

@@ -994,3 +994,100 @@ test('the device clock drops a late bitmap on timeout or a failed send', async (
     drawer.dispose();
   }
 });
+
+test('canvas-v1 binds a private channel and releases wrong, late and duplicate frames (seed 2389)', async () => {
+  const source = readFileSync(new URL('../../runtime/engine-pages.ts', import.meta.url), 'utf8');
+  const body = stripTypeScriptTypes(source).replaceAll('export ', '');
+  let seed = 2389;
+  const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+  for (let i = 0; i < 48; i++) {
+    const fault = next() % 7;
+    let released = 0,
+      iframe;
+    class Bitmap {
+      width = 80;
+      height = 60;
+      close() {
+        released++;
+      }
+    }
+    const port = {
+      close() {},
+      postMessage(m) {
+        const bitmap = new Bitmap();
+        const reply = (data) => port.onmessage({ data: { ...m, bitmap, ...data } });
+        if (fault === 0) return reply({ frame: m.frame + 1 });
+        if (fault === 1) return reply({ generation: m.generation + 1 });
+        if (fault === 2) return reply({ width: 81 });
+        if (fault === 3) {
+          bitmap.height = 61;
+          return reply({});
+        }
+        if (fault === 4) throw Error('transfer');
+        if (fault === 5) return;
+        reply({ generation: m.generation - 1 });
+        reply({ bitmap: new Bitmap() });
+      },
+    };
+    class Channel {
+      port1 = port;
+      port2 = { close() {} };
+    }
+    const createElement = () => ({
+      style: {},
+      setAttribute() {},
+      getContext: () => ({}),
+      appendChild(el) {
+        iframe = el;
+      },
+      remove() {},
+    });
+    const { pageDrawer, captureHeader } = runInNewContext(body + ';({pageDrawer,captureHeader})', {
+      document: { createElement, body: { appendChild() {} } },
+      performance,
+      setTimeout,
+      clearTimeout,
+      AbortController,
+      crypto,
+      window: { origin: 'https://host.example' },
+      MessageChannel: Channel,
+      ImageBitmap: Bitmap,
+      OffscreenCanvas: class {
+        transferToImageBitmap() {}
+      },
+    });
+    const drawer = pageDrawer(() => assert.fail('resolver'), '', { src: 'card', html: captureHeader });
+    const got = await drawer.draw([{ key: 'a', src: 'card', width: 80, height: 60, frame: next() % 300, fps: 30, css: [80, 60], owed: true }], 5);
+    assert.equal(got.drawn.length, Number(fault === 6));
+    assert.equal(released, Number(fault !== 4 && fault !== 5));
+    drawer.dispose();
+    const before = released;
+    port.onmessage({ data: { bitmap: new Bitmap() } });
+    assert.equal(released, before + 1);
+    got.drawn[0]?.bitmap.close();
+    if (i !== 0) continue;
+    let connect,
+      accepted = 0;
+    const script = iframe.srcdoc.split('<script>')[1].split('</script>')[0];
+    const parent = {};
+    const window = { moga: { onFrame() {} }, __moga: {} };
+    runInNewContext(script, {
+      parent,
+      window,
+      Element: class {},
+      requestAnimationFrame() {},
+      addEventListener(_, fn) {
+        connect = fn;
+      },
+      removeEventListener() {
+        accepted++;
+      },
+    });
+    const data = script.match(/e.data !== '([0-9-]+)'/)[1];
+    const good = { source: parent, origin: 'https://host.example', ports: [{}], data };
+    for (const bad of [{ source: {} }, { origin: 'https://other.example' }, { data: 'wrong' }, { ports: [] }]) connect({ ...good, ...bad });
+    assert.equal(accepted, 0);
+    connect(good);
+    assert.equal(accepted, 1);
+  }
+});

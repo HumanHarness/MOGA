@@ -3,7 +3,7 @@
 // (engine/src/protocol.rs) to it. Where a web view cannot hand a canvas to a worker, the same engine runs on the page
 // (runtime/engine-serve.ts), behind the same calls.
 import { serveEngine, type Answered, type Ask, type DrawPages, type EngineOptions, type EngineServer, type PlayEvent } from './engine-serve.ts';
-import { drawsPages, pageDrawer, pageUrl, type PageWanted } from './engine-pages.ts';
+import { transfersPages, drawsPages, pageDrawer, pageUrl, type PageWanted } from './engine-pages.ts';
 
 export type { At, Meta, PlayEvent, Rate } from './engine-serve.ts';
 
@@ -38,15 +38,40 @@ export async function openEngine(
     typeof OffscreenCanvas !== 'undefined' &&
     'transferToImageBitmap' in OffscreenCanvas.prototype &&
     typeof MessageChannel !== 'undefined';
-  if (engineOpts.pages === 'canvas' && !drawsPages()) engineOpts.pages = 'none';
+  if (engineOpts.pages === 'canvas' && !drawsPages() && !transfersPages()) engineOpts.pages = 'none';
   let drawer: ReturnType<typeof pageDrawer> | null = null;
+  let background: ReturnType<typeof pageDrawer> | null = null;
   let device: string | undefined;
+  const cancel = () => {
+    background?.dispose();
+    background = null;
+  };
   const marketPage = (html: string) => {
+    cancel();
     drawer?.dispose();
     drawer = null;
     device = html;
   };
-  const drawPages: DrawPages = (pages, budget, shim) => (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, device)).draw(pages, budget);
+  const drawPages: DrawPages = async (pages, budget, shim, signal) => {
+    if (!signal) {
+      cancel();
+      return (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, device)).draw(pages, budget);
+    }
+    if (signal.aborted || device !== undefined) return { drawn: [], errors: [] };
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      return await (background ??= pageDrawer(pageUrl(engineOpts.pageBase), shim)).draw(pages, budget);
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
+  };
+  const forDocument = (req: Ask) => {
+    if (req.op !== 'load' && req.op !== 'tune' && req.op !== 'shown') return req;
+    cancel();
+    drawer?.dispose();
+    drawer = null;
+    return device === undefined ? req : { ...req, market: true };
+  };
   let shim = '';
   if (!opts.page && typeof Worker === 'function' && 'transferControlToOffscreen' in canvas) {
     const worker = new Worker(new URL('./engine-worker.ts', import.meta.url), {
@@ -56,6 +81,7 @@ export async function openEngine(
     const waiting = new Map<number, (a: Answered) => void>();
     // Worker pause answers are FIFO. A second pause may be sent before the first answer arrives.
     const paused: ((frame: number) => void)[] = [];
+    const jobs = new Map<number, AbortController>();
     let next = 0;
     const opened = new Promise<void>((resolve, reject) => {
       worker.onerror = (e) => reject(new Error(e.message || 'the engine worker did not start'));
@@ -69,10 +95,14 @@ export async function openEngine(
         if (m.moga === 'opened') return resolve();
         if (m.moga === 'failed') return reject(new Error(m.error));
         if (m.moga === 'paused') return paused.shift()?.(m.frame!);
+        if (m.moga === 'cancel-pages') return jobs.get(m.id!)?.abort();
         if (m.moga === 'draw-pages') {
-          const d = m as unknown as { id: number; pages: PageWanted[]; budget: number; shim?: string };
+          const d = m as unknown as { id: number; pages: PageWanted[]; budget: number; shim?: string; background?: boolean };
           shim ||= d.shim ?? '';
-          const pending = drawPages(d.pages, d.budget, shim);
+          const job = d.background ? new AbortController() : undefined;
+          if (job) jobs.set(d.id, job);
+          const pending = drawPages(d.pages, d.budget, shim, job?.signal);
+          if (job) void pending.finally(() => jobs.delete(d.id)).catch(() => {});
           const owner = drawer;
           const failed = () =>
             worker.postMessage({ moga: 'pages-drawn', id: d.id, drawn: [], errors: d.pages.map(({ key }) => ({ key, error: 'page unavailable' })) });
@@ -113,7 +143,7 @@ export async function openEngine(
         new Promise<Answered>((resolve) => {
           const id = next++;
           waiting.set(id, resolve);
-          worker.postMessage({ id, ask: req, bytes }, bytes ? [bytes.buffer as ArrayBuffer] : []);
+          worker.postMessage({ id, ask: forDocument(req), bytes }, bytes ? [bytes.buffer as ArrayBuffer] : []);
         }).then(failed) as Promise<{ answer: never; bytes?: Uint8Array }>,
       play: (from, follow, playId) => worker.postMessage({ moga: 'play', from, follow, playId }),
       pause: () =>
@@ -128,7 +158,7 @@ export async function openEngine(
     marketPage,
     where: 'page',
     ask: (req, bytes) =>
-      s.ask(req, bytes).then(failed) as Promise<{
+      s.ask(forDocument(req), bytes).then(failed) as Promise<{
         answer: never;
         bytes?: Uint8Array;
       }>,

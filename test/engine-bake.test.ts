@@ -15,7 +15,7 @@ const rate = { num: 10, den: 1 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** An engine and a server in memory: frames are keyed by their number, read back as one byte, "encoded" as is. */
-function world(files = new Map<string, Uint8Array>()) {
+function world(files = new Map<string, Uint8Array>(), owed = false) {
   const asked: string[] = [];
   const shown: number[] = [];
   const ask = async (req: Ask, bytes?: Uint8Array): Promise<Answered> => {
@@ -30,7 +30,7 @@ function world(files = new Map<string, Uint8Array>()) {
     return { answer: {} };
   };
   const exactly = async (req: Ask): Promise<Answered> => ({
-    answer: { width: 2, height: 1 },
+    answer: { width: 2, height: 1, pages: [{ owed }] },
     bytes: new Uint8Array([(req.at as { frame: number }).frame, 0, 0, 0, 0, 0, 0, 0]),
   });
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
@@ -196,4 +196,16 @@ test('another process can grow a frame before its watch event reaches the next P
   assert.equal(fs.readFileSync(file('a'), 'utf8'), 'abc1234567890');
   assert.equal(fs.readFileSync(file('b'), 'utf8'), 'x');
   assert.equal(within(out, 'pages', limit * 2, cacheTotal(out) + limit * 2), limit * 2 - 14);
+});
+
+test('a readback with an owed page never fills the composition cache, even when bytes arrived', async () => {
+  const { files, b, asked } = world(new Map(), true);
+  for (let f = 0; f < 10; f++) b.played(f, rate, 0, true);
+  b.rest(0, rate);
+  await sleep(900);
+  assert.ok(asked.includes('key'));
+  assert.ok(!asked.includes('encode'));
+  assert.equal(files.size, 0);
+  assert.equal(await b.show({ frame: 0, rate }), false);
+  b.stop();
 });

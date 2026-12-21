@@ -78,6 +78,8 @@ pub struct Wanted {
 /// The frames handed in, and the pages wanted by the frame drawn last.
 #[derive(Default)]
 pub struct Handed {
+    /// Web preview has its own page state and cache, including readbacks for the preview bake.
+    pub preview_pages: bool,
     held: HashMap<String, Held>,
     wanted: Vec<Wanted>,
     /// how many pages of each src the frame being drawn has asked for so far
@@ -163,11 +165,10 @@ impl Handed {
         std::mem::take(&mut self.wanted)
     }
 
-    /// The page frames `jobs` (one drawn frame's pages) would want, each as an export asks for it and named as it is
-    /// kept, for a host that bakes them ahead of being shown: a preview takes an export's frame, so one bake serves
-    /// both. Pages not kept (an http(s) src, or a folder not hashed yet) are left out. Keys are as a drawing gives
+    /// The page frames `jobs` (one drawn frame's pages) would want, each in the requested mode and named
+    /// as it is kept, for a host that bakes them ahead of being shown. Pages not kept (an http(s) src, or a folder not hashed yet) are left out. Keys are as a drawing gives
     /// them (`src#n`); nothing is held or wanted by this.
-    pub fn to_bake(&self, jobs: &[crate::OutsideJob]) -> Vec<Wanted> {
+    pub fn to_bake(&self, jobs: &[crate::OutsideJob], export: bool) -> Vec<Wanted> {
         let mut seen: HashMap<&str, usize> = HashMap::new();
         let mut out = Vec::new();
         for job in jobs {
@@ -188,7 +189,13 @@ impl Handed {
                 scale: job.scale,
                 params: &job.params,
                 duration: job.duration,
-                mode: super::Mode::Export,
+                mode: if export {
+                    super::Mode::Export
+                } else {
+                    super::Mode::Preview {
+                        budget: std::time::Duration::ZERO,
+                    }
+                },
             };
             out.push(Wanted {
                 key,
@@ -203,7 +210,7 @@ impl Handed {
                 params: job.params.clone(),
                 duration: job.duration,
                 state: super::page_state(&request),
-                names: vec![super::frame_name(&request, folder, true)],
+                names: vec![super::frame_name(&request, folder, export)],
                 owed: true,
             });
         }
@@ -252,11 +259,23 @@ impl OutsideRenderer for HandedRenderer {
         target: &wgpu::Texture,
     ) -> Result<Got, String> {
         let mut h = self.0.borrow_mut();
+        let preview;
+        let request = if h.preview_pages {
+            preview = Request {
+                mode: super::Mode::Preview {
+                    budget: std::time::Duration::ZERO,
+                },
+                ..request.clone()
+            };
+            &preview
+        } else {
+            request
+        };
         let names = match h.folders.get(request.src) {
             Some(&folder) if super::kept(request.src) => {
                 let export = request.mode == super::Mode::Export;
                 let own = super::frame_name(request, folder, export);
-                if export {
+                if export || h.preview_pages {
                     vec![own]
                 } else {
                     vec![super::frame_name(request, folder, true), own]

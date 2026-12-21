@@ -34,7 +34,12 @@ export type Baker = {
 
 type Size = { width: number; height: number };
 
-export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, exactly: (req: Ask) => Promise<Answered>, base: string): Baker {
+export function baker(
+  ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>,
+  exactly: (req: Ask, signal: AbortSignal) => Promise<Answered>,
+  base: string,
+  version = '',
+): Baker {
   const url = (p: string) => new URL(p, base).href;
   /** Frames counted and frames skipped or late, by second. */
   const seconds = new Map<number, { frames: number; slow: number }>();
@@ -49,6 +54,7 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
   let stamp: Promise<string> | null = null;
   let stampWas = '';
   let gen = 0;
+  let reading: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const stampNow = () =>
@@ -74,6 +80,8 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
 
   const stop = () => {
     gen++;
+    reading?.abort();
+    reading = undefined;
     clearTimeout(timer);
   };
 
@@ -82,7 +90,8 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
     const order = [...heavy].sort((a, b) => Math.abs(a - from / fps) - Math.abs(b - from / fps));
     // the project's files as they are now: a clip replaced since, and every key known before names an old frame
     stamp = null;
-    const s = await stampNow();
+    const s = version + (await stampNow());
+    if (run !== gen) return;
     if (s !== stampWas) {
       keys.clear();
       fetched.clear();
@@ -101,18 +110,23 @@ export function baker(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, 
         if (!key || run !== gen) return;
         // baked before (another session, or a frame that draws as another)
         if (!damaged.has(key) && (await fileOf(key))) {
+          if (run !== gen) return;
           keys.set(frame, key);
           continue;
         }
         fetched.delete(key);
-        const read = await exactly({ op: 'pixels', at });
-        const got = read.answer as { width?: number; error?: string } | null;
-        if (!read.bytes || !got?.width || run !== gen) return;
+        if (run !== gen) return;
+        reading = new AbortController();
+        const read = await exactly({ op: 'pixels', at }, reading.signal);
+        if (run !== gen) return;
+        reading = undefined;
+        const got = read.answer as { width?: number; error?: string; pages?: { owed: boolean }[] } | null;
+        if (!read.bytes || !got?.width || got.error || got.pages?.some((p) => p.owed)) return;
         const name = `${key}.rgba.z`;
         const file = (await ask({ op: 'encode', name, width: got.width }, read.bytes)).bytes;
         if (!file || run !== gen) return;
         const put = await fetch(url(`/baked/engine/${name}`), { method: 'PUT', body: file as BufferSource }).catch(() => null);
-        if (!put?.ok) return;
+        if (!put?.ok || run !== gen) return;
         keys.set(frame, key);
         damaged.delete(key);
         fetched.set(key, Promise.resolve(file));
