@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 
+// sched: upkeep via disk
 export const MIB = 2 ** 20;
 export const GIB = 2 ** 30;
 
@@ -7,11 +8,14 @@ export const GIB = 2 ** 30;
 export const IN_USE_MS = 5 * 60_000;
 
 /** What out/baked/engine/ holds. */
+// sched: ahead via disk
 export const BAKE_BUDGET = 2 * GIB;
 /** out/baked/ in a browser tab. */
+// sched: ahead via disk
 export const TAB_BUDGET = GIB;
 /** The frames `<Html>` pages gave, kept in out/baked/pages/ by the engine (engine/src/outside/cache.rs); the frames
  * used longest ago go first. */
+// sched: ahead via disk
 export const PAGE_FRAME_BUDGET = GIB;
 /** The bytes out/baked/engine/ may hold: BAKE_BUDGET, in a tab at most TAB_BUDGET. */
 export const bakeBudget = (inTab = false) => (inTab ? Math.min(BAKE_BUDGET, TAB_BUDGET) : BAKE_BUDGET);
