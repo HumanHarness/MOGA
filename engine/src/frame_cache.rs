@@ -139,6 +139,8 @@ pub struct FrameCache {
     /// the pass that copies a kept frame to a view, by the view's format
     copies: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     stats: CacheStats,
+    /// A failed eviction proved that every retained frame belongs to this edit and size.
+    full: Option<(u32, u32, wgpu::TextureFormat)>,
     /// where kept frames are also written, and read back from ([`FrameCache::keep_on_disk`])
     #[cfg(not(target_arch = "wasm32"))]
     disk: Option<disk::Disk>,
@@ -156,6 +158,7 @@ impl FrameCache {
             past: Vec::new(),
             copies: HashMap::new(),
             stats: CacheStats::default(),
+            full: None,
             #[cfg(not(target_arch = "wasm32"))]
             disk: None,
         }
@@ -178,6 +181,16 @@ impl FrameCache {
     pub fn want(&mut self, place: Place, size: (u32, u32, wgpu::TextureFormat)) {
         if self.disk.is_none() || self.holds_place(place) {
             return;
+        }
+        if self.full == Some(size) {
+            // A different account user may have returned space since the refusal.
+            let used = self
+                .ledger
+                .used()
+                .saturating_sub(self.ledger.below(Class::Later));
+            if used.saturating_add(Self::frame_bytes(size)) > self.limit() {
+                return;
+            }
         }
         let key = self.place_key(place);
         if self.kept.contains_key(&key) {
@@ -254,6 +267,7 @@ impl FrameCache {
     /// Lets every frame go: the project's files changed under their keys' stamp.
     pub fn clear(&mut self) {
         self.stats.evicted += self.kept.len() as u64;
+        self.full = None;
         self.kept.clear();
         self.places.clear();
         self.past.clear();
@@ -268,6 +282,7 @@ impl FrameCache {
         if edit == self.edit {
             return;
         }
+        self.full = None;
         let places = std::mem::take(&mut self.places);
         let mut found = match self.past.iter().position(|(e, _)| *e == edit) {
             Some(i) => self.past.remove(i).1,
@@ -422,9 +437,7 @@ impl FrameCache {
         (width, height, format): (u32, u32, wgpu::TextureFormat),
         view: Option<&wgpu::TextureView>,
     ) -> bool {
-        let bytes = u64::from(width)
-            * u64::from(height)
-            * u64::from(format.block_copy_size(None).unwrap_or(4));
+        let bytes = Self::frame_bytes((width, height, format));
         // a frame that will not be kept is drawn straight into the view: through a texture of the cache's, every
         // miss of 16 tracks of 4K in real time (one frame in 2,000 kept) cost about 4 ms more (BEAR-PC)
         if !whole || !self.room(bytes, (width, height, format)) {
@@ -490,6 +503,11 @@ impl FrameCache {
         }
     }
 
+    fn frame_bytes((width, height, format): (u32, u32, wgpu::TextureFormat)) -> u64 {
+        (u64::from(width) * u64::from(height))
+            .saturating_mul(u64::from(format.block_copy_size(None).unwrap_or(4)))
+    }
+
     /// The most the cache fills the ledger to: [`HEADROOM`] short of its budget.
     fn limit(&self) -> u64 {
         let budget = self.ledger.budget();
@@ -514,10 +532,12 @@ impl FrameCache {
                 k.edit != edit
                     || (k.texture.width(), k.texture.height(), k.texture.format()) != size
             };
-            if !self.evict(stale, false) {
+            if self.full == Some(size) || !self.evict(stale, false) {
+                self.full = Some(size);
                 return false;
             }
         }
+        self.full = None;
         true
     }
 
@@ -533,6 +553,7 @@ impl FrameCache {
         let Some(&key) = found.map(|(key, _)| key) else {
             return false;
         };
+        self.full = None;
         self.kept.remove(&key);
         self.stats.evicted += 1;
         true
@@ -949,6 +970,84 @@ mod tests {
         cache.keep_on_disk(store.clone(), "stamp-a");
         cache.set_edit(5, |_| true);
         cache
+    }
+
+    #[test]
+    fn a_full_cache_stops_rereading_the_tail_until_it_can_fit() {
+        let store = Arc::new(TestStore::default());
+        let mut gpu = renderer();
+        let format = gpu.target(16, 8).format();
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        let tail = Place {
+            at: 1799,
+            film: 1799,
+        };
+        let near = Place {
+            at: 1798,
+            film: 1798,
+        };
+        let mut writer = with_disk(&store);
+        let (_, pixels) = at_place(&mut writer, &mut gpu, &mut painter, &red, tail);
+        assert!(writer.disk.as_mut().unwrap().wait_for_write());
+        drop(writer);
+        let each = 16 * 8 * 4;
+        let budget = 2 * each * HEADROOM / (HEADROOM - 1) + 1;
+        for change in ["budget", "other user", "edit", "clear", "evict", "size"] {
+            let mut cache = with_disk(&store);
+            let ledger = cache.ledger.clone();
+            ledger.set_budget(budget);
+            let other = ledger.charge(Class::Ahead, each);
+            at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+            read_back(&mut cache, &gpu, tail, format);
+            assert!(!cache.holds_place(tail));
+            assert!(cache.holds_place(SEVEN));
+            for p in [near, tail, near, tail] {
+                cache.want(p, (16, 8, format));
+                assert!(!cache.reading_back(), "{change}: frame {}", p.film);
+            }
+            assert_eq!(cache.stats().disk.read, 1);
+            match change {
+                "budget" => ledger.set_budget(2 * budget),
+                "other user" => drop(other),
+                "edit" => {
+                    cache.set_edit(6, |_| true);
+                    read_back(&mut cache, &gpu, tail, format);
+                    assert_eq!(cache.stats().disk.missed, 1);
+                    cache.set_edit(5, |_| true);
+                    cache.clear();
+                }
+                "clear" => cache.clear(),
+                "evict" => {
+                    let more = ledger.charge(Class::Ahead, each);
+                    cache.give_way();
+                    assert!(!cache.holds_place(SEVEN));
+                    drop(more);
+                }
+                "size" => {
+                    cache.want(near, (8, 8, format));
+                    assert!(cache.reading_back());
+                    for _ in 0..500 {
+                        cache.tend(&gpu);
+                        if !cache.reading_back() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                    }
+                    assert!(!cache.reading_back());
+                    cache.clear();
+                }
+                _ => unreachable!(),
+            }
+            read_back(&mut cache, &gpu, tail, format);
+            assert_eq!(
+                at_place(&mut cache, &mut gpu, &mut painter, &red, tail),
+                (true, pixels.clone()),
+                "{change}"
+            );
+            drop(cache);
+            assert_eq!(ledger.held(Class::Later), 0);
+        }
     }
 
     #[test]
