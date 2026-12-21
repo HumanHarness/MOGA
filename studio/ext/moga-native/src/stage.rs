@@ -1394,7 +1394,17 @@ impl Stage {
         }
         // the frame that holds t, drawn at its start as an export draws it
         let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
-        frame_start(now.t, fps)
+        let frame = frame_start(now.t, fps);
+        // The card can correct across a frame edge between two close predictions.
+        // Keep the last picture until the corrected clock catches up. Sound follows
+        // the unrounded time above. A seek, restart or replacement clears last.
+        if !now.wrapped
+            && self.real_time_now()
+            && let Some((last, ..)) = &self.last
+        {
+            return frame.max(*last as f64 / fps);
+        }
+        frame
     }
 }
 
@@ -2605,3 +2615,6 @@ mod tests {
 
 #[cfg(test)]
 mod unload;
+
+#[cfg(test)]
+mod forward;

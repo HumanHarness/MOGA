@@ -68,6 +68,9 @@ const tlc = jar();
 const java = process.env.JAVA ?? 'java';
 let wrong = 0;
 const cases = [
+  { model: 'ForwardPicture', cfg: 'ForwardPicture', want: 'pass' },
+  { model: 'ForwardPicture', cfg: 'CardRollback', want: 'Forward violated' },
+  { model: 'ForwardPicture', cfg: 'HeldSeek', want: 'Fresh violated' },
   { model: 'PlayReports', cfg: 'PlayReports', want: 'pass' },
   { model: 'PlayReports', cfg: 'LateTime', want: 'NoRollback violated' },
   { model: 'PlayReports', cfg: 'LateEnd', want: 'NoFalseEnd violated' },
