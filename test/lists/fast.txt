@@ -140,6 +140,7 @@ test/export-rpc.test.ts
 test/export-sound-monkey.test.ts
 test/export-sound.test.ts
 test/extension-access.test.ts
+test/extension-panel-budget.test.ts
 test/extension-panel-schedule.test.ts
 test/extension-panel.test.ts
 test/extensions.test.ts
