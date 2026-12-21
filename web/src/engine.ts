@@ -65,7 +65,7 @@ async function engine(): Promise<Answer> {
       console.warn(`engine: ${e.message}; MOGA runs in the page`);
     }
   }
-  const [{ start, contextOf, registry }, { server }, { flush, PROJECT }, { route }] = await Promise.all([
+  const [{ start, contextOf, registry }, { server }, { PROJECT }, { route }] = await Promise.all([
     import('./moga.ts'),
     import('./serve.ts'),
     import('./store.ts'),
@@ -76,19 +76,7 @@ async function engine(): Promise<Answer> {
   route.by = (url) => (appSends(url) ? viaApp : null);
   await start(() => {}, { app: true });
   const handle = server({ registry, projectDir: PROJECT, contextOf });
-  const answer: Answer = (r, to, closed) =>
-    handle(
-      r,
-      {
-        ...to,
-        end: () => {
-          to.end();
-          // what the request wrote (a provider's key, a chat) is in the page's storage before the next one
-          void flush();
-        },
-      },
-      closed,
-    );
+  const answer: Answer = (r, to, closed) => handle(r, to, closed);
   hearWorker(answer);
   answerHere(answer);
   return answer;

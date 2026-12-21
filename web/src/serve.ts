@@ -12,7 +12,7 @@ import { bakedFile, serveBaked } from './serve-baked.ts';
 import { dataUrl, inlineMedia, mediaPaths } from './inline.ts';
 import { inlineCode } from './stage.ts';
 import fs, { written } from './node/fs.ts';
-import { ensureProject, unloadedProjects } from './store.ts';
+import { ensureProject, flush, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
@@ -88,6 +88,8 @@ class Res extends EventEmitter {
     this.flushHead();
     this.writableEnded = this.writableFinished = true;
     this.sink.end();
+    // Reads can refresh the signed-in profile. Queue incidental Home writes in request order too.
+    void flush(false);
     this.emit('finish');
     this.emit('close');
     return this;

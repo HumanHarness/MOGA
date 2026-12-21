@@ -147,6 +147,20 @@ export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = her
 const failure = (b: Extract<Reply<unknown>, { ok: false }>) =>
   Object.assign(new Error(b.error), b.ref ? { ref: b.ref } : {}, b.code ? { code: b.code, args: b.args ?? {} } : {});
 
+export const localStatus: { refresh?: (at: string) => void } = {};
+
+export function unconfirmed(at: string, name: string, ms: number, ref?: string) {
+  note('warn', `studio.op.${name}`, { ok: false, ms, ref, data: { applied: true, saved: false } });
+  if (name !== 'cloud_sync_status') localStatus.refresh?.(at);
+}
+
+function appliedResult<T>(body: Reply<T>, at: string, name: string, ms: number): T {
+  if (body.ok) return body.result;
+  if (!('applied' in body) || body.applied !== true) throw failure(body);
+  unconfirmed(at, name, ms, body.ref);
+  return body.result;
+}
+
 async function observeOp<T>(
   name: string,
   s: Win,
@@ -157,11 +171,12 @@ async function observeOp<T>(
   const at = base.of(s)();
   try {
     const body = await (await request(at)).json();
-    if (!body.ok) throw failure(body);
+    // The edit already took effect. Keep its result and let cloud_sync_status report local storage.
+    const result = appliedResult(body, at, name, Date.now() - t0);
     // the export carries the Studio's own log: it would only repeat itself
-    if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
+    if (body.ok && name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
     afterOp(name);
-    return body.result;
+    return result;
   } catch (e) {
     // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
     // never reached MOGA (the server is down, the network failed) gets a reference here
@@ -175,9 +190,10 @@ async function observeOp<T>(
 /** An operation run in a project by its id, whichever project this window is in (a Home card's cover). Its failure
  * is the caller's to note. */
 export async function rpcIn<N extends RpcName>(id: string, name: N, input: RpcInput<N>, signal?: AbortSignal): Promise<RpcResults[N]> {
-  const body = await (await requestOperation(`${server()}/p/${id}`, name, input, signal)).json();
-  if (!body.ok) throw failure(body);
-  return body.result;
+  const at = `${server()}/p/${id}`;
+  const t0 = Date.now();
+  const body = await (await requestOperation(at, name, input, signal)).json();
+  return appliedResult(body, at, name, Date.now() - t0);
 }
 
 // ---- what the operations return (see ops/registry.ts)

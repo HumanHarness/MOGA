@@ -49,7 +49,7 @@ const op = (page: Page, name: string, input: object) =>
   page.evaluate(
     async ([n, i]) => (await fetch(`/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
     [name, input] as const,
-  ) as Promise<{ ok: boolean; result: any; error?: string }>;
+  ) as Promise<{ ok: boolean; applied?: boolean; result: any; error?: string }>;
 const TABS = 'compositions/tabs.tsx';
 const SOURCE = `export default (
   <Composition id="tabs" width={1920} height={1080} fps={30} duration={2}>
@@ -126,12 +126,12 @@ test('first start with no room in storage: the tab starts in memory and says the
   await page.goto(base);
   // before #2046 boot() let opfs() (getDirectoryHandle create) throw QuotaExceededError, and the tab did not start
   await started(page, 30_000);
-  assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  assert.equal((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).applied, true);
   assert.equal((await localCopy(page))?.state, 'memory', 'the Studio says 未保存到本机');
 });
 
 test(
-  'a little room in storage at the first start: the tab starts, edits answer ok, the status says they are only in the tab, and a reload loses them',
+  'a little room in storage at the first start: the tab starts, edits are applied without confirmation, the status says they are only in the tab, and a reload loses them',
   { timeout: 120_000 },
   async (t) => {
     const { ctx, page, cdp, said } = await tab();
@@ -141,8 +141,9 @@ test(
     await page.goto(base);
     await started(page);
     const made = await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE });
-    assert.ok(made.ok, made.error);
-    assert.ok((await say(page, 'one', 'never stored')).ok);
+    assert.equal(made.ok, false);
+    assert.equal(made.applied, true);
+    assert.equal((await say(page, 'one', 'never stored')).applied, true);
     assert.match((await source(page))!, /never stored/);
     await page.waitForTimeout(4000);
     assert.doesNotMatch((await stored(page)) ?? '', /never stored/, 'not in storage');
@@ -166,7 +167,7 @@ test('storage fills during work: the edit stays in memory, is lost on reload, an
   assert.ok(await until(async () => (await stored(page))?.includes('id="one"') ?? false), 'the composition is stored');
   // room for nothing more
   await quota(cdp, await usage(page));
-  assert.ok((await say(page, 'one', 'while full')).ok, 'the edit answers ok');
+  assert.equal((await say(page, 'one', 'while full')).applied, true);
   await page.waitForTimeout(5000);
   assert.doesNotMatch((await stored(page)) ?? '', /while full/, 'not in storage');
   assert.ok(said.some((s) => s.includes('could not save')));
@@ -178,7 +179,7 @@ test('storage fills during work: the edit stays in memory, is lost on reload, an
   assert.ok(await until(async () => (await localCopy(page))?.state === 'stored'), 'and the status says so');
   // and full again, then the tab reloads before there is room: that edit is gone
   await quota(cdp, await usage(page));
-  assert.ok((await say(page, 'two', 'lost on reload')).ok);
+  assert.equal((await say(page, 'two', 'lost on reload')).applied, true);
   await page.waitForTimeout(2000);
   await page.reload();
   await started(page);
@@ -196,7 +197,7 @@ test('a tab with edits storage refused warns before it is closed or reloaded', {
   assert.ok(await until(async () => (await stored(page)) !== null));
   await touch(page);
   await quota(cdp, await usage(page));
-  assert.ok((await say(page, 'one', 'unsaved')).ok);
+  assert.equal((await say(page, 'one', 'unsaved')).applied, true);
   await page.waitForTimeout(4000);
   let asked = false;
   page.on('dialog', (d) => {
@@ -222,26 +223,14 @@ test('closing the tab right after an edit: how often the edit is in storage on r
   for (let i = 0; i < N; i++) {
     const v = `close-${i}`;
     assert.ok((await say(page, 'one', v)).ok);
-    // closed at once: the operation's answer comes before its mirror is done
+    // No polling, delay or normal close warning before reopening.
     await page.close();
     page = await ctx.newPage();
     await page.goto(base);
     await started(page);
     if (!((await source(page)) ?? '').includes(v)) lost.push(v);
   }
-  t.diagnostic(`lost ${lost.length} of ${N} edits closed at once: ${lost.join(', ')}`);
-  // how long after an edit answers it is in storage
-  const waits: number[] = [];
-  for (let i = 0; i < 5; i++) {
-    const v = `timed-${i}`;
-    assert.ok((await say(page, 'one', v)).ok);
-    const t0 = Date.now();
-    await until(async () => (await stored(page))?.includes(v) ?? false, 10_000);
-    waits.push(Date.now() - t0);
-  }
-  t.diagnostic(`an answered edit reached storage after ${waits.join(', ')} ms`);
-  // the answer to an edit does not wait for storage: some may be lost, the project is never broken
-  assert.match((await source(page)) ?? '', /<Text id="one"/);
+  assert.deepEqual(lost, []);
 });
 
 test('site data cleared (all of it) while the tab is open: operations stop, and the open tab writes its project back', { timeout: 120_000 }, async (t) => {
@@ -331,7 +320,7 @@ test('two tabs, one refused by storage: both edits of different texts stay; of t
   assert.ok(await until(async () => !!(await source(b))));
   // a's edit is refused by storage; b's later edits of the same text and of another are stored once there is room
   await quota(cdp, await usage(a));
-  assert.ok((await say(a, 'one', 'from a, earlier')).ok);
+  assert.equal((await say(a, 'one', 'from a, earlier')).applied, true);
   await a.waitForTimeout(4000);
   await quota(cdp, undefined);
   assert.ok((await say(b, 'one', 'from b, later')).ok);
@@ -365,12 +354,14 @@ test('a tab frozen in the background right after an edit: the mirror, in the eng
   const lock = await reader.evaluateHandle(
     () => new Promise<() => void>((ready) => void navigator.locks.request('moga-opfs', () => new Promise<void>((release) => ready(release)))),
   );
-  assert.ok((await say(page, 'one', 'frozen')).ok);
+  const reply = say(page, 'one', 'frozen');
+  assert.ok(await until(async () => (await source(page))?.includes('text="frozen"') ?? false));
   await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
   await lock.evaluate((release) => release());
   await reader.waitForTimeout(3000);
   // Chromium freezes the page's tasks, not the engine worker the mirror runs in (web/src/engine-worker.ts)
   assert.match((await stored(reader)) ?? '', /text="frozen"/, 'stored while the page is frozen');
   await cdp.send('Page.setWebLifecycleState', { state: 'active' });
+  assert.ok((await reply).ok);
   assert.match((await source(page)) ?? '', /text="frozen"/);
 });
