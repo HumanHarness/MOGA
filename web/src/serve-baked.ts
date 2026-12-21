@@ -30,6 +30,10 @@ export function serveBaked(f: string, res: Res, head = false) {
   }
   void readRange(fs, f, 0, size - 1).then(
     (b) => {
+      if (b.byteLength !== size) {
+        res.writeHead(500, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+        return res.end('Short baked frame');
+      }
       res.writeHead(200, headers);
       res.end(Buffer.from(b));
     },

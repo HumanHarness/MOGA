@@ -111,5 +111,32 @@ test('baked frames stay in browser storage, before and after a reload', { timeou
   assert.deepEqual(await frames(page), first);
   assert.deepEqual(await metadata(), firstMetadata);
   assert.equal(baked(await inStorage(page)).length, 2, 'after a reload, still in storage');
+  // A second writer can shorten the OPFS file after the worker cached its size.
+  const short = await page.evaluate(
+    async ({ path, name }) => {
+      let dir = await navigator.storage.getDirectory();
+      for (const part of path.split('/').filter(Boolean).slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+      const handle = await dir.getFileHandle(name);
+      const original = await (await handle.getFile()).arrayBuffer();
+      const replace = async (data: ArrayBuffer) => {
+        const w = await handle.createWritable();
+        await w.write(data);
+        await w.close();
+      };
+      const url = '/baked/engine/' + name;
+      try {
+        await replace(original.slice(0, -1));
+        const head = await fetch(url, { method: 'HEAD' });
+        const r = await fetch(url);
+        return [head.status, head.headers.get('content-length'), r.status, r.headers.get('content-length'), (await r.arrayBuffer()).byteLength];
+      } finally {
+        await replace(original);
+      }
+    },
+    { path: baked(held).find((p) => p.endsWith(NAMES[0]!))!, name: NAMES[0]! },
+  );
+  assert.deepEqual(short.slice(0, 4), [200, '4096', 500, null]);
+  assert.notEqual(short[4], 4095);
+  assert.deepEqual(await frames(page), first);
   assert.deepEqual(errors, []);
 });
