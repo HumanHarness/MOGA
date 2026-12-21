@@ -92,8 +92,16 @@ agent's MCP server and the command line each counted on the whole. Each process 
 home, one file a process (`<home>/memory/<pid>.json`: `pid`, `mib`, `what`, `at`; `ops/memory-ledger.ts`), written
 whole whenever what it holds changes and removed as it exits, and its pool is the budget less what the other live
 processes hold (display and core counts cache this for one second). A file whose process is gone is removed by whoever reads it next; display
-and core counts omit reports older than six hours. A job's first page is still always granted, so a full device slows work
-down rather than stopping it.
+and core counts omit reports older than six hours. One emergency first page per shared account keeps work moving when the pool is full.
+An immutable claim with prefix `f-` holds its full estimate, 973 MiB for a Chromium page or
+1280 MiB for a stage. At most one such grant is live across all processes and isolates. Every
+additional page needs ordinary room. Losing contenders withdraw before retry. A video reserves
+its encoder and pages in the same synchronous attempt before starting the child. On refusal it
+returns the encoder reservation. Standalone pages hold their grant until close and only ordinary
+pages may stay warm. A render worker uses its existing grant. Effect callers retry at most 50
+times at 100 ms intervals, interruptibly. Synchronous callers get `media/memory` immediately.
+A missing account cannot issue an emergency grant. These limits cover cooperating drawing
+pages. They do not cap native first frames, the separate proxy fallback or process RSS.
 
 Node borrowers and the native account publish an immutable `<pid>.<MiB>.<nonce>.claim` before
 validating an increase. Node uses UUIDs. A nonce starting with `e-` identifies an engine grant and

@@ -47,7 +47,10 @@ for await (const op of createInterface({input: process.stdin})) {
       if (!/Not enough memory/.test(error.message)) throw error;
     }
   }
-  else if (op === 'pages') release = holdPages('page', 2).release;
+  else if (op === 'pages') {
+    try { release = holdPages('page', 2).release; }
+    catch (error) { if (error.code!=='media/memory') throw error; }
+  }
   else if (op === 'now') release = holdMemory(0.0625, { class: 'now' });
   else if (op !== 'status' && !release) release = holdMemory(0.0625);
   console.log(JSON.stringify({ granted: !!release, held: poolState().held }));
@@ -278,4 +281,28 @@ test('a real native session and Node contend for the last 64 MiB and recover aft
   assert.equal((await peer.run('take')).granted, true);
   await peer.run('release');
   assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('one emergency page across processes, including a stale owner, crash and replacement', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-page-'));
+  const dir = path.join(home, 'memory');
+  fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ memory: 1.5 }));
+  const peers = [borrower(home), borrower(home)];
+  try {
+    const results = await Promise.all(peers.map((p) => p.run('pages')));
+    assert.ok(results.filter((x) => x.granted).length <= 1);
+    const i = results[1].granted ? 1 : 0;
+    const owner = peers[i]!,
+      other = peers[1 - i]!;
+    if (!results[i]!.granted) assert.ok((await owner.run('pages')).granted);
+    fs.utimesSync(path.join(dir, owner.pid + '.json'), 1, 1);
+    assert.equal((await other.run('pages')).granted, false);
+    await owner.stop();
+    assert.ok((await other.run('pages')).granted);
+    await other.run('release');
+    assert.deepEqual(fs.readdirSync(dir), []);
+  } finally {
+    await Promise.all(peers.map((p) => p.stop()));
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

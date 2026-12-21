@@ -9,7 +9,7 @@ import { connectProxies } from './proxy-service.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Server } from 'node:http';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { encoderR } from './render-encoder.ts';
 import type { Browser, Page } from 'playwright';
 import { Effect, Exit, Cause, Schedule, Scope } from 'effect';
 import { createStageHandler, listen } from './stage-server.ts';
@@ -21,15 +21,15 @@ import { MATTE, openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
 import type { Compiled, Range } from '../core/types.ts';
 import { errorCode } from '../core/error-code.ts';
-import { ffmpeg, startFfmpeg } from './ffmpeg.ts';
 // the contact sheet and look's sheet (the tab's are web/src/sheet.ts)
 import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
 import { soundReport, type SoundReport } from '../core/sound-track.ts';
-import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, imagePipeArgs, type Crop, type Encode } from './encode.ts';
+import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium, letGo } from './chromium.ts';
-import { drained, JobRunner, leasePages, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
+import { holdPages, leasePages, pageRetry } from './memory-lease.ts';
+import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 export { RenderError };
@@ -90,7 +90,6 @@ export type VideoOptions = {
   view?: EngineView;
   onFrame?: Progress;
 };
-type Encoder = ChildProcessWithoutNullStreams & { finished: Promise<{ code: number | null; stderr: string }> };
 
 /** How long ffmpeg may go without taking a frame it is offered, and how long it may take to finish once it has them
  * all, before the render fails instead of waiting for ever. */
@@ -176,12 +175,16 @@ export class Renderer extends JobRunner {
   private warm = new Map<string, { page: StagePage; timer: ReturnType<typeof setTimeout> }>();
   private shown = new WeakMap<Page, { key: string; compiled: Compiled; media: string }>();
 
-  async page(target: Target, theme?: Theme, { scale = 1, preview }: { scale?: number; preview?: StagePreview } = {}): Promise<StagePage> {
+  async page(target: Target, theme?: Theme, options: { scale?: number; preview?: StagePreview } = {}): Promise<StagePage> {
+    return this.openPage(target, theme, options.scale ?? 1, options.preview, false);
+  }
+
+  private async openPage(target: Target, theme: Theme | undefined, scale: number, preview: StagePreview | undefined, prepaid: boolean): Promise<StagePage> {
     const c = this.project.compiled(target);
     const q = stageQuery(target, theme, preview);
     const key = JSON.stringify([q.toString(), scale]);
     const media = mediaStamp(this.project.dir);
-    const kept = this.warm.get(key);
+    const kept = !prepaid && this.warm.get(key);
     if (kept) {
       this.warm.delete(key);
       clearTimeout(kept.timer);
@@ -195,23 +198,35 @@ export class Renderer extends JobRunner {
       }
       await kept.page.close().catch(() => {});
     }
-    const open = async () =>
-      checkGrading(await this.browser(), c).newPage({ viewport: { width: c.meta.width, height: c.meta.height }, deviceScaleFactor: scale });
-    const p = (await open().catch(async (e: Error) => {
-      if (!/has been closed|disconnected/i.test(e.message)) throw e;
-      // the browser went away between asks: start a new one, once
-      this.launched = null;
-      this.starting = null;
-      return open();
-    })) as StagePage;
-    p.errors = [];
-    p.on('pageerror', (e) => p.errors.push(e.message));
-    await p.goto(`${this.baseUrl}/runtime/stage.html?${q}`);
-    // flat: no compositing layer per layer, whose tiles Chromium keeps or lowers: a frame is the same whatever came before
-    await p.evaluate(() => (document.documentElement.classList.add('flat'), window.ready));
-    // a pin's page (an export's frozen version) and a code layer's (its clock runs on between calls) close after use
-    if (!this.project.isPinned(target.composition) && !hasCode(c)) this.shown.set(p, { key, compiled: c, media });
-    return p;
+    // A render worker already owns a scoped page. A standalone page keeps its
+    // own grant while warm and returns it on close, including browser crashes.
+    const lease = prepaid ? undefined : holdPages('page', 1);
+    let created: StagePage | undefined;
+    try {
+      const open = async () =>
+        checkGrading(await this.browser(), c).newPage({ viewport: { width: c.meta.width, height: c.meta.height }, deviceScaleFactor: scale });
+      const p = (await open().catch(async (e: Error) => {
+        if (!/has been closed|disconnected/i.test(e.message)) throw e;
+        // the browser went away between asks: start a new one, once
+        this.launched = null;
+        this.starting = null;
+        return open();
+      })) as StagePage;
+      created = p;
+      if (lease) p.once('close', lease.release);
+      p.errors = [];
+      p.on('pageerror', (e) => p.errors.push(e.message));
+      await p.goto(`${this.baseUrl}/runtime/stage.html?${q}`);
+      // flat: no compositing layer per layer, whose tiles Chromium keeps or lowers: a frame is the same whatever came before
+      await p.evaluate(() => (document.documentElement.classList.add('flat'), window.ready));
+      // a pin's page (an export's frozen version) and a code layer's (its clock runs on between calls) close after use
+      if (lease && !lease.emergency && !this.project.isPinned(target.composition) && !hasCode(c)) this.shown.set(p, { key, compiled: c, media });
+      return p;
+    } catch (e) {
+      await created?.close().catch(() => {});
+      lease?.release();
+      throw e;
+    }
   }
   // Loads the target as it is now into a stage page that showed an earlier version of it; false when it could not.
   private async reload(p: StagePage, q: URLSearchParams, theme: Theme | undefined, c: Compiled, preview?: StagePreview): Promise<boolean> {
@@ -272,11 +287,11 @@ export class Renderer extends JobRunner {
 
   // ---------------------------------------------------------------- resources (Effect)
   // A stage page, closed when the scope ends. scale < 1 renders the same layout at fewer pixels.
-  pageR(target: Target, theme?: Theme, scale = 1, preview?: StagePreview): Effect.Effect<StagePage, RenderError, Scope.Scope> {
+  pageR(target: Target, theme?: Theme, scale = 1, preview?: StagePreview, prepaid = false): Effect.Effect<StagePage, RenderError, Scope.Scope> {
     return Effect.acquireRelease(
-      attempt('open stage page', () => this.page(target, theme, { scale, preview })),
+      attempt('open stage page', () => (prepaid ? this.openPage(target, theme, scale, preview, true) : this.page(target, theme, { scale, preview }))),
       (p) => Effect.promise(() => this.release(p)),
-    );
+    ).pipe(Effect.retry(pageRetry));
   }
   // A frame grabber on the stage (ops/frame-grab.ts), closed when the scope ends; where one cannot be had, or for
   // fewer pixels than the composition's (a grabber's capture ignores the device scale), a stage page and its
@@ -299,44 +314,14 @@ export class Renderer extends JobRunner {
         (g) => Effect.promise(() => g?.close() ?? Promise.resolve()),
       );
       if (grab) return (n: number, quality: number) => grab.frame(n, quality);
-      const p = yield* this.pageR(target, theme, scale, preview);
+      const p = yield* this.pageR(target, theme, scale, preview, true);
       return async (n: number, quality: number) => {
         await p.evaluate(([x, m]) => ((document.documentElement.style.background = m), window.renderFrameIndex(x)), [n, alpha ? '' : MATTE] as const);
         return alpha ? p.screenshot({ type: 'png', omitBackground: true }) : p.screenshot({ type: 'jpeg', quality });
       };
     });
   }
-  // An ffmpeg encoder fed JPEG frames on stdin (PNG with alpha); killed if the scope ends before it finishes.
-  encoderR(out: string, fps: number, fast: boolean, e?: Encode, o: { alpha?: boolean; crop?: Crop } = {}): Effect.Effect<Encoder, RenderError, Scope.Scope> {
-    const args = imagePipeArgs(out, fps, fast, e, o);
-    return Effect.acquireRelease(
-      Effect.try({
-        try: () => {
-          fs.mkdirSync(path.dirname(out), { recursive: true });
-          const ff = startFfmpeg(
-            'ffmpeg',
-            () =>
-              // sched: asked via memory
-              spawn(ffmpeg(), args, { windowsHide: true }) as Encoder,
-          );
-          let stderr = '';
-          ff.on('error', (e) => (stderr += e.message));
-          ff.stderr.on('data', (d) => (stderr += d));
-          // a cancelled job kills ffmpeg while a frame is on its way: the broken pipe is the cancel, not a server crash
-          ff.stdin.on('error', () => {});
-          ff.finished = new Promise((r) => ff.on('close', (code) => r({ code: code ?? 1, stderr })));
-          return ff;
-        },
-        catch: (error) => new RenderError({ ...errorCode(error), message: String(error) }),
-      }),
-      // wait for the killed encoder to exit, so a cancel that returns has nothing left running
-      (ff) =>
-        Effect.promise(async () => {
-          if (ff.exitCode === null && ff.signalCode === null) ff.kill('SIGKILL');
-          await ff.finished;
-        }),
-    );
-  }
+  encoderR = encoderR;
 
   // ---------------------------------------------------------------- programs (Effect)
   // Render frames [range) into the frame cache, on up to `workers` pages in parallel.
@@ -348,6 +333,7 @@ export class Renderer extends JobRunner {
       scale: number;
       quality: number;
       workers: number;
+      bookedPages?: number;
       /** frames as PNGs that keep their transparency */
       alpha?: boolean;
       preview?: StagePreview;
@@ -401,7 +387,11 @@ export class Renderer extends JobRunner {
         ).pipe(Effect.retry(Schedule.recurs(1))); // a crashed page gets one fresh page
       };
       const run = (n: number) => Effect.all([...Array(n).keys()].map(renderWorker), { concurrency: n, discard: true });
-      if (todo.length) yield* Effect.scoped(Effect.flatMap(leasePages('page', Math.min(o.workers, Math.ceil(todo.length / 10))), run));
+      if (todo.length) {
+        const want = Math.min(o.workers, Math.ceil(todo.length / 10));
+        if (o.bookedPages) yield* run(Math.min(o.bookedPages, want));
+        else yield* Effect.scoped(Effect.flatMap(leasePages('page', want), run));
+      }
       if (rendered) yield* Effect.promise(() => cache.settle().catch(() => undefined));
       o.onFrame?.(frames.length, frames.length);
       return { files: keys.map(file), rendered, cached: frames.length - rendered };
@@ -445,7 +435,11 @@ export class Renderer extends JobRunner {
       const chromium = Effect.scoped(
         Effect.gen({ self: this }, function* () {
           const crop = frameCrop(c.meta.width, c.meta.height, o.scale ?? 1, o.crop);
-          const ff = yield* this.encoderR(partial, c.meta.fps, fast, o.encode, { alpha: o.alpha, crop });
+          const ff = yield* this.encoderR(partial, c.meta.fps, fast, o.encode, {
+            alpha: o.alpha,
+            crop,
+            workers: Math.min(o.workers ?? 3, Math.ceil(total / 10)),
+          });
           const feed = (async () => {
             for (let k = 0; k < total; k++) {
               while (!files[k]) {
@@ -463,6 +457,7 @@ export class Renderer extends JobRunner {
             scale: o.scale ?? 1,
             quality: fast ? 80 : 95,
             workers: o.workers ?? 3,
+            bookedPages: ff.pages.n,
             alpha: o.alpha,
             onFrame: o.onFrame,
             onFile: (k, f) => {

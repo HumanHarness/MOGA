@@ -36,3 +36,9 @@ starvation bound under permanent contention. The model treats a successful scan 
 one observation. The tests separately replace a claim between directory reads and
 check a native child against a Node process in both orders. The unit represents
 admission only. Forced work and the RSS of a process are outside this invariant.
+
+Pages models three requests for the emergency page when ordinary room is spent.
+Each has one retry. A failed attempt relinquishes its encoder reservation before waiting.
+Check OneEmergency, NoWaitHolding and eventual cleanup under fair steps, including crash
+and cancellation. PerCall admits multiple emergency pages and must fail OneEmergency.
+Termination includes explicit refusal. This does not prove starvation freedom or RSS bounds.

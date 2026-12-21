@@ -44,9 +44,9 @@ const alive = (pid: number) => {
 const claimName = /^(\d+)\.(\d+)\.([a-f0-9-]+)\.claim$/;
 const active = new Set<string>();
 const started = Date.now() - (process.uptime?.() ?? 0) * 1000;
-function publish(amount: number) {
+function publish(amount: number, prefix = '') {
   fs.mkdirSync(dir(), { recursive: true });
-  const file = path.join(dir(), `${process.pid}.${amount}.${crypto.randomUUID()}.claim`);
+  const file = path.join(dir(), `${process.pid}.${amount}.${prefix}${crypto.randomUUID()}.claim`);
   fs.writeFileSync(file, '', { flag: 'wx' });
   active.add(file);
   return file;
@@ -197,6 +197,28 @@ export function reserveChild(mib: number): () => void {
   } catch {
     /* forced work still appears in the compatibility report */
   }
+  return reservation(mib, file);
+}
+
+// Emergency pages share one place across processes and isolates. Publish the full
+// cost before checking contenders. Crashes leave an ordinary reclaimable claim.
+export function reserveFirstPage(mib: number): (() => void) | undefined {
+  let file: string | undefined;
+  try {
+    file = publish(mib, 'f-');
+    const contenders = () => fs.readdirSync(dir()).filter((n) => claimName.exec(n)?.[3].startsWith('f-'));
+    const alone = () => {
+      const names = contenders();
+      return names.length === 1 && names[0] === path.basename(file!);
+    };
+    if (alone() && alone()) return reservation(mib, file);
+  } catch {
+    // No writable account, no permission to grow.
+  }
+  if (file) withdraw(file);
+}
+
+function reservation(mib: number, file?: string) {
   reserved += mib;
   say();
   let live = true;

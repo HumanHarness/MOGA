@@ -2,8 +2,8 @@
 // is the budget ops/memory.ts decides (the person's cap, else half the machine) less the Studio's own share, counted in
 // MiB, with a synchronous check and claim per borrowing. Before, each job asked pagesFor for its share of the whole budget, so
 // several running at once could each count on all of it.
-// - A lease asks for up to `want` pages of a kind. The first is always granted, so every job goes on (it takes its
-//   share when there is one, and none when the pool is spent); each one more only while the pool has its share then.
+// - A lease asks for up to `want` pages of a kind. One emergency first page per account keeps work moving.
+//   Every further page needs an ordinary permit.
 // - Leases are scoped (Effect.acquireRelease): what a job took goes back when it ends, fails or is stopped.
 // - The pool follows the budget: a cap changed in Settings resizes it at the next lease.
 // - The budget is the device's, shared by every MOGA process on it (#2102): the pool is the budget less what the other
@@ -14,7 +14,7 @@
 //   from a small reserve past the pool rather than refused. A process borrows for the children it starts: their memory
 //   is its own holding.
 import { availableGiB, COST, MIB_PER_GIB, NOW_RESERVE_GIB, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
-import { claimMiB, countedMiB, holdingNow, others, othersMiB, reserveChild, reservedMiB } from './memory-ledger.ts';
+import { claimMiB, countedMiB, holdingNow, others, othersMiB, reserveChild, reserveFirstPage, reservedMiB } from './memory-ledger.ts';
 
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
 
@@ -93,7 +93,10 @@ export function takePages(kind: PageKind, want: number, budget?: number) {
   const cost = COST[kind];
   const releases: Array<() => void> = [];
   const first = tryTake(mib(cost.base + cost.each), budget);
-  if (!first) return { n: 1, releases: [reserveChild(mib(cost.base + cost.each))] };
+  if (!first) {
+    const release = reserveFirstPage(mib(cost.base + cost.each));
+    return release ? { n: 1, releases: [release], emergency: true } : undefined;
+  }
   releases.push(first);
   let n = 1;
   for (; n < Math.max(1, want); n++) {
@@ -101,7 +104,7 @@ export function takePages(kind: PageKind, want: number, budget?: number) {
     if (!release) break;
     releases.push(release);
   }
-  return { n, releases };
+  return { n, releases, emergency: false };
 }
 
 /** The pool and what is held of it, and what the device's other MOGA processes hold, in GiB. */
