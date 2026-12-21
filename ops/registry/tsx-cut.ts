@@ -15,6 +15,7 @@ import type { Operation } from '../operation.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { tsxOf } from './tsx-read.ts';
 import { checked } from './tsx-ops.ts';
+import { refused } from '../../core/error-code.ts';
 
 const COMPOSITION = { type: 'string', description: 'The track composition (compositions/<name>.tsx), by name' };
 const CLIP = { type: 'string', description: 'The clip, by id (<track>/<id> when two tracks hold that id)' };
@@ -34,9 +35,9 @@ function trackFile(ctx: Context, i: { composition: string }, op: string): { rel:
 function played(ctx: Context, tree: TsxTree, name: string) {
   const { clip } = clipOf(tree, name);
   const f = findElement(tree, `${tree.root[0]!.id}/${clip.track}/${clip.id}`);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   const src = sourceOf(f.el);
-  if ('why' in src) throw new Error(src.why);
+  if ('why' in src) throw refused(src);
   const file = path.join(ctx.project.dir, src.file);
   if (!fs.existsSync(file)) throw new Error(`${src.file}, which \`${clip.id}\` plays, is not in the project`);
   const seconds = ((clip.to - clip.from) / fpsOf(tree)) * src.speed;

@@ -28,6 +28,7 @@ import { accept, batches, changes, loadChanges, openCompare, rollback, sourceOf,
 import { CompareBar, comparing, inChat, inline, InlineCompare, target } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped } from '../scope';
+import { errorWords } from './error-words';
 import { spot } from '../ui/spot';
 
 /** An operation in words, as a version or a notice names what it did (studio/locales/op.yml, one for every operation
@@ -185,7 +186,7 @@ export async function revertChange(c: Commit, s: Scope) {
     const units = (all?.units ?? []).filter((u) => inScope(u, s));
     if (units.length) await w.run(() => rollback(c.parent!, c.id, units));
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tell(errorWords(e)));
   }
 }
 

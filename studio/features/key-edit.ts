@@ -50,12 +50,12 @@ export const focusedKey = scopedComputed(() => {
   return x && s ? { p, x, s } : null;
 });
 
-/** The hollow diamond at the playhead: the picked value has no keyframe there, and the playhead is on the element. */
+/** The hollow diamond at the playhead: the picked value has no keyframe there. */
 export const ghost = scopedComputed(() => {
   const p = params();
   const n = filtered();
   const x = n ? p?.params.find((v) => v.name === n) : undefined;
-  if (!p || !x?.keyable || playhead() < p.start - 1e-6 || playhead() > p.end + 1e-6 || stopHere(p, x)) return null;
+  if (!p || !x?.keyable || stopHere(p, x)) return null;
   return { p, x };
 });
 

@@ -80,8 +80,8 @@ const FIT_INPUT = {
   type: 'object',
   description: "Smooth a run of a number's keyframes into fewer: count (or tolerance) of them kept, each curve a fitted speed curve",
   properties: {
-    from: { type: 'number', minimum: 0, description: "The run's first keyframe (seconds from the element's start); default the first" },
-    to: { type: 'number', minimum: 0, description: "The run's last keyframe; default the last" },
+    from: { type: 'number', description: "The run's first keyframe (seconds from the element's start, may be negative); default the first" },
+    to: { type: 'number', description: "The run's last keyframe (seconds from the element's start, may be negative); default the last" },
     count: { type: 'integer', minimum: 2, description: 'How many keyframes the run keeps, its first and last included (default 3)' },
     tolerance: { type: 'number', exclusiveMinimum: 0, description: "Instead of count: as few as keep within this much of the old motion (the value's unit)" },
     smooth: { type: 'boolean', description: 'false: the speed may change at a kept keyframe (a closer fit, a kink there). Default true' },
@@ -191,9 +191,12 @@ export const rpcInputs = {
       name: { type: 'string', description: 'The value by the name its page or component reads it (element_params name)' },
       names: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'With t and to: several values, their keyframes at t moved together' },
       value: { description: 'Its value: a number, a colour (a token like "{md.sys.color.primary}" or #hex), true or false, a text or one of its options' },
-      t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: set the keyframe there" },
+      t: {
+        type: 'number',
+        description: "A moment, seconds from the element's start (may be negative or past end, as in After Effects): set the keyframe there",
+      },
       remove: { type: 'boolean', description: 'With t: take the keyframe at t away' },
-      to: { type: 'number', minimum: 0, description: "With t: move the keyframe at t to this moment (seconds from the element's start)" },
+      to: { type: 'number', description: "With t: move the keyframe at t to this moment (seconds from the element's start, may be negative or past end)" },
       ease: {
         description:
           'With t (or ts): the curve into the keyframe: [x1, y1, x2, y2], "linear", a spring token, { bounce, dur }, a named curve ("outBack(1.7)") or an ease token',
@@ -201,7 +204,7 @@ export const rpcInputs = {
       split: { type: 'boolean', description: 'With t and no value: add a keyframe at t holding the value there, the motion unchanged' },
       ts: {
         type: 'array',
-        items: { type: 'number', minimum: 0 },
+        items: { type: 'number' },
         minItems: 1,
         description: "With ease: several keyframes' moments (seconds from the element's start), each eased the same, in one change",
       },
@@ -383,7 +386,7 @@ export const rpcInputs = {
       },
       composition,
       element: { type: 'string', description: 'The element id or name' },
-      t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: answer each value there too (now)" },
+      t: { type: 'number', description: "A moment, seconds from the element's start (may be negative or past end): answer each value there too (now)" },
       stops: { type: 'boolean', description: 'false: leave out every stop and the keys (with t, just each value there: a small answer for a long baked path)' },
     },
   },

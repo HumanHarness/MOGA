@@ -150,7 +150,7 @@ export const noteInputs = {
           properties: {
             element: { type: 'string' },
             value: { type: 'string', description: "The value keyed (element_params' name)" },
-            t: { type: 'number', minimum: 0, description: "The keyframe's time, seconds from the element's start" },
+            t: { type: 'number', description: "The keyframe's time, seconds from the element's start (may be negative or past end)" },
           },
         },
         description: 'Keyframes it is about, as move_keyframes names them: its time then follows them (docs/decisions/feedback.md §3)',

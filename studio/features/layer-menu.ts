@@ -8,6 +8,7 @@ import { exportDestination } from './folder';
 import { deliverExport } from './export-delivery';
 import { startPublishLayer } from './publish';
 import { tsxState } from './tsx-open';
+import { errorWords } from './error-words';
 
 export function layerMenu(element: string): MenuEntries {
   const { phase, path, flight, queue } = tsxState();
@@ -28,7 +29,7 @@ export function layerMenu(element: string): MenuEntries {
       const { file } = await rpc('pack_layer', { ...selection, ...dest }, w);
       await w.run(() => deliverExport(file));
     } catch (e) {
-      w.run(() => tellError((e as Error).message, e));
+      w.run(() => tellError(errorWords(e), e));
     }
   }
   return [

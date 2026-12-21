@@ -17,6 +17,7 @@ import { op } from '../api';
 import { open } from '../panels';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
 import { viewOnlyNow } from './read-only';
+import { errorWords } from './error-words';
 
 export const rigFocus = scoped<{ file: string; id: string } | null>(null);
 export function showRig(id: string) {
@@ -192,7 +193,7 @@ export function NewControl(p: { el?: TsxEl; done: () => void }) {
             p.done();
           });
         },
-        (e) => w.run(() => tell(String(e))),
+        (e) => w.run(() => tell(errorWords(e))),
       );
   }
   return (
