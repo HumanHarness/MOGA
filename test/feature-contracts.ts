@@ -31,6 +31,18 @@ const service: Delivery = {
   recovery: 'Refresh from the Hub and report failure to the person before retrying.',
 };
 export const contracts = {
+  cache: {
+    keep: 'Checking local frames preserves the project, history and disk eviction order.',
+    overwrite: 'Only a current sample can replace coverage for this window and composition.',
+    retry: 'Check the latest visible names again after a timeout or a missed write.',
+    offline: 'Read local disk files even when the room is disconnected.',
+    permission: 'The Studio asks about frame names in the current project cache only.',
+    undo: 'The query creates no history entry.',
+    recovery: 'Clear unverified spans and sample again. Close the watcher on project change.',
+    journey: 'timeline-cache',
+    model: 'formal/cache-strip/CacheStrip',
+    monkey: 'timeline-cache',
+  },
   document: {
     ...room,
     keep: 'Independent files, keys and distinct item ids.',
@@ -229,6 +241,7 @@ export const contracts = {
 // "external" is available to the person's MCP client but not to a model inside a chat.
 type Access = Partial<Record<Surface, string>>;
 export const reviewed = {
+  cache: { person: 'cached_frames' },
   document: {
     person: [
       'link_codebase put_token import_tokens put_tool_panel remove_tool_panel accept_rule rename mark_example',

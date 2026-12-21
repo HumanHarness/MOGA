@@ -9,12 +9,12 @@
 //! only, so writing never holds up the drawing thread or grows without bound, and is written the next time it is
 //! shown. Reads and decodes are on another.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 pub use super::DiskStats;
 use super::Place;
@@ -25,8 +25,8 @@ use super::Place;
 pub trait Store: Send + Sync {
     /// The bytes kept as `name`, if any; a read counts as a use, so the frame is among the last to go.
     fn get(&self, name: &str) -> Option<Vec<u8>>;
-    /// Keeps `bytes` as `name`, whole or not at all, within the store's budget.
-    fn put(&self, name: &str, bytes: &[u8]);
+    /// Keeps `bytes` as `name`, returning true only on a successful write.
+    fn put(&self, name: &str, bytes: &[u8]) -> bool;
 }
 
 /// Frames kept in a folder, at most `budget` bytes of them: past it the frames used longest ago go, down to four
@@ -58,29 +58,35 @@ impl Store for Folder {
         Some(bytes)
     }
 
-    fn put(&self, name: &str, bytes: &[u8]) {
+    fn put(&self, name: &str, bytes: &[u8]) -> bool {
         use crate::outside::cache::{LOW_WATER, folder_bytes, prune};
         if std::fs::create_dir_all(&self.dir).is_err() {
-            return;
+            return false;
         }
         // counted before the first write, so it is not counted twice
         let mut held = self.bytes.lock().expect("folder bytes");
         let total = held.get_or_insert_with(|| folder_bytes(&self.dir));
         let path = self.dir.join(name);
         let part = self.dir.join(format!("{name}.{}.part", std::process::id()));
+        let previous = path.metadata().map_or(0, |m| m.len());
         if std::fs::write(&part, bytes).is_err() || std::fs::rename(&part, &path).is_err() {
             let _ = std::fs::remove_file(&part);
-            return;
+            return false;
         }
-        *total += bytes.len() as u64;
+        *total = total.saturating_sub(previous) + bytes.len() as u64;
         if *total > self.budget {
             *total = prune(&self.dir, (self.budget as f64 * LOW_WATER) as u64);
+            return path.is_file();
         }
+        true
     }
 }
 
 /// Frames copied back from the GPU or queued to be written, at most: each holds a frame's pixels (33 MB at 4K).
 pub const IN_FLIGHT: usize = 3;
+
+/// The names [`Disk`] remembers as on disk at most (about 3 MB of them): far more frames than a bake budget holds.
+const WRITTEN_MOST: usize = 1 << 16;
 
 /// The file a frame kept under `key` is written to, for the project's files as `stamp` names them, at the texture's
 /// size and format.
@@ -118,6 +124,8 @@ struct Write {
 /// A frame to read: its key, where it shows, the composition it was asked in, its file, and its size.
 struct Read {
     key: u128,
+    /// the file was written whole under this name, as far as this cache knows when asking: missing, it was pruned
+    kept: bool,
     place: Place,
     edit: u128,
     name: String,
@@ -127,6 +135,10 @@ struct Read {
 /// A frame read: what was asked, and its pixels when the store had it whole.
 pub(crate) struct Loaded {
     pub key: u128,
+    /// see [`Read::kept`]
+    kept: bool,
+    /// the file it was read from
+    name: String,
     pub place: Place,
     pub edit: u128,
     pub size: (u32, u32, wgpu::TextureFormat),
@@ -142,9 +154,14 @@ pub(crate) struct Disk {
     in_flight: Arc<AtomicUsize>,
     /// files asked for and not yet read, or found missing (asked again only under another stamp)
     asked: HashSet<String>,
-    /// files written under this stamp, by key: kept frames not to write again
-    written: HashMap<u128, String>,
-    written_count: Arc<AtomicUsize>,
+    /// files written or read whole, under any stamp: frames not to write again. A stamp the project's files come back
+    /// to (a file changed, then changed back) names the same files, so they are not forgotten when the stamp moves.
+    written: HashSet<String>,
+    /// files queued to be written and not yet put, by name; the writer sends each name back once put (`put`)
+    writing: HashSet<String>,
+    put: Receiver<(String, bool)>,
+    /// reads asked and not yet answered
+    pending: usize,
     pub stats: DiskStats,
     writer: Option<std::thread::JoinHandle<()>>,
 }
@@ -154,21 +171,19 @@ impl Disk {
         let (writes, write_rx) = channel::<Write>();
         let (reads, read_rx) = channel::<Read>();
         let (loaded_tx, loaded) = channel::<Loaded>();
+        let (put_tx, put) = channel();
         let in_flight = Arc::new(AtomicUsize::new(0));
-        let written_count = Arc::new(AtomicUsize::new(0));
         let writer = {
-            let (store, in_flight, written) =
-                (store.clone(), in_flight.clone(), written_count.clone());
+            let (store, in_flight) = (store.clone(), in_flight.clone());
             // sched: later via disk (the files go to the preview's bake budget, out/baked/engine/)
             std::thread::Builder::new()
                 .name("moga frame cache write".into())
                 .spawn(move || {
-                    while let Ok(w) = write_rx.recv() {
-                        if let Some(bytes) = encode(&w) {
-                            store.put(&w.name, &bytes);
-                            written.fetch_add(1, Ordering::Relaxed);
-                        }
+                    while let Ok(mut w) = write_rx.recv() {
+                        let kept = encode(&mut w, Duration::from_secs(5))
+                            .is_some_and(|bytes| store.put(&w.name, &bytes));
                         in_flight.fetch_sub(1, Ordering::Relaxed);
+                        let _ = put_tx.send((w.name, kept));
                     }
                 })
                 .ok()
@@ -184,6 +199,8 @@ impl Disk {
                     });
                     let loaded = Loaded {
                         key: r.key,
+                        kept: r.kept,
+                        name: r.name,
                         place: r.place,
                         edit: r.edit,
                         size: r.size,
@@ -201,20 +218,20 @@ impl Disk {
             loaded,
             in_flight,
             asked: HashSet::new(),
-            written: HashMap::new(),
-            written_count,
+            written: HashSet::new(),
+            writing: HashSet::new(),
+            put,
+            pending: 0,
             stats: DiskStats::default(),
             writer,
         }
     }
 
-    /// The project's files now stand as `stamp` names them: frames are named anew, and none written before is
-    /// counted as written.
+    /// The project's files now stand as `stamp` names them: frames are named anew, and asked for again.
     pub fn set_stamp(&mut self, stamp: &str) {
         if stamp != self.stamp {
             self.stamp = stamp.to_owned();
             self.asked.clear();
-            self.written.clear();
         }
     }
 
@@ -231,7 +248,8 @@ impl Disk {
             return;
         }
         let name = name(key, &self.stamp, width, height, format);
-        if self.written.get(&key) == Some(&name) {
+        self.settle();
+        if self.writing.contains(&name) || self.written.contains(&name) {
             return;
         }
         if self.in_flight.load(Ordering::Relaxed) >= IN_FLIGHT {
@@ -263,7 +281,7 @@ impl Disk {
             texture.size(),
         );
         let submitted = gpu.queue.submit([enc.finish()]);
-        let (tell, done) = sync_channel(1);
+        let (tell, done) = channel();
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
             let _ = tell.send(r.is_ok());
         });
@@ -281,7 +299,18 @@ impl Disk {
             self.in_flight.fetch_sub(1, Ordering::Relaxed);
             return;
         }
-        self.written.insert(key, name);
+        // asked for before it was written (and found missing then): asked again once it goes from memory
+        self.asked.remove(&name);
+        self.writing.insert(name);
+    }
+
+    /// Counts `name` as on disk: not written again. Past [`WRITTEN_MOST`] names the oldest are not told apart and all
+    /// are forgotten, a frame written again at worst.
+    fn mark_written(&mut self, name: String) {
+        if self.written.len() >= WRITTEN_MOST {
+            self.written.clear();
+        }
+        self.written.insert(name);
     }
 
     /// Asks for the frame kept under `key`, to show at `place` while the composition stands as `edit` names it, at
@@ -300,33 +329,102 @@ impl Disk {
         if !self.asked.insert(name.clone()) {
             return;
         }
-        let _ = self.reads.send(Read {
+        self.settle();
+        let kept = self.written.contains(&name) && !self.writing.contains(&name);
+        let read = Read {
             key,
+            kept,
             place,
             edit,
             name,
             size,
-        });
+        };
+        if self.reads.send(read).is_ok() {
+            self.pending += 1;
+        }
     }
 
-    /// The frames read since the last call, whole or missed.
+    /// Whether reads asked for are not answered yet.
+    pub fn reading(&self) -> bool {
+        self.pending > 0
+    }
+
+    fn finish(&mut self, (name, kept): (String, bool)) -> bool {
+        self.writing.remove(&name);
+        if kept {
+            self.stats.written += 1;
+            self.mark_written(name);
+        }
+        kept
+    }
+
+    fn settle(&mut self) {
+        while let Ok(result) = self.put.try_recv() {
+            self.finish(result);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn wait_for_write(&mut self) -> bool {
+        let result = self
+            .put
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        self.finish(result)
+    }
+
+    // The pressure test submits one frame at a time. The GPU timeout belongs to encode:
+    // a successful copy can still be in the store when that interval expires.
+    #[cfg(test)]
+    pub(super) fn wait_for_frame(&mut self, name: &str, deadline: Instant) -> bool {
+        assert!(self.writing.contains(name), "no write queued for {name}");
+        let remaining = || deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining().is_zero(), "write pass expired at {name}");
+        let result = match self
+            .put
+            .recv_timeout(remaining().min(Duration::from_secs(5)))
+        {
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                eprintln!("still waiting for {name} to be written");
+                self.put.recv_timeout(remaining())
+            }
+            result => result,
+        }
+        .unwrap_or_else(|err| panic!("write of {name}: {err}"));
+        assert_eq!(result.0, name);
+        self.finish(result)
+    }
+
+    /// The frames read since the last call, whole or missed. A read asked under another stamp is left out: it is of
+    /// files since changed, and taken in it would show (and be written as) a frame of the files as they were.
     pub fn take_loaded(&mut self) -> Vec<Loaded> {
-        self.stats.written = self.written_count.load(Ordering::Relaxed) as u64;
+        self.settle();
         let mut out = vec![];
         while let Ok(l) = self.loaded.try_recv() {
+            self.pending = self.pending.saturating_sub(1);
             let (w, h, f) = l.size;
             let file = name(l.key, &self.stamp, w, h, f);
+            if l.name != file {
+                continue;
+            }
             if l.px.is_some() {
                 self.stats.read += 1;
                 // read again if it goes from memory and is asked for again
                 self.asked.remove(&file);
+                // and not written again when it is shown: the file it came from is the one it would be written to
+                self.mark_written(file);
             } else {
                 self.stats.missed += 1;
-                // one written here may only have been on its way: asked again later. Any other stays missing, so
-                // a stretch never kept is not asked for again every frame.
-                if self.written.get(&l.key) == Some(&file) {
+                if self.written.contains(&file) || self.writing.contains(&file) {
+                    // written here, if only on its way when asked: asked again later
                     self.asked.remove(&file);
+                    if l.kept && !self.writing.contains(&file) {
+                        // written whole before it was asked for, and gone: the folder let it go past its budget, so
+                        // it is written again the next time it is shown
+                        self.written.remove(&file);
+                    }
                 }
+                // any other stays missing, so a stretch never kept is not asked for again every frame
             }
             out.push(l);
         }
@@ -345,15 +443,21 @@ impl Drop for Disk {
 }
 
 /// The frame `w` copied back, as MOG2: None when its copy failed.
-fn encode(w: &Write) -> Option<Vec<u8>> {
-    // the copy is done, and its map's callback run, once its submission is
+fn encode(w: &mut Write, timeout: Duration) -> Option<Vec<u8>> {
+    // Share the export readback limit across the submission and its callback. Drop joins this worker.
+    let start = Instant::now();
     w.device
         .poll(wgpu::PollType::Wait {
             submission_index: w.submitted.clone(),
-            timeout: None,
+            timeout: Some(timeout),
         })
         .ok()?;
-    if !w.done.try_recv().unwrap_or(false) {
+    // Another thread polling the device may have taken the callback but not run it yet.
+    if !w
+        .done
+        .recv_timeout(timeout.saturating_sub(start.elapsed()))
+        .ok()?
+    {
         return None;
     }
     let row = (w.width * 4) as usize;
@@ -369,4 +473,126 @@ fn encode(w: &Write) -> Option<Vec<u8>> {
     };
     w.buffer.unmap();
     Some(crate::baked::encode(&w.name, &px, w.width as usize))
+}
+
+#[test]
+fn submission_done_before_the_map_callback() {
+    let gpu = super::tests::renderer();
+    let (tell, mut write) = pending_write(&gpu);
+    let (mapped, ready) = channel();
+    write
+        .buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |r| {
+            mapped.send(r.is_ok()).unwrap();
+        });
+    let wait = Duration::from_secs(5);
+    gpu.device
+        .poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(wait),
+        })
+        .unwrap();
+    assert!(ready.recv_timeout(wait).unwrap());
+    // The submission is complete. Hold back delivery to the writer until it has started waiting.
+    let (tx, rx) = channel();
+    // sched: exempt test-only worker simulating delayed map delivery
+    std::thread::scope(|scope| {
+        scope.spawn(move || tx.send(encode(&mut write, wait)).unwrap());
+        assert_eq!(
+            rx.recv_timeout(Duration::from_millis(50)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        );
+        tell.send(true).unwrap();
+        assert!(rx.recv_timeout(wait).unwrap().is_some());
+    });
+}
+
+#[cfg(test)]
+fn pending_write(gpu: &crate::gpu::Renderer) -> (Sender<bool>, Write) {
+    let (tell, done) = channel();
+    let write = Write {
+        device: gpu.device.clone(),
+        buffer: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }),
+        done,
+        submitted: None,
+        name: name(1, "stamp", 1, 1, wgpu::TextureFormat::Rgba8Unorm),
+        width: 1,
+        height: 1,
+    };
+    (tell, write)
+}
+
+#[test]
+#[ignore = "holds a real write past the five-second readback limit"]
+fn slow_store_confirms_the_frame_after_readback() {
+    struct SlowStore(super::tests::TestStore);
+
+    impl Store for SlowStore {
+        fn get(&self, name: &str) -> Option<Vec<u8>> {
+            self.0.get(name)
+        }
+
+        fn put(&self, name: &str, bytes: &[u8]) -> bool {
+            std::thread::sleep(Duration::from_millis(5500));
+            self.0.put(name, bytes)
+        }
+    }
+
+    let gpu = super::tests::renderer();
+    let target = gpu.target(16, 8);
+    let name = name(1, "stamp", 16, 8, target.format());
+    let store = Arc::new(SlowStore(Default::default()));
+    let mut disk = Disk::new(store.clone(), "stamp");
+    disk.keep(&gpu, 1, &target);
+    assert!(disk.wait_for_frame(&name, Instant::now() + Duration::from_secs(15)));
+    assert_eq!(disk.stats.written, 1);
+    assert!(disk.writing.is_empty());
+    drop(disk);
+    assert!(store.get(&name).is_some());
+}
+
+#[test]
+fn stalled_map_releases_writer() {
+    let gpu = super::tests::renderer();
+    let disk = Disk::new(Arc::new(super::tests::TestStore::default()), "stamp");
+    let outstanding = disk.in_flight.clone();
+    for result in [Some(false), None] {
+        let (tell, write) = pending_write(&gpu);
+        if let Some(ok) = result {
+            tell.send(ok).unwrap();
+        }
+        drop(tell);
+        outstanding.fetch_add(1, Ordering::Relaxed);
+        disk.writes.as_ref().unwrap().send(write).unwrap();
+        assert!(!disk.put.recv_timeout(Duration::from_secs(2)).unwrap().1);
+        assert_eq!(outstanding.load(Ordering::Relaxed), 0);
+    }
+    let (tell, write) = pending_write(&gpu);
+    outstanding.fetch_add(1, Ordering::Relaxed);
+    disk.writes.as_ref().unwrap().send(write).unwrap();
+    let result = disk.put.recv_timeout(std::time::Duration::from_secs(7));
+    drop(tell);
+    drop(disk);
+    assert_eq!(outstanding.load(Ordering::Relaxed), 0);
+    assert!(!result.unwrap().1);
+}
+
+#[test]
+fn destroyed_device_does_not_confirm_a_pending_map() {
+    let gpu = super::tests::renderer();
+    let (tell, mut write) = pending_write(&gpu);
+    write
+        .buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tell.send(r.is_ok());
+        });
+    gpu.device.destroy();
+    assert!(encode(&mut write, Duration::from_secs(5)).is_none());
 }

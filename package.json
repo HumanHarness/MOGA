@@ -57,6 +57,7 @@
     "verify:camera-focus": "node formal/camera-focus/check.mjs",
     "verify:tsx": "node formal/tsx/check.mjs",
     "verify:bake-cache": "node formal/bake-cache/check.mjs",
+    "verify:frame-disk": "node formal/frame-disk/check.mjs",
     "verify:frame-plan": "node formal/frame-plan/check.mjs",
     "verify:gpu-slots": "node formal/gpu-slots/check.mjs",
     "verify:keys": "node formal/keys/check.mjs",

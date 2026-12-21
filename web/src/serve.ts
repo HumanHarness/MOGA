@@ -296,7 +296,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
     // a frame the engine preview baked (ops/engine-baked.ts), read from storage; its PUT and the stamp its key takes
     // are the handler's (server/http.ts)
     const baked = bakedFile(u, w.method, o.projectDir);
-    if (baked) return serveBaked(baked, res);
+    if (baked) return serveBaked(baked, res, w.method === 'HEAD');
     if (u.pathname === '/footage') {
       // a video layer's still for one frame, decoded here (media.ts)
       const src = (u.searchParams.get('src') ?? '').replace(/^\//, '');
