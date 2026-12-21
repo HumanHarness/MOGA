@@ -53,6 +53,8 @@ pub struct Playback {
     playing: bool,
     /// when playing started, on the host's clock: set by the first draw playing
     started: Option<Duration>,
+    /// Latest accepted display prediction within this play, independent of card corrections.
+    target: Option<Duration>,
     /// whether the clips of the first half second were cued since the last play
     cued: bool,
     /// plays round from the end to the start, never stopping
@@ -85,18 +87,23 @@ impl Playback {
         }
     }
 
+    fn reset_clock(&mut self) {
+        self.started = None;
+        self.target = None;
+        self.laps = 0;
+        self.paced = None;
+    }
+
     /// Shows `t` (seconds) while paused; playing, plays on from it.
     pub fn seek(&mut self, t: f64) {
         self.from = t.max(0.0);
-        self.started = None;
-        self.paced = None;
+        self.reset_clock();
         self.read = Default::default();
     }
 
     /// Plays from where the play started again, with its clips cued again (a play asked while playing).
     pub fn restart(&mut self) {
-        self.started = None;
-        self.paced = None;
+        self.reset_clock();
         self.cued = false;
         self.read = Default::default();
     }
@@ -112,8 +119,7 @@ impl Playback {
             return false;
         }
         self.playing = playing;
-        self.started = None;
-        self.paced = None;
+        self.reset_clock();
         // a new play starts at the pace its frames allowed last, rather than catch up to it over half a second of
         // holds
         self.pace = self.aim;
@@ -131,6 +137,21 @@ impl Playback {
     /// How fast exact playing's film runs, as a fraction of its rate.
     pub fn pace(&self) -> f64 {
         if self.pace > 0.0 { self.pace } else { 1.0 }
+    }
+
+    /// Plays on a clock outside the host's, while playing in real time: the film is at `t` at `clock` on the host's
+    /// clock, by that one (the sound card's, which the sound plays by: #2227). The next [`Self::now`] at `clock`
+    /// answers `t` for a new target (old or repeated predictions are ignored), and if that clock stops telling, the host's runs on from it. Exact playing keeps its own pace.
+    pub fn follow(&mut self, clock: Duration, t: f64) {
+        if !self.playing || self.paced.is_some() || self.target.is_some_and(|last| clock <= last) {
+            return;
+        }
+        let ahead = t - self.from;
+        self.started = Some(if ahead >= 0.0 {
+            clock.saturating_sub(Duration::from_secs_f64(ahead))
+        } else {
+            clock + Duration::from_secs_f64(-ahead)
+        });
     }
 
     /// When on the host's clock the film reaches `t` playing at its present pace, once a draw has started the play.
@@ -173,6 +194,11 @@ impl Playback {
         if !self.playing {
             return now;
         }
+        // A prediction can move earlier or give way to the render instant.
+        // Keep elapsed time measured from started, and never charge exact
+        // playing for the same interval twice when predictions recover.
+        let clock = clock.max(self.target.unwrap_or(clock));
+        self.target = Some(clock);
         let started = *self.started.get_or_insert(clock);
         let mut t = self.from + clock.saturating_sub(started).as_secs_f64();
         if self.looping {
@@ -203,8 +229,7 @@ impl Playback {
         now.t = t;
         if t >= duration {
             self.playing = false;
-            self.started = None;
-            self.paced = None;
+            self.reset_clock();
             self.from = duration;
             now.ended = true;
         }
@@ -578,6 +603,73 @@ mod tests {
         assert_eq!(p.now(secs(9.0), 4.0, None).t, 4.0);
     }
 
+    /// Real-time playing on the sound card's clock (#2227): a card that runs 0.1 % fast against the display's clock
+    /// is followed, every frame drawn is the one the card is at, and the film never jumps; when the card stops
+    /// telling, the display's clock runs on from where it was.
+    #[test]
+    fn real_time_playing_follows_the_sound_cards_clock() {
+        let mut p = Playback::new();
+        p.seek(2.0);
+        p.set_playing(true);
+        let start = secs(10.0);
+        let card = |clock: f64| 2.0 + (clock - 10.0) * 1.001;
+        let mut last = 2.0;
+        // 5 minutes at 60 Hz
+        for k in 0..60 * 300 {
+            let clock = 10.0 + k as f64 / 60.0;
+            if k > 0 {
+                p.follow(secs(clock), card(clock));
+            }
+            let now = p.now(secs(clock), 1000.0, None);
+            assert!(
+                (now.t - card(clock)).abs() < 1e-6,
+                "{k}: {} against {}",
+                now.t,
+                card(clock)
+            );
+            assert!(
+                now.t >= last && now.t - last < 2.0 / 60.0,
+                "{k}: jumped from {last} to {}",
+                now.t
+            );
+            last = now.t;
+        }
+        assert!(
+            p.started().is_some_and(|s| s < start),
+            "the card ran ahead of the display"
+        );
+        // the card stops telling: the display's clock goes on from where the card left it
+        let clock = 10.0 + 300.0;
+        let at = p.now(secs(clock), 1000.0, None).t;
+        let later = p.now(secs(clock + 1.0), 1000.0, None).t;
+        assert!((later - at - 1.0).abs() < 1e-9);
+    }
+
+    /// The card may say a time just before the play's start (its first buffer leaves before the first frame shows):
+    /// the film holds at the start until then.
+    #[test]
+    fn a_card_before_the_start_holds_the_film_there() {
+        let mut p = Playback::new();
+        p.seek(1.0);
+        p.set_playing(true);
+        p.now(secs(5.0), 10.0, None);
+        p.follow(secs(5.01), 0.99);
+        assert_eq!(p.now(secs(5.01), 10.0, None).t, 1.0);
+        assert!((p.now(secs(5.03), 10.0, None).t - 1.01).abs() < 1e-9);
+    }
+
+    /// Exact playing keeps its own pace: the card's clock does not move it.
+    #[test]
+    fn exact_playing_does_not_follow_a_card() {
+        let rate = Rate { num: 30, den: 1 };
+        let mut p = Playback::new();
+        p.set_playing(true);
+        p.now(secs(0.0), 10.0, Some((0, rate)));
+        p.now(secs(0.02), 10.0, Some((0, rate)));
+        p.follow(secs(0.02), 5.0);
+        assert!(p.now(secs(0.03), 10.0, Some((0, rate))).t < 0.1);
+    }
+
     #[test]
     fn a_seek_while_playing_plays_on_from_there() {
         let mut p = Playback::new();
@@ -791,3 +883,6 @@ mod tests {
         assert_eq!(p.cue(&mut painter, &comp, 0.0, until), Some(true));
     }
 }
+
+#[cfg(test)]
+mod targets;

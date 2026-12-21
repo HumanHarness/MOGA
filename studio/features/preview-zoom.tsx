@@ -31,7 +31,7 @@ import { underlay } from './zoom-underlay';
 import { viewable } from '../api';
 import { bind, here, scoped } from '../scope';
 import { pressing } from '../background';
-import { stageFrame } from './preview-stage';
+import { stageFrame } from './stage-page';
 import {
   frame,
   MAX_ZOOM,

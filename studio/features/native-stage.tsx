@@ -25,6 +25,7 @@ import { bind, here } from '../scope';
 
 type Rate = { num: number; den: number };
 type Loaded = {
+  seq?: number;
   width: number;
   height: number;
   fps: number;
@@ -71,9 +72,9 @@ const makeStage = () =>
     {
       cached: CacheBatch;
       loaded: Loaded;
-      error: { message: string };
-      time: { t: number; boxes?: EngineBox[]; viewpoint?: number };
-      ended: Record<string, never>;
+      error: { message: string; seq?: number };
+      time: { t: number; plays?: number; boxes?: EngineBox[]; viewpoint?: number };
+      ended: { plays?: number };
       shown: { request: number; t: number };
       answer: Answer;
       waiting: { waiting: boolean };
@@ -172,7 +173,6 @@ export function EngineView(props: {
 }) {
   const w = here();
   let strip: ReturnType<typeof watchCache> | undefined;
-  let disposed = false;
   const load = signal<string | null>(null);
   const t = signal(0);
   /** how many plays were asked: each starts the renderer's clock again from `t`, the same time too (Home while playing
@@ -213,7 +213,12 @@ export function EngineView(props: {
   let hidden: string[] = [];
   const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
   // in the window's scope, after an await too
-  const say = (m: object) => w.run(() => props.onMessage(JSON.stringify(m)));
+  let closed = false;
+  // Rust stamps events before frame.emit queues them. Check before changing the renderer's own state.
+  const stale = (id?: number) => closed || (id !== undefined && id !== untracked(plays));
+  const say = (m: object) => {
+    if (!closed) w.run(() => props.onMessage(JSON.stringify(m)));
+  };
 
   // requests of the renderer's protocol session, each answered once by its id
   let nextAsk = 0;
@@ -373,7 +378,7 @@ export function EngineView(props: {
       } catch {
         return;
       }
-      if (disposed) return;
+      if (closed) return;
       if (m.type === 'load') {
         seq = m.seq;
         loaded = m;
@@ -400,7 +405,7 @@ export function EngineView(props: {
             w,
           );
         }
-        load.set(`${strip ? 'strip-' + generation : (m.seq ?? 0)} ${sourceUrl(m)}`);
+        load.set(`${strip ? `strip-${generation}:${m.seq ?? 0}` : (m.seq ?? 0)} ${sourceUrl(m)}`);
       } else if (m.type === 'frame') {
         playing.set(false);
         now = m.t ?? 0;
@@ -445,7 +450,7 @@ export function EngineView(props: {
   queueMicrotask(() => say({ type: 'hello', engine: true }));
   cleanup(() =>
     w.run(() => {
-      disposed = true;
+      closed = true;
       strip?.close();
       props.release?.(ref);
       for (const [, p] of waiting) p.fail(new Error('stage closed'));
@@ -470,6 +475,7 @@ export function EngineView(props: {
       viewpoint={props.viewpoint?.() ?? null}
       onCached={bind((batch: CacheBatch) => strip?.sample(batch))}
       onLoaded={bind(async (d: Loaded) => {
+        if (closed || (d.seq !== undefined && d.seq !== (seq ?? 0))) return;
         meta = d;
         stageNames(d.media ?? null);
         say({
@@ -489,12 +495,15 @@ export function EngineView(props: {
         // drawn after it asks no answer (`frame` without `request`), so nothing else would tell
         if (follow.length) await sayFollowed();
       })}
-      onError={bind((d: { message: string }) => say({ type: 'error', seq, message: d.message }))}
+      onError={bind((d: { message: string; seq?: number }) => {
+        if (d.seq === undefined || d.seq === (seq ?? 0)) say({ type: 'error', seq, message: d.message });
+      })}
       onShown={bind(async (d: { request: number; t: number }) => {
         if (follow.length) await sayFollowed();
         say({ type: 'shown', ...d });
       })}
-      onTime={bind((d: { t: number; boxes?: EngineBox[]; viewpoint?: number }) => {
+      onTime={bind((d: { t: number; plays?: number; boxes?: EngineBox[]; viewpoint?: number }) => {
+        if (stale(d.plays)) return;
         now = d.t;
         say(
           d.boxes && follow.length
@@ -515,7 +524,8 @@ export function EngineView(props: {
       onWaiting={bind((d: { waiting: boolean }) => say({ type: 'waiting', waiting: d.waiting }))}
       // an <Html> page the page server could not draw, or the page server itself: told as the engine page tells it
       onUnplayable={bind((d: { src: string; message: string; html: true; failed: true }) => say({ type: 'unplayable', ...d }))}
-      onEnded={bind(() => {
+      onEnded={bind((d: { plays?: number }) => {
+        if (stale(d?.plays)) return;
         playing.set(false);
         now = meta?.duration ?? now;
         t.set(now);

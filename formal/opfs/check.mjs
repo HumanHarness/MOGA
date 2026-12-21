@@ -1,14 +1,13 @@
 // Model-checks formal/opfs/OpfsMirror.tla with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below); formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 /** What each config gives on the code as it is at the sync commit (see .agents/skills/verify-opfs-mirror). */
 const EXPECT = {
   // the code: operations refuse a deleted project (moga.ts), the mirror removes a gone folder first (store.ts
-  // flushOnce), and boot gives the start project its moga.json again (store.ts boot): both rules hold
+  // mirrorPaths), and boot gives the start project its moga.json again (store.ts boot): both rules hold
   OpfsMirror: 'pass',
   // the code before those three (894f7cd): a write after the start project is deleted brings its folder back without
   // moga.json, and every start fails
@@ -22,6 +21,31 @@ const EXPECT = {
 };
 
 check(here, 'OpfsMirror', EXPECT, [
+  {
+    module: 'ProjectMirror',
+    expect: {
+      ProjectMirror: 'pass',
+      EmptyReceipt: 'BackgroundDurable violated',
+      SerialMirror: 'CanStart violated',
+      GlobalReceipt: 'Independent violated',
+      ExpiredReceipt: 'FreshWait violated',
+      EarlyUnlock: 'LockHeld violated',
+      Overtake: 'Latest violated',
+    },
+  },
+  {
+    module: 'Acknowledgement',
+    expect: { Acknowledgement: 'pass', EarlyReply: 'Durable violated', SilentWriter: 'Durable violated' },
+  },
+  {
+    module: 'LazyRead',
+    expect: {
+      LazyRead: 'pass',
+      LazyBefore: 'DeletedStaysGone violated',
+      LazyFileOnly: 'DeletedStaysGone violated',
+      LazyUnlocked: 'DeletedStaysGone violated',
+    },
+  },
   {
     module: 'TabRecovery',
     expect: {

@@ -17,7 +17,7 @@
 (*    file in, opfs-writer.ts), so a file in OPFS is old or new, never cut;*)
 (*  - removing a path from OPFS (store.ts removeOpfs, removeEntry          *)
 (*    recursive), assumed whole or not at all.                             *)
-(* The mirror (store.ts flushOnce) takes the touched paths one at a time,  *)
+(* The mirror (store.ts mirrorPaths) takes the touched paths one at a time,  *)
 (* so the tab can end between any two of them.                             *)
 (***************************************************************************)
 EXTENDS FiniteSets
@@ -26,7 +26,7 @@ CONSTANTS
     Others,      \* the project's files other than moga.json: a chat (chats/<id>.json), the history (history/commits.jsonl)
     GuardGone,   \* TRUE: an operation refuses to run in a project whose moga.json is gone (moga.ts registry.runOp)
     BootRepairs, \* TRUE: boot writes moga.json again when the folder has files but no moga.json (store.ts boot, #568)
-    DirFirst     \* TRUE: the mirror removes what is gone before it writes, a folder before what was in it (store.ts flushOnce)
+    DirFirst     \* TRUE: the mirror removes what is gone before it writes, a folder before what was in it (store.ts mirrorPaths)
 
 Json == "moga.json"
 Files == {Json} \cup Others
@@ -101,7 +101,7 @@ Delete ==
     /\ touched' = touched \cup {Dir}
     /\ UNCHANGED <<opfs, tab>>
 
-(* store.ts flushOnce(), one touched path: a path gone from memory is       *)
+(* store.ts mirrorPaths(), one touched path: a path gone from memory is       *)
 (* removed from OPFS (the folder with everything in it); a file is written; *)
 (* the folder, when it exists again, has each of its files written.         *)
 MirrorFile(f) ==

@@ -8,16 +8,18 @@ import type { CloudSyncStatus } from '../../core/cloud-rpc.ts';
 import { uiLangTag } from '../store';
 
 /** Whether something of the project is only in this tab. */
-export const onlyHere = (s: CloudSyncStatus | null | undefined) => s?.local?.state === 'memory' || s?.local?.state === 'unsaved';
+export const onlyHere = (s: CloudSyncStatus | null | undefined) =>
+  s?.local?.state === 'pending' || s?.local?.state === 'memory' || s?.local?.state === 'unsaved';
 
 /** The rail's word when something is only in this tab: it comes before any word about the cloud. */
-export function localWord(s: CloudSyncStatus | null | undefined): { label: string; icon: IconName; bad: true } | null {
-  return onlyHere(s) ? { label: tr('cloud.rail_local'), icon: 'cloud-alert', bad: true } : null;
+export function localWord(s: CloudSyncStatus | null | undefined): { label: string; icon: IconName; bad: boolean } | null {
+  return onlyHere(s) ? { label: tr('cloud.rail_local'), icon: 'cloud-alert', bad: s?.local?.state !== 'pending' } : null;
 }
 
 /** What the rail's tooltip and the panel say of it: why, and what keeps the changes. */
 export function localLine(s: CloudSyncStatus | null | undefined): string | null {
   const l = s?.local;
+  if (l?.state === 'pending') return tr('cloud.local_pending');
   if (l?.state === 'memory') return tr('cloud.local_memory');
   if (l?.state === 'unsaved') return tr('cloud.local_unsaved', { n: (l.files?.length ?? 0) + (l.elsewhere ?? 0) });
   return null;
