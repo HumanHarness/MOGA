@@ -232,9 +232,13 @@ export async function serveEngine(
     if (paging || noPages || (!playingNow && !pages.some((p) => p.owed))) return;
     paging = true;
     try {
-      // playing, the frame shown's pages that were kept come from their files, and only the others are drawn ahead
-      const fromFile = playingNow && kept ? await kept.fromKept(pages.filter((p) => p.owed)) : [];
-      const rest = fromFile.length ? pages.filter((p) => !fromFile.some((k) => k.key === p.key)) : pages;
+      // A paused seek to a kept page need not wake the page server. Playback also asks
+      // ahead for pages already on screen. The canvas painter checks its own cache.
+      const owed = pages.filter((p) => p.owed);
+      const server = (opts.pages ?? 'server') === 'server';
+      const fromFile = (playingNow || server) && kept ? await kept.fromKept(owed) : [];
+      const wanted = playingNow || !server ? pages : owed;
+      const rest = fromFile.length ? wanted.filter((p) => !fromFile.some((k) => k.key === p.key)) : wanted;
       const drawn = rest.length ? await bring(playingNow ? rest.map(ahead) : rest, playingNow ? 12 : 120) : [];
       // the desktop app's Chromium still downloading (server/pages.ts): asked again in a second, drawn without pages
       if (drawn === WAITING) {

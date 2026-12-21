@@ -28,6 +28,48 @@ test('a late page catches up with the last paused seek only', async (t) => {
   let engine: object;
   stub(globalThis, 'testEngine', () => engine);
   const rate = { num: 30, den: 1 };
+  const served: number[] = [];
+  const files: number[] = [];
+  const shown = new Set<number>();
+  const name = (n: number) => n.toString(16).padStart(32, '0');
+  stub(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/api/pages')) {
+      const { pages } = JSON.parse(String(init?.body));
+      served.push(pages[0].frame);
+      const meta = new TextEncoder().encode(JSON.stringify({ pages: [{ ...pages[0], offset: 0, len: 4 }] }));
+      const body = new Uint8Array(meta.length + 12);
+      new DataView(body.buffer).setUint32(0, meta.length, true);
+      new DataView(body.buffer).setUint32(4 + meta.length, 4, true);
+      body.set(meta, 4);
+      return new Response(body);
+    }
+    if (url.endsWith(name(2) + '.rgba.z')) return new Response(null, { status: 404 });
+    return new Response(new Uint8Array([1]));
+  });
+  engine = {
+    handle(msg: string) {
+      const { op, at, frame } = JSON.parse(msg);
+      if (op === 'draw') {
+        const page = { key: 'hud', src: 'hud.html', frame: at.frame, names: [name(at.frame)], width: 1, height: 1, owed: !shown.has(at.frame) };
+        return { json: JSON.stringify({ pages: [page, { ...page, key: 'ready', owed: false }] }) };
+      }
+      if (op === 'outsideKept') {
+        files.push(frame);
+        if (frame === 3) return { json: '{"miss":"damaged"}' };
+        shown.add(frame);
+      }
+      if (op === 'outside') shown.add(frame);
+      return { json: '{}' };
+    },
+  };
+  const paused = await serveEngine(undefined, () => {}, { pages: 'server' });
+  for (const frame of [1, 2, 3, 4]) {
+    await paused.ask({ op: 'draw', at: { frame, rate } });
+    await turn();
+    assert.ok(shown.has(frame));
+  }
+  assert.deepEqual(files, [1, 3, 4]);
+  assert.deepEqual(served, [2, 3], 'only missing and damaged frames wake the server');
   async function scenario(seeks: number[], playback?: 'playing' | 'paused') {
     const asked: number[] = [],
       ready: number[] = [];
