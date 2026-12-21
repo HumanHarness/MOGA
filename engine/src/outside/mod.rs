@@ -107,6 +107,10 @@ pub fn frame_name(request: &Request, folder: u128, export: bool) -> String {
     let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
     let mut h = Xxh3Default::new();
     h.update(FRAME_VERSION.as_bytes());
+    if !export {
+        // The page reads local seconds as well as the integer frame.
+        h.update(&request.t.to_bits().to_le_bytes());
+    }
     h.update(SHIM.as_bytes());
     h.update(&folder.to_le_bytes());
     h.update(request.src.as_bytes());
@@ -162,6 +166,17 @@ pub trait OutsideRenderer {
 
     /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.
     fn end_frame(&mut self) {}
+
+    /// A native preview uses only its own mode, and transient edits bypass the persistent store.
+    fn preview_cache(&mut self, _persistent: bool) {}
+
+    /// The content name actually held by a texture, when backed by a versioned local page.
+    fn page_name(&self, _target: &wgpu::Texture) -> Option<&str> {
+        None
+    }
+
+    /// Forget a browser whose files or clock inputs have changed.
+    fn invalidate_page(&mut self, _src: &str) {}
 
     /// Finish any queued writes before the page server exits without dropping CEF on Windows.
     fn finish_writes(&mut self) {}

@@ -13,6 +13,7 @@ check(
     { module: 'PageIdle', expect: { PageIdle: 'pass', Busy: 'BusyProtected violated', Stale: 'BusyProtected violated', Never: 'temporal violated' } },
     { module: 'PageDrain', expect: { PageDrain: 'pass', DropPending: 'Drained violated' } },
     { module: 'ExactDraw', expect: { ExactDraw: 'pass', Deferred: 'WholeFrames violated' } },
+    { module: 'Sequence', expect: { Sequence: 'pass', WrongEpoch: 'Exact violated', OnePage: 'Exact violated' } },
     { module: 'PageTargets', expect: { PageTargets: 'pass', MarkerOnly: 'RightPicture violated' } },
   ],
 );

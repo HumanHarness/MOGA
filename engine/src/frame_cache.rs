@@ -674,7 +674,10 @@ impl FrameCache {
         let bytes = Self::frame_bytes((width, height, format));
         // a frame that will not be kept is drawn straight into the view: through a texture of the cache's, every
         // miss of 16 tracks of 4K in real time (one frame in 2,000 kept) cost about 4 ms more (BEAR-PC)
-        if !whole || !self.room(bytes, (width, height, format), view.is_some(), 0) {
+        // A completed page sequence has a finite range. With disk backing it can
+        // rotate old frames outside the playhead window even while resting.
+        let rotate = view.is_some() || !prims.outside.is_empty();
+        if !whole || !self.room(bytes, (width, height, format), rotate, 0) {
             if let Some(view) = view {
                 gpu.draw(prims, view);
             }
