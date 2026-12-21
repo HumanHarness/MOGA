@@ -2,6 +2,8 @@
 // shader per shot. Generated from that component's own shaders (the runner's noise, the shared helpers, then the shot),
 // with the same uniforms: uA is the loop's phase, 2π·t/loop. Each shot is its own <Shader>, drawn only when it is the one
 // named; an unknown name draws glass-blobs, as the stage does.
+// prettier-ignore
+export const meta = {"preview":{"duration":10}};
 export const params = {
   shot: { type: 'string', default: 'glass-blobs', group: 'Look' },
   loop: { type: 'number', default: 10, min: 1, group: 'Timing' },
