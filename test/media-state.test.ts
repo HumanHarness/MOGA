@@ -49,8 +49,14 @@ test('an imported shader brings its picture with the composition', async () => {
   const shader = path.join(dir, 'compositions', 'noise.tsx');
   const film = path.join(dir, 'compositions', 'grain.tsx');
   try {
-    fs.writeFileSync(shader, 'export default () => <Shader id="s" uNoise="media/coffee.webp" frag="uniform sampler2D uNoise; void main() { gl_FragColor = texture2D(uNoise, gl_FragCoord.xy / uRes); }" />;');
-    fs.writeFileSync(film, 'import Noise from "./noise.tsx";\nexport default (<Composition id="grain" width={320} height={180} fps={30} duration={2}><Noise id="n" /></Composition>);');
+    fs.writeFileSync(
+      shader,
+      'export default () => <Shader id="s" uNoise="media/coffee.webp" frag="uniform sampler2D uNoise; void main() { gl_FragColor = texture2D(uNoise, gl_FragCoord.xy / uRes); }" />;',
+    );
+    fs.writeFileSync(
+      film,
+      'import Noise from "./noise.tsx";\nexport default (<Composition id="grain" width={320} height={180} fps={30} duration={2}><Noise id="n" /></Composition>);',
+    );
     assert.equal(by(await run('media_state', { composition: 'grain' }))['media/coffee.webp'].phase, 'ready');
   } finally {
     fs.rmSync(shader, { force: true });

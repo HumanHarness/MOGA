@@ -89,7 +89,7 @@ test('a step is read under its shader, and its values are edited like any elemen
 const seed = Number(process.env.MOGA_SHADER_SEED ?? 2253);
 test(`shader operation monkey (MOGA_SHADER_SEED=${seed})`, async (t) => {
   let state = seed;
-  const next = (n: number) => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) % n);
+  const next = (n: number) => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) % n;
   const dir = tmpProject();
   const ctx = createContext(dir);
   t.after(() => ctx.renderer.close());
@@ -98,9 +98,9 @@ test(`shader operation monkey (MOGA_SHADER_SEED=${seed})`, async (t) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const sample = 'uniform sampler2D uIn; void main() { gl_FragColor = texture2D(uIn, gl_FragCoord.xy / uRes); }';
   const first = `<Step id="base" w={1} h={1} frag="${sample}" />`;
-  fs.writeFileSync(file,
-    SOURCE
-      .replace('<Step', first + '\n        <Step')
+  fs.writeFileSync(
+    file,
+    SOURCE.replace('<Step', first + '\n        <Step')
       .replace('resolution={0.5}', 'w={1} h={1} uBase={ref("base")}')
       .replace('uniform float uAmount;', 'uniform sampler2D uBase; uniform float uAmount;')
       .replace('texture2D(uIn, gl_FragCoord.xy / uRes) * uAmount', 'texture2D(uBase, gl_FragCoord.xy / uRes) * uAmount'),
@@ -116,14 +116,24 @@ test(`shader operation monkey (MOGA_SHADER_SEED=${seed})`, async (t) => {
     }
     const d = errors.find((x) => x.code === code && x.element === element && x.param === param);
     assert.ok(d, JSON.stringify(errors));
-    assert.ok(fs.readFileSync(file, 'utf8').split('\n')[d.line - 1]!.includes(param === 'h' ? '<Step' : param!));
+    assert.ok(
+      fs
+        .readFileSync(file, 'utf8')
+        .split('\n')
+        [d.line - 1]!.includes(param === 'h' ? '<Step' : param!),
+    );
   };
   await check();
   const before = fs.readFileSync(file, 'utf8');
-  await assert.rejects(run('set_tsx_attrs', { sets: [
-    { element: 'soft', attr: 'w', value: '{7}' },
-    { element: 'missing', attr: 'h', value: '{8}' },
-  ] }), /missing/);
+  await assert.rejects(
+    run('set_tsx_attrs', {
+      sets: [
+        { element: 'soft', attr: 'w', value: '{7}' },
+        { element: 'missing', attr: 'h', value: '{8}' },
+      ],
+    }),
+    /missing/,
+  );
   assert.equal(fs.readFileSync(file, 'utf8'), before);
   const cases = ['partial', 'base', 'soft', 'gone', 'zero', 'fraction', 'side', 'exact', 'over', 'mixed', 'forward', 'update'];
   let previous = '';
@@ -153,10 +163,12 @@ test(`shader operation monkey (MOGA_SHADER_SEED=${seed})`, async (t) => {
   }
   await run('edit_tsx', { edit: { edit: 'delete', elements: ['base', 'soft'] } });
   await check('node-missing', 'glow', 'uLight');
-  await run('set_tsx_attrs', { sets: [
-    { element: 'glow', attr: 'uLight', value: null },
-    { element: 'glow', attr: 'frag', value: JSON.stringify(sample) },
-  ] });
+  await run('set_tsx_attrs', {
+    sets: [
+      { element: 'glow', attr: 'uLight', value: null },
+      { element: 'glow', attr: 'frag', value: JSON.stringify(sample) },
+    ],
+  });
   await check();
   await run('set_tsx_attr', { element: 'glow', attr: 'frag', value: '"void main() { gl_FragColor = vec4(1.0); }"' });
   await check();

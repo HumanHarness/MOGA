@@ -23,6 +23,9 @@ export async function checkGrain(dir: string, bytes: Buffer, name = 'plate') {
   assert.deepEqual(tsxMediaNamed(dir, name), [picture]);
   assert.deepEqual(fs.readFileSync(path.join(dir, picture)), bytes);
   const result = await compileTsx(dir, 'compositions/' + name + '.tsx');
-  assert.deepEqual(result.diagnostics.filter((d) => d.severity === 'error'), []);
+  assert.deepEqual(
+    result.diagnostics.filter((d) => d.severity === 'error'),
+    [],
+  );
   assert.ok(result.composition);
 }
