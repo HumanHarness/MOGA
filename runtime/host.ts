@@ -9,8 +9,8 @@
 //                                                            which the media paths of every document loaded after name
 //   → { type: "frame", t }                                   paints time t (and stops playing)
 //   → { type: "view", x, y, width, height, viewportWidth }  places the frame in the view (the Studio's canvas)
-//   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
-//                                                            frame painted, { type: "ended" } at the end
+//   → { type: "play", t, playId? }                           plays from t on the stage's clock   ← { type: "time", t, playId? } each
+//                                                            frame painted, { type: "ended", playId? } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "compare-sound", t?, at?, request?, hand? }   follow the grid clock with this mix, or stop it if t is absent
@@ -129,6 +129,7 @@ type Msg = {
   doc?: any;
   /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
   seq?: number;
+  playId?: number;
   tokens?: any;
   /** volume: how loud the sounds are heard, 0–1.5. */
   volume?: number;
@@ -446,16 +447,19 @@ function seekVideo() {
 
 /** Plays the reference from t as any video plays (decoded and timed by the browser, never seeked frame by frame), and
  * says each frame's time, so the playhead follows it as it follows a composition. */
-function playVideo(from: number) {
+function playVideo(from: number, playId?: number) {
   const v = video!;
   t = Math.min(from, v.duration || from);
   if (Math.abs(v.currentTime - t) >= 1e-3) v.currentTime = t;
   const tick = () => {
-    if (video !== v || v.paused) return;
-    if (v.currentTime !== t) reply({ type: 'time', t: (t = v.currentTime) });
+    if (video !== v || v.onended !== ended || v.paused) return;
+    if (v.currentTime !== t) reply({ type: 'time', playId, t: (t = v.currentTime) });
     requestAnimationFrame(tick);
   };
-  v.onended = () => video === v && reply({ type: 'ended' });
+  const ended = () => {
+    if (video === v && v.onended === ended && v.ended) reply({ type: 'ended', playId });
+  };
+  v.onended = ended;
   unhear = hear(v);
   const failed = (e: Error) => reply({ type: 'error', message: `cannot play: ${e.message}` });
   v.play().then(tick, (e: Error) => {
@@ -494,12 +498,14 @@ async function handle(m: Msg) {
       return;
     }
   }
-  if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t);
+  if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t, m.playId);
   if (video && m.type === 'pause') {
+    video.onended = null;
     video.pause();
     return reply({ type: 'paused', t: (t = video.currentTime) });
   }
   if (video && m.type === 'frame' && typeof m.t === 'number') {
+    video.onended = null;
     video.pause();
     t = m.t;
     seekVideo();
@@ -607,14 +613,14 @@ async function handle(m: Msg) {
     window.MOGA.play(t, (at) => {
       if (at === null) {
         running = false;
-        return reply({ type: 'ended' });
+        return reply({ type: 'ended', playId: m.playId });
       }
       t = at;
       drewAt = performance.now();
       diag.tally.frames++;
       // a code layer shows itself again as its window opens (runtime.ts), so a solo set is put back on every frame
       if (solo.length || hidden.length) applySolo();
-      diag.span('host.time', () => reply(follow.length ? { type: 'time', t: at, boxes: followed() } : { type: 'time', t: at }));
+      diag.span('host.time', () => reply({ type: 'time', playId: m.playId, t: at, ...(follow.length ? { boxes: followed() } : {}) }));
       // once a second, what the stage drew (diag.ts tally) and how many elements the page holds, for the Studio's probe
       const now = performance.now();
       if (now - perfAt >= 1000) {
