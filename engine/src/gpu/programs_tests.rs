@@ -118,6 +118,7 @@ fn run(gpu: &mut Renderer, colours: &[([f32; 3], u32)]) -> Vec<[f32; 3]> {
         .map_async(wgpu::MapMode::Read, |r| r.unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let bytes = read.slice(..).get_mapped_range().unwrap().to_vec();
+    read.unmap();
     bytes
         .as_chunks::<16>()
         .0
@@ -377,4 +378,31 @@ fn aces_13_inverse_near_the_magenta_limit() {
         assert!(off(reference, result) <= TOLERANCE, "{result:?}");
     }
     assert!(off(cpu, actual) <= TOLERANCE);
+    // Scaling by powers of two preserves the AP1 channel ratios exactly.
+    let inputs: Vec<_> = (-12..=12)
+        .map(|e| (rgb.map(|v| v * 2.0_f32.powi(e)), start))
+        .collect();
+    for ((input, _), pixel) in inputs.iter().zip(run(&mut gpu, &inputs)) {
+        let scale = input[2] / rgb[2];
+        let expected = reference.map(|v| v * scale);
+        let cpu = program.apply_rgb(*input);
+        assert!(pixel.iter().all(|v| v.is_finite()));
+        assert!(
+            off(expected, pixel) <= TOLERANCE && off(cpu, pixel) <= TOLERANCE,
+            "{input:?} {cpu:?} {pixel:?}"
+        );
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let texture = gpu.programs.view.texture().as_core().unwrap();
+        let held = std::sync::Arc::downgrade(&texture);
+        drop(texture);
+        let device = gpu.device.clone();
+        drop(gpu);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert!(
+            held.upgrade().is_none(),
+            "renderer retained the colour program texture"
+        );
+    }
 }

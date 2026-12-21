@@ -1027,7 +1027,12 @@ impl Op {
                 kind::GAMUT_COMP_13,
                 g.inverse as u8 as f32,
                 g.power,
-                vec![v3(g.threshold), v3(g.scale), v3(g.limit_offset)],
+                vec![
+                    v3(g.threshold),
+                    v3(g.scale),
+                    v3(g.limit_offset),
+                    v3(g.limit_tail),
+                ],
             ),
             Op::Surround(s) => op(
                 kind::SURROUND,

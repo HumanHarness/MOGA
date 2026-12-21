@@ -371,6 +371,7 @@ pub(crate) struct GamutComp13 {
     pub scale: [f32; 3],
     /// Distance to the inverse asymptote from 1, rounded once before the shader can reassociate it.
     pub limit_offset: [f32; 3],
+    pub limit_tail: [f32; 3],
     pub power: f32,
     pub inverse: bool,
 }
@@ -385,10 +386,14 @@ impl GamutComp13 {
             let headroom = 1.0 - threshold[i];
             width / ((headroom / width).powf(-power) - 1.0).powf(1.0 / power)
         });
+        // Keep the rounding residual: adjacent input values can straddle the pole.
+        let offset: [f64; 3] = std::array::from_fn(|i| scale[i] - (1.0 - threshold[i]));
+        let limit_offset = offset.map(|x| x as f32);
         GamutComp13 {
             threshold: threshold.map(|v| v as f32),
             scale: scale.map(|v| v as f32),
-            limit_offset: std::array::from_fn(|i| (scale[i] - (1.0 - threshold[i])) as f32),
+            limit_offset,
+            limit_tail: std::array::from_fn(|i| (offset[i] - f64::from(limit_offset[i])) as f32),
             power: power as f32,
             inverse,
         }
@@ -418,18 +423,20 @@ impl GamutComp13 {
         let nd = (dist - thr) / scale;
         let compressed = if !self.inverse {
             thr + scale * nd / (1.0 + nd.powf(power)).powf(1.0 / power)
-        } else if dist >= thr + scale {
-            // past the limit the inverse has no value: OpenColorIO leaves the distance as it is
-            dist
-        } else if ach > 0.0 && nd > 0.999 {
-            // Near the inverse limit, form 1 - nd before normalizing the distance.
-            // Expand 1 - (1 - gap)^power through the quadratic term.
-            // For power 1.2 and gap < 0.001 the omitted term is below 3e-8 relative.
-            let gap = ach.mul_add(self.limit_offset[channel], val) / ach / scale;
+        } else if nd > 0.99 {
+            // Test the gap before rounding dist can put the last interior sample outside.
+            // For negative ach the distance starts at -1 instead of 1.
+            let v = if ach < 0.0 { val - 2.0 * ach } else { val };
+            let high = ach.abs().mul_add(self.limit_offset[channel], v);
+            let gap = (high / ach.abs() + self.limit_tail[channel]) / scale;
+            // OpenColorIO leaves distances beyond the inverse limit alone.
             if gap <= 0.0 {
                 return val;
             }
-            let denom = power * gap * (1.0 - 0.5 * (power - 1.0) * gap);
+            // Expand 1 - (1 - gap)^power through the cubic term. At power 1.2
+            // and gap <= 0.01 the next term is below 1.3e-8 relative.
+            let denom =
+                power * gap * (1.0 - 0.5 * (power - 1.0) * gap * (1.0 - (power - 2.0) * gap / 3.0));
             thr + scale * nd / denom.powf(1.0 / power)
         } else {
             let p = nd.powf(power);
@@ -526,6 +533,77 @@ mod tests {
         // the two halves of HLG meet at the break
         let [a, b, c, brk] = HLG;
         assert!((brk.sqrt() - (a * (brk - b).ln() + c)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn seeded_gamut_inverse_matches_the_unexpanded_curve() {
+        let params = [1.147, 1.264, 1.312, 0.815, 0.803, 0.88, 1.2];
+        let inv = GamutComp13::new(params, true);
+        let forward = GamutComp13::new(params, false);
+        let mut seed = 2363_u32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            f64::from(seed) / f64::from(u32::MAX)
+        };
+        for i in 0..3 {
+            let t = params[3 + i];
+            let width = params[i] - t;
+            let power = params[6];
+            let scale = width / (((width / (1.0 - t)).powf(power) - 1.0).powf(1.0 / power));
+            let check = |v: f32, a: f32| {
+                // Evaluate the original inverse in f64 on the exact input pair, including
+                // the discontinuous pass-through beyond the asymptote.
+                let ach = f64::from(a);
+                let n = ((ach - f64::from(v)) / ach.abs() - t) / scale;
+                let expected = if (0.0..1.0).contains(&n) {
+                    ach - ach.abs() * (t + scale * (n.powf(-power) - 1.0).powf(-1.0 / power))
+                } else {
+                    f64::from(v)
+                };
+                let got = inv.channel(v, a, i);
+                let err = (f64::from(got) - expected).abs() / expected.abs().max(ach.abs());
+                assert!(
+                    err <= 2e-4,
+                    "channel {i} v={v:?} a={a:?} n={n} got={got} reference={expected} error={err}"
+                );
+                if n < 1.0 {
+                    let back = forward.channel(got, a, i);
+                    assert!(
+                        (back - v).abs() <= 2e-4 * a.abs(),
+                        "{i} {a} {v} -> {got} -> {back}"
+                    );
+                }
+                (f64::from(got), expected)
+            };
+            // Former failures just below the old switch, at a negative peak and one
+            // rounded input inside the asymptote.
+            check([-0.14230187, -0.088651836, -0.02667457][i], 1.0);
+            check([-2.1422691, -2.0889096, -2.0268068][i], -1.0);
+            for _ in 0..128 {
+                let a = (2.0_f64.powf(28.0 * random() - 14.0)
+                    * if random() < 0.5 { -1.0 } else { 1.0 }) as f32;
+                for n in [
+                    0.0,
+                    0.99,
+                    0.999,
+                    1.0,
+                    random(),
+                    1.0 - 10.0_f64.powf(-7.0 * random()),
+                ] {
+                    let v = (f64::from(a) - f64::from(a.abs()) * (t + scale * n)) as f32;
+                    let (left, lo) = check(v.next_down(), a);
+                    check(v, a);
+                    let (right, hi) = check(v.next_up(), a);
+                    if n == 0.99 || n == 0.999 {
+                        assert!(
+                            // The curve itself is steep. Compare the step with the actual f64 slope.
+                            ((right - left) - (hi - lo)).abs() <= 2e-4 * lo.abs(),
+                            "jump at {n}: {left} {right}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
