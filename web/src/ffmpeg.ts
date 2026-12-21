@@ -1,6 +1,8 @@
 // ops/ffmpeg.ts in the browser (DP9): no program runs in a tab. What ffmpeg does on the desktop, the tab does with the
 // browser's own decoders and encoders (media.ts, export.ts, sheet.ts), so doctor reports it met; a step that still asks
 // for ffmpeg says it needs the desktop app.
+import { ffprobe } from './media.ts';
+
 export const FFMPEG_INSTALL: Record<'darwin' | 'linux' | 'win32', string> = { darwin: '', linux: '', win32: '' };
 
 export function ffmpeg(): string {
@@ -44,6 +46,8 @@ export function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
 export function startFfmpeg<T>(cmd: string, _start: () => T): never {
   throw refused(cmd);
 }
-export function ffmpegSync(cmd: string, _args: string[], _options?: unknown): never {
+export function ffmpegSync(cmd: string, args: string[], _options?: unknown) {
+  // Like the child_process shim, answer from facts read ahead by the tab.
+  if (cmd === 'ffprobe') return ffprobe(args);
   throw refused(cmd);
 }

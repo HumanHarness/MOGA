@@ -222,7 +222,8 @@ test('the Web alias preserves the job and refuses native media work', async () =
   const web = await import('../web/src/ffmpeg.ts');
   assert.equal(new web.FfmpegMemoryError('ffprobe', 'refused').code, 'media/memory');
   assert.equal(await web.withFfmpegBudget(async () => 42), 42);
-  assert.throws(() => web.ffmpegSync('ffprobe', []), /browser tab/);
+  assert.equal(web.ffmpegSync('ffprobe', ['unread.mp4']).status, 1);
+  assert.throws(() => web.ffmpegSync('ffmpeg', []), /browser tab/);
   await assert.rejects(web.runFfmpeg('ffmpeg', []), /browser tab/);
   assert.throws(() => web.startFfmpeg('ffmpeg', () => 'unused'), /browser tab/);
 });

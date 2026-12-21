@@ -13,7 +13,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { range, toFrame } from '../ops/registry/inputs.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
-import { engineBinary } from '../ops/engine-render.ts';
+import { engineBinary, engineMemoryArgs } from '../ops/engine-render.ts';
 
 const film = `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={4}>
@@ -153,7 +153,11 @@ test('still, look, preview and render of a TSX composition go to the engine', st
   });
   const calls = fs.readFileSync(path.join(tools, 'calls'), 'utf8');
   // stills from the project's engine kept running (ops/engine-session.ts), started once for the still and the look
-  assert.equal(calls.match(/^--serve --media \S+$/gm)?.length, 1, calls);
+  assert.deepEqual(
+    calls.split('\n').filter((line) => line.startsWith('--serve ')),
+    [['--serve', '--media', dir, ...engineMemoryArgs()].join(' ')],
+    calls,
+  );
   assert.match(calls, /--from 0 --to 29 --encode/);
 });
 
