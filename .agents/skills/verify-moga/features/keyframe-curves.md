@@ -8,6 +8,8 @@ Open the properties of a Text element with no written opacity. On an open timeli
 
 ## Sub-features
 
+- In a TSX composition, read `timeline_rows` and check each layer's count of keyed values and distinct frames per value. Use `delete_keyframes` with that version. A selection at 1.01 s at 30 fps removes frame 30. Clearing a list keeps its sole value or its explicit local zero value. A missing rest, a locked ancestor, a changed selection or a formula refuses the whole batch. Check the counts again, undo and redo. Run `node --test test/tsx-delete-keys.test.ts`, `node formal/keys/check-delete.mjs` and `SEED=2282 STEPS=8 node --test test/tsx-ops-monkey.test.ts`.
+
 - `edit_elements` keyframes: a stop's `ease` is a spring token, a named curve, `"linear"`, or a speed curve `[x1, y1, x2, y2]` (stored as `{ bezier }`, spanning the time from the stop before).
 - An audio element's `volume` takes keyframes; the mix (Studio preview, browser export, ffmpeg render) follows the curve. Its other props refuse keyframes.
 - A code element's `param:<name>` props are keyframed like any prop; the page reads them at each time as `MOGA_CODE.params` and `seek(t, params)`. `add_code`'s `params` declares each (type number, color, boolean, text or choice; label, min, max, step, unit, options, default): defaults become `param:` props (`test/ops.test.ts`). `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve for moves inside the code.
