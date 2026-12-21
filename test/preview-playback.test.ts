@@ -620,8 +620,15 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
   assert.equal(s.playhead(), 57 / 30);
   // Drive the retired page alone. Resolve the old sound and pause after a new play or seek.
   const post = (m: object) => receive({ data: JSON.stringify(m) });
-  const sound = Promise.withResolvers<boolean>();
-  const paused = Promise.withResolvers<number>();
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+  const sound = deferred<boolean>();
+  const paused = deferred<number>();
   comparison.play = () => sound.promise;
   pause = () => paused.promise;
   const priorStops = stops;
@@ -637,7 +644,7 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
   assert.equal(stops, priorStops + 1);
   assert.deepEqual(frames, [0, 57, 60]);
   assert.equal(replies.length, before);
-  const oldPause = Promise.withResolvers<number>();
+  const oldPause = deferred<number>();
   pause = () => oldPause.promise;
   post({ type: 'pause' });
   post({ type: 'frame', t: 4, request: 81 });
@@ -648,7 +655,7 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
   post({ type: 'pause' });
   await flush();
   assert.deepEqual(replies.at(-1), { type: 'time', t: 4, playId: 71 });
-  const late = Promise.withResolvers<boolean>();
+  const late = deferred<boolean>();
   comparison.play = () => late.promise;
   post({ type: 'play', t: 3, playId: 72 });
   post({ type: 'frame', t: 5, request: 82 });
