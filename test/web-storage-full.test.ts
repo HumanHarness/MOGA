@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import type { Browser, BrowserContext, CDPSession, Page } from 'playwright';
+import { op, openText } from './web-composition.ts';
 import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -45,11 +46,6 @@ after(async () => {
 });
 
 const started = (page: Page, timeout = 60_000) => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout });
-const op = (page: Page, name: string, input: object) =>
-  page.evaluate(
-    async ([n, i]) => (await fetch(`/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
-    [name, input] as const,
-  ) as Promise<{ ok: boolean; result: any; error?: string }>;
 const TABS = 'compositions/tabs.tsx';
 const SOURCE = `export default (
   <Composition id="tabs" width={1920} height={1080} fps={30} duration={2}>
@@ -58,7 +54,6 @@ const SOURCE = `export default (
   </Composition>
 );
 `;
-const say = (page: Page, element: string, text: string) => op(page, 'set_tsx_attr', { path: TABS, element, attr: 'text', value: JSON.stringify(text) });
 const source = async (page: Page) => (await op(page, 'read_tsx', { path: TABS })).result?.text as string | undefined;
 /** The composition as browser storage has it, read under the mirror's lock; null when it is not there. */
 const stored = (page: Page, rel = `project/${TABS}`) =>
@@ -142,7 +137,8 @@ test(
     await started(page);
     const made = await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE });
     assert.ok(made.ok, made.error);
-    assert.ok((await say(page, 'one', 'never stored')).ok);
+    const { say } = await openText(page, TABS);
+    assert.ok((await say('one', 'never stored')).ok);
     assert.match((await source(page))!, /never stored/);
     await page.waitForTimeout(4000);
     assert.doesNotMatch((await stored(page)) ?? '', /never stored/, 'not in storage');
@@ -163,10 +159,11 @@ test('storage fills during work: the edit stays in memory, is lost on reload, an
   await page.goto(base);
   await started(page);
   assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  const { say } = await openText(page, TABS);
   assert.ok(await until(async () => (await stored(page))?.includes('id="one"') ?? false), 'the composition is stored');
   // room for nothing more
   await quota(cdp, await usage(page));
-  assert.ok((await say(page, 'one', 'while full')).ok, 'the edit answers ok');
+  assert.ok((await say('one', 'while full')).ok, 'the edit answers ok');
   await page.waitForTimeout(5000);
   assert.doesNotMatch((await stored(page)) ?? '', /while full/, 'not in storage');
   assert.ok(said.some((s) => s.includes('could not save')));
@@ -178,7 +175,7 @@ test('storage fills during work: the edit stays in memory, is lost on reload, an
   assert.ok(await until(async () => (await localCopy(page))?.state === 'stored'), 'and the status says so');
   // and full again, then the tab reloads before there is room: that edit is gone
   await quota(cdp, await usage(page));
-  assert.ok((await say(page, 'two', 'lost on reload')).ok);
+  assert.ok((await say('two', 'lost on reload')).ok);
   await page.waitForTimeout(2000);
   await page.reload();
   await started(page);
@@ -193,10 +190,11 @@ test('a tab with edits storage refused warns before it is closed or reloaded', {
   await page.goto(base);
   await started(page);
   assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  const { say } = await openText(page, TABS);
   assert.ok(await until(async () => (await stored(page)) !== null));
   await touch(page);
   await quota(cdp, await usage(page));
-  assert.ok((await say(page, 'one', 'unsaved')).ok);
+  assert.ok((await say('one', 'unsaved')).ok);
   await page.waitForTimeout(4000);
   let asked = false;
   page.on('dialog', (d) => {
@@ -216,25 +214,27 @@ test('closing the tab right after an edit: how often the edit is in storage on r
   await page.goto(base);
   await started(page);
   assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  let opened = await openText(page, TABS);
   assert.ok(await until(async () => (await stored(page)) !== null));
   const lost: string[] = [];
   const N = 6;
   for (let i = 0; i < N; i++) {
     const v = `close-${i}`;
-    assert.ok((await say(page, 'one', v)).ok);
+    assert.ok((await opened.say('one', v)).ok);
     // closed at once: the operation's answer comes before its mirror is done
     await page.close();
     page = await ctx.newPage();
     await page.goto(base);
     await started(page);
-    if (!((await source(page)) ?? '').includes(v)) lost.push(v);
+    opened = await openText(page, TABS);
+    if (!opened.text.includes(v)) lost.push(v);
   }
   t.diagnostic(`lost ${lost.length} of ${N} edits closed at once: ${lost.join(', ')}`);
   // how long after an edit answers it is in storage
   const waits: number[] = [];
   for (let i = 0; i < 5; i++) {
     const v = `timed-${i}`;
-    assert.ok((await say(page, 'one', v)).ok);
+    assert.ok((await opened.say('one', v)).ok);
     const t0 = Date.now();
     await until(async () => (await stored(page))?.includes(v) ?? false, 10_000);
     waits.push(Date.now() - t0);
@@ -329,13 +329,15 @@ test('two tabs, one refused by storage: both edits of different texts stay; of t
   await b.goto(base);
   await started(b);
   assert.ok(await until(async () => !!(await source(b))));
+  const { say: sayA } = await openText(a, TABS);
+  const { say: sayB } = await openText(b, TABS);
   // a's edit is refused by storage; b's later edits of the same text and of another are stored once there is room
   await quota(cdp, await usage(a));
-  assert.ok((await say(a, 'one', 'from a, earlier')).ok);
+  assert.ok((await sayA('one', 'from a, earlier')).ok);
   await a.waitForTimeout(4000);
   await quota(cdp, undefined);
-  assert.ok((await say(b, 'one', 'from b, later')).ok);
-  assert.ok((await say(b, 'two', 'from b')).ok);
+  assert.ok((await sayB('one', 'from b, later')).ok);
+  assert.ok((await sayB('two', 'from b')).ok);
   assert.ok(await until(async () => (await stored(b))?.includes('from b, later') ?? false));
   // a comes back to the foreground with its parked write
   await a.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -356,6 +358,7 @@ test('a tab frozen in the background right after an edit: the mirror, in the eng
   await page.goto(base);
   await started(page);
   assert.ok((await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE })).ok);
+  const { say } = await openText(page, TABS);
   assert.ok(await until(async () => (await stored(page)) !== null));
   // a second tab of the same origin reads storage while this one is frozen
   const reader = await ctx.newPage();
@@ -365,7 +368,7 @@ test('a tab frozen in the background right after an edit: the mirror, in the eng
   const lock = await reader.evaluateHandle(
     () => new Promise<() => void>((ready) => void navigator.locks.request('moga-opfs', () => new Promise<void>((release) => ready(release)))),
   );
-  assert.ok((await say(page, 'one', 'frozen')).ok);
+  assert.ok((await say('one', 'frozen')).ok);
   await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
   await lock.evaluate((release) => release());
   await reader.waitForTimeout(3000);

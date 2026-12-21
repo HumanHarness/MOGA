@@ -88,7 +88,22 @@ const baseline = resources();
 const timeout = setTimeout(() => {
   throw Error('Unsettled request or edit promise');
 }, 20000);
-for (const mode of ['missing', 'rejoin', 'collision', 'window', 'last', 'quit', 'timeout', 'refused', 'old-host', 'cached-info', 'mismatch', 'blank', 'pins']) {
+for (const mode of [
+  'graph',
+  'missing',
+  'rejoin',
+  'collision',
+  'window',
+  'last',
+  'quit',
+  'timeout',
+  'refused',
+  'old-host',
+  'cached-info',
+  'mismatch',
+  'blank',
+  'pins',
+]) {
   const dir = tmpProject();
   const ctx = { ...createContext(dir), surface: 'http' };
   const run = (name, input = {}) => registry.run(name, input, ctx);
@@ -101,6 +116,7 @@ for (const mode of ['missing', 'rejoin', 'collision', 'window', 'last', 'quit', 
   let writable = true;
   const service = async (name, input) => {
     if (name.startsWith('list_')) return [];
+    if (name === 'write_tsx_nodes' || name === 'place_nodes') writes.push({ name, ...input });
     if (name === 'set_tsx_attr') {
       writes.push(input);
       if (mode === 'refused' && writes.length === 2) throw Error('disk full');
@@ -179,7 +195,10 @@ for (const mode of ['missing', 'rejoin', 'collision', 'window', 'last', 'quit', 
       await run('snapshot', { name: 'add ' + n });
     };
     if (mode === 'missing') a.run(() => store.info.set({ compositions: [], assets: [], tsxOrigins: {} }));
-    await add('A');
+    if (mode === 'graph') {
+      const fixture = readFileSync(new URL('../../engine/fixture/source/layers.tsx', import.meta.url), 'utf8');
+      await run('put_composition', { name: 'A', tsx: fixture.replace('id="layers"', 'id="A"') });
+    } else await add('A');
     if (mode === 'collision') await add('B');
     if (mode !== 'missing') {
       const listing = await world.rpc('info', {});
@@ -189,7 +208,29 @@ for (const mode of ['missing', 'rejoin', 'collision', 'window', 'last', 'quit', 
       open('B');
       await ready();
     } else open('A');
-    if (['old-host', 'cached-info', 'mismatch', 'blank'].includes(mode)) {
+    if (mode === 'graph') {
+      await ready();
+      const before = await run('read_tsx', { path: path('A') });
+      const at = { 'title-glow': { x: 360, y: 50 }, 'title-shadow': { x: 610, y: 50 } };
+      const change = { layer: 'title', edit: { edit: 'order', node: 'title-glow', after: 'title-draw' }, at };
+      assert.equal(await a.run(() => tsx.editTsx(change)), true);
+      assert.deepEqual(writes, [{ name: 'write_tsx_nodes', path: path('A'), ifOrigin: before.origin, ...change }]);
+      const after = await run('read_tsx', { path: path('A') });
+      assert.notEqual(after.text, before.text);
+      assert.deepEqual(after.places.layers.title.nodes, at);
+      await run('undo');
+      const restored = await run('read_tsx', { path: path('A') });
+      assert.equal(restored.text, before.text);
+      assert.deepEqual(restored.places, before.places);
+      await run('delete_composition', { name: 'A' });
+      await run('put_composition', { name: 'A', tsx: before.text });
+      assert.equal(await a.run(() => tsx.editTsx(change)), false);
+      assert.equal(writes[1].ifOrigin, before.origin);
+      const replacement = await run('read_tsx', { path: path('A') });
+      assert.notEqual(replacement.origin, before.origin);
+      assert.equal(replacement.text, before.text);
+      assert.deepEqual(replacement.places, before.places);
+    } else if (['old-host', 'cached-info', 'mismatch', 'blank'].includes(mode)) {
       await wait(() => a.run(tsx.tsxState).phase === 'failed');
       assert.ok(errors.some(([message]) => /confirm/.test(message)));
       assert.equal(await edit(10), false);
