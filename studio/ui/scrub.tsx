@@ -5,7 +5,20 @@
 // Slider out of the rest of the Studio.
 import { inContent } from './zoom';
 import { scrubCursor, VALUE_DRAG } from './cursors';
-import { computed, signal, Text, View, type GestureResponderEvent, type KeyEvent } from 'nsh';
+import {
+  Animated,
+  cleanup,
+  computed,
+  createAnimatedValue,
+  Easing,
+  effect,
+  signal,
+  Text,
+  untracked,
+  View,
+  type GestureResponderEvent,
+  type KeyEvent,
+} from 'nsh';
 import { Input, Slider as BaseSlider } from 'nsh/base';
 import { LOOK, type Label } from './labels';
 import { Dashed } from './dashed';
@@ -154,6 +167,54 @@ function adjustable(s: () => Scrub) {
  * pointer's travel (a swipe across the track is the whole range). lg is the play bar's height, sm a row in a list.
  * `time`: it moves time (a play bar), under the hand cursor (cursors.ts scrubCursor).
  */
+/** Interpolate between reported positions. A slow draw or a reload can leave the stage
+ * silent for seconds, so the handle must stop at the last position it reported. */
+function glider(
+  value: () => number,
+  on: () => boolean,
+  max: () => number,
+  width: () => number,
+  x: (v: number) => number,
+  min: () => number,
+  rate: () => number | undefined,
+) {
+  const glide = createAnimatedValue(0);
+  let run: { stop(): void } | null = null;
+  let last: { value: number; width: number; min: number; max: number } | undefined;
+  effect(() => {
+    const v = value();
+    const w = width();
+    run?.stop();
+    run = null;
+    if (!on() || !w) {
+      last = undefined;
+      return;
+    }
+    const previous = last;
+    last = { value: v, width: w, min: min(), max: max() };
+    const dt = previous ? v - previous.value : 0;
+    // The preview samples the stage at 15 Hz. Snap on a seek, loop, new range
+    // or a gap of more than two samples. Animate for at most one sample interval.
+    const sample = 1 / 15;
+    if (!previous || previous.width !== w || previous.min !== last.min || previous.max !== last.max || dt <= 0 || dt > 2 * sample) {
+      const target = x(v);
+      untracked(() => glide.set(target));
+      return;
+    }
+    const from = x(previous.value);
+    const to = x(v);
+    const fps = rate();
+    untracked(() => {
+      glide.set(from);
+      const anim = Animated.timing(glide, { toValue: to, duration: 1000 * Math.min(dt, sample), easing: Easing.linear, frameRate: fps });
+      run = anim;
+      void anim.start();
+    });
+  });
+  cleanup(() => run?.stop());
+  return glide;
+}
+
 export function Slider(
   props: Scrub & {
     label: string;
@@ -169,6 +230,8 @@ export function Slider(
     ranges?: { from: number; to: number; look?: Label; dashed?: boolean }[];
     testID?: string;
     handleTestID?: string;
+    /** While playing, animate the handle and track between successive samples. */
+    playing?: boolean;
     /** How fast a drag moves the value with these modifiers held, against the pointer's travel (1: under the pointer):
      * the play bar's Alt slow and Shift fast (time-view.ts timeSpeed). Read on every move, so a key pressed mid-drag
      * changes the speed from there on. */
@@ -231,6 +294,17 @@ export function Slider(
     ));
   };
   const s = (): Scrub => props;
+  const glide = glider(
+    () => props.value,
+    () => !!props.playing,
+    () => props.max,
+    width,
+    x,
+    () => props.min,
+    // a play bar's step is a film frame
+    () => (props.time && props.step > 0 ? 1 / props.step : undefined),
+  );
+  const clip = `absolute left-0 right-0 ${lg ? 'h-4' : 'h-2'} overflow-hidden ${lg ? 'rounded-(--radius-sm)' : 'rounded-(--radius-full)'}`;
   return (
     <View
       class={`${lg ? 'h-11' : 'h-7'} min-w-0 flex-1 justify-center rounded-(--radius-xs) focus-visible:bg-surface-container-high`}
@@ -276,13 +350,40 @@ export function Slider(
       onResponderTerminate={() => held.set(false)}
       testID={props.testID}
     >
-      {seg(0, x(props.value) - gap(), true)}
-      {seg(x(props.value) + gap(), width(), false)}
-      {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to), r.look, r.dashed))}
+      <If
+        when={props.playing && width() > 0}
+        else={
+          <>
+            {seg(0, x(props.value) - gap(), true)}
+            {seg(x(props.value) + gap(), width(), false)}
+            {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to), r.look, r.dashed))}
+          </>
+        }
+      >
+        {/* each part a whole track's width, slid by the animated x and cut by the track's outline: the played part ends
+            a gap before the handle, the rest starts a gap after it */}
+        <View class={clip} style={{ pointerEvents: 'none' }}>
+          <View
+            class={`absolute top-0 bottom-0 rounded-r-(--radius-xs) bg-primary`}
+            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(-gap() - width()) }] }}
+          />
+          <View
+            class={`absolute top-0 bottom-0 rounded-l-(--radius-xs) bg-surface-container-highest`}
+            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(gap()) }] }}
+          />
+        </View>
+        {(props.ranges ?? []).map((r) => (
+          <View
+            class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) ${!r.look ? 'bg-tertiary' : r.dashed ? '' : LOOK[r.look].fill}`}
+            style={{ left: x(r.from), width: Math.max(2, x(r.to) - x(r.from)), opacity: r.look ? 1 : 0.85, pointerEvents: 'none' }}
+          />
+        ))}
+      </If>
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{
-          left: x(props.value),
+          left: props.playing && width() > 0 ? 0 : x(props.value),
+          transform: props.playing && width() > 0 ? [{ translateX: glide }] : undefined,
           // a value outside the range shown (the play bar zoomed in away from the playhead) has no handle on it
           opacity: handleVisible() ? 1 : 0,
           pointerEvents: 'none',

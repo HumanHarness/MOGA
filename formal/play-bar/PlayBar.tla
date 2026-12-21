@@ -12,14 +12,16 @@ Place == /\ head' \in 0..Last /\ playing' \in BOOLEAN
 \* Display ticks without a film sample. The old animation runs at wall speed.
 Tick == /\ playing /\ UNCHANGED <<head, playing>>
         /\ previous' = handle
-        /\ handle' = IF Predict /\ handle < Last THEN handle + 1 ELSE handle
+        /\ handle' = IF Predict /\ handle < Last THEN handle + 1 ELSE IF handle < head THEN handle + 1 ELSE handle
 \* A new film frame. Old animation reanchors beyond two frames of drift.
 Sample == /\ playing /\ head < Last /\ head' \in (head+1)..Last
           /\ UNCHANGED playing /\ previous' = handle
           /\ handle' = IF Predict /\ handle <= head' + 2 /\ head' <= handle + 2
-                       THEN handle ELSE head'
+                       THEN handle ELSE IF ~Predict /\ head' <= head + 2 THEN head ELSE head'
 Next == Place \/ Tick \/ Sample
 Forward == handle >= previous
-Together == handle = head
-Spec == Init /\ [][Next]_vars
+Bounded == handle <= head /\ head <= handle + 2
+Paused == ~playing => handle = head
+Settles == (playing /\ handle < head) ~> (handle = head)
+Spec == Init /\ [][Next]_vars /\ WF_vars(Tick)
 =======================================================================
