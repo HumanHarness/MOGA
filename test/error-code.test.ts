@@ -69,3 +69,42 @@ test('a failed operation sends its code and values over HTTP; one without a code
     srv.close();
   }
 });
+
+test('backend never drops Refusal.code with new Error(x.why) and Studio toasts never bypass errorWords', () => {
+  const walk = (dir: string, out: string[] = []): string[] => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === 'test' || entry.name === 'target') continue;
+        walk(p, out);
+      } else if (/\.(ts|tsx)$/.test(entry.name)) out.push(p);
+    }
+    return out;
+  };
+  const root = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+  const dropped: string[] = [];
+  for (const dir of [`${root}/core`, `${root}/ops`]) {
+    for (const file of walk(dir)) {
+      if (file.endsWith('/core/error-code.ts')) continue;
+      const lines = fs.readFileSync(file, 'utf8').split('\n');
+      lines.forEach((line, i) => {
+        if (/throw\s+new\s+Error\(\s*[A-Za-z_$][\w$]*\.why\s*\)/.test(line)) dropped.push(`${file.slice(root.length + 1)}:${i + 1}: ${line.trim()}`);
+      });
+    }
+  }
+  assert.deepEqual(dropped, [], `Refusal.code dropped:\n${dropped.join('\n')}`);
+
+  const bypassed: string[] = [];
+  for (const file of walk(`${root}/studio`)) {
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      if (
+        /\btell(?:Error)?\(\s*(?:\([^)]*\)\s*)?(?:String\(\s*(?:e|err|error)\s*\)|(?:e|err|error)\s*(?:\?\.|\.)message|\(e\s+as\s+Error\)\.message)\s*[,)]/.test(
+          line,
+        )
+      )
+        bypassed.push(`${file.slice(root.length + 1)}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(bypassed, [], `Studio toast bypasses errorWords:\n${bypassed.join('\n')}`);
+});

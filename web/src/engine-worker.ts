@@ -12,7 +12,7 @@
 import './worker-globals.ts';
 import { start, contextOf, registry } from './moga.ts';
 import { server } from './serve.ts';
-import { flush, local, PROJECT, resumeMirror } from './store.ts';
+import { local, PROJECT, resumeMirror } from './store.ts';
 import { log, setSource, type Entry } from '../../core/log.ts';
 import { startAnalytics } from '../../ops/analytics.ts';
 import { channel } from './rpc.ts';
@@ -80,11 +80,7 @@ function answer(e: MessageEvent) {
     {
       head: (status, headers) => port.postMessage({ head: [status, headers] }),
       chunk: (b) => port.postMessage({ chunk: b }),
-      end: () => {
-        port.postMessage({ end: true });
-        // what the request wrote (a provider's key, a chat) is in browser storage before the next one
-        void flush();
-      },
+      end: () => port.postMessage({ end: true }),
     },
     closed.signal,
   );

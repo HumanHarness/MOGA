@@ -173,7 +173,7 @@ async function startWorker() {
 
 /** MOGA in this page, as before the worker (loaded only then: the page's own script stays small). */
 async function startInPage() {
-  const [{ start, contextOf, registry }, { server }, { flush, local, PROJECT }, { startAnalytics }, { pageGuard }] = await Promise.all([
+  const [{ start, contextOf, registry }, { server }, { local, PROJECT }, { startAnalytics }, { pageGuard }] = await Promise.all([
     import('./moga.ts'),
     import('./serve.ts'),
     import('./store.ts'),
@@ -199,11 +199,7 @@ async function startInPage() {
       {
         head: (status, headers) => port.postMessage({ head: [status, headers] }),
         chunk: (b) => port.postMessage({ chunk: b }),
-        end: () => {
-          port.postMessage({ end: true });
-          // what the request wrote (a provider's key, a chat) is in browser storage before the next one
-          void flush();
-        },
+        end: () => port.postMessage({ end: true }),
       },
       closed.signal,
     );
