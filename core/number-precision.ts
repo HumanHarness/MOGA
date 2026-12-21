@@ -48,6 +48,7 @@ const PX = new Set([
   'aperture',
   'perspective',
   'focusDistance',
+  'reach',
   'markLine',
   'gravity',
   'turbulence',

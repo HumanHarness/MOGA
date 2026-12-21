@@ -1907,6 +1907,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unchanged_load_keeps_the_session_and_clearing_twice_is_safe() {
+        let mut stage = Stage::new();
+        let mut session = Session::new(false);
+        session.comp = Some(
+            format::compile(
+                r#"export default (<Composition id="film" width={64} height={64} fps={30} duration={2}>
+                  <Rect id="r" w={24} h={24} fill="red" />
+                </Composition>);"#,
+            )
+            .comp
+            .unwrap(),
+        );
+        let handed = std::rc::Rc::downgrade(&session.handed);
+        stage.shown = Some(Loaded {
+            session,
+            rate: RateIn { num: 30, den: 1 },
+            tracks: false,
+        });
+        stage.drawn = 7;
+        stage.source = Some("1 film".into());
+        let (asks, asked) = channel();
+        let (answer, answers) = channel();
+        stage.loader = Some(Loader { asks, answers });
+        stage.set_prop("load", Some(&json!("2 film")));
+        let Ask::Load { seq, url, .. } = asked.try_recv().unwrap() else {
+            panic!("expected load")
+        };
+        assert_eq!(url, "film");
+        answer.send((seq, Fetched::Unchanged(7))).unwrap();
+        let mut events = vec![];
+        stage.take_loaded(&mut events);
+        assert_eq!(events[0].0, "loaded");
+        assert!(handed.upgrade().is_some());
+
+        for value in [Some(&JsonValue::Null), None] {
+            stage.set_prop("load", value);
+            assert!(stage.shown.is_none() && stage.loader.is_none() && stage.source.is_none());
+            assert!(handed.upgrade().is_none());
+        }
+    }
+
+    #[test]
     fn play_waits_for_a_drawable_film_and_can_be_cancelled() {
         let mut stage = Stage::new();
         let mut events = vec![];

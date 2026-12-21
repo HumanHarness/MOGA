@@ -237,4 +237,51 @@ mod tests {
         assert!(!drawn.is_empty());
         assert!(drawn.iter().any(|b| b.visible), "{drawn:?}");
     }
+    #[test]
+    fn node_paths_keep_local_and_imported_ids_and_their_group_clocks() {
+        let main = r#"import End from "./end.tsx";
+import Wrapper from "./wrapper.tsx";
+export default <Composition id="main" width={320} height={180} fps={30} duration={10}>
+  <Layer id="left"><Rect id="g" w={11} h={10}/><Draw id="draw" in={[ref("g")]}/><Output id="out" in={ref("draw")}/></Layer>
+  <Layer id="right"><Rect id="g" w={22} h={10}/><Draw id="draw" in={[ref("g")]}/><Output id="out" in={ref("draw")}/></Layer>
+  <Layer id="empty"><Rect id="other" w={33} h={10}/><Draw id="draw" in={[ref("other")]}/><Output id="out" in={ref("draw")}/></Layer>
+  <End id="end" start={1}/>
+  <Wrapper id="outer" start={2}/>
+</Composition>;"#;
+        let wrapper = r#"import End from "./end.tsx";
+export default <Composition id="wrapper" width={320} height={180} fps={30} duration={10}>
+  <End id="inner" start={1}/>
+</Composition>;"#;
+        let end = r#"export default <Composition id="end" width={320} height={180} fps={30} duration={10}>
+  <Group id="shift" start={1} speed={2}><Rect id="g" w={(t)=>40+t} h={10}/></Group>
+</Composition>;"#;
+        let out = crate::format::compile_files("main.tsx", &|p| match p {
+            "main.tsx" => Some(main.into()),
+            "wrapper.tsx" => Some(wrapper.into()),
+            "end.tsx" => Some(end.into()),
+            _ => None,
+        });
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let c = out.comp.unwrap();
+        for (id, w) in [
+            ("g", 11.),
+            ("left/g", 11.),
+            ("right/g", 22.),
+            ("end/g", 46.),
+            ("outer/inner/g", 42.),
+        ] {
+            let expected = Some(serde_json::json!(w));
+            assert_eq!(c.value_at(id, "w", 5.), expected, "{id}");
+            let props = super::props(&c, id, 5.).unwrap();
+            assert_eq!(
+                props.iter().find(|p| p.name == "w").unwrap().value,
+                expected,
+                "{id}"
+            );
+        }
+        for id in ["empty/g", "missing/g", "outer/missing/g", "left/other"] {
+            assert!(c.value_at(id, "w", 5.).is_none(), "{id}");
+            assert!(super::props(&c, id, 5.).is_none(), "{id}");
+        }
+    }
 }

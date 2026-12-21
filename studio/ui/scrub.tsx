@@ -167,11 +167,8 @@ function adjustable(s: () => Scrub) {
  * pointer's travel (a swipe across the track is the whole range). lg is the play bar's height, sm a row in a list.
  * `time`: it moves time (a play bar), under the hand cursor (cursors.ts scrubCursor).
  */
-/** The played position (px) of a bar whose value advances by itself, one unit a second (a film playing), as one
- * animated value: the native animation moves it with no render, at `rate` frames a second when given (the film's: the
- * handle moves with the picture, and the screen is not redrawn at its own rate for it alone). The values coming in (a few
- * a second) only set it again when it drifted from them by more than two frames, when it starts and when the bar changes
- * width. */
+/** Interpolate between reported positions. A slow draw or a reload can leave the stage
+ * silent for seconds, so the handle must stop at the last position it reported. */
 function glider(
   value: () => number,
   on: () => boolean,
@@ -183,31 +180,36 @@ function glider(
 ) {
   const glide = createAnimatedValue(0);
   let run: { stop(): void } | null = null;
-  let from = 0,
-    since = 0,
-    w = 0,
-    range = '';
-  const go = (v: number) => {
-    run?.stop();
-    from = v;
-    w = width();
-    range = `${min()}:${max()}`;
-    since = performance.now();
-    glide.set(x(v));
-    const anim = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear, frameRate: rate() });
-    run = anim;
-    void anim.start();
-  };
+  let last: { value: number; width: number; min: number; max: number } | undefined;
   effect(() => {
     const v = value();
-    if (!on() || !width()) {
-      run?.stop();
-      run = null;
+    const w = width();
+    run?.stop();
+    run = null;
+    if (!on() || !w) {
+      last = undefined;
       return;
     }
-    // a bar whose ends moved (the timeline zoomed, or turned to its next page) glides from where the value is on it now
-    const ends = `${min()}:${max()}`;
-    if (!run || width() !== w || ends !== range || Math.abs(v - (from + (performance.now() - since) / 1000)) > 2 / 30) untracked(() => go(v));
+    const previous = last;
+    last = { value: v, width: w, min: min(), max: max() };
+    const dt = previous ? v - previous.value : 0;
+    // The preview samples the stage at 15 Hz. Snap on a seek, loop, new range
+    // or a gap of more than two samples. Animate for at most one sample interval.
+    const sample = 1 / 15;
+    if (!previous || previous.width !== w || previous.min !== last.min || previous.max !== last.max || dt <= 0 || dt > 2 * sample) {
+      const target = x(v);
+      untracked(() => glide.set(target));
+      return;
+    }
+    const from = x(previous.value);
+    const to = x(v);
+    const fps = rate();
+    untracked(() => {
+      glide.set(from);
+      const anim = Animated.timing(glide, { toValue: to, duration: 1000 * Math.min(dt, sample), easing: Easing.linear, frameRate: fps });
+      run = anim;
+      void anim.start();
+    });
   });
   cleanup(() => run?.stop());
   return glide;
@@ -228,8 +230,7 @@ export function Slider(
     ranges?: { from: number; to: number; look?: Label; dashed?: boolean }[];
     testID?: string;
     handleTestID?: string;
-    /** The value is advancing by itself, one unit a second (a film playing): the handle and track glide there on every
-     * frame by themselves, drawn by the native animation, not by each value they are given. */
+    /** While playing, animate the handle and track between successive samples. */
     playing?: boolean;
     /** How fast a drag moves the value with these modifiers held, against the pointer's travel (1: under the pointer):
      * the play bar's Alt slow and Shift fast (time-view.ts timeSpeed). Read on every move, so a key pressed mid-drag
