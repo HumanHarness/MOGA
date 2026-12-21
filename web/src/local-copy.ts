@@ -4,8 +4,8 @@
 // - storage that cannot be opened at the start (no room for the tab's folder, or no OPFS): the tab starts in memory and
 //   stores nothing this visit, so it never writes a fresh project over one it could not read;
 // - a write storage refused (QuotaExceededError): tried again, parked, and kept in memory (store.ts failed);
-// - a write the mirror has not stored yet (it runs after each operation and every second).
-// The status says the first two (cloud_sync_status `local`: the Studio's 未保存到本机); the page asks before the tab
+// - a write the mirror has not stored yet (it runs after changes and every second).
+// The status distinguishes pending writes from the first two (cloud_sync_status `local`: the Studio's 未保存到本机); the page asks before the tab
 // closes while any of the three holds (leave-guard.ts). What the browser cleared is said too: since the last visit, from
 // the page's mark of the projects storage held (kept outside OPFS, in localStorage, which a site's storage eviction in
 // Chromium does not take); under the open tab, from the mirror's own file at the top of the folder (storage-loss.ts).
@@ -103,7 +103,7 @@ export class Local {
       ? { lost: this.lost.map((p) => ({ name: p.name, ...(p.room ? { room: p.room } : {}), ...(p.maybeOpen ? { maybeOpen: true } : {}) })) }
       : {};
     if (this.memory) return { state: 'memory', why: this.memory, ...lost };
-    if (!this.refused.size) return { state: 'stored', ...lost };
+    if (!this.refused.size) return { state: this.pending ? 'pending' : 'stored', ...lost };
     const d = dir.replace(/\/+$/, '');
     const files = [...this.refused.keys()].filter((p) => p.startsWith(d + '/')).map((p) => p.slice(d.length + 1));
     return { state: 'unsaved', files, elsewhere: this.refused.size - files.length, ...lost };

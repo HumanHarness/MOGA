@@ -108,7 +108,7 @@ function start(ctx: Context, m: ReturnType<typeof mediaFile>, i: RpcInput<'trans
     'transcribe',
     // the file by its id and by its path, whichever way it was named: what follows the job shows it beside the file
     { media: `media:${m.id}`, src: m.rel, ...(i.lang ? { lang: i.lang } : {}), ...(i.replace ? { replace: true } : {}) },
-    async (signal, progress) => {
+    async (signal, progress, write) => {
       const t = await transcribe({
         file: m.file,
         hash: m.hash,
@@ -121,11 +121,13 @@ function start(ctx: Context, m: ReturnType<typeof mediaFile>, i: RpcInput<'trans
             : progress(step === 'transcribe' && total > 0 ? Math.round((100 * done) / total) : 0, 100, 'transcribing'),
       });
       const out: Transcript = { version: TRANSCRIPT_VERSION, media: m.id, hash: m.hash, made: new Date().toISOString(), ...t };
-      await exclusive(ctx.project, () => {
-        const f = path.join(dir, transcriptPath(m.id));
-        fs.mkdirSync(path.dirname(f), { recursive: true });
-        fs.writeFileSync(f, JSON.stringify(out) + '\n');
-      });
+      await exclusive(ctx.project, () =>
+        write(() => {
+          const f = path.join(dir, transcriptPath(m.id));
+          fs.mkdirSync(path.dirname(f), { recursive: true });
+          fs.writeFileSync(f, JSON.stringify(out) + '\n');
+        }),
+      );
       return out;
     },
     { shape: (t: Transcript) => summary(t, true), end: () => going.delete(key) },

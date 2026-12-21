@@ -764,5 +764,7 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
  * (its files written, its commit not yet: an assignment's MCP server editing beside this one) as made outside MOGA or
  * as this agent's own, and that change's own commit would then find nothing left to record.
  */
-export const checkpointLocked = (p: Project): Promise<string> => exclusive(p, () => checkpoint(p));
-export const settleLocked = (p: Project, author: Author): Promise<Commit | null> => exclusive(p, () => settle(p, author));
+type RecordWrites = <T>(run: () => T) => T;
+export const checkpointLocked = (p: Project, write: RecordWrites = (run) => run()): Promise<string> => exclusive(p, () => write(() => checkpoint(p)));
+export const settleLocked = (p: Project, author: Author, write: RecordWrites = (run) => run()): Promise<Commit | null> =>
+  exclusive(p, () => write(() => settle(p, author)));

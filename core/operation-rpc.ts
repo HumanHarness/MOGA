@@ -577,7 +577,10 @@ export type RpcInput<N extends RpcName> = Inputs[N] &
             : N extends NoteThreadOperation | 'feedback_state'
               ? NoteTarget
               : unknown);
-export type Reply<T> = { ok: true; result: T } | { ok: false; error: string; ref?: string; code?: ErrorCode; args?: Record<string, string> };
+export type Reply<T> =
+  | { ok: false; applied: true; result: T; error: string; ref?: string; code?: never; args?: never }
+  | { ok: true; result: T }
+  | { ok: false; error: string; ref?: string; code?: ErrorCode; args?: Record<string, string> };
 export type OperationsApp = Hono<
   {},
   {

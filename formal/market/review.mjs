@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { followedBoxes } from '../../core/preview-boxes.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import { marketStageTarget, readLayer } from '../../studio/features/market-stage-target.ts';
 
@@ -300,19 +301,85 @@ test('late frame failure cannot replace the next theme', async () => {
   assert.equal(s.failed(), '');
   s.dispose();
 });
+function transportState() {
+  return { transport: 0, running: false, playId: undefined, loadGen: 0, t: 0 };
+}
+
 test('engine echoes the frame request and load sequence on success', async () => {
   const body = fragment('runtime/engine-stage.ts', 'async function handle(', "addEventListener('message'");
-  const handle = runInNewContext(body + 'handle', {
+  const delayed = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let draws = 0;
+  const handle = runInNewContext(fragment(stage, 'async function stop(', 'const comparison =') + body + 'handle', {
+    ...transportState(),
     loadGen: 3,
-    stop: async () => {},
     ready: {},
-    draw: async () => {},
+    draw: async () => {
+      if (++draws === 2) {
+        started.resolve();
+        await delayed.promise;
+      }
+    },
     follow: [],
-    t: 0,
     reply: (m) => m,
   });
   const shown = await handle({ type: 'frame', t: 1, seq: 3, request: 19 });
   assert.deepEqual({ ...shown }, { type: 'shown', t: 1, seq: 3, request: 19 });
+  const late = handle({ type: 'frame', t: 1.25, seq: 3, request: 20 });
+  await started.promise;
+  const latest = await handle({ type: 'frame', t: 1.5, seq: 3, request: 21 });
+  delayed.resolve();
+  assert.equal(await late, undefined);
+  assert.deepEqual({ ...latest }, { type: 'shown', t: 1.5, seq: 3, request: 21 });
+});
+test('a second frame at the same time or a new load supersedes pending boxes and shown', async () => {
+  const code =
+    fragment(stage, 'async function reportBoxes(', '/** Every pickable') +
+    fragment(stage, 'async function stop(', 'const comparison =') +
+    fragment(stage, 'async function load(', "addEventListener('message'") +
+    'handle';
+  for (const replace of ['frame', 'load']) {
+    const started = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    const boot = Promise.withResolvers();
+    const replies = [];
+    let calls = 0;
+    const handle = runInNewContext(code, {
+      ...transportState(),
+      ready: {},
+      draw: async () => {},
+      comparison: { load() {} },
+      boot: () => boot.promise,
+      source: async () => null,
+      follow: [{ scene: 'scene', layer: 'a' }],
+      followedBoxes,
+      boxesAt: async () => {
+        if (++calls === 1) {
+          started.resolve();
+          return delayed.promise;
+        }
+        return [{ id: 'a', box: 'new' }];
+      },
+      reply: (m) => replies.push(m),
+    });
+    const frame = { type: 'frame', t: 1, request: 1, seq: 3 };
+    const late = handle(frame);
+    await started.promise;
+    const next = handle(replace === 'frame' ? { ...frame, request: 2 } : { type: 'load', seq: 4 });
+    boot.resolve({});
+    await next;
+    delayed.resolve([{ id: 'a', box: 'old' }]);
+    await late;
+    assert.deepEqual(
+      replies.map((m) => [m.type, m.boxes?.[0]?.box ?? m.request]),
+      replace === 'frame'
+        ? [
+            ['boxes', 'new'],
+            ['shown', 2],
+          ]
+        : [],
+    );
+  }
 });
 test('disposed stage ignores delayed HTML', async () => {
   const s = mount();
@@ -584,23 +651,23 @@ test('the package load brackets its first engine draw so Back can release withou
   const s = openDetail();
   const painting = Promise.withResolvers();
   const done = Promise.withResolvers();
-  const load = runInNewContext(fragment(stage, 'async function load(', 'async function handle(') + 'load', {
-    loadGen: 0,
-    running: false,
-    t: 0,
-    comparison: { load() {} },
-    boot: async () => ({ ask: async ({ op }) => ({ answer: op === 'meta' ? { rate: { num: 30, den: 1 }, duration: 2 } : null }) }),
-    stop: async () => {},
-    source: async () => ({}),
-    draw: () => {
-      painting.resolve();
-      return done.promise;
+  const load = runInNewContext(
+    fragment(stage, 'async function stop(', 'const comparison =') + fragment(stage, 'async function load(', 'async function handle(') + 'load',
+    {
+      ...transportState(),
+      comparison: { load() {} },
+      boot: async () => ({ ask: async ({ op }) => ({ answer: op === 'meta' ? { rate: { num: 30, den: 1 }, duration: 2 } : null }) }),
+      source: async () => ({}),
+      draw: () => {
+        painting.resolve();
+        return done.promise;
+      },
+      requestAnimationFrame: (f) => f(),
+      setTimeout,
+      clearTimeout,
+      reply: s.send,
     },
-    requestAnimationFrame: (f) => f(),
-    setTimeout,
-    clearTimeout,
-    reply: s.send,
-  });
+  );
   const loaded = load(s.posts[0]);
   await painting.promise;
   s.back();
