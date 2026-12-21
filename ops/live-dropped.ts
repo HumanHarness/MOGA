@@ -9,11 +9,13 @@
 // lost (the value it meant to bring back is a version in the history), so it is said apart, by file and element
 // (SyncStatus.undoSkipped, #2051), and nothing is kept aside for it.
 import fs from 'node:fs';
+import { hashFile } from './cloud.ts';
 import path from 'node:path';
 import { applyAll, same, type Change, type Files } from '../core/sync-patch.ts';
 import { projectMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
 import type { LiveUndo } from './live-undo.ts';
-import { liveFile } from './live-files.ts';
+import { checkedPath } from './branch-migrate.ts';
+import { KeepFailed } from './live-keep-error.ts';
 import { logError } from '../core/log.ts';
 import { isTsxPath } from '../core/tsx-tree.ts';
 
@@ -126,22 +128,14 @@ export class Dropped {
   }
 
   private keep(files: string[], rev: number) {
-    const rel = path.join('.moga', 'dropped', String(rev));
-    const kept: string[] = [];
-    for (const f of files) {
-      const abs = liveFile(this.dir(), f);
-      if (!abs || !fs.existsSync(abs)) continue; // removed here: nothing to keep
-      const to = path.join(this.dir(), rel, f);
-      fs.mkdirSync(path.dirname(to), { recursive: true });
-      fs.copyFileSync(abs, to);
-      kept.push(f);
+    if (!files.length) return;
+    try {
+      saveAside(this.dir(), rev, files);
+      this.kept = null;
+    } catch (error) {
+      logError('sync.dropped_save', error);
+      throw new KeepFailed();
     }
-    if (!kept.length) return;
-    const dir = rel.split(path.sep).join('/');
-    const aside = this.aside();
-    const was = aside.find((a) => a.dir === dir);
-    if (was) was.files = [...new Set([...was.files, ...kept])];
-    else aside.push({ rev, dir, files: kept });
   }
 
   private aside(): Aside[] {
@@ -163,13 +157,55 @@ function scan(dir: string): Aside[] {
   try {
     return fs
       .readdirSync(root, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && /^\d+$/.test(e.name))
-      .map((e) => ({ rev: Number(e.name), dir: `.moga/dropped/${e.name}`, files: files(e.name).sort() }))
+      .filter((e) => e.isDirectory() && /^\d+(-\d+)?$/.test(e.name))
+      .map((e) => ({ rev: Number(e.name.split('-')[0]), dir: `.moga/dropped/${e.name}`, files: files(e.name).sort() }))
       .filter((a) => a.files.length)
-      .sort((a, b) => a.rev - b.rev);
+      .sort((a, b) => a.rev - b.rev || a.dir.localeCompare(b.dir, 'en', { numeric: true }));
   } catch (e) {
     // a stray file or a refused read there must not stop the copy's status from being said
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') logError('sync.dropped_scan', e);
     return [];
+  }
+}
+
+// Only complete sets are visible to scan. A crash before rename leaves a hidden staging
+// directory. A crash after it can repeat this revision with different bytes on disk.
+function saveAside(dir: string, rev: number, files: string[]) {
+  const root = checkedPath(dir, '.moga', 'dropped');
+  fs.mkdirSync(root, { recursive: true });
+  const earlier = fs.readdirSync(root).filter((name) => name === String(rev) || (name.startsWith(rev + '-') && /^\d+-\d+$/.test(name)));
+  let staging: string | undefined;
+  try {
+    for (const file of new Set(files)) {
+      const parts = file.split('/');
+      const source = checkedPath(dir, ...parts);
+      if (!fs.statSync(source, { throwIfNoEntry: false })) continue;
+      const digest = hashFile(source, file, {}).sha256;
+      if (
+        earlier.some((name) => {
+          const prior = checkedPath(root, name, ...parts);
+          return fs.statSync(prior, { throwIfNoEntry: false })?.isFile() && hashFile(prior, file, {}).sha256 === digest;
+        })
+      )
+        continue;
+      staging ??= fs.mkdtempSync(path.join(root, '.writing-'));
+      const to = checkedPath(staging, ...parts);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(source, to, fs.constants.COPYFILE_EXCL);
+      if (hashFile(to, file, {}).sha256 !== digest) throw Error('Incomplete local recovery copy');
+      const fd = fs.openSync(to, 'r+');
+      try {
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+    if (!staging) return;
+    let target = path.join(root, String(rev));
+    for (let i = 2; fs.existsSync(target); i++) target = path.join(root, rev + '-' + i);
+    fs.renameSync(staging, target);
+    staging = undefined;
+  } finally {
+    if (staging) fs.rmSync(staging, { recursive: true, force: true });
   }
 }

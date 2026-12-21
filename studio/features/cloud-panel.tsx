@@ -87,6 +87,7 @@ function word(s: SyncStatus | null): Word {
   // yet, or one saved here and not sent yet, says so
   if (l.unconfirmed?.length) return { label: tr('cloud.rail_unconfirmed'), icon: 'cloud', wait: true };
   if (l.pending?.length) return { label: tr('cloud.rail_pending'), icon: 'cloud-upload', wait: true };
+  if (l.fenced?.some((entry) => entry.review?.length)) return { label: tr('cloud.review'), icon: 'cloud-alert', warn: true };
   return { label: tr('cloud.rail_live'), icon: 'cloud-check' };
 }
 
@@ -517,8 +518,8 @@ function waitingLines(x: Exclude<LiveStatus, { state: 'off' }>): string[] {
     ...(p.length ? [tr('cloud.pending_body', { n: p.length, files: named(p) })] : []),
   ];
 }
-/** Whether 重新连接 may let this copy in again: the room turned it away for access (live_sync_reconnect asks at once). */
-const rejoins = (x: { state: string; code?: string }) => x.state === 'error' && x.code === 'sync/access_ended';
+/** Whether 重新连接 may let this copy in again: access ended or another process owns this copy (live_sync_reconnect asks at once). */
+const rejoins = (x: { state: string; code?: string }) => x.state === 'error' && (x.code === 'sync/access_ended' || x.code === 'sync/copy_busy');
 /** A sync error in the person's language with its next step when the room gave it a code; its English otherwise. */
 export const syncError = (x: { error?: string; code?: string }) => (x.code ? errorWords({ code: x.code, args: {} }) : (x.error ?? ''));
 
@@ -534,7 +535,7 @@ function LivePanel() {
       return {
         icon: 'cloud-alert',
         title: tr('cloud.status_error'),
-        body: [syncError(x), ...(rejoins(x) ? [tr('sync.access_again')] : [])].join('\n'),
+        body: [syncError(x), ...(x.code === 'sync/access_ended' ? [tr('sync.access_again')] : [])].join('\n'),
         tone: 'bad',
       };
     if (x.state === 'offline') return { icon: 'cloud-off', title: tr('cloud.status_offline'), body: tr(x.paused ? 'sync.paused_body' : 'cloud.offline_body') };
@@ -544,6 +545,8 @@ function LivePanel() {
     if (x.locked?.length) return { icon: 'lock', title: tr('cloud.locked_title'), body: waitingLines(x)[0]!, said: 1 };
     if (x.unconfirmed?.length) return { icon: 'cloud', title: tr('cloud.unconfirmed_title'), body: waitingLines(x)[0]!, said: 1 };
     if (x.pending?.length) return { icon: 'cloud-upload', title: tr('cloud.pending_title'), body: waitingLines(x)[0]!, said: 1 };
+    const review = x.fenced?.flatMap((entry) => entry.review?.map((file) => entry.dir + '/' + file) ?? []);
+    if (review?.length) return { icon: 'cloud-alert', title: tr('cloud.review'), body: tr('cloud.review_body') + '\n' + review.join('\n') };
     return { icon: 'cloud-check', title: tr('cloud.live_title'), body: tr('cloud.live_body'), tone: 'good' };
   };
   // the files on their way, as one string: the list is made again only when a file joins or leaves it
