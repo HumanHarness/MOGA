@@ -356,13 +356,13 @@ async function walk(seed: number) {
       assert.equal(pageFrom(last, duration, end, duration, 0), 0, what);
       if (clips.some((c) => c.from >= duration * fps)) ran.push('past-end');
       const shown = duration / 2 ** Math.floor(gesture() * 4);
-      const head = Math.floor(gesture() * duration * fps) / fps;
+      const playhead = Math.floor(gesture() * duration * fps) / fps;
       const action = Math.floor(gesture() * 3);
       const scroll = action === 0 ? (gesture() - 0.5) * end : 0;
-      const follow = action === 1 ? head : null;
+      const follow = action === 1 ? playhead : null;
       from = action === 2 ? pageFrom(0, duration, end, duration, null) : pageFrom(from + scroll, shown, end, duration, follow);
       assert.ok(from >= 0 && from + shown <= end + 1e-9, what);
-      if (follow !== null) assert.ok(from <= head && head < from + shown, what);
+      if (follow !== null) assert.ok(from <= playhead && playhead < from + shown, what);
       if (action === 2) assert.equal(from, 0, what);
       across(parseTsx(before), parseTsx(after), step, what);
       if (keysAcross(parseTsx(before), parseTsx(after), step, what) && KEYS.has(step.op)) ran.push('key-outside');
