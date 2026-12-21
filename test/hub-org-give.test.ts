@@ -283,6 +283,7 @@ test('two staff gifts race, then a payment wins over a stale plan edit', async (
     eventType: 'subscription.activated',
     kind: 'subscription',
     months: null,
+    originOrderId: null,
     mode: 'test',
     orderId: 'order',
     externalId: 'x',

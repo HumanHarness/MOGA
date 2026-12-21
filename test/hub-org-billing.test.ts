@@ -2,6 +2,7 @@
 // (hub/org-life.ts, hub/billing.ts, hub/orgs.ts, docs/decisions/hub.md#lifecycle): an organization opens only once
 // paid, its subscription's events move it through its states, a prepaid period keeps it open until a date, its seats
 // change, a person owns only so many, and deleting one stops what it pays. WorkOS and Waffo are stand-ins here.
+import { orgStateOf } from '../hub/org-life.ts';
 import { seedPerson } from '../hub/people.ts';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -139,8 +140,7 @@ async function person(id: string) {
 
 let ev = 0;
 /** A signed Waffo webhook delivery. */
-function deliver(eventType: string, data: Record<string, unknown>) {
-  const id = `evt_${++ev}`;
+function deliver(eventType: string, data: Record<string, unknown>, id = `evt_${++ev}`) {
   const raw = JSON.stringify({
     id,
     eventId: id,
@@ -343,3 +343,58 @@ test("a person's own plan: a prepaid period, an upgrade within it, and a subscri
   assert.equal(portal.body.portal_url, 'https://portal.waffo.ai/s#token=tok_1');
   assert.equal((await eve('/v1/billing/test/cancel', { body: {} })).status, 200);
 });
+
+for (const pay of ['subscription', 'prepaid'])
+  for (const first of ['gift', 'payment']) {
+    test(`in-flight ${pay} survives staff action, ${first} first`, async () => {
+      const tag = pay + first;
+      const owner = await person('user_' + tag);
+      const made = await owner('/v1/orgs', { body: { name: tag, pay: 'subscription' } });
+      const id = made.body.id;
+      const checkout = async (body: unknown) => {
+        const r = await owner('/v1/orgs/' + id + '/checkout', { body });
+        assert.equal(r.status, 201);
+        return r.body.checkout_id;
+      };
+      const profile = async () => (await orgAsk(env, id, { op: 'org' })).org!;
+      const activate = (name: string, external: string) =>
+        deliver('subscription.activated', { orderId: tag + name, orderMerchantExternalId: external, currentPeriodEnd: inMonths(2) });
+      const expire = async () => {
+        const sub = (await profile()).sub!;
+        await orgAsk(env, id, { op: 'org', set: { sub: { ...sub, periodEnd: inMonths(-1) } } });
+      };
+      assert.equal((await activate('older', made.body.checkout.checkout_id)).body.outcome, 'applied');
+      await expire();
+      assert.equal((await activate('old', await checkout({ pay: 'subscription' }))).body.outcome, 'applied');
+      const change = await checkout({ seats: 6 });
+      await expire();
+      const external = await checkout({ pay, seats: 3 });
+      const until = new Date(Date.now() + 86400000).toISOString();
+      const grant = () =>
+        fetch(url + '/v1/admin/plans/' + id, {
+          method: 'PUT',
+          headers: { authorization: 'Bearer admin-secret' },
+          body: JSON.stringify({ plan: 'team', seats: 4, until }),
+        });
+      const complete = () =>
+        deliver(
+          pay === 'prepaid' ? 'order.completed' : 'subscription.activated',
+          { orderId: tag + 'new', orderMerchantExternalId: external, currentPeriodEnd: inMonths(2) },
+          tag,
+        );
+      if (first === 'gift') {
+        assert.equal((await grant()).status, 200);
+        assert.equal((await profile()).gift?.until, until);
+      }
+      assert.equal((await complete()).body.outcome, 'applied');
+      if (first === 'payment') assert.equal((await grant()).status, 409);
+      assert.equal((await complete()).body.outcome, 'duplicate');
+      const paid = await profile();
+      assert.deepEqual([paid.sub?.orderId, paid.seats, paid.gift, orgStateOf(paid, until)], [tag + 'new', 3, null, 'active']);
+      assert.equal((await deliver('subscription.plan_changed', { orderId: tag + 'old', orderMerchantExternalId: change })).body.outcome, 'stale');
+      await expire();
+      for (const name of ['old', 'older'])
+        assert.equal((await deliver('subscription.renewed', { orderId: tag + name, currentPeriodEnd: inMonths(3) })).body.outcome, 'stale');
+      assert.equal((await profile()).sub?.orderId, tag + 'new');
+    });
+  }

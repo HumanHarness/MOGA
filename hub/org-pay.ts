@@ -20,6 +20,8 @@ export type OrgSubEvent = {
   kind: PayKind;
   /** a prepaid period: how many months it adds */
   months: number | null;
+  /** The order this checkout was opened against, from the Hub binding. */
+  originOrderId: string | null;
   mode: 'test' | 'live';
   orderId: string;
   externalId: string;
@@ -89,22 +91,27 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   if (from === 'deleted') return 'stale';
   // A retired order cannot renew or resize a gift, even after its end.
   if (had.gift && (ev.orderId === cur?.orderId || ev.kind === 'change' || ev.kind === 'seats')) return 'stale';
+  // Staff may have given or extended a gift while a checkout was open. It keeps the
+  // previous order. Only the checkout opened against that order can take over.
+  const same = cur?.orderId === ev.orderId;
+  const replaces = ev.kind === 'change' && ev.eventType === 'subscription.plan_changed';
+  if ((!same || replaces) && ev.originOrderId !== (cur?.orderId ?? null)) return 'stale';
+  if (replaces && (from === 'suspended' || cur?.pay !== 'subscription')) return 'stale';
+  if (ev.kind === 'seats' && cur?.pay !== 'prepaid') return 'stale';
   const prepaid = ev.kind === 'prepaid' || ev.kind === 'seats';
   let to: OrgState;
   let periodEnd: string | null;
   let orderId = ev.orderId;
   let seats = ev.seats;
   if (prepaid) {
-    if (ev.eventType !== 'order.completed') return 'stale';
+    if (same || ev.eventType !== 'order.completed') return 'stale';
     to = moveOrg(from, from === 'canceling' ? 'canceling' : 'active');
     // a prepaid period still running is extended; anything else (a subscription that ended early) starts from now
     const base = cur?.pay === 'prepaid' && cur.periodEnd && cur.periodEnd > ev.now ? cur.periodEnd : ev.now;
     periodEnd = ev.kind === 'seats' ? (cur?.periodEnd ?? null) : addMonths(base, ev.months ?? 1);
   } else {
-    // an event about another order than the one paying now is old, unless it is the change that replaced it, or the
-    // organization waits for one
-    const replaces = ev.kind === 'change' && ev.eventType === 'subscription.plan_changed';
-    if (cur?.orderId && cur.orderId !== ev.orderId && !replaces && from !== 'suspended' && from !== 'pending') return 'stale';
+    if (!same && !replaces && (ev.kind !== 'subscription' || ev.eventType !== 'subscription.activated')) return 'stale';
+    if (!same && !replaces && cur?.orderId && !had.gift && from !== 'suspended' && from !== 'pending') return 'stale';
     if (cur?.orderId === ev.orderId && cur.eventAt && cur.eventAt > ev.eventAt) return 'stale';
     to = moveOrg(from, ev.eventType === 'subscription.plan_changed' ? from : orgOnEvent(from, ev.eventType));
     periodEnd = ev.periodEnd ?? (cur?.orderId === ev.orderId || replaces ? (cur?.periodEnd ?? null) : null);

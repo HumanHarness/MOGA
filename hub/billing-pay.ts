@@ -225,7 +225,7 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
   if (seats !== null && (!Number.isFinite(seats) || seats < 1 || seats > 1000)) return fail(400, 'seats is 1 to 1000');
   const least = Math.max(1, org.taken);
   if (seats !== null && seats < least) return fail(409, `${org.taken} seats are taken (members and open invitations); remove someone first`);
-  const base = { user: who.id, email, org: org.id, plan: 'team' as const };
+  const base = { user: who.id, email, org: org.id, plan: 'team' as const, originOrderId: sub?.orderId ?? undefined };
   const fresh = state === 'pending' || state === 'suspended';
   if (fresh) {
     const n = seats ?? least;

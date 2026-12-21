@@ -333,7 +333,7 @@ export type Purchase = {
   productId: string;
   /** the price of the period (seats × price, months × price), sent as the price snapshot; null: the product's own */
   amountUsd: number | null;
-  /** a change to a subscription: the order it changes, when, and what to charge now */
+  /** Order at checkout. Kept locally for organizations; sent to Waffo only for a change. */
   originOrderId?: string;
   changeTiming?: 'immediate' | 'next_period';
   changeAmountUsd?: number;
@@ -560,7 +560,7 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
     ? await env.DB.prepare(`SELECT * FROM billing_test_checkouts WHERE external_id = ?`).bind(externalId).first<CheckoutRow>()
     : null;
   const byOrder = await env.DB.prepare(`SELECT * FROM billing_test_checkouts WHERE order_id = ?`).bind(orderId).first<CheckoutRow>();
-  if (byExternal && byOrder && byExternal.external_id !== byOrder.external_id && byExternal.origin_order_id !== orderId)
+  if (byExternal && byOrder && byExternal.external_id !== byOrder.external_id && !(byExternal.kind === 'change' && byExternal.origin_order_id === orderId))
     return fail(403, 'order binding conflict');
   let binding = byExternal ?? byOrder;
   // a plan change keeps the order it changes; its event may name that order's first checkout, so find the change
@@ -656,6 +656,7 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
       eventType: lifecycle,
       kind,
       months: binding.months,
+      originOrderId: binding.origin_order_id,
       mode: 'test',
       orderId,
       externalId: binding.external_id,

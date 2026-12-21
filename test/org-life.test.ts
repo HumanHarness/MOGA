@@ -67,6 +67,7 @@ test('one MOGA gave works until its end, then is suspended at once; a payment en
     eventType: 'subscription.canceled',
     kind: 'subscription',
     months: null,
+    originOrderId: null,
     mode: 'test',
     orderId: 'old',
     externalId: 'x',
@@ -82,7 +83,7 @@ test('one MOGA gave works until its end, then is suspended at once; a payment en
   for (const eventType of ['subscription.renewed', 'subscription.activated', 'subscription.uncanceled']) {
     for (const now of [day(39), day(40)]) assert.equal(orgAfter(gift(day(40)), ev({ eventType, now })), 'stale');
   }
-  const paid = orgAfter(gift(day(40)), ev({ orderId: 'new', eventType: 'subscription.activated', eventAt: day(41), now: day(41) }));
+  const paid = orgAfter(gift(day(40)), ev({ orderId: 'new', originOrderId: 'old', eventType: 'subscription.activated', eventAt: day(41), now: day(41) }));
   assert.ok(paid !== 'stale');
   assert.deepEqual([paid.state, paid.seats, paid.gift], ['active', 2, null]);
   assert.equal(orgStateOf(paid, day(60)), 'active', "the gift's end no longer counts");
@@ -94,6 +95,7 @@ test('a paid event moves an organization as the table says, and an old one does 
     eventType: 'subscription.activated',
     kind: 'subscription',
     months: null,
+    originOrderId: null,
     mode: 'test',
     orderId: 'o1',
     externalId: 'x1',
@@ -135,4 +137,67 @@ test('formal/billing/Billing.tla checks the same table', () => {
     ]),
   );
   assert.deepEqual(model, ORG);
+});
+
+test('gift checkout monkey replays staff edits, expiry and retired deliveries with GIFT_SEED', () => {
+  const seed = Number(process.env.GIFT_SEED ?? 2266);
+  let x = seed >>> 0;
+  const random = () => (x = (Math.imul(x, 1664525) + 1013904223) >>> 0);
+  const old = {
+    pay: 'subscription',
+    orderId: 'old',
+    externalId: 'x',
+    status: 'active',
+    mode: 'test',
+    seats: 1,
+    interval: 'monthly',
+    periodEnd: day(1),
+    eventAt: day(0),
+  } as const;
+  for (let round = 0; round < 128; round++) {
+    const prepaid = round % 2 === 0;
+    let profile = org({ state: 'active', sub: old, plan: 'team' });
+    let now = 10;
+    const event = (changes: Partial<OrgSubEvent>): OrgSubEvent => ({
+      dedupKey: 'delivery',
+      orderId: 'new',
+      originOrderId: 'old',
+      externalId: 'checkout',
+      seats: 3,
+      mode: 'test',
+      interval: 'monthly',
+      periodEnd: day(100),
+      eventAt: day(now),
+      now: day(now),
+      plan: 'team',
+      kind: prepaid ? 'prepaid' : 'subscription',
+      months: prepaid ? 1 : null,
+      eventType: prepaid ? 'order.completed' : 'subscription.activated',
+      ...changes,
+    });
+    assert.equal(orgStateOf(profile, day(now)), 'suspended');
+    const at = random() % 12;
+    for (let step = 0; step < 16; step++) {
+      const op = random() % 6;
+      const msg = JSON.stringify({ seed, round, step, at, op });
+      if (step === at) {
+        const next = orgAfter(profile, event({}));
+        assert.ok(next !== 'stale', msg);
+        profile = next;
+      } else if (op === 0 || op === 1) {
+        if (step < at) profile = { ...profile, gift: { until: day(now + 1 + op) }, seats: 4 };
+      } else if (op === 2) {
+        now++;
+      } else {
+        const retired =
+          op === 3
+            ? event({ kind: 'change', eventType: 'subscription.plan_changed', orderId: 'changed' })
+            : op === 4
+              ? event({ kind: 'subscription', eventType: 'subscription.activated', orderId: 'older', originOrderId: null })
+              : event({ kind: 'prepaid', eventType: 'order.completed', orderId: 'prior', originOrderId: 'older' });
+        assert.equal(orgAfter(profile, retired), 'stale', msg);
+      }
+      if (step >= at) assert.deepEqual([profile.sub?.orderId, profile.seats, profile.gift, orgStateOf(profile, day(now))], ['new', 3, null, 'active'], msg);
+    }
+  }
 });
