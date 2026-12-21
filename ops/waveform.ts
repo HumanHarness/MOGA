@@ -7,6 +7,7 @@
 // Worked out as a job in the heavy-job queue (holdPlace, ops/proxy-jobs.ts): class `later` when a file is taken in
 // (import_file, link_reference), `asked` when a clip is on screen without one or an agent looks for silence (a job
 // waiting as `later` is asked again as `asked`).
+import { reserveCache } from './volume-cache.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { log, logError } from '../core/log.ts';
@@ -136,8 +137,17 @@ async function make(folder: string, file: string, job: Making): Promise<Pyramid 
     const bytes = pyramidBytes(p);
     fs.mkdirSync(folder, { recursive: true });
     const tmp = path.join(folder, `peaks.${process.pid}.bin.tmp`);
-    fs.writeFileSync(tmp, bytes);
-    fs.renameSync(tmp, path.join(folder, 'peaks.bin'));
+    const release = reserveCache(path.dirname(folder), tmp, bytes.length);
+    try {
+      fs.writeFileSync(tmp, bytes);
+      release(() => fs.renameSync(tmp, path.join(folder, 'peaks.bin')));
+    } finally {
+      try {
+        fs.rmSync(tmp, { force: true });
+      } finally {
+        release();
+      }
+    }
     remember(folder, p);
     addedToClip(folder, bytes.length);
     log('info', 'peaks.made', {

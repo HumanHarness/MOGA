@@ -11,6 +11,7 @@
 //          run picks up from there (the program keeps its finished blocks)
 // Both run the program on the two threads a job of that queue is counted for; how many is the caller's to say, never
 // the program's (#2103 will size it from the device's share).
+import { reserveCache } from './volume-cache.ts';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -68,7 +69,12 @@ export async function denoised(dir: string, file: string, d: Denoise | null, o: 
     if (d.model === 'deepFilterNet3') args.push(await denoiseModel(o.signal ? { signal: o.signal } : {}));
     args.push(`--threads=${THREADS}`);
     const t0 = performance.now();
-    while (!(await lent(job, args, o.signal))) o.signal?.throwIfAborted();
+    const release = reserveCache(path.dirname(path.dirname(out)), out, fs.statSync(c.file).size);
+    try {
+      while (!(await lent(job, args, o.signal))) o.signal?.throwIfAborted();
+    } finally {
+      release();
+    }
     addedToClip(path.dirname(out), fs.statSync(out).size);
     log('info', 'denoise.done', { data: { model: d.model, seconds: c.frames / c.rate, ms: Math.round(performance.now() - t0), class: job.cls } });
     return { ...c, file: out };

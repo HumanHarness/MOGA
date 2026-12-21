@@ -71,16 +71,35 @@ and the cross-process test (§4) check that while it runs.
 ## 4. One total for a project's caches
 
 <a id="disk"></a>
-_Accepted (#2105)._
+_Native cache limits (#2105, #2380)._
 
-A project's caches keep within one total, 15 % of the disk, 8–80 GiB (`MOGA_CACHE_TOTAL_MB`), beside each one's own
-share (`ops/disk-budget.ts`). Each sweep counts what its cache holds (`noteHeld`), and each cache's budget is its own
-share or what the total leaves once the caches kept before it take theirs (`within`), never under 256 MiB. The order
-(`KEEP_ORDER`) keeps what is dearest to make again and what playback reads: footage stills and proxies, the preview's
-baked frames, pages' frames (`ahead`), then the frames renders painted, the covers and the timeline's stills (`later`), which give back first.
-The engine is handed its pages' budget from there on the command line (`pageCacheArgs`); `PAGE_BUDGET` in `moga-gpu`
-is only the default for a run by hand. What a cache holds is counted in the process that swept it; another process's
-sweep counts its own, and each counts again from the disk as it sweeps.
+A MOGA home shares one cache total per device number (the file system's `stat.dev`), across Studio, CLI and MCP.
+The limit is 15% of capacity, clamped to 8–80 GiB or set by `MOGA_CACHE_TOTAL_MB`. Leave 256 MiB of available
+space for other writes, one minimum cache share. A reservation must fit both limits. On platforms that report
+the same device for several mounts the mounts share a conservative limit. Separate homes do not coordinate.
+
+Each volume has its own SQLite file in `cache-volumes/` in the MOGA home. A short immediate transaction records a
+writer's reservation before it fills its temporary file. Publication transfers the reservation to the file while
+holding that same lock. Failed and cancelled writes release the claim. After a crash, the next count drops a dead
+PID's claim and counts any bytes still on disk. A reused PID can conservatively hold a claim longer. No lock is
+held across decoding or an async wait.
+
+A census covers the six cache directories under each registered output directory. Register on first use.
+Count a shared file once by device and inode. Existing files and partials count, with only the unwritten part of
+a reservation added. File size is logical size. Free space comes from available blocks. Variable-size decoders
+write scratch files before their exact size is known and check space again before publishing. Scratch can briefly
+exceed the limit. The engine's independent page writer receives a budget at launch through `pageCacheArgs`.
+It does not reserve individual files. Browser tabs keep their OPFS quota and tab budget and never open this database.
+
+Keep footage and proxies first, then baked frames and pages, render frames, covers and strips. Under pressure the
+account can reclaim only idle, single-link files published by that account in the exact cache folder with the same
+identity. The per-cache sweeps still apply their own age and reader rules. Cross-project cleanup never recursively
+deletes folders. It leaves older unregistered cache files and footage groups for their owning sweeps. When there
+is no eligible victim, the new write can fail. The database is disposable while all writers are stopped. Removing
+it loses ownership records and each project must register again.
+
+Run `node formal/volume/check.mjs` and `node --import ./test/home.ts --test test/disk-volume.test.ts` for the
+one-slot contention model and its independent-account counterexample, seed 2380, failures and process recovery.
 
 ## 5. One memory budget for the device
 
@@ -150,5 +169,3 @@ _Planned; each is a sub-issue of #2100._
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.
 - **Video memory** (#2104): textures kept past a frame, CEF's shared textures, OCIO's LUTs and the engine processes'
   own devices in one ledger, as hardware decoding already checks.
-- **One disk total across projects** (#2105 leaves it): the total above is per project; the caches of every project
-  on a disk together have none yet.

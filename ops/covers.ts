@@ -42,6 +42,7 @@ const coverStore = (dir: string, outDir: string, projectDir: string) =>
     () => within(outDir, 'covers', coverBudget(projectDir)),
     '',
     (bytes) => noteHeld(outDir, 'covers', bytes),
+    outDir,
   );
 
 /** Frames of `tg` (on its clock of `fps`) as covers, `width` wide (a WebP) or whole (a PNG): the kept ones as they are, the others drawn by

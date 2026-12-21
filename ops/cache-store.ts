@@ -7,6 +7,7 @@
 //   IN_USE_MS is never swept, and a temporary file only once its writer is gone (leftBehind);
 // - a file asked for again is touched, so a sweep lets go of the ones used longest ago first.
 // The frames renders paint (out/cache/frames/, ops/render.ts) are written through it.
+import { reserveCache } from './volume-cache.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Effect, Semaphore } from 'effect';
@@ -24,7 +25,7 @@ export function permitOf(dir: string): Semaphore.Semaphore {
 let nextPartial = 0;
 /** Writes `file` whole: `write` fills a temporary file beside it, published under the name once it answers true (or
  * nothing); a failure or a stop removes the temporary file. Answers whether it was published. */
-export const publish = (file: string, write: (tmp: string) => Promise<boolean | void> | boolean | void) =>
+export const publish = (file: string, write: (tmp: string) => Promise<boolean | void> | boolean | void, claim?: { out: string; bytes: number }) =>
   Effect.scoped(
     Effect.gen(function* () {
       yield* Effect.sync(() => fs.mkdirSync(path.dirname(file), { recursive: true }));
@@ -32,8 +33,14 @@ export const publish = (file: string, write: (tmp: string) => Promise<boolean | 
         Effect.sync(() => `${file}.${process.pid}.${++nextPartial}.part`),
         (tmp) => Effect.sync(() => fs.rmSync(tmp, { force: true })),
       );
+      const finish = claim
+        ? yield* Effect.acquireRelease(
+            Effect.sync(() => reserveCache(claim.out, tmp, claim.bytes, file)),
+            (release) => Effect.sync(() => release()),
+          )
+        : (publish: () => void) => publish();
       if ((yield* Effect.tryPromise({ try: async () => write(tmp), catch: (e) => e })) === false) return false;
-      yield* permitOf(path.dirname(file)).withPermit(Effect.sync(() => fs.renameSync(tmp, file)));
+      yield* permitOf(path.dirname(file)).withPermit(Effect.sync(() => finish(() => fs.renameSync(tmp, file))));
       return true;
     }),
   );
@@ -83,7 +90,7 @@ export function sweepFolder(dir: string, budget: number, o: { match?: (name: str
 
 /** A cache folder of files named by their content (a frame's key, then `ext`): each made once, kept while there is room.
  * `held` hears what it holds after each settle (disk-budget.ts noteHeld, for the caches' total). */
-export function cacheFolder(dir: string, budget: () => number, ext = '', held?: (bytes: number) => void) {
+export function cacheFolder(dir: string, budget: () => number, ext = '', held?: (bytes: number) => void, out?: string) {
   const at = path.resolve(dir);
   const locked = <A, E>(e: Effect.Effect<A, E>) => permitOf(at).withPermit(e);
   const fileOf = (key: string) => path.join(at, key + ext);
@@ -103,7 +110,8 @@ export function cacheFolder(dir: string, budget: () => number, ext = '', held?: 
       return true;
     },
     /** Publishes `key` whole with `bytes`; `then` once it is. */
-    put: (key: string, bytes: Buffer, then?: () => void) => Effect.runPromise(publish(fileOf(key), (tmp) => fs.writeFileSync(tmp, bytes))).then(() => then?.()),
+    put: (key: string, bytes: Buffer, then?: () => void) =>
+      Effect.runPromise(publish(fileOf(key), (tmp) => fs.writeFileSync(tmp, bytes), out ? { out, bytes: bytes.length } : undefined)).then(() => then?.()),
     /** Sweeps the folder down to 80 % of its budget once past it; what it holds after and what went. */
     settle: () =>
       Effect.runPromise(locked(Effect.sync(() => sweepFolder(at, budget(), { low: 0.8 })))).then((r) => {
@@ -135,5 +143,6 @@ export function frameCache(projectDir: string, ext = '') {
     () => within(out, 'frames', renderFrameBudget(projectDir)),
     ext,
     (bytes) => noteHeld(out, 'frames', bytes),
+    out,
   );
 }

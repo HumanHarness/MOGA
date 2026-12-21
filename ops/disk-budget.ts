@@ -11,13 +11,14 @@
 //   (MOGA_COVER_CACHE_MB sets it);
 // - out/strips/: the stills drawn along video clips on the timeline (ops/clip-stills.ts), 1 % of the disk, 256 MiB–2 GiB
 //   (MOGA_STRIP_CACHE_MB sets it).
-// Together they keep within one total, 15 % of the disk, 8–80 GiB (MOGA_CACHE_TOTAL_MB sets it; #2105,
+// Native projects in a MOGA home share one total per volume, 15 % of the disk, 8–80 GiB (MOGA_CACHE_TOTAL_MB sets it; #2105,
 // docs/decisions/resources.md#disk): each cache's budget is its own share, or less when the caches kept before it
 // (KEEP_ORDER: what is dearest to make again, and what playback reads, first) already take the rest of the total, so
 // the cheapest to make again gives back first.
 // The whole disk, not what is free, so a cache never shrinks from its own growth. Several processes share a project's
 // caches (the Studio, each agent's MCP server, the CLI), so a file used in the last IN_USE_MS is in use whoever used it:
 // none ever goes, and a temporary file is removed only once the process writing it is gone (leftBehind).
+import { volumeShare } from './volume-cache.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -93,7 +94,7 @@ export function noteHeld(out: string, kind: CacheKind, bytes: number): void {
 export function within(out: string, kind: CacheKind, own: number, total = cacheTotal(out)): number {
   const m = held.get(outOf(out));
   const before = KEEP_ORDER.slice(0, KEEP_ORDER.indexOf(kind)).reduce((n, k) => n + (m?.get(k) ?? 0), 0);
-  return Math.max(Math.min(own, FLOOR), Math.min(own, total - before));
+  return volumeShare(out, kind, Math.max(Math.min(own, FLOOR), Math.min(own, total - before)));
 }
 
 /** Forgets what the caches were counted to hold (tests). */

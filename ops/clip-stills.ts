@@ -97,6 +97,7 @@ const storeOf = (outDir: string, projectDir: string) =>
     () => within(outDir, 'strips', stripBudget(projectDir)),
     '.webp',
     (bytes) => noteHeld(outDir, 'strips', bytes),
+    outDir,
   );
 
 /** Stills on their way, by file: a second ask for one waits on the first. */

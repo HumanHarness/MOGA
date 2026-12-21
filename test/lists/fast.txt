@@ -103,6 +103,7 @@ test/design.test.ts
 test/diag.test.ts
 test/diagnostics-rpc.test.ts
 test/disk-total.test.ts
+test/disk-volume.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download-group.test.ts

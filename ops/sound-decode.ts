@@ -1,6 +1,8 @@
 // How a sound's file is decoded into the samples the stage plays and the mixer reads (ops/sound-conform.ts): ffmpeg,
 // into a file of 48 kHz stereo 32-bit floats. The web version decodes in the tab instead (web/src/sound-decode.ts).
+import { admitFootage } from './volume-cache.ts';
 import fs from 'node:fs';
+import path from 'node:path';
 import { ffmpeg, FfmpegError, runFfmpeg } from './ffmpeg.ts';
 
 export const RATE = 48000;
@@ -17,5 +19,10 @@ export async function decodeSound(f: string, pcm: string): Promise<void> {
     if (!(e instanceof FfmpegError && /does not contain any stream|matches no streams/i.test(e.message))) throw e;
     fs.writeFileSync(tmp, '');
   }
-  fs.renameSync(tmp, pcm);
+  try {
+    admitFootage(path.dirname(pcm));
+    fs.renameSync(tmp, pcm);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
 }

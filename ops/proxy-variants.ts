@@ -1,6 +1,7 @@
 // Local preview only. The native reader (engine/src/media/proxy.rs) uses the same
 // source fingerprint and completion record. A legacy folder named for only a base
 // name, length and mtime cannot establish which source its frames came from.
+import { admitFootage } from './volume-cache.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -308,6 +309,7 @@ export async function writeVariant(v: ProxyVariant, signal: AbortSignal, encodeA
     signal.throwIfAborted();
     if (proxyVariant(v.dir, v.src, v.spec).id !== v.id) throw new Error('Proxy source changed during encoding');
     if (proxyInUse(v.out)) throw new Error('A preview is still reading this proxy');
+    admitFootage(v.out);
     fs.rmSync(marker, { force: true });
     fs.rmSync(v.probe, { force: true });
     fs.renameSync(tmp, v.file);

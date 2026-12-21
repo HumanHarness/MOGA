@@ -9,6 +9,7 @@
 // The frames `<Html>` pages gave are kept the same way in out/baked/pages/ (kind `pages`), named by the engine
 // (engine/src/outside/mod.rs `frame_name`), as the desktop's engine keeps them itself (cache.rs): one store, wherever
 // the page was drawn. Their budget is PAGE_FRAME_BUDGET.
+import { reserveCache } from './volume-cache.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createXXHash128 } from 'hash-wasm';
@@ -173,11 +174,12 @@ export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Arra
   if (!bytes.length || bytes.length > MOST) throw new Error(`a baked frame of ${bytes.length} bytes`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.part`;
+  const release = inTab ? (publish?: () => void) => publish?.() : reserveCache(path.join(projectDir, 'out'), tmp, bytes.length, file);
   let renamed = false;
   try {
     fs.writeFileSync(tmp, bytes);
     try {
-      fs.renameSync(tmp, file);
+      release(() => fs.renameSync(tmp, file));
       renamed = true;
     } catch (e) {
       // A Windows reader can prevent replacement. A damaged frame also has the right name.
@@ -185,7 +187,11 @@ export function putBakedFrame(projectDir: string, name: string, bytes: Uint8Arra
       usedBakedFrame(file);
     }
   } finally {
-    if (!renamed) fs.rmSync(tmp, { force: true });
+    try {
+      if (!renamed) fs.rmSync(tmp, { force: true });
+    } finally {
+      if (!renamed) release();
+    }
   }
   const out = path.join(projectDir, 'out');
   const as = kind === 'engine' ? 'baked' : 'pages';

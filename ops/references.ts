@@ -3,6 +3,7 @@
 // like an asset, as one track of pixels: a person marks a stretch of it, and a part of its frame, as good or bad, and
 // that mark lands in the library next to the marks on compositions, so an agent can ask "what here is worth copying,
 // from when to when, and where on screen".
+import { admitFootage } from './volume-cache.ts';
 import { lookOf } from './input-look.ts';
 import type { Media, MediaKind, Reference } from '../core/library.ts';
 export type { MediaKind, Reference } from '../core/library.ts';
@@ -203,6 +204,7 @@ function footageStills(dir: string, src: string, fps: number): { out: string; fr
       try {
         const p = spawnSync(ffmpeg(), stillsArgs(f, tmp, fps));
         if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+        admitFootage(out);
         for (const x of fs.readdirSync(tmp)) {
           bytes += fs.statSync(path.join(tmp, x)).size;
           fs.renameSync(path.join(tmp, x), path.join(out, x));
@@ -268,6 +270,7 @@ function stretch(f: string, out: string, fps: number, plan: Plan, from: number, 
       args.splice(-1, 1, '-frame_pts', '1', '-frames:v', String(to - from + 2), path.join(tmp, '%d.jpg'));
       args.splice(args.indexOf('-i'), 0, '-copyts', '-start_at_zero', ...(ss ? ['-ss', String(ss)] : []));
       await slot(() => run(ffmpeg(), args));
+      admitFootage(out);
       let bytes = 0;
       for (const x of fs.readdirSync(tmp)) {
         const i = Number(x.slice(0, -4)) - plan.first;
@@ -347,6 +350,7 @@ function probedAsync(f: string, cache: string, signal?: AbortSignal) {
       try {
         await fs.promises.writeFile(tmp, JSON.stringify({ key, s, p: packets.map((x: Packet) => [x.pts, x.pos, x.size, x.flags, x.duration]) }), { signal });
         signal?.throwIfAborted();
+        admitFootage(cache);
         await fs.promises.rename(tmp, cache);
       } catch (e) {
         await fs.promises.rm(tmp, { force: true });
