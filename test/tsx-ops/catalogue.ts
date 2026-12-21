@@ -179,7 +179,14 @@ export const KINDS: Kind[] = [
       const targets = keyed.length ? keyed : all;
       const choice = pick(
         r,
-        targets.flatMap((e) => (op === 'delete_keyframes' ? [{ e, whole: true }, { e, whole: false }] : [{ e, whole: false }])),
+        targets.flatMap((e) =>
+          op === 'delete_keyframes'
+            ? [
+                { e, whole: true },
+                { e, whole: false },
+              ]
+            : [{ e, whole: false }],
+        ),
       );
       const e = choice?.e;
       const k = e?.keys[0];
@@ -640,7 +647,7 @@ export const KINDS: Kind[] = [
       kind: 'camera:conflict',
       op: 'edit_elements',
       refuse: /target|orient/i,
-      input: { elements: [{ element: pick(r, l.plan!.cameras).id, props: { orient: 'path', target: [0, 0, 0] } }] },
+      input: { elements: [{ element: `${l.tree.root[0]!.id}/${pick(r, l.plan!.cameras).id}`, props: { orient: 'path', target: [0, 0, 0] } }] },
     }),
   },
 ];
