@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { sourceFiles } from '../../ops/engine-preview.ts';
 import { marketStageTarget, readLayer } from '../../studio/features/market-stage-target.ts';
 
 // Execute the real controller up to the JSX boundary. Fake time and the WebView only.
@@ -392,17 +393,16 @@ test('desktop and legacy documents keep untagged frames', async () => {
 });
 
 const stage = 'runtime/engine-stage.ts';
-const sourceFiles = runInNewContext(fragment('ops/engine-preview.ts', 'const IMPORT', '/** A tune').replace('export function', 'function') + 'sourceFiles', {
-  fs,
-  path,
-});
 test('source files follow a relative icon import inside a package', () => {
   const files = new Map([
     ['moga.json', '{}'],
-    ['compositions/demo.tsx', "import Button from '@moga/m3e-ui/icon-button.tsx';"],
+    [
+      'compositions/demo.tsx',
+      "import Button from '@moga/m3e-ui/icon-button.tsx';\nexport default <Composition id='demo' width={80} height={80} fps={30} duration={1}><Button id='b' /></Composition>;",
+    ],
   ]);
-  files.set('packages/@moga/m3e-ui/icon-button.tsx', "import Icon from './icon.tsx';");
-  files.set('packages/@moga/m3e-ui/icon.tsx', "export default 'heart';");
+  files.set('packages/@moga/m3e-ui/icon-button.tsx', "import Icon from './icon.tsx';\nexport default <Group id='button'><Icon id='i' /></Group>;");
+  files.set('packages/@moga/m3e-ui/icon.tsx', "export default <Rect id='heart' w={24} h={24} />;");
   const root = path.resolve('preview');
   const got = sourceFiles(path.join(root, 'compositions/demo.tsx'), { root, read: (key) => files.get(key) });
   assert.ok(Object.entries(got.files).some(([k, v]) => k.endsWith('/m3e-ui/icon.tsx') && v.includes('heart')));

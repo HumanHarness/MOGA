@@ -16153,6 +16153,18 @@
       "file": "studio/features/timeline-depth.tsx"
     },
     {
+      "id": "timeline-cache-disk",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-range.tsx"
+    },
+    {
+      "id": "timeline-cache-memory",
+      "panel": "timeline",
+      "kind": "View",
+      "file": "studio/features/timeline-range.tsx"
+    },
+    {
       "id": "timeline-clip-*",
       "panel": "timeline",
       "kind": "View",

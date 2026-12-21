@@ -5,6 +5,7 @@ import path from 'node:path';
 import { resolveMedia } from './media-ids.ts';
 import { tsxReader } from '../core/tsx-reader.ts';
 import { mediaNamed } from '../core/tsx-values.ts';
+import { tsxImports } from './tsx-imports.ts';
 import { mediaIn } from './exchange.ts';
 import type { Project } from './project.ts';
 
@@ -24,7 +25,19 @@ export function mediaUsed(p: Project, what: { composition: string } | { asset: s
 const tsxFile = (dir: string, name: string) => path.join(dir, 'compositions', `${name}.tsx`);
 
 /** The media files a TSX composition names, whether the project holds them yet or not (one still to come is named
- * too). Every composition is read on its own, so those it imports bring their own. */
+ * too). Follow local imports too, including pictures named only in a shader file. */
 export function tsxMediaNamed(dir: string, name: string): string[] {
-  return [...new Set(mediaNamed(tsxReader().tree(fs.readFileSync(tsxFile(dir, name), 'utf8')).root))].sort();
+  const media = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const tree = tsxReader().tree(fs.readFileSync(file, 'utf8'));
+    for (const src of mediaNamed(tree.root)) media.add(src);
+    for (const im of tsxImports(dir, { rel: path.relative(dir, file), tree })) {
+      if (im.inside && fs.statSync(im.abs, { throwIfNoEntry: false })?.isFile()) visit(im.abs);
+    }
+  };
+  visit(path.resolve(tsxFile(dir, name)));
+  return [...media].sort();
 }

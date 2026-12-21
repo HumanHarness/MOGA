@@ -165,6 +165,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/format-full.ts`
   - `ops/input-look.ts`
   - `ops/tsx-files.ts`
+  - `ops/tsx-imports.ts`
+  - `ops/tsx-format-reader.ts`
+  - `ops/format-load.ts`
   - `ops/package-format.ts`
   - `ops/hub.ts`
   - `ops/user-agent.ts`
@@ -599,7 +602,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/ask-words.ts`
   - `ops/live-tsx.ts`
   - `ops/tsx-parse.ts`
-  - `ops/format-load.ts`
   - `ops/tsx-exchange.ts`
   - `ops/tsx-meta.ts`
   - `core/tsx-meta.ts`

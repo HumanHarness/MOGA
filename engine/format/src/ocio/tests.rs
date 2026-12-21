@@ -787,6 +787,33 @@ fn builtin_config(style: &str) -> Config {
 const TABLE_TOLERANCE: f32 = 1e-4;
 
 #[test]
+fn apple_log_keeps_the_half_domain_ceiling_finite_in_ap0() {
+    let curve = builtin_config("CURVE - APPLE_LOG_to_LINEAR")
+        .processor("a", "b")
+        .unwrap();
+    let processor = builtin_config("APPLE_LOG_to_ACES2065-1")
+        .processor("a", "b")
+        .unwrap();
+    let program = processor.program();
+    // The GPU sweep skips magnitudes above 1e30. Fusing the Rec.2020 → AP0
+    // green row rounds the second partial sum up one ULP and overflows the last.
+    for rgb in [[16.0; 3], [300.0, 150.0, 75.0], [70000.0, 35000.0, 17500.0]] {
+        assert_eq!(curve.apply_rgb(rgb), [f32::MAX; 3]);
+        for out in [processor.apply_rgb(rgb), program.apply_rgb(rgb)] {
+            assert!(out.iter().all(|x| x.is_finite()), "{rgb:?} → {out:?}");
+            assert_eq!(out.map(f32::to_bits), [0x7f7ffffe, 0x7f7ffffe, 0x7f7fffff]);
+        }
+    }
+    // Ordinary red from the OpenColorIO built-in fixture.
+    let red = [1.0, 0.0, 0.0];
+    for out in [processor.apply_rgb(red), program.apply_rgb(red)] {
+        for (actual, expected) in out.into_iter().zip([8.130926, 0.49820828, -0.063330576]) {
+            assert!((actual - expected).abs() <= TABLE_TOLERANCE, "{out:?}");
+        }
+    }
+}
+
+#[test]
 fn built_in_transforms_match_opencolorio_both_ways() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixture/ocio");
     let r: serde_json::Value =

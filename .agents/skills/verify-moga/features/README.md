@@ -4,6 +4,7 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 
 | Feature | Surfaces | Needs a model | File |
 | --- | --- | --- | --- |
+| Frames in memory and on disk | Studio, HTTP, CLI | no | [timeline-cache.md](timeline-cache.md) |
 | New composition, layer or track | CLI, HTTP, MCP (read), Studio, Web Studio | no | [new-composition.md](new-composition.md) |
 | Look at a composition: still, sheet, preview, render | CLI, HTTP, MCP, Studio | no | [look-and-render.md](look-and-render.md) |
 | HTML deck: browser slides that play an existing composition | CLI, Web Studio, browser playback | no | [presentation-deck.md](presentation-deck.md) |

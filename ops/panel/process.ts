@@ -4,6 +4,7 @@
 // (scripts/npm-package.ts, scripts/engine-build.ts).
 import variant from '@jitl/quickjs-singlefile-mjs-release-sync';
 import { newQuickJSWASMModuleFromVariant, type QuickJSContext, type QuickJSHandle } from 'quickjs-emscripten-core';
+import { panelBudget } from './budget.ts';
 
 export type GuestAsk = { n: number } & ({ load: string } | { render: string } | { call: [snapshot: string, id: string, name: string, event: string] });
 export type GuestSays = { n: number } & ({ out: string } | { failed: 'slow' | 'threw'; text: string });
@@ -23,21 +24,19 @@ const cpu = () => {
 
 const module = await newQuickJSWASMModuleFromVariant(variant);
 const vm: QuickJSContext = module.newContext();
-let until = 0;
-let late = false;
+const budget = panelBudget(cpu, process.platform === 'win32' ? () => performance.now() : undefined);
 vm.runtime.setMemoryLimit(HEAP);
 vm.runtime.setMaxStackSize(STACK);
-vm.runtime.setInterruptHandler(() => (late ||= cpu() > until));
+vm.runtime.setInterruptHandler(budget.interrupt);
 
 function within(ms: number, n: number, run: () => ReturnType<QuickJSContext['evalCode']>): GuestSays {
-  late = false;
-  until = cpu() + ms;
+  budget.start(ms);
   const r = run();
   if (r.error) {
     const e = r.error.consume((h) => vm.dump(h) as { name?: string; message?: string; stack?: string } | string);
     const text =
       typeof e === 'object' && e ? [`${e.name ?? 'Error'}: ${e.message ?? ''}`, e.stack?.split('\n')[0]?.trim()].filter(Boolean).join(' ') : String(e);
-    return { n, failed: late ? 'slow' : 'threw', text: text.slice(0, 300) };
+    return { n, failed: budget.interrupted() ? 'slow' : 'threw', text: text.slice(0, 300) };
   }
   return r.value.consume((h) => {
     if (vm.typeof(h) !== 'string') return { n, out: '' };
