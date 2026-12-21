@@ -7,18 +7,20 @@
 //      │             │ any of them ──▶ failed (kept, with a retry: it starts again from failed) | cancelled
 import { machine, type Table } from '../../core/machine.ts';
 
-export type JobState = 'waiting' | 'sending' | 'downloading' | 'retrying' | 'saving' | 'done' | 'failed' | 'cancelled';
+export type JobState = 'waiting' | 'queued' | 'sending' | 'downloading' | 'retrying' | 'saving' | 'done' | 'failed' | 'cancelled';
 
 export const JOB: Table<JobState> = {
   // its work starts: sent (a file from this computer), fetched, or written at once; too big; stopped
-  waiting: ['sending', 'downloading', 'saving', 'done', 'failed', 'cancelled'],
+  waiting: ['queued', 'sending', 'downloading', 'saving', 'done', 'failed', 'cancelled'],
+  // a download waiting for a connection that more urgent ones hold (ops/download.ts priority), or paused for one
+  queued: ['downloading', 'retrying', 'saving', 'done', 'failed', 'cancelled'],
   sending: ['saving', 'done', 'failed', 'cancelled'],
-  downloading: ['retrying', 'saving', 'done', 'failed', 'cancelled'],
-  retrying: ['downloading', 'saving', 'failed', 'cancelled'],
+  downloading: ['queued', 'retrying', 'saving', 'done', 'failed', 'cancelled'],
+  retrying: ['queued', 'downloading', 'saving', 'done', 'failed', 'cancelled'],
   saving: ['done', 'failed', 'cancelled'],
   done: [],
   // retried: the same job starts again
-  failed: ['waiting', 'sending', 'downloading', 'retrying', 'saving', 'done', 'cancelled'],
+  failed: ['waiting', 'queued', 'sending', 'downloading', 'retrying', 'saving', 'done', 'cancelled'],
   cancelled: [],
 };
 const jobMachine = machine('import job', JOB);

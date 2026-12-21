@@ -131,6 +131,7 @@ export const timelineEditInputs = {
     required: ['composition', 'elements'],
     properties: {
       ...editFields,
+      cut: { type: 'boolean', description: 'Cut top-level layers. Returns fromVersion for paste_elements and refuses anything that cannot be pasted.' },
       ripple: {
         type: 'boolean',
         description:
@@ -272,6 +273,11 @@ export const timelineEditInputs = {
     properties: {
       composition: { ...editFields.composition, description: 'The composition the copies go into' },
       base: editFields.base,
+      fromVersion: {
+        type: 'string',
+        minLength: 1,
+        description: 'Read the source at this history commit (from timeline_rows or delete_elements cut). Use start for rows read before the first edit.',
+      },
       from: { type: 'string', description: 'The composition the elements are in (default: the same one, as a duplicate)' },
       elements: { ...editFields.elements, description: 'Element ids or names to copy (top-level), keeping their times to each other' },
       at: {
@@ -695,7 +701,7 @@ export type TimelineEditResults = {
   close_gaps: { moved: TimedElement[] };
   insert_gap: { moved: TimedElement[] };
   split_element: { elements: TimedElement[]; added: string };
-  delete_elements: { elements: string[]; moved?: TimedElement[] };
+  delete_elements: { elements: string[]; fromVersion?: string; moved?: TimedElement[] };
   move_elements: { elements: TimedElement[]; tracks?: string[]; removed?: string[]; moved?: TimedElement[] };
   move_keyframes: { keys: number };
   paste_keyframes: { keys: number };

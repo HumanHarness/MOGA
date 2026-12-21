@@ -45,6 +45,13 @@ const canon = (k: string) => {
   return [...parts.sort(), key].join('+');
 };
 
+test('New composition keeps Shift+N across desktop and web, distinct from New window', () => {
+  for (const os of PLATFORMS) {
+    assert.equal(keysIn('all', 'new-composition', PRESETS, {}, {}, os), 'shift+n');
+    assert.equal(keysIn('all', 'new-window', PRESETS, {}, {}, os), 'mod+shift+n');
+  }
+});
+
 test('every preset file is offered, and every offered preset has a file', () => {
   const offered = new Set(Object.values(CHOICES).flat());
   assert.deepEqual([...offered].sort(), Object.keys(PRESETS).sort());
@@ -65,6 +72,23 @@ test('each preset names only actions MOGA has in that scope, and all of them', (
       assert.ok(id === 'moga' || CHOICES[scope]?.includes(id), `${id} covers ${scope}, which does not offer it`);
       assert.deepEqual(Object.keys(keys).sort(), Object.keys(MOGA.sections[scope] ?? {}).sort(), `${id}: ${scope}`);
     }
+  }
+});
+
+test('R follows the edge in either kind of composition, across presets, and can be reassigned', () => {
+  for (const os of PLATFORMS) {
+    for (const tracks of CHOICES.tracks!)
+      for (const layers of CHOICES.layers!) {
+        for (const graph of [false, true])
+          for (const track of [false, true]) {
+            const scopes = scopesHere({ graph, tracks: track });
+            const bindings = scopes.flatMap((s) =>
+              Object.keys(MOGA.sections[s] ?? {}).filter((a) => presetKeys(s, a, PRESETS, { tracks, layers }, os) === 'r'),
+            );
+            assert.deepEqual(bindings, ['edge-follow']);
+          }
+      }
+    assert.equal(keysIn('all', 'edge-follow', PRESETS, {}, { 'all:edge-follow': 'shift+r' }, os), 'shift+r');
   }
 });
 
@@ -168,4 +192,25 @@ test('a preset takes a key from everywhere only where it says so', () => {
       const all = Object.values(MOGA.sections.all!).some((v) => PLATFORMS.some((os) => keysOn(v, os) && canon(keysOn(v, os)!) === canon(k)));
       assert.ok(all, `${id} takes ${k}, which nothing has everywhere`);
     }
+});
+
+test('layer edit shortcuts coexist with B, the track presets and personal bindings', () => {
+  for (const os of PLATFORMS) {
+    for (const layers of CHOICES.layers!) {
+      const key = (action: string) => keysIn('layers', action, PRESETS, { layers }, {}, os);
+      assert.equal(key('cut'), 'mod+x');
+      assert.equal(key('delete'), 'backspace');
+      assert.equal(key('forward-delete'), 'delete');
+      assert.equal(key('split-alternate') ?? key('split'), 'mod+shift+d');
+      assert.equal(keysIn('layers', 'cut', PRESETS, { layers }, { 'layers:cut': 'alt+x' }, os), 'alt+x');
+    }
+    assert.equal(presetKeys('all', 'copy', PRESETS, {}, os), 'mod+c');
+    assert.equal(presetKeys('all', 'paste-keys', PRESETS, {}, os), 'mod+v');
+    for (const tracks of CHOICES.tracks!) {
+      const key = (action: string) => presetKeys('tracks', action, PRESETS, { tracks }, os);
+      assert.ok([key('delete'), key('forward-delete'), key('ripple-delete')].includes('delete'));
+      assert.equal(key('cut'), null);
+      assert.equal(key('split-alternate'), null);
+    }
+  }
 });

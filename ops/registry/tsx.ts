@@ -19,6 +19,12 @@ import { compileTsx, type TsxSummary } from '../tsx-compile.ts';
 import { textToOutline, textToUnits, type TextConversion } from '../../core/text-convert.ts';
 import { convertPath } from '../../core/path-convert.ts';
 
+const AT = {
+  type: 'object',
+  additionalProperties: { type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } } },
+  description: 'Graph boxes by node id after the edit, each at its top left, saved in the same history entry',
+};
+
 const VALUE = {
   type: ['string', 'null'],
   description:
@@ -87,17 +93,18 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'write_tsx_nodes',
     fr: 'FR4',
     description:
-      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list; for an effect, after: the picture it comes after, Draw or another effect, moving it in the chain to Output), drawn (put in or take out of Draw). A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Section id title of={[ref(..)]}> (the graph view's titled area around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
+      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list; for an effect, after: the picture it comes after, Draw or another effect, moving it in the chain to Output), drawn (put in or take out of Draw). Adding Blur, Glow, Shadow or Grade to a <Text> layer turns it into a <Layer> with the same id and placement, drawing its editable text as a node. A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Section id title of={[ref(..)]}> (the graph view's titled area around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
     mutates: true,
     input: {
       type: 'object',
       required: ['path', 'layer', 'edit'],
       properties: {
+        at: AT,
         path: { type: 'string', description: 'compositions/<name>.tsx' },
         layer: {
           type: ['string', 'null'],
           description:
-            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its notes, sections and markers, or add a Path in a new Layer (node id names the layer, start goes on the layer)',
+            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its notes, sections and markers, or add a Rect, Ellipse, Polygon, Star or Path in a new Layer (node id names the layer, start goes on the layer)',
         },
         edit: {
           type: 'object',
@@ -119,7 +126,7 @@ export const TSX_OPERATIONS: Operation[] = [
       },
     },
     positional: ['path', 'layer'],
-    run: (ctx, i) => writeTsxNodes(ctx.project.dir, i.path, i.layer, i.edit as NodeEdit),
+    run: (ctx, i) => writeTsxNodes(ctx.project.dir, i.path, i.layer, i.edit as NodeEdit, i.at),
   },
   {
     name: 'set_tsx_attr',
@@ -331,11 +338,7 @@ export const TSX_OPERATIONS: Operation[] = [
           type: ['string', 'null'],
           description: "The id of the <Layer> whose boxes move, or null for the composition's own graph (its layers' boxes, notes, sections and markers)",
         },
-        at: {
-          type: 'object',
-          additionalProperties: { type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } } },
-          description: 'Boxes by node id, each at its top left',
-        },
+        at: AT,
         frame: {
           type: ['object', 'array'],
           description:

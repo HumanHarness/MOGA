@@ -6,7 +6,8 @@
 // refused here, with the reason, and changes nothing. The engine reads the same rules (engine/format/src/format.rs `drawn`,
 // `inputs`); formal/node-lint models them. Pure: a write answers a new layer and never changes the one it was given.
 
-import { canonValue, type TsxEl } from './tsx-tree.ts';
+import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
+import { idsIn, isTrackTree } from './tsx-tracks.ts';
 
 /** What a node of each kind takes in `in`: its least and most inputs, all Paths, (`any`) any node that is drawn, as a
  * copy or a layout takes it, or (`points`) particles, an `<Emitter>`'s or a `<Solver>`'s. */
@@ -28,8 +29,10 @@ const TAKES: Record<string, { least: number; most: number; says: string; any?: t
 /** The kinds whose output is particles, drawn only by an `<Instances>` (`of` names what it draws at each). */
 const POINTS = new Set(['Emitter', 'Solver']);
 export const isPoints = (kind: string) => POINTS.has(kind);
+// Only these paths can be drawn on their own. Operations such as Union need inputs in an existing layer.
+const SHAPES = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path']);
 /** The kinds whose output is a Path (what a path operation takes), as the engine's `is_path` has them. */
-const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any && !TAKES[k]!.points)]);
+const PATHS = new Set([...SHAPES, ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any && !TAKES[k]!.points)]);
 /** The side inputs a node names besides `in`, each one node: what an `<Instances>` draws and a `<Units>` splits (`of`),
  * the path an `<Emitter>` gives birth on (`from`) and a `<Text>` runs along (`path`). */
 const SIDE = ['of', 'from', 'path'] as const;
@@ -130,14 +133,15 @@ export type Written = { ok: true; layer: TsxEl } | { ok: false; why: string };
 const refuse = (why: string): Written => ({ ok: false, why });
 
 /** A layer with its Draw and Output, written once, so every write below finds them; a new `<Layer>` is made so. */
-export function newLayer(id: string, attrs: Record<string, string> = {}): TsxEl {
+export function newLayer(id: string, attrs: Record<string, string> = {}, taken = new Set<string>()): TsxEl {
+  const draw = freeId(`${id}-draw`, taken);
   return {
     id,
     tag: 'Layer',
     attrs,
     children: [
-      { id: `${id}-draw`, tag: 'Draw', attrs: { in: refList([]) }, children: [] },
-      { id: `${id}-out`, tag: 'Output', attrs: { in: refOne(`${id}-draw`) }, children: [] },
+      { id: draw, tag: 'Draw', attrs: { in: refList([]) }, children: [] },
+      { id: freeId(`${id}-out`, taken), tag: 'Output', attrs: { in: refOne(draw) }, children: [] },
     ],
   };
 }
@@ -239,9 +243,61 @@ export function upstream(g: Graph, id: string): Set<string> {
   return seen;
 }
 
+/** The text's attributes that place it in its composition and time (the engine's PLACE and its time).
+ * When a Layer or Units draws the text, that container takes these attributes. */
+export const TEXT_PLACEMENT = [
+  'start',
+  'duration',
+  'x',
+  'y',
+  'anchorX',
+  'anchorY',
+  'position',
+  'motionPath',
+  'motionProgress',
+  'threeD',
+  'originZ',
+  'rotate',
+  'rotateX',
+  'rotateY',
+  'scale',
+  'scaleX',
+  'scaleY',
+  'scaleZ',
+  'opacity',
+  'z',
+  'fixed',
+  'front',
+  'when',
+  'motionBlur',
+  'motionBlurOff',
+  'blur',
+  'parent',
+  'off',
+  'solo',
+  'muted',
+  'locked',
+  'label',
+];
+
+/** The first picture effect on a text makes its drawing explicit. The layer keeps its identity, time,
+ * switches and placement. Its sole vector node keeps the editable words, typography and animator. */
+function textLayer(text: TsxEl, taken = new Set<string>()): TsxEl {
+  const attrs: TsxEl['attrs'] = {};
+  const words: TsxEl['attrs'] = {};
+  for (const [name, src] of Object.entries(text.attrs)) (name === 'blend' || TEXT_PLACEMENT.includes(name) ? attrs : words)[name] = src;
+  const node = { id: freeId(text.id + '-text', taken), tag: 'Text', attrs: words, children: [] };
+  return rebuild({ ...text, ...newLayer(text.id, attrs, taken) }, [node], [node.id]);
+}
+
 /** add_nodes: a node of `kind` written last among the nodes. A path operation takes `inputs` (the picked nodes), which
  * leave Draw's list; the new node goes into it, at the top of the stacking. */
-export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[] = []): Written {
+export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[] = [], taken?: Set<string>): Written {
+  if (layer.tag === 'Text') {
+    if (layer.children.length || !EFFECTS.has(node.tag) || node.tag === 'Displace' || inputs.length)
+      return refuse('a text layer takes a picture effect with no other inputs');
+    return addNode(textLayer(layer, taken), node);
+  }
   const g = graphOf(layer);
   if (layer.children.some((c) => c.id === node.id)) return refuse(`\`${node.id}\` is taken in layer \`${layer.id}\``);
   if (WIRES.has(node.tag)) return refuse(`a layer has one <${node.tag}>, written with it`);
@@ -584,10 +640,8 @@ export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] 
   return out;
 }
 
-/** One edit of what is written straight in the composition for people and agents (write_tsx_nodes with no layer): a
- * `<Note>` or `<Marker>` added, deleted, renamed, or a value of one set (`text`, `about`, `at`). A note there is about
- * what the composition holds, its layers. Anything else straight in the composition is refused: layers are edited by
- * their own writes. `comp` is the `<Composition>`. */
+/** With no layer, write_tsx_nodes edits the composition's notes, sections and markers.
+ * A drawing from the pen or shape tool adds a new layer, with its own Draw and Output. */
 export function editTop(comp: TsxEl, e: NodeEdit): Written {
   const mine = (id: string) => comp.children.find((c) => c.id === id && isNote(c));
   const names = new Set(comp.children.filter((c) => !isNote(c)).map((c) => c.id));
@@ -595,12 +649,17 @@ export function editTop(comp: TsxEl, e: NodeEdit): Written {
   const put = (children: TsxEl[]): Written => ({ ok: true, layer: { ...comp, children } });
   switch (e.edit) {
     case 'add': {
-      if (e.node.tag === 'Path') {
-        if (comp.children.some((c) => c.tag === 'Track')) return refuse('A path needs a layer composition');
-        if (comp.children.some((c) => c.id === e.node.id)) return refuse('That layer id is taken');
+      if (SHAPES.has(e.node.tag)) {
+        const tree: TsxTree = { $tsx: 1, tops: [], form: 'value', root: [comp] };
+        if (isTrackTree(tree) || comp.children.some((c) => c.tag === 'Track')) return refuse('A path needs a layer composition');
+        const taken = idsIn(tree);
+        if (taken.has(e.node.id)) return refuse('That layer id is taken');
         const { start, ...attrs } = e.node.attrs ?? {};
-        const layer = newLayer(e.node.id, start ? { start } : {});
-        const added = addNode(layer, { tag: 'Path', id: 'outline', attrs }, e.inputs);
+        if (attrs.in !== undefined) return refuse(`<${e.node.tag}> takes no inputs`);
+        const layer = newLayer(e.node.id, start ? { start } : {}, taken);
+        // Frame boxes are indexed by node id even across layers.
+        const id = freeId(e.node.tag === 'Path' ? 'outline' : `${layer.id}-shape`, taken.add(layer.id));
+        const added = addNode(layer, { tag: e.node.tag, id, attrs }, e.inputs);
         return added.ok ? put([...comp.children, added.layer]) : added;
       }
       if (!NOTES.has(e.node.tag)) return refuse(`straight in the composition this writes a <Note>, a <Section> or a <Marker>, not <${e.node.tag}>`);

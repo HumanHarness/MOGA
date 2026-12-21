@@ -13,6 +13,8 @@ export type EngineClient = {
   play(from: number, follow: string[]): void;
   /** Stops playing; answers the frame last drawn. */
   pause(): Promise<number>;
+  /** Switch to a package-only drawer. An empty string denies every page. */
+  marketPage?(html: string): void;
   /** Where the engine runs: in its worker, or on this page. */
   where: 'worker' | 'page';
 };
@@ -30,10 +32,21 @@ export async function openEngine(
   opts: { page?: boolean } & EngineOptions = {},
 ): Promise<EngineClient> {
   const { page: _page, ...engineOpts } = opts;
-  // pages drawn here, with HTML-in-Canvas: where the browser has none, nobody draws them and the engine says so
+  // The verified device page transfers its own bitmap. Ordinary pages still need HTML-in-Canvas.
+  engineOpts.marketBitmap =
+    engineOpts.pages === 'canvas' &&
+    typeof OffscreenCanvas !== 'undefined' &&
+    'transferToImageBitmap' in OffscreenCanvas.prototype &&
+    typeof MessageChannel !== 'undefined';
   if (engineOpts.pages === 'canvas' && !drawsPages()) engineOpts.pages = 'none';
   let drawer: ReturnType<typeof pageDrawer> | null = null;
-  const drawPages: DrawPages = (pages, budget, shim) => (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim)).draw(pages, budget);
+  let device: string | undefined;
+  const marketPage = (html: string) => {
+    drawer?.dispose();
+    drawer = null;
+    device = html;
+  };
+  const drawPages: DrawPages = (pages, budget, shim) => (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, device)).draw(pages, budget);
   let shim = '';
   if (!opts.page && typeof Worker === 'function' && 'transferControlToOffscreen' in canvas) {
     const worker = new Worker(new URL('./engine-worker.ts', import.meta.url), {
@@ -58,12 +71,25 @@ export async function openEngine(
         if (m.moga === 'draw-pages') {
           const d = m as unknown as { id: number; pages: PageWanted[]; budget: number; shim?: string };
           shim ||= d.shim ?? '';
-          return void drawPages(d.pages, d.budget, shim).then((r) =>
-            worker.postMessage(
-              { moga: 'pages-drawn', id: d.id, ...r },
-              r.drawn.map((p) => p.bitmap),
-            ),
-          );
+          const pending = drawPages(d.pages, d.budget, shim);
+          const owner = drawer;
+          const failed = () =>
+            worker.postMessage({ moga: 'pages-drawn', id: d.id, drawn: [], errors: d.pages.map(({ key }) => ({ key, error: 'page unavailable' })) });
+          return void pending.then((r) => {
+            if (owner === drawer) {
+              try {
+                worker.postMessage(
+                  { moga: 'pages-drawn', id: d.id, ...r },
+                  r.drawn.map((p) => p.bitmap),
+                );
+                return;
+              } catch {
+                // A failed transfer leaves ownership on this thread.
+              }
+            }
+            for (const d of r.drawn) d.bitmap.close();
+            failed();
+          }, failed);
         }
         if (m.moga === 'time' || m.moga === 'ended' || m.moga === 'unplayable') return onPlay(m as unknown as PlayEvent);
         if (typeof m.id === 'number') {
@@ -80,6 +106,7 @@ export async function openEngine(
       throw err;
     }
     return {
+      marketPage,
       where: 'worker',
       ask: (req, bytes) =>
         new Promise<Answered>((resolve) => {
@@ -97,6 +124,7 @@ export async function openEngine(
   }
   const s: EngineServer = await serveEngine(canvas, onPlay, engineOpts, drawPages);
   return {
+    marketPage,
     where: 'page',
     ask: (req, bytes) =>
       s.ask(req, bytes).then(failed) as Promise<{
