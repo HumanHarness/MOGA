@@ -8,6 +8,7 @@ import type { Operation } from '../operation.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { compileTsx } from '../tsx-compile.ts';
+import { coded } from '../../core/error-code.ts';
 import { useTsxExchange } from '../exchange.ts';
 import { TSX_EXCHANGE } from '../tsx-exchange.ts';
 import { tsxElementParams, tsxElementsAt, tsxItem, tsxLint, tsxOf, tsxTimeline, tsxTimelineRows, tsxUsedIn } from './tsx-read.ts';
@@ -184,12 +185,13 @@ export async function checked<T>(ctx: Context, rel: string, edit: () => T | Prom
   const locked = before === null ? null : lockedChange(before, fs.readFileSync(file, 'utf8'));
   if (locked) {
     undo();
-    throw new Error(locked);
+    const id = /^`([^`]+)`/.exec(locked)?.[1] ?? '';
+    throw coded('element/locked', { id }, locked);
   }
   const added = (await errorsIn(ctx.project.dir, rel)).filter((e) => !had.has(e));
   if (added.length) {
     undo();
-    throw new Error(`${rel} would not compile after this, so nothing was changed: ${added.join('; ')}`);
+    throw coded('project/compile', { name: rel }, `${rel} would not compile after this, so nothing was changed: ${added.join('; ')}`);
   }
   return out;
 }

@@ -7,7 +7,7 @@ import { editTree } from '../../core/tsx-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { freeId, type TsxEl, type TsxTree } from '../../core/tsx-tree.ts';
 import { VOICE_PRESETS, type VoicePreset } from '../../core/voice-presets.ts';
-import { coded } from '../../core/error-code.ts';
+import { coded, refused } from '../../core/error-code.ts';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
 import { soundEffectKinds, type SoundEffectKind } from '../tsx-compile.ts';
@@ -51,8 +51,9 @@ type Put = { effect: string; values?: Record<string, number>; choice?: string; a
  * a value the effect does not take or a choice it does not have. */
 function putEffects(tree: TsxTree, element: string, kinds: SoundEffectKind[], puts: Put[]) {
   const found = findElement(tree, element);
-  if ('why' in found) throw new Error(found.why);
-  if (found.el.tag !== 'Audio' && found.el.tag !== 'Video') throw new Error(`${element} is a <${found.el.tag}>: an effect goes in an <Audio> or a <Video>`);
+  if ('why' in found) throw refused(found);
+  if (found.el.tag !== 'Audio' && found.el.tag !== 'Video')
+    throw coded('timeline/wrong_kind', { id: element }, `${element} is a <${found.el.tag}>: an effect goes in an <Audio> or a <Video>`);
   const taken = new Set(ids(tree.root));
   let at = puts[0]?.at;
   const effects: { id: string; tag: string; attrs: Record<string, string> }[] = [];

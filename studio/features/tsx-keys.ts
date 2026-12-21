@@ -10,6 +10,7 @@ export { attributes };
 import { windowOf } from '../../core/tsx-time.ts';
 import { attributeOffset } from '../../core/tool-bindings.ts';
 import { trackKind, isDiscrete, keyable, lensPx, resting } from '../../core/tsx-inputs.ts';
+import { checkKeyStops, keyClockOffset, keyDomain, resolveKeyAt } from '../../core/keyframe-domain.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { inlineControls, sliderOf } from '../../core/tool-panel.ts';
 import { keysOf, SLIDER_RANGES } from '../../core/params.ts';
@@ -130,7 +131,11 @@ export function tsxParams(
       const v = valueOf(src);
       const type = trackKind(tree, n, attr, src);
       if (!type || (!includeResting && v.kind !== 'keys')) continue;
-      const node: NodeAt = layer ? { layer, node: n.id, attr, ...(offset ? { offset } : {}) } : { element: n.id, node: n.id, attr, offset };
+      const stopOffset = keyClockOffset(n.tag, attr, offset);
+      const domainTag = keyDomain(n.tag, attr).kind !== 'clock' ? { tag: n.tag } : {};
+      const node: NodeAt = layer
+        ? { layer, node: n.id, attr, ...domainTag, ...(stopOffset ? { offset: stopOffset } : {}) }
+        : { element: n.id, node: n.id, attr, ...domainTag, offset: stopOffset };
       const stops = v.kind === 'keys' ? v.stops : [];
       if (bound.get(n)?.has(attr)) continue;
       params.push({
@@ -141,7 +146,7 @@ export function tsxParams(
         value: n.tag === 'Camera' && attr === 'lens' && v.kind === 'text' ? lensPx(src, rootNumber(tree, 'width', 1920)) : resting(v)!,
         keyable: keyable(n.tag, attr),
         stops: stops.map((s, i) => ({
-          t: s.at + offset,
+          t: s.at + stopOffset,
           v: s.value,
           ...(isDiscrete(type) && !(n.tag === 'Path' && attr === 'd') ? { ease: 'hold' } : s.ease !== undefined || i > 0 ? { ease: s.ease ?? 'linear' } : {}),
         })),
@@ -238,11 +243,13 @@ export type KeyAsk = {
   fit?: unknown;
 };
 
-/** Why a change to a node value's keyframes is not made (preview.tsx_key_refused.<why>). */
-export type KeyRefusal = 'not_keyed' | 'no_key' | 'taken' | 'eased_split' | 'bad_value' | 'bad_ease' | 'no_fit';
+/** Why a change to a node value's keyframes is not made (preview.tsx_key_refused.<why>, or error.key_life_range). */
+export type KeyRefusal = 'not_keyed' | 'no_key' | 'taken' | 'eased_split' | 'bad_value' | 'bad_ease' | 'no_fit' | 'life_range';
 
 const frame = (t: number, fps: number) => Math.round(t * fps);
-const onFrame = (t: number, fps: number) => frame(t, fps) / fps;
+const onFrame = (t: number, fps: number) => frame(t, fps) / fps + 0;
+const localAt = (t: number, offset: number, fps: number) =>
+  Math.abs(offset * fps - Math.round(offset * fps)) < 1e-6 ? onFrame(t - offset, fps) : +(t - offset).toFixed(6) + 0;
 const isEase = (e: unknown): e is Stop['ease'] =>
   typeof e === 'string' || (Array.isArray(e) && e.length === 4 && e.every((n) => typeof n === 'number' && Number.isFinite(n)));
 
@@ -251,12 +258,16 @@ export function editParamKeys(x: Param, src: string | undefined, ask: KeyAsk, fp
   if (!x.keyable) return { refused: 'not_keyed' };
   if (ask.ease && ask.ease !== 'hold' && isDiscrete(x.type)) return { refused: 'bad_ease' };
   const offset = x.node?.offset ?? 0;
+  const domain = x.node?.tag ? { tag: x.node.tag, attr: x.node.attr } : undefined;
   const v = src === undefined ? undefined : valueOf(src);
-  if (src !== undefined && v?.kind === 'keys') return keyEdit(src, ask, fps, offset);
-  if (v?.kind === 'source' || v?.kind === 'ref' || ask.t === undefined || ask.t < offset) return { refused: 'not_keyed' };
+  if (src !== undefined && v?.kind === 'keys') return keyEdit(src, ask, fps, offset, domain);
+  if (v?.kind === 'source' || v?.kind === 'ref' || ask.t === undefined) return { refused: 'not_keyed' };
   const value = ask.value;
   if (typeof value !== 'string' && typeof value !== 'boolean' && !(typeof value === 'number' && Number.isFinite(value))) return { refused: 'bad_value' };
-  return { src: sourceOf({ kind: 'keys', numeric: typeof value === 'number', stops: [{ at: onFrame(ask.t, fps) - offset, value }] }) };
+  const local = domain && !keyDomain(domain.tag, domain.attr).shiftsWithClock ? ask.t : localAt(onFrame(ask.t, fps), offset, fps);
+  const resolved = resolveKeyAt(domain?.tag, domain?.attr ?? x.prop, local, fps);
+  if (!resolved.ok) return { refused: resolved.refusal.code === 'key/life_range' ? 'life_range' : 'no_key' };
+  return { src: sourceOf({ kind: 'keys', numeric: typeof value === 'number', stops: [{ at: resolved.at, value }] }) };
 }
 
 /** One change of a value's keyframes (`src`, its source) on a whole frame at `fps`: the source to write, or why not.
@@ -270,19 +281,24 @@ export function editParamKeys(x: Param, src: string | undefined, ask: KeyAsk, fp
  *   keyframe after has no ease), where the value is the straight line's; on an eased stretch it is refused, not
  *   approximated;
  * - fit is not offered for a node value yet, and is refused. */
-export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { src: string } | { refused: KeyRefusal } {
+export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0, domain?: { tag?: string; attr: string }): { src: string } | { refused: KeyRefusal } {
   const v = valueOf(src);
   if (v.kind !== 'keys') return { refused: 'not_keyed' };
-  if (offset && (ask.to ?? ask.t ?? offset) < offset) return { refused: 'no_key' };
+  const bounded = !!domain && keyDomain(domain.tag, domain.attr).range !== null;
   const stops = v.stops.map((s) => ({ ...s, at: s.at + offset })).sort((a, b) => a.at - b.at);
-  const at = (t: number) => stops.findIndex((s) => frame(s.at, fps) === frame(t, fps));
-  const out = (next: Stop[]) => ({
-    src: sourceOf({
-      kind: 'keys',
-      stops: offset ? next.map((s) => ({ ...s, at: s.at - offset })) : next,
-      numeric: next.every((s) => typeof s.value === 'number'),
-    }),
-  });
+  const at = (t: number) => stops.findIndex((s) => (bounded ? Math.abs(s.at - t) < 1e-6 : frame(s.at, fps) === frame(t, fps)));
+  const out = (next: Stop[]): { src: string } | { refused: KeyRefusal } => {
+    const localStops = offset ? next.map((s) => ({ ...s, at: localAt(s.at, offset, fps) })) : next;
+    const bad = domain ? checkKeyStops(domain.tag, domain.attr, localStops) : null;
+    if (bad) return { refused: bad.code === 'key/life_range' ? 'life_range' : 'no_key' };
+    return {
+      src: sourceOf({
+        kind: 'keys',
+        stops: localStops,
+        numeric: next.every((s) => typeof s.value === 'number'),
+      }),
+    };
+  };
   if (ask.fit !== undefined) return { refused: 'no_fit' };
   if (ask.ts && ask.ease !== undefined) {
     if (!isEase(ask.ease)) return { refused: 'bad_ease' };
@@ -326,7 +342,7 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { sr
     const j = at(ask.to);
     if (j === i) return { src };
     if (j >= 0) return { refused: 'taken' };
-    return out(stops.map((s, k) => (k === i ? { ...s, at: onFrame(ask.to!, fps) } : s)).sort((x, y) => x.at - y.at));
+    return out(stops.map((s, k) => (k === i ? { ...s, at: bounded ? ask.to! : onFrame(ask.to!, fps) } : s)).sort((x, y) => x.at - y.at));
   }
   if (ask.ease !== undefined) {
     if (i < 0) return { refused: 'no_key' };
@@ -338,7 +354,7 @@ export function keyEdit(src: string, ask: KeyAsk, fps: number, offset = 0): { sr
     if (v.numeric ? typeof value !== 'number' || !Number.isFinite(value) : typeof value !== typeof stops[0]?.value) return { refused: 'bad_value' };
     // narrowed above: a number in a list of numbers, a text in one of texts
     if (i >= 0) return out(stops.map((s, k) => (k === i ? { ...s, value: value as Stop['value'] } : s)));
-    return out([...stops, { at: onFrame(ask.t, fps), value: value as Stop['value'] }].sort((x, y) => x.at - y.at));
+    return out([...stops, { at: bounded ? ask.t : onFrame(ask.t, fps), value: value as Stop['value'] }].sort((x, y) => x.at - y.at));
   }
   return { refused: 'no_key' };
 }

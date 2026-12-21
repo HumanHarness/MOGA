@@ -2,6 +2,7 @@
 // A named curve, a spring or an interpolated colour needs its original endpoints to keep drawing the same motion.
 import { earlier } from './tsx-retime.ts';
 import { splitBezier } from './params.ts';
+import { keyDomain } from './keyframe-domain.ts';
 import { canonValue, type TsxEl } from './tsx-tree.ts';
 import { literalKeys, sourceOf, valueOf, type Stop } from './tsx-values.ts';
 
@@ -69,6 +70,7 @@ export function splitMotion(el: TsxEl, cut: number, nodes: boolean): [TsxEl, Tsx
       }
       continue;
     }
+    if (!keyDomain(el.tag, name).shiftsWithClock) continue;
     const [before, after] = divide(v.stops, cut, el.tag === 'Camera' && name === 'zoom');
     const write = (stops: Stop[]) => canonValue(sourceOf({ ...v, stops }));
     first.attrs[name] = write(before);

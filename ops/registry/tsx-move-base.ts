@@ -1,6 +1,6 @@
 // A delayed move may cross edits elsewhere. Compare the inputs to the same edit on both versions,
 // including clips the move would displace in either one (docs/decisions/timeline.md §5).
-import { coded } from '../../core/error-code.ts';
+import { coded, refused } from '../../core/error-code.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { planTrackMove } from '../../core/tsx-clip-edit.ts';
 import { windowOf } from '../../core/tsx-time.ts';
@@ -35,9 +35,9 @@ function reads(tree: TsxTree, input: MoveInput) {
   if (!isTrackTree(tree)) {
     const layers = input.elements.map((name) => {
       const f = findElement(tree, name);
-      if ('why' in f) throw new Error(f.why);
+      if ('why' in f) throw refused(f);
       const time = windowOf(tree, f.path);
-      if ('why' in time) throw new Error(time.why);
+      if ('why' in time) throw refused(time);
       return [f.path.slice(1), f.el, time];
     });
     return [fpsOf(tree), 'layers', layers];

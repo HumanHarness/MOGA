@@ -5,6 +5,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { freeTrackId, isTrackComposition, trackLocked } from '../../core/tracks.ts';
 import { checkBase } from './timeline-edit.ts';
+import { coded } from '../../core/error-code.ts';
 import type { Doc } from '../../core/types.ts';
 
 /** The composition, refused unless it is a track composition. */
@@ -17,7 +18,7 @@ function trackDoc(ctx: Context, composition: string, op: string): Doc {
 /** The track by id, or a refusal that lists them. */
 function trackOf(raw: Doc, id: string) {
   const t = (raw.tracks ?? []).find((x) => x.id === id);
-  if (!t) throw new Error(`no track "${id}" (tracks: ${(raw.tracks ?? []).map((x) => x.id).join(', ')})`);
+  if (!t) throw coded('timeline/track_missing', { track: id }, `no track "${id}" (tracks: ${(raw.tracks ?? []).map((x) => x.id).join(', ')})`);
   return t;
 }
 
@@ -106,7 +107,7 @@ export const TIMELINE_TRACK_OPERATIONS: Operation[] = [
     run(ctx, i) {
       const raw = trackDoc(ctx, i.composition, 'delete_track');
       const t = trackOf(raw, i.track);
-      if ((raw.tracks ?? []).length === 1) throw new Error('a track composition keeps at least one track: this is its last');
+      if ((raw.tracks ?? []).length === 1) throw coded('timeline/track_last', {}, 'a track composition keeps at least one track: this is its last');
       if (t.locked) throw trackLocked(raw.tracks ?? [], i.track, ': unlock it first');
       const removed = (raw.elements ?? []).filter((l) => l.track === i.track).map((l) => l.id);
       mutateComposition(ctx, i.composition, (d) => {

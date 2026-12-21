@@ -7,6 +7,7 @@
 import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { findElement, swapAt } from './tsx-attr.ts';
 import { numberOf, playedIn, round, SAME, shiftKeys, timeEdit, windowOf } from './tsx-time.ts';
+import type { Refusal } from './error-code.ts';
 
 /** The longest hold, in seconds. */
 export const MAX_HOLD = 3600;
@@ -18,18 +19,31 @@ export type Frozen = { tree: TsxTree; element: string; later: string | null };
 
 /** The tree with the frame the video `element` shows at `at` (seconds on the composition's clock) held for `duration`
  * seconds, or why it cannot be. A clip has a time of its own (format 2.0): the held one is a copy of it beside it. */
-export function freezeFrame(tree: TsxTree, element: string, at: number, duration: number): Frozen | { why: string } {
+export function freezeFrame(tree: TsxTree, element: string, at: number, duration: number): Frozen | Refusal {
   const fps = numberOf(tree.root[0]!, 'fps') ?? 30;
   const frame = 1 / fps;
-  if (!Number.isFinite(duration) || duration < frame - SAME || duration > MAX_HOLD) return { why: `a hold lasts from a frame to ${MAX_HOLD} s` };
+  if (!Number.isFinite(duration) || duration < frame - SAME || duration > MAX_HOLD)
+    return { code: 'param/invalid_value', args: { name: 'duration' }, why: `a hold lasts from a frame to ${MAX_HOLD} s` };
   const f = findElement(tree, element);
   if ('why' in f) return f;
-  if (f.el.tag !== 'Video') return { why: `\`${f.el.id}\` is a <${f.el.tag}>: only a <Video> holds a frame` };
-  if (f.el.attrs.time !== undefined) return { why: `\`${f.el.id}\`'s time is remapped (time): hold a frame with two keyframes of the same time` };
-  if (numberOf(f.el, 'speed') === null) return { why: `\`${f.el.id}\`'s speed is keyed: hold a frame with a stretch of speed 0 in its keyframes` };
+  if (f.el.tag !== 'Video')
+    return { code: 'timeline/wrong_kind', args: { id: f.el.id }, why: `\`${f.el.id}\` is a <${f.el.tag}>: only a <Video> holds a frame` };
+  if (f.el.attrs.time !== undefined)
+    return {
+      code: 'timeline/time_written',
+      args: { id: f.el.id },
+      why: `\`${f.el.id}\`'s time is remapped (time): hold a frame with two keyframes of the same time`,
+    };
+  if (numberOf(f.el, 'speed') === null)
+    return {
+      code: 'timeline/time_written',
+      args: { id: f.el.id },
+      why: `\`${f.el.id}\`'s speed is keyed: hold a frame with a stretch of speed 0 in its keyframes`,
+    };
   const w = windowOf(tree, f.path);
   if ('why' in w) return w;
-  if (at < w.start - SAME || at > w.end + SAME) return { why: `\`${f.el.id}\` runs ${round(w.start)}–${round(w.end)} s: hold a frame inside it` };
+  if (at < w.start - SAME || at > w.end + SAME)
+    return { code: 'timeline/cut_outside', args: { id: f.el.id }, why: `\`${f.el.id}\` runs ${round(w.start)}–${round(w.end)} s: hold a frame inside it` };
   // the frame it shows at `at`; at its end, the last one it shows
   const where = at - w.start < frame - SAME ? 'first' : w.end - at < frame - SAME ? 'last' : 'inside';
   const cut = where === 'first' ? 0 : where === 'last' ? w.end - w.start - frame : at - w.start;

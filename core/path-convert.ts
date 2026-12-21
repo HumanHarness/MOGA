@@ -1,4 +1,5 @@
 import { findElement, swapAt } from './tsx-attr.ts';
+import { refused } from './error-code.ts';
 import type { TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
 
@@ -33,7 +34,7 @@ function arc(x: number, y: number, rx: number, ry: number, start: number, sweep:
 
 export function convertPath(tree: TsxTree, element: string): TsxTree {
   const found = findElement(tree, element);
-  if ('why' in found) throw new Error(found.why);
+  if ('why' in found) throw refused(found);
   const { el } = found;
   const attrs = { ...el.attrs };
   function take(key: string, fallback: number) {
