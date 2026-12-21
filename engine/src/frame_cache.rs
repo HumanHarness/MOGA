@@ -109,7 +109,7 @@ pub struct CacheStats {
 /// What a frame cache's disk tier has done since it was made ([`FrameCache::keep_on_disk`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DiskStats {
-    /// frames handed to the store
+    /// frames the store confirmed writing
     pub written: u64,
     /// frames kept in memory only: [`IN_FLIGHT`] were on their way
     pub skipped: u64,
@@ -139,6 +139,8 @@ pub struct FrameCache {
     /// the pass that copies a kept frame to a view, by the view's format
     copies: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     stats: CacheStats,
+    /// A failed eviction proved that every retained frame belongs to this edit and size.
+    full: Option<(u32, u32, wgpu::TextureFormat)>,
     /// where kept frames are also written, and read back from ([`FrameCache::keep_on_disk`])
     #[cfg(not(target_arch = "wasm32"))]
     disk: Option<disk::Disk>,
@@ -156,6 +158,7 @@ impl FrameCache {
             past: Vec::new(),
             copies: HashMap::new(),
             stats: CacheStats::default(),
+            full: None,
             #[cfg(not(target_arch = "wasm32"))]
             disk: None,
         }
@@ -179,6 +182,16 @@ impl FrameCache {
         if self.disk.is_none() || self.holds_place(place) {
             return;
         }
+        if self.full == Some(size) {
+            // A different account user may have returned space since the refusal.
+            let used = self
+                .ledger
+                .used()
+                .saturating_sub(self.ledger.below(Class::Later));
+            if used.saturating_add(Self::frame_bytes(size)) > self.limit() {
+                return;
+            }
+        }
         let key = self.place_key(place);
         if self.kept.contains_key(&key) {
             return;
@@ -187,6 +200,13 @@ impl FrameCache {
         if let Some(d) = &mut self.disk {
             d.want(key, place, edit, size);
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// Whether frames asked for ([`FrameCache::want`]) are still being read from disk: a host that rests draws again
+    /// once they are in, rather than draw (or fill) a frame the disk holds.
+    pub fn reading_back(&self) -> bool {
+        self.disk.as_ref().is_some_and(|d| d.reading())
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -247,6 +267,7 @@ impl FrameCache {
     /// Lets every frame go: the project's files changed under their keys' stamp.
     pub fn clear(&mut self) {
         self.stats.evicted += self.kept.len() as u64;
+        self.full = None;
         self.kept.clear();
         self.places.clear();
         self.past.clear();
@@ -261,6 +282,7 @@ impl FrameCache {
         if edit == self.edit {
             return;
         }
+        self.full = None;
         let places = std::mem::take(&mut self.places);
         let mut found = match self.past.iter().position(|(e, _)| *e == edit) {
             Some(i) => self.past.remove(i).1,
@@ -415,9 +437,7 @@ impl FrameCache {
         (width, height, format): (u32, u32, wgpu::TextureFormat),
         view: Option<&wgpu::TextureView>,
     ) -> bool {
-        let bytes = u64::from(width)
-            * u64::from(height)
-            * u64::from(format.block_copy_size(None).unwrap_or(4));
+        let bytes = Self::frame_bytes((width, height, format));
         // a frame that will not be kept is drawn straight into the view: through a texture of the cache's, every
         // miss of 16 tracks of 4K in real time (one frame in 2,000 kept) cost about 4 ms more (BEAR-PC)
         if !whole || !self.room(bytes, (width, height, format)) {
@@ -483,6 +503,11 @@ impl FrameCache {
         }
     }
 
+    fn frame_bytes((width, height, format): (u32, u32, wgpu::TextureFormat)) -> u64 {
+        (u64::from(width) * u64::from(height))
+            .saturating_mul(u64::from(format.block_copy_size(None).unwrap_or(4)))
+    }
+
     /// The most the cache fills the ledger to: [`HEADROOM`] short of its budget.
     fn limit(&self) -> u64 {
         let budget = self.ledger.budget();
@@ -507,10 +532,12 @@ impl FrameCache {
                 k.edit != edit
                     || (k.texture.width(), k.texture.height(), k.texture.format()) != size
             };
-            if !self.evict(stale, false) {
+            if self.full == Some(size) || !self.evict(stale, false) {
+                self.full = Some(size);
                 return false;
             }
         }
+        self.full = None;
         true
     }
 
@@ -526,6 +553,7 @@ impl FrameCache {
         let Some(&key) = found.map(|(key, _)| key) else {
             return false;
         };
+        self.full = None;
         self.kept.remove(&key);
         self.stats.evicted += 1;
         true
@@ -669,7 +697,9 @@ mod tests {
     use crate::scene::Frame;
     use serde_json::json;
 
-    fn renderer() -> Renderer {
+    include!("frame_cache/pressure.rs");
+
+    pub(super) fn renderer() -> Renderer {
         let instance = wgpu::Instance::default();
         let (_, device, queue) = pollster::block_on(device(&instance, None)).unwrap();
         Renderer::new(device, queue)
@@ -918,6 +948,171 @@ mod tests {
         panic!("no read came back");
     }
 
+    #[derive(Default)]
+    pub(super) struct TestStore(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+
+    impl disk::Store for TestStore {
+        fn get(&self, name: &str) -> Option<Vec<u8>> {
+            self.0.lock().unwrap().get(name).cloned()
+        }
+
+        fn put(&self, name: &str, bytes: &[u8]) -> bool {
+            self.0
+                .lock()
+                .unwrap()
+                .insert(name.to_owned(), bytes.to_vec());
+            true
+        }
+    }
+
+    fn with_disk(store: &Arc<TestStore>) -> FrameCache {
+        let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+        cache.keep_on_disk(store.clone(), "stamp-a");
+        cache.set_edit(5, |_| true);
+        cache
+    }
+
+    #[test]
+    fn a_full_cache_stops_rereading_the_tail_until_it_can_fit() {
+        let store = Arc::new(TestStore::default());
+        let mut gpu = renderer();
+        let format = gpu.target(16, 8).format();
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        let tail = Place {
+            at: 1799,
+            film: 1799,
+        };
+        let near = Place {
+            at: 1798,
+            film: 1798,
+        };
+        let mut writer = with_disk(&store);
+        let (_, pixels) = at_place(&mut writer, &mut gpu, &mut painter, &red, tail);
+        assert!(writer.disk.as_mut().unwrap().wait_for_write());
+        drop(writer);
+        let each = 16 * 8 * 4;
+        let budget = 2 * each * HEADROOM / (HEADROOM - 1) + 1;
+        for change in ["budget", "other user", "edit", "clear", "evict", "size"] {
+            let mut cache = with_disk(&store);
+            let ledger = cache.ledger.clone();
+            ledger.set_budget(budget);
+            let other = ledger.charge(Class::Ahead, each);
+            at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+            read_back(&mut cache, &gpu, tail, format);
+            assert!(!cache.holds_place(tail));
+            assert!(cache.holds_place(SEVEN));
+            for p in [near, tail, near, tail] {
+                cache.want(p, (16, 8, format));
+                assert!(!cache.reading_back(), "{change}: frame {}", p.film);
+            }
+            assert_eq!(cache.stats().disk.read, 1);
+            match change {
+                "budget" => ledger.set_budget(2 * budget),
+                "other user" => drop(other),
+                "edit" => {
+                    cache.set_edit(6, |_| true);
+                    read_back(&mut cache, &gpu, tail, format);
+                    assert_eq!(cache.stats().disk.missed, 1);
+                    cache.set_edit(5, |_| true);
+                    cache.clear();
+                }
+                "clear" => cache.clear(),
+                "evict" => {
+                    let more = ledger.charge(Class::Ahead, each);
+                    cache.give_way();
+                    assert!(!cache.holds_place(SEVEN));
+                    drop(more);
+                }
+                "size" => {
+                    cache.want(near, (8, 8, format));
+                    assert!(cache.reading_back());
+                    for _ in 0..500 {
+                        cache.tend(&gpu);
+                        if !cache.reading_back() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                    }
+                    assert!(!cache.reading_back());
+                    cache.clear();
+                }
+                _ => unreachable!(),
+            }
+            read_back(&mut cache, &gpu, tail, format);
+            assert_eq!(
+                at_place(&mut cache, &mut gpu, &mut painter, &red, tail),
+                (true, pixels.clone()),
+                "{change}"
+            );
+            drop(cache);
+            assert_eq!(ledger.held(Class::Later), 0);
+        }
+    }
+
+    #[test]
+    fn a_read_under_an_older_stamp_is_not_shown() {
+        let store = Arc::new(TestStore::default());
+        let mut gpu = renderer();
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        at_place(&mut with_disk(&store), &mut gpu, &mut painter, &red, SEVEN);
+        assert_eq!(store.0.lock().unwrap().len(), 1);
+        let mut cache = with_disk(&store);
+        cache.want(SEVEN, (16, 8, gpu.target(16, 8).format()));
+        assert!(cache.reading_back());
+        cache.clear();
+        cache.keep_on_disk(store, "stamp-b");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while cache.reading_back() {
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            cache.tend(&gpu);
+        }
+        assert!(!cache.holds_place(SEVEN));
+        assert_eq!(cache.stats().disk.read, 0);
+    }
+
+    #[test]
+    fn a_frame_written_since_it_was_missing_is_read_back() {
+        let store = Arc::new(TestStore::default());
+        let mut cache = with_disk(&store);
+        let mut gpu = renderer();
+        let format = gpu.target(16, 8).format();
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert_eq!(cache.stats().disk.missed, 1);
+        let (_, drawn) = at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+        assert!(cache.disk.as_mut().unwrap().wait_for_write());
+        cache.clear();
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert_eq!(
+            at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN),
+            (true, drawn)
+        );
+    }
+
+    #[test]
+    fn a_pruned_frame_is_written_again() {
+        let store = Arc::new(TestStore::default());
+        let mut cache = with_disk(&store);
+        let mut gpu = renderer();
+        let format = gpu.target(16, 8).format();
+        let mut painter = crate::Painter::new(false);
+        let red = frame("#ff0000", None);
+        at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+        assert!(cache.disk.as_mut().unwrap().wait_for_write());
+        let original = std::mem::take(&mut *store.0.lock().unwrap());
+        assert_eq!(original.len(), 1);
+        cache.clear();
+        read_back(&mut cache, &gpu, SEVEN, format);
+        assert_eq!(cache.stats().disk.missed, 1);
+        assert!(!at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
+        drop(cache);
+        assert_eq!(*store.0.lock().unwrap(), original);
+    }
+
     /// A frame kept is written to disk and, in a cache made again (the project closed and opened), read back and
     /// shown as it was drawn; under another stamp (a clip replaced), or damaged, it is a miss.
     #[test]
@@ -952,6 +1147,21 @@ mod tests {
         let (hit, shown) = at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
         assert!(hit);
         assert_eq!(shown, drawn);
+        // shown from what was read, it is not written again
+        // (std::fs::metadata, not DirEntry::metadata: on Windows that is the time when the folder was listed)
+        let stamp =
+            |f: &std::fs::DirEntry| std::fs::metadata(f.path()).unwrap().modified().unwrap();
+        let before = stamp(&files[0]);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
+        // nor when the project's files change and change back: the same stamp names the same file
+        cache.keep_on_disk(store.clone(), "stamp-b");
+        cache.keep_on_disk(store.clone(), "stamp-a");
+        assert!(at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
+        drop(cache);
+        let now: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(now.len(), 1, "{now:?}");
+        assert_eq!(stamp(&now[0]), before);
         // the project's files changed: the frame is not found
         let mut cache = reopen("stamp-b");
         read_back(&mut cache, &gpu, SEVEN, format);
