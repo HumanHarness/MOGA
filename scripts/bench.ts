@@ -376,7 +376,15 @@ async function playback(browser: import('playwright').Browser, port: number) {
       await page.close();
       const key = `playback.${f.name}.${n}`;
       console.log(key, 'frames shown per track', r.shown);
-      const metrics = playbackMetrics(key, n, r);
+      // Keep the other scenarios and the render evidence in the report. An accuracy
+      // failure vetoes acceptance even on a new machine or with --update.
+      let metrics;
+      try {
+        metrics = playbackMetrics(key, n, r);
+      } catch (error) {
+        accuracy.push(String(error));
+        continue;
+      }
       results[`${key}.mean.fps`] = metrics.mean;
       results[`${key}.worst.fps`] = metrics.worst;
       results[`${key}.lagFrames`] = metrics.lagFrames;
