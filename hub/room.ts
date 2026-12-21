@@ -221,7 +221,7 @@ export class RoomCore {
           : ambiguous
             ? { ...this.state(name, 0), skipped: undefined, ...(plan === 'unknown' && { forgot: true as const }) }
             : await this.join(name, m.rev, last, m, !!id);
-      if (!m.keepUncertain && joined.t === 'state' && joined.forgot) return back(UPGRADE);
+      if (m.keepUncertain !== true && joined.t === 'state' && joined.forgot) return back(UPGRADE);
       if (id) {
         // what it answers (the last number applied, or forgot) is kept, so a copy whose answer was lost hears it again; every
         // number it gave so far is fenced: one still on its way on a socket it gave up never lands, and is measured again

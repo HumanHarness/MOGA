@@ -170,6 +170,17 @@ const REJOIN = {
 
 const models = [
   {
+    module: 'Upgrade',
+    expect: {
+      Upgrade: 'pass',
+      UpgradeSockets: 'Safe violated',
+      UpgradeLog: 'Safe violated',
+      UpgradeLegacy: 'Safe violated',
+      UpgradeSeat: 'Free violated',
+      UpgradeOverwrite: 'Safe violated',
+    },
+  },
+  {
     module: 'StreamFetch',
     expect: {
       StreamFetch: 'pass',

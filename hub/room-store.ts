@@ -118,7 +118,7 @@ export function receipt(
   const reserved = seq <= conflict.through;
   const stale = (hello.rev === undefined || hello.rev <= conflict.rev) && (!proc || proc !== conflict.writer);
   if (!reserved && !(stale && seq <= (last ?? 0))) return 'normal';
-  if (!hello.keepUncertain) {
+  if (hello.keepUncertain !== true) {
     // No files, replay or positive receipt in this answer. A client with a change in flight remeasures it.
     if (hello.rev === rev && seq === was.seq) return 'current';
     if (seq < was.seq || (seq > 0 && (!reserved || seq <= conflict.landed))) return 'upgrade';

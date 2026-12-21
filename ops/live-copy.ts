@@ -474,6 +474,7 @@ export class LiveSync {
         // Without a saved base, startup read the pending upload itself as
         // the base. A different first upload would otherwise erase it.
         const unbased = !this.shadow && !this.o.agreed?.base && retry;
+        if (flight && (forgot || unbased)) this.dropped.forgotten(flight.changes, m.files, m.rev);
         // The room's project with local edits since startup on top (formal/system, KeepBase).
         if (this.base && (m.rev > 0 || Object.keys(m.files).length) && !Object.keys(this.shadow ?? {}).length) {
           this.shadow = this.o.share ? this.base : this.snapshot.base(this.dir, this.room, this.base, m);
@@ -501,7 +502,6 @@ export class LiveSync {
           this.overs.note(overlap(this.undo.ordinary(mine), theirs, undefined));
           // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, counted, its file kept aside
           this.dropped.apply(next, mine, m.rev);
-          if (flight && (forgot || unbased)) this.dropped.forgotten(flight.changes, m.files, m.rev);
           this.writeLocal(files, next, true, undefined, theirs, lost);
         }
         this.rev = m.rev;
