@@ -201,8 +201,9 @@ export function KeyRow(props: { from: number; to: number }) {
     const caught = snapping() && Math.abs(raw - playhead()) <= SNAP_PX * per ? playhead() : snapTo(raw, SNAP_PX * per, d.t);
     const val = p.params.find((v) => v.name === d.name);
     const ts = val?.stops?.map((s) => p.start + s.t) ?? [];
-    // the playhead follows the keyframe, and the stage shows its value there, before anything is written
-    holdStop(keyOf(d, p), keyDrag(ts, d.t, caught, p.fps, p.start, p.end), show);
+    // the playhead follows the keyframe, and the stage shows its value there, before anything is written;
+    // like After Effects, keyframes can be dragged before the element's start or past its end across the play bar
+    holdStop(keyOf(d, p), keyDrag(ts, d.t, caught, p.fps, Math.min(props.from, ...ts), Math.max(props.to, ...ts)), show);
   };
   const release = () => {
     const d = drag();

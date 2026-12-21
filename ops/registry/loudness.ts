@@ -11,6 +11,7 @@ import { measureComposition, measureSound, normalizeComposition, type Normalized
 import type { Loudness } from '../../core/sound-track.ts';
 import type { SoundNormalized } from '../../core/loudness-rpc.ts';
 import { findElement } from '../../core/tsx-attr.ts';
+import { refused } from '../../core/error-code.ts';
 import { sourceOf, valueOf } from '../../core/tsx-values.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
@@ -144,7 +145,7 @@ export const LOUDNESS_OPERATIONS: Operation[] = [
           if (l.silent || l.integrated === null)
             throw new Error(`${element} is silent (nothing above −70 LUFS): there is nothing to bring to ${target.loudness} LUFS`);
           const found = findElement(tree, element);
-          if ('why' in found) throw new Error(found.why);
+          if ('why' in found) throw refused(found);
           const at = found.path.join('/');
           const src = found.el.attrs.volume;
           const v = src === undefined ? { kind: 'number' as const, n: 1 } : valueOf(src);
