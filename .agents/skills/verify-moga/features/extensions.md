@@ -47,7 +47,9 @@ For a panel, copy `examples/extensions/wind/extension.json` and `panel.tsx` to a
 `compositions/`, install and enable it with `["read_tsx","performance_keys","set_tsx_attrs"]`, then open the composition in
 the Studio, pick `gust` inside `snow` and press Wind in the rail. `node scripts/test-extension-panel.ts` does all of it on
 this computer's GPU in both themes and leaves pictures in `out/studio-nsh/wind-*.png`. Without a window:
-`node scripts/tests.ts fast test/extension-panel.test.ts test/extension-panel-schedule.test.ts`.
+`node scripts/tests.ts fast test/extension-panel.test.ts test/extension-panel-schedule.test.ts test/extension-panel-budget.test.ts`.
+On Windows, repeat the Wind recording and check that each release saves a take with speed keys. A single coarse CPU tick
+during a short call must leave it running. A looping handler must still be interrupted and release its guest after three strikes.
 
 ## Gotchas
 

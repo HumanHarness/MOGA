@@ -15,8 +15,8 @@ export const LADDER_BASE = 1 / 8;
 const LADDER_TOP = 15;
 
 /** What the ladder of a file is made from: its key frames' times (seconds from its first frame, ascending), or, for a
- * file whose every frame is a key frame, its frame rate; and its length. */
-export type FileLadder = { keys?: number[]; intra?: number; duration: number };
+ * file whose every frame is a key frame, its frame rate plus actual key times when the rate varies; and its length. */
+export type FileLadder = { keys?: number[]; intra?: number; lastFrame?: number; duration: number };
 
 /** A time asked of a file: `key` when it is a key frame's (decoded alone), else a grid point decoded exactly. */
 export type Asked = { t: number; key: boolean };
@@ -27,9 +27,6 @@ export function stepOf(span: number): number {
   for (let level = 0; g < span && level < LADDER_TOP; level++) g *= 2;
   return g;
 }
-
-/** A time as a still is named by: whole milliseconds, so the same time asked twice is one still. */
-export const msOf = (t: number) => Math.max(0, Math.round(t * 1000));
 
 /** The index of the first of `sorted` at or after `t`. */
 function after(sorted: readonly number[], t: number): number {
@@ -54,13 +51,22 @@ export function nearest(sorted: readonly number[], t: number, within: number): n
 
 /** The time asked for a slot whose middle shows `mid` s of the file and which spans `span` s of it. */
 export function askedFor(f: FileLadder, mid: number, span: number): Asked {
-  const last = Math.max(0, f.duration - 1e-3);
+  // An exact seek after the last presentation timestamp returns no picture.
+  const last = Math.max(0, f.lastFrame ?? f.duration - (f.intra ? 1 / f.intra : 1e-3));
   const t = Math.min(last, Math.max(0, mid));
-  if (f.intra) return { t: Math.min(last, Math.floor(t * f.intra + 1e-6) / f.intra), key: true };
+  if (f.intra) {
+    if (f.keys?.length) {
+      // The frame on screen started at or before t, even across a long hold.
+      const i = after(f.keys, t);
+      return { t: f.keys[i] === t ? t : (f.keys[i - 1] ?? f.keys[0]!), key: true };
+    }
+    if (t === f.lastFrame) return { t, key: true };
+    return { t: Math.min(last, Math.floor(t * f.intra + 1e-6) / f.intra), key: true };
+  }
   // the grid point first, then the key frame nearest it: both depend on the zoom level only, so the same times come
   // back whichever slot asks, and a coarser level's are among a finer one's
   const g = stepOf(span);
-  const point = Math.min(last, Math.round(t / g) * g);
+  const point = Math.min(last, Math.round(Math.max(0, mid) / g) * g);
   const k = f.keys?.length ? nearest(f.keys, point, span / 2) : undefined;
   return k !== undefined ? { t: k, key: true } : { t: point, key: false };
 }
@@ -98,7 +104,13 @@ export function slotsOf(
  * intra when every packet is a key frame. */
 export function ladderOf(times: number[], keyed: boolean[], duration: number, fps?: number): FileLadder {
   const all = keyed.length > 0 && keyed.every(Boolean);
-  if (all && fps) return { intra: fps, duration };
+  // Packets may arrive in decode order, and the last frame can have a different duration.
+  const lastFrame = times.reduce((latest, t) => Math.max(latest, t), 0);
+  if (all && fps) {
+    // Keep the constant-rate reply small. An average alone cannot locate a variable-rate frame.
+    const regular = times.every((t, i) => Math.abs(t * fps - i) <= 1e-6);
+    return { intra: fps, duration, lastFrame, ...(regular ? {} : { keys: times.toSorted((a, b) => a - b) }) };
+  }
   const keys = times.filter((_, i) => keyed[i]).sort((a, b) => a - b);
-  return { keys, duration };
+  return { keys, duration, ...(times.length ? { lastFrame } : {}) };
 }
