@@ -400,6 +400,31 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
             break;
         }
     }
+    // A bake and a preview share a browser but write into different textures. Asking for
+    // the same frame on a new target must give the picture again, even without a disk cache.
+    let mut bake = ask.clone();
+    bake["bake"] = serde_json::json!(true);
+    stdin.write_all(&framed(&bake, &[])).unwrap();
+    stdin.flush().unwrap();
+    let (answer, _) = read_framed(&mut stdout).unwrap();
+    assert_eq!(answer["baked"], serde_json::json!(["page.html#0"]));
+    let mut next = ask.clone();
+    for key in ["page.html#1", "page.html#2"] {
+        next["pages"][0]["key"] = serde_json::json!(key);
+        let mut pixels = None;
+        for _ in 0..20 {
+            stdin.write_all(&framed(&next, &[])).unwrap();
+            stdin.flush().unwrap();
+            let (answer, bytes) = read_framed(&mut stdout).unwrap();
+            assert_eq!(answer["errors"], serde_json::json!([]));
+            if answer["pages"][0]["frame"] == 3 {
+                pixels = Some(bytes);
+                break;
+            }
+        }
+        let bytes = pixels.expect("frame 3 on the new target");
+        assert!(bytes.chunks_exact(4).any(|p| p[3] != 0), "empty {key}");
+    }
     drop(stdin);
     let _ = child.wait();
     let _ = std::fs::remove_file(&log);
