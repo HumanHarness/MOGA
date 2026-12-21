@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
+import type { PreviewBox } from '../core/preview-boxes.ts';
+import { anchorAt, grab } from '../core/transform-gesture.ts';
 import { launchChromium } from './web-chromium.ts';
 import { frame as canvasFrame, panBy, WHOLE, zoomAt, type View as CanvasView } from '../studio/features/preview-view.ts';
 
@@ -61,6 +63,8 @@ globalThis.standIn = (async () => {
         const r = await fetch('/' + m.url, { cache: 'no-store', ...(m.range ? { headers: { range: m.range } } : {}) });
         const headers = Object.fromEntries(['content-range', 'content-type'].flatMap((k) => (r.headers.get(k) ? [[k, r.headers.get(k)]] : [])));
         post({ type: 'fetched', id: m.id, status: r.status, headers, data: b64(new Uint8Array(await r.arrayBuffer())) });
+      } else if (m.type === 'boxes') {
+        globalThis.followed = m.boxes;
       } else if (m.type === 'pick' && m.seq != null) {
         globalThis.picks.get(m.seq)?.(m);
         globalThis.picks.delete(m.seq);
@@ -129,15 +133,44 @@ test("the engine's page in a frame of no origin loads a composition through the 
   assert.ok(isYellow(at(320, 180)), `the card is drawn at the middle: ${at(320, 180)}`);
   const [r2, , b2] = at(10, 10);
   assert.ok(b2! > r2!, `the background is drawn at the corner: ${at(10, 10)}`);
-  // a value tuned in the Studio is set in the source at the span the engine keeps for it and drawn at once, without
-  // the source asked for again
+  // The toolbar can open with just bounds. The handles need the engine's quad, anchor and parent space.
+  await page.evaluate(() => {
+    const stage = globalThis as unknown as { post(m: object): void };
+    stage.post({ type: 'follow', picks: [{ scene: 'card', layer: 'card' }] });
+  });
+  await page.waitForFunction(() => (globalThis as { followed?: { box: { x: number } }[] }).followed?.[0]?.box.x === 170);
+  // Even properties absent from the source can be changed in memory. Clearing or replacing a tune
+  // restores its other properties without asking for the source again.
   const sources = heard.filter((h) => h.startsWith('fetch api/engine-source')).length;
+  await page.evaluate(() => {
+    const stage = globalThis as unknown as { post(m: object): void };
+    for (let i = 1; i <= 12; i++) stage.post({ type: 'tune', tune: { card: { scaleX: 1 + i / 12 } } });
+  });
+  await page.waitForFunction(() => (globalThis as { followed?: { box: { w: number } }[] }).followed?.[0]?.box.w === 600);
+  await page.evaluate(() => (globalThis as unknown as { post(m: object): void }).post({ type: 'tune', tune: null }));
+  await page.waitForFunction(() => (globalThis as { followed?: { box: { w: number } }[] }).followed?.[0]?.box.w === 300);
   await page.evaluate(() => (globalThis as unknown as { post(m: object): void }).post({ type: 'tune', tune: { card: { x: 120 } } }));
   for (let i = 0; i < 50 && (await yellow(420, 180)); i++) await page.waitForTimeout(100);
   assert.ok(!(await yellow(420, 180)), 'the card has left where it was');
   assert.ok(await yellow(100, 180), 'the card is drawn where it was tuned to');
   const after = await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard);
   assert.equal(after.filter((h) => h.startsWith('fetch api/engine-source')).length, sources, after.join(', '));
+  const followed = await page.waitForFunction(() => {
+    const boxes = (globalThis as { followed?: { layer: string; box: { x: number }; frame?: PreviewBox }[] }).followed;
+    return boxes?.[0]?.box.x === -30 ? boxes : null;
+  });
+  const boxes = await followed.jsonValue();
+  assert.ok(boxes);
+  assert.deepEqual(
+    boxes.map((b) => b.layer),
+    ['card'],
+  );
+  const frame = boxes[0]?.frame;
+  assert.ok(frame, 'a followed WebGPU element has editable geometry');
+  assert.deepEqual(anchorAt(frame), [120, 180]);
+  assert.deepEqual(grab([frame], [120, 180], 7, false, 24), { kind: 'move' });
+  assert.deepEqual(grab([frame], [270, 180], 7, false, 24), { kind: 'scale', hx: 1, hy: 0 });
+  assert.deepEqual(grab([frame], [120, 76], 7, false, 24), { kind: 'rotate' });
   // engine-stage.html uses a transparent background (no #000 bars) and applies Studio `view` transforms on zoom/pan:
   // zoom 2× and pan so the whole 640×360 frame is 1280×720 placed at (-100, -180) inside the 640×360 viewport.
   // The tuned card sits at film (120, 180) with w=300, h=160 (film x: -30..270, y: 100..260), so in viewport coords

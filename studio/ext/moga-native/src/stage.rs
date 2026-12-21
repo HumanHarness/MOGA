@@ -49,7 +49,7 @@ use moga_gpu::frame_cache::disk::Store;
 use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
 use moga_gpu::gpu::Renderer;
 use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
-use moga_gpu::protocol::{At, RateIn, Request, Session, Step};
+use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
 use moga_gpu::scene::Item;
 use moga_gpu::time::Rate;
 
@@ -805,27 +805,6 @@ struct Seen {
 struct Here {
     over: JsonValue,
     tuned: Vec<format::Tuned>,
-}
-
-/// Sets every element's values of a tune (`over`: by element id and prop) in place in `comp`, or none: None when one
-/// cannot be set that way, with `comp` as it was.
-fn tune_in_place(comp: &mut Comp, over: &JsonValue) -> Option<Vec<format::Tuned>> {
-    let mut done = vec![];
-    for (id, props) in over.as_object()? {
-        let values: Option<Vec<(&str, &JsonValue)>> = props
-            .as_object()
-            .map(|p| p.iter().map(|(k, v)| (k.as_str(), v)).collect());
-        match values.and_then(|v| comp.tune(id, &v)) {
-            Some(t) => done.push(t),
-            None => {
-                for t in done.into_iter().rev() {
-                    comp.untune(t);
-                }
-                return None;
-            }
-        }
-    }
-    Some(done)
 }
 
 // SAFETY: what is not `Send` in a `Stage` is the engine's painter (its clips' decoders) and renderer (its outside

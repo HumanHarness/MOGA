@@ -19,6 +19,23 @@ check(
   },
   [
     {
+      module: 'Marquee',
+      expect: {
+        Marquee: 'pass',
+        ReadEveryMove: 'OneReadPerDrag violated',
+        LateHint: 'HintBelongsToPress violated',
+        BoundsOnly: 'HandlesAfterFollow violated',
+      },
+    },
+    {
+      module: 'TransformDraft',
+      expect: {
+        TransformDraft: 'pass',
+        DropAtSend: 'NoJump violated',
+        SaveOnMove: 'OneCommit violated',
+      },
+    },
+    {
       module: 'PreviewBelowResponder',
       expect: {
         PreviewBelowResponder: 'pass',

@@ -402,7 +402,7 @@ export async function serveEngine(
         return draw(at);
       }
       // what frames draw changes: what the bake knew of them goes
-      if (req.op === 'load' || req.op === 'shown') {
+      if (req.op === 'load' || req.op === 'tune' || req.op === 'shown') {
         bake?.forget();
         kept?.forget();
         pageBake?.forget();

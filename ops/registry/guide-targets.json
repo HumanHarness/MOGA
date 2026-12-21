@@ -6987,10 +6987,17 @@
     {
       "id": "marquee",
       "panel": null,
-      "panels": ["chat", "market", "preview", "timeline"],
-      "kind": "Box",
-      "file": "studio/features/picture-region.tsx",
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/preview-pick.tsx",
       "features": ["preview-pick"]
+    },
+    {
+      "id": "marquee-hit-*",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Edge",
+      "file": "studio/features/preview-pick.tsx"
     },
     {
       "id": "media",
@@ -7322,7 +7329,7 @@
       "id": "note-frame-region",
       "panel": null,
       "panels": ["chat", "market", "preview", "timeline"],
-      "kind": "Box",
+      "kind": "Edge",
       "file": "studio/features/note-frames.tsx"
     },
     {
@@ -8514,7 +8521,7 @@
       "id": "picked-region",
       "panel": null,
       "panels": ["chat", "market", "preview", "timeline"],
-      "kind": "Box",
+      "kind": "Edge",
       "file": "studio/features/picture-region.tsx"
     },
     {

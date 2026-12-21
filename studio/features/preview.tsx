@@ -12,6 +12,7 @@ import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
 import { middleHeld, previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import { frameLayout, noteFrame } from './pick-toolbar';
+import { Edge } from '../ui/pick-box';
 import type { Region } from '../api';
 import { WEB } from '../api';
 import { activeTab, asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration } from '../store';
@@ -27,7 +28,7 @@ import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { selectElement, pickedHere, pickLayer, openLayer, soundTab } from './feedback';
+import { selectElement, pickedHere, pickLayer, openLayer, soundTab, writing } from './feedback';
 import { SoundFrame } from './sound-frame';
 import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
@@ -44,7 +45,7 @@ import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
 import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
-import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
+import { LASSO_STEP, Marquee, MarqueeHits, framePath, marqueePath, Outline, outlineBox, pickTool } from './preview-pick';
 import { frameCursor, pickedBoxes, TransformBox, transformCancel, transformCursor, transformMove, transformPress, transformRelease } from './transform-box';
 import { AxisMarks } from './axis-gizmo';
 import {
@@ -76,7 +77,7 @@ import { tsxShown, stageHtml } from './stage-page';
 import { tsxState } from './tsx-open';
 import { canvasHover } from './element-hover';
 import { frameEffectDrop } from './preview-effect-drop';
-import { SLOW_MS, copyDiagnosis, failed, hit, loadProgress, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
+import { SLOW_MS, copyDiagnosis, drawn, failed, hit, loadProgress, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
 import { editTextAt, finishTextEdit, TextEditor } from './text-edit';
 import { Outlines, regionNow } from './preview-outlines';
@@ -125,7 +126,7 @@ scopeEffect(() => {
   if (!s?.region || s.scope !== 'frame' || playing()) return regionNow.set({});
   const from = s.from ?? s.t ?? 0,
     to = s.to ?? from;
-  if (t < from - 1e-3 || t > to + 1e-3) return regionNow.set({});
+  if (to <= from || t < from - 1e-3 || t > to + 1e-3) return regionNow.set({});
   if (t === st().nowAt && Object.keys(untracked(regionNow)).length) return;
   st().nowAt = t;
   const w = here();
@@ -136,24 +137,23 @@ scopeEffect(() => {
 
 /** The region already picked, drawn over the frame while it is selected. */
 function PickedRegion(props: { width: number }) {
-  const s = computed(() => selection());
+  const s = computed(() => {
+    const pick = selection();
+    // An element pick keeps its region for a reference screenshot. Show the region again while writing a note.
+    return !writing() && pick?.layers?.length && (pick.to ?? 0) <= (pick.from ?? pick.t ?? 0) ? null : pick;
+  });
   const k = computed(() => props.width / (previewFormat()?.width ?? 1920));
   return (
     <If when={s()?.region && playhead() >= (s()!.from ?? s()!.t ?? 0) - 0.02 && playhead() <= (s()!.to ?? s()!.from ?? s()!.t ?? 0) + 0.02}>
       <If
         when={s()!.path}
         else={
-          <View
-            class="absolute"
-            style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k(), pointerEvents: 'none' }}
+          <Edge
+            at={{ x: s()!.region!.x * k(), y: s()!.region!.y * k(), w: s()!.region!.w * k(), h: s()!.region!.h * k() }}
+            t={1}
+            fill="bg-primary"
             testID="picked-region"
-          >
-            {/* the marquee's own solid 2 pt edge in the annotation red, so it stays as drawn while the playhead moves through its stretch */}
-            <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
-            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
-            <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
-            <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
-          </View>
+          />
         }
       >
         {/* the region stays as it was drawn (a box, or a lasso), in the same edge */}
@@ -211,6 +211,7 @@ function Canvas(props: {
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
   });
   let began = 0;
+  let gesture = 0;
   let lastClick: { press: CanvasPress; current: () => boolean; result: ReturnType<typeof click> } | undefined;
   const click = async (x: number, y: number, current: () => boolean) => {
     const keys = held,
@@ -225,24 +226,26 @@ function Canvas(props: {
       return { scene: r.scene, layer: target.layer, box: target.box, answer: r };
     });
   };
-  const marquee = async (b: Region, drawn: [number, number][]) => {
+  const candidates = signal<{ element: string; box: Region }[] | null>(null);
+  const marquee = async (b: Region, points: [number, number][]) => {
+    const current = stageOwner();
+    const before = adding ? pickedHere() : [];
+    const owner = gesture;
     const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
     // as drawn, from where the drag began: an element under that point is picked only whole (runtime/region.ts)
-    const path = drawn.map(([x, y]) => [+(x / k()).toFixed(1), +(y / k()).toFixed(1)] as [number, number]);
+    const path = framePath(points, k());
     const t = +playhead().toFixed(3);
     const r = await hit(t, region, undefined, path);
-    if (!r) return;
+    if (!r || !mounted || !current() || gesture !== owner) return;
     w.run(() => {
-      // what was picked in another tab is left behind: a region here adds only to what this tab shows
-      const before = adding ? pickedHere().map((p) => p.layer) : [];
-      const layers = [...new Set([...before, ...r.layers])];
+      const layers = [...new Set([...before.map((p) => p.layer), ...r.layers])];
       selection.set({
         scope: 'frame',
         t,
         region,
         path,
         layers,
-        scene: r.scene || undefined,
+        scene: r.scene || before[0]?.scene,
         label: `${tr('pick.circle')} ${regionText(region)}${layers.length ? ' · ' + layers.join(tr('common.list_sep')) : ''}`,
       });
     });
@@ -258,6 +261,7 @@ function Canvas(props: {
   const clearPress = () => {
     drawing = false;
     transforming = false;
+    candidates.set(null);
     from.set(null);
     to.set(null);
     trail.set([]);
@@ -276,6 +280,7 @@ function Canvas(props: {
     finishTextEdit();
     if (!guided) props.onDown?.();
     if (!guided) noteFrame({ x: e.pageX, y: e.pageY }, { x: e.locationX, y: e.locationY }, k());
+    gesture++;
     began = Date.now();
     playing.set(false);
     // the frame is this press's: whatever gesture was on ends first, written as drawn (a middle pan, a wheel's dolly)
@@ -299,7 +304,18 @@ function Canvas(props: {
     if (drawing) return void penMove(e, k());
     if (transforming && transformMove(e, k())) return;
     to.set({ x: e.locationX, y: e.locationY });
-    if (!lassoing) return;
+    if (!lassoing) {
+      const b = box();
+      if (!candidates() && b && (b.w >= DRAG_SLOP || b.h >= DRAG_SLOP)) {
+        const owner = pressed;
+        candidates.set([]);
+        hover.leave();
+        void drawn().then((all) => {
+          if (mounted && owner === pressed && all) candidates.set(all);
+        });
+      }
+      return;
+    }
     const p = trail(),
       last = p[p.length - 1];
     if (!last || Math.hypot(e.locationX - last[0], e.locationY - last[1]) >= LASSO_STEP) trail.set([...p, [e.locationX, e.locationY]]);
@@ -320,6 +336,7 @@ function Canvas(props: {
       a = from(),
       z = to(),
       p = trail();
+    candidates.set(null);
     from.set(null);
     to.set(null);
     trail.set([]);
@@ -327,13 +344,7 @@ function Canvas(props: {
     if (p.length >= 3) {
       const lb = outlineBox(p);
       if (lb.w >= DRAG_SLOP && lb.h >= DRAG_SLOP) return void marquee(lb, p);
-    } else if (!lassoing && a && z && b && (b.w >= DRAG_SLOP || b.h >= DRAG_SLOP))
-      return void marquee(b, [
-        [a.x, a.y],
-        [z.x, a.y],
-        [z.x, z.y],
-        [a.x, z.y],
-      ]);
+    } else if (!lassoing && a && z && b && (b.w >= DRAG_SLOP || b.h >= DRAG_SLOP)) return void marquee(b, marqueePath(a, z));
     if (!a) return;
     // a double click goes one level into the group the first click picked (once that pick is back), or, on an element
     // that holds nothing there, opens it in a tab
@@ -428,13 +439,8 @@ function Canvas(props: {
             <Outline points={trail()} testID="lasso" />
           </If>
           <If when={!trail().length && box() && (box()!.w >= DRAG_SLOP || box()!.h >= DRAG_SLOP)}>
-            {/* a solid 2 pt edge in the annotation red and nothing inside: a tint over it would change the colours being judged */}
-            <View class="absolute" style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }} testID="marquee">
-              <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
-              <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
-              <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
-              <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
-            </View>
+            <Marquee box={box()!} />
+            <MarqueeHits box={box()!} path={marqueePath(from()!, to()!)} k={k()} elements={candidates() ?? []} />
           </If>
         </View>
       </View>

@@ -9,6 +9,8 @@
 //!                                              of the source an editor can set in place are kept for `editable`.
 //!                                              `tune: true`: the source is the last load's with values set in
 //!                                              place (runtime/engine-tune.ts), so that load's spans stay
+//!   { op: "tune", over: { id: { prop: value } } | null } → true if applied to the compiled composition,
+//!                                              false if the host needs to compile. Each replaces the last.
 //!   { op: "editable", props: [[id, prop], …] } → [Editable, …]: the spans the last load (not a tune) keeps of each
 //!                                              element's prop, fixed (`id/prop`) or keyed (`id/prop/keys/…`)
 //!   { op: "meta" }                             → { width, height, rate: { num, den }, frames, duration } or null
@@ -198,6 +200,9 @@ pub enum Request {
         files: HashMap<String, String>,
         #[serde(default)]
         tune: bool,
+    },
+    Tune {
+        over: Option<Value>,
     },
     Editable {
         props: Vec<(String, String)>,
@@ -411,6 +416,8 @@ pub struct Session {
     /// the composition loaded (`load`), or one a host compiled on a thread of its own and set here (the Studio's
     /// native preview, studio/ext/moga-native/src/stage.rs)
     pub comp: Option<Comp>,
+    /// Values replaced in memory since the last load. A source compiled with edits cannot be restored this way.
+    tuned: Option<Vec<format::Tuned>>,
     solo: Vec<String>,
     hidden: Vec<String>,
     /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
@@ -493,6 +500,27 @@ fn pixels(
     ))
 }
 
+/// Sets every element's values of a tune (`over`: by element id and prop) in place in `comp`, or none: None when one
+/// cannot be set that way, with `comp` as it was.
+pub fn tune_in_place(comp: &mut Comp, over: &Value) -> Option<Vec<format::Tuned>> {
+    let mut done = vec![];
+    for (id, props) in over.as_object()? {
+        let values: Option<Vec<(&str, &Value)>> = props
+            .as_object()
+            .map(|p| p.iter().map(|(k, v)| (k.as_str(), v)).collect());
+        match values.and_then(|v| comp.tune(id, &v)) {
+            Some(t) => done.push(t),
+            None => {
+                for t in done.into_iter().rev() {
+                    comp.untune(t);
+                }
+                return None;
+            }
+        }
+    }
+    Some(done)
+}
+
 impl Session {
     /// The fingerprint of what later frames draw ([`crate::changed::Fingerprint`]): the composition loaded, with
     /// what solo and hide leave out. None with no composition.
@@ -513,6 +541,7 @@ impl Session {
             painter,
             handed: Default::default(),
             comp: None,
+            tuned: None,
             solo: vec![],
             hidden: vec![],
             sounds: HashMap::new(),
@@ -562,6 +591,7 @@ impl Session {
             Request::Load { entry, files, tune } => {
                 let mut out = format::compile_files(&entry, &|p| files.get(p).cloned());
                 self.comp = out.comp.take();
+                self.tuned = (!tune).then(Vec::new);
                 let editable = std::mem::take(&mut out.editable);
                 if !tune {
                     self.editable = editable;
@@ -571,6 +601,25 @@ impl Session {
                     o.remove("editable");
                 }
                 answer
+            }
+            Request::Tune { over } => {
+                let comp = self.comp.as_mut().ok_or("no source loaded")?;
+                let Some(tuned) = &mut self.tuned else {
+                    return Ok(Step::Done(json!(false)));
+                };
+                for old in tuned.drain(..).rev() {
+                    comp.untune(old);
+                }
+                match over {
+                    None => json!(true),
+                    Some(values) => match tune_in_place(comp, &values) {
+                        Some(next) => {
+                            *tuned = next;
+                            json!(true)
+                        }
+                        None => json!(false),
+                    },
+                }
             }
             Request::Editable { props } => {
                 let of = |e: &format::Editable| {
@@ -1217,6 +1266,47 @@ mod tests {
     <Rect id="box" x={10} y={10} w={100} h={50} fill="#ff0000" />
   </Composition>
 );"##;
+
+    #[test]
+    fn preview_tunes_replace_one_another_and_end_at_the_next_load() {
+        let mut s = Session::new(false);
+        let load = |s: &mut Session, src: &str| {
+            done(ask(
+                s,
+                json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": src } }),
+            ));
+        };
+        let tune =
+            |s: &mut Session, over: Value| done(ask(s, json!({ "op": "tune", "over": over })));
+        let corner = |s: &mut Session| {
+            let at = json!({"frame": 0, "rate": {"num": 30, "den": 1}});
+            let b = done(ask(s, json!({"op": "boxes", "at": at, "ids": ["box"]})));
+            b[0]["quad"][0].clone()
+        };
+        load(&mut s, FILM);
+        let original = corner(&mut s);
+        assert_eq!(tune(&mut s, json!({"box": {"x": 110, "rotate": 45}})), true);
+        assert_ne!(corner(&mut s), original);
+        assert_eq!(tune(&mut s, json!({"box": {"x": 110}})), true);
+        let moved = corner(&mut s);
+        assert_eq!(
+            moved[0].as_f64().unwrap() - original[0].as_f64().unwrap(),
+            100.0
+        );
+        assert_eq!(moved[1], original[1]);
+        assert_eq!(
+            tune(&mut s, json!({"box": {"x": 80}, "missing": {"x": 20}})),
+            false
+        );
+        assert_eq!(corner(&mut s), original);
+        assert_eq!(tune(&mut s, json!({"box": {"scaleY": 2}})), true);
+        assert_eq!(tune(&mut s, Value::Null), true);
+        assert_eq!(corner(&mut s), original);
+        assert_eq!(tune(&mut s, json!({"box": {"x": 90}})), true);
+        load(&mut s, &FILM.replace("x={10}", "x={110}"));
+        assert_eq!(tune(&mut s, Value::Null), true);
+        assert_eq!(corner(&mut s), moved);
+    }
 
     #[test]
     fn a_load_keeps_its_editable_spans_for_the_props_asked() {

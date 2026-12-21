@@ -74,9 +74,12 @@ export function RigField(p: { el: TsxEl; name: string; control: RigControl; id: 
   const move = (v: unknown) => {
     if (!viewOnlyNow()) holdTsx(control(), v);
   };
-  function set(n: RigControl['default'], toggle = false) {
+  function set(n: RigControl['default']) {
+    if (!viewOnlyNow()) void setTsx(control(), n);
+  }
+  function toggleKey() {
     if (viewOnlyNow()) return;
-    if (!toggle) return void setTsx(control(), n);
+    const n = value();
     void editTsx({ set: { guard: 'control', element: p.el.id, attr: p.name, value: source(n, true), expected: p.el.attrs[p.name] ?? null } });
   }
   const kind = p.control.type;
@@ -144,7 +147,7 @@ export function RigField(p: { el: TsxEl; name: string; control: RigControl; id: 
           icon={stop() ? 'diamond-filled' : 'diamond-plus'}
           label={tr(stop() ? 'preview.params_key_remove' : 'preview.params_key_add')}
           testID={p.id + '-key'}
-          onPress={() => set(value(), true)}
+          onPress={toggleKey}
         />
       </If>
     </View>

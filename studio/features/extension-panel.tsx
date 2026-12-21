@@ -15,7 +15,7 @@ import { NumberField, Slider } from '../ui/scrub';
 import { Picker } from '../ui/select';
 import { inContent } from '../ui/zoom';
 import { PadHandle } from './control-surface';
-import { held } from './held-param';
+import { held } from './held-stage';
 import { heldInputs } from './held-tool';
 import { eventQueue } from './panel-events';
 import { viewOnlyNow } from './read-only';

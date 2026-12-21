@@ -9,13 +9,11 @@ import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { playhead, refresh, tell, timelineComposition } from '../store';
 import { here, scoped } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
+import { held, picture, type Adapter } from './held-stage';
 import { keyId, keyOf, keysInput, pastedKeys, pickedAfter, type CopiedKey } from './key-pick';
 import { sampler } from './param-now';
 import { keyPicked } from './key-picked';
 import { keyParams, rows } from './timeline-rows';
-import { tuneAll, untune } from './preview-stage';
 import { errorWords } from './error-words';
 
 export { keyPicked } from './key-picked';
@@ -72,13 +70,12 @@ export function pickedHeld(d: PickedDrag): Adapter {
     }
     return over;
   };
-  return {
+  return picture({
     key: 'timeline-picked-keys',
-    frame: 'tuned',
     doc: () => 0,
     draw: (by) => {
       show(Number(by));
-      w.run(() => tuneAll(moved(Number(by))));
+      return moved(Number(by));
     },
     write: (by) => {
       const n = Number(by);
@@ -99,20 +96,14 @@ export function pickedHeld(d: PickedDrag): Adapter {
       );
     },
     // The stage keeps the preview until the written document has loaded.
-    settle: async (written) => {
-      const drawn = w.run(() => untune(written));
-      if (!(await written.catch(() => false))) return drawn;
-      await w.run(refresh);
-      await drawn;
-    },
+    refresh,
     drop: (v) => {
       if (w.run(() => untracked(keyShift)) === v) show(0);
     },
     undraw: () => {
       show(0);
-      void w.run(() => untune());
     },
-  };
+  });
 }
 
 /** The picked keyframes moved under the hand by `by` frames: drawn, nothing written. */

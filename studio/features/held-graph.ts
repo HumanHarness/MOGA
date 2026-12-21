@@ -3,8 +3,7 @@
 // alone; and drawn there until the places that write answered have come back, so the box never jumps back in between.
 import { untracked } from 'nsh';
 import { scoped } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
+import { held, offstage, type Adapter } from './held-stage';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { layerGraph, placesFor } from './graph-model';
 import { placeTsx, tsxState } from './tsx-open';
@@ -26,7 +25,7 @@ export function graphHeld(layer: string, node: string, shown: () => At, rest: ()
       const { [key]: _, ...rest } = x;
       return rest;
     });
-  return {
+  return offstage({
     key: `graph:${key}`,
     frame: { not: 'a box of the graph view is placed in graph.json, which draws nothing' },
     doc: () => untracked(tsxState).places?.layers[layer]?.nodes[node] ?? shown(),
@@ -39,7 +38,7 @@ export function graphHeld(layer: string, node: string, shown: () => At, rest: ()
       if (now && now.x === (v as At).x && now.y === (v as At).y) forget();
     },
     undraw: forget,
-  };
+  });
 }
 
 /** Several boxes of one layer moved together: drawn where the hand has them at once, written in one place_nodes as
@@ -52,7 +51,7 @@ export function graphHeldMany(layer: string, nodes: string[], shown: () => Recor
       for (const k of keys) delete out[k];
       return out;
     });
-  return {
+  return offstage({
     key: `graph:${layer}/${nodes.join('+')}`,
     frame: { not: 'a box of the graph view is placed in graph.json, which draws nothing' },
     doc: () => {
@@ -69,7 +68,7 @@ export function graphHeldMany(layer: string, nodes: string[], shown: () => Recor
       if (nodes.every((n) => now[keyOf(layer, n)]?.x === at[n]?.x && now[keyOf(layer, n)]?.y === at[n]?.y)) forget();
     },
     undraw: forget,
-  };
+  });
 }
 
 /** Where a box is drawn while held or on its way, or undefined for its place. */

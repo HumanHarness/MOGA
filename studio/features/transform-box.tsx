@@ -6,7 +6,7 @@ import { previewFormat } from './preview-format';
 // the centre), on the turn handle or just outside a corner turns it (Shift: 15°), on
 // the anchor with ⌘ or Ctrl held moves the anchor alone; several picked elements share one box. While dragging, the stage draws the change
 // (tuned, not written); on release it is written in one change (transform_elements), one undo. The boxes come from the
-// renderer (core/preview-boxes.ts): the WebView stage's today, the wgpu engine's later; the gestures are core/transform-gesture.ts.
+// renderer (core/preview-boxes.ts) on web and native; the gestures are core/transform-gesture.ts.
 // An element in depth picked alone also shows three arrows from its anchor and three rings about the point it turns
 // about, X red, Y green, Z blue (axis-gizmo.tsx, #2000): a press on one (they come before the box) moves it along that
 // axis or turns it about it, held and written once (held-axis.ts). centrePicked puts the picked elements in the middle
@@ -19,7 +19,6 @@ import type { PreviewBox, PreviewBoxes, Pt, Quad } from '../../core/preview-boxe
 import {
   anchorAt,
   centreMove,
-  changed,
   dragTo,
   fitChange,
   grab,
@@ -57,6 +56,8 @@ export const webBoxes: PreviewBoxes = {
 
 /** The picked elements' boxes as the stage draws them now (an element's, with its turned box, on screen). */
 export function pickedBoxes(): PreviewBox[] {
+  const draft = transformShown();
+  if (draft) return draft.boxes;
   const picks = picksOf(selection()).map((p) => p.layer);
   return (followed()?.boxes ?? []).flatMap((b) => (b.frame && picks.includes(b.layer) ? [b.frame] : []));
 }
@@ -201,10 +202,6 @@ export function transformCancel() {
  * handles there. */
 export function TransformBox(props: { width: number; area?: { x: number; y: number; w: number; h: number } }) {
   const k = () => props.width / (previewFormat()?.width ?? 1920);
-  const boxes = () => {
-    const held = transformShown();
-    return held ? changed(held.boxes, held.change) : pickedBoxes();
-  };
   const area = () => props.area ?? null;
   return (
     <Canvas
@@ -218,13 +215,13 @@ export function TransformBox(props: { width: number; area?: { x: number; y: numb
       accessibilityLabel={tr('preview.transform_box')}
       draw={(cx, size) => {
         cx.clearRect(0, 0, size.width, size.height);
-        const bs = boxes();
-        if (!bs.length) return;
+        const bs = pickedBoxes();
+        const s = k();
+        if (!bs.length || !(s > 0)) return;
         // drawn in the frame's points, its top left where the frame's is
         const [ox, oy] = [area()?.x ?? 0, area()?.y ?? 0];
         cx.save();
         cx.translate(-ox, -oy);
-        const s = k();
         const edge = token('primary') as string;
         const at = ([x, y]: Pt): Pt => [x * s, y * s];
         const trace = (q: Quad, width: number) => {

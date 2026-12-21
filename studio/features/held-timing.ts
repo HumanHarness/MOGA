@@ -10,9 +10,7 @@ import { untracked } from 'nsh';
 import { rpc } from '../api';
 import { playhead, refresh, tell } from '../store';
 import { here, scoped } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
-import { tuneAll, untune } from './preview-stage';
+import { held, picture, type Adapter, type Overrides } from './held-stage';
 import { errorWords } from './error-words';
 
 /** A clip's edge being dragged: which clip and edge, where that edge was, and the version of the rows it was pressed on. */
@@ -28,16 +26,15 @@ const frameOf = (t: number, fps: number) => Math.round(t * fps + 1e-9);
 export function edgeHeld(d: EdgeDrag): Adapter {
   const w = here();
   const show = (at: number | null) => w.run(() => edgeDraft.set(at === null ? null : { element: d.element, edge: d.edge, at }));
-  return {
+  return picture({
     key: `${d.edge}:${d.element}`,
-    frame: 'tuned',
     doc: () => d.at,
-    draw: (to) => {
+    draw: (to): Overrides => {
       show(Number(to));
       const by = frameOf(Number(to), d.fps) - frameOf(d.at, d.fps);
-      w.run(() => tuneAll(by ? { $timeline: { edit: 'trim', elements: [d.element], edge: d.edge, by, ripple: d.ripple } } : {}));
       // the stage shows the frame at that edge: the first the clip will show, or its last
       w.run(() => playhead.set(Math.max(0, d.edge === 'head' ? Number(to) : Number(to) - 1 / d.fps)));
+      return by ? { $timeline: { edit: 'trim', elements: [d.element], edge: d.edge, by, ripple: d.ripple } } : {};
     },
     write: (to) => {
       const by = frameOf(Number(to), d.fps) - frameOf(d.at, d.fps);
@@ -62,20 +59,15 @@ export function edgeHeld(d: EdgeDrag): Adapter {
       );
     },
     // the rows keep the dragged edge until they have read the trim back
-    settle: async (written) => {
-      const drawn = w.run(() => untune(written));
-      if (await written.catch(() => false)) await w.run(refresh);
-      await drawn;
-    },
+    refresh,
     drop: (v) => {
       const now = w.run(() => untracked(edgeDraft));
       if (now?.element === d.element && now.edge === d.edge && now.at === v) show(null);
     },
     undraw: () => {
       show(null);
-      void w.run(() => untune());
     },
-  };
+  });
 }
 
 /** The edge moved under the hand to `to` (seconds on the composition's clock): drawn, nothing written. */
@@ -129,32 +121,27 @@ export function moveHeld(d: MoveDrag): Adapter {
   const w = here();
   const show = (to: MoveTo | null) =>
     w.run(() => moveDraft.set(to === null ? null : { element: d.element, ...(d.members ? { members: d.members } : {}), ...to }));
-  return {
+  return picture({
     key: `move:${d.element}`,
-    frame: 'tuned',
     doc: () => STAY,
-    draw: (to) => {
+    draw: (to): Overrides => {
       const move = to as MoveTo;
       show(move);
       const by = frameOf(move.by, d.fps);
-      w.run(() =>
-        tuneAll(
-          by || move.track || move.newTrack !== undefined
-            ? {
-                $timeline: {
-                  edit: 'move',
-                  elements: d.members ?? [d.element],
-                  by,
-                  ...(move.track ? (d.tracks ? { track: move.track } : { row: move.track }) : {}),
-                  ...(d.tracks && move.newTrack !== undefined ? { new_track: move.newTrack } : {}),
-                  insert: d.tracks && move.insert,
-                  overwrite: d.tracks && move.overwrite,
-                  ripple: d.tracks && move.ripple,
-                },
-              }
-            : {},
-        ),
-      );
+      return by || move.track || move.newTrack !== undefined
+        ? {
+            $timeline: {
+              edit: 'move',
+              elements: d.members ?? [d.element],
+              by,
+              ...(move.track ? (d.tracks ? { track: move.track } : { row: move.track }) : {}),
+              ...(d.tracks && move.newTrack !== undefined ? { new_track: move.newTrack } : {}),
+              insert: d.tracks && move.insert,
+              overwrite: d.tracks && move.overwrite,
+              ripple: d.tracks && move.ripple,
+            },
+          }
+        : {};
     },
     write: (to) => {
       const { by, track, insert, overwrite, newTrack, ripple } = to as MoveTo;
@@ -183,20 +170,15 @@ export function moveHeld(d: MoveDrag): Adapter {
         },
       );
     },
-    settle: async (written) => {
-      const drawn = w.run(() => untune(written));
-      if (await written.catch(() => false)) await w.run(refresh);
-      await drawn;
-    },
+    refresh,
     drop: (v) => {
       const now = w.run(() => untracked(moveDraft));
       if (now?.element === d.element && same(now, v as MoveTo)) show(null);
     },
     undraw: () => {
       show(null);
-      void w.run(() => untune());
     },
-  };
+  });
 }
 
 /** The clip moved under the hand: drawn, nothing written. */
@@ -217,14 +199,13 @@ export const slipDraft = scoped<{ element: string; by: number } | null>(null);
 export function slipHeld(d: SlipDrag): Adapter {
   const w = here();
   const show = (by: number | null) => w.run(() => slipDraft.set(by === null ? null : { element: d.element, by }));
-  return {
+  return picture({
     key: `slip:${d.element}`,
-    frame: 'tuned',
     doc: () => 0,
-    draw: (v) => {
+    draw: (v): Overrides => {
       show(Number(v));
       const by = frameOf(Number(v), d.fps);
-      w.run(() => tuneAll(by ? { $timeline: { edit: 'slip', elements: [d.element], by } } : {}));
+      return by ? { $timeline: { edit: 'slip', elements: [d.element], by } } : {};
     },
     write: (by) => {
       const frames = frameOf(by as number, d.fps);
@@ -237,20 +218,15 @@ export function slipHeld(d: SlipDrag): Adapter {
         },
       );
     },
-    settle: async (written) => {
-      const drawn = w.run(() => untune(written));
-      if (await written.catch(() => false)) await w.run(refresh);
-      await drawn;
-    },
+    refresh,
     drop: (v) => {
       const now = w.run(() => untracked(slipDraft));
       if (now?.element === d.element && now.by === v) show(null);
     },
     undraw: () => {
       show(null);
-      void w.run(() => untune());
     },
-  };
+  });
 }
 
 /** The clip slipped under the hand: drawn, nothing written. */
@@ -259,45 +235,3 @@ export const holdSlip = (d: SlipDrag, by: number) => held().hold(slipHeld(d), by
 export const dropSlip = (d: SlipDrag) => held().commit(slipHeld(d).key);
 /** The slip given up. */
 export const cancelSlip = (d: SlipDrag) => held().cancel(slipHeld(d).key);
-
-/** A field whose preview changes the source of a frame, with the same handoff as a timeline drag. */
-export function heldField<T>(
-  key: string,
-  read: () => T,
-  show: (v: T | null) => void,
-  over: (v: T) => Record<string, Record<string, unknown>>,
-  save: (v: T) => Promise<boolean>,
-) {
-  const w = here();
-  const adapter = (): Adapter => {
-    const from = read();
-    return {
-      key,
-      frame: 'tuned',
-      doc: () => from,
-      draw: (v) =>
-        w.run(() => {
-          show(v as T);
-          tuneAll(over(v as T));
-        }),
-      write: (v) => w.run(() => save(v as T)),
-      settle: (written) => w.run(() => untune(written)),
-      drop: () => w.run(() => show(null)),
-      undraw: () =>
-        w.run(() => {
-          show(null);
-          void untune();
-        }),
-    };
-  };
-  const move = (v: T) => held().hold(adapter(), v);
-  return {
-    move,
-    commit: () => held().commit(key),
-    end: (v: T) => {
-      move(v);
-      return held().commit(key);
-    },
-    cancel: () => held().cancel(key),
-  };
-}

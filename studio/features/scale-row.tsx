@@ -61,12 +61,11 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
   const axes = (): Axis[] =>
     (props.node.tag === 'Null' && props.sources.scaleZ !== undefined) || inDepth(tsxState().tree, props.node) ? ['x', 'y', 'z'] : ['x', 'y'];
   // the value an edit writes, and how it is held: as it was when the edit began, so a drag does not chase its own writes
-  const edit = (axis: Axis, percent: number, end: boolean, from: Scales) => {
+  const edit = (axis: Axis, percent: number, from: Scales, apply: (at: ReturnType<typeof numberAt>, value: number) => void) => {
     const e = scaleEdit(from, axis, percent, locked());
     if (!e) return;
     const held = numberAt(at(e.attr), written(e.attr), offset);
-    if (end) void setTsx(held, +e.value.toFixed(4));
-    else holdTsx(held, e.value);
+    apply(held, e.value);
   };
   const scaleParam = () => byName().get(props.node.id + '/scale');
   return (
@@ -98,9 +97,9 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
                         max={1e6}
                         step={0.1}
                         decimals={1}
-                        onChange={(n) => edit(axis(), n, false, begin())}
+                        onChange={(n) => edit(axis(), n, begin(), holdTsx)}
                         onEnd={(n) => {
-                          edit(axis(), n, true, begin());
+                          edit(axis(), n, begin(), (at, v) => void setTsx(at, +v.toFixed(4)));
                           from = null;
                         }}
                         label={`${attrLabel(props.node.tag, 'scale' + axis().toUpperCase())} %`}

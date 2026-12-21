@@ -223,13 +223,12 @@ Where elements overlap, a click on the frame picks as After Effects and Figma do
   groups holding them), each with its icon; a row picks it. Hide (H) is offered for any element picked on the frame,
   the timeline's tracks or not, so a veil can be hidden and clicked through.
 
-- **A circled part is an edge with nothing inside** (Vain, 2026-12-17, #1800): the marquee, the lasso, the region
-  they leave and a part circled on a picture's tab are a solid 2 pt edge in the annotation red (`core/labels.ts`
-  `ANNOTATION`), the same in every scheme and mode, and an agent sees the same red box on the note's frame. A person
-  circles a part to talk about how it looks, and a tint over it would change the very colours being judged; red reads
-  as "look here" on any frame, where the theme colour means "picked" and can vanish on a dark or blue frame. Any other
-  outline over a picture (the crop box, the library's drag box) is an edge alone too, in the theme colour. Layer boxes
-  keep the theme colour.
+- **Preview selection uses the theme colour** (#2314). A moving marquee briefly tints its area and outlines
+  the elements it touches. On release, the picked elements keep their transform box, with a handle above it for
+  rotation. The region stays available to quote. An empty region, a region being annotated or covering a stretch,
+  and a part circled on a picture keep a thin edge without a tint so the person can judge the colours. The lasso uses the same edge.
+  The screenshot kept with a note and the frame shown to an agent still use the red annotation edge
+  (`core/labels.ts` `ANNOTATION`, #1800).
 
 The Alt-click cycle is gone. Pointing at a row of 选择图层 does not yet outline it on the frame: the desktop's own menu
 reports no highlighted row (an NSH feature to ask for upstream).
