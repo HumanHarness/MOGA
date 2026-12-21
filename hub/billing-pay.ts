@@ -224,7 +224,8 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
   const seats = body.seats === undefined ? null : Math.floor(Number(body.seats));
   if (seats !== null && (!Number.isFinite(seats) || seats < 1 || seats > 1000)) return fail(400, 'seats is 1 to 1000');
   const least = Math.max(1, org.taken);
-  if (seats !== null && seats < least) return fail(409, `${org.taken} seats are taken (members and open invitations); remove someone first`);
+  if (seats !== null && seats < least)
+    return fail(409, `${org.taken} seats are taken (members and open invitations); withdraw an invitation or free a seat first`);
   const base = { user: who.id, email, org: org.id, plan: 'team' as const, originOrderId: sub?.orderId ?? undefined };
   const fresh = state === 'pending' || state === 'suspended';
   if (fresh) {
@@ -268,6 +269,7 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
         productId,
         amountUsd: periodUsd('team', sub.interval, seats),
         originOrderId: sub.orderId,
+        ...(sub.periodEnd ? { quote: { base: sub.seats, until: sub.periodEnd } } : {}),
         changeTiming: more ? 'immediate' : 'next_period',
         ...(more && sub.periodEnd
           ? { changeAmountUsd: prorateUsd((offer('team')[sub.interval].usd / (sub.interval === 'yearly' ? 12 : 1)) * (seats - sub.seats), sub.periodEnd, t) }
@@ -310,6 +312,7 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
       ...base,
       originOrderId: current?.orderId ?? base.originOrderId,
       kind: 'seats',
+      quote: { base: sub.seats, until: end },
       interval: null,
       months: null,
       seats,

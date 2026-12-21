@@ -39,8 +39,16 @@ export type Org = {
   state: OrgState;
   plan: OrgPlan | null;
   /** how it pays: by subscription or a period paid once, its seats and when its period ends */
-  billing: { pay: 'subscription' | 'prepaid'; interval: 'monthly' | 'yearly' | null; seats: number; status: string; period_end: string | null } | null;
+  billing: {
+    pay: 'subscription' | 'prepaid';
+    interval: 'monthly' | 'yearly' | null;
+    seats: number;
+    status: string;
+    period_end: string | null;
+    scheduled?: { since: string; seats: number }[];
+  } | null;
   /** pending: when it is deleted unless paid for; past_due: when it is suspended unless the charge goes through */
+  payment_review?: boolean;
   expires?: string;
   suspends?: string;
   /** how many people it holds, open invitations included, and how many are taken */

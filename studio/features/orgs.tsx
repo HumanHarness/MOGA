@@ -151,6 +151,7 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
   const open = () => o().state === 'active' || o().state === 'canceling';
   const roleName = (r: OrgRole) => tr(`orgs.role_${r}`);
   const roleIcon = (r: OrgRole) => (r === 'owner' ? 'crown' : r === 'admin' ? 'key-round' : 'user');
+  const fullFrom = () => o().billing?.scheduled?.find((p) => p.seats <= o().taken);
   const invite = () =>
     void openTeamFlow({
       org: o().id,
@@ -176,7 +177,7 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
           </Text>
         </View>
         {admin() && open() ? (
-          <Button label={tr('orgs.invite_people')} icon="plus" disabled={o().taken >= o().seats} onPress={invite} testID="org-invite" />
+          <Button label={tr('orgs.invite_people')} icon="plus" disabled={o().taken >= o().seats || !!fullFrom()} onPress={invite} testID="org-invite" />
         ) : me()?.role === 'owner' && (o().state === 'pending' || o().state === 'suspended') ? (
           <Button
             label={tr(o().state === 'pending' ? 'orgs.finish_buying' : 'orgs.pay_again')}
@@ -292,6 +293,11 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
             />
           ))}
         </ListCard>
+        {admin() && open() && o().taken < o().seats && fullFrom() ? (
+          <Text class={small}>
+            {tr('orgs.scheduled_seats', { seats: fullFrom()!.seats, date: fullFrom()!.since.slice(0, 10) })} {tr('orgs.full', { seats: fullFrom()!.seats })}
+          </Text>
+        ) : null}
         {admin() && open() && o().taken >= o().seats ? <Text class={small}>{tr('orgs.full', { seats: o().seats })}</Text> : null}
       </View>
       <View class="flex-row flex-wrap items-center gap-(--space-2)">

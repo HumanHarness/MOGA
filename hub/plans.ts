@@ -18,6 +18,7 @@ import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.t
 import { liveCheckoutOpen } from './billing-live.ts';
 import { dodoCheckoutOpen } from './billing-dodo.ts';
 import { orgAsk, planAsk, type OrgProfile, type BillingInterval, type PlanRecord, type PrepaidRecord, type SubscriptionRecord } from './space.ts';
+import { currentSeats } from './org-pay.ts';
 import { whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { GRACE_DAYS, ORG_ALLOWS, orgStateOf, moveOrg, personStateOf } from './org-life.ts';
@@ -138,7 +139,7 @@ export function personPlan(
 export function orgQuota(o: OrgProfile, now = new Date().toISOString()) {
   if (o.quota !== null && o.quota !== undefined) return o.quota;
   const plan = o.plan && o.plan in ORG_PLANS ? ORG_PLANS[o.plan as keyof typeof ORG_PLANS] : null;
-  return (plan ? o.seats * plan.seatQuota : 0) + granted(o.grants, now);
+  return (plan ? currentSeats(o, now)!.seats * plan.seatQuota : 0) + granted(o.grants, now);
 }
 
 /** A person's plan now, read from their space: their live subscription always counts; a Test Mode one only when

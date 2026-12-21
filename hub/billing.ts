@@ -7,7 +7,8 @@
 import { profileOf } from './people.ts';
 import { createHash, randomBytes, sign, verify } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
-import { orgEventAsk, prepaidAsk, testSubAsk, type BillingInterval, type PaidPlan, type PayKind, type PlanRecord, type TestSubEvent } from './space.ts';
+import { pendingInvitations } from './workos.ts';
+import { orgAsk, orgEventAsk, prepaidAsk, testSubAsk, type BillingInterval, type PaidPlan, type PayKind, type PlanRecord, type TestSubEvent } from './space.ts';
 import { orgStateOf } from './org-life.ts';
 
 export const PERSONAL_OFFERS = {
@@ -335,6 +336,7 @@ export type Purchase = {
   amountUsd: number | null;
   /** Order at checkout. Kept locally for organizations; sent to Waffo only for a change. */
   originOrderId?: string;
+  quote?: { base: number; until: string };
   changeTiming?: 'immediate' | 'next_period';
   changeAmountUsd?: number;
 };
@@ -379,8 +381,8 @@ export async function openCheckout(env: Env, cfg: CheckoutConfig, p: Purchase, l
   const expiresAt = r.data.expiresAt ?? null;
   const t = now();
   await env.DB.prepare(
-    `INSERT INTO billing_test_checkouts (external_id, user_id, env, store_id, plan, interval, product_id, currency, session_id, status, created_at, expires_at, updated_at, org_id, seats, kind, months, origin_order_id)
-     VALUES (?, ?, 'test', ?, ?, ?, ?, 'USD', ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO billing_test_checkouts (external_id, user_id, env, store_id, plan, interval, product_id, currency, session_id, status, created_at, expires_at, updated_at, org_id, seats, kind, months, origin_order_id, seat_base, seat_end)
+     VALUES (?, ?, 'test', ?, ?, ?, ?, 'USD', ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       externalId,
@@ -398,6 +400,8 @@ export async function openCheckout(env: Env, cfg: CheckoutConfig, p: Purchase, l
       p.kind,
       p.months,
       p.originOrderId ?? null,
+      p.quote?.base ?? null,
+      p.quote?.until ?? null,
     )
     .run();
   return json(
@@ -464,6 +468,8 @@ type CheckoutRow = {
   kind: PayKind | null;
   months: number | null;
   origin_order_id: string | null;
+  seat_base: number | null;
+  seat_end: string | null;
 };
 
 /** Whether a checkout's product is still the one this Hub's config names for what it bought. */
@@ -652,7 +658,29 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
   let rowStatus: string;
   let result: Record<string, unknown>;
   if (binding.org_id) {
+    let occupancy;
+    if ((ONCE.has(kind) || kind === 'change') && binding.status === 'pending') {
+      const { revision, inviting } = await orgAsk(env, binding.org_id, { op: 'org' });
+      if (inviting) return fail(503, 'An invitation is being sent. Retry the payment notification.');
+      const open = await pendingInvitations(env, binding.org_id).catch(() => null);
+      if (!open?.whole || revision === undefined) return fail(503, 'Cannot verify occupied seats. Retry the payment notification.');
+      occupancy = { revision, invitations: open.list.length };
+    }
+    // The signed order.completed timestamp is the completion time when no separate paidAt is supplied.
+    const paidAt = data.paidAt === undefined ? eventAt : normalizeTimestamp(data.paidAt);
+    const agreed = periodStart && periodEnd ? { since: periodStart, until: periodEnd } : undefined;
     const ans = await orgEventAsk(env, binding.org_id, {
+      occupancy,
+      paidAt: paidAt ?? undefined,
+      agreed,
+      quote: binding.seat_end && binding.seat_base ? { base: binding.seat_base, until: binding.seat_end } : undefined,
+      review:
+        binding.status !== 'pending' ||
+        !paidAt ||
+        !binding.seats ||
+        !binding.created_at ||
+        (kind === 'seats' && (binding.seat_base === null) !== (binding.seat_end === null)) ||
+        (data.currentPeriodStart !== undefined && !agreed),
       dedupKey,
       eventType: lifecycle,
       kind,
@@ -671,8 +699,10 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
       now: now(),
     });
     outcome = ans.billingOutcome ?? 'applied';
+    if (outcome === 'retry') return fail(503, 'Invitations changed. Retry the payment notification.');
     const o = ans.org;
     rowStatus = lifecycle === 'subscription.canceled' ? 'canceled' : ONCE.has(kind) ? 'paid' : (o?.sub?.status ?? binding.status);
+    if (outcome === 'review') rowStatus = 'review';
     result = { org: binding.org_id, state: o ? orgStateOf(o) : null, seats: o?.sub?.seats ?? null, until: o?.sub?.periodEnd ?? null };
   } else if (ONCE.has(kind)) {
     if (binding.plan === 'team' || (kind === 'prepaid' && !binding.months)) return fail(403, 'checkout binding is not a personal prepaid period');
@@ -711,7 +741,7 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
     result = { plan: ans.testSub?.plan ?? null, status: ans.testSub?.status ?? null, until: ans.testSub?.periodEnd ?? null };
   }
 
-  if (outcome === 'applied' || lifecycle === 'subscription.canceled') {
+  if (outcome === 'applied' || outcome === 'review' || lifecycle === 'subscription.canceled' || (binding.org_id && ONCE.has(kind) && outcome === 'duplicate')) {
     await env.DB.prepare(`UPDATE billing_test_checkouts SET status = ?, updated_at = ? WHERE external_id = ?`)
       .bind(rowStatus, now(), binding.external_id)
       .run();

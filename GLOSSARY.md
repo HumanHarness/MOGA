@@ -247,7 +247,7 @@ A place in an organization, taken by a member or an open invitation, paid for by
 _Avoid_: license, member (a member takes a seat; a seat can be free)
 
 **Prepaid period** (单次购买):
-A plan paid once for 1, 3 or 12 months and renewed by hand (the way to pay with WeChat Pay), beside the subscription that renews by card; one or the other at a time.
+A plan paid once for 1, 3 or 12 months and renewed by hand (the way to pay with WeChat Pay), beside the subscription that renews by card; one or the other at a time. An organization buys consecutive periods, each with its own seats. Extra seats bought during a period end with it.
 _Avoid_: one-off subscription, top-up
 
 **Past due** (扣费失败):

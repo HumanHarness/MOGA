@@ -27,7 +27,8 @@
 //                               the Hub took away, nor takes away what they added, and a role change never gives back an
 //                               organization WorkOS ended (put changes only one the record has).
 import type { Role } from './base.ts';
-import { currentSeats, type OrgProfile } from './org-pay.ts';
+import { allowed, orgStateOf } from './org-life.ts';
+import { currentSeats, seatLimit, type OrgProfile } from './org-pay.ts';
 
 type Row = Record<string, unknown>;
 type Sql = { all(q: string, ...a: unknown[]): Row[]; tx<T>(fn: () => T): T };
@@ -35,6 +36,8 @@ type Sql = { all(q: string, ...a: unknown[]): Row[]; tx<T>(fn: () => T): T };
 export type Member = { user: string; role: Role; membership: string | null };
 
 export type OrgsAsk =
+  | { op: 'invite'; token: string; release: true }
+  | { op: 'invite'; token: string; release?: false; revision?: number; invitations: number }
   /** Guarded changes require an explicit acknowledgement. Older spaces only understand set. */
   | { op: 'org'; abandon?: boolean; set?: Partial<OrgProfile>; change?: never; expected?: never; firstMembership?: never }
   | { op: 'org'; abandon?: never; set?: never; change: Partial<OrgProfile>; expected: OrgProfile | null; firstMembership?: string }
@@ -52,6 +55,8 @@ export type OrgsAsk =
       membership?: string;
       add?: boolean;
       join?: boolean;
+      revision?: number;
+      invitations?: number;
       ended?: string[];
       deleting?: boolean;
     }
@@ -98,6 +103,9 @@ type Change = { org: string; role: Role; membership: string | null };
 type Stamp = { at: number; role: Role | null; membership: string | null; added?: number };
 
 export type OrgsAnswer = {
+  revision?: number;
+  reason?: string;
+  inviting?: boolean;
   org?: OrgProfile | null;
   members?: Member[];
   ok?: boolean;
@@ -135,6 +143,10 @@ export type Ending = { membership: string; user: string; tries: number; error: s
 /** How many removed memberships an organization remembers: enough for any read still under way. */
 const GONE_KEPT = 200;
 
+function seatMessage(limit: { seats: number; since: string }) {
+  return `All ${limit.seats} seats from ${limit.since} are taken. Withdraw an invitation or free a seat before inviting.`;
+}
+
 export class OrgRecords {
   private sql: Sql;
   constructor(sql: Sql) {
@@ -164,8 +176,38 @@ export class OrgRecords {
     };
   }
 
-  org(): Pick<OrgsAnswer, 'org' | 'members'> {
+  revision() {
+    return Number(this.meta('invite_revision') ?? 0);
+  }
+
+  inviting() {
+    const claim = this.json<{ token: string; until: number } | null>('inviting', null);
+    return claim && claim.until > Date.now() ? claim : null;
+  }
+
+  private invite(a: Extract<OrgsAsk, { op: 'invite' }>): OrgsAnswer {
+    return this.sql.tx(() => {
+      const held = this.inviting();
+      if (a.release) {
+        if (held?.token !== a.token) return { ok: false };
+        this.setMeta('inviting', 'null');
+      } else {
+        if (a.revision !== this.revision() || held) return { ok: false };
+        const { org, members } = this.org();
+        if (!org || !allowed(orgStateOf(org), 'admin', 'invite')) return { ok: false };
+        const limit = seatLimit(org);
+        if (members!.length + a.invitations >= limit.seats) return { ok: false, reason: seatMessage(limit) };
+        this.setMeta('inviting', JSON.stringify({ token: a.token, until: Date.now() + 300_000 }));
+      }
+      this.setMeta('invite_revision', this.revision() + 1);
+      return { ok: true };
+    });
+  }
+
+  org(): Pick<OrgsAnswer, 'org' | 'members' | 'revision' | 'inviting'> {
     return {
+      revision: this.revision(),
+      inviting: !!this.inviting(),
       org: currentSeats(this.json<OrgProfile | null>('org', null)),
       members: this.sql.all(`SELECT user, role, membership FROM members ORDER BY rowid`).map((r) => ({
         user: String(r.user),
@@ -331,6 +373,7 @@ export class OrgRecords {
   }
 
   answer(a: OrgsAsk): OrgsAnswer {
+    if (a.op === 'invite') return this.invite(a);
     if (a.op === 'orgs') return this.orgs(a);
     if (a.op === 'ending') return this.endingAsk(a);
     if (a.op === 'hand') return this.hand(a.from, a.to);
@@ -373,6 +416,12 @@ export class OrgRecords {
       // told what is left to try ending
       if (a.membership && this.held().some((h) => h.membership === a.membership)) return { ...this.org(), ending: this.ending() };
       if (a.membership && gone.includes(a.membership)) return this.org();
+      const { org, members } = this.org();
+      if (org?.sub && !org.gift && !members!.some((m) => m.user === a.user)) {
+        const limit = seatLimit(org);
+        if (a.revision !== this.revision() || a.invitations === undefined || this.inviting() || members!.length + a.invitations >= limit.seats)
+          return { ...this.org(), ok: false, reason: seatMessage(limit) };
+      }
       // a membership other than the one the roster has is a new one (ended at WorkOS, then invited again): it starts
       // as a member, as any invitation does; the owner's stays the owner's
       // nor does an older one replace a newer one another read put here first (WorkOS's ids are ULIDs in time

@@ -66,7 +66,15 @@ export type Org = {
   owner: string;
   state: OrgState;
   plan: OrgPlan | null;
-  billing: { pay: 'subscription' | 'prepaid'; interval: 'monthly' | 'yearly' | null; seats: number; status: string; period_end: string | null } | null;
+  billing: {
+    pay: 'subscription' | 'prepaid';
+    interval: 'monthly' | 'yearly' | null;
+    seats: number;
+    status: string;
+    period_end: string | null;
+    scheduled?: { since: string; seats: number }[];
+  } | null;
+  payment_review?: boolean;
   expires?: string;
   suspends?: string;
   /** MOGA gave it, unpaid: until when (null: no end) */

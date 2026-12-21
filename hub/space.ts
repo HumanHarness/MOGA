@@ -99,7 +99,7 @@ export type Ask =
 /** What a person pays for (plans.ts): their plan until when (null: no end), the trial every new account starts with,
  * and storage bought for a while (bytes until when), stacked on the plan's. */
 export type PlanRecord = { plan: string; until: string | null; trial: string | null; grants: { bytes: number; until: string }[] };
-export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan';
+export type BillingOutcome = 'applied' | 'duplicate' | 'stale' | 'live_plan' | 'review' | 'retry';
 export type Answer = Partial<ListAnswer> &
   RenderAnswer &
   OrgsAnswer &
@@ -243,16 +243,27 @@ export class SpaceCore {
   /** One verified payment event for this organization's seats, applied as org-pay.ts says, each event once. */
   private applyOrgEvent(ev: OrgSubEvent): Answer {
     return this.sql.tx(() => {
-      const had = this.org().org;
-      if (!had) return { ...this.org(), billingOutcome: 'stale' as const };
-      // A paid one-time order can arrive under more than one event ID.
+      const { org: had, members } = this.org();
       const once = ev.kind === 'prepaid' || ev.kind === 'seats' ? JSON.stringify([ev.mode, ev.orderId]) : null;
-      if (ev.settled || this.sql.all(`SELECT 1 FROM billing_events WHERE k IN (?, ?)`, ev.dedupKey, once).length)
-        return { ...this.org(), billingOutcome: 'duplicate' as const };
-      this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
-      const next = orgAfter(had, ev);
+      const change = ev.kind === 'change' && ev.eventType === 'subscription.plan_changed' ? JSON.stringify([ev.mode, 'change', ev.externalId]) : null;
+      const receipt = once ?? change;
+      const seen = (key: string) => this.sql.all('SELECT 1 FROM billing_events WHERE k = ?', key).length > 0;
+      const record = (key: string) => this.sql.all('INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING', key, ev.now);
+      if (ev.settled || (receipt ? seen(receipt) : seen(ev.dedupKey))) return { ...this.org(), billingOutcome: 'duplicate' as const };
+      if (receipt && seen('review:' + receipt)) return { ...this.org(), billingOutcome: 'review' as const };
+      if (receipt && ev.occupancy && (this.records.revision() !== ev.occupancy.revision || this.records.inviting()))
+        return { ...this.org(), billingOutcome: 'retry' as const };
+      const next = !had || seen(ev.dedupKey) ? 'stale' : orgAfter(had, ev);
+      record(ev.dedupKey);
+      if (receipt && (once || next !== 'stale')) {
+        const taken = (members?.length ?? 0) + (ev.occupancy?.invitations ?? 0);
+        if (next === 'stale' || ev.seats < taken || (change && (ev.review || (ev.quote && ev.quote.base !== had?.seats)))) {
+          record('review:' + receipt);
+          return { ...this.org(), billingOutcome: 'review' as const };
+        }
+        record(receipt);
+      }
       if (next === 'stale') return { ...this.org(), billingOutcome: 'stale' as const };
-      if (once) this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?)`, once, ev.now);
       this.setMeta('org', JSON.stringify(next));
       return { ...this.org(), billingOutcome: 'applied' as const };
     });
@@ -282,7 +293,8 @@ export class SpaceCore {
     if (a.op === 'login' || a.op === 'session' || a.op === 'logout') return this.session(a.op, a.hash);
     if (a.op === 'projects' || a.op === 'project' || a.op === 'project_add' || a.op === 'project_set' || a.op === 'project_drop')
       return { used: this.used(), ...this.list.answer(a) };
-    if (a.op === 'org' || a.op === 'member' || a.op === 'orgs' || a.op === 'hand' || a.op === 'ending') return { used: this.used(), ...this.records.answer(a) };
+    if (a.op === 'invite' || a.op === 'org' || a.op === 'member' || a.op === 'orgs' || a.op === 'hand' || a.op === 'ending')
+      return { used: this.used(), ...this.records.answer(a) };
     if (a.op === 'audit_add' || a.op === 'audit_sent') return { used: this.used(), ...this.audit.answer(a) };
     if (PERSONAL.has(a.op) || a.op === 'fans_sent' || a.op === 'index_sent') return { used: this.used(), ...this.personal.answer(a as PersonalAsk) };
     if (a.op === 'plan') {

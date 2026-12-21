@@ -11,7 +11,7 @@ import http from 'node:http';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
-import { planOf } from '../hub/plans.ts';
+import { devicesOf, planOf } from '../hub/plans.ts';
 import { orgAsk, planAsk, session } from '../hub/space.ts';
 import { prepaidUsd, prorateUsd } from '../hub/billing.ts';
 
@@ -62,6 +62,7 @@ const orgs = new Set<string>();
 const memberships: { id: string; user_id: string; organization_id: string; status: string }[] = [];
 const invitations: { id: string; email: string; organization_id: string; state: string }[] = [];
 let n = 0;
+let beforeInvite: (() => Promise<void>) | undefined;
 const workos = http.createServer(async (req, res) => {
   let raw = '';
   for await (const c of req) raw += c;
@@ -90,6 +91,7 @@ const workos = http.createServer(async (req, res) => {
     return res.writeHead(202).end('Accepted');
   }
   if (u.pathname === '/user_management/invitations' && req.method === 'POST') {
+    await beforeInvite?.();
     const i = { id: `inv_${++n}`, email: b.email, organization_id: b.organization_id, state: 'pending' };
     invitations.push(i);
     return send(i, 201);
@@ -141,7 +143,12 @@ async function person(id: string) {
 
 let ev = 0;
 /** A signed Waffo webhook delivery. */
-function deliver(eventType: string, data: Record<string, unknown>, id = `evt_${++ev}`, timestamp = new Date(Date.now() + ev * 1000).toISOString()) {
+function deliver(
+  eventType: string,
+  data: Record<string, unknown>,
+  id = `evt_${++ev}`,
+  timestamp = new Date(Date.now() + (eventType === 'order.completed' ? 0 : ev * 1000)).toISOString(),
+) {
   const raw = JSON.stringify({
     id,
     eventId: id,
@@ -501,7 +508,8 @@ for (const reverse of [true, false])
         }
         const unchanged = (await owner(path)).body;
         assert.deepEqual([unchanged.seats, unchanged.billing.period_end], [1, end]);
-        for (const x of orders) await env.DB.prepare('UPDATE billing_test_checkouts SET origin_order_id=NULL WHERE external_id=?').bind(x).run();
+        for (const x of orders)
+          await env.DB.prepare('UPDATE billing_test_checkouts SET origin_order_id=NULL,seat_base=NULL,seat_end=NULL WHERE external_id=?').bind(x).run();
       }
       if (reverse) orders.reverse();
       for (const x of orders) {
@@ -524,3 +532,182 @@ for (const reverse of [true, false])
       assert.deepEqual([after.seats, after.billing.seats, after.quota, after.state], [1, 1, GB * 100, 'active']);
     });
   }
+
+async function prepaidOrg(tag: string, seats: number) {
+  const owner = await person('user_' + tag);
+  const made = await owner('/v1/orgs', { body: { name: tag, pay: 'prepaid', seats } });
+  const id: string = made.body.id;
+  const path = '/v1/orgs/' + id;
+  const buy = async (body: unknown) => {
+    const r = await owner(path + '/checkout', { body });
+    assert.equal(r.status, 201);
+    return String(r.body.checkout_id);
+  };
+  const pay = (external: string, orderId: string, data: Record<string, unknown> = {}) =>
+    deliver('order.completed', { orderMerchantExternalId: external, orderId: tag + orderId, ...data });
+  const initial = await pay(made.body.checkout.checkout_id, 'root');
+  assert.equal(initial.body.outcome, 'applied');
+  const end: string = initial.body.until;
+  const invite = (email: string) => owner(path + '/invitations', { body: { email } });
+  const read = async () => (await owner(path)).body;
+  return { owner, path, id, buy, pay, end, invite, read };
+}
+
+for (const reverse of [false, true])
+  for (const tie of [false, true]) {
+    test('100 seats for a year then one seat for a month, reverse=' + reverse + ' tie=' + tie, async (t) => {
+      const tag = 'sizes' + Number(reverse) + Number(tie);
+      const { buy, pay, end, read, invite, id } = await prepaidOrg(tag, 1);
+      const year = await buy({ months: 12, seats: 100 });
+      const month = await buy({ months: 1, seats: 1 });
+      const upgrade = await buy({ seats: 5 });
+      const first = new Date().toISOString();
+      const second = new Date(Date.parse(first) + (tie ? 0 : 1000)).toISOString();
+      t.mock.timers.enable({ apis: ['Date'], now: Date.parse(second) + 1000 });
+      const orders = [
+        [year, tie ? 'a' : 'z', first],
+        [month, tie ? 'z' : 'a', second],
+      ] as const;
+      for (const [x, key, paidAt] of reverse ? [...orders].reverse() : orders) {
+        assert.equal((await pay(x, key, { paidAt })).body.outcome, 'applied');
+        assert.equal((await pay(x, key)).body.outcome, 'duplicate');
+      }
+      assert.equal((await pay(upgrade, 'extra')).body.outcome, 'applied');
+      const last = addMonths(end, 12);
+      const until = addMonths(last, 1);
+      assert.deepEqual((await read()).billing.scheduled, [
+        { since: end, seats: 100 },
+        { since: last, seats: 1 },
+      ]);
+      const snapshot = await orgAsk(env, id, { op: 'org' });
+      const join = await orgAsk(env, id, {
+        op: 'member',
+        user: 'user_outside',
+        role: 'member',
+        membership: 'om_outside',
+        join: true,
+        revision: snapshot.revision,
+        invitations: 0,
+      });
+      assert.equal(join.ok, false);
+      assert.ok(join.reason?.includes(last));
+      const blocked = await invite(tag + '@example.com');
+      assert.equal(blocked.status, 409);
+      assert.ok(blocked.body.error.includes(last));
+      assert.match(blocked.body.error, /Withdraw/);
+      assert.deepEqual(
+        (await orgAsk(env, id, { op: 'org' })).org!.sub!.periods!.map((p) => [p.until, p.seats]),
+        [
+          [end, 5],
+          [last, 100],
+          [until, 1],
+        ],
+      );
+      for (const [time, n] of [
+        [Date.parse(end) - 1, 5],
+        [Date.parse(end), 100],
+        [Date.parse(last) - 1, 100],
+        [Date.parse(last), 1],
+      ] as const) {
+        t.mock.timers.setTime(time);
+        const o = await read();
+        assert.equal(await devicesOf(env, id), 3 * n);
+        assert.deepEqual([o.seats, o.quota, o.billing.period_end, o.state], [n, n * 100 * GB, until, 'active']);
+      }
+    });
+  }
+
+test('an agreed period takes priority, an overlap or ambiguous paid checkout stays under review', async () => {
+  const { buy, pay, end, read } = await prepaidOrg('fixed', 3);
+  const fixed = await buy({ months: 1, seats: 2 });
+  const other = await buy({ months: 3, seats: 4 });
+  const conflict = await buy({ months: 1, seats: 1 });
+  const missing = await buy({ months: 1, seats: 3 });
+  assert.equal((await pay(other, 'other')).body.outcome, 'applied');
+  const agreed = { currentPeriodStart: end, currentPeriodEnd: addMonths(end, 1) };
+  assert.equal((await pay(fixed, 'fixed', agreed)).body.outcome, 'applied');
+  const before = await read();
+  assert.equal(before.billing.period_end, addMonths(agreed.currentPeriodEnd, 3));
+  await env.DB.prepare('UPDATE billing_test_checkouts SET months=NULL WHERE external_id=?').bind(missing).run();
+  for (const x of [missing, conflict]) {
+    assert.equal((await pay(x, x, x === conflict ? agreed : {})).body.outcome, 'review');
+    assert.equal((await pay(x, x)).body.outcome, 'review');
+    assert.equal((await env.DB.prepare('SELECT status FROM billing_test_checkouts WHERE external_id=?').bind(x).first())?.status, 'review');
+  }
+  assert.deepEqual((await read()).billing, before.billing);
+  assert.equal((await read()).payment_review, true);
+});
+
+test('invitation overlaps a paid reduction, conflicting orders stay under review even after retry', async () => {
+  const { owner, path, buy, pay, invite, read } = await prepaidOrg('racing', 3);
+  const less = await buy({ months: 1, seats: 1 });
+  let enter!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  const resume = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  beforeInvite = async () => {
+    enter();
+    await resume;
+  };
+  const sending = invite('racing@example.com');
+  try {
+    await entered;
+    assert.equal((await pay(less, 'less')).status, 503);
+    assert.equal((await invite('another@example.com')).status, 409);
+  } finally {
+    beforeInvite = undefined;
+    release();
+  }
+  assert.equal((await sending).status, 201);
+  assert.equal((await owner(path + '/checkout', { body: { months: 1, seats: 1 } })).status, 409);
+  for (let i = 0; i < 2; i++) assert.equal((await pay(less, 'less')).body.outcome, 'review');
+  const v = await read();
+  assert.deepEqual([v.taken, v.seats, v.quota], [2, 3, 300 * GB]);
+});
+
+test('a second quote on the old seat count cannot silently consume a payment', async () => {
+  const { buy, pay, read } = await prepaidOrg('quotes', 1);
+  const a = await buy({ seats: 4 }),
+    b = await buy({ seats: 6 });
+  assert.equal((await pay(a, 'a')).body.outcome, 'applied');
+  assert.equal((await pay(b, 'b')).body.outcome, 'review');
+  assert.equal((await read()).seats, 4);
+});
+
+test('an early confirmation of fewer subscription seats protects this period and reserves the next', async (t) => {
+  const owner = await person('user_fewer');
+  const made = await owner('/v1/orgs', { body: { name: 'fewer', pay: 'subscription', seats: 4 } });
+  const path = '/v1/orgs/' + made.body.id;
+  const orderId = 'ORD_fewer';
+  const end = new Date(Date.now() + 24 * 3600_000).toISOString();
+  await deliver('subscription.activated', { orderId, orderMerchantExternalId: made.body.checkout.checkout_id, currentPeriodEnd: end });
+  const less = await owner(path + '/checkout', { body: { seats: 1 } });
+  assert.equal(lastSession().changeTiming, 'next_period');
+  const result = await deliver('subscription.plan_changed', { orderId, orderMerchantExternalId: less.body.checkout_id });
+  assert.equal(result.body.outcome, 'applied');
+  assert.equal((await owner(path)).body.quota, 400 * GB);
+  const invite = await owner(path + '/invitations', { body: { email: 'later@example.com' } });
+  assert.equal(invite.status, 409);
+  assert.ok(invite.body.error.includes(end));
+  await deliver('subscription.renewed', { orderId, currentPeriodEnd: addMonths(end, 1) });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(end) - 1 });
+  assert.equal((await owner(path)).body.quota, 400 * GB);
+  t.mock.timers.setTime(Date.parse(end));
+  assert.equal((await owner(path)).body.quota, 100 * GB);
+});
+
+test('a first payment under review stays visible without opening the organization or deleting it after a week', async () => {
+  const owner = await person('user_unresolved');
+  const made = (await owner('/v1/orgs', { body: { name: 'unresolved', pay: 'prepaid' } })).body;
+  const orderMerchantExternalId = made.checkout.checkout_id;
+  const payment = await deliver('order.completed', { orderId: 'ORD_unresolved', orderMerchantExternalId, paidAt: 'unknown' });
+  assert.equal(payment.body.outcome, 'review');
+  await orgAsk(env, made.id, { op: 'org', set: { created: '2020-01-01T00:00:00.000Z' } });
+  assert.equal((await owner('/v1/me/orgs')).body.orgs[0].id, made.id);
+  const v = (await owner('/v1/orgs/' + made.id)).body;
+  assert.deepEqual([v.payment_review, v.state, v.quota, orgs.has(made.id)], [true, 'pending', 0, true]);
+});

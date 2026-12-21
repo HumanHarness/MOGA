@@ -44,30 +44,22 @@ import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { ORG_PLANS, orgPlanFault, orgQuota, planOf, planRoute, type OrgPlanName } from './plans.ts';
 import { beginOrg, finishOrg, identifyOrg } from './org-recovery.ts';
-import { endMemberships, memberLeft, refreshOrgs, workos, workosEvents, workosGone, workosList, workosPages, WorkosError } from './workos.ts';
+import {
+  endMemberships,
+  memberLeft,
+  refreshOrgs,
+  workos,
+  workosEvents,
+  workosGone,
+  workosList,
+  pendingInvitations,
+  type Invitation,
+  WorkosError,
+} from './workos.ts';
 import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, moveOrg, orgStateOf, type OrgAct } from './org-life.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
 export { orgQuota, planOf };
-
-type Invitation = { id: string; email: string; state: string; expires_at?: string; created_at?: string };
-
-/** The longest an invitation stays open: WorkOS's expires_in_days is 1 to 30 (default 7), and a day more for clocks. */
-const OPEN_DAYS = 31;
-
-/** An organization's open invitations, and whether they are all of them. WorkOS lists every invitation the
- * organization ever sent (accepted, expired and taken back too) and filters them by no state, so the list only grows.
- * It lists newest first by created_at, so once a page reaches one sent longer ago than an invitation stays open, none
- * after it can be open and the read stops; otherwise past workosPages's pages the newest are read and the rest left
- * (docs/decisions/hub.md#org-records). */
-async function pendingInvitations(env: Env, org: string): Promise<{ list: Invitation[]; whole: boolean }> {
-  const before = Date.now() - OPEN_DAYS * 86_400_000;
-  // newest first asked for, not left to WorkOS's default: the early stop below holds only in that order
-  const r = await workosPages<Invitation>(env, `/user_management/invitations?organization_id=${encodeURIComponent(org)}&order=desc`, (page) =>
-    page.some((i) => !!i.created_at && Date.parse(i.created_at) < before),
-  );
-  return { list: r.data.filter((i) => i.state === 'pending'), whole: r.whole };
-}
 
 /** An organization as its members see it: profile, members (with the names they show on the Hub), invitations, use. */
 async function view(env: Env, id: string, u: URL) {
@@ -90,6 +82,8 @@ async function view(env: Env, id: string, u: URL) {
   const state = orgStateOf(o);
   // while MOGA gives it, what its owner once paid by says nothing of it
   const sub = o.gift ? null : (o.sub ?? null);
+  const at = now();
+  const scheduled = sub?.nextSeats ? [sub.nextSeats] : sub?.periods?.filter((p) => p.since > at).map(({ since, seats }) => ({ since, seats }));
   return {
     id,
     name: o.name,
@@ -98,7 +92,14 @@ async function view(env: Env, id: string, u: URL) {
     seats: o.seats,
     plan: o.plan ?? null,
     billing: sub
-      ? { pay: sub.pay, interval: sub.pay === 'subscription' ? sub.interval : null, seats: sub.seats, status: sub.status, period_end: sub.periodEnd }
+      ? {
+          pay: sub.pay,
+          interval: sub.pay === 'subscription' ? sub.interval : null,
+          seats: sub.seats,
+          status: sub.status,
+          period_end: sub.periodEnd,
+          ...(scheduled?.length ? { scheduled } : {}),
+        }
       : null,
     ...(o.gift ? { gift: o.gift } : {}),
     ...(state === 'pending' ? { expires: new Date(Date.parse(o.created) + PENDING_DAYS * 86_400_000).toISOString() } : {}),
@@ -124,7 +125,7 @@ async function mayOwnAnother(env: Env, who: Who): Promise<string | null> {
     const v = await orgAsk(env, id, { op: 'org' });
     if (!v.org || v.org.owner !== who.id) continue;
     const state = orgStateOf(v.org);
-    if (state === 'deleted' || expired(v.org)) continue;
+    if (state === 'deleted' || (expired(v.org) && !(await paymentReview(env, id)))) continue;
     owned++;
     if (state === 'pending') unpaid++;
   }
@@ -196,7 +197,7 @@ async function give(env: Env, who: Who, req: Request, u: URL): Promise<Response>
     for (const [id, role] of Object.entries(await refreshOrgs(env, owner))) {
       if (role !== 'owner') continue;
       const o = (await orgAsk(env, id, { op: 'org' })).org;
-      if (o && o.name === name && orgStateOf(o) !== 'deleted' && !expired(o))
+      if (o && o.name === name && orgStateOf(o) !== 'deleted' && (!expired(o) || (await paymentReview(env, id))))
         return fail(409, `they already own an organization named ${name} (${id}): set its plan and seats instead (hub_plan)`);
     }
     const held = async () => (await orgAsk(env, owner, { op: 'orgs', giftClaim: { ...claim, check: true } })).ok === true;
@@ -237,13 +238,17 @@ async function create(env: Env, who: Who, req: Request, u: URL): Promise<Respons
   return json({ ...(await view(env, org.id, u)), checkout, ...(note ? { note } : {}) }, 201, 'no-store');
 }
 
+async function paymentReview(env: Env, id: string) {
+  return !!(await env.DB.prepare("SELECT 1 FROM billing_test_checkouts WHERE org_id = ? AND status = 'review' LIMIT 1").bind(id).first());
+}
+
 async function mine(env: Env, who: Who): Promise<Response> {
   const orgs = await refreshOrgs(env, who.id);
   const out = [];
   for (const [id, role] of Object.entries(orgs)) {
     const v = await orgAsk(env, id, { op: 'org' });
     if (!v.org) continue;
-    if (expired(v.org)) {
+    if (expired(v.org) && !(await paymentReview(env, id))) {
       // unpaid for PENDING_DAYS: deleted as its owner would (it owns nothing and has nobody else)
       if (v.org.owner === who.id) await teardown(env, who, id, 'expired').catch(() => undefined);
       continue;
@@ -269,6 +274,7 @@ async function invite(env: Env, who: Who, id: string, req: Request, u: URL): Pro
   const b = (await req.json().catch(() => ({}))) as { email?: string };
   const email = emailKey(String(b.email ?? ''));
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, 'an email address to invite');
+  const { revision } = await orgAsk(env, id, { op: 'org' });
   const v = await view(env, id, u);
   if (!allowed(v.state, 'admin', 'invite'))
     return fail(402, v.state === 'pending' ? 'pay for its seats first: an organization opens once paid' : `it is ${v.state}: pay for it again before inviting`);
@@ -277,10 +283,23 @@ async function invite(env: Env, who: Who, id: string, req: Request, u: URL): Pro
   if (v.taken >= v.seats) return fail(409, `all ${v.seats} seats are taken (members and open invitations); remove someone or take an invitation back`);
   if (v.invitations.some((i) => emailKey(i.email) === email) || v.members.some((m) => emailKey(m.email) === email))
     return fail(409, `${email} is already here or invited`);
-  const back = await settleRemoved(env, id, email);
-  if (back instanceof Response) return back;
-  if (back) return json({ ...(await view(env, id, u)), rejoined: back }, 200, 'no-store');
-  await workos(env, '/user_management/invitations', { method: 'POST', body: JSON.stringify({ email, organization_id: id, inviter_user_id: who.id }) });
+  const token = crypto.randomUUID();
+  const claim = await orgAsk(env, id, { op: 'invite', token, revision, invitations: v.invitations.length });
+  if (!claim.ok) return fail(409, claim.reason ?? 'Seats changed while inviting. Check open invitations and try again.');
+  let back;
+  try {
+    back = await settleRemoved(env, id, email);
+    if (back instanceof Response) return back;
+    if (!back)
+      await workos(env, '/user_management/invitations', { method: 'POST', body: JSON.stringify({ email, organization_id: id, inviter_user_id: who.id }) });
+  } finally {
+    await orgAsk(env, id, { op: 'invite', token, release: true });
+  }
+  if (back) {
+    const roster = await refreshOrgs(env, back);
+    if (!roster?.[id]) return fail(409, 'Seats changed. Check invitations and free a seat before inviting again.');
+    return json({ ...(await view(env, id, u)), rejoined: back }, 200, 'no-store');
+  }
   return json(await view(env, id, u), 201, 'no-store');
 }
 
@@ -319,8 +338,6 @@ async function settleRemoved(env: Env, id: string, email: string): Promise<Respo
   }
   await orgAsk(env, id, { op: 'ending', settle: stuck.map((h) => h.membership) });
   const rejoined = stuck.find((h) => live.has(h.membership))?.user ?? null;
-  // their record reads WorkOS again now, so they are back before their next sign-in
-  if (rejoined) await refreshOrgs(env, rejoined).catch(() => undefined);
   return rejoined;
 }
 
@@ -512,7 +529,11 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
   const [, id, part, sub] = m as unknown as [string, string, string | undefined, string | undefined];
   if (!may(who, id)) return fail(404, 'no such organization');
   if (!part) {
-    if (req.method === 'GET') return json(await view(env, id, u), 200, 'no-store');
+    if (req.method === 'GET') {
+      const org = await view(env, id, u);
+      const review = org.owner === who.id && (await paymentReview(env, id));
+      return json(review ? { ...org, payment_review: true } : org, 200, 'no-store');
+    }
     if (req.method === 'PATCH') {
       if (!may(who, id, 'admin')) return fail(403, 'only an admin renames the organization');
       const name = String(((await req.json().catch(() => ({}))) as { name?: string }).name ?? '').trim();
@@ -545,7 +566,10 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
     });
     if (!open) return fail(503, 'its open invitations cannot be read from WorkOS now, so its seats cannot be counted; try again');
     if (!open.whole) return fail(409, 'this organization has sent more invitations than the Hub reads at once, so its seats cannot be counted; ask MOGA');
-    const taken = (v.members?.length ?? 0) + open.list.length;
+    const latest = await orgAsk(env, id, { op: 'org' });
+    if (latest.revision !== v.revision || latest.inviting || JSON.stringify(latest.org) !== JSON.stringify(v.org))
+      return fail(409, 'Seats or invitations changed. Check the organization and try again.');
+    const taken = (latest.members?.length ?? 0) + open.list.length;
     return openOrgCheckout(env, who, { id, profile: v.org, taken }, body);
   }
   if (part === 'invitations') {

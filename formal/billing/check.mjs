@@ -17,6 +17,8 @@ const EXPECT = process.env.ONLY
       // deleting it leaves its members in it
       NoTeardown: 'NobodyInDeleted violated',
     };
+const schedule = { Schedule: 'pass', Arrival: 'Correct violated', Early: 'Correct violated', Overbook: 'Correct violated' };
+if (process.env.ONLY === 'Schedule') check(here, 'Schedule', schedule);
 const replay = {
   Replay: 'pass',
   ByEvent: 'Exact violated',
@@ -37,6 +39,7 @@ check(
         { module: 'Gifts', expect: { Gifts: 'pass' } },
         { module: 'Periods', expect: { Periods: 'pass' } },
         { module: 'Replay', expect: replay },
+        { module: 'Schedule', expect: schedule },
         { module: 'OrgRecovery', expect: { OrgRecovery: 'pass' } },
       ],
 );
