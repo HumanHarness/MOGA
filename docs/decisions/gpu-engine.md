@@ -485,7 +485,9 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     All the pages are asked, pumped together for the budget, then read back. Only frames that changed come back, with
     the frame number, or -1 for an older frame from a late page.
   - **The relay** (`server/pages.ts`, `POST /api/pages`) starts one page server per project the first time a preview
-    asks, and stops it when the project closes. The engine worker (`runtime/engine-serve.ts`) asks after each draw,
+    asks. It stops when the project closes or 30 seconds after the last outstanding request settles, matching
+    the still engine's idle period. The next request starts a fresh relay with its own pipes. The disk cache
+    survives this restart. The engine worker (`runtime/engine-serve.ts`) asks after each draw,
     one request at a time, and hands back what came. Playing never waits: it asks for the page's next frame, so the
     answer lands while the current frame shows. A still frame is drawn again when its pages land, and asks again
     while a page is loading.

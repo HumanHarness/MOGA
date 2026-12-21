@@ -780,6 +780,8 @@ struct Page {
     at: i64,
     /// the marker of the picture its texture holds (0: none yet)
     held: u32,
+    /// Only a preview keeps its target between asks. A bake uses a disposable texture.
+    preview_target: Option<wgpu::Texture>,
     /// a preview's last begin-frame: when, and the page's paints then
     begun: Option<(Instant, u64)>,
     /// the frame it was last asked for in ([`Cef::frames`])
@@ -1030,6 +1032,7 @@ impl Cef {
                 id,
                 at: -1,
                 held: 0,
+                preview_target: None,
                 begun: None,
                 used: self.frames,
             },
@@ -1151,6 +1154,19 @@ impl OutsideRenderer for Cef {
         let id = page.id;
         let preview = matches!(request.mode, Mode::Preview { .. });
         let marker = (n + 1) as u32;
+        // A paint's marker describes just the texture it was copied into. Neither a completed
+        // bake nor a late callback for another preview target fills this one.
+        let changed = preview && page.preview_target.as_ref() != Some(target);
+        if changed || !preview {
+            page.preview_target = preview.then(|| target.clone());
+            page.held = 0;
+            PAGES.with_borrow_mut(|p| {
+                if let Some(s) = p.get_mut(&id) {
+                    s.want = None;
+                    s.done = false;
+                }
+            });
+        }
         // a preview's want stays between frames: a picture that came while other pages were drawn is in the texture
         let mut moved = false;
         if preview {
@@ -1225,6 +1241,9 @@ impl OutsideRenderer for Cef {
             }
         });
         if let Mode::Preview { budget } = request.mode {
+            if changed && again {
+                host.invalidate(PaintElementType::default());
+            }
             return Ok(Self::preview(page, &host, marker, start, budget, moved));
         }
         let result = loop {
@@ -1371,6 +1390,11 @@ impl OutsideRenderer for Cef {
     fn end_frame(&mut self) {
         self.frames += 1;
         let frames = self.frames;
+        for page in self.pages.values_mut() {
+            if page.used + 1 < frames {
+                page.preview_target = None;
+            }
+        }
         let idle: Vec<_> = self
             .pages
             .iter()
