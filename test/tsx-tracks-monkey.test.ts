@@ -292,6 +292,28 @@ async function walk(seed: number) {
   const read = () => fs.readFileSync(file, 'utf8');
   const ran: string[] = [];
   try {
+    // Change only the video source between press and release, preserving every clock.
+    // The same overwrite with a fresh base must work, so a blanket refusal cannot pass.
+    const target = seed % 2 ? 'a' : 'b';
+    const original = read();
+    const old = checkpoint(ctx.project);
+    const changed = parseTsx(original);
+    const video = changed.root[0]!.children[0]!.children.find((e) => e.id === target)!;
+    video.attrs.src = JSON.stringify(`media/other-${seed}.mp4`);
+    fs.writeFileSync(file, printTsx(changed));
+    const fresh = checkpoint(ctx.project);
+    const current = read();
+    const input = { composition: 'film', elements: ['b'], by: -1 - Math.floor(random(seed * 2354)() * 120), overwrite: true };
+    await assert.rejects(registry.run('move_elements', { ...input, base: old }, ctx), { code: 'timeline/changed' });
+    assert.equal(head(ctx.project)?.id, fresh);
+    assert.equal(read(), current);
+    await registry.run('move_elements', { ...input, base: fresh }, ctx);
+    assert.notEqual(read(), current);
+    ran.push(target === 'a' ? 'target-source' : 'moving-source');
+    await registry.run('undo', {}, ctx);
+    assert.equal(read(), current);
+    fs.writeFileSync(file, original);
+    checkpoint(ctx.project);
     for (let k = 0; k < STEPS; k++) {
       const before = read();
       const step = pickStep(r, parseTsx(before));
@@ -383,6 +405,8 @@ if (ONLY === null)
       'delete_keyframes',
       'key-outside',
       'duplicate',
+      'target-source',
+      'moving-source',
     ])
       assert.ok(seen.has(op), `no walk took a ${op}`);
   });

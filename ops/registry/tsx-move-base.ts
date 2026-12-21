@@ -38,7 +38,7 @@ function reads(tree: TsxTree, input: MoveInput) {
       if ('why' in f) throw new Error(f.why);
       const time = windowOf(tree, f.path);
       if ('why' in time) throw new Error(time.why);
-      return [f.path.slice(1), f.el.tag, time, f.el.attrs.duration];
+      return [f.path.slice(1), f.el, time];
     });
     return [fpsOf(tree), 'layers', layers];
   }
@@ -48,13 +48,18 @@ function reads(tree: TsxTree, input: MoveInput) {
   const used = new Set([...plan.ids, ...plan.changed, ...plan.removed]);
   const tracks = lanes(tree);
   const clips = tracks.flatMap((lane) => lane.clips.filter((c) => used.has(c.id))).sort((a, b) => a.id.localeCompare(b.id));
+  // A replacement can keep the same id and clock. Compare every affected input subtree,
+  // including what a cut would duplicate and what an overwrite would erase.
+  const inputs = tree.root[0]!.children.filter((t) => t.tag === 'Track')
+    .flatMap((t) => t.children.filter((c) => used.has(c.id)))
+    .sort((a, b) => a.id.localeCompare(b.id));
   const existing = new Set(clips.map((c) => c.id));
   const landed = lanes(plan.tree)
     .flatMap((lane) => lane.clips.filter((c) => existing.has(c.id)))
     .sort((a, b) => a.id.localeCompare(b.id));
   const slot = input.new_track;
   const beside = slot === undefined ? null : [tracks[slot - 1]?.id, tracks[slot]?.id];
-  return [fpsOf(tree), 'tracks', beside, clips, landed];
+  return [fpsOf(tree), 'tracks', beside, clips, inputs, landed];
 }
 
 export function checkMoveBase(project: Project, rel: string, current: { tree: TsxTree; text: string }, input: MoveInput) {

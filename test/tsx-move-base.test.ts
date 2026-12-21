@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { createContext } from '../ops/context.ts';
 import { checkpoint, commits, head, objectFile, undoState } from '../ops/history.ts';
 import { forgetMemos } from '../ops/memo.ts';
@@ -21,48 +21,53 @@ const source = `export default (<Composition id="cut" timeline="tracks" width={6
   <Track id="titles" sync={false}><Text id="label" text="Hi" size={18} start={5} duration={3} /></Track>
 </Composition>);`;
 
+async function fixture(t: TestContext, http: boolean) {
+  const dir = tmpProject();
+  const file = path.join(dir, composition);
+
+  const save = (s: string) => fs.writeFileSync(file, printTsx(parseTsx(s)));
+  save(source);
+  const ctx = createContext(dir);
+  t.after(async () => {
+    await ctx.renderer.close();
+    forgetMemos(dir);
+  });
+  const version = () => checkpoint(ctx.project);
+  const read = () => fs.readFileSync(file, 'utf8');
+  const server = http ? await listen(createHandler(ctx.project, { registry, ctx })) : null;
+  if (server)
+    t.after(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+  const call = async (input: Record<string, unknown>) => {
+    const body = { composition, elements: ['v1/b'], overwrite: true, by: 15, ...input };
+    if (!server) return registry.run('move_elements', body, ctx);
+    const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/ops/move_elements`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const reply = (await response.json()) as { ok: boolean; error: string; code: string };
+    if (!reply.ok) {
+      assert.equal(response.status, 400);
+      throw Object.assign(new Error(reply.error), { code: reply.code });
+    }
+    return reply;
+  };
+  const snapshot = () => [read(), fs.statSync(file, { bigint: true }).mtimeNs, head(ctx.project)?.id, commits(ctx.project).length, undoState(ctx.project)];
+  const reject = async (input: Record<string, unknown>) => {
+    const before = snapshot();
+    await assert.rejects(call(input), { code: 'timeline/changed' });
+    assert.deepEqual(snapshot(), before);
+  };
+  const undo = () => registry.run('undo', {}, ctx);
+  return { dir, file, save, ctx, version, read, call, snapshot, reject, undo };
+}
+
 for (const http of [false, true])
   test(`TSX move reads only the clips the gesture uses over ${http ? 'HTTP' : 'the registry'}`, async (t) => {
-    const dir = tmpProject();
-    const file = path.join(dir, composition);
-
-    const save = (s: string) => fs.writeFileSync(file, printTsx(parseTsx(s)));
-    save(source);
-    const ctx = createContext(dir);
-    t.after(async () => {
-      await ctx.renderer.close();
-      forgetMemos(dir);
-    });
-    const version = () => checkpoint(ctx.project);
-    const read = () => fs.readFileSync(file, 'utf8');
-    const server = http ? await listen(createHandler(ctx.project, { registry, ctx })) : null;
-    if (server)
-      t.after(() => {
-        server.closeAllConnections();
-        server.close();
-      });
-    const call = async (input: Record<string, unknown>) => {
-      const body = { composition, elements: ['v1/b'], overwrite: true, by: 15, ...input };
-      if (!server) return registry.run('move_elements', body, ctx);
-      const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/ops/move_elements`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const reply = (await response.json()) as { ok: boolean; error: string; code: string };
-      if (!reply.ok) {
-        assert.equal(response.status, 400);
-        throw Object.assign(new Error(reply.error), { code: reply.code });
-      }
-      return reply;
-    };
-    const snapshot = () => [read(), fs.statSync(file, { bigint: true }).mtimeNs, head(ctx.project)?.id, commits(ctx.project).length, undoState(ctx.project)];
-    const reject = async (input: Record<string, unknown>) => {
-      const before = snapshot();
-      await assert.rejects(call(input), { code: 'timeline/changed' });
-      assert.deepEqual(snapshot(), before);
-    };
-    const undo = () => registry.run('undo', {}, ctx);
+    const { dir, file, save, ctx, version, read, call, snapshot, reject, undo } = await fixture(t, http);
     const base = version(),
       original = read();
     await call({ base });
@@ -139,4 +144,48 @@ for (const http of [false, true])
     fs.appendFileSync(path.join(dir, 'history/commits.jsonl'), JSON.stringify(detached) + '\n');
     assert.equal(head(ctx.project)?.id, detached.id);
     await reject({ ...layer, base: prior.id });
+  });
+
+for (const http of [false, true])
+  test(`same-clock substitutions refuse destructive moves over ${http ? 'HTTP' : 'the registry'}`, async (t) => {
+    const { save, version, read, call, reject, undo } = await fixture(t, http);
+    const first = /<Rect id="a" [^>]+\/>/;
+    const replacement = '<Text id="a" start={0} duration={3} text="Replacement" size={18} />';
+    const base = version();
+    save(source.replace(first, replacement));
+    version();
+    await reject({ base, by: -90 });
+    // A move without a base is an explicit edit of the current document.
+    await call({ by: -90 });
+    assert.doesNotMatch(read(), /Replacement/);
+    await undo();
+    assert.match(read(), /Replacement/);
+    const textBase = version();
+    save(read().replace('Replacement', 'Later'));
+    version();
+    await reject({ base: textBase, by: -60 });
+    const video = '<Video id="a" start={0} duration={3} src="media/a.mp4" />';
+    save(source.replace(first, video));
+    const videoBase = version();
+    save(read().replace('media/a.mp4', 'media/other.mp4'));
+    version();
+    await reject({ base: videoBase, by: -90 });
+    // Land a short clip inside a longer clip so the old gesture would split its new subtree.
+    const group = '<Group id="a" start={0} duration={3}><Text id="child" text="Old" size={18} /></Group>';
+    save(source.replace(first, group).replace('id="b" start={3} duration={3}', 'id="b" start={3} duration={1}'));
+    const split = version();
+    save(read().replace('Old', 'New'));
+    version();
+    await reject({ base: split, by: -60 });
+    await call({ by: -60 });
+    assert.equal(read().match(/New/g)?.length, 2);
+    save(source);
+    const from = version();
+    save(source.replace(/<Rect id="b" [^>]+\/>/, '<Text id="b" start={3} duration={3} text="New source" size={18} />'));
+    version();
+    await reject({ base: from });
+    save(source.replace('fill="#ffffff"', 'fill="#aaaaaa"'));
+    version();
+    await call({ base: from });
+    assert.match(read(), /#aaaaaa/);
   });
