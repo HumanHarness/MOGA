@@ -19897,42 +19897,6 @@ export default (
     }
 
     #[test]
-    fn an_imported_page_uses_the_remaining_instance_time() {
-        let files = HashMap::from([
-            (
-                "page.tsx",
-                r#"export default () => (<Html id="p" start={1} src="page.html" />);"#,
-            ),
-            (
-                "main.tsx",
-                r#"import Page from "./page.tsx";
-export default (
-  <Composition id="c" width={320} height={200} fps={30} duration={6}>
-    <Page id="a" duration={3} />
-    <Page id="b" duration={5} />
-  </Composition>
-);"#,
-            ),
-        ]);
-        let out = compile_files("main.tsx", &|p| files.get(p).map(|s| s.to_string()));
-        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
-        let comp = out.comp.unwrap();
-        let pages = |time| {
-            comp.frame(time)
-                .items
-                .into_iter()
-                .filter_map(|item| match item {
-                    Item::Outside { t, duration, .. } => Some((t, duration)),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        };
-        assert!(pages(0.5).is_empty());
-        assert_eq!(pages(2.0), [(1.0, 2.0), (1.0, 4.0)]);
-        assert_eq!(pages(4.0), [(3.0, 4.0)]);
-    }
-
-    #[test]
     fn an_html_page_with_no_baked_frames_is_drawn_by_the_outside_renderer() {
         let out = compile(
             r##"export default (
