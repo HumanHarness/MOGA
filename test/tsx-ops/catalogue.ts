@@ -329,7 +329,7 @@ export const KINDS: Kind[] = [
         ['unitMask', '{true}'],
         ['stagger', '{0.1}'],
       ] as const);
-      const set = { element: elementOf(e), attr, value };
+      const set = { element: e.path, attr, value };
       return r() < 0.5
         ? { kind: 'attr:unknown', op: 'set_tsx_attr', where: 'path', refuse: /has no/, input: set }
         : { kind: 'attr:unknown', op: 'set_tsx_attrs', where: 'path', refuse: /has no/, input: { sets: [set] } };
