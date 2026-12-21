@@ -73,14 +73,21 @@ test('a first upload that reaches a room filled meanwhile is refused, and never 
   assert.equal(first[0].msg.t, 'applied');
   const late = await core.receive(Y, who, { t: 'change', seq: 1, seed: true, changes: [{ file: 'moga.json', path: [], value: { name: 'P' } }] });
   assert.equal(late.length, 1);
-  const answer = late[0].msg as Extract<FromRoom, { t: 'state' }>;
+  const answer = late[0].msg;
   assert.equal(answer.t, 'state');
   assert.equal(answer.refused, true);
   // last says what the room applied from this copy (none of it); the seed's number is fenced all the same
   assert.equal(answer.last, 0);
   assert.deepEqual(answer.files['moga.json'], { name: 'P', note: 'from x' });
   // sent again on a socket it gave up: fenced
-  assert.deepEqual(await core.receive(Y, who, { t: 'change', seq: 1, changes: [{ file: 'moga.json', path: [], value: { name: 'P' } }] }), []);
+  assert.deepEqual(await core.receive(Y, who, { t: 'change', seq: 1, changes: [{ file: 'moga.json', path: [], value: { name: 'P' } }] }), [
+    { to: Y, msg: { t: 'ignored', seq: 1, fence: 1 } },
+  ]);
+  const [after] = await core.receive(Y, who, { t: 'resync' });
+  assert.equal(after.msg.t, 'state');
+  assert.equal(after.msg.rev, answer.rev);
+  assert.equal(after.msg.last, 0);
+  assert.deepEqual(after.msg.files['moga.json'], { name: 'P', note: 'from x' });
 });
 
 test('a copy whose first upload is refused takes the room project with its own edits on top, and sends only those', async () => {

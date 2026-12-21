@@ -367,6 +367,9 @@ test('built-in Chat and external MCP read sync_state, redacted, and it never say
   const live = { room: 'pj-secret-room', state: 'live' as const, rev: 7 };
   const status = (liveSync: object) =>
     ({ auto: false, signedIn: true, project: 'pj-secret-room', snapshot: null, last: null, syncing: false, liveSync }) as never;
+  const review = syncOverview(status({ ...live, fenced: [{ dir: '.moga/fenced/a', review: ['compositions/main.tsx'] }] }));
+  assert.equal(review.state, 'review');
+  assert.deepEqual(review.review, ['.moga/fenced/a/compositions/main.tsx']);
   const told = syncOverview(
     status({
       ...live,

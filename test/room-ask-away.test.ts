@@ -80,17 +80,29 @@ test('a socket the room closes as silent too long counts its device away, as a c
   const silent = sock({ id: 'm', who, device: 'mac', copy: 'copy-mac', joined: now - 600_000, seen: now - 300_000, read: true });
   const tab = sock({ id: 't', who, device: 'tab', copy: 'copy-tab', joined: now - 1000, seen: now - 1000, read: true });
   const sockets = [silent, tab];
-  const storage = { get: async () => undefined, list: async () => new Map(), put: async () => {}, delete: async () => 0 };
+  const kept = new Map<string, Waiting>([['a:a1', taken()]]);
+  const storage = {
+    get: async () => undefined,
+    list: async ({ prefix }: { prefix: string }) => (prefix === 'a:' ? structuredClone(kept) : new Map()),
+    put: async (entries: Record<string, Waiting>) => {
+      for (const [key, value] of Object.entries(entries)) kept.set(key, structuredClone(value));
+    },
+    delete: async () => 0,
+  };
   const room = new Room({ acceptWebSocket() {}, getWebSockets: () => sockets, storage } as never, {} as never);
-  const core = new RoomCore(store([taken()]));
-  const r = room as unknown as { core: RoomCore; editing(): unknown[]; webSocketClose(ws: unknown): Promise<unknown> };
-  r.core = core;
-  await core.view();
-  assert.equal(r.editing().length, 1);
+  await room.fetch(new Request('https://room/view'));
+  // A third device leaves. Looking for a reader to promote discovers the silent holder.
+  await room.webSocketClose(sock({ id: 'p', who, device: 'phone' }));
+  assert.deepEqual(
+    sockets.filter((s) => s.att.who).map((s) => s.att.device),
+    ['tab'],
+  );
   assert.equal(silent.closed, 4408, 'closed as silent');
+  assert.equal(silent.att.who, null);
+  assert.equal(kept.get('a:a1')!.taken!.away, undefined);
   sockets.splice(sockets.indexOf(silent), 1);
-  await r.webSocketClose(silent);
-  assert.ok(held(core).taken!.away !== undefined, "its device's time away starts at its close");
+  await room.webSocketClose(silent);
+  assert.ok(kept.get('a:a1')!.taken!.away !== undefined, "its device's time away starts at its close");
 });
 
 // An /apply (the Hub's own edit for a person, room-apply.ts) is no device: it never counts a connected holder away, nor
