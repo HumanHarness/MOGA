@@ -439,6 +439,7 @@ test('manual reconnect while restarting a refused copy opens only one socket', a
 
 const shared = 'copy-xxxxxxxx';
 const greet = (proc?: string, seq = 0, copy = shared, user = editor): ToRoom => ({
+  keepUncertain: true,
   t: 'hello',
   token: 'mh_' + user + '.' + 'a'.repeat(64),
   copy,

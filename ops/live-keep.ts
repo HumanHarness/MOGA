@@ -68,6 +68,7 @@ export class CopyKeep {
   hello(o: LiveSyncOptions, rev?: number): ToRoom {
     return {
       t: 'hello',
+      keepUncertain: true,
       ...(o.share ? { share: o.share } : { token: o.token() }),
       copy: this.id,
       seq: this.seq,

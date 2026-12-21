@@ -381,6 +381,7 @@ test/reveal.test.ts
 test/review.test.ts
 test/room-ask-away.test.ts
 test/room-inflight.test.ts
+test/room-upgrade.test.ts
 test/room-keep.test.ts
 test/room-meta.test.ts
 test/room-share.test.ts

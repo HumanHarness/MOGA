@@ -54,6 +54,7 @@ export type ToRoom =
    * reads changes to a prop-keyed array (`@<prop>`, sync.md#keyframes) */
   | (ProjectSupport & {
       t: 'hello';
+      keepUncertain?: true; // Keeps an uncertain first upload before accepting a snapshot.
       token?: string;
       /** a public link's token (hub/shares.ts): follow the project read-only, as anyone holding the link may */
       share?: string;
@@ -66,8 +67,7 @@ export type ToRoom =
       keys?: boolean;
       /** it reads items' birth stamps (BORN) and keeps them in its own changes */
       born?: boolean;
-      /** this process's id, new each start: a lease its device held under another process ended with that process
-       * (sync.md#chats) */
+      /** A new process id ends the previous process's lease (sync.md#chats). */
       proc?: string;
     })
   /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:

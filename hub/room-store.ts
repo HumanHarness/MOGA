@@ -15,6 +15,8 @@ import { type Waiting } from './room-asks.ts';
 export type Seen = {
   seq: number;
   done?: number;
+  /** Written with exclusive admission. Legacy receipts could have come from another sender. */
+  exclusive?: true;
   skipped?: number[];
   who: string;
   at: number;
@@ -53,7 +55,11 @@ export function durableStore(sealed: Sealed, waiting: () => Promise<Waiting[]>, 
       // collision while a pre-upgrade revision can still replay the log.
       for (const [k, v] of await sealed.list<Seen>({ prefix: 's:' }))
         if (Date.now() - v.at > SEEN_FOR && !active.has(k.slice(2)) && (!v.collision || rev - v.collision.rev > LOG)) old.push(k);
-        else seen[k.slice(2)] = v;
+        else {
+          // Both senders may have disconnected before this Worker first loads the room.
+          if (!v.exclusive && !v.collision) v.collision = { through: v.seq, landed: v.forgot ? v.seq : (v.done ?? v.seq), rev };
+          seen[k.slice(2)] = v;
+        }
       if (old.length) await sealed.delete(old);
       const dependencies = await sealed.get<boolean>('dependencies');
       const sources = [...(await sealed.list<string>({ prefix: 'source:' })).values()];
@@ -78,7 +84,7 @@ export function durableStore(sealed: Sealed, waiting: () => Promise<Waiting[]>, 
         // when the project last changed here, so a public link shows the room or the newest save, whichever is newer
         ...(applied || Object.keys(files).length ? { at: new Date().toISOString() } : {}),
         ...(applied ? { [`l:${logKey(rev)}`]: applied } : {}),
-        ...(seen ? { [`s:${seen[0]}`]: seen[1] } : {}),
+        ...(seen ? { [`s:${seen[0]}`]: { ...seen[1], exclusive: true } } : {}),
         ...Object.fromEntries((kept?.put ?? []).map((k) => [`k:${k.id}`, k])),
         ...(owner ? { owner } : {}),
         ...Object.fromEntries(
@@ -94,4 +100,28 @@ export function durableStore(sealed: Sealed, waiting: () => Promise<Waiting[]>, 
       return out[0]?.rev === rev + 1 ? out : null;
     },
   };
+}
+
+// A lost receipt cannot be attributed by copy id and sequence alone across an upgrade.
+// Even with no surviving sockets a pre-upgrade agreement may claim a later number:
+// failed media uploads can consume numbers without reaching the room.
+export function receipt(
+  was: Seen | undefined,
+  seq: number,
+  last: number | undefined,
+  rev: number,
+  hello: { rev?: number; keepUncertain?: true },
+  proc?: string,
+) {
+  const conflict = was?.collision;
+  if (!conflict) return 'normal';
+  const reserved = seq <= conflict.through;
+  const stale = (hello.rev === undefined || hello.rev <= conflict.rev) && (!proc || proc !== conflict.writer);
+  if (!reserved && !(stale && seq <= (last ?? 0))) return 'normal';
+  if (!hello.keepUncertain) {
+    // No files, replay or positive receipt in this answer. A client with a change in flight remeasures it.
+    if (hello.rev === rev && seq === was.seq) return 'current';
+    if (seq < was.seq || (seq > 0 && (!reserved || seq <= conflict.landed))) return 'upgrade';
+  }
+  return seq > 0 && (!reserved || seq <= conflict.landed) ? 'unknown' : 'absent';
 }

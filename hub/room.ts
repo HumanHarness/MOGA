@@ -59,7 +59,7 @@ import { incompatible, recoverable, reversible, forProject, legacyChanges, origi
 export { forProject, legacyChanges };
 import { resumeDeletion } from './project-delete.ts';
 import { movedOver, RoomKept, type KeptWrite } from './room-kept.ts';
-import { durableStore, LOG, SEEN_FOR, type Seen } from './room-store.ts';
+import { durableStore, receipt, LOG, SEEN_FOR, type Seen } from './room-store.ts';
 export { LOG, SEEN_FOR };
 import { RoomAsks, type AskStore, type Peer, type Waiting } from './room-asks.ts';
 import { keepRoom } from './room-keep.ts';
@@ -211,19 +211,17 @@ export class RoomCore {
       const was = id ? this.seen.get(id) : undefined;
       // forgot before and a number past its fence: the copy heard that answer, and none of its later numbers landed
       const last = was?.forgot && seq > was.seq ? was.seq : doneOf(was);
-      const conflict = was?.collision;
-      // Never replay an ambiguous by/seq. An edit known absent is remeasured;
-      // an uncertain one follows the existing keep-aside path, even on repeated hello.
-      // Failed media uploads can consume numbers without reaching the room.
-      // A pre-wake agreement can therefore also claim a later sender's number.
       const proc = processId(m.proc);
-      const reserved = conflict && seq <= conflict.through;
-      const stale = conflict && (m.rev === undefined || m.rev <= conflict.rev) && (!proc || proc !== conflict.writer);
-      const ambiguous = reserved || (stale && seq <= (last ?? 0));
-      const uncertain = seq > 0 && (!reserved || seq <= conflict.landed);
-      const joined = ambiguous
-        ? { ...this.state(name, 0), skipped: undefined, ...(uncertain && { forgot: true as const }) }
-        : await this.join(name, m.rev, last, m, !!id);
+      const plan = receipt(was, seq, last, this.rev, m, proc);
+      if (plan === 'upgrade') return back(UPGRADE);
+      const ambiguous = plan !== 'normal';
+      const joined =
+        plan === 'current'
+          ? await this.join(name, m.rev, 0, m, !!id)
+          : ambiguous
+            ? { ...this.state(name, 0), skipped: undefined, ...(plan === 'unknown' && { forgot: true as const }) }
+            : await this.join(name, m.rev, last, m, !!id);
+      if (!m.keepUncertain && joined.t === 'state' && joined.forgot) return back(UPGRADE);
       if (id) {
         // what it answers (the last number applied, or forgot) is kept, so a copy whose answer was lost hears it again; every
         // number it gave so far is fenced: one still on its way on a socket it gave up never lands, and is measured again
@@ -385,6 +383,7 @@ export class RoomCore {
     if (typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 && rev <= this.rev) {
       const applied = rev === this.rev ? [] : await this.store.since(rev);
       const collision = this.seen.get(copy)?.collision;
+      if (forgot && applied?.some((a) => a.by === copy && (a.seq ?? 0) >= hello.seq!)) return { ...this.state(copy, 0), forgot: true };
       if (forgot && applied) [last, forgot] = [Math.max(0, ...applied.filter((a) => a.by === copy).map((a) => a.seq ?? 0)), false];
       // a copy from before cannot apply a prop's keyframes changed alone: it gets the whole project instead
       if (
@@ -630,6 +629,11 @@ export class Room {
     }
     if (a.view) return ws.send(JSON.stringify({ t: 'error', error: 'a public link only views this project' } satisfies FromRoom));
     if (m.t !== 'hello' && a.who && !(await this.access.admitted(ws, a))) return;
+    // A socket admitted before exclusive admission cannot safely consume an unattributed receipt.
+    if (m.t === 'resync' && a.copy && !a.fullProc) {
+      ws.serializeAttachment({ ...a, who: null, copy: null });
+      return ws.send(JSON.stringify(UPGRADE));
+    }
     if (m.t === 'hello') {
       a.who = m.token ? await whoIs(new Request('https://room/', { headers: { authorization: `Bearer ${m.token}` } }), this.env) : null;
       if (a.who && !(await this.access.admitted(ws, a))) return;
