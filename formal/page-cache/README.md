@@ -1,0 +1,27 @@
+# Page textures
+
+Run `node formal/page-cache/check.mjs` with Node and Java.
+
+- `PageTextures` follows the texture keys held in `engine/src/outside/cache.rs` through one or two asks per frame. It assumes each target has one unchanged name in that frame and the writer owns its copy at frame end. `Retained` holds the keys into idle. `Early` drops them before the second ask.
+- `PageTargets` follows a browser shared by a bake and two preview targets in `engine/src/outside/cef.rs`. It checks that a preview reporting a fresh frame has written that frame into its own target. `MarkerOnly` reuses another target's marker. A successful repaint is one step here. Scheduling, failed paints and actual pixels are outside this model.
+
+The Rust cache tests exercise randomized frame batches and pixel readback.
+The CEF test in `engine/tests/outside_cef.rs` asks a real browser for the
+same picture after a bake and two target changes.
+
+The page server in `server/pages.ts` releases an idle browser after all
+requests finish. `PageIdle` covers two clients and shutdown. Its controls
+leave an old timer armed, arm while another client is waiting, or never
+retire an idle server. The relay monkey test in `test/pages-relay.test.ts`
+uses a virtual clock and also checks overlapping retirement and restart.
+
+`ExactDraw` models the first page error in a three-frame export in
+`engine/src/bin/moga-gpu.rs`. `Deferred` allows a failed frame into readback
+or encoding. The CEF test `a_failed_page_stops_the_encode_at_its_first_bad_frame`
+checks the named error and the absence of a successful encode report.
+
+`PageDrain` models normal EOF on Windows with a writer running behind
+acknowledged bakes. `DropPending` exits while frames are still queued.
+It assumes successful writes, room for the files and no forced kill.
+The texture monkey checks distinct names before dropping the cache, and
+the CEF integration test checks the directory after the server exits.

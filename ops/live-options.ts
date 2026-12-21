@@ -1,5 +1,6 @@
 // What live sync's copy (ops/live-copy.ts) is given and what it tells: its socket, options and status.
-import type { Bytes, Change as Patch, Device, Files, Origin, ProjectSupport, RoomPresence } from '../core/sync-patch.ts';
+import type { Bytes, Change as Patch, Device, Files, Lease, Origin, ProjectSupport, RoomPresence } from '../core/sync-patch.ts';
+import type { Fenced } from '../core/sync-ask.ts';
 import type { Commit } from '../core/history.ts';
 import type { ErrorCode } from '../core/error-code.ts';
 import type { UndoState } from './live-undo.ts';
@@ -12,11 +13,13 @@ export type { SyncState };
 
 /** A chat ask's run here: its conversation, the message it runs under there (the ask's id, or `<id>-r<n>` for a run a
  * person confirmed), and when it started (ISO): commits of that message's turns are the run's, any other is not. */
-export type Run = { chat: string; message: string; since: string };
+export type Run = { chat: string; message: string; since: string; historyHead?: string | null };
+/** After a crash a scan may have picked up an interrupted tool's writes under another author. */
+export type Attribution = Run & { recovery?: Commit[] };
 /** The person's edits to files a run also changed (live-fence.ts personsEdits): those written back over the room's
  * version (edits), and, for a file where the person set a whole value (a text or media file, a list without ids) that
  * already held the run's edit, where the person's version of it is (whole: an absolute path), kept aside instead. */
-export type Persons = { edits: Map<string, Patch[]>; whole: Map<string, string> };
+export type Persons = { edits: Map<string, Patch[]>; whole: Map<string, string>; missing?: Set<string> };
 
 /** What a socket must do for live sync: the browser's WebSocket and Node's are both this. */
 export type Socket = {
@@ -72,7 +75,7 @@ export type SyncStatus = {
   /** the room runs chat asks without leases (a Hub from before): a home that crashes mid-turn may run one again */
   asks?: 'unleased';
   /** what a chat ask's run wrote here after its lease ended: kept aside in dir (under .moga/, not synced), not sent */
-  fenced?: { ask: string; chat: string; files: string[]; dir: string }[];
+  fenced?: Fenced[];
   /** values overwritten (sync.md#offline): n of them, whose device names; mine: this device's values another copy
    * overwrote (else this copy's edits overwrote another's newer ones). Either may be put back (overBack). ids: the
    * room's kept values these are, which live_sync_restore with no id puts back (a value said but not kept has none). */
@@ -116,12 +119,19 @@ export type Agreed = ProjectSupport & {
  * a change, and the change on its way (`unsure`) when it was sent. A copy that starts again with it says hello as the
  * same copy, so the room's answer says whether that change landed, as after a dropped socket. ran: the chat asks this
  * device ran to their end as their home (the last RAN_KEPT, live-keep.ts), never run again after a restart. */
-export type CopyRecord = { id: string; seq: number; unsure?: Flight; ran?: string[] };
+export type CopyRecord = {
+  id: string;
+  seq: number;
+  unsure?: Flight;
+  ran?: string[];
+  active?: Run & Lease & { filesAtEnd?: string[] };
+};
 
 export type LiveSyncOptions = {
   token: () => string | undefined;
   /** A public link's token: this copy follows the room as a viewer (hub/shares.ts), sending nothing. */ share?: string;
-  connect: () => Socket;
+  /** Aborted as soon as this socket is detached, even before a close handshake completes. */
+  connect: (lifetime: AbortSignal) => Socket;
   /** Runs fn while no other operation changes the project (history.exclusiveDir); tests run it at once. */
   lock?: <T>(fn: () => T) => Promise<T>;
   /** Where the change about to be sent came from (this device, the commits it carries); asked inside the lock, once
@@ -132,12 +142,12 @@ export type LiveSyncOptions = {
    * changed with an operation of their own and the run did not touch since (history says whose each file's last
    * change is). They go to the room as theirs, outside the run's lease, and stay when the run's result is set aside
    * (sync.md#chats); anything else that changed meanwhile is the run's. */
-  theirs?: (run: Run, files: string[]) => Set<string>;
+  theirs?: (run: Attribution, files: string[]) => Set<string>;
   /** While a chat ask's run is set aside here: for each of these files, the changes a person (or another conversation)
    * made to it since the run started, oldest first, written back over the room's version so their edit stays where
    * the run also changed the file, and the person's whole versions to keep aside where a whole value they set held the
    * run's edit (live-fence.ts). */
-  persons?: (run: Run, files: string[]) => Persons;
+  persons?: (run: Attribution, files: string[]) => Persons;
   /** Records another copy's change in this project's history, inside the lock: `from` is where it came from, absent
    * for the room's own project taken in whole. */
   commit?: (from: Origin | undefined, superseded?: Commit['superseded']) => void;
@@ -147,7 +157,7 @@ export type LiveSyncOptions = {
   copy?: CopyRecord | null;
   /** Keeps who this copy is where it outlives the process, resolving once it is there to stay: before each change goes
    * out, and once that change's fate is known. Absent: a new id each start (a browser tab, whose storage another tab of
-   * the same browser shares, so it may not claim one id). A failure stops keeping it for as long as this copy runs. */
+   * the same browser shares, so it may not claim one id). A failed save stops the send until reconnect. */
   keep?: (c: CopyRecord) => Promise<void>;
   /** Told what the room and this copy agree on now, to keep it. */
   onAgreed?: (a: Agreed) => void;

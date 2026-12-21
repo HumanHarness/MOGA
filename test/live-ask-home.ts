@@ -23,11 +23,12 @@
 // { t: 'say', chat, text } (the person sends a message of their own to a chat here). The run's tool records its writes
 // as its turn's (by its chat and reply), as a conversation's file tools do.
 
+import { mock } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-copy.ts';
 import type { Agreed, CopyRecord } from '../ops/live-options.ts';
-import { adopt } from '../ops/live-sync.ts';
+import { adopt, holdChats } from '../ops/live-sync.ts';
 import { personsEdits, theirEdits } from '../ops/live-fence.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
@@ -76,6 +77,7 @@ process.on('message', (m: { t: string; id?: string; data?: string }) => {
       : { author: { kind: 'person' as const, surface: 'studio' }, op: 'edit', message: 'the person edits' };
     void history
       .around(context().project, c, () => writeFile(e.file, e.merge ? { ...readJson(e.file), ...(e.value as object) } : e.value))
+      .then(() => stage('edited', e.file, ''))
       .catch((err: Error) => console.error('edit failed', err));
     return;
   }
@@ -115,6 +117,7 @@ function writeFile(rel: string, v: unknown) {
 const sync: LiveSync = new LiveSync(args.dir, 'agents', {
   device: args.device,
   gather: 0,
+  holds: holdChats(args.dir),
   token: () => 'good',
   connect: () => {
     const id = `${process.pid}-${++n}`;
@@ -140,7 +143,7 @@ const sync: LiveSync = new LiveSync(args.dir, 'agents', {
     kept.copy = c;
     keep();
   },
-  onState: (s) => send({ t: 'state', state: s.state }),
+  onState: (s) => send({ t: 'state', state: s.state, fenced: s.fenced }),
   // as the app tells a person's own edits from the run's (live-sync.ts begin)
   theirs: (run, files) => theirEdits({ dir: args.dir }, run, files),
   persons: (run, files) => personsEdits({ dir: args.dir }, run, files),
@@ -149,6 +152,7 @@ const sync: LiveSync = new LiveSync(args.dir, 'agents', {
     const ctx = context();
     open(chat);
     await runAsk(
+      args.dir,
       (i) => registry.run('chat_send', { ...i, chat }, ctx),
       () => ctx.chats.get(chat),
       input,
@@ -186,6 +190,8 @@ ENGINES.claude = {
     const before = fs.existsSync(ledger) ? (JSON.parse(fs.readFileSync(ledger, 'utf8')) as { runs: number }).runs : 0;
     await toolWrite(chat, i.turn, `compositions/${chat}.json`, { runs: before + 1 });
     await stage('executed', chat, i.prompt);
+    const shift = args.gates.includes('rollback') ? -1 : args.gates.includes('forward') ? 1 : 0;
+    if (shift) mock.timers.enable({ apis: ['Date'], now: Date.now() + shift * 3_600_000 });
     if (args.gates.includes('late')) {
       await toolWrite(chat, i.turn, 'compositions/shared.json', { ...readJson('compositions/shared.json'), run: chat });
       await stage('late', chat, i.prompt);
