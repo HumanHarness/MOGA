@@ -49,9 +49,7 @@ globalThis.fetch = async (url, init) => {
       const comp = history[at]!;
       // Shape insertion is covered separately (#2306). Here the shape tool gets a successful write.
       const added =
-        edit.node.tag === 'Rect'
-          ? { ok: true, layer: { ...comp, children: [...comp.children, { ...edit.node, children: [] }] } }
-          : editTop(comp, edit);
+        edit.node.tag === 'Rect' ? { ok: true, layer: { ...comp, children: [...comp.children, { ...edit.node, children: [] }] } } : editTop(comp, edit);
       if (!added.ok) throw new Error('Drawing refused');
       history.splice(at + 1, Infinity, added.layer);
       at++;
