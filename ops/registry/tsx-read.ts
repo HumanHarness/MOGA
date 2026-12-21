@@ -616,16 +616,15 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
   await readAhead(clipFiles(ctx.project.dir, root));
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
-  const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
   // a track's clip's keyframes, as its keyframe chip counts them (RowClip keys): its own and its nodes', which share its time
   const clipKeys = new Map<string, Pick<RowClip, 'keys'>>();
-  const keysOf = (el: TsxEl): Pick<RowClip, 'keys'> => {
+  const keysOf = (el: TsxEl, includeChildren: boolean): Pick<RowClip, 'keys'> => {
     const own = (e: TsxEl): { t: number }[][] => [
       ...Object.values(e.attrs).flatMap((src) => {
         const v = valueOf(src);
         return v.kind === 'keys' ? [v.stops.map((k) => ({ t: k.at }))] : [];
       }),
-      ...e.children.flatMap(own),
+      ...(includeChildren ? e.children.flatMap(own) : []),
     ];
     const lists = own(el);
     if (!lists.length) return {};
@@ -695,16 +694,17 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
               own: camera ? camera.local.shutter > 0 : !!angle && Number(angle.slice(1, -1)) !== 0,
             }
           : null;
-      if (up.length === 2 && tracked) clipKeys.set(id, keysOf(el));
+      const own = keysOf(el, false);
+      if (up.length === 2 && tracked) clipKeys.set(id, el.children.length ? keysOf(el, true) : own);
       rows.push({
         id,
         label: el.id,
-        layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...(heard(el, e) ? { sound: true } : {}) },
+        layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...own, ...(heard(el, e) ? { sound: true } : {}) },
         tsx: {
           path: at.join('/'),
           tag: el.tag,
           children: kids.map((k) => k.id),
-          keyed: keyed(el),
+          keyed: !!own.keys,
           ...(camera ? { filming: camera.effective } : {}),
           ...(blur ? { blur } : {}),
           ...(filmed ? { depth: inDepth(tree, el, written) ? ('in' as const) : ('flat' as const) } : {}),

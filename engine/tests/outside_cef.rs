@@ -293,6 +293,16 @@ fn a_page_that_draws_with_webgl_is_drawn_with_its_picture() {
 
 #[test]
 #[ignore = "needs CEF"]
+fn an_imported_page_draws_at_a_nonzero_frame() {
+    let out = scratch("imported-webgl");
+    let frames = export_of("imported-webgl.tsx", &out, 1);
+    let frame = pixels(&frames[1].1);
+    near(at(&frame, 160, 90), [0, 255, 0], "an imported WebGL page");
+    let _ = std::fs::remove_dir_all(out);
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn a_source_named_from_its_own_folder_finds_its_pages() {
     // `--source size.tsx` from the fixture's folder: the project's folder is the working folder
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside");

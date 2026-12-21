@@ -14,6 +14,26 @@ import { BOX_W, boxHeight, portAt, ROW_H, type Box } from './graph-model.ts';
 
 export type Gesture = 'idle' | 'panning' | 'moving' | 'linking' | 'framing' | 'cutting' | 'selecting';
 
+/** Escape can arrive before the responder's last move and release. Only the first finish counts. */
+export function dragSession(bind: (cancel: () => void) => () => void, finish: (cancelled: boolean) => void) {
+  let unbind: (() => void) | undefined;
+  function stop(cancelled: boolean) {
+    if (!unbind) return;
+    unbind();
+    unbind = undefined;
+    finish(cancelled);
+  }
+  const cancel = () => stop(true);
+  return {
+    start: () => {
+      unbind ??= bind(cancel);
+    },
+    active: () => !!unbind,
+    release: () => stop(false),
+    cancel,
+  };
+}
+
 /** Where a gesture may go: a gesture moves itself, then ends; another starts only from idle. */
 export const GESTURE = {
   idle: ['panning', 'moving', 'linking', 'framing', 'cutting', 'selecting'],
@@ -63,6 +83,15 @@ export function insertAsk(layer: TsxEl, node: string, w: { from: string; to: str
   const takers = new Set([g.output?.id, ...g.effects.map((e) => e.id)]);
   if (!pictures.has(w.from) || !takers.has(w.to)) return null;
   return chainAfter(layer, node, w.from).ok ? { edit: { edit: 'order', node, after: w.from } } : null;
+}
+
+/** Whether a new effect let go over wire `w` goes into the chain there, after the picture the wire comes from: a wire
+ * of the chain from Draw to Output (an effect card carried from the palette, graph-effect-drop.ts). */
+export function spliceFits(layer: TsxEl, w: { from: string; to: string; port: string }): boolean {
+  const g = graphOf(layer);
+  const pictures = new Set([g.draw?.id, ...g.effects.map((e) => e.id)]);
+  const takers = new Set([g.output?.id, ...g.effects.map((e) => e.id)]);
+  return w.port === 'in' && pictures.has(w.from) && takers.has(w.to);
 }
 
 /** A box held and moved by (dx, dy) from where it was, kept on the canvas's own grid of whole points. */

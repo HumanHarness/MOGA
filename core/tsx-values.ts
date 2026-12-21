@@ -85,18 +85,19 @@ export function layerRef(src: string | undefined): string | undefined {
 }
 
 const quoteStop = (s: string) => "'" + JSON.stringify(s).slice(1, -1).replace(/'/g, "\\'") + "'";
-const easeSource = (e: Stop['ease']) =>
-  e === undefined ? '' : Array.isArray(e) ? `, ease: [${e.map((n) => +n.toFixed(6)).join(', ')}]` : `, ease: '${e.replace(/'/g, "\\'")}'`;
+const easeSource = (e: Stop['ease'], number: (n: number) => number) =>
+  e === undefined ? '' : Array.isArray(e) ? `, ease: [${e.map(number).join(', ')}]` : `, ease: '${e.replace(/'/g, "\\'")}'`;
 
 /** A text as an attribute's source: "words" when JSX reads it as written, else {"…"} as a JavaScript string. A JSX
  * string has no escapes: it ends at the first quote, a backslash stays one, and a compiler reads &amp; as &. */
 export const textSource = (s: string) => (/["\\&\r\n]/.test(s) ? `{${JSON.stringify(s)}}` : `"${s}"`);
 
 /** A value of a kind written back as source text. */
-export function sourceOf(v: Value): string {
+export function sourceOf(v: Value, exact = false): string {
+  const number = (n: number) => (exact ? n : +n.toFixed(6));
   switch (v.kind) {
     case 'number':
-      return `{${+v.n.toFixed(6)}}`;
+      return `{${number(v.n)}}`;
     case 'switch':
       return `{${v.on}}`;
     case 'color':
@@ -107,7 +108,7 @@ export function sourceOf(v: Value): string {
       return `{[${v.stops
         .map(
           (s) =>
-            `{ at: ${s.at}, value: ${typeof s.value === 'number' ? +s.value.toFixed(6) : typeof s.value === 'boolean' ? s.value : quoteStop(s.value)}${easeSource(s.ease)} }`,
+            `{ at: ${s.at}, value: ${typeof s.value === 'number' ? number(s.value) : typeof s.value === 'boolean' ? s.value : quoteStop(s.value)}${easeSource(s.ease, number)} }`,
         )
         .join(', ')}]}`;
     case 'ref':

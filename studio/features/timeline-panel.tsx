@@ -68,7 +68,7 @@ import { ColumnHeads, query, timelineHeader } from './timeline-header';
 import { trackMenu } from './timeline-track-menu';
 import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
 import { laneDrop, lanesTake } from './timeline-lane-drops';
-import { NewTrackLine } from './timeline-new-track-line';
+import { LaneDropHints } from './timeline-lane-hints';
 import { rowsUnder } from './timeline-new-track';
 import { magneticOn } from './timeline-gaps';
 import { layerName } from './labels';
@@ -224,7 +224,7 @@ function TimelinePane() {
                       );
                     }}
                   </Each>
-                  <NewTrackLine />
+                  <LaneDropHints />
                   {/* a box being drawn to pick the keyframes inside it, or from a lane's empty space the elements it touches */}
                   <If when={drawnBox()}>
                     {(b) => <View class="absolute rounded-(--radius-xs) bg-primary/15" style={{ ...b().at, pointerEvents: 'none' }} testID={b().id} />}
