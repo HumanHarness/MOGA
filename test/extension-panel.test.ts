@@ -8,7 +8,7 @@ import type { PanelEvent, PanelShown } from '../core/panel-rpc.ts';
 import type { InputSample } from '../core/panel-take.ts';
 import { controlsOf, readAnswer } from '../core/panel-view.ts';
 import { findElement } from '../core/tsx-attr.ts';
-import { valueAt, valueOf, type Stop } from '../core/tsx-values.ts';
+import { valueAt, valueOf } from '../core/tsx-values.ts';
 import { runOperation, runRpcOperation } from '../ops/operation.ts';
 import { guests } from '../ops/panel/guest.ts';
 import { onPanelChanged, openPanels, panelsHear } from '../ops/panel/host.ts';
@@ -324,24 +324,35 @@ test('a save that asks for other operations waits, and the accepted version goes
 test('the take is kept as it was recorded, and maps again through other code', async () => {
   const w = await wind();
   await w.bind();
-  const { control } = await drag(w, three);
-  await w.event({ kind: 'end', control });
+  const record = async () => {
+    const { control } = await drag(w, three);
+    const end = await w.event({ kind: 'end', control });
+    assert.deepEqual([end.wrote, end.shown.take], [true, true], JSON.stringify(end.shown.notice));
+  };
+  await record();
   const first = w.read();
-  const speed = () => Number((value(w, 'speed') as { stops: Stop[] }).stops.at(-1)!.value);
+  const speed = () => {
+    const v = value(w, 'speed');
+    assert.equal(v.kind, 'keys');
+    const last = v.stops.at(-1);
+    assert.ok(last);
+    return Number(last.value);
+  };
   const before = speed();
   const wider = { strength: { min: 0, max: 1600 } };
   await w.event({ kind: 'bind', path: GUST, element: 'snowfall/snow/gust', picks: wider });
   const again = await w.event({ kind: 'remap' });
-  assert.equal(again.wrote, true);
+  assert.equal(again.wrote, true, JSON.stringify(again.shown.notice));
   assert.ok(Math.abs(speed() - 2 * before) < 0.01);
   await runOperation('undo', {}, w.ctx);
   assert.equal(w.read(), first);
   assert.equal((await w.event({ kind: 'forget' })).shown.take, false);
   await w.event({ kind: 'remap' });
   assert.equal(w.read(), first);
-  await drag(w, three);
-  await w.event({ kind: 'end', control });
+  await record();
+  assert.ok(Math.abs(speed() - 2 * before) < 0.01);
   await runRpcOperation('uninstall_extension', { id: ID }, w.ctx);
+  assert.equal(guests.size, 0);
   const takes = path.join(home(), 'extensions', 'takes');
   assert.deepEqual(
     fs.readdirSync(takes, { recursive: true }).filter((f) => String(f).endsWith('.json')),
