@@ -37,6 +37,25 @@ float hash(vec3 p) {
   float h = mixIn(mixIn(mixIn(mixIn(mixIn(mixIn(0.0, lo.x), hi.x), lo.y), hi.y), lo.z), hi.z);
   return (h + 4091.0 * (step(h, -0.5) - step(4090.5, h))) * 0.00024443903;
 }
+// Preserve ordinary integer seeds. For other finite floats, move the radix point in exact
+// powers of two until the whole and fractional parts fit in two integer hash inputs.
+// Keep the result below 98304 so even seed * 131 leaves room for pixel coordinates.
+float patternSeed(float seed) {
+  float v = min(abs(seed), 3.40282346e38);
+  if (v < 65536.0 && v == floor(v)) return seed;
+  float exponent = 0.0;
+  for (int i = 0; i < 10; i++) {
+    if (v >= 65536.0) {
+      v *= 0.0000152587890625;
+      exponent += 1.0;
+    } else if (v < 1.0) {
+      v *= 65536.0;
+      exponent -= 1.0;
+    } else break;
+  }
+  float h = hash(vec3(floor(v), fract(v) * 8388608.0, exponent));
+  return sign(seed) * (65536.0 + floor(h * 32768.0));
+}
 // floor(a / b) for b > 0, exactly: a GPU's division may land a hair under a whole quotient, and two GPUs differently
 float wholeDiv(float a, float b) {
   float q = floor(a / b);
@@ -50,7 +69,7 @@ void main() {
   vec4 c = texture2D(uIn, gl_FragCoord.xy / uRes);
   float f = floor(uT * max(uRate, 1.0));
   float size = max(uSize, 0.5);
-  vec2 cell = vec2(wholeDiv(gl_FragCoord.x, size), wholeDiv(gl_FragCoord.y, size)) + floor(uSeed) * vec2(131.0, 71.0);
+  vec2 cell = vec2(wholeDiv(gl_FragCoord.x, size), wholeDiv(gl_FragCoord.y, size)) + patternSeed(uSeed) * vec2(131.0, 71.0);
   float n = hash(vec3(cell, f)) - 0.5;
   float lum = c.a > 0.0 ? dot(c.rgb / c.a, vec3(0.2126, 0.7152, 0.0722)) : 0.0;
   float mids = 1.0 - abs(lum * 2.0 - 1.0) * 0.5;
