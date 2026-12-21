@@ -8,12 +8,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
-import { askedFor, LADDER_BASE, ladderOf, msOf, slotsOf, stepOf, type FileLadder } from '../core/clip-stills.ts';
+import { askedFor, LADDER_BASE, ladderOf, slotsOf, stepOf, type FileLadder } from '../core/clip-stills.ts';
 import { clipStills, clipStrip, stillArgs, stillSource, stripsDir } from '../ops/clip-stills.ts';
 import { createContext } from '../ops/context.ts';
 import { makeProxy } from '../ops/proxy.ts';
 import { tmpProject } from './helpers.ts';
 import { setMemoryCap } from '../ops/memory.ts';
+import { poolState } from '../ops/memory-lease.ts';
 import { holdPlace, proxyDemand } from '../ops/proxy-jobs.ts';
 
 const GOP = 2;
@@ -38,7 +39,7 @@ test('a slot asks for the key frame within it, else a point of a grid that doubl
 test('a scroll asks again for the same times, and a zoom keeps most of what was made', () => {
   const long: FileLadder = { keys: Array.from({ length: 600 }, (_, i) => i * 6), duration: 3600 };
   const at = (perPx: number, shown: [number, number]) =>
-    new Set(slotsOf(long, { width: 3600 / perPx, from: 0, speed: 1, perPx, slot: 50, shown }).map((s) => msOf(s.asked.t)));
+    new Set(slotsOf(long, { width: 3600 / perPx, from: 0, speed: 1, perPx, slot: 50, shown }).map((s) => s.asked.t));
   // scrolled by 3 slots: the slots on screen both times ask for the same times
   const a = at(0.5, [0, 1000]);
   const b = at(0.5, [150, 1150]);
@@ -210,4 +211,204 @@ test('later work waits behind a job a person asked for and while playback is lat
   assert.ok(next, 'an asked job waited behind later work');
   next();
   leave();
+});
+
+function variableClip(colors: number[][], pts: string) {
+  const dir = tmpProject();
+  const src = 'media/variable.mp4';
+  const f = path.join(dir, src);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const frames = Buffer.concat(colors.map((rgb) => Buffer.alloc(32 * 32 * 3, Buffer.from(rgb))));
+  execFileSync(
+    'ffmpeg',
+    [
+      '-v',
+      'error',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgb24',
+      '-s',
+      '32x32',
+      '-r',
+      '100',
+      '-i',
+      'pipe:0',
+      '-vf',
+      'setpts=' + pts,
+      '-fps_mode',
+      'vfr',
+      '-c:v',
+      'libx264',
+      '-g',
+      '1',
+      '-threads',
+      '1',
+      f,
+    ],
+    { input: frames },
+  );
+  return { dir, src, f };
+}
+
+test('all-key VFR stills show the frame on screen between irregular timestamps', async () => {
+  // Yellow, red, green and blue at 0, 40, 170 and 200 ms.
+  const { dir, src, f } = variableClip(
+    [
+      [255, 255, 0],
+      [255, 0, 0],
+      [0, 255, 0],
+      [0, 0, 255],
+    ],
+    '4*N+9*floor(N/2)-floor(N/3)',
+  );
+  const { ladder } = await clipStrip(dir, src);
+  assert.equal(ladder.intra, 15);
+  assert.deepEqual(ladder.keys, [0, 0.04, 0.17, 0.2]);
+  const cases = [
+    [0.039, 0, [1, 1, 0]],
+    [0.04, 0.04, [1, 0, 0]],
+    [0.169, 0.04, [1, 0, 0]],
+    [0.17, 0.17, [0, 1, 0]],
+    [0.18, 0.17, [0, 1, 0]],
+    [0.199, 0.17, [0, 1, 0]],
+    [0.2, 0.2, [0, 0, 1]],
+    [0.25, 0.2, [0, 0, 1]],
+    [0.49, 0.2, [0, 0, 1]],
+  ] as const;
+  const color = (rgb: Buffer) => [...rgb.subarray(0, 3)].map((c) => Number(c > 128));
+  for (const [mid, t, pixel] of cases) {
+    const ask = askedFor(ladder, mid, 0.02);
+    assert.deepEqual(ask, { t, key: true });
+    const rgb = raw(stillArgs(f, ask, 32, 32, undefined));
+    assert.deepEqual(color(rgb), pixel, JSON.stringify({ mid, ask, rgb: [...rgb.subarray(0, 3)] }));
+  }
+  // Both requests used to collapse to 2/15 s. Start each order with a fresh height.
+  const pair = [cases[2], cases[4]];
+  for (const [index, order] of [pair, pair.toReversed()].entries()) {
+    const paths = new Map<number, string>();
+    for (const batch of [order, order.toReversed()]) {
+      const made = await clipStills(
+        dir,
+        path.join(dir, 'out'),
+        src,
+        batch.map(([mid]) => askedFor(ladder, mid, 0.02)),
+        32 + 2 * index,
+      );
+      assert.equal(made.length, 2);
+      for (const [i, still] of made.entries()) {
+        const [, t, pixel] = batch[i]!;
+        assert.equal(still.t, t);
+        assert.deepEqual(color(raw(['-v', 'error', '-i', still.file, '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'])), pixel);
+        if (paths.has(t)) assert.equal(paths.get(t), still.file);
+        paths.set(t, still.file);
+      }
+    }
+    assert.equal(new Set(paths.values()).size, 2);
+  }
+});
+
+test('an all-key VFR clip shows the blue tail even off the average-rate grid', async () => {
+  const { dir, src, f } = variableClip(
+    [
+      [255, 0, 0],
+      [255, 0, 0],
+      [0, 0, 255],
+    ],
+    'N*4+5*floor(N/2)',
+  );
+  const { ladder } = await clipStrip(dir, src);
+  const rate = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0', f], {
+    encoding: 'utf8',
+  });
+  const [num, den] = rate.trim().split('/').map(Number);
+  const avg = num! / den!;
+  assert.equal(ladder.lastFrame, 0.13);
+  assert.ok(ladder.intra);
+  assert.ok(Math.abs(0.13 * avg - Math.round(0.13 * avg)) > 0.01);
+  for (const strip of [ladder, ladderOf([0.13, 0, 0.04], [true, true, true], ladder.duration, avg)]) {
+    const end = askedFor(strip, 0.135, 0.01);
+    const rgb = raw(stillArgs(f, end, 32, 32, undefined));
+    assert.equal(rgb.length, 32 * 32 * 3);
+    assert.ok(rgb[2]! > 220 && rgb[0]! < 25, JSON.stringify({ strip, end, pixel: [...rgb.subarray(0, 3)] }));
+    assert.deepEqual(end, { t: 0.13, key: true });
+  }
+});
+
+test('a closed clip request does not start a decoder', async () => {
+  const dir = project(tmpProject());
+  let calls = 0;
+  const result = await clipStills(dir, path.join(dir, 'out'), 'media/clip.mp4', [{ t: 0, key: true }], 56, {
+    signal: AbortSignal.abort(),
+    tab: async () => {
+      calls++;
+      throw new Error('unexpected decode');
+    },
+  });
+  assert.deepEqual(result, []);
+  assert.equal(calls, 0);
+});
+
+test('seed 2351: switch sources, scroll and zoom, cancel a batch, close and reopen', async () => {
+  const dir = tmpProject();
+  const out = path.join(dir, 'out');
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  const sources = ['media/red.mp4', 'media/blue.mp4'];
+  for (const [i, src] of sources.entries()) {
+    raw([
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      `color=${i ? 'blue' : 'red'}:s=32x32:r=25`,
+      '-frames:v',
+      '4',
+      '-g',
+      '1',
+      '-c:v',
+      'libx264',
+      '-threads',
+      '1',
+      path.join(dir, src),
+    ]);
+  }
+  let seed = 2351;
+  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const held = poolState().held;
+  for (let step = 0; step < 12; step++) {
+    // Shuffle packet order independently of the presentation order and vary the two holds.
+    const pts = [0, 40, 100 + Math.floor(next() * 80), 200];
+    const packetTimes = [pts[2]!, 0, 200, 40].map((t) => t / 1000);
+    const variable = ladderOf(packetTimes, [true, true, true, true], 0.5, 15);
+    for (const ms of [0, 40, pts[2]!, 180, 200, Math.floor(next() * 500)]) {
+      const expected = pts.filter((t) => t <= ms).at(-1)! / 1000;
+      assert.deepEqual(askedFor(variable, ms / 1000, 0.02), { t: expected, key: true });
+    }
+    const index = step % 2;
+    const src = sources[index]!;
+    const { ladder } = await clipStrip(dir, src);
+    const width = 120 + Math.floor(next() * 200);
+    const left = Math.floor((next() * width) / 2);
+    const slots = slotsOf(ladder, { width, from: 0, speed: 1, perPx: ladder.duration / width, slot: 24, shown: [left, width] });
+    const ask = slots.map((s) => s.asked);
+    const cancel = new AbortController();
+    let decoded = 0;
+    const height = 32 + step * 2;
+    await clipStills(dir, out, src, ask, height, {
+      signal: cancel.signal,
+      tab: async () => {
+        decoded++;
+        cancel.abort();
+        throw new Error('closed during decode');
+      },
+    });
+    assert.equal(decoded, 1);
+    assert.equal(poolState().held, held);
+    const [made] = await clipStills(dir, out, src, ask.slice(0, 1), height);
+    assert.ok(made);
+    const rgb = raw(['-v', 'error', '-i', made.file, '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1']);
+    assert.ok(rgb[index * 2]! > 220 && rgb[2 - index * 2]! < 25);
+    assert.equal(poolState().held, held);
+  }
 });

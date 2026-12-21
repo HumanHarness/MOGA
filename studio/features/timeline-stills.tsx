@@ -5,7 +5,7 @@
 // exact grid points; a slot scrolled away before its turn is never sent. One ask at a time for the whole Studio, a
 // batch of one file's stills, made on the server as `later` work (ops/clip-stills.ts): never ahead of what plays.
 import { cleanup, computed, Image, signal, Text, untracked, View, type Signal } from 'nsh';
-import { msOf, nearest, slotsOf, type Asked, type FileLadder, type Slot } from '../../core/clip-stills.ts';
+import { nearest, slotsOf, type Asked, type FileLadder, type Slot } from '../../core/clip-stills.ts';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
 import { base, rpc, viewable } from '../api';
 import { outPath } from '../file-url';
@@ -35,7 +35,7 @@ type Strip = { ladder: FileLadder; width: number; height: number };
 type File = {
   /** its ladder and picture's size: undefined until it comes, null when it cannot have stills */
   strip: Signal<Strip | null | undefined>;
-  /** the stills there are, by the time they show (ms), and their times in order */
+  /** the stills there are, by the time they show (seconds), and their times in order */
   stills: Signal<{ urls: Map<number, string>; times: number[] }>;
   tries: Map<number, number>;
   scope: Win;
@@ -59,7 +59,7 @@ function fileOf(src: string, px: number): File {
   rpc('clip_stills', { src }, file.scope)
     .then((r) =>
       file.strip.set({
-        ladder: { duration: r.duration, lastFrame: r.lastFrame, ...(r.intra ? { intra: r.intra } : { keys: r.keys ?? [] }) },
+        ladder: { duration: r.duration, lastFrame: r.lastFrame, intra: r.intra, keys: r.keys },
         width: r.width,
         height: r.height,
       }),
@@ -102,25 +102,24 @@ async function next() {
   const seen = new Set<number>();
   const batch = [...list.filter((a) => a.key), ...list.filter((a) => !a.key)]
     .filter((a) => {
-      const ms = msOf(a.t);
-      if (seen.has(ms)) return false;
-      seen.add(ms);
+      if (seen.has(a.t)) return false;
+      seen.add(a.t);
       return true;
     })
     .slice(0, ASK);
   asking = true;
   try {
     const r = await rpc('clip_stills', { src: file.src, height: file.px, stills: batch }, file.scope);
-    const got = new Set(r.stills.map((s) => msOf(s.t)));
-    for (const a of batch) if (!got.has(msOf(a.t))) file.tries.set(msOf(a.t), (file.tries.get(msOf(a.t)) ?? 0) + 1);
+    const got = new Set(r.stills.map((s) => s.t));
+    for (const a of batch) if (!got.has(a.t)) file.tries.set(a.t, (file.tries.get(a.t) ?? 0) + 1);
     if (r.stills.length) {
       const prev = untracked(file.stills);
       const urls = new Map(prev.urls);
-      for (const s of r.stills) urls.set(msOf(s.t), `${file.base}/${outPath(s.file)}`);
-      file.stills.set({ urls, times: [...urls.keys()].sort((a, b) => a - b).map((ms) => ms / 1000) });
+      for (const s of r.stills) urls.set(s.t, `${file.base}/${outPath(s.file)}`);
+      file.stills.set({ urls, times: [...urls.keys()].sort((a, b) => a - b) });
     }
   } catch (e) {
-    for (const a of batch) file.tries.set(msOf(a.t), TRIES);
+    for (const a of batch) file.tries.set(a.t, TRIES);
     note('warn', 'studio.clip_stills', { msg: (e as Error).message, data: { src: file.src } });
   } finally {
     asking = false;
@@ -132,10 +131,10 @@ async function next() {
  * neighbour while its own grid point is owed), else none (the bar's colour). */
 function shownIn(f: File, slot: Slot, span: number): string | undefined {
   const s = f.stills();
-  const own = s.urls.get(msOf(slot.asked.t));
+  const own = s.urls.get(slot.asked.t);
   if (own) return own;
   const near = nearest(s.times, slot.asked.t, span);
-  return near === undefined ? undefined : s.urls.get(msOf(near));
+  return near === undefined ? undefined : s.urls.get(near);
 }
 
 /** The stills of a video clip, drawn across its bar behind its icon and name. `start`/`end` are where the bar is drawn
@@ -170,7 +169,7 @@ export function ClipStills(props: { clip: RowClip; x: (t: number) => number; sta
       const left = props.x(props.start());
       const at = props.x(playhead()) - left;
       return slots()
-        .list.filter((x) => !s.urls.has(msOf(x.asked.t)) && (file.tries.get(msOf(x.asked.t)) ?? 0) < TRIES)
+        .list.filter((x) => !s.urls.has(x.asked.t) && (file.tries.get(x.asked.t) ?? 0) < TRIES)
         .sort((a, b) => Math.abs(a.left + a.width / 2 - at) - Math.abs(b.left + b.width / 2 - at))
         .map((x) => x.asked);
     },
