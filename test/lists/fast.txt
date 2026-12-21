@@ -128,6 +128,7 @@ test/engine-download.test.ts
 test/engine-draw.test.ts
 test/engine-history.test.ts
 test/engine-media.test.ts
+test/engine-page-seek.test.ts
 test/engine-preview.test.ts
 test/engine-render.test.ts
 test/engine-session.test.ts
@@ -408,6 +409,7 @@ test/shape-tool-monkey.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
 test/sound-heard.test.ts
+test/source-covers.test.ts
 test/source-packages.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
@@ -483,6 +485,7 @@ test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
 test/tsx-migrate.test.ts
+test/tsx-move-base.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts

@@ -163,6 +163,9 @@ pub trait OutsideRenderer {
     /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.
     fn end_frame(&mut self) {}
 
+    /// Finish any queued writes before the page server exits without dropping CEF on Windows.
+    fn finish_writes(&mut self) {}
+
     /// How many times a page was loaded again to go back in time (a page with `window.seek` is seeked instead).
     fn reloads(&self) -> usize {
         0

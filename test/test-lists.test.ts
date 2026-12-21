@@ -12,7 +12,20 @@ const lists = Object.keys(LISTS) as List[];
 
 test('the two CI groups run every fast test file exactly once', () => {
   const walks = fastGroup('monkey');
-  assert.equal(walks.length, 4);
+  for (const file of [
+    'monkey',
+    'monkey-ways',
+    'monkey-sync',
+    'tsx-sync-monkey',
+    'tsx-ops-monkey',
+    'tsx-tracks-monkey',
+    'convert-monkey',
+    'monkey-cloud',
+    'convert-space',
+  ])
+    assert.ok(walks.includes(`test/${file}.test.ts`), file);
+  assert.ok(fastGroup('other').includes('test/tsx-move-base.test.ts'));
+  assert.equal(new Set([...walks, ...fastGroup('other')]).size, testFiles('fast').length);
   assert.deepEqual([...walks, ...fastGroup('other')].sort(), testFiles('fast'));
   assert.throws(() => fastGroup('unknown'));
 });
