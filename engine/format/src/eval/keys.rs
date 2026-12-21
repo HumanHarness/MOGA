@@ -302,6 +302,16 @@ pub fn sample(keys: &[Key], t: f64) -> f64 {
     let u = ((t - a.at) / span).clamp(0.0, 1.0);
     let p = match &b.ease {
         Ease::Hold => return if t >= b.at { b.value } else { a.value },
+        // Opposite values cancel at the time midpoint. Dividing rounded differences
+        // (e.g. frames 10, 15, 20 at 30 fps) can put u one bit past half, changing a noise seed.
+        Ease::Linear
+            if a.value == -b.value
+                && t > a.at
+                && b.at - a.at >= 1e-9
+                && t == a.at.midpoint(b.at) =>
+        {
+            return 0.0;
+        }
         Ease::Linear => u,
         Ease::Curve(c) => c.at(u),
         Ease::CubicBezier(p) => bezier(u, *p),
@@ -452,6 +462,41 @@ mod tests {
 
     fn k(at: f64, value: f64, ease: Ease) -> Key {
         Key::new(at, value, ease)
+    }
+
+    #[test]
+    fn linear_crossings_preserve_neighbouring_samples_and_authored_values() {
+        let a = 10.0 / 30.0;
+        let b = 20.0 / 30.0;
+        for sign in [-1.0, 1.0] {
+            let keys = [
+                k(a, -sign * 0.25, Ease::Linear),
+                k(b, sign * 0.25, Ease::Linear),
+            ];
+            assert_eq!(sample(&keys, 0.5), 0.0);
+            for t in [0.5_f64.next_down(), 0.5_f64.next_up()] {
+                let expected = sign * (-0.25 + 0.5 * ((t - a) / (b - a)));
+                assert_ne!(expected, 0.0);
+                assert_eq!(sample(&keys, t), expected);
+            }
+            for v in [
+                5.551115123125783e-17,
+                1.0_f64.next_down(),
+                1.0_f64.next_up(),
+            ] {
+                let explicit = [
+                    keys[0].clone(),
+                    k(0.5, sign * v, Ease::Linear),
+                    keys[1].clone(),
+                ];
+                assert_eq!(sample(&explicit, 0.5), sign * v);
+                let ramp = [
+                    k(0.0, 0.0, Ease::Linear),
+                    k(1.0, sign * v * 2.0, Ease::Linear),
+                ];
+                assert_eq!(sample(&ramp, 0.5), sign * v);
+            }
+        }
     }
 
     #[test]

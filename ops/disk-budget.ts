@@ -114,3 +114,26 @@ export function leftBehind(name: string, mtimeMs: number, now = Date.now()): boo
   }
   return /(\.part|\.tmp)$|^\.part-/.test(name) && now - mtimeMs > 60 * 60_000;
 }
+
+/** The timeline may read one burst (roughly three compressed 4K frames) per second across
+ * all windows. Charge before issuing I/O, including failed and cancelled reads. */
+export function frameReadBudget(burst = 8 * MIB, now = () => performance.now()) {
+  let left = burst;
+  let at = now();
+  function available() {
+    const time = now();
+    left = Math.min(burst, left + ((time - at) * burst) / 1000);
+    at = time;
+    return Math.floor(left);
+  }
+  return function begin() {
+    let remaining = available();
+    return (want: number, minimum: number) => {
+      const bytes = Math.min(want, remaining, available());
+      if (bytes < minimum) return 0;
+      left -= bytes;
+      remaining -= bytes;
+      return bytes;
+    };
+  };
+}
