@@ -5,6 +5,9 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHandler, listen } from '../server/http.ts';
+import { AGENT_OPS, OUTSIDE_OPS } from '../agent/toolset.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
@@ -32,6 +35,45 @@ const attr = (id: string, name: string) => {
   const find = (els: any[]): any => els.map((e) => (e.id === id ? e : find(e.children))).find(Boolean);
   return find(parseTsx(fs.readFileSync(file, 'utf8')).root)?.attrs[name];
 };
+
+test('one undo restores both the chain and the boxes, including the first placement', async () => {
+  const path = 'compositions/layers.tsx';
+  const layer = 'title';
+  const node = 'title-glow';
+  const graph = file.replace('.tsx', '.graph.json');
+  const pair = () => [fs.readFileSync(file, 'utf8'), fs.existsSync(graph) ? fs.readFileSync(graph, 'utf8') : null];
+  for (const saved of [false, true]) {
+    if (saved) await run('place_nodes', { path, layer, at: { [node]: { x: 840, y: 50 } } });
+    const before = pair();
+    const at = { [node]: { x: 360, y: 50 }, 'title-shadow': { x: 610, y: 50 } };
+    await run('write_tsx_nodes', { path, layer, edit: { edit: 'order', node, after: 'title-draw' }, at });
+    assert.match(attr(node, 'in'), /title-draw/);
+    assert.match(attr('title-shadow', 'in'), /title-glow/);
+    const after = pair();
+    const boxes = JSON.parse(after[1]!).layers.title.nodes;
+    assert.deepEqual(boxes[node], at[node]);
+    assert.deepEqual(boxes['title-shadow'], at['title-shadow']);
+    await run('undo', {});
+    assert.deepEqual(pair(), before);
+    await run('redo', {});
+    assert.deepEqual(pair(), after);
+    await run('undo', {});
+  }
+  await run('undo', {});
+});
+
+test('an effect card still inserts without a placement and one undo removes it', async () => {
+  const before = fs.readFileSync(file, 'utf8');
+  await run('write_tsx_nodes', {
+    path: 'compositions/layers.tsx',
+    layer: 'title',
+    edit: { edit: 'add', node: { id: 'glow1', tag: 'Glow', attrs: { radius: '{8}' } }, inputs: ['title-draw'] },
+  });
+  assert.match(attr('glow1', 'in'), /title-draw/);
+  assert.match(attr('title-shadow', 'in'), /glow1/);
+  await run('undo', {});
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
 
 test('history keeps the TSX compositions, in folders too, and their graph.json', () => {
   const t = history.tracked(ctx.project);
@@ -247,4 +289,88 @@ test('a later remote change to the same TSX attribute, or a broken source, is ne
   peer(broken);
   await assert.rejects(go('redo'), /nothing to redo/);
   assert.equal(fs.readFileSync(source, 'utf8'), broken);
+});
+
+test('a refused graph replacement leaves the chain, positions and undo cursor intact', async (t) => {
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  const file = path.join(dir, 'compositions/layers.tsx');
+  fs.copyFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), file);
+  const run = (name: string, input: Record<string, unknown>) => registry.run(name, input, ctx);
+  const rel = 'compositions/layers.tsx';
+  const layer = 'title';
+  const graph = file.replace('.tsx', '.graph.json');
+  const pair = () => [fs.readFileSync(file), fs.existsSync(graph) ? fs.readFileSync(graph) : null];
+  history.checkpoint(ctx.project);
+  const original = pair();
+  for (const saved of [false, true]) {
+    if (saved) await run('place_nodes', { path: rel, layer, at: { 'title-glow': { x: 800, y: 10 } } });
+    const before = pair();
+    const head = history.head(ctx.project)?.id;
+    const rename = fs.renameSync;
+    let changed = false;
+    try {
+      fs.renameSync = (from, to) => {
+        if (to === graph && String(from).includes('.moga-')) {
+          changed = !fs.readFileSync(file).equals(before[0]!);
+          throw new Error('graph replacement refused');
+        }
+        rename(from, to);
+      };
+      await assert.rejects(
+        run('write_tsx_nodes', { path: rel, layer, edit: { edit: 'order', node: 'title-glow', after: 'title-draw' }, at: { 'title-glow': { x: 350, y: 20 } } }),
+        /graph replacement refused/,
+      );
+    } finally {
+      fs.renameSync = rename;
+    }
+    assert.ok(changed);
+    assert.deepEqual(pair(), before);
+    assert.equal(history.head(ctx.project)?.id, head);
+    if (saved) {
+      await run('undo', {});
+      assert.deepEqual(pair(), original);
+      await run('redo', {});
+      assert.deepEqual(pair(), before);
+      await run('undo', {});
+    }
+  }
+});
+
+test('CLI and HTTP save the same splice, and the operation stays outside the MCP tool set', async (t) => {
+  const name = 'write_tsx_nodes';
+  assert.ok(!AGENT_OPS.has(name) && !OUTSIDE_OPS.has(name));
+  const input = {
+    path: 'compositions/layers.tsx',
+    layer: 'title',
+    edit: { edit: 'order', node: 'title-glow', after: 'title-draw' },
+    at: { 'title-glow': { x: 350, y: 20 } },
+  };
+  const save = () => {
+    const dir = tmpProject();
+    fs.copyFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), path.join(dir, input.path));
+    return dir;
+  };
+  const cli = save();
+  execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), name, '--project', cli, '--input', JSON.stringify(input), '--json'], {
+    env: { ...process.env, MOGA_ANALYTICS: '0', MOGA_FILE_MANAGER: 'off' },
+    windowsHide: true,
+  });
+  const http = save();
+  const c = createContext(http);
+  t.after(() => c.renderer.close());
+  const server = await listen(createHandler(c.project, { registry, ctx: c }));
+  try {
+    const port = (server.address() as { port: number }).port;
+    const response = await fetch(`http://127.0.0.1:${port}/api/ops/${name}`, { method: 'POST', body: JSON.stringify(input) });
+    assert.ok(response.ok, await response.text());
+    for (const f of [input.path, 'compositions/layers.graph.json']) {
+      assert.deepEqual(fs.readFileSync(path.join(cli, f)), fs.readFileSync(path.join(http, f)));
+    }
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(http, 'compositions/layers.graph.json'), 'utf8')).layers.title.nodes, input.at);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });
