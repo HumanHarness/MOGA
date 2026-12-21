@@ -8,12 +8,12 @@ import { runInNewContext } from 'node:vm';
 import { marketStageTarget, readLayer } from '../../studio/features/market-stage-target.ts';
 
 // Execute the real controller up to the JSX boundary. Fake time and the WebView only.
-function fragment(file, start, end) {
+function fragment(file, start, end, prefix = '', suffix = '') {
   const text = readFileSync(new URL('../../' + file, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const a = text.indexOf(start);
   const b = text.indexOf(end, a);
   assert.ok(a >= 0 && b > a, file);
-  return stripTypeScriptTypes(text.slice(a, b));
+  return stripTypeScriptTypes(prefix + text.slice(a, b) + suffix);
 }
 const body = fragment('studio/features/market-stage.tsx', '  let web: WebViewRef', '  const meta =');
 const item = { package: { name: '@moga/backgrounds' }, kind: 'layer', name: 'dot-field' };
@@ -828,4 +828,101 @@ test('packaged page drawer uses an opaque frame and cancels a pending clock on d
   assert.equal((await pending).errors.length, 1);
   assert.equal(removed, 2);
   assert.equal((await drawer.draw([wanted], 5000)).errors.length, 1);
+});
+
+test('a late or duplicate worker response closes every unclaimed bitmap', async () => {
+  const me = {};
+  const drawing = new Map();
+  const handler = fragment('runtime/engine-worker.ts', 'me.onmessage = async', "  if ('moga' in m && m.moga === 'open')", '', '};');
+  runInNewContext(handler, { me, drawing });
+  let closed = 0;
+  const reply = () => me.onmessage({ data: { moga: 'pages-drawn', id: 7, drawn: [{ bitmap: { close: () => closed++ } }], errors: [] } });
+  let received = 0;
+  drawing.set(7, () => received++);
+  await reply();
+  assert.deepEqual([received, closed, drawing.size], [1, 0, 0]);
+  await reply();
+  assert.equal(closed, 1);
+});
+
+test('a replaced drawer or failed transfer releases pixels and answers the worker', async () => {
+  const body = fragment('runtime/engine-client.ts', "        if (m.moga === 'draw-pages')", "        if (m.moga === 'time'", '(m) => {', '}');
+  for (const replace of [true, false]) {
+    let closed = 0;
+    const replies = [];
+    const pending = Promise.withResolvers();
+    const ctx = {
+      drawer: {},
+      shim: '',
+      drawPages: () => pending.promise,
+      worker: {
+        postMessage: (m) => {
+          if (m.drawn.length) throw new Error('transfer failed');
+          replies.push(m);
+        },
+      },
+    };
+    const send = runInNewContext(body, ctx);
+    send({ moga: 'draw-pages', id: 8, pages: [{ key: 'device' }] });
+    if (replace) ctx.drawer = {};
+    pending.resolve({ drawn: [{ bitmap: { close: () => closed++ } }], errors: [] });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(closed, 1);
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].id, 8);
+    assert.equal(replies[0].errors[0].key, 'device');
+  }
+});
+
+test('the device clock drops a late bitmap on timeout or a failed send', async () => {
+  const text = readFileSync(new URL('../../runtime/engine-pages.ts', import.meta.url), 'utf8');
+  const body = stripTypeScriptTypes(text).replaceAll('export ', '');
+  for (const fail of [true, false]) {
+    let closed = 0;
+    const port = {
+      close() {
+        closed++;
+      },
+      postMessage() {
+        if (fail) throw new Error('port closed');
+      },
+    };
+    class Channel {
+      port1 = port;
+      port2 = { close() {} };
+    }
+    const createElement = () => ({
+      style: {},
+      setAttribute() {},
+      getContext() {
+        return {};
+      },
+      appendChild() {},
+      remove() {},
+    });
+    const drawer = runInNewContext(body + 'pageDrawer', {
+      document: { createElement, body: { appendChild() {} } },
+      MessageChannel: Channel,
+      performance,
+      setTimeout,
+      clearTimeout,
+    })(() => assert.fail('URL resolution'), 'clock()', '<!doctype html>');
+    const wanted = { key: 'x', src: 'packages/@moga/product-ui/pages/device-3d.html', css: [80, 60], width: 80, height: 60, frame: 1, owed: true };
+    const answer = await drawer.draw([wanted], 1);
+    assert.equal(answer.errors.length, 1);
+    assert.equal(closed, 1);
+    let dropped = 0;
+    port.onmessage({
+      data: {
+        frame: 1,
+        bitmap: {
+          close() {
+            dropped++;
+          },
+        },
+      },
+    });
+    assert.equal(dropped, 1);
+    drawer.dispose();
+  }
 });

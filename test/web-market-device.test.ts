@@ -51,8 +51,10 @@ test('the isolated Marketplace device delivers visible, changing pixels and rele
         bitmap.close();
         return g.getImageData(0, 0, 430, 250).data;
       };
+      const opening = await sample(3);
       const a = await sample(30);
       const b = await sample(120);
+      const back = await sample(30);
       const iframe = document.querySelector('iframe')!;
       const isolated = iframe.contentDocument === null && iframe.getAttribute('sandbox') === 'allow-scripts';
       drawer.dispose();
@@ -64,10 +66,23 @@ test('the isolated Marketplace device delivers visible, changing pixels and rele
         if (b[i]! > 128) second++;
         if (Math.abs(a[i]! - b[i]!) > 128) changed++;
       }
-      return { first, second, changed, isolated, released: !document.querySelector('iframe,canvas') };
+      const alpha = (data: Uint8ClampedArray) => data.reduce((max, v, i) => (i % 4 === 3 ? Math.max(max, v) : max), 0);
+      const marker = back.slice(-430 * 4, -430 * 4 + 32 * 4);
+      return {
+        opening: alpha(opening),
+        stable: alpha(a),
+        marker: alpha(marker),
+        back: back.every((v, i) => Math.abs(v - a[i]!) <= 1),
+        first,
+        second,
+        changed,
+        isolated,
+        released: !document.querySelector('iframe,canvas'),
+      };
     },
     { html: read('engine/library/product-ui/pages/device-3d.html'), shim: read('engine/src/outside/shim.js') },
   );
+  assert.ok(result.opening > 0 && result.opening < 255 && result.stable === 255 && result.marker === 0 && result.back, JSON.stringify(result));
   assert.ok(result.isolated && result.released);
   assert.ok(result.first > 1000 && result.second > 1000 && result.changed > 100, JSON.stringify(result));
 });
