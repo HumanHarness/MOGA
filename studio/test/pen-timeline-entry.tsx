@@ -29,7 +29,7 @@ const waits = signal(0);
 const ok = (result: unknown) => Response.json({ ok: true, result });
 const file = (name = path) => {
   const root = [name === empty ? { ...history[0], id: 'empty' } : history[at]];
-  return ok({ tree: { $tsx: 1, tops: [], form: 'value', root }, text: JSON.stringify(root), lines: [] });
+  return ok({ origin: name, tree: { $tsx: 1, tops: [], form: 'value', root }, text: JSON.stringify(root), lines: [] });
 };
 const transport = globalThis.fetch;
 globalThis.fetch = async (url, init) => {

@@ -31,7 +31,8 @@ import { MiddleText } from '../ui/middle-text';
 import { ColorValue } from '../ui/color';
 import { colorOf, tokenTitle } from './choices';
 import { NumberField } from '../ui/scrub';
-import { keyAdapter, keyDraft, keyHeld, valueAt } from './held-key';
+import { keyAdapter, keyDraft, valueAt } from './held-key';
+import { held } from './held-stage';
 import { EASES, easeName, stepOf } from './param-rows';
 import { Picker } from '../ui/select';
 import { togglesOne } from '../ui/held';
@@ -485,8 +486,8 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
   };
   const id = `timeline-key-value-${element}-${name}`;
   function commit(value: string | number) {
-    keyHeld().hold(a, value);
-    void keyHeld().commit(a.key);
+    held().hold(a, value);
+    void held().commit(a.key);
   }
   if (props.param.type === 'color') {
     const color = () => String(v() ?? '');
@@ -500,7 +501,7 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
           title={color().startsWith('{') ? tokenTitle(color()) : color()}
           presets={[]}
           outputFormat="hex"
-          onMove={(c) => keyHeld().hold(a, c)}
+          onMove={(c) => held().hold(a, c)}
           onChange={commit}
         />
       </View>
@@ -517,7 +518,7 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
         max={props.param.max ?? 1e6}
         step={numberPrecision(props.param.prop, stepOf(props.param)).step}
         decimals={numberPrecision(props.param.prop, stepOf(props.param)).decimals}
-        onChange={(n) => keyHeld().hold(a, n)}
+        onChange={(n) => held().hold(a, n)}
         onEnd={commit}
         label={paramLabel(props.param, tagOf(props.row))}
         testID={id}
@@ -602,11 +603,11 @@ export function KeyPopover(props: { x: (t: number) => number }) {
             max={key()!.param.max ?? 1e6}
             step={numberPrecision(key()!.param.prop, stepOf(key()!.param)).step}
             decimals={numberPrecision(key()!.param.prop, stepOf(key()!.param)).decimals}
-            onChange={(n) => keyHeld().hold(a(), n)}
+            onChange={(n) => held().hold(a(), n)}
             onEnd={(n) => {
               const x = a();
-              keyHeld().hold(x, n);
-              void keyHeld().commit(x.key);
+              held().hold(x, n);
+              void held().commit(x.key);
             }}
             label={paramLabel(key()!.param, key()!.p.tag)}
             testID="timeline-key-pop-value"

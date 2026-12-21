@@ -10,7 +10,7 @@ import { PRECISE, scrubCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { composition, playhead, refresh, selection, timeline } from '../store';
 import { here, scoped } from '../scope';
-import { heldField } from './held-timing';
+import { heldField } from './held-stage';
 import { picksOf } from './feedback';
 import { layerFocus } from './layer-focus';
 import { fitOf, type Crop } from './crop-fit';

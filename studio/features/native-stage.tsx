@@ -10,7 +10,7 @@
 import { cleanup, gpuView, signal, untracked, type WebViewRef } from 'nsh';
 import { nearestOver } from '../../core/near.ts';
 import { pickAnswer, pointUnder, type Under } from '../../core/pick-under.ts';
-import type { PreviewBox } from '../../core/preview-boxes.ts';
+import { drawnBoxes, followedBoxes, type PreviewBox } from '../../core/preview-boxes.ts';
 import type { EngineViewpoint } from '../../core/viewpoint.ts';
 import { picks, type Box, type Outline } from '../../runtime/region.ts';
 import { base, rpc, server } from '../api';
@@ -158,25 +158,6 @@ function sourceUrl(m: Msg): string {
 const frameOf = (s: number, r: Rate) => Math.max(0, Math.floor((s * r.num) / r.den + 1e-6));
 const secondsOf = (f: number, r: Rate) => (f * r.den) / r.num;
 
-/** Boxes as the engine answers them, each as the box around its corners. */
-const toBoxes = (got: EngineBox[]) =>
-  got
-    // drawn, on the frame or on the canvas around it (preview-view.ts)
-    .filter((b) => b.drawn ?? b.visible)
-    .map((b) => {
-      const xs = b.quad.map((q) => q[0]),
-        ys = b.quad.map((q) => q[1]);
-      const x = Math.min(...xs),
-        y = Math.min(...ys);
-      // the box as drawn (turned, through a camera) goes along: the transform box's edge and handles are drawn from it
-      return {
-        id: b.id,
-        box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
-        frame: b,
-        within: b.within ?? [],
-      };
-    });
-
 /** One engine stage, spoken to as a stage page is: `attach` gets what takes its messages (as a web view's ref takes
  * them, `postMessage` of a JSON string), `release` gets it back when the view goes, and each answer comes to `onMessage`
  * as the page's would. The preview's stage is one; the compare's versions and the Hub's preview are others, each with
@@ -263,19 +244,14 @@ export function EngineView(props: {
     rate: rate(),
   });
   const owners = () => meta?.pickable ?? {};
-  const withScenes = (got: { id: string; box: Box; frame: PreviewBox }[]) =>
-    got.flatMap(({ id, box, frame }) => {
-      const p = follow.find((f) => f.layer === id);
-      return p ? [{ scene: p.scene, layer: id, box, frame }] : [];
-    });
-  /** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
-  const boxesAt = async (seconds: number, ids: string[]) => (meta && ids.length ? toBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : []);
+  const boxesAt = async (seconds: number, ids: string[]) =>
+    meta && ids.length ? drawnBoxes(await ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })) : [];
   /** The followed elements' boxes now, said with the viewpoint they were measured from. */
   const sayFollowed = async () => {
     const ids = follow.map((p) => p.layer);
     if (!meta || !ids.length) return say({ type: 'boxes', t: now, boxes: [] });
     const got = await askSeen<EngineBox[]>({ op: 'boxes', at: at(now), ids });
-    say({ type: 'boxes', t: now, boxes: withScenes(toBoxes(got.answer)), viewpoint: got.viewpoint });
+    say({ type: 'boxes', t: now, boxes: followedBoxes(drawnBoxes(got.answer), follow), viewpoint: got.viewpoint });
   };
   /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
   const drawnAt = async (seconds: number) =>
@@ -520,7 +496,11 @@ export function EngineView(props: {
       })}
       onTime={bind((d: { t: number; boxes?: EngineBox[]; viewpoint?: number }) => {
         now = d.t;
-        say(d.boxes && follow.length ? { type: 'time', t: d.t, boxes: withScenes(toBoxes(d.boxes)), viewpoint: d.viewpoint ?? 0 } : { type: 'time', t: d.t });
+        say(
+          d.boxes && follow.length
+            ? { type: 'time', t: d.t, boxes: followedBoxes(drawnBoxes(d.boxes), follow), viewpoint: d.viewpoint ?? 0 }
+            : { type: 'time', t: d.t },
+        );
       })}
       onAnswer={bind(answered)}
       onTuned={bind(async (d: { error?: string }) => {

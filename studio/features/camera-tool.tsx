@@ -299,19 +299,14 @@ export function cameraRelease(): boolean {
   if (d.move) void dropCamera();
   // let go before the rig was read: nothing was drawn, and the camera filming then is moved as the drag said
   else if (d.to) {
-    const [w, to] = [here(), d.to];
-    Promise.all([rigs.get(d)!, abouts.get(d) ?? null])
-      .then(([r, about]) => {
-        if (r.orient === 'path') throw new Error(tr('timeline.camera_path_edit'));
-        // the camera the rig read, by name: whichever films at d.at when the write lands may be another by then (an
-        // undo, an agent or an MCP client moved a cut meanwhile; formal/frame-gesture NamedCamera), about this drag's
-        // own point
-        return op('move_camera', { composition: d.composition, camera: r.camera, at: d.at, ...moveOf({ ...d, about }, r, to) }, w);
-      })
-      .then(
-        () => void w.run(refresh),
-        (e: unknown) => w.run(() => tell(errorWords(e))),
-      );
+    const to = d.to;
+    const pending = Promise.all([rigs.get(d)!, abouts.get(d) ?? null]).then(([rig, about]) => {
+      if (rig.orient === 'path') throw new Error(tr('timeline.camera_path_edit'));
+      return { rig, move: moveOf({ ...d, about }, rig, to) };
+    });
+    // Commit now, before the answer can arrive over a newer drag.
+    holdCamera(d, pending);
+    void dropCamera();
   }
   return true;
 }

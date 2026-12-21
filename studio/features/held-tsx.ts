@@ -5,9 +5,7 @@ import { instanceAttrs } from '../../core/tsx-inputs.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { untracked } from 'nsh';
 import { scoped } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
-import { tune, untune } from './preview-stage';
+import { held, picture, type Adapter } from './held-stage';
 import { editTsx, tsxState } from './tsx-open';
 
 /** What is held on each value, by layer/node/attr, shown at once in its row. */
@@ -36,9 +34,8 @@ export function tsxHeld(at: TsxValueAt): Adapter {
       const { [key]: _, ...rest } = x;
       return rest;
     });
-  return {
+  return picture({
     key: `tsx:${key}`,
-    frame: 'tuned',
     // the value as the file has it: letting go at it writes nothing
     doc: () => {
       if (!at.layer) {
@@ -58,7 +55,7 @@ export function tsxHeld(at: TsxValueAt): Adapter {
     },
     draw: (v) => {
       tsxDrafts.update((d) => ({ ...d, [key]: v }));
-      tune(tuneId, at.attr, v);
+      return [tuneId, at.attr, v];
     },
     write:
       at.write ??
@@ -68,15 +65,13 @@ export function tsxHeld(at: TsxValueAt): Adapter {
             ? { set: { ...(at.guard ? { guard: 'control' as const, expected: at.guard.expected } : {}), element: at.node, attr: at.attr, value: at.source(v) } }
             : { layer: at.layer, edit: { edit: 'value', node: at.node, attr: at.attr, value: at.source(v) } },
         )),
-    settle: (written) => untune(written),
     drop: (v) => {
       if (untracked(tsxDrafts)[key] === v) forget();
     },
     undraw: () => {
       forget();
-      void untune();
     },
-  };
+  });
 }
 
 /** What a value shows now: what is held on it, or undefined for the file's own. */
