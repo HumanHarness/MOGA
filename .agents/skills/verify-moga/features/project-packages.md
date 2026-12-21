@@ -31,3 +31,4 @@ Studio: the 素材市场 rail switch → 工程 (beside 素材): project cards w
 - A MOGA from before project packages refuses one when it reads it; the Hub keeps them out of searches with no kind for that reason. Do not make projects appear in a default search.
 - Only media a composition uses (`mediaUsed`) are packed: footage only a component's code loads by its own path is left out and listed in `skipped`.
 - A composition that does not compile stops packing, since what it uses cannot be known.
+- Check a picture named only by a shader in a package with `node --test --test-name-pattern="package reopens a shader" test/project-packages.test.ts`. The reopened composition must compile, its picture must match byte for byte and an unused picture must stay behind.

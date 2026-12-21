@@ -1,10 +1,9 @@
 // Model-checks formal/extension/Grant.tla (what an extension may still do while its access ends: ops/extension-access.ts,
 // ops/extensions.ts, ops/registry/extensions.ts) with TLC; formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
 check(
-  path.dirname(new URL(import.meta.url).pathname),
+  import.meta.dirname,
   'Grant',
   {
     Grant: 'pass',
@@ -16,6 +15,15 @@ check(
     Revive: 'DecidedByGrant violated',
   },
   [
+    {
+      module: 'Budget',
+      expect: {
+        Budget: 'pass',
+        CpuOnly: 'ShortCall violated',
+        WallOnly: 'OffCpu violated',
+        Relaxed: 'OverBudget violated',
+      },
+    },
     // An open panel (ops/panel/host.ts) while the file, its code and its access change under the hand.
     {
       module: 'Panel',
