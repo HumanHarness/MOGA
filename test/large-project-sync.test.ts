@@ -92,7 +92,12 @@ async function compilesAlike(dir: string) {
   for (const name of p.compositionNames) {
     const rel = `compositions/${name}.tsx`;
     // the compiler names a nested composition by its path on this computer
-    const here = async (d: string) => JSON.parse(JSON.stringify(await compileTsx(d, rel)).replaceAll(JSON.stringify(d).slice(1, -1), '<dir>'));
+    const here = async (d: string) =>
+      JSON.parse(
+        JSON.stringify(await compileTsx(d, rel))
+          .replaceAll(JSON.stringify(d).slice(1, -1), '<dir>')
+          .replaceAll(JSON.stringify(d.split(path.sep).join('/')).slice(1, -1), '<dir>'),
+      );
     const [mine, theirs] = await Promise.all([here(p.dir), here(dir)]);
     assert.deepEqual(theirs.diagnostics, [], `${label}: ${name} compiles`);
     assert.deepEqual(theirs, mine, `${label}: ${name} compiles as on the saving folder`);
