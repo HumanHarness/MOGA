@@ -2,7 +2,7 @@
 // stage, written once as the hand lets go, and drawn as written until the stage has loaded the write, so the old value
 // never shows in between. Every value goes through one table (HELD), checked on each move, as live sync's link is
 // (ops/live-link.ts). Kept free of the UI so the rules can be tested alone (test/held-value.test.ts) and replayed from the
-// model (formal/held/Held.tla, formal/held/replay.mjs). What a value draws and writes is its adapter's (held-param.ts).
+// model (formal/held/Held.tla). Studio controls use held-stage.ts to bind their adapters to the window.
 // Design: docs/decisions/studio.md#held-values.
 import { machine } from '../../core/machine.ts';
 import { sameValue } from './value-tune.ts';
@@ -43,6 +43,61 @@ export type Adapter = {
   /** The row and the stage show the document's value again, now. */
   undraw(): void;
 };
+
+export type Overrides = Record<string, Record<string, unknown>>;
+// A single property merges with pending changes on the same element. A set replaces the previous preview.
+type Change = [element: string, prop: string, value: unknown] | Overrides;
+export type PictureEdit = Pick<Adapter, 'key' | 'doc' | 'write' | 'drop' | 'undraw'> & {
+  draw(v: unknown): Change | null;
+  /** A released draft now follows the pending write, including a write restored by cancelling a later drag. */
+  onSubmit?(): void;
+  refresh?(): Promise<unknown>;
+};
+
+/** Bind all of one window's picture edits to its stage. An older failed write must never clear a newer preview. */
+export function pictures(stage: { run<T>(f: () => T): T; show(change: Change): void; release(written?: Promise<boolean>): Promise<void> }) {
+  let owner: PictureEdit | undefined;
+  function picture(edit: PictureEdit, recording = false): Adapter {
+    return {
+      key: edit.key,
+      frame: 'tuned',
+      doc: () => stage.run(edit.doc),
+      draw: (v) =>
+        stage.run(() => {
+          const change = edit.draw(v);
+          if (change === null) return;
+          owner = edit;
+          stage.show(change);
+        }),
+      write: async (v) => stage.run(() => edit.write(v)),
+      settle: async (written) => {
+        if (edit.onSubmit) stage.run(edit.onSubmit);
+        // Apply rewinds a recording. Its last sample must not mask all the new keyframes.
+        const drawn = owner === edit ? stage.run(() => stage.release(recording ? undefined : written)) : undefined;
+        if (owner === edit) owner = undefined;
+        try {
+          if ((await written) && edit.refresh) await stage.run(edit.refresh);
+        } finally {
+          await drawn;
+        }
+      },
+      drop: (v) => stage.run(() => edit.drop(v)),
+      undraw: () =>
+        stage.run(() => {
+          edit.undraw();
+          if (owner !== edit) return;
+          owner = undefined;
+          void stage.release();
+        }),
+    };
+  }
+  function remove(key: string, written: Promise<boolean>) {
+    if (owner?.key !== key) return;
+    owner = undefined;
+    void stage.release(written);
+  }
+  return { picture, remove };
+}
 
 /** A value not idle: its state, adapter, the value drawn, which hold it is, and the write sent for it (kept until it is
  * idle again, so a hold started over it and cancelled goes back to it). */
@@ -97,7 +152,9 @@ export function holder(log: (msg: string) => void = console.error) {
       () => void (sent.back = true),
     );
     const now = () => entries.get(a.key) === e && e.seq === mine;
-    const back = a.settle(written);
+    const back = a.settle(written).catch((error: unknown) => {
+      log('held preview failed: ' + (error instanceof Error ? error.message : String(error)));
+    });
     written.then(
       (ok) => {
         if (!now() || e.st !== 'writing') return;

@@ -102,3 +102,21 @@ export function boundsOf(qs: readonly Quad[]): { x0: number; y0: number; x1: num
     ys = qs.flatMap((q) => q.map((p) => p[1]));
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
+
+/** Both engine stages use the bounds for picking and keep the exact corners and coordinate spaces for editing. */
+export function drawnBoxes(boxes: PreviewBox[]) {
+  return boxes
+    .filter((b) => b.drawn ?? b.visible)
+    .map((frame) => {
+      const { x0, y0, x1, y1 } = boundsOf([frame.quad]);
+      return { id: frame.id, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, frame, within: frame.within ?? [] };
+    });
+}
+
+/** Only followed elements send their full geometry to the Studio, in drawing order. */
+export function followedBoxes(boxes: ReturnType<typeof drawnBoxes>, follow: { scene: string; layer: string }[]) {
+  return boxes.flatMap(({ id, box, frame }) => {
+    const p = follow.find((f) => f.layer === id);
+    return p ? [{ scene: p.scene, layer: id, box, frame }] : [];
+  });
+}

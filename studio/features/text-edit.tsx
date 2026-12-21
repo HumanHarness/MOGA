@@ -19,7 +19,7 @@ import { scoped } from '../scope';
 import { TextField } from '../ui/field';
 import { shown } from '../shortcuts';
 import type { Picked } from './geometry-queries';
-import { held } from './held-param';
+import { held } from './held-stage';
 import { holdTsx, setTsx, tsxHeld, type TsxValueAt } from './held-tsx';
 import { viewOnlyNow } from './read-only';
 import { tsxOpen } from './tsx-open';

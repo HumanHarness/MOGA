@@ -18,6 +18,7 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { checkpoint, head } from '../ops/history.ts';
 import { forgetMemos } from '../ops/memo.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
 import { lanes, overlapIn, type Lane } from '../core/tsx-tracks.ts';
@@ -296,10 +297,33 @@ async function walk(seed: number) {
   const read = () => fs.readFileSync(file, 'utf8');
   const ran: string[] = [];
   try {
+    // Change only the video source between press and release, preserving every clock.
+    // The same overwrite with a fresh base must work, so a blanket refusal cannot pass.
+    const target = seed % 2 ? 'a' : 'b';
+    const original = read();
+    const old = checkpoint(ctx.project);
+    const changed = parseTsx(original);
+    const video = changed.root[0]!.children[0]!.children.find((e) => e.id === target)!;
+    video.attrs.src = JSON.stringify(`media/other-${seed}.mp4`);
+    fs.writeFileSync(file, printTsx(changed));
+    const fresh = checkpoint(ctx.project);
+    const current = read();
+    const input = { composition: 'film', elements: ['b'], by: -1 - Math.floor(random(seed * 2354)() * 120), overwrite: true };
+    await assert.rejects(registry.run('move_elements', { ...input, base: old }, ctx), { code: 'timeline/changed' });
+    assert.equal(head(ctx.project)?.id, fresh);
+    assert.equal(read(), current);
+    await registry.run('move_elements', { ...input, base: fresh }, ctx);
+    assert.notEqual(read(), current);
+    ran.push(target === 'a' ? 'target-source' : 'moving-source');
+    await registry.run('undo', {}, ctx);
+    assert.equal(read(), current);
+    fs.writeFileSync(file, original);
+    checkpoint(ctx.project);
     for (let k = 0; k < STEPS; k++) {
       const before = read();
       const step = pickStep(r, parseTsx(before));
       const what = `seed ${seed} step ${k}: ${step.op} ${JSON.stringify(step.input)}`;
+      const base = step.op === 'move_elements' ? checkpoint(ctx.project) : undefined;
       let taken = true;
       try {
         await registry.run(step.op, { composition: 'film', ...step.input }, ctx);
@@ -343,6 +367,23 @@ async function walk(seed: number) {
       across(parseTsx(before), parseTsx(after), step, what);
       if (keysAcross(parseTsx(before), parseTsx(after), step, what) && KEYS.has(step.op)) ran.push('key-outside');
       if (after === before) continue;
+      // Duplicate delivery of a move whose source changed must leave the first write as the only undo step.
+      if (base) {
+        const id = (step.input.elements as string[])[0];
+        const clip = (s: string) =>
+          lanes(parseTsx(s))
+            .flatMap((l) => l.clips)
+            .find((c) => c.id === id);
+        const was = clip(before),
+          now = clip(after);
+        if (was && now && (was.from !== now.from || was.track !== now.track)) {
+          const version = head(ctx.project)?.id;
+          await assert.rejects(registry.run('move_elements', { composition: 'film', ...step.input, base }, ctx), { code: 'timeline/changed' }, what);
+          assert.equal(head(ctx.project)?.id, version, what);
+          assert.equal(read(), after, what);
+          ran.push('duplicate');
+        }
+      }
       await registry.run('undo', {}, ctx);
       assert.equal(read(), before, `${what}: undo did not put back the file before it`);
       await registry.run('redo', {}, ctx);
@@ -388,6 +429,9 @@ if (ONLY === null)
       'delete_keyframes',
       'key-outside',
       'past-end',
+      'duplicate',
+      'target-source',
+      'moving-source',
     ])
       assert.ok(seen.has(op), `no walk took a ${op}`);
   });

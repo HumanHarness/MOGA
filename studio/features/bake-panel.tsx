@@ -11,7 +11,7 @@ import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { NumberField } from '../ui/scrub';
 import { errorWords } from './error-words';
-import { held } from './held-param';
+import { held } from './held-stage';
 import { viewOnlyNow } from './read-only';
 import { editTsx, tsxState } from './tsx-open';
 
