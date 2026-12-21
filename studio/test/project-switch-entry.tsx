@@ -14,12 +14,15 @@ async function probe() {
   const cache: string[] = [];
   let released = false;
   let revealed = 0;
-  const late = Promise.withResolvers<string[]>();
+  let deliver!: (names: string[]) => void;
+  const late = new Promise<string[]>((resolve) => {
+    deliver = resolve;
+  });
   const old = watchCache(
     1,
     (_, signal) => {
       signal.addEventListener('abort', () => (released = true));
-      return late.promise;
+      return late;
     },
     (value) => cache.push(value ? 'sample' : 'clear'),
     scope,
@@ -42,7 +45,7 @@ async function probe() {
     if (tsxState().text || current === first) throw new Error('late response reached the new project');
     tsxEvent({ type: 'read', n: current, text: 'new', tree });
   });
-  late.resolve(['a']);
+  deliver(['a']);
   await new Promise((resolve) => setTimeout(resolve, 0));
   old.sample(batch);
   old.close();
