@@ -13,11 +13,11 @@ Reuse == /\ identity = 1 /\ identity' = 2 /\ version' = version+1
          /\ UNCHANGED <<gesture, path, supplied, wrong, written>>
 Refresh == /\ supplied' = version
            /\ UNCHANGED <<path, identity, version, gesture, wrong, written>>
-Move == /\ gesture > 0 /\ supplied = version
+Apply == /\ gesture > 0 /\ supplied = version
         /\ IF CheckOrigin /\ identity # gesture
            THEN UNCHANGED <<wrong,written>>
-           ELSE /\ wrong' = wrong \/ identity # gesture /\ written' = TRUE
+           ELSE /\ wrong' = (wrong \/ identity # gesture) /\ written' = TRUE
         /\ UNCHANGED <<path, identity, version, gesture, supplied>>
-Spec == Init /\ [][Hold \/ Rename \/ Reuse \/ Refresh \/ Move]_vars
+Spec == Init /\ [][Hold \/ Rename \/ Reuse \/ Refresh \/ Apply]_vars
 RightFile == ~wrong
 =============================================================================
