@@ -482,6 +482,7 @@ test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts
 test/tsx-notes.test.ts
+test/tsx-move-origin.test.ts
 test/tsx-open.test.ts
 test/tsx-ops-entries.test.ts
 test/tsx-ops-monkey.test.ts

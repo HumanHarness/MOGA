@@ -43,6 +43,7 @@ export function tsxOrigins(project: Project, names: string[]) {
 
 const edits = new Set([
   'read_tsx',
+  'move_elements',
   'set_parent',
   'apply_take',
   'link_value',
@@ -76,10 +77,12 @@ export function guardOrigin(op: Operation): Operation {
     ...op,
     input: { ...op.input, properties: { ...op.input.properties, ifOrigin } },
     run(ctx, { ifOrigin, ...input }, prepared) {
-      if (op.name !== 'read_tsx' && ctx.surface === 'http' && !ctx.by && !ctx.client && !ifOrigin)
+      if (op.name !== 'read_tsx' && op.name !== 'move_elements' && ctx.surface === 'http' && !ctx.by && !ctx.client && !ifOrigin)
         throw coded('tsx/identity', {}, 'Cannot confirm the composition. Update Studio and the Host, then reopen the composition.');
       if (ifOrigin !== undefined) {
-        const path = input.path ?? (isComposition(input.composition) ? input.composition : 'compositions/' + input.composition + '.tsx');
+        const path =
+          (op.name === 'move_elements' ? undefined : input.path) ??
+          (isComposition(input.composition) ? input.composition : 'compositions/' + input.composition + '.tsx');
         if (tsxOrigin(ctx.project, path) !== ifOrigin) throw coded('timeline/changed', {}, 'The composition at this path changed. Reopen it before editing.');
       }
       return op.run(ctx, input, prepared);

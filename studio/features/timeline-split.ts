@@ -5,7 +5,7 @@
 // the same way (trim_elements to), as in Premiere.
 import { op, rpc } from '../api';
 import { here } from '../scope';
-import { playhead, refresh, selection, tell, timelineComposition } from '../store';
+import { playhead, refresh, selection, tell, timelineComposition, moveTarget } from '../store';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
 
@@ -55,7 +55,9 @@ export function moveToPlayhead(edge: 'head' | 'tail', w = here()): boolean {
   if (!p || !r || !clip) return false;
   const by = Math.round(playhead() * r.fps) - Math.round((edge === 'head' ? clip.start : clip.end) * r.fps);
   if (!by) return false;
-  void rpc('move_elements', { composition: p.composition, elements: [p.element], by, ...p.base }, w).then(
+  const target = moveTarget(p.composition);
+  if (!target) return false;
+  void rpc('move_elements', { ...target, elements: [p.element], by, ...p.base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );

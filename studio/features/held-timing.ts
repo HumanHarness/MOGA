@@ -93,7 +93,16 @@ export const cancelEdge = (d: EdgeDrag) => held().cancel(edgeHeld(d).key);
  * stopped against its neighbours, so it covers nothing). */
 /** A clip being dragged: which clip (or a group layer's bar, its `members` moving with it), and the rows it was read
  * from. */
-export type MoveDrag = { composition: string; element: string; members?: string[]; start: number; fps: number; version: string | null; tracks: boolean };
+export type MoveDrag = {
+  composition: string;
+  ifOrigin?: string;
+  element: string;
+  members?: string[];
+  start: number;
+  fps: number;
+  version: string | null;
+  tracks: boolean;
+};
 
 /** Where a clip is held: `by` seconds along, and onto `track` (null: its own), drawn `dy` points down to that lane: in a
  * track composition a track, pushing what it lands on later (insert, Ctrl/⌘ held); in a layer composition the row of
@@ -168,6 +177,7 @@ export function moveHeld(d: MoveDrag): Adapter {
         'move_elements',
         {
           composition: d.composition,
+          ...(d.ifOrigin ? { ifOrigin: d.ifOrigin } : {}),
           elements: d.members ?? [d.element],
           by: frames,
           ...(track ? (d.tracks ? { track } : { row: track }) : {}),

@@ -175,6 +175,7 @@ test('each guarded Studio write lacks its required target on a Host that ignores
     'bake_expression',
     'convert_text',
     'link_value',
+    'move_elements',
     'place_nodes',
     'set_parent',
     'set_tsx_attr',

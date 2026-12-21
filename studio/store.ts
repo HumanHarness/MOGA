@@ -37,7 +37,7 @@ import { tabComposition } from './features/history-list';
 import { keyOf, views, type Selection, type Tab } from './features/tab-views';
 export type { ElementPick, Selection, Tab } from './features/tab-views';
 import { frontAfter } from './features/tabs-gone';
-import { readIdentity, tsxEvent, tsxFormat, tsxState } from './features/tsx-open';
+import { editOrigin, readIdentity, tsxEvent, tsxFormat, tsxState } from './features/tsx-open';
 import { leaveFront } from './features/frame-owner';
 export { tsxOpen } from './features/tsx-open';
 import { loadRows } from './features/timeline-rows';
@@ -360,6 +360,12 @@ export const activeTab = scopedComputed(() => tabs()[active()] ?? null);
 /** The composition the timeline panel shows: the one on screen, or a composition in TSX by its file's path (the operations
  * take either: ops/registry/tsx-ops.ts), whose layers open into their nodes (docs/decisions/nodes.md TB9). */
 export const timelineComposition = scopedComputed(() => composition() || (activeTab()?.kind === 'tsx' ? activeTab()!.name : ''));
+// Capture at pointer down, before a held gesture can outlive a rename or replacement.
+export function moveTarget(composition: string) {
+  if (!composition.startsWith('compositions/') || !composition.endsWith('.tsx')) return { composition };
+  const ifOrigin = editOrigin(composition);
+  return ifOrigin ? { composition, ifOrigin } : null;
+}
 function keep() {
   const cur = tabs()[active()];
   if (cur) views().set(keyOf(cur), { playhead: playhead(), selection: selection() });
