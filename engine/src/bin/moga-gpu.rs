@@ -680,6 +680,7 @@ fn run() -> Result<(), String> {
         }
         let b = Instant::now();
         gpu.draw(&prims, &view);
+        check_pages(&gpu)?;
         let pixels = read_back(&gpu, &target, w, h)?;
         let c = Instant::now();
         if observe {
@@ -1001,6 +1002,7 @@ impl Export {
             }
             let b = Instant::now();
             let working = gpu.draw_working(&prims);
+            check_pages(gpu)?;
             times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
             encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
         }
@@ -1071,6 +1073,7 @@ fn unexact_check(
     for (line, before) in list.iter().zip(first).rev() {
         let (prims, _) = painter.paint(&line.frame);
         gpu.draw(&prims, view);
+        check_pages(gpu)?;
         if digest(&read_back(gpu, target, w, h)?) != *before {
             differ.push(line);
         }
@@ -1119,6 +1122,12 @@ fn outside_done(gpu: &mut Renderer) -> Result<(), String> {
     for n in gpu.notes.drain(..) {
         eprintln!("moga-gpu: {n}");
     }
+    check_pages(gpu)
+}
+
+/// An exact draw must fail before readback or encoding. Otherwise a failed page can
+/// spend its full timeout again on every remaining frame and even print a success report.
+fn check_pages(gpu: &Renderer) -> Result<(), String> {
     if gpu.outside_errors.is_empty() {
         return Ok(());
     }

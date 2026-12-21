@@ -8,5 +8,9 @@ check(
     Retained: 'Released violated',
     Early: 'OncePerTarget violated',
   },
-  [{ module: 'PageTargets', expect: { PageTargets: 'pass', MarkerOnly: 'RightPicture violated' } }],
+  [
+    { module: 'PageIdle', expect: { PageIdle: 'pass', Busy: 'BusyProtected violated', Stale: 'BusyProtected violated', Never: 'temporal violated' } },
+    { module: 'ExactDraw', expect: { ExactDraw: 'pass', Deferred: 'WholeFrames violated' } },
+    { module: 'PageTargets', expect: { PageTargets: 'pass', MarkerOnly: 'RightPicture violated' } },
+  ],
 );

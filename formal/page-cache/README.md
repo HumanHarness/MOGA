@@ -8,3 +8,14 @@ Run `node formal/page-cache/check.mjs` with Node and Java.
 The Rust cache tests exercise randomized frame batches and pixel readback.
 The CEF test in `engine/tests/outside_cef.rs` asks a real browser for the
 same picture after a bake and two target changes.
+
+The page server in `server/pages.ts` releases an idle browser after all
+requests finish. `PageIdle` covers two clients and shutdown. Its controls
+leave an old timer armed, arm while another client is waiting, or never
+retire an idle server. The relay monkey test in `test/pages-relay.test.ts`
+uses a virtual clock and also checks overlapping retirement and restart.
+
+`ExactDraw` models the first page error in a three-frame export in
+`engine/src/bin/moga-gpu.rs`. `Deferred` allows a failed frame into readback
+or encoding. The CEF test `a_failed_page_stops_the_encode_at_its_first_bad_frame`
+checks the named error and the absence of a successful encode report.

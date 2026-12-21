@@ -221,6 +221,36 @@ fn a_page_that_is_not_exact_or_fails_is_named() {
 
 #[test]
 #[ignore = "needs CEF"]
+fn a_failed_page_stops_the_encode_at_its_first_bad_frame() {
+    let dir = scratch("failed-encode");
+    std::fs::create_dir_all(&dir).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside"))
+        .args([
+            "--source",
+            "throws.tsx",
+            "--outside",
+            "cef",
+            "--encoder",
+            "ffmpeg",
+            "--encode",
+        ])
+        .arg(dir.join("bad.mp4"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+    let err = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success(), "{err}");
+    assert!(
+        err.contains("throws.html") && err.contains("frame 15:") && err.contains("no picture"),
+        "{err}"
+    );
+    assert_eq!(err.matches("html throws.html at").count(), 1, "{err}");
+    assert!(!String::from_utf8_lossy(&result.stdout).contains(" frames of "));
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn a_page_whose_file_does_not_load_is_named() {
     let (ok, said) = run("missing.tsx", &[]);
     assert!(!ok, "a page whose module is missing exported");
