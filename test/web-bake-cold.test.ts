@@ -84,6 +84,24 @@ test('baked frames stay in browser storage, before and after a reload', { timeou
   }
   assert.equal(baked(held).length, 2, `in storage: ${JSON.stringify(held)}`);
   const first = await frames(page);
+  const metadata = () =>
+    page.evaluate(async (name) => {
+      const out = [];
+      for (const key of [name, '0'.repeat(32) + '.rgba.z']) {
+        for (const method of ['HEAD', 'GET']) {
+          const r = await fetch('/baked/engine/' + key, { method });
+          out.push([r.status, r.headers.get('cache-control'), r.headers.get('content-length'), (await r.arrayBuffer()).byteLength]);
+        }
+      }
+      return out;
+    }, NAMES[0]!);
+  const firstMetadata = await metadata();
+  assert.deepEqual(firstMetadata, [
+    [200, 'no-store', '4096', 0],
+    [200, 'no-store', '4096', 4096],
+    [404, 'no-store', null, 0],
+    [404, 'no-store', null, 9],
+  ]);
   for (const [i, f] of Object.values(first).entries())
     assert.deepEqual([(f as { status: number }).status, (f as { size: number }).size], [200, 4096 * (i + 1)]);
 
@@ -91,6 +109,7 @@ test('baked frames stay in browser storage, before and after a reload', { timeou
   await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
   // the project's files come in when it is opened again: a request for them reads it
   assert.deepEqual(await frames(page), first);
+  assert.deepEqual(await metadata(), firstMetadata);
   assert.equal(baked(await inStorage(page)).length, 2, 'after a reload, still in storage');
   assert.deepEqual(errors, []);
 });

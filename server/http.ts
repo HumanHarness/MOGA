@@ -21,7 +21,7 @@
 //   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
 import type { PanelShown } from '../core/panel-rpc.ts';
 import fs from 'node:fs';
-import { pipeline } from 'node:stream/promises';
+import stream from 'node:stream';
 import path from 'node:path';
 import type { RequestListener, ServerResponse } from 'node:http';
 import { Project, REPO } from '../ops/project.ts';
@@ -195,7 +195,7 @@ async function sendBaked(res: ServerResponse, file: string | null, head: boolean
       'content-length': size,
     });
     if (head || !size) return void res.end();
-    await pipeline(async function* ({ signal } = {}) {
+    await stream.promises.pipeline(async function* ({ signal } = {}) {
       let left = size;
       while (left > 0) {
         signal?.throwIfAborted();
