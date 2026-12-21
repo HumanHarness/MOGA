@@ -63,10 +63,24 @@ takes (`industrialLists`).
   the stage; the converter splits it into lists of labels and values and works out what the stage computes from them
   (`chartRows` in `engine/convert.ts`).
 - `product-ui/`: `spot-light`, `toast-note`, `callout-note`, `phone-frame`, `laptop-frame`, `browser-frame`,
-  `cursor-click`. `device-3d` (meshes) is not planned for 1.0.
+  `cursor-click`, and `device-3d`, a web page layer (`pages/device-3d.html`, three.js) written by
+  `generate/device-3d.ts`.
 - `footage/`: `footage-shot`, its six shots as the stage's GLSL in `<Shader>`s. Their hashes are `fract(sin(x) * k)`
   of large x, which GPUs round differently, so leaf-shadows, water-caustics and bokeh-night scatter their leaves,
   ripples and lights elsewhere than the stage's WebGL does (glass-blobs, chrome-rings and paper-light match).
+- `transitions/`: `wipe-panels`, `light-sweep`, `whip-blur`, `tile-dissolve`, `shape-reveal`, `ink-reveal`. The stage's
+  backdrop filters are `<Grade>`s holding the shape they grade, in a group that does not clip (a clipped group is drawn
+  on its own, so a grade inside it sees nothing behind). `shape-reveal` and `ink-reveal` are written by their
+  `generate/` scripts (the shapes' outlines from the stage's `radiusAt`; the drops as uniform arrays). Motion blur is the
+  engine's 180° shutter, since `motionBlur` takes a fixed number.
+- `components/`: `nav-pill`, `stagger-list`, `stat-tile`, and `shape-beat` and `expressive-shape`, written by
+  `components/generate/shapes.ts` from the stage's `shapes.ts` (a shape sequence is baked into a `<Morph>`, since a path
+  cannot be chosen by a string).
+- `m3e-ui/`: the M3 Expressive code layers of `packages/m3e` (`button`, `icon-button`, `chip`, `list`,
+  `loading-indicator`, `shape`, `text-field`) and the Lucide `icon` they draw, all written by `m3e-ui/generate/m3e-ui.ts`
+  from the stage's tables and icons. A string attribute of an instance is written as a literal, so a layer hands
+  `<Icon>` the icon's number (`index`) worked out from its own parameter, not the name. Their states below 0 play on
+  the layer's own clock, so each previews as a short demo.
 - The stage CSS of these packs sets `font-variant-numeric: tabular-nums`, so their texts are `tabular`; the stage
   measures text for layout on a canvas, without letter spacing or tabular figures, and the ports measure hidden copies
   set the same way.
