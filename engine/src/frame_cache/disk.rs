@@ -294,9 +294,9 @@ impl Disk {
                 })
                 .ok()
         };
-        // sched: ahead via ledger (dispatch reserves the file and decoded pixels until upload)
         let notify = Arc::new(Mutex::new(None::<Wake>));
         let complete = notify.clone();
+        // sched: ahead via ledger (dispatch reserves the file and decoded pixels until upload)
         let reader = std::thread::Builder::new()
             .name("moga frame cache read".into())
             .spawn(move || {
