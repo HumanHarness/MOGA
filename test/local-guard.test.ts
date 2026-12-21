@@ -7,6 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { stagePath } from '../ops/local-guard.ts';
 import { tmpProject } from './helpers.ts';
 
 const ctx = createContext(tmpProject());
@@ -98,6 +99,17 @@ test('another site runs no operation, simple request or not, and reads nothing o
     403,
   );
   assert.equal(await listed(), 1, 'the composition is still there');
+});
+
+test('the sandboxed stage can load the NSH message bridge without exposing the Studio', async () => {
+  const bridge = '/browser.2fc91c63b4/web-bridge.js';
+  const frame = { 'sec-fetch-site': 'cross-site' };
+  assert.equal(stagePath('GET', bridge), true);
+  assert.equal(stagePath('HEAD', bridge), true);
+  assert.equal((await ask('GET', bridge, { ...frame, origin: 'https://example.com' })).status, 403);
+  assert.equal((await ask('POST', bridge, frame)).status, 403);
+  for (const url of ['/browser.2fc91c63b4/runtime.js', '/browser.2fc91c63b4/web-bridge.js.map', '/browser.dev/web-bridge.js'])
+    assert.equal((await ask('GET', url, frame)).status, 403, url);
 });
 
 test('a name rebound to 127.0.0.1 is refused, whatever it asks', async () => {

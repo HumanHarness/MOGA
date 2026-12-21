@@ -171,7 +171,12 @@ HomeDropRefuse ==
 \* SIGKILL: the process's memory is gone; the room sees its socket close.
 Crash ==
   /\ hUp /\ crashes < 1
-  /\ hUp' = FALSE /\ hNet' = FALSE /\ hStage' = "idle" /\ hFinished' = FALSE /\ hEpoch' = 0
+  /\ hUp' = FALSE /\ hNet' = FALSE /\ hFinished' = FALSE /\ hEpoch' = 0
+  \* The device still has the running conversation after the tool, or
+  \* its completed reply (the last tool and local save here are one step).
+  /\ hStage' = CASE hStage = "executed" -> "diskRunning"
+                   [] hStage = "tooled" -> "diskReply"
+                   [] OTHER -> "idle"
   /\ crashes' = crashes + 1 /\ cached' = FALSE /\ recent' = FALSE
   /\ UNCHANGED <<room, holder, epoch, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, lateStrict, hAttempt, briefLapse>>
   /\ away' = "short"
@@ -185,8 +190,25 @@ Restart ==
   /\ IF On("lease") /\ room = "taken" /\ holder = "home"
        THEN room' = Lapsed /\ holder' = "none"
        ELSE UNCHANGED <<room, holder, hAttempt>>
-  /\ UNCHANGED <<epoch, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, briefLapse>>
+  \* A durable run marker (CopyKeep.beginRun) holds both until
+  \* Fences.recover measures against the room's joined shadow.
+  /\ hStage' = IF hStage \in {"diskRunning","diskReply"}
+                 THEN IF Off = "marker" THEN "unowned" ELSE "held"
+                 ELSE "idle"
+  /\ UNCHANGED <<epoch, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, briefLapse>>
   /\ away' = "no"
+
+\* The first scan after joining precedes both a new take and any
+\* ordinary upload. Without the marker a stale file goes as personal.
+Recover ==
+  /\ hUp /\ hNet /\ hStage = "held"
+  /\ hStage' = "idle"
+  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, away, briefLapse>>
+FirstScan ==
+  /\ hUp /\ hNet /\ (hStage = "unowned" \/ (hStage = "held" /\ Off = "order"))
+  /\ hStage' = "idle"
+  /\ staleWrite' = (staleWrite \/ room = "unknown")
+  /\ UNCHANGED <<room, holder, epoch, hUp, hNet, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, away, briefLapse>>
 
 Drop == /\ hUp /\ hNet /\ hNet' = FALSE
         /\ UNCHANGED <<room, holder, epoch, hUp, hStage, hEpoch, hFinished, crashes, sDone, execs, confirmed, member, changes, staleWrite, lateExec, acted, conv, ran, cached, recent, lateStrict, hAttempt, briefLapse>>
@@ -256,7 +278,7 @@ Restore ==
 
 Next ==
   \/ HomeTake \/ HomeResume \/ HomeExec \/ HomeTool \/ Expire \/ HomeWrite \/ HomeAbandon \/ HomeDropRefuse
-  \/ Crash \/ Restart \/ Drop \/ Rejoin \/ AwayLong \/ LeaseExpire
+  \/ Crash \/ Restart \/ Recover \/ FirstScan \/ Drop \/ Rejoin \/ AwayLong \/ LeaseExpire
   \/ SenderTakeBack \/ GiveUp \/ Confirm \/ Revoke \/ RevokeSilent \/ Restore
 
 \* Every execution past the first is one a person confirmed.
