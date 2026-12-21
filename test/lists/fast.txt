@@ -130,6 +130,7 @@ test/engine-history.test.ts
 test/engine-media.test.ts
 test/engine-preview.test.ts
 test/engine-render.test.ts
+test/engine-session-retire.test.ts
 test/engine-session.test.ts
 test/engine-tune.test.ts
 test/engines.test.ts
