@@ -102,8 +102,15 @@ for (const http of [false, true])
     const blob = objectFile(ctx.project, head(ctx.project)!.tree[composition]!);
     save(source);
     version();
-    fs.unlinkSync(blob);
-    await reject({ base: missing });
+    // Computing undoState itself reads this object. Hide it only for the operation under test.
+    const beforeLoss = snapshot();
+    fs.renameSync(blob, blob + '.offline');
+    try {
+      await assert.rejects(call({ base: missing }), { code: 'timeline/changed' });
+    } finally {
+      fs.renameSync(blob + '.offline', blob);
+    }
+    assert.deepEqual(snapshot(), beforeLoss);
     const renamed = 'compositions/renamed.tsx';
     const middle = path.join(dir, 'compositions/middle.tsx');
     fs.renameSync(file, middle);
