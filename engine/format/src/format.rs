@@ -17838,6 +17838,49 @@ void main() { gl_FragColor = texture2D(uLost, gl_FragCoord.xy / uRes); }`}
     }
 
     #[test]
+    fn shader_presets_receive_zero_at_a_symmetric_linear_crossing() {
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../fixture/source"));
+        for preset in ["film-grain", "glitch"] {
+            for (seed, expected) in [
+                (
+                    "[{at: 0.3333333333333333, value: -0.25}, {at: 0.6666666666666666, value: 0.25}]",
+                    0.0,
+                ),
+                (
+                    "[{at: 0.3333333333333333, value: 0.25}, {at: 0.6666666666666666, value: -0.25}]",
+                    0.0,
+                ),
+                ("0.00000000000000005551115123125783", 5.551115123125783e-17),
+                ("0.9999999403953552", 0.9999999403953552),
+            ] {
+                let layer = layer_through(
+                    &format!("<Effect id='fx' in={{ref('draw')}} seed={{{seed}}} />"),
+                    "fx",
+                );
+                let src =
+                    format!("import Effect from '../../library/shaders/{preset}.tsx';\n{layer}");
+                let out = compile_files("probe.tsx", &|p| {
+                    if p == "probe.tsx" {
+                        Some(src.clone())
+                    } else {
+                        std::fs::read_to_string(root.join(p)).ok()
+                    }
+                });
+                assert!(out.diagnostics.is_empty(), "{:#?}", out.diagnostics);
+                let frame = out.comp.unwrap().frame(15.0 / 30.0);
+                let Some(Item::Push {
+                    filter: Some(f), ..
+                }) = frame.items.get(1)
+                else {
+                    panic!("{preset}")
+                };
+                let (_, values) = f.uniforms.iter().find(|(name, _)| name == "uSeed").unwrap();
+                assert_eq!(values, &[expected], "{preset} {seed}");
+            }
+        }
+    }
+
+    #[test]
     fn every_shader_preset_compiles_as_a_filter_with_its_parameters_given() {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
         let read = |p: &str| std::fs::read_to_string(root.join("fixture/source").join(p)).ok();
