@@ -143,7 +143,10 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/inbox.ts`
   - `ops/projects.ts`
   - `core/project-info.ts`
+  - `ops/home.ts`
   - `ops/memory.ts`
+  - `ops/memory-pool.ts`
+  - `ops/memory-ledger.ts`
   - `ops/trash.ts`
   - `ops/reveal.ts`
   - `ops/write-atomic.ts`
@@ -376,7 +379,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-session.ts`
   - `ops/parts.ts`
   - `ops/engine-page.ts`
-  - `ops/memory-ledger.ts`
   - `ops/cores.ts`
   - `ops/memory-lease.ts`
   - `ops/chromium.ts`

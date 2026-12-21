@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { UI_GIB } from './memory.ts';
-import { home } from './projects.ts';
+import { home } from './home.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
 /** A holding older than this is not counted: every live process rewrites its file when it takes or gives back. */

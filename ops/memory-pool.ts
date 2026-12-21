@@ -1,0 +1,114 @@
+// One pool of memory for everything that draws in this MOGA process: the headless Chromium pages of renders. The pool
+// is the budget ops/memory.ts decides (the person's cap, else half the machine) less the Studio's own share, counted in
+// MiB, with a synchronous check and claim per borrowing. Before, each job asked pagesFor for its share of the whole budget, so
+// several running at once could each count on all of it.
+// - A lease asks for up to `want` pages of a kind. The first is always granted, so every job goes on (it takes its
+//   share when there is one, and none when the pool is spent); each one more only while the pool has its share then.
+// - Leases are scoped (Effect.acquireRelease): what a job took goes back when it ends, fails or is stopped.
+// - The pool follows the budget: a cap changed in Settings resizes it at the next lease.
+// - The budget is the device's, shared by every MOGA process on it (#2102): the pool is the budget less what the other
+//   processes say they hold (ops/memory-ledger.ts), and this process says what it holds each time that changes.
+// - Work beside drawing borrows by priority class (docs/decisions/resources.md#classes, holdMemory): when the pool cannot
+//   hold a borrowing, holdings of a lower class that said how to give back (an idle extension panel's process, `later`)
+//   are asked to, the lowest class and the largest first; a `now` borrowing (what a person's hand waits on) is granted
+//   from a small reserve past the pool rather than refused. A process borrows for the children it starts: their memory
+//   is its own holding.
+import { availableGiB, COST, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
+import { claimMiB, countedMiB, holdingNow, others, othersMiB, reservedMiB } from './memory-ledger.ts';
+
+const MIB_PER_GIB = 1024;
+const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
+
+let held = 0;
+const hold = (n: number) => holdingNow((held += n));
+
+/** Check the local balance synchronously, then validate the claim against a fresh device snapshot.
+ * No permit is held while waiting for a peer. The reserve is accounted for separately. */
+function tryTake(n: number, budget = memoryBudget()) {
+  if (n === 0) return () => {};
+  const room = mib(budget - UI_GIB) - (held - beyond) - reservedMiB();
+  if (n + countedMiB(others()) > room) return;
+  const withdraw = claimMiB(n, room);
+  if (!withdraw) return;
+  hold(n);
+  return () => {
+    hold(-n);
+    withdraw();
+  };
+}
+
+/** Priority classes, most pressing first (docs/decisions/resources.md#classes). */
+export const CLASSES = ['now', 'ahead', 'asked', 'later', 'upkeep'] as const;
+export type MemoryClass = (typeof CLASSES)[number];
+const rank = (c: MemoryClass) => CLASSES.indexOf(c);
+/** What `now` borrowings may take past the pool, in GiB: enough for a panel or two to open under a person's hand. */
+export const NOW_RESERVE_GIB = 0.25;
+
+type Borrowing = { cls: MemoryClass; mib: number; giveBack?: () => void; asked: boolean };
+const borrowings = new Set<Borrowing>();
+/** MiB `now` borrowings hold past the pool. */
+let beyond = 0;
+
+/** Asks holdings of a class below `cls` that can give back to, the lowest class and the largest first, until what they
+ * hold covers `need` MiB. Each is asked once; it gives back by calling its release, on its own time. */
+function askBack(cls: MemoryClass, need: number) {
+  const lower = [...borrowings].filter((b) => b.giveBack && !b.asked && rank(b.cls) > rank(cls)).sort((a, b) => rank(b.cls) - rank(a.cls) || b.mib - a.mib);
+  let coming = 0;
+  for (const b of lower) {
+    if (coming >= need) break;
+    b.asked = true;
+    coming += b.mib;
+    queueMicrotask(b.giveBack!);
+  }
+}
+
+/** `cost` GiB for work beside drawing (a proxy, a transcription: ops/proxy-jobs.ts; an extension panel's process),
+ * which shares the pool with it and never borrows past either the cap or the device reserve, even for the first.
+ * `class` says how pressing it is (default `asked`), and `giveBack` how it lets go when a more pressing borrowing needs
+ * the room (it then calls the release it was given). Answers the release, or undefined when there is no room now:
+ * lower classes that can give back have been asked to, so a later try may succeed. A `now` borrowing past the pool
+ * takes from NOW_RESERVE_GIB instead. */
+export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: () => void } = {}): (() => void) | undefined {
+  const cls = o.class ?? 'asked';
+  const n = mib(cost);
+  const free = availableGiB();
+  const roomy = free === undefined || free >= reserveGiB() + cost;
+  const fromPool = roomy && tryTake(n);
+  if (!fromPool) {
+    askBack(cls, n);
+    if (cls !== 'now' || beyond + n > mib(NOW_RESERVE_GIB)) return;
+    beyond += n;
+    hold(n);
+  }
+  const b: Borrowing = { cls, mib: n, giveBack: o.giveBack, asked: false };
+  borrowings.add(b);
+  return () => {
+    if (!borrowings.delete(b)) return;
+    if (fromPool) fromPool();
+    else {
+      hold(-n);
+      beyond -= n;
+    }
+  };
+}
+
+export function takePages(kind: PageKind, want: number, budget?: number) {
+  const cost = COST[kind];
+  const releases: Array<() => void> = [];
+  const first = tryTake(mib(cost.base + cost.each), budget);
+  if (first) releases.push(first);
+  let n = 1;
+  for (; n < Math.max(1, want); n++) {
+    const release = tryTake(mib(cost.each), budget);
+    if (!release) break;
+    releases.push(release);
+  }
+  return { n, releases };
+}
+
+/** The pool and what is held of it, and what the device's other MOGA processes hold, in GiB. */
+export const poolState = () => {
+  const total = Math.max(0, mib(memoryBudget() - UI_GIB) - othersMiB());
+  const gib = (m: number) => Math.round((m / MIB_PER_GIB) * 10) / 10;
+  return { pool: gib(total), held: gib(held + reservedMiB()), others: gib(othersMiB()) };
+};
