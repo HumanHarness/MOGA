@@ -14,6 +14,9 @@ import { cacheRoot, KEEP } from '../ops/market-preview.ts';
 import { packSource } from '../ops/source-packages.ts';
 import { publish } from '../ops/hub.ts';
 import { marketSource } from '../ops/market-source.ts';
+import { sha } from '../ops/package-format.ts';
+import { readLayer } from '../studio/features/market-stage-target.ts';
+import { seeded } from './large-project.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -250,4 +253,77 @@ test('a package has a live preview: the Hub builds each component as MOGA does a
   assert.ok(!bucket.keys().includes(key));
   assert.ok(!bucket.keys().includes(oldKey));
   assert.equal((await fetch(buildsUrl)).status, 404);
+});
+
+test('only Marketplace placements get timed text, even after opening the same package', async (t) => {
+  const name = '@moga/kinetic-type';
+  const { bytes, manifest } = packSource(path.resolve(import.meta.dirname, '../engine/library/kinetic-type'), {
+    name,
+    version: '2.0.0',
+    title: 'Type',
+    description: 'Type',
+  });
+  await publish(bytes);
+  const legacy = path.join(cacheRoot(), manifest.hash.slice(7, 23), 'tsx-dark', sha(JSON.stringify([name, 'preview-timing'])).slice(0, 16), 'compositions');
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.writeFileSync(path.join(legacy, 'keyword-captions.tsx'), 'stale');
+  const first = await marketSource(name, 'component:keyword-captions', 'dark');
+  const ctx = createContext(tmpProject());
+  const opened = await run(ctx, 'open_pack', { data: Buffer.from(bytes).toString('base64') });
+  const { createHandler, listen } = await import('../server/http.ts');
+  const srv = await listen(createHandler(ctx.project, { registry, ctx, inTab: true }));
+  t.after(() => new Promise<void>((resolve) => srv.close(() => resolve())));
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/engine-source?package=${name}`;
+  const before = fs.readFileSync(path.join(ctx.project.dir, 'moga.json'));
+  const random = seeded(2270);
+  const requests: string[] = [];
+  for (const tag of manifest.components) {
+    const read = (dir: string) => fs.readFileSync(path.join(dir, 'compositions', tag + '.tsx'), 'utf8');
+    const original = read(opened.dir);
+    assert.ok(original.includes('<Sample id="item" />'));
+    for (const theme of ['light', 'dark']) {
+      const result = await marketSource(name, 'component:' + tag, theme);
+      assert.ok(!('skipped' in result.source));
+      const text = result.source.files[result.source.entry]!;
+      assert.equal(text, read(result.dir));
+      requests.push(base + '&item=component:' + tag + '&theme=' + theme);
+      assert.ok(text.includes('theme="' + theme + '"'));
+      if (tag === 'keyword-captions') assert.match(text, /units=.*Make.*info=.*0,0.6,1,1.*spans=.*0,6/);
+      else if (tag === 'type-writer') assert.match(text, /text="trymoga.app" keys=.*0.72/);
+      else assert.equal(text, original.replace('theme="light"', 'theme="' + theme + '"'));
+      assert.equal(read(opened.dir), original);
+    }
+  }
+  // Switch repeatedly between layers and themes with a warm browser cache from the previous placement.
+  const card = { hash: manifest.hash, visibility: 'public', listed: true };
+  const cache = new Map<string, Response>();
+  for (const url of requests) cache.set(url + '&previewHash=' + manifest.hash, new Response('stale', { headers: { 'x-moga-preview-hash': manifest.hash } }));
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    value: {
+      open: async () => ({
+        match: async (key: string) => cache.get(key)?.clone(),
+        put: async (key: string, value: Response) => {
+          cache.set(key, value);
+        },
+        keys: async () => [...cache.keys()],
+        delete: async (key: string) => cache.delete(key),
+      }),
+    },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'caches', previous);
+    else Reflect.deleteProperty(globalThis, 'caches');
+  });
+  for (const url of [...requests, ...Array.from({ length: 24 }, () => requests[Math.floor(random() * requests.length)]!)]) {
+    const params = new URL(url).searchParams;
+    const expected = await marketSource(name, params.get('item')!, params.get('theme')!);
+    assert.ok(!('skipped' in expected.source));
+    const response = await readLayer(card, url, {});
+    assert.equal(response.headers.get('x-moga-preview-hash'), manifest.hash);
+    assert.deepEqual((await response.json()).files, expected.source.files);
+  }
+  assert.deepEqual(fs.readFileSync(path.join(ctx.project.dir, 'moga.json')), before);
+  assert.deepEqual(await marketSource(name, 'component:keyword-captions', 'dark'), first);
 });

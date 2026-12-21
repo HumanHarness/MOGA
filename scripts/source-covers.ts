@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PNG } from 'pngjs';
+import { textExamples } from '../ops/market-examples.ts';
 import { engineBinary, engineCommand } from '../ops/engine-render.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -35,14 +36,7 @@ const tagOf = (c: string) => c.replace(/(^|-)([a-z0-9])/g, (_, __, ch: string) =
 // Only the temporary composition gets these inputs. A settled transition would show the untouched ground or the flash.
 type Example = { at: number; props?: string; backdrop?: string };
 const examples: Record<string, Example> = {
-  '@moga/kinetic-type/keyword-captions': {
-    at: 0.5,
-    props: 'place="center" units={["Make", "words", "move"]} info={["0,0,0,0", "0,0.3,0,1", "0,0.6,1,1"]} spans={["0,6"]}',
-  },
-  '@moga/kinetic-type/type-writer': {
-    at: 0.35,
-    props: 'text="trymoga.app" keys={["0","0.08","0.14","0.21","0.3","0.36","0.43","0.5","0.58","0.64","0.72"]}',
-  },
+  ...textExamples,
   '@moga/industrial-ui/shutter-wipe': { at: 0.3, props: 'slab="{md.sys.color.on-surface}"' },
   '@moga/industrial-ui/outline-word': { at: 0.5, props: 'line="{md.sys.color.on-surface-variant}" stroke={6}' },
   '@moga/product-ui/toast-note': { at: 0.5, props: 'width={800} height={180}' },
