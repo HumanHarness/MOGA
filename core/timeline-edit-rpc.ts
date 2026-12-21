@@ -672,7 +672,8 @@ export type ClipStillsResult = {
   height: number;
   /** its key frames' times, seconds from its first frame (with no stills asked) */
   keys?: number[];
-  /** its frame rate when every frame is a key frame (with no stills asked) */
+  lastFrame?: number;
+  /** its frame rate when every frame is a key frame. Use keys when present for variable timing. */
   intra?: number;
   /** the stills there are of those asked, each a WebP under out/strips/: a time not among them is asked again later */
   stills: { t: number; file: string }[];

@@ -11,21 +11,30 @@ type Res = { writeHead(code: number, headers: Record<string, string>): unknown; 
 
 /** The baked frame a request reads (GET /baked/engine/<key>.rgba.z, or a page's /baked/pages/<name>.rgba.z), or null. */
 export function bakedFile(u: URL, method: string, dir: string): string | null {
-  const m = method === 'GET' && /^\/baked\/(engine|pages)\/([^/]+)$/.exec(u.pathname);
+  const m = (method === 'GET' || method === 'HEAD') && /^\/baked\/(engine|pages)\/([^/]+)$/.exec(u.pathname);
   if (!m) return null;
   const f = bakedFramePath(dir, decodeURIComponent(m[2]!), m[1] as BakedKind);
   return f && path.resolve(f);
 }
 
-export function serveBaked(f: string, res: Res) {
+export function serveBaked(f: string, res: Res, head = false) {
   const size = fs.statSync(f, { throwIfNoEntry: false })?.size;
   if (!size) {
     res.writeHead(404, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
-    return res.end('not baked');
+    return res.end(head ? undefined : 'not baked');
+  }
+  const headers = { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'content-length': String(size) };
+  if (head) {
+    res.writeHead(200, headers);
+    return res.end();
   }
   void readRange(fs, f, 0, size - 1).then(
     (b) => {
-      res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
+      if (b.byteLength !== size) {
+        res.writeHead(500, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+        return res.end('Short baked frame');
+      }
+      res.writeHead(200, headers);
       res.end(Buffer.from(b));
     },
     (e: Error) => {
