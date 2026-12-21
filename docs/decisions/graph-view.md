@@ -154,9 +154,16 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   stays in the root view it started in (nsh `core/drag.rs`) and a dialog is a root view of its own. nsh tells a source
   nothing when a drag starts or ends, so the start is read from the destinations' `canDrop` and the end from the hand
   leaving every destination, the palette's backdrop being one that fills the window (model-checked:
-  `formal/effect-drag`). A layer pressed in the row under the cards takes the highlighted one. Enforced by:
-  `studio/features/palette-effects.ts`, `studio/features/palette-effect-targets.tsx`,
-  `studio/features/preview-effect-drop.ts`; `test/effect-presets.test.ts`; `studio/test/palette-effects.test.tsx`;
+  `formal/effect-drag`). A layer pressed in the row under the cards takes the highlighted one. Each place shows, while
+  the card is over it, what letting go does (VeReach, 2026-12-20): the row or the lane is filled in the primary colour
+  where the card goes and in the destructive one where it cannot, the preview outlines what is under the hand, and the
+  chip under the hand says 加到 badge, why it cannot (photo 不支持画面效果), or over nothing that letting go cancels.
+  A layer's graph takes a card too: let go on a wire of the chain from Draw to Output, it goes into the chain there in
+  one write, the wire lit with a + on it as a box held over a wire is; elsewhere on the graph, at the chain's end.
+  Enforced by: `studio/features/palette-effects.ts`, `studio/features/effect-aim.ts`,
+  `studio/features/effect-drop-cue.tsx`, `studio/features/graph-effect-drop.ts`,
+  `studio/features/palette-effect-targets.tsx`, `studio/features/preview-effect-drop.ts`;
+  `test/effect-presets.test.ts`; `studio/test/palette-effects.test.tsx`, `studio/test/graph-effect-drop.test.tsx`;
   `formal/effect-drag`.
 - On a standalone `<Text>`, adding the first Blur, Glow, Shadow or Grade writes a `<Layer>` with the same id, timing,
   switches and transform. It draws one editable Text node with the original words, styling and animator. Draw feeds
