@@ -164,6 +164,8 @@ pub struct Settings {
     /// picture as AAC, 48 kHz stereo, cut at the film's end (a shorter one ends early, silent after). None: a silent
     /// film.
     pub sound: Option<PathBuf>,
+    /// Number of pictures in a planned export. None for a stream whose end is unknown at open.
+    pub frame_count: Option<usize>,
     /// The sound's AAC bitrate, kbps: 192 (a final render's) unless set; 128 for a draft (ops/encode.ts). Media
     /// Foundation's AAC encoder takes 96, 128, 160 or 192 only and is given the nearest.
     pub audio_kbps: u32,
@@ -195,6 +197,7 @@ impl Settings {
             rate: Rate::Crf(18.0),
             keyframe: 2.0,
             sound: None,
+            frame_count: None,
             audio_kbps: 192,
             colour: Output::Srgb,
             working: crate::colour::Working::BT709,

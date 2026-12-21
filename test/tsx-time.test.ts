@@ -94,7 +94,7 @@ test('a cut makes two elements that play as the one did', () => {
   for (const at of [0.5, 3.5, 3.49]) assert.ok(!timeEdit(parseTsx(SOURCE), { edit: 'split', element: 'clip', at }).ok, `at ${at}`);
 });
 
-test('keyframes moved, eased and removed; refused onto another or down to none', () => {
+test('keyframes moved, eased and removed; a collision is refused and deleting all restores local zero', () => {
   const src = parseTsx(SOURCE);
   const moved = ok(timeEdit(src, { edit: 'keys', element: 'plate', attr: 'x', at: [1], move: 0.25 }));
   assert.deepEqual(stops(moved, 'plate', 'x'), [
@@ -106,9 +106,10 @@ test('keyframes moved, eased and removed; refused onto another or down to none',
   assert.match(el(eased, 'plate').el.attrs.x!, /value: 600, ease: \[0\.2, 0, 0, 1\]\}, \{at: 2, value: 1000, ease: \[0\.2, 0, 0, 1\]/);
   const removed = ok(timeEdit(src, { edit: 'keys', element: 'plate', attr: 'x', at: [0, 2], remove: true }));
   assert.deepEqual(stops(removed, 'plate', 'x'), [[1, 600]]);
+  const cleared = ok(timeEdit(src, { edit: 'keys', element: 'plate', attr: 'x', at: [0, 1, 2], remove: true }));
+  assert.equal(el(cleared, 'plate').el.attrs.x, '{200}');
   for (const bad of [
     { at: [1], move: 1 },
-    { at: [0, 1, 2], remove: true },
     { at: [0.5], remove: true },
     { at: [1], move: 1, remove: true },
   ])

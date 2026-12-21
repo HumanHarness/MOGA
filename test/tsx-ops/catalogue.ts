@@ -175,13 +175,45 @@ export const KINDS: Kind[] = [
     make: (r, l) => {
       const all = elements(l.tree);
       const keyed = all.filter((e) => e.keys.length);
-      const e = pick(r, keyed.length ? keyed : all);
+      // Draw the target and selection together so delete does not shift the seeded choices for every later operation.
+      const targets = keyed.length ? keyed : all;
+      const choice = pick(
+        r,
+        targets.flatMap((e) =>
+          op === 'delete_keyframes'
+            ? [
+                { e, whole: true },
+                { e, whole: false },
+              ]
+            : [{ e, whole: false }],
+        ),
+      );
+      const e = choice?.e;
       const k = e?.keys[0];
       const element = e?.path ?? 'film/ground';
       const value = k?.attr ?? 'x';
       if (op === 'move_keyframes') return { kind: op, op, input: { keys: [{ element, value, t: k?.at.at(-1) ?? 0 }], by: Math.round(r() * 20 - 10) } };
       if (op === 'ease_keyframes') return { kind: op, op, input: { keys: [{ element, value, t: k?.at[0] ?? 0 }], ease: pick(r, ['linear', 'smooth', 'out']) } };
-      return { kind: op, op, input: { keys: [{ element, value, t: k?.at[0] ?? 0 }] } };
+      const times = k && choice?.whole ? k.at : [k?.at[0] ?? 0];
+      const frame = (t: number) => Math.round(t * 30);
+      const keys = times.map((t) => ({ element, value, t: frame(t) / 30 + 0.01 }));
+      return {
+        kind: op,
+        op,
+        input: { keys },
+        check: ({ after }) => {
+          const before = valueOf(e!.el.attrs[value]!);
+          assert.equal(before.kind, 'keys');
+          const left = before.stops.filter((s) => !times.some((t) => frame(t) === frame(s.at)));
+          const now = valueOf(elements(after.tree).find((x) => x.path === element)!.el.attrs[value]!);
+          if (left.length) assert.deepEqual(now, { ...before, stops: left });
+          else {
+            const rest = before.stops.length === 1 ? before.stops[0] : before.stops.find((s) => s.at === 0);
+            assert.ok(rest);
+            assert.deepEqual(now, valueOf(`{${JSON.stringify(rest.value)}}`));
+          }
+        },
+      };
     },
   })),
   ...(
@@ -297,7 +329,7 @@ export const KINDS: Kind[] = [
         ['unitMask', '{true}'],
         ['stagger', '{0.1}'],
       ] as const);
-      const set = { element: elementOf(e), attr, value };
+      const set = { element: e.path, attr, value };
       return r() < 0.5
         ? { kind: 'attr:unknown', op: 'set_tsx_attr', where: 'path', refuse: /has no/, input: set }
         : { kind: 'attr:unknown', op: 'set_tsx_attrs', where: 'path', refuse: /has no/, input: { sets: [set] } };
@@ -615,7 +647,7 @@ export const KINDS: Kind[] = [
       kind: 'camera:conflict',
       op: 'edit_elements',
       refuse: /target|orient/i,
-      input: { elements: [{ element: pick(r, l.plan!.cameras).id, props: { orient: 'path', target: [0, 0, 0] } }] },
+      input: { elements: [{ element: `${l.tree.root[0]!.id}/${pick(r, l.plan!.cameras).id}`, props: { orient: 'path', target: [0, 0, 0] } }] },
     }),
   },
 ];
