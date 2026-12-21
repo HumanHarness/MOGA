@@ -54,7 +54,7 @@ import { keyedElements, opened, pickedClip, rows, type RowEdit } from './timelin
 import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { hasFader, TrackFader } from './timeline-track-volume';
-import { ClipGrips } from './timeline-grip';
+import { ClipGrips, clipPress } from './timeline-grip';
 import { clipHalves, landing, type Half } from './timeline-halves';
 import { pickedTrack, pickTrack } from './timeline-track-pick';
 import { panelMoments, snapLine } from './timeline-snapping';
@@ -578,7 +578,6 @@ function Clip(props: {
   trackAt: (dy: number) => Pick<MoveTo, 'track' | 'dy' | 'newTrack' | 'line'>;
   /** The row (track) it is on. */
   row: string;
-  /** On a track: its row, for the keyframe chip of a keyed clip (timeline-clip-keys.tsx). */
   track?: TimelineRow;
   /** On a track: its lane's height (px), for its title strip and what shows under it (timeline-clip-face.tsx). */
   lane?: number;
@@ -707,6 +706,7 @@ function Clip(props: {
     moving = false;
     snapLine.set(null);
   };
+  const press = clipPress({ grant, move, release, terminate });
   const picked = () => pickedClip(selection()?.layer, props.row, c.element);
   const look = () => props.look;
   // dimmed: an agent's change lights others, a search on a track composition misses it (§7.8), or it is hidden alone
@@ -750,10 +750,10 @@ function Clip(props: {
       onMouseEnter={() => pointed.set(c.element)}
       onMouseLeave={() => pointed() === c.element && pointed.set(null)}
       onStartShouldSetResponder={() => true}
-      onResponderGrant={grant}
-      onResponderMove={move}
-      onResponderRelease={release}
-      onResponderTerminate={terminate}
+      onResponderGrant={press.grant}
+      onResponderMove={press.move}
+      onResponderRelease={press.release}
+      onResponderTerminate={press.terminate}
       testID={`timeline-clip-${c.element}`}
     >
       <If
@@ -793,7 +793,7 @@ function Clip(props: {
       <If when={props.track}>{(t) => <ClipKeyChip clip={c} track={t()} width={props.x(end()) - props.x(start())} />}</If>
       <If when={props.folder}>{(f) => <FolderStripes folder={f()} x={props.x} from={c.start} />}</If>
       <If when={!props.locked}>
-        <ClipGrips clip={c} per={props.per} inline={props.inline} halves={clipHalves(props.lane, !!props.folder)} press={{ grant, move, release, terminate }} />
+        <ClipGrips clip={c} per={props.per} inline={props.inline} halves={clipHalves(props.lane, !!props.folder)} press={press} />
       </If>
     </View>
   );
