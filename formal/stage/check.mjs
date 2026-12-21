@@ -64,6 +64,10 @@ const tlc = jar();
 const java = process.env.JAVA ?? 'java';
 let wrong = 0;
 const cases = [
+  { model: 'PausedSeek', cfg: 'PausedSeek', want: 'pass' },
+  { model: 'PausedSeek', cfg: 'LostSeek', want: 'SettledFrameReady violated' },
+  { model: 'StageSound', cfg: 'StageSound', want: 'pass' },
+  { model: 'StageSound', cfg: 'LateSound', want: 'OnlyCurrentPlay violated' },
   { model: 'PreviewReload', cfg: 'PreviewReload', want: 'pass' },
   { model: 'PreviewReload', cfg: 'ReloadOnTab', want: 'OnlyContentReloads violated' },
   { model: 'PreviewReload', cfg: 'ReloadOnLayout', want: 'OnlyContentReloads violated' },

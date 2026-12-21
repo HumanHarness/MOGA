@@ -255,6 +255,9 @@ export async function serveEngine(
       pageFailed('', noPages);
     } finally {
       paging = false;
+      // A seek while the page was in flight could not ask for its own pages. Recheck only the
+      // frame still on screen: draw asks for nothing if the answer already covered that frame.
+      if (!playingNow && !noPages && lastAt && lastAt !== at) void draw(lastAt);
     }
   };
   /** Reads `req` back once every clip frame and page it shows has come: what an export and a check do. */
