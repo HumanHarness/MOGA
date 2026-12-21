@@ -1,7 +1,7 @@
 // Exercise the real engine. Only the order in which Node reports a dead pipe or a late close is controlled.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { channel } from 'node:diagnostics_channel';
+import { sessionChildren } from './session-children.ts';
 import { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,16 +24,7 @@ function project(t: TestContext, source = film) {
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
   fs.writeFileSync(path.join(dir, rel), source);
   const before = keptEngines();
-  const children: ChildProcess[] = [];
-  const starts = channel('child_process');
-  const observe = (msg: unknown) => {
-    if (!msg || typeof msg !== 'object' || !('process' in msg) || !(msg.process instanceof ChildProcess)) return;
-    const child = msg.process;
-    child.once('spawn', () => {
-      if (child.spawnargs.includes('--serve') && child.spawnargs.includes(dir)) children.push(child);
-    });
-  };
-  starts.subscribe(observe);
+  const children = sessionChildren(t, dir);
   const release = async () => {
     letGoOfEngine(dir);
     await t.waitFor(
@@ -52,7 +43,6 @@ function project(t: TestContext, source = film) {
     );
   };
   t.after(async () => {
-    starts.unsubscribe(observe);
     await release();
   });
   const draw = (width: number, frames = [0]) => sessionStills(dir, rel, frames, { outDir: path.join(dir, 'out', String(width)), width });

@@ -11,6 +11,7 @@ import childProcess, { execFileSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { Effect, Fiber } from 'effect';
 import { PNG } from 'pngjs';
+import { sessionChildren, waitForReap } from './session-children.ts';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -129,6 +130,7 @@ test('a still asked at a width is shrunk on the GPU, in proportion', { skip }, a
 
 test('a still stopped part way leaves the next one its own answers, and an ended engine is started again', { skip }, async (t) => {
   const dir = project(t);
+  const children = sessionChildren(t, path.resolve(dir));
   const frames = Array.from({ length: 40 }, (_, f) => f * 3);
   const fiber = Effect.runFork(sessionStills(dir, 'compositions/film.tsx', frames, { outDir: out() }));
   await new Promise((r) => setTimeout(r, 30));
@@ -140,10 +142,12 @@ test('a still stopped part way leaves the next one its own answers, and an ended
   assert.equal(pids.length, 1);
   const holding = path.join(home(), 'memory', pids[0] + '.json');
   assert.equal(JSON.parse(fs.readFileSync(holding, 'utf8')).what, 'engine');
-  for (const pid of pids) process.kill(pid, 'SIGKILL');
-  // gone, and this process told so: Windows takes longer over it than 100 ms
-  for (const until = Date.now() + 20_000; serving(dir).length && Date.now() < until;) await new Promise((r) => setTimeout(r, 50));
-  await new Promise((r) => setTimeout(r, 100));
+  const child = children.find((c) => c.pid === pids[0]);
+  assert.ok(child, 'the engine belongs to this test process');
+  await assert.rejects(waitForReap(child, 0), /still present/, 'a live engine must not pass the exit check');
+  assert.ok(child.kill('SIGKILL'));
+  await assert.rejects(waitForReap(child, 0), /still (present|gone without exit notification)/, 'sending a signal alone does not prove exit');
+  await waitForReap(child);
   others();
   assert.equal(fs.existsSync(holding), false, 'the next reader removes the killed engine’s holding');
   const [restarted] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [30], { outDir: out() })))!;
