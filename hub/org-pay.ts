@@ -63,6 +63,8 @@ export type OrgSubscription = {
   pay: 'subscription' | 'prepaid';
   seats: number;
   interval: BillingInterval;
+  /** One group of prepaid periods remains addressable across concurrent extensions. */
+  prepaidRoot?: string | null;
   orderId: string | null;
   externalId: string | null;
   periodEnd: string | null;
@@ -95,7 +97,9 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   // previous order. Only the checkout opened against that order can take over.
   const same = cur?.orderId === ev.orderId;
   const replaces = ev.kind === 'change' && ev.eventType === 'subscription.plan_changed';
-  if ((!same || replaces) && ev.originOrderId !== (cur?.orderId ?? null)) return 'stale';
+  const root = cur?.pay === 'prepaid' ? (cur.prepaidRoot ?? cur.orderId) : null;
+  const extension = ev.kind === 'prepaid' && root && ev.originOrderId === root;
+  if (!extension && (!same || replaces) && ev.originOrderId !== (cur?.orderId ?? null)) return 'stale';
   if (replaces && (from === 'suspended' || cur?.pay !== 'subscription')) return 'stale';
   if (ev.kind === 'seats' && cur?.pay !== 'prepaid') return 'stale';
   const prepaid = ev.kind === 'prepaid' || ev.kind === 'seats';
@@ -110,7 +114,11 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
     const base = cur?.pay === 'prepaid' && cur.periodEnd && cur.periodEnd > ev.now ? cur.periodEnd : ev.now;
     periodEnd = ev.kind === 'seats' ? (cur?.periodEnd ?? null) : addMonths(base, ev.months ?? 1);
   } else {
-    if (!same && !replaces && (ev.kind !== 'subscription' || ev.eventType !== 'subscription.activated')) return 'stale';
+    // The first proof of payment can be a renewal. A delayed activation must
+    // neither shorten that period nor remove a gift for an already expired one.
+    const paidPeriod = ev.eventType === 'subscription.activated' || ev.eventType === 'subscription.renewed';
+    if (!same && !replaces && (ev.kind !== 'subscription' || !paidPeriod)) return 'stale';
+    if (paidPeriod && (!ev.periodEnd || ev.periodEnd <= ev.now || (same && cur.periodEnd && ev.periodEnd < cur.periodEnd))) return 'stale';
     if (!same && !replaces && cur?.orderId && !had.gift && from !== 'suspended' && from !== 'pending') return 'stale';
     if (cur?.orderId === ev.orderId && cur.eventAt && cur.eventAt > ev.eventAt) return 'stale';
     to = moveOrg(from, ev.eventType === 'subscription.plan_changed' ? from : orgOnEvent(from, ev.eventType));
@@ -137,6 +145,7 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
       seats,
       interval: ev.interval,
       orderId,
+      ...(prepaid ? { prepaidRoot: extension || ev.kind === 'seats' ? root : orderId } : {}),
       externalId: ev.externalId,
       periodEnd,
       status,

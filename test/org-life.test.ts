@@ -181,11 +181,12 @@ test('gift checkout monkey replays staff edits, expiry and retired deliveries wi
       const op = random() % 6;
       const msg = JSON.stringify({ seed, round, step, at, op });
       if (step === at) {
-        const next = orgAfter(profile, event({}));
+        const next = orgAfter(profile, event(!prepaid && round % 4 === 1 ? { eventType: 'subscription.renewed' } : {}));
         assert.ok(next !== 'stale', msg);
         profile = next;
       } else if (op === 0 || op === 1) {
         if (step < at) profile = { ...profile, gift: { until: day(now + 1 + op) }, seats: 4 };
+        if (!prepaid) assert.equal(orgAfter(profile, event({ periodEnd: day(step < at ? now - 1 : 50) })), 'stale', msg);
       } else if (op === 2) {
         now++;
       } else {
@@ -198,6 +199,16 @@ test('gift checkout monkey replays staff edits, expiry and retired deliveries wi
         assert.equal(orgAfter(profile, retired), 'stale', msg);
       }
       if (step >= at) assert.deepEqual([profile.sub?.orderId, profile.seats, profile.gift, orgStateOf(profile, day(now))], ['new', 3, null, 'active'], msg);
+    }
+    if (prepaid) {
+      let until = profile.sub!.periodEnd!;
+      for (const orderId of random() & 128 ? ['a', 'b'] : ['b', 'a']) {
+        const next = orgAfter(profile, event({ orderId, originOrderId: 'new' }));
+        assert.ok(next !== 'stale');
+        until = addMonths(until, 1);
+        assert.equal(next.sub?.periodEnd, until);
+        profile = next;
+      }
     }
   }
 });

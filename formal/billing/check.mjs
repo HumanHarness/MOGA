@@ -17,7 +17,7 @@ const EXPECT = process.env.ONLY
       // deleting it leaves its members in it
       NoTeardown: 'NobodyInDeleted violated',
     };
-if (process.env.ONLY === 'Gifts' || process.env.ONLY === 'OrgRecovery') check(here, process.env.ONLY, EXPECT);
+if (process.env.ONLY === 'Periods' || process.env.ONLY === 'Gifts' || process.env.ONLY === 'OrgRecovery') check(here, process.env.ONLY, EXPECT);
 check(
   here,
   'Billing',
@@ -26,6 +26,7 @@ check(
     ? []
     : [
         { module: 'Gifts', expect: { Gifts: 'pass' } },
+        { module: 'Periods', expect: { Periods: 'pass' } },
         { module: 'OrgRecovery', expect: { OrgRecovery: 'pass' } },
       ],
 );

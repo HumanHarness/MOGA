@@ -245,10 +245,14 @@ export class SpaceCore {
     return this.sql.tx(() => {
       const had = this.org().org;
       if (!had) return { ...this.org(), billingOutcome: 'stale' as const };
-      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, ev.dedupKey).length) return { ...this.org(), billingOutcome: 'duplicate' as const };
+      // A paid one-time order can arrive under more than one event ID.
+      const once = ev.kind === 'prepaid' || ev.kind === 'seats' ? JSON.stringify([ev.mode, ev.orderId]) : null;
+      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k IN (?, ?)`, ev.dedupKey, once).length)
+        return { ...this.org(), billingOutcome: 'duplicate' as const };
       this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
       const next = orgAfter(had, ev);
       if (next === 'stale') return { ...this.org(), billingOutcome: 'stale' as const };
+      if (once) this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?)`, once, ev.now);
       this.setMeta('org', JSON.stringify(next));
       return { ...this.org(), billingOutcome: 'applied' as const };
     });

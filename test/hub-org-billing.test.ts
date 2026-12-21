@@ -3,6 +3,7 @@
 // paid, its subscription's events move it through its states, a prepaid period keeps it open until a date, its seats
 // change, a person owns only so many, and deleting one stops what it pays. WorkOS and Waffo are stand-ins here.
 import { orgStateOf } from '../hub/org-life.ts';
+import { addMonths } from '../hub/org-pay.ts';
 import { seedPerson } from '../hub/people.ts';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -140,12 +141,12 @@ async function person(id: string) {
 
 let ev = 0;
 /** A signed Waffo webhook delivery. */
-function deliver(eventType: string, data: Record<string, unknown>, id = `evt_${++ev}`) {
+function deliver(eventType: string, data: Record<string, unknown>, id = `evt_${++ev}`, timestamp = new Date(Date.now() + ev * 1000).toISOString()) {
   const raw = JSON.stringify({
     id,
     eventId: id,
     eventType,
-    timestamp: new Date(Date.now() + ev * 1000).toISOString(),
+    timestamp,
     storeId: STORE,
     mode: 'test',
     data: { currency: 'USD', ...data },
@@ -398,3 +399,74 @@ for (const pay of ['subscription', 'prepaid'])
       assert.equal((await profile()).sub?.orderId, tag + 'new');
     });
   }
+
+for (const reverse of [true, false])
+  test('two paid extensions each add one period, reverse=' + reverse, async () => {
+    const tag = reverse ? 'backward' : 'forward';
+    const owner = await person('user_' + tag);
+    const made = await owner('/v1/orgs', { body: { name: tag, pay: 'prepaid' } });
+    const id = made.body.id;
+    const complete = (ext: string, key = ext) => deliver('order.completed', { orderId: 'ORD' + ext, orderMerchantExternalId: ext }, key);
+    const initial = await complete(made.body.checkout.checkout_id);
+    assert.equal(initial.body.outcome, 'applied');
+    const buy = async () => (await owner('/v1/orgs/' + id + '/checkout', { body: { months: 1 } })).body.checkout_id as string;
+    const orders = [await buy(), await buy()];
+    assert.notEqual(orders[0], orders[1]);
+    if (reverse) orders.reverse();
+    let until = initial.body.until;
+    for (const ext of orders) {
+      const results = await Promise.all([complete(ext), complete(ext)]);
+      assert.deepEqual(results.map((r) => r.body.outcome).sort(), ['applied', 'duplicate']);
+      until = addMonths(until, 1);
+      assert.ok(results.every((r) => r.body.until === until));
+    }
+    for (const ext of orders) {
+      assert.equal((await complete(ext)).body.outcome, 'duplicate');
+      assert.equal((await complete(ext, ext + '-replay')).body.outcome, 'duplicate');
+    }
+    assert.equal((await orgAsk(env, id, { op: 'org' })).org!.sub!.periodEnd, until);
+  });
+
+for (const tag of ['reverse', 'reverseGift', 'equal', 'late'])
+  test('subscription delivery ' + tag, async () => {
+    const owner = await person('user_' + tag);
+    const made = await owner('/v1/orgs', { body: { name: tag, pay: 'subscription' } });
+    const id = made.body.id;
+    const now = Date.now();
+    const until = new Date(now + 86400000).toISOString();
+    const profile = async () => (await orgAsk(env, id, { op: 'org' })).org!;
+    const send = async (type: string, months: number, key: string, seconds = 0) => {
+      const r = await deliver(
+        'subscription.' + type,
+        { orderId: tag, orderMerchantExternalId: made.body.checkout.checkout_id, currentPeriodEnd: inMonths(months) },
+        tag + key,
+        new Date(now + seconds * 1000).toISOString(),
+      );
+      assert.equal(r.status, 200);
+      return r.body;
+    };
+    if (tag === 'reverseGift' || tag === 'late') {
+      const r = await fetch(url + '/v1/admin/plans/' + id, {
+        method: 'PUT',
+        headers: { authorization: 'Bearer admin-secret' },
+        body: JSON.stringify({ plan: 'team', seats: 4, until }),
+      });
+      assert.equal(r.status, 200);
+    }
+    if (tag === 'late') {
+      assert.equal((await send('activated', -1, 'late', -60)).outcome, 'stale');
+      const kept = await profile();
+      assert.deepEqual([kept.gift?.until, kept.seats, orgStateOf(kept)], [until, 4, 'active']);
+      assert.equal((await send('renewed', 2, 'renew')).outcome, 'applied');
+      return;
+    }
+    if (tag === 'equal') assert.equal((await send('activated', 1, 'start')).outcome, 'applied');
+    const renewal = await send('renewed', 2, 'renew');
+    assert.equal(renewal.outcome, 'applied');
+    assert.equal((await send('activated', 1, 'short', tag === 'equal' ? 0 : -60)).outcome, 'stale');
+    assert.equal((await send('renewed', 2, 'renew')).outcome, 'duplicate');
+    const paid = await profile();
+    assert.deepEqual([paid.gift, orgStateOf(paid, until), paid.sub?.periodEnd], [null, 'active', renewal.until]);
+    assert.equal((await send('canceling', 2, 'stop', 1)).state, 'canceling');
+    assert.equal((await send('canceled', 2, 'end', 2)).state, 'suspended');
+  });

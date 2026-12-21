@@ -283,7 +283,21 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
     const months = Number(body.months);
     if (!(PREPAID_MONTHS as readonly number[]).includes(months)) return fail(400, 'months is 1, 3 or 12');
     const n = seats ?? Math.max(sub.seats, least);
-    return openCheckout(env, cfg, { ...base, kind: 'prepaid', interval: null, months, seats: n, productId, amountUsd: prepaidUsd('team', months, n) }, look);
+    return openCheckout(
+      env,
+      cfg,
+      {
+        ...base,
+        originOrderId: sub.prepaidRoot ?? base.originOrderId,
+        kind: 'prepaid',
+        interval: null,
+        months,
+        seats: n,
+        productId,
+        amountUsd: prepaidUsd('team', months, n),
+      },
+      look,
+    );
   }
   if (seats === null || seats <= sub.seats) return fail(400, `seats: more than ${sub.seats} (fewer seats are bought with the next period: months)`);
   if (!sub.periodEnd || sub.periodEnd <= t) return fail(409, 'its prepaid period is over; buy the next one (months)');
