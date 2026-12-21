@@ -7,6 +7,10 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { checkGrain, grain, picture, shaderFiles } from './shader-files.ts';
+import { grainPreview, grainPng } from './shader-preview.ts';
+import { tsxMediaNamed } from '../ops/media-used.ts';
+import { tsxExportBundle } from '../ops/tsx-exchange.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const opened: { renderer: { close(): Promise<void> | void } }[] = [];
@@ -107,4 +111,57 @@ test('a TSX composition exported as a bundle and imported from it', async () => 
   const z = (await registry.run('export_item', { kind: 'composition', name: 'film', to, zip: true }, a)) as any;
   const c = project({});
   assert.equal(((await registry.run('import_item', { bundle: z.bundle }, c)) as any).name, 'film');
+});
+
+test('preview loses the sampler when its package is missing and reads a replacement at the same URL', async (t) => {
+  const { dir } = project(shaderFiles).project;
+  const file = path.join(dir, picture);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, grainPng(21));
+  const preview = await grainPreview(t, dir);
+  await preview(grainPng(21));
+  fs.unlinkSync(path.join(dir, grain));
+  await assert.rejects(preview(grainPng(21)), /missing package shader/);
+  fs.writeFileSync(path.join(dir, grain), shaderFiles[grain]);
+  fs.unlinkSync(file);
+  await preview(null);
+  fs.writeFileSync(file, grainPng(98));
+  await preview(grainPng(98));
+});
+
+test('a renamed nested composition keeps its package shader and only its own picture', async (t) => {
+  const a = project({
+    ...shaderFiles,
+    'compositions/film.tsx': film
+      .replace('./end-card.tsx', './plate.tsx')
+      .replace(/<Image .*\/>/, '')
+      .replace('import EndCard', 'import /* child */ EndCard'),
+    'components/unused.tsx': shaderFiles[grain].replace(picture, 'media/unused.png'),
+    'media/unused.png': 'unused',
+  });
+  const dir = a.project.dir;
+  const out = tmpProject();
+  assert.deepEqual(tsxExportBundle(a.project, 'film', out, true).missing, [picture]);
+  const bytes = grainPng(74);
+  fs.writeFileSync(path.join(dir, picture), bytes);
+  const b = project({ 'compositions/plate.tsx': card });
+  const { id } = (await registry.run('open_project', { dir }, a)) as { id: string };
+  await registry.run('import_item', { project: id, kind: 'composition', name: 'film', as: 'copy' }, b);
+  fs.writeFileSync(path.join(dir, picture), grainPng(200));
+  await checkGrain(b.project.dir, bytes, 'copy');
+  const preview = await grainPreview(t, b.project.dir, true);
+  await preview(bytes);
+  assert.ok(fs.existsSync(path.join(b.project.dir, 'compositions/plate-2.tsx')));
+  assert.ok(!fs.existsSync(path.join(b.project.dir, 'media/unused.png')));
+  const dependency = 'packages/@film/noise/second.tsx';
+  fs.writeFileSync(path.join(dir, dependency), shaderFiles[grain].replace(picture, 'media/second.png'));
+  fs.writeFileSync(path.join(dir, grain), 'import Second from "./second.tsx";\n' + shaderFiles[grain]);
+  assert.deepEqual(tsxMediaNamed(dir, 'film'), [picture, 'media/second.png']);
+  assert.deepEqual(tsxExportBundle(a.project, 'film', out, true).missing, ['media/second.png']);
+  assert.ok(fs.existsSync(path.join(out, dependency)));
+  fs.writeFileSync(path.join(dir, grain), 'import Again from "./grain.tsx";\n' + shaderFiles[grain]);
+  assert.deepEqual(tsxMediaNamed(dir, 'film'), [picture]);
+  assert.throws(() => tsxExportBundle(a.project, 'film', out, true), /imports itself/);
+  fs.unlinkSync(path.join(dir, grain));
+  assert.deepEqual(tsxMediaNamed(dir, 'film'), []);
 });

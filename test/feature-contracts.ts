@@ -31,6 +31,18 @@ const service: Delivery = {
   recovery: 'Refresh from the Hub and report failure to the person before retrying.',
 };
 export const contracts = {
+  cache: {
+    keep: 'Checking local frames preserves the project, history and disk eviction order.',
+    overwrite: 'Only a current sample can replace coverage for this window and composition.',
+    retry: 'Check the latest visible names again after a timeout or a missed write.',
+    offline: 'Read local disk files even when the room is disconnected.',
+    permission: 'The Studio asks about frame names in the current project cache only.',
+    undo: 'The query creates no history entry.',
+    recovery: 'Clear unverified spans and sample again. Close the watcher on project change.',
+    journey: 'timeline-cache',
+    model: 'formal/cache-strip/CacheStrip',
+    monkey: 'timeline-cache',
+  },
   document: {
     ...room,
     keep: 'Independent files, keys and distinct item ids.',
@@ -38,6 +50,14 @@ export const contracts = {
     journey: 'cloud-projects',
     model: 'formal/sync/Room',
     monkey: 'live-sync-order',
+  },
+  layers: {
+    ...room,
+    keep: 'Layer order, the motion on each side of a split and the source version selected for paste.',
+    overwrite: 'Delete only the picked layers. A later edit to the source leaves the clipboard snapshot intact.',
+    journey: 'keyframe-curves',
+    model: 'formal/layer-edits/LayerEdits',
+    monkey: 'layer-edits-monkey',
   },
   structure: {
     ...room,
@@ -221,6 +241,7 @@ export const contracts = {
 // "external" is available to the person's MCP client but not to a model inside a chat.
 type Access = Partial<Record<Surface, string>>;
 export const reviewed = {
+  cache: { person: 'cached_frames' },
   document: {
     person: [
       'link_codebase put_token import_tokens put_tool_panel remove_tool_panel accept_rule rename mark_example',
@@ -245,13 +266,14 @@ export const reviewed = {
   frame: { both: 'move_camera', person: 'transform_elements' },
   // an agent edits the composition's file (issue #1856): the element-by-element edits are the person's, in the Studio
   refactor: { both: 'convert_text', person: 'convert_path edit_tsx move_element' },
+  layers: { both: 'split_element', person: 'delete_elements paste_elements' },
   structure: {
-    both: 'nest_elements look_at split_element slip_elements separate_audio bake_control cut add_captions',
+    both: 'nest_elements look_at slip_elements separate_audio bake_control cut add_captions',
     person: [
       'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
-      'link_value set_parent set_speed freeze_frame trim_elements move_elements delete_elements set_layers',
-      'set_track add_track move_track delete_track group_elements ungroup_elements set_group paste_elements',
+      'link_value set_parent set_speed freeze_frame trim_elements move_elements set_layers',
+      'set_track add_track move_track delete_track group_elements ungroup_elements set_group',
       'add_elements delete_composition apply_preset apply_tool_console',
       'apply_tool_gesture place_nodes nest_composition use_template bake_expression expression_bake_target',
       'normalize_loudness measure_loudness add_sound_effect add_voice_preset list_sound_effects duck_music',
@@ -301,7 +323,7 @@ export const reviewed = {
   membership: {
     person: [
       'hub_org_create hub_org_checkout hub_org_cancel hub_org_rename hub_org_delete hub_org_invite',
-      'hub_org_revoke hub_org_role hub_org_remove hub_org_leave',
+      'hub_org_revoke hub_org_role hub_org_remove hub_org_leave hub_org_ending',
     ].join(' '),
   },
   participants: { person: 'presence presence_set' },

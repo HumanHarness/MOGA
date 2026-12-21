@@ -66,7 +66,7 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       # ffprobe reads a linked video (the key monkey links a real one), and the encode tests need ffmpeg
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      - run: sh scripts/ci-apt.sh --no-install-recommends ffmpeg
       # the monkey keeps a web page's look (add_site), which opens it in Chromium: the headless shell, cached as below
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -75,6 +75,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
+      - if: matrix.group == 'monkey'
+        run: node formal/noise/monkey.mjs
+        env:
+          MOGA_FILE_MANAGER: 'off'
       - run: pnpm ${{ matrix.group == 'monkey' && 'test' || 'check:fast' }}
         env:
           MOGA_FAST_GROUP: ${{ matrix.group }}
@@ -128,7 +132,7 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - if: matrix.target == 'native'
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev pkg-config
+        run: sh scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev pkg-config
       - if: matrix.target == 'native'
         run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
@@ -163,7 +167,7 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - if: matrix.target == 'native'
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
+        run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
       # The tests read the stage's faces from the packages.
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -171,7 +175,7 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       - if: matrix.target == 'native'
-        run: cargo test --release --lib --manifest-path engine/Cargo.toml
+        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
         run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:
@@ -195,7 +199,7 @@ jobs:
         with:
           name: engine-wasm
           path: engine/pkg
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg
+      - run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers ffmpeg
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
@@ -228,6 +232,9 @@ jobs:
           engine/target/release/moga-gpu --source engine/fixture/source/layers.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 20 --to 60 --step 40 --out engine/out/gpu
           node engine/web/check.ts --source layers.tsx --out engine/out --frames 20,60 --min-psnr 60
           node engine/web/check.ts --source layers.tsx --out engine/out --frames 60 --page --min-psnr 60
+          # a filter drawn in steps
+          engine/target/release/moga-gpu --source engine/fixture/source/bloom.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 45 --to 45 --out engine/out/bloom/gpu
+          node engine/web/check.ts --source bloom.tsx --out engine/out/bloom --frames 45 --min-psnr 55
       # a picture and clips (VP9, and H.264 stored on its side): natively decoded by ffmpeg, in the browser by the engine worker's driver (mediabunny and
       # WebCodecs, NV12 into the engine's shader); the clip is made here, not kept in the repository
       - name: the same clip, decoded natively and by the engine worker's WebCodecs driver
@@ -371,7 +378,7 @@ jobs:
           key: tla-${{ hashFiles('formal/tlc.mjs') }}
       # bake-cache renders a monkey project's frames: Chromium's headless shell and ffmpeg, as the check job
       - if: ${{ matrix.model == 'bake-cache' }}
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+        run: sh scripts/ci-apt.sh --no-install-recommends ffmpeg
       - if: ${{ matrix.model == 'bake-cache' }}
         id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -396,7 +403,7 @@ jobs:
       CEF_PATH: ${{ github.workspace }}/.cache/cef
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev
+      - run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev
       - uses: actions/cache@v6
         with:
           path: .cache/cef
@@ -437,8 +444,10 @@ jobs:
         working-directory: studio
         # it checks moga-native too, whose font and sound crates need fontconfig and ALSA (Wayland is opened at run time)
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config
+          sh ../scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config
           nsh check
+      - name: Test native stage playback and cleanup
+        run: cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage::tests -- --test-threads=1
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6

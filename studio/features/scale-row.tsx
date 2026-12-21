@@ -11,12 +11,11 @@ import { valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
 import { scoped } from '../scope';
 import { playhead } from '../store';
 import { IconButton } from '../ui/button';
-import { PARAM_LOOK } from '../ui/param-look';
 import { NumberField } from '../ui/scrub';
 import { holdTsx, setTsx, tsxDraft } from './held-tsx';
-import { PropertyRow } from './param-rows';
+import { PropertyRow, TsxKeyButton } from './param-rows';
 import { attrLabel } from './attr-labels';
-import { byName, focusParam, lookOf, params, shown, stopHere, toggleKey } from './params';
+import { byName, focusParam, params, shown } from './params';
 import { Branch } from './preview-branch';
 import { numberAt } from './tsx-field';
 import { tsxState } from './tsx-open';
@@ -86,6 +85,8 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
             <View class="flex-1 gap-(--space-1)">
               <Each of={axes()} key={(a: Axis) => a}>
                 {(axis: () => Axis) => {
+                  const attr = () => 'scale' + axis().toUpperCase();
+                  const x = () => byName().get(props.node.id + '/' + attr());
                   let from: Scales | null = null;
                   const begin = () => (from ??= untracked(scales));
                   return (
@@ -105,6 +106,9 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
                         label={`${attrLabel(props.node.tag, 'scale' + axis().toUpperCase())} %`}
                         testID={`${id}-${axis()}`}
                       />
+                      <If when={!locked() || !!x()?.stops?.length}>
+                        <TsxKeyButton x={x()} id={'tsx-value-' + props.node.id + '-' + attr() + '-key'} />
+                      </If>
                     </View>
                   );
                 }}
@@ -126,19 +130,7 @@ export function ScaleRow(props: { last: boolean; node: TsxEl; sources: Record<st
                 }
                 testID={`${id}-lock`}
               />
-              <If when={scaleParam()?.keyable ? scaleParam() : null}>
-                {(x) => (
-                  <IconButton
-                    size="sm"
-                    testID={id + '-key'}
-                    icon={stopHere(params()!, x()) ? 'diamond-filled' : 'diamond-plus'}
-                    label={stopHere(params()!, x()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
-                    tone={PARAM_LOOK[lookOf(params()!, x().name)].ink}
-                    disabled={playhead() < (x().node?.offset ?? 0)}
-                    onPress={() => void toggleKey(params()!, x())}
-                  />
-                )}
-              </If>
+              <TsxKeyButton x={scaleParam()} id={id + '-key'} />
             </View>
           </View>
         </PropertyRow>

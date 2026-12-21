@@ -21,6 +21,7 @@
 //   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
 import type { PanelShown } from '../core/panel-rpc.ts';
 import fs from 'node:fs';
+import stream from 'node:stream';
 import path from 'node:path';
 import type { RequestListener, ServerResponse } from 'node:http';
 import { Project, REPO } from '../ops/project.ts';
@@ -169,6 +170,48 @@ export function failed(res: ServerResponse, code: number, e: unknown, ref: strin
   });
 }
 
+/** A client can replace the frame as soon as it has Content-Length bytes. On Windows
+ * the read handle must already be closed by then, even for a one-block response. */
+async function sendBaked(res: ServerResponse, file: string | null, head: boolean) {
+  const handle =
+    file &&
+    (await fs.promises.open(file, 'r').catch((error) => {
+      if (error.code !== 'ENOENT' && error.code !== 'EISDIR') throw error;
+      return null;
+    }));
+  if (!handle) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
+  let closing: Promise<void> | undefined;
+  const close = () => (closing ??= handle.close());
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
+    const size = stat.size;
+    if (head || !size) await close();
+    usedBakedFrame(file);
+    res.writeHead(200, {
+      'content-type': 'application/octet-stream',
+      'cache-control': 'no-store',
+      'accept-ranges': 'bytes',
+      'content-length': size,
+    });
+    if (head || !size) return void res.end();
+    await stream.promises.pipeline(async function* ({ signal } = {}) {
+      let left = size;
+      while (left > 0) {
+        signal?.throwIfAborted();
+        const block = Buffer.allocUnsafe(Math.min(left, 64 * 1024));
+        const { bytesRead } = await handle.read(block);
+        if (!bytesRead) throw new Error('Short baked frame');
+        left -= bytesRead;
+        if (!left) await close();
+        yield block.subarray(0, bytesRead);
+      }
+    }, res);
+  } finally {
+    await close();
+  }
+}
+
 /**
  * Several projects from one server: /p/<id>/… is that project's own handler (its operations, stage, files), made the
  * first time it is asked for; everything else is the project the server was started with.
@@ -261,14 +304,11 @@ export function createHandler(
         if (req.method === 'PUT') {
           const chunks: Buffer[] = [];
           for await (const c of req) chunks.push(c as Buffer);
-          putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
-          return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
+          const saved = putBakedFrame(project.dir, name, Buffer.concat(chunks), inTab, kind);
+          return void res.writeHead(saved ? 204 : 507, { 'cache-control': 'no-store' }).end();
         }
         const f = bakedFramePath(project.dir, name, kind);
-        if (!f || !sendFile(res, f)) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
-        // read: among the last to go past the budget, which lets the frames used longest ago go first
-        usedBakedFrame(f);
-        return;
+        return await sendBaked(res, f, req.method === 'HEAD');
       }
       if (serveStage(project, req, res, u)) return;
       // the composition as the engine's source, for the preview through the engine (runtime/engine-stage.html)
@@ -293,9 +333,16 @@ export function createHandler(
         const pkg = u.searchParams.get('package');
         if (pkg !== null) {
           try {
-            const { source, dir } = await marketSource(pkg, u.searchParams.get('item') ?? '', u.searchParams.get('theme') || undefined);
+            const { source, dir, fonts, deviceHtml, publicHash } = await marketSource(
+              pkg,
+              u.searchParams.get('item') ?? '',
+              u.searchParams.get('theme') || undefined,
+            );
+            if (inTab && publicHash) res.setHeader('x-moga-preview-hash', publicHash);
             return json(res, 200, {
               ...source,
+              ...(inTab && deviceHtml ? { deviceHtml } : {}),
+              ...(inTab && fonts ? { fonts } : {}),
               sheets: packSheets(dir),
               ...nativeFolders(dir),
               colours: colourTable(dir),

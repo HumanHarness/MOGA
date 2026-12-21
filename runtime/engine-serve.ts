@@ -34,7 +34,7 @@ export type Meta = {
 };
 
 type Wasm = {
-  default(): Promise<unknown>;
+  default(input?: { module_or_path: ArrayBuffer }): Promise<unknown>;
   createEngine(target?: OffscreenCanvas | HTMLCanvasElement): Promise<{
     handle(request: string, bytes?: Uint8Array): Promise<{ json: string; bytes?: Uint8Array }>;
     handPage(key: string, frame: number, bitmap: ImageBitmap): void;
@@ -66,8 +66,10 @@ const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new 
  * the stage's routes. `files`, where the engine runs on the thread that has the project's files (the web version's
  * kernel worker, web/src/engine-draw.ts): each file as that thread reads it; never sent to a worker. */
 export type EngineOptions = {
+  wasm?: ArrayBuffer;
   browserRgb?: boolean;
   pages?: 'server' | 'canvas' | 'none';
+  marketBitmap?: boolean;
   pageBase?: string;
   opfs?: string;
   files?: ProjectFiles;
@@ -83,7 +85,7 @@ export async function serveEngine(
 ): Promise<EngineServer> {
   if (!('gpu' in navigator)) throw new Error('this browser has no WebGPU');
   const pkg = (await import('/engine/pkg/moga_gpu.js' as string)) as Wasm;
-  await pkg.default();
+  await pkg.default(opts.wasm ? { module_or_path: opts.wasm } : undefined);
   const engine = await pkg.createEngine(target);
   // one request at a time: the engine is borrowed for the whole of each, a read back included
   let queue: Promise<unknown> = Promise.resolve();
@@ -274,6 +276,7 @@ export async function serveEngine(
   const isPlaying = () => playingNow;
   let shown = 0;
   // frames came that a drawing waited for: draw it again, unless playing draws on anyway
+  let market = false;
   let again = false;
   let decodedSamples = 0,
     decodeLate = 0;
@@ -285,7 +288,10 @@ export async function serveEngine(
       again = true;
       queueMicrotask(() => {
         again = false;
-        if (lastAt) void draw(lastAt);
+        if (lastAt) {
+          if (market) void ask({ op: 'draw', at: lastAt, preview: true });
+          else void draw(lastAt);
+        }
       });
     },
     { planes: !opts.browserRgb, opfs: opts.opfs, files: opts.files, unplayable: (src, error) => emit({ moga: 'unplayable', src, error }) },
@@ -307,6 +313,40 @@ export async function serveEngine(
           if (w.waited) decodeLate++;
         }
     const pages = answer?.pages;
+    // The market clock waits for the whole frame. Never consult a project's page
+    // cache or page server, or detach the failure from this load and frame request.
+    if (market && pages) {
+      const owed = pages.filter((p) => p.owed);
+      if (!owed.length) return a;
+      if (!(opts.marketBitmap ?? opts.pages === 'canvas') || !drawPages) throw new Error('market.preview.htmlUnsupported');
+      try {
+        const got = await drawPages(owed, 5000, (shim ||= pkg.pageShim()));
+        if (got.errors.length || got.drawn.length !== owed.length || lastAt !== at) {
+          for (const d of got.drawn) d.bitmap.close();
+          throw new Error('page unavailable');
+        }
+        const hand = queue.then(() => {
+          let handed = 0;
+          try {
+            if (lastAt === at)
+              for (const d of got.drawn) {
+                engine.handPage(d.key, d.frame, d.bitmap);
+                handed++;
+              }
+          } finally {
+            for (const d of got.drawn.slice(handed)) d.bitmap.close();
+          }
+        });
+        queue = hand.catch(() => {});
+        await hand;
+        if (lastAt !== at) throw new Error('superseded');
+        const painted = await ask({ op: 'draw', at, preview: true });
+        if ((painted.answer as { pages?: PageWanted[] } | null)?.pages?.some((p) => p.owed)) throw new Error('page still missing');
+        return painted;
+      } catch {
+        throw new Error('market.preview.htmlFailed');
+      }
+    }
     if (pages && playingNow) {
       if (counted !== at.frame) {
         counted = at.frame;
@@ -397,12 +437,16 @@ export async function serveEngine(
         const at = req.at as At;
         shown = at.frame;
         // a still frame drawn (a scrub, a seek): a bake waits until the preview rests again
-        bake?.rest(at.frame, (restRate = at.rate));
-        pageBake?.from(at.frame, at.rate);
+        market = req.market === true;
+        if (!market) {
+          bake?.rest(at.frame, (restRate = at.rate));
+          pageBake?.from(at.frame, at.rate);
+        }
         return draw(at);
       }
       // what frames draw changes: what the bake knew of them goes
       if (req.op === 'load' || req.op === 'tune' || req.op === 'shown') {
+        if (market) lastAt = null;
         bake?.forget();
         kept?.forget();
         pageBake?.forget();

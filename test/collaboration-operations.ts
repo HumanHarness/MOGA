@@ -53,7 +53,7 @@ export const other = {
   'Remote chat control': 'stop_chat',
   'Cloud renders': 'cloud_render cloud_render_delete',
   'Market and packages': 'open_pack hub_publish hub_yank hub_request_public hub_creator hub_review hub_trust',
-  'Account plans': 'hub_plan hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
+  'Account plans': 'hub_plan hub_org_ending hub_checkout hub_cancel_plan hub_test_checkout hub_test_change hub_test_cancel',
   'Services and diagnostics': 'share_feedback beta_redeem beta_apply beta_invites beta_sign_out save_curve_preset delete_curve_preset doctor track',
   'Extensions on this computer': 'install_extension enable_extension disable_extension uninstall_extension open_panel panel_event close_panel',
   'Other projects': 'new_project duplicate_project',
@@ -82,7 +82,7 @@ export const remaining = {
   Review:
     'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',
   'Media, files and staging': [
-    'read_picture media_credits list_references list_media find_media source_uses media_state colour_hint media_look upload_part missing_references missing_media',
+    'read_picture media_credits list_references list_media find_media source_uses cached_frames media_state colour_hint media_look upload_part missing_references missing_media',
     'list_codebases list_sites read_document reference_frame transcript inspect_colour_config convert_colour project_colour colour_views',
   ].join(' '),
   'Project and library': [

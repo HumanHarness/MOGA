@@ -2,7 +2,7 @@ import { ShapeOverlay, cancelShape, shapePress, shapeMove, shapeRelease } from '
 import { Canvas, token } from 'nsh';
 import { anchor, defaultPen, inLayer, pathAttrs, segments, type Anchor, type XY } from '../../core/pen.ts';
 import { freeId } from '../../core/tsx-tree.ts';
-import { isTrackTree } from '../../core/tsx-tracks.ts';
+import { idsIn, isTrackTree } from '../../core/tsx-tracks.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import { scoped } from '../scope';
 import { overlay } from './held-stage';
@@ -89,8 +89,9 @@ export function finishPen(closed = false) {
   return true;
 }
 async function addPath(d: Draft) {
-  const root = tsxOpen()?.tree.root[0];
-  if (!root || d.file !== tsxShown()) return false;
+  const tree = tsxOpen()?.tree,
+    root = tree?.root[0];
+  if (!tree || !root || d.file !== tsxShown()) return false;
   const picked = root.children.find((c) => c.tag === 'Layer' && c.id === d.layer);
   const box = followed()?.boxes.find((b) => b.layer === d.layer)?.frame;
   const offset = (attr: string) => {
@@ -106,7 +107,7 @@ async function addPath(d: Draft) {
   const local =
     picked && box?.flat ? inLayer(d.points, box.matrix, [box.anchorX, box.anchorY]) : !box && translated ? inLayer(d.points, [1, 0, 0, 1, x, y], [0, 0]) : null;
   const layer = local ? picked : null;
-  const id = freeId('path', new Set((layer ?? root).children.map((c) => c.id)));
+  const id = freeId('path', idsIn(tree));
   const attrs: Record<string, string> = pathAttrs(local ?? d.points, !!d.closed, penStyle());
   if (!layer) attrs.start = '{' + d.start + '}';
   return editTsx({ layer: layer?.id ?? null, edit: { edit: 'add', node: { tag: 'Path', id, attrs } } });

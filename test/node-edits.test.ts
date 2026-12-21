@@ -216,7 +216,32 @@ test('a section names what it holds: kept empty when they all go, its `of` writt
   assert.deepEqual(broken(empty.layer), []);
 });
 
-test('straight in the composition only notes and markers are written', () => {
+test('drawing keeps Draw and Output distinct from nodes in other layers and wired together', () => {
+  const comp = parseTsx(FIXTURE.replaceAll('badge-draw', 'rect1-draw').replaceAll('badge-out', 'rect1-out')).root[0]!;
+  const result = editTop(comp, { edit: 'add', node: { id: 'rect1', tag: 'Rect', attrs: { w: '{80}', h: '{50}' } } });
+  assert.ok(result.ok);
+  const layer = result.layer.children.at(-1)!;
+  const { draw, output } = graphOf(layer);
+  assert.notEqual(draw!.id, 'rect1-draw');
+  assert.notEqual(output!.id, 'rect1-out');
+  assert.deepEqual(broken(layer), []);
+});
+
+test('drawing requires a free layer id, a layer composition and no inputs', () => {
+  const comp = tree.root[0]!;
+  const node = { id: 'rect1', tag: 'Rect', attrs: { w: '{80}', h: '{50}' } };
+  for (const target of [
+    { ...comp, attrs: { ...comp.attrs, timeline: '"tracks"' }, children: [] },
+    { ...comp, children: [{ tag: 'Track', id: 'v1', attrs: {}, children: [] }] },
+  ])
+    assert.ok(!editTop(target, { edit: 'add', node }).ok);
+  for (const id of ['badge', 'bar']) assert.ok(!editTop(comp, { edit: 'add', node: { ...node, id } }).ok, id);
+  assert.ok(!editTop(comp, { edit: 'add', node, inputs: ['badge'] }).ok);
+  assert.ok(!editTop(comp, { edit: 'add', node: { ...node, attrs: { in: '{ref("badge")}' } } }).ok);
+  for (const tag of ['Layer', 'Text', 'Union', 'Glow', 'Draw', 'Output']) assert.ok(!editTop(comp, { edit: 'add', node: { id: 'x', tag } }).ok, tag);
+});
+
+test('notes and markers are written straight in the composition', () => {
   const comp = tree.root[0]!;
   const m = editTop(comp, { edit: 'add', node: { id: 'drop', tag: 'Marker', attrs: { at: '{1.5}', text: '"the beat"' } } });
   assert.ok(m.ok);
@@ -227,8 +252,7 @@ test('straight in the composition only notes and markers are written', () => {
     !editTop(m.layer, { edit: 'add', node: { id: 'x', tag: 'Note', attrs: { about: '{ref("bar")}' } } }).ok,
     'a node of a layer is not in the composition',
   );
-  assert.ok(!editTop(m.layer, { edit: 'add', node: { id: 'x', tag: 'Rect' } }).ok, 'a layer is not written here');
-  assert.ok(!editTop(m.layer, { edit: 'delete', nodes: ['badge'] }).ok, 'nor deleted');
+  assert.ok(!editTop(m.layer, { edit: 'delete', nodes: ['badge'] }).ok, 'a layer cannot be deleted here');
   const moved = editTop(n.layer, { edit: 'value', node: 'drop', attr: 'at', value: '{2}' });
   assert.ok(moved.ok);
   assert.equal(moved.layer.children.find((c) => c.id === 'drop')!.attrs.at, '{2}');

@@ -1,5 +1,21 @@
 import { expect, open, test } from 'nsh/test';
 
+test('a pen stroke in a selected layer avoids path IDs in other layers', async () => {
+  const app = await open('./pen-entry.tsx', { width: 740, height: 580, locale: 'zh-CN' });
+  await app.waitFor('id:camera-tool-pen');
+  await app.keyboard.press('g');
+  await app.keyboard.press('Shift+F6');
+  await app.keyboard.press('f6');
+  await app.waitFor('id:pen-draft');
+  await app.keyboard.press('f7');
+  await app.wait(200);
+  const writes = app.requests().filter((r) => r.url.endsWith('/write_tsx_nodes'));
+  expect(writes.length).toBe(1);
+  const { layer, edit } = JSON.parse(writes[0]!.body!);
+  expect(layer).toBe('target');
+  expect(edit.node.id).toBe('path-2');
+});
+
 test('pen style presets stay local until a path closes', async () => {
   const app = await open('./pen-entry.tsx', { width: 740, height: 580, colorScheme: 'light', locale: 'zh-CN' });
   await app.waitFor('id:camera-tool-pen');

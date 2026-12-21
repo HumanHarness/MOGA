@@ -15,6 +15,7 @@ test/backgrounds.test.ts
 test/bake-compression.test.ts
 test/bake-expression.test.ts
 test/bake-key.test.ts
+test/baked-http.test.ts
 test/bench-gpu.test.ts
 test/bench-tobs.test.ts
 test/beta-rpc.test.ts
@@ -46,8 +47,10 @@ test/chat-store-rpc.test.ts
 test/chat-tsx.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
+test/ci-apt.test.ts
 test/clip-stills.test.ts
 test/cloud-cover.test.ts
+test/cloud-fetch.test.ts
 test/cloud-files.test.ts
 test/cloud-parallel.test.ts
 test/cloud-projects-rpc.test.ts
@@ -102,12 +105,15 @@ test/diagnostics-rpc.test.ts
 test/disk-total.test.ts
 test/doctor.test.ts
 test/documents.test.ts
+test/download-group.test.ts
+test/download-queue.test.ts
 test/download.test.ts
 test/duck.test.ts
 test/e2ee-devices.test.ts
 test/e2ee-live.test.ts
 test/e2ee-locked.test.ts
 test/e2ee.test.ts
+test/edge-follow.test.ts
 test/edit-rpc.test.ts
 test/effect-presets.test.ts
 test/effects-lint.test.ts
@@ -118,6 +124,7 @@ test/element-search.test.ts
 test/encode.test.ts
 test/engine-bake.test.ts
 test/engine-build.test.ts
+test/engine-download.test.ts
 test/engine-draw.test.ts
 test/engine-history.test.ts
 test/engine-media.test.ts
@@ -134,6 +141,7 @@ test/export-rpc.test.ts
 test/export-sound-monkey.test.ts
 test/export-sound.test.ts
 test/extension-access.test.ts
+test/extension-panel-budget.test.ts
 test/extension-panel-schedule.test.ts
 test/extension-panel.test.ts
 test/extensions.test.ts
@@ -181,6 +189,7 @@ test/history-atomic.test.ts
 test/history-list.test.ts
 test/history.test.ts
 test/home-account.test.ts
+test/home-link.test.ts
 test/hub-admins.test.ts
 test/hub-at-rest.test.ts
 test/hub-billing-dodo.test.ts
@@ -192,6 +201,7 @@ test/hub-counts.test.ts
 test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
+test/hub-org-ending.test.ts
 test/hub-org-hand.test.ts
 test/hub-org-paging.test.ts
 test/hub-orgs.test.ts
@@ -218,12 +228,14 @@ test/isolate.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
+test/key-toggle-monkey.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/large-project-sync.test.ts
 test/launch.test.ts
 test/layer-cst.test.ts
+test/layer-edits-monkey.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
@@ -232,6 +244,7 @@ test/library-sort.test.ts
 test/library.test.ts
 test/limits.test.ts
 test/lint-later.test.ts
+test/listed-sample.test.ts
 test/listen-volume.test.ts
 test/live-agent-attribution.test.ts
 test/live-agent-handoff.test.ts
@@ -319,6 +332,7 @@ test/perf-lint.test.ts
 test/performance-keys.test.ts
 test/pick-under.test.ts
 test/place-link.test.ts
+test/playbar.test.ts
 test/plays.test.ts
 test/pointing-words.test.ts
 test/pr-evidence.test.ts
@@ -387,6 +401,7 @@ test/server-unblocked.test.ts
 test/settings-rpc.test.ts
 test/setup-nsh.test.ts
 test/sfx.test.ts
+test/shape-tool-monkey.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
 test/sound-heard.test.ts
@@ -396,6 +411,7 @@ test/space-personal.test.ts
 test/space-projects.test.ts
 test/speech-job.test.ts
 test/speech.test.ts
+test/stage-fonts.test.ts
 test/stage-html.test.ts
 test/stage-look.test.ts
 test/state-tables.test.ts
@@ -413,9 +429,11 @@ test/take-recording.test.ts
 test/test-lists.test.ts
 test/test-temp.test.ts
 test/text-animator.test.ts
+test/text-effects-monkey.test.ts
 test/time-view.test.ts
 test/timeline-add.test.ts
 test/timeline-audio.test.ts
+test/timeline-cache.test.ts
 test/timeline-delete.test.ts
 test/timeline-edit.test.ts
 test/timeline-group.test.ts
@@ -449,6 +467,7 @@ test/tsx-camera.test.ts
 test/tsx-code.test.ts
 test/tsx-compositions.test.ts
 test/tsx-cut.test.ts
+test/tsx-delete-keys.test.ts
 test/tsx-depth-monkey.test.ts
 test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
@@ -474,6 +493,7 @@ test/tsx-read.test.ts
 test/tsx-refactor-sync.test.ts
 test/tsx-review.test.ts
 test/tsx-speed.test.ts
+test/tsx-steps.test.ts
 test/tsx-sync-monkey.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts
@@ -499,6 +519,7 @@ test/version-grid-time.test.ts
 test/video-sound.test.ts
 test/viewpoint-monkey.test.ts
 test/wait-feedback.test.ts
+test/watch-download.test.ts
 test/waveform.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts

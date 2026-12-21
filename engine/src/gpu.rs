@@ -10,6 +10,8 @@ mod observe;
 mod programs;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod programs_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod step_tests;
 pub(crate) mod targets;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod view_tests;
@@ -224,7 +226,7 @@ enum Kind {
     /// A blend that reads the backdrop, with source, optional mask and backdrop targets.
     Blend(usize, Option<usize>, usize),
     /// a picture, sampled from the texture of this picture id
-    Picture(u64, u64),
+    Picture(u64, u64, bool),
     /// one direction of a Gaussian blur, read from the texture at this target
     Blur(usize),
     /// a filter's shader over the layer it reads ([`FilterJob`]), drawn once in its bounds
@@ -258,6 +260,38 @@ struct FilterJob {
     from: usize,
     bounds: [f32; 4],
     filter: usize,
+    steps: Vec<StepJob>,
+}
+
+/// A step of a filter drawn this frame: its pipeline, the pixels it draws, and its picture's place in
+/// [`Renderer::steps`].
+struct StepJob {
+    key: u64,
+    size: [u32; 2],
+    picture: StepKey,
+}
+
+/// A step's picture: which step of its filter draws it, and its size. Filters are drawn one after another, so two of one
+/// frame share it.
+type StepKey = (usize, u32, u32);
+
+/// A step's picture is this many pixels or a multiple along each side, so a layer that grows a little keeps it.
+const STEP_GRAIN: u32 = 64;
+
+/// What a filter's shader, or a step's, is drawn with: its uniforms, then the steps' pictures it reads, if any.
+struct FilterGroups {
+    uniforms: wgpu::BindGroup,
+    pictures: Option<wgpu::BindGroup>,
+}
+
+impl FilterGroups {
+    /// Binds them for a draw: the uniforms, the layer's picture when the shader reads it, then the steps'.
+    fn set(&self, rp: &mut wgpu::RenderPass, layer: Option<&wgpu::BindGroup>) {
+        rp.set_bind_group(0, &self.uniforms, &[]);
+        for (i, g) in layer.into_iter().chain(&self.pictures).enumerate() {
+            rp.set_bind_group(i as u32 + 1, g, &[]);
+        }
+    }
 }
 
 /// A picture's texture on the GPU, kept while frames draw it.
@@ -331,7 +365,9 @@ pub struct Renderer {
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
     blend: wgpu::RenderPipeline,
-    pictures: wgpu::RenderPipeline,
+    srgb_pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
+    pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
+    with_picture: wgpu::PipelineLayout,
     blur: wgpu::RenderPipeline,
     group2: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -350,7 +386,7 @@ pub struct Renderer {
     observation: Option<Box<Observation>>,
     layout_budget_percent: u32,
     /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
-    presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    presents: HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
     /// NVDEC's frames copied into this device's memory on the GPU (`linux_surface`); None when this device cannot take
     /// them, or once it failed to
     #[cfg(all(feature = "libav", target_os = "linux"))]
@@ -382,6 +418,10 @@ pub struct Renderer {
     /// `<Shader>`s' pipelines by their WGSL, and the layout of the uniform block each reads
     shader_pipes: HashMap<u64, wgpu::RenderPipeline>,
     shader_group: wgpu::BindGroupLayout,
+    /// filters' steps' pictures, each with the frame that last drew it
+    steps: HashMap<StepKey, (wgpu::Texture, wgpu::TextureView, u64)>,
+    /// the layout of `n` steps' pictures and their sampler, by `n`
+    step_groups: HashMap<usize, wgpu::BindGroupLayout>,
     shader_vs: wgpu::ShaderModule,
     /// what draws `<Html>` pages (`crate::outside`); none: they draw nothing, with a note
     pub outside: Option<Box<dyn crate::outside::OutsideRenderer>>,
@@ -555,36 +595,8 @@ impl Renderer {
             bind_group_layouts: &[Some(&group0), Some(&group2), Some(&group2)],
             immediate_size: 0,
         });
-        let pipeline = |layout: &wgpu::PipelineLayout,
-                        vs: &str,
-                        fs: &str,
-                        format: wgpu::TextureFormat,
-                        blend: Option<wgpu::BlendState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(fs),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some(vs),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fs),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+        let pipeline = |layout, vs, fs, format, blend| {
+            render_pipeline(&device, &shader, layout, vs, fs, format, blend)
         };
         let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         // a `<Shader>`: one triangle over its texture, its fragment shader reading one uniform block
@@ -645,11 +657,21 @@ impl Renderer {
             immediate_size: 0,
         });
         let blend = pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None);
-        let pictures = pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over);
+        // Cold WebGPU compilation of the colour transforms in picture_fs can stall
+        // even a vector-only preview. Keep native startup behaviour unchanged.
+        let pictures = std::sync::OnceLock::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        pictures.get_or_init(|| pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over));
         let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
         let presents = [output, FORMAT]
             .into_iter()
-            .map(|f| (f, present_pipeline(&device, &shader, &with_layer, f)))
+            .filter(|_| !cfg!(target_arch = "wasm32"))
+            .map(|f| {
+                (
+                    (f, true),
+                    present_pipeline(&device, &shader, &with_layer, f, true),
+                )
+            })
             .collect();
         #[cfg(windows)]
         let opened = crate::windows_surface::enable(&device).then(HashMap::new);
@@ -669,6 +691,8 @@ impl Renderer {
             masked,
             blend,
             pictures,
+            srgb_pictures: Default::default(),
+            with_picture,
             blur,
             group2,
             sampler,
@@ -698,6 +722,8 @@ impl Renderer {
             viewed: None,
             shader_pipes: HashMap::new(),
             shader_group,
+            steps: HashMap::new(),
+            step_groups: HashMap::new(),
             shader_vs,
             outside: None,
             outside_mode: crate::outside::Mode::Export,
@@ -743,12 +769,12 @@ impl Renderer {
     }
 
     /// The present pass for a target in `format`, made the first time a frame is presented into one.
-    fn present_for(&mut self, format: wgpu::TextureFormat) {
-        if self.presents.contains_key(&format) {
+    fn present_for(&mut self, format: wgpu::TextureFormat, full: bool) {
+        if self.presents.contains_key(&(format, full)) {
             return;
         }
-        let p = present_pipeline(&self.device, &self.shader, &self.with_layer, format);
-        self.presents.insert(format, p);
+        let p = present_pipeline(&self.device, &self.shader, &self.with_layer, format, full);
+        self.presents.insert((format, full), p);
     }
 
     fn texture(&self, width: u32, height: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -809,8 +835,11 @@ impl Renderer {
     }
 
     fn draw_into(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
+        // WebGPU compiles the entire reachable OCIO interpreter even when the
+        // uniform selects ordinary output. A view change must select a new pipeline.
+        let full_output = !cfg!(target_arch = "wasm32") || self.view.is_some();
         if let Some(view) = view {
-            self.present_for(view.texture().format());
+            self.present_for(view.texture().format(), full_output);
         }
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
@@ -1051,7 +1080,17 @@ impl Renderer {
                     } else {
                         id
                     };
-                    add(&mut passes, Kind::Picture(id, raw), boxes.len() as u32);
+                    // These producers supply sRGB samples (see uv_t below). Keep the
+                    // general conversion for any placement with a Log or CST node.
+                    let srgb = cfg!(target_arch = "wasm32")
+                        && b.picture & (crate::SHADER_PICTURE | crate::OUTSIDE_PICTURE) != 0
+                        && b.log.is_none()
+                        && b.cst.is_none();
+                    add(
+                        &mut passes,
+                        Kind::Picture(id, raw, srgb),
+                        boxes.len() as u32,
+                    );
                     grow(
                         &mut open,
                         clamp_bounds(
@@ -1333,7 +1372,7 @@ impl Renderer {
                         mask.target
                     });
                     // it shows only around what was drawn into it: as far as the blur reaches, and half the streak
-                    let reach = 3.0 * o.blur;
+                    let reach = 3.0 * o.blur + o.filter.map_or(0.0, |f| filters[f].reach);
                     let mut l = o.layer;
                     let [hx, hy] = l.streak_reach(inflate(o.area, reach + 1., reach + 1.));
                     let spread = inflate(
@@ -1369,7 +1408,15 @@ impl Renderer {
                     // Allocate the flat drawing, before the clip, displacement, streak or perspective moves it.
                     let region = clamp_bounds(inflate(o.area, reach, reach), full);
                     targets[o.target].area = region;
-                    let filter_region = meet(clamp_bounds(o.area, full), o.layer.bounds);
+                    let outside = o.filter.map_or(0.0, |f| filters[f].reach);
+                    let filter_region = if outside > 0.0 {
+                        meet(
+                            clamp_bounds(inflate(o.area, outside, outside), full),
+                            o.layer.bounds,
+                        )
+                    } else {
+                        meet(clamp_bounds(o.area, full), o.layer.bounds)
+                    };
                     let filter = o.filter.filter(|_| !is_empty(filter_region));
                     // Resolve once before an effect samples the layer. The next depth is free now
                     // that its children have returned. Single-pixel grades decode in layer_color.
@@ -1395,11 +1442,18 @@ impl Renderer {
                         // through its shader into scratch, in the bounds of what was drawn (its
                         // uRes), then back: before the blur, and the streak laid down after it
                         let region = filter_region;
+                        let steps = filters[filter]
+                            .steps
+                            .iter()
+                            .enumerate()
+                            .map(|(i, s)| self.step_job(i, s, region))
+                            .collect();
                         filter_jobs.push(FilterJob {
                             key: self.shader_pipe(&filters[filter].shader, WORK),
                             from: target,
                             bounds: region,
                             filter,
+                            steps,
                         });
                         passes.push(Pass {
                             target: scratch,
@@ -1560,35 +1614,57 @@ impl Renderer {
             }));
         }
         let group = self.group.as_ref().unwrap();
-        // each filter's block, bound as its shader reads it
-        let filter_groups: Vec<wgpu::BindGroup> = filter_jobs
+        // each filter's block and its steps', bound as their shaders read them
+        let filter_groups: Vec<(Vec<FilterGroups>, FilterGroups)> = filter_jobs
             .iter()
             .map(|j| {
                 let f = filters[j.filter];
                 let [x, y] = targets[j.from].origin;
                 let [tw, th] = targets[j.from].slot.size;
                 let [x0, y0, x1, y1] = j.bounds;
-                let mut values = f.uniforms.clone();
-                values.push((
-                    crate::shader::BOX.into(),
-                    vec![(x0 - x) as f64, (y0 - y) as f64, tw as f64, th as f64],
-                ));
-                let block = f.shader.block([x1 - x0, y1 - y0], f.time, &values);
-                let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("moga-gpu filter uniforms"),
-                    size: block.len() as u64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                self.queue.write_buffer(&buffer, 0, &block);
-                self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: None,
-                    layout: &self.shader_group,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: buffer.as_entire_binding(),
-                    }],
-                })
+                let drawn = [x1 - x0, y1 - y0];
+                let groups = |shader: &crate::shader::Prepared,
+                              uniforms: &[(String, Vec<f64>)],
+                              reads: &[crate::ShaderRead],
+                              size: [f32; 2]| {
+                    // how many of its pixels are one of the filter's, along each side: 1, but in a step
+                    let k = [size[0] / drawn[0], size[1] / drawn[1]].map(f64::from);
+                    let mut values = uniforms.to_vec();
+                    values.push(("uPx".into(), vec![f.px as f64 * (k[0] * k[1]).sqrt()]));
+                    values.push((
+                        crate::shader::BOX.into(),
+                        vec![
+                            (x0 - x) as f64 * k[0],
+                            (y0 - y) as f64 * k[1],
+                            tw as f64 * k[0],
+                            th as f64 * k[1],
+                        ],
+                    ));
+                    for (name, i) in shader.pictures.iter().zip(reads) {
+                        let (size, extent) = match *i {
+                            crate::ShaderRead::Step(index) => {
+                                let job = &j.steps[index];
+                                (job.size, [job.picture.1, job.picture.2])
+                            }
+                            crate::ShaderRead::File { size, .. } => (size, size),
+                        };
+                        let [w, h] = extent.map(f64::from);
+                        values.push((
+                            format!("{}{name}", crate::shader::PICTURE),
+                            vec![size[0] as f64 / w, size[1] as f64 / h, 0.5 / w, 0.5 / h],
+                        ));
+                    }
+                    self.filter_groups(&shader.block(size, f.time, &values), j, reads)
+                };
+                let steps = f
+                    .steps
+                    .iter()
+                    .zip(&j.steps)
+                    .map(|(s, job)| {
+                        groups(&s.shader, &s.uniforms, &s.reads, job.size.map(|v| v as f32))
+                    })
+                    .collect();
+                (steps, groups(&f.shader, &f.uniforms, &f.reads, drawn))
             })
             .collect();
 
@@ -1609,6 +1685,35 @@ impl Renderer {
                 label: Some("moga-gpu frame"),
             });
         for pass in &passes {
+            // a filter's steps, each into its picture, before the pass that reads them
+            if let [(Kind::Filter(i), _)] = pass.draws[..] {
+                let j = &filter_jobs[i];
+                let shaders = filters[j.filter].steps.iter().map(|s| &s.shader);
+                for ((job, groups), shader) in j.steps.iter().zip(&filter_groups[i].0).zip(shaders)
+                {
+                    let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("moga-gpu step"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &self.steps[&job.picture].1,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    rp.set_pipeline(&self.shader_pipes[&job.key]);
+                    groups.set(&mut rp, shader.takes_in.then(|| &surface(j.from).sampled));
+                    let [w, h] = job.size.map(|v| v as f32);
+                    rp.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
+                    rp.draw(0..3, 0..1);
+                }
+            }
             let target = &surface(pass.target).view;
             let load = match pass.clear {
                 Some(c) => wgpu::LoadOp::Clear(wgpu::Color {
@@ -1655,8 +1760,23 @@ impl Renderer {
                         rp.set_bind_group(2, &surface(mask.unwrap_or(*d)).read, &[]);
                         rp.set_bind_group(3, &surface(*backdrop).read, &[]);
                     }
-                    Kind::Picture(id, raw) => {
-                        rp.set_pipeline(&self.pictures);
+                    Kind::Picture(id, raw, srgb) => {
+                        let (pipe, fs) = if *srgb {
+                            (&self.srgb_pictures, "srgb_picture_fs")
+                        } else {
+                            (&self.pictures, "picture_fs")
+                        };
+                        rp.set_pipeline(pipe.get_or_init(|| {
+                            render_pipeline(
+                                &self.device,
+                                &self.shader,
+                                &self.with_picture,
+                                "picture_vs",
+                                fs,
+                                WORK,
+                                Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                            )
+                        }));
                         let t = &self.textures[id];
                         if let Some(o) = self.observation.as_deref_mut() {
                             o.mip_bindings += usize::from(t.mips.is_some());
@@ -1673,8 +1793,13 @@ impl Renderer {
                         let j = &filter_jobs[*i];
                         let [x0, y0, x1, y1] = j.bounds;
                         rp.set_pipeline(&self.shader_pipes[&j.key]);
-                        rp.set_bind_group(0, &filter_groups[*i], &[]);
-                        rp.set_bind_group(1, &surface(j.from).sampled, &[]);
+                        filter_groups[*i].1.set(
+                            &mut rp,
+                            filters[j.filter]
+                                .shader
+                                .takes_in
+                                .then(|| &surface(j.from).sampled),
+                        );
                         let [x, y] = targets[j.from].origin;
                         rp.set_viewport(x0 - x, y0 - y, x1 - x0, y1 - y0, 0.0, 1.0);
                         rp.draw(0..3, 0..1);
@@ -1702,7 +1827,7 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            rp.set_pipeline(&self.presents[&format]);
+            rp.set_pipeline(&self.presents[&(format, full_output)]);
             rp.set_bind_group(0, group, &[0]);
             rp.set_bind_group(1, &surface(0).read, &[]);
             rp.draw(0..3, 0..1);
@@ -1801,6 +1926,13 @@ impl Renderer {
         if let Some(o) = self.outside.as_mut() {
             o.end_frame();
         }
+        self.steps.retain(|_, (texture, _, used)| {
+            let keep = *used + 2 > frame;
+            if !keep {
+                texture.destroy();
+            }
+            keep
+        });
         let spare = &mut self.spare;
         self.textures.retain(|_, t| {
             let keep = t.used + 2 > frame;
@@ -2030,6 +2162,129 @@ impl Renderer {
         drop(keep);
     }
 
+    /// A step of a filter drawn in `region` this frame: its pipeline, and a picture its size fits, kept from the frame
+    /// before when there is one.
+    fn step_job(&mut self, nth: usize, step: &crate::StepOp, region: [f32; 4]) -> StepJob {
+        let most = self.device.limits().max_texture_dimension_2d;
+        let size = step.size.unwrap_or_else(|| {
+            [region[2] - region[0], region[3] - region[1]]
+                .map(|v| ((v * step.resolution).ceil() as u32).clamp(1, most))
+        });
+        let [w, h] = size.map(|v| v.next_multiple_of(STEP_GRAIN).min(most));
+        let picture = (nth, w, h);
+        let (device, frame) = (&self.device, self.frame);
+        self.steps
+            .entry(picture)
+            .or_insert_with(|| {
+                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("moga-gpu step"),
+                    size: wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: WORK,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                let view = texture.create_view(&Default::default());
+                (texture, view, frame)
+            })
+            .2 = frame;
+        StepJob {
+            key: self.shader_pipe(&step.shader, WORK),
+            size,
+            picture,
+        }
+    }
+
+    /// The layout of `n` steps' pictures and their sampler, made the first time.
+    fn step_layout(&mut self, n: usize) {
+        let device = &self.device;
+        self.step_groups.entry(n).or_insert_with(|| {
+            let mut entries: Vec<_> = (0..n as u32)
+                .map(|binding| wgpu::BindGroupLayoutEntry {
+                    binding,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                })
+                .collect();
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: n as u32,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            });
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("moga-gpu steps"),
+                entries: &entries,
+            })
+        });
+    }
+
+    /// A filter's block, or a step's, and the pictures it reads, bound.
+    fn filter_groups(
+        &self,
+        block: &[u8],
+        j: &FilterJob,
+        reads: &[crate::ShaderRead],
+    ) -> FilterGroups {
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("moga-gpu filter uniforms"),
+            size: block.len() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue.write_buffer(&buffer, 0, block);
+        let uniforms = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.shader_group,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
+        });
+        let pictures = self.step_groups.get(&reads.len()).map(|layout| {
+            let views: Vec<_> = reads
+                .iter()
+                .map(|read| match *read {
+                    crate::ShaderRead::Step(index) => self.steps[&j.steps[index].picture].1.clone(),
+                    crate::ShaderRead::File { id, .. } => {
+                        self.textures[&id].texture.create_view(&Default::default())
+                    }
+                })
+                .collect();
+            let mut entries: Vec<_> = views
+                .iter()
+                .enumerate()
+                .map(|(i, of)| wgpu::BindGroupEntry {
+                    binding: i as u32,
+                    resource: wgpu::BindingResource::TextureView(of),
+                })
+                .collect();
+            entries.push(wgpu::BindGroupEntry {
+                binding: reads.len() as u32,
+                resource: wgpu::BindingResource::Sampler(&self.sampler),
+            });
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout,
+                entries: &entries,
+            })
+        });
+        FilterGroups { uniforms, pictures }
+    }
+
     /// The pipeline drawing `shader` into a texture of `format`, made the first time; its key in `shader_pipes`. A
     /// filter's reads its picture through a second bind group (a texture and a sampler).
     fn shader_pipe(
@@ -2052,12 +2307,18 @@ impl Renderer {
                 label: Some("moga-gpu <Shader>"),
                 source: wgpu::ShaderSource::Wgsl(shader.wgsl.as_str().into()),
             });
-        let groups = [Some(&self.shader_group), Some(&self.group2)];
+        let pictures = shader.pictures.len();
+        if pictures > 0 {
+            self.step_layout(pictures);
+        }
+        let mut groups = vec![Some(&self.shader_group)];
+        groups.extend(shader.takes_in.then_some(Some(&self.group2)));
+        groups.extend(self.step_groups.get(&pictures).map(Some));
         let layout = self
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: None,
-                bind_group_layouts: &groups[..if shader.takes_in { 2 } else { 1 }],
+                bind_group_layouts: &groups,
                 immediate_size: 0,
             });
         let pipe = self
@@ -2600,6 +2861,42 @@ fn texels_per_pixel(b: &PicturePrim, width: u32, height: u32) -> f64 {
     (a * w).hypot(bb * h).max((c * w).hypot(d * h)) / scale
 }
 
+fn render_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    vs: &str,
+    fs: &str,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(fs),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fs),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 /// Pictures (not shaders' or pages') the frame draws at under half their size somewhere: they are sampled from a mip
 /// chain, as a browser samples a picture it shrinks, rather than shimmering as every other texel is skipped.
 /// The present pass into a target in `format`, dithered at the target's own depth (colour.wgsl dither): an
@@ -2609,9 +2906,15 @@ fn present_pipeline(
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
+    full: bool,
 ) -> wgpu::RenderPipeline {
+    let entry = if full {
+        "present_fs"
+    } else {
+        "present_output_fs"
+    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("present_fs"),
+        label: Some(entry),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
@@ -2621,7 +2924,7 @@ fn present_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("present_fs"),
+            entry_point: Some(entry),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: None,

@@ -45,6 +45,25 @@ test('a composition’s media: in, still to come, and what its preview waits on'
   assert.equal(s[song].phase, 'coming');
 });
 
+test('an imported shader brings its picture with the composition', async () => {
+  const shader = path.join(dir, 'compositions', 'noise.tsx');
+  const film = path.join(dir, 'compositions', 'grain.tsx');
+  try {
+    fs.writeFileSync(
+      shader,
+      'export default () => <Shader id="s" uNoise="media/coffee.webp" frag="uniform sampler2D uNoise; void main() { gl_FragColor = texture2D(uNoise, gl_FragCoord.xy / uRes); }" />;',
+    );
+    fs.writeFileSync(
+      film,
+      'import Noise from "./noise.tsx";\nexport default (<Composition id="grain" width={320} height={180} fps={30} duration={2}><Noise id="n" /></Composition>);',
+    );
+    assert.equal(by(await run('media_state', { composition: 'grain' }))['media/coffee.webp'].phase, 'ready');
+  } finally {
+    fs.rmSync(shader, { force: true });
+    fs.rmSync(film, { force: true });
+  }
+});
+
 test('a TSX composition’s media, still to come included', async () => {
   fs.writeFileSync(
     path.join(dir, 'compositions', 'cut.tsx'),
@@ -72,6 +91,7 @@ test('with nothing named, the files still to come', async () => {
 test('a file on its way says how far it has got, and a failed one says why', async () => {
   const g = downloadGroup(laterKey(clip), 'app.webm', sizes[clip]!, { project: path.resolve(dir) });
   g.add(1000);
+  g.childStatus('queued');
   let [c] = await run('media_state', { path: clip });
   assert.equal(c.phase, 'downloading');
   assert.equal(c.received, 1000);
