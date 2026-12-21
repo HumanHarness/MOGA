@@ -11634,12 +11634,16 @@ impl Comp {
 
     /// Whether any element is a video clip: a film with none has nothing to read ahead.
     pub fn has_clips(&self) -> bool {
-        fn any(nodes: &[Node]) -> bool {
-            nodes
-                .iter()
-                .any(|n| n.kind == Kind::Video || any(&n.children))
-        }
-        any(&self.nodes)
+        self.nodes.iter().any(Node::has_video)
+    }
+
+    /// Frame for decoder preroll only. Keep the original scope for references and sample
+    /// whole video subtrees so trimming, masks, layout and nested clocks use the draw path.
+    pub fn clip_frame_lay(&self, t: f64, lay: &mut dyn Lay) -> Frame {
+        let measured = lay.measured();
+        self.with_lay(lay, |measure| {
+            self.sample_roots(t, Some(measure), Some(measured), true)
+        })
     }
 
     /// The frame at `t`, a text's size (for a `<Row>` and `size()`) and its glyphs (for an `<Outline>`) by `lay`: the
@@ -11805,6 +11809,16 @@ impl Comp {
     /// The frame at `t`, its steady elements handed out as sampled before (`steady`) when `measured` names
     /// how its texts are measured; with None, and while the preview asks where each element is drawn, sampled anew.
     fn sampled_as(&self, t: f64, measure: Option<&Measure>, measured: Option<u64>) -> Frame {
+        self.sample_roots(t, measure, measured, false)
+    }
+
+    fn sample_roots(
+        &self,
+        t: f64,
+        measure: Option<&Measure>,
+        measured: Option<u64>,
+        clips: bool,
+    ) -> Frame {
         // the preview asking where each element is drawn reads every element's own run of items: nothing is steady
         let marking = MARKS.with(|m| m.borrow().is_some()) && !steady::Shown::now();
         let shared = measured.filter(|_| !marking).map(|measured| {
@@ -11832,7 +11846,9 @@ impl Comp {
         };
         let _drawing = Drawing::enter(&cx);
         let view = self.viewpoint.map(|v| v.cam(at.size));
-        contents(&self.nodes, at, false, &cx, &mut items, view);
+        let clips =
+            clips && view.is_none() && !self.nodes.iter().any(|node| node.kind == Kind::Camera);
+        contents(&self.nodes, at, false, &cx, &mut items, view, clips);
         Frame {
             width: self.width,
             height: self.height,
@@ -13152,6 +13168,10 @@ impl Node {
             }
         }
         self.memo = Memo::default();
+    }
+
+    fn has_video(&self) -> bool {
+        self.kind == Kind::Video || self.children.iter().any(Node::has_video)
     }
 
     /// whether it is drawn and laid out now: `when` true (not 0), or no `when`
@@ -14986,7 +15006,7 @@ impl Node {
                         exposure: None,
                         ..t
                     };
-                    contents(std::slice::from_ref(ch), at, false, cx, items, None);
+                    contents(std::slice::from_ref(ch), at, false, cx, items, None, false);
                 }
                 if child_clip {
                     items.push(Item::Pop);
@@ -15070,7 +15090,15 @@ impl Node {
                     depth: through.and(local.depth),
                     ..t
                 };
-                contents(&self.children, inner, mask.is_some(), cx, items, None);
+                contents(
+                    &self.children,
+                    inner,
+                    mask.is_some(),
+                    cx,
+                    items,
+                    None,
+                    false,
+                );
                 items.push(Item::Pop);
             }
             Kind::Instances => {
@@ -15658,6 +15686,7 @@ fn contents(
     cx: &Cx,
     items: &mut Vec<Item>,
     view: Option<Cam>,
+    clips: bool,
 ) {
     let _scope = Scope::enter(children, inner);
     // the composition's own elements may be steady (`steady`); the containers inside them are not
@@ -15725,6 +15754,9 @@ fn contents(
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
     for (n, c) in children.iter().enumerate() {
+        if clips && !c.has_video() {
+            continue;
+        }
         // what is kept on the frame is the camera's: a viewpoint leaves it out
         if !c.drawn(inner) || (view.is_some() && c.fixed()) {
             continue;
