@@ -92,7 +92,7 @@ export async function op<T>(name: string, input: object = {}, s: Win = here(), s
   const release = !s.closed && name !== 'read_tsx' && 'ifOrigin' in input ? retainForSave(s) : undefined;
   let written = false;
   try {
-    const result = await observeOp<T>(name, s, signal, (at) =>
+    const { result, confirmed } = await observeOp<T>(name, s, signal, (at) =>
       fetch(`${at}/api/ops/${name}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -100,7 +100,7 @@ export async function op<T>(name: string, input: object = {}, s: Win = here(), s
         signal,
       }),
     );
-    written = true;
+    written = confirmed;
     return result;
   } catch (error) {
     // A pre-guard Host sees none of the required fields inside tsxEdit.
@@ -167,7 +167,7 @@ export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, sig
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
   const body: unknown = input;
   if (body && typeof body === 'object' && 'ifOrigin' in body) return op<RpcResults[N]>(name, body, s, signal);
-  return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
+  return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal)).then(({ result }) => result);
 }
 
 /** A failed answer as an error: its message, its reference in the log, and its code and values when it has them
@@ -194,7 +194,7 @@ async function observeOp<T>(
   s: Win,
   signal: AbortSignal | undefined,
   request: (at: string) => Promise<{ json(): Promise<Reply<T>> }>,
-): Promise<T> {
+): Promise<{ result: T; confirmed: boolean }> {
   const t0 = Date.now();
   const at = base.of(s)();
   try {
@@ -204,7 +204,7 @@ async function observeOp<T>(
     // the export carries the Studio's own log: it would only repeat itself
     if (body.ok && name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
     afterOp(name);
-    return result;
+    return { result, confirmed: body.ok };
   } catch (e) {
     // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
     // never reached MOGA (the server is down, the network failed) gets a reference here

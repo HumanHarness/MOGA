@@ -38,7 +38,7 @@ function record(path) {
 
 const api = await load('studio/api.ts', {
   './log': new URL('../../studio/log.ts', import.meta.url).href,
-  './scope': 'export const here=()=>({}), scoped=x=>()=>x, scopedComputed=f=>Object.assign(f,{of:w=>()=>w.at})',
+  './scope': 'export const here=()=>({}), retainForSave=w=>w.retainForSave(), scoped=x=>()=>x, scopedComputed=f=>Object.assign(f,{of:w=>()=>w.at})',
   './file-url': 'export let outPath,urlPath',
   './in-app': 'export const inApp=()=>false, inAppFetch=f=>f, enginePage=()=>false;export let IN_APP_ORIGIN,inAppStage,viewable',
   './query': 'export const afterOp=()=>{}',
@@ -72,6 +72,68 @@ test('Studio keeps the applied result once, warns and refreshes its project for 
   }
   assert.equal(calls.mock.callCount(), 12);
   assert.deepEqual(refreshed, [at, at]);
+});
+
+test('a guarded save settles close once, distinguishing an applied edit from a confirmed save', async (t) => {
+  const scope = await load('studio/scope.ts', {
+    nsh: 'export const signal=x=>Object.assign(()=>x,{set:v=>x=v}),context=signal,computed=f=>f,untracked=f=>f(); export let effect,linkedSignal',
+    'nsh/desktop': 'export const focusedWindow=()=>null',
+  });
+  const releases = [];
+  const w = scope.newScope('edit');
+  w.at = api.server() + '/p/a';
+  w.retainForSave = () => {
+    const release = scope.retainForSave(w);
+    return (saved) => {
+      releases.push(saved);
+      release(saved);
+    };
+  };
+  t.after(() => {
+    if (!w.closed) scope.closeScope(w);
+  });
+  let gate;
+  const requests = t.mock.method(globalThis, 'fetch', () => gate.promise);
+  const decisions = [];
+  const decide = (answer) => decisions.push(answer);
+  const start = () => {
+    gate = Promise.withResolvers();
+    return api.rpc('move_elements', { composition: 'a', ifOrigin: 'first' }, w);
+  };
+  const failed = start();
+  scope.finishSaves(w, decide);
+  assert.deepEqual(decisions, []);
+  gate.resolve(Response.json({ ok: false, error: 'identity refused', code: 'timeline/changed' }));
+  await assert.rejects(failed, { code: 'timeline/changed' });
+  assert.deepEqual(decisions, ['failed']);
+  const applied = start();
+  scope.finishSaves(w, decide);
+  gate.resolve(Response.json({ ok: false, applied: true, result: { commit: 'once' }, error: 'full' }));
+  assert.deepEqual(await applied, { commit: 'once' });
+  assert.deepEqual(decisions, ['failed', 'failed']);
+  assert.equal(requests.mock.callCount(), 2);
+  const pending = start();
+  scope.closeScope(w);
+  await new Promise((resolve) =>
+    scope.finishSaves(
+      null,
+      (answer) => {
+        decide(answer);
+        resolve();
+      },
+      5,
+    ),
+  );
+  assert.deepEqual(decisions, ['failed', 'failed', 'timeout']);
+  scope.finishSaves(null, decide);
+  assert.equal(decisions.length, 3);
+  gate.resolve(Response.json({ ok: true, result: { commit: 'next' } }));
+  assert.deepEqual(await pending, { commit: 'next' });
+  assert.deepEqual(releases, [false, false, true]);
+  assert.deepEqual(decisions, ['failed', 'failed', 'timeout', 'saved']);
+  assert.equal(requests.mock.callCount(), 3);
+  assert.throws(() => scope.retainForSave(w), /closed/);
+  assert.equal(scope.scopes().includes(w), false);
 });
 
 test('pending has a panel line in every Studio language', async () => {
