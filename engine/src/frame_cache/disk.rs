@@ -147,7 +147,7 @@ pub(crate) struct Loaded {
 
 pub(crate) struct Disk {
     stamp: String,
-    writes: Option<Sender<Write>>,
+    writes: Sender<Write>,
     reads: Sender<Read>,
     loaded: Receiver<Loaded>,
     /// frames copied back or queued to be written, not yet written
@@ -163,7 +163,61 @@ pub(crate) struct Disk {
     /// reads asked and not yet answered
     pending: usize,
     pub stats: DiskStats,
+    // Keep last so the channels close before a synchronous drop waits for writes.
+    workers: Workers,
+}
+
+#[derive(Default)]
+struct Workers {
     writer: Option<std::thread::JoinHandle<()>>,
+    reader: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Workers {
+    fn drop(&mut self) {
+        if let Some(writer) = self.writer.take() {
+            let _ = writer.join();
+        }
+    }
+}
+
+/// One view's disk workers. A new cache stays memory-only while the old workers finish.
+#[derive(Default)]
+pub struct DiskSlot {
+    retiring: Workers,
+}
+
+impl DiskSlot {
+    /// Close the queues now. Already accepted writes finish on the existing writer.
+    pub fn retire(&mut self, cache: super::FrameCache) {
+        if let Some(disk) = cache.disk {
+            self.retiring = disk.workers;
+        }
+    }
+
+    pub fn attach(
+        &mut self,
+        cache: &mut super::FrameCache,
+        store: impl FnOnce() -> Arc<dyn Store>,
+        stamp: &str,
+    ) {
+        if let Some(disk) = &mut cache.disk {
+            disk.set_stamp(stamp);
+        } else if self
+            .retiring
+            .writer
+            .as_ref()
+            .is_none_or(|w| w.is_finished())
+            && self
+                .retiring
+                .reader
+                .as_ref()
+                .is_none_or(|r| r.is_finished())
+        {
+            self.retiring = Workers::default();
+            cache.keep_on_disk(store(), stamp);
+        }
+    }
 }
 
 impl Disk {
@@ -189,7 +243,7 @@ impl Disk {
                 .ok()
         };
         // sched: ahead via ledger (what it reads is charged when the cache takes it in, FrameCache::tend)
-        let _ = std::thread::Builder::new()
+        let reader = std::thread::Builder::new()
             .name("moga frame cache read".into())
             .spawn(move || {
                 while let Ok(r) = read_rx.recv() {
@@ -210,10 +264,11 @@ impl Disk {
                         break;
                     }
                 }
-            });
+            })
+            .ok();
         Self {
             stamp: stamp.to_owned(),
-            writes: Some(writes),
+            writes,
             reads,
             loaded,
             in_flight,
@@ -223,7 +278,7 @@ impl Disk {
             put,
             pending: 0,
             stats: DiskStats::default(),
-            writer,
+            workers: Workers { writer, reader },
         }
     }
 
@@ -256,9 +311,6 @@ impl Disk {
             self.stats.skipped += 1;
             return;
         }
-        let Some(writes) = &self.writes else {
-            return;
-        };
         let padded = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
             * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -295,7 +347,7 @@ impl Disk {
             width,
             height,
         };
-        if writes.send(write).is_err() {
+        if self.writes.send(write).is_err() {
             self.in_flight.fetch_sub(1, Ordering::Relaxed);
             return;
         }
@@ -432,16 +484,6 @@ impl Disk {
     }
 }
 
-impl Drop for Disk {
-    fn drop(&mut self) {
-        // the frames on their way are written before the cache goes (a player that closes keeps what it played)
-        drop(self.writes.take());
-        if let Some(writer) = self.writer.take() {
-            let _ = writer.join();
-        }
-    }
-}
-
 /// The frame `w` copied back, as MOG2: None when its copy failed.
 fn encode(w: &mut Write, timeout: Duration) -> Option<Vec<u8>> {
     // Share the export readback limit across the submission and its callback. Drop joins this worker.
@@ -569,13 +611,13 @@ fn stalled_map_releases_writer() {
         }
         drop(tell);
         outstanding.fetch_add(1, Ordering::Relaxed);
-        disk.writes.as_ref().unwrap().send(write).unwrap();
+        disk.writes.send(write).unwrap();
         assert!(!disk.put.recv_timeout(Duration::from_secs(2)).unwrap().1);
         assert_eq!(outstanding.load(Ordering::Relaxed), 0);
     }
     let (tell, write) = pending_write(&gpu);
     outstanding.fetch_add(1, Ordering::Relaxed);
-    disk.writes.as_ref().unwrap().send(write).unwrap();
+    disk.writes.send(write).unwrap();
     let result = disk.put.recv_timeout(std::time::Duration::from_secs(7));
     drop(tell);
     drop(disk);
