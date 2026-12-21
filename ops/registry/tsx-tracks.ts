@@ -31,6 +31,7 @@ import {
 } from '../../core/tsx-tracks.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
+import { checkMoveBase, type MoveInput } from './tsx-move-base.ts';
 import { ok } from './tsx-elements.ts';
 import { tsxDeleteElements, tsxMoveElements, tsxSplitElement, tsxTrimElements, windows, type TsxTimelineInput } from './tsx-timeline.ts';
 
@@ -67,8 +68,8 @@ function others(tree: TsxTree, changed: string[], but: Set<string>, removed: str
   return left.length ? { moved: timed(tree, left) } : {};
 }
 
-export function trackMove(ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; by: number }) {
-  const plan = planTrackMove(readTsx(ctx.project.dir, rel).tree, i);
+function trackMove(ctx: Context, rel: string, source: TsxTree, i: MoveInput) {
+  const plan = planTrackMove(source, i);
   writeTsxTree(ctx.project.dir, rel, plan.tree);
   const { tree, ids, changed, removed, added } = plan;
   return {
@@ -310,8 +311,11 @@ export function tsxSeparateAudio(ctx: Context, rel: string, i: { elements: strin
 /** move_elements, trim_elements, split_element and delete_elements on a TSX composition: a track composition's here,
  * a layer composition's as ops/registry/tsx-timeline.ts does them. */
 const onTracks = (ctx: Context, rel: string) => isTrackTree(readTsx(ctx.project.dir, rel).tree);
-export const tsxMove = (ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; by: number }) =>
-  onTracks(ctx, rel) ? trackMove(ctx, rel, i) : tsxMoveElements(ctx, rel, i);
+export function tsxMove(ctx: Context, rel: string, i: MoveInput) {
+  const source = readTsx(ctx.project.dir, rel);
+  checkMoveBase(ctx.project, rel, source, i);
+  return isTrackTree(source.tree) ? trackMove(ctx, rel, source.tree, i) : tsxMoveElements(ctx, rel, i);
+}
 export const tsxTrim = (ctx: Context, rel: string, i: TsxTimelineInput & { elements: string[]; edge: 'head' | 'tail' }) =>
   onTracks(ctx, rel) ? trackTrim(ctx, rel, i) : tsxTrimElements(ctx, rel, i);
 export const tsxSplit = (ctx: Context, rel: string, i: { element: string; at: Time; base?: string }) =>
