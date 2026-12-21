@@ -1,28 +1,37 @@
 // Bind page reservations from the shared memory pool to render lifetimes.
-import { Effect, Exit, Scope } from 'effect';
+import { Effect, Schedule, type Scope } from 'effect';
+import { coded, errorCode } from '../core/error-code.ts';
 import type { PageKind } from './memory.ts';
 import { takePages } from './memory-pool.ts';
+import { RenderError } from './render-jobs.ts';
 export { NOW_RESERVE_GIB } from './memory.ts';
 export { CLASSES, holdMemory, poolState, type MemoryClass } from './memory-pool.ts';
 
-/** Up to `want` pages (or views) of `kind`: how many it may run, at least one, held until the scope closes. */
-export const leasePages = (kind: PageKind, want: number, budget?: number): Effect.Effect<number, never, Scope.Scope> =>
-  Effect.acquireRelease(
-    Effect.sync(() => takePages(kind, want, budget)),
-    ({ releases }) => Effect.sync(() => releases.forEach((release) => release())),
-  ).pipe(Effect.map(({ n }) => n));
+// Retry outside acquireRelease. No permit or child survives a failed attempt,
+// and interruption can end the wait between attempts. Allow five seconds.
+export const pageRetry = { schedule: Schedule.spaced(100), times: 50, while: (e: RenderError) => e.code === 'media/memory' };
 
-/** leasePages for code outside Effect: how many it may run, and `release` to give them back (once). */
-export function holdPages(kind: PageKind, want: number, budget?: number): { n: number; release: () => void } {
-  const scope = Effect.runSync(Scope.make());
-  const n = Effect.runSync(Scope.provide(scope)(leasePages(kind, want, budget)));
+export const leasePages = (kind: PageKind, want: number, budget?: number): Effect.Effect<number, RenderError, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.try({ try: () => holdPages(kind, want, budget), catch: (e) => new RenderError({ ...errorCode(e), message: String(e) }) }),
+    (lease) => Effect.sync(lease.release),
+  ).pipe(
+    Effect.retry(pageRetry),
+    Effect.map(({ n }) => n),
+  );
+
+/** A synchronous caller cannot queue. Return any resources it owns before retrying. */
+export function holdPages(kind: PageKind, want: number, budget?: number) {
+  const lease = takePages(kind, want, budget);
+  if (!lease) throw coded('media/memory', {}, 'Not enough memory for another page. Retry after another job finishes.');
   let done = false;
   return {
-    n,
-    release: () => {
+    n: lease.n,
+    emergency: lease.emergency,
+    release() {
       if (done) return;
       done = true;
-      Effect.runSync(Scope.close(scope, Exit.void));
+      for (const release of lease.releases) release();
     },
   };
 }

@@ -418,3 +418,29 @@ test('budget refusal at the final probe leaves the completed video available', a
   assert.ok('error' in check);
   assert.match(check.error, /Not enough memory/);
 });
+
+test('five encoders or eight simultaneous page requests share a single emergency grant', (t) => {
+  setMemoryCap(4);
+  t.after(() => setMemoryCap(0));
+  const children = Array.from({ length: 5 }, () => startFfmpeg('ffmpeg', () => new ChildProcess()));
+  const first = holdPages('page', 3);
+  try {
+    for (let n = 1; n < 5; n++) assert.throws(() => holdPages('page', 3), { code: 'media/memory' });
+    assert.equal(reservedMiB(), 973);
+    assert.throws(() => startFfmpeg('ffmpeg', () => assert.fail('unexpected launch')), { code: 'media/memory' });
+    for (const child of children.slice(0, 4)) child.emit('close', 1);
+    const retry = startFfmpeg('ffmpeg', () => new ChildProcess());
+    retry.emit('close', 0);
+  } finally {
+    for (const child of children) child.emit('close', 1);
+    first.release();
+  }
+  const pages = Array.from({ length: 3 }, () => holdPages('page', 1));
+  try {
+    for (let i = 3; i < 8; i++) assert.throws(() => holdPages('page', 1), { code: 'media/memory' });
+    assert.equal(reservedMiB(), 973);
+  } finally {
+    for (const lease of pages) lease.release();
+  }
+  assert.equal(poolState().held, 0);
+});
