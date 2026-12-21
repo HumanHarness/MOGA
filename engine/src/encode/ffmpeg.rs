@@ -7,8 +7,10 @@
 //! lasts the whole export, so the pipe costs nothing a library in process would save; what it cannot do is read the
 //! planes in place on the GPU, which waits for wgpu to share memory with CUDA or VA-API (docs/decisions/media.md).
 
+mod mux;
+
 use std::io::Write;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
 
 use super::readback::Readback;
 use super::{Backend, Codec, Layout, Planes, Rate, Settings, Summary};
@@ -26,7 +28,7 @@ pub struct Ffmpeg {
     planes: Readback,
     s: Settings,
     hardware: Option<Hardware>,
-    child: Child,
+    child: mux::Process,
     stdin: Option<ChildStdin>,
     frames: u64,
 }
@@ -181,7 +183,7 @@ impl Ffmpeg {
     ) -> Result<Self, String> {
         let (w, h) = (s.width, s.height);
         let layout = s.layout()?;
-        let fps = crate::time::Rate::from_f64(s.fps).to_string();
+        let rate = crate::time::Rate::from_f64(s.fps);
         let g = ((s.fps * s.keyframe).round() as u32).max(1).to_string();
         let mut args: Vec<String> = ["-y", "-v", "error"].map(String::from).to_vec();
         if let Some(Hardware::Vaapi(node)) = &hardware {
@@ -193,36 +195,19 @@ impl Ffmpeg {
         // for BT.601 and converts them again to meet the output's tags (8 dB lost on engine/fixture/source/film.tsx
         // with ffmpeg 9.1)
         let [primaries, transfer, matrix] = s.colour.ffmpeg_tags();
-        args.extend([format!("{w}x{h}"), "-r".into(), fps.clone()]);
+        args.extend([format!("{w}x{h}"), "-r".into(), rate.to_string()]);
         args.extend(["-colorspace", matrix, "-color_range", "tv"].map(String::from));
         if s.colour != Output::Srgb {
             args.extend(["-color_primaries", primaries, "-color_trc", transfer].map(String::from));
         }
         args.extend(["-i", "-"].map(String::from));
-        if let Some(sound) = &s.sound {
-            args.extend(["-i".into(), sound.to_string_lossy().into_owned()]);
-            args.extend(
-                [
-                    "-map",
-                    "0:v",
-                    "-map",
-                    "1:a:0",
-                    // 48 kHz stereo, as the hardware path writes; a sound shorter than the film is padded with
-                    // silence, and the film ends with its last frame (-shortest)
-                    "-af",
-                    "apad",
-                    "-ar",
-                    "48000",
-                    "-ac",
-                    "2",
-                    "-c:a",
-                    "aac",
-                    "-shortest",
-                ]
-                .map(String::from),
-            );
-            args.extend(["-b:a".into(), format!("{}k", s.audio_kbps)]);
-        }
+        mux::audio(
+            &mut args,
+            s.sound.as_deref(),
+            s.frame_count,
+            rate,
+            s.audio_kbps,
+        );
         let lib = encoder(s.codec, hardware.as_ref());
         match (s.codec, &hardware) {
             (Codec::ProRes, _) => {}
@@ -308,7 +293,6 @@ impl Ffmpeg {
             }
         }
         // NTSC rates as their exact fractions, with drop-frame timecode as editors expect (ops/encode.ts does the same)
-        let rate = crate::time::Rate::from_f64(s.fps);
         if rate.drop_frame() {
             args.extend(["-timecode", "00:00:00;00"].map(String::from));
         }
@@ -354,7 +338,7 @@ impl Ffmpeg {
             planes: Readback::new(device, queue, layout, w, h, usage),
             s: s.clone(),
             hardware,
-            child,
+            child: mux::Process(child),
             stdin,
             frames: 0,
         })
@@ -391,7 +375,7 @@ impl Backend for Ffmpeg {
         let (stdin, frames) = (&mut self.stdin, &mut self.frames);
         while self.planes.pop(|_, frame| write(stdin, frames, frame))? {}
         drop(self.stdin.take());
-        let status = self.child.wait().map_err(|e| format!("ffmpeg: {e}"))?;
+        let status = self.child.0.wait().map_err(|e| format!("ffmpeg: {e}"))?;
         if !status.success() {
             return Err(format!("ffmpeg exited with {status}"));
         }

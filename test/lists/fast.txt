@@ -464,6 +464,7 @@ test/tsx-camera.test.ts
 test/tsx-code.test.ts
 test/tsx-compositions.test.ts
 test/tsx-cut.test.ts
+test/tsx-delete-keys.test.ts
 test/tsx-depth-monkey.test.ts
 test/tsx-edit-elements.test.ts
 test/tsx-edits.test.ts
