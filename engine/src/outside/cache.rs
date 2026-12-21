@@ -59,7 +59,7 @@ pub struct Cached {
     /// each file of the pages' folders, hashed, and each folder's hash as this frame found it
     files: HashMap<PathBuf, Seen>,
     folders: HashMap<PathBuf, u128>,
-    /// the frame each texture holds, read from disk: asked again (a preview asks twice), it is not read again
+    /// The page server asks twice in one frame, before and after pumping the browser.
     holds: HashMap<wgpu::Texture, String>,
     copies: Vec<Copy>,
     /// whether a frame since the last pump was asked of the renderer: a frame whose pages were all kept waits for none
@@ -350,9 +350,18 @@ impl OutsideRenderer for Cached {
             self.hand_copies(&device);
         }
         self.inner.end_frame();
+        // A bake draws into a fresh texture. Keeping its key would keep the whole texture alive.
+        self.holds.clear();
         // a page's files may change before the next frame (the Studio edits them): found again then
         self.folders.clear();
         self.asked = false;
+    }
+
+    fn finish_writes(&mut self) {
+        if let Some((send, writer)) = self.writer.take() {
+            drop(send);
+            let _ = writer.join();
+        }
     }
 
     fn reloads(&self) -> usize {
@@ -362,11 +371,7 @@ impl OutsideRenderer for Cached {
 
 impl Drop for Cached {
     fn drop(&mut self) {
-        // every frame handed to the writer is on disk before the process goes on (an export ends right after)
-        if let Some((send, writer)) = self.writer.take() {
-            drop(send);
-            let _ = writer.join();
-        }
+        self.finish_writes();
     }
 }
 
@@ -506,6 +511,104 @@ mod tests {
             .collect()
     }
 
+    fn texture(device: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+    }
+
+    #[test]
+    fn page_texture_monkey_releases_each_batch_and_reuses_a_second_ask() {
+        let instance = wgpu::Instance::default();
+        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        };
+        let project = tempdir("textures");
+        let mut cache = Cached::new(
+            Box::new(Flat(Default::default())),
+            &project,
+            project.join("out/baked/pages"),
+            1 << 30,
+        )
+        .unwrap();
+        let mut seed = 0x12ce_f00du32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed >> 16
+        };
+        let mut expected = std::collections::HashSet::new();
+        for step in 0..32 {
+            let preview = random() % 2 == 0;
+            let mut batch = Vec::new();
+            for _ in 0..1 + random() % 3 {
+                // Keep the modes disjoint so a newly written export cannot supersede a preview between asks.
+                let frame = random() % 8 + if preview { 8 } else { 0 };
+                let w = 16 + random() % 3 * 16;
+                let target = texture(&device, w, 16);
+                let request = Request {
+                    src: "pages/box/index.html",
+                    t: f64::from(frame) / 30.0,
+                    fps: 30.0,
+                    css: [w, 16],
+                    scale: 1.0,
+                    params: &[],
+                    duration: 2.0,
+                    mode: if preview {
+                        Mode::Preview {
+                            budget: Duration::ZERO,
+                        }
+                    } else {
+                        Mode::Export
+                    },
+                };
+                assert_eq!(
+                    cache.frame(&device, &queue, &request, &target),
+                    Ok(Got::Fresh)
+                );
+                expected.insert(cache.names(&request, !preview).unwrap());
+                batch.push((target, request, frame));
+            }
+            if preview {
+                let before = cache.counts().get();
+                cache.pump(Duration::ZERO);
+                for (target, request, _) in &batch {
+                    assert_eq!(
+                        cache.frame(&device, &queue, request, target),
+                        Ok(Got::Fresh)
+                    );
+                }
+                assert_eq!(cache.counts().get(), before, "second ask at step {step}");
+            }
+            cache.end_frame();
+            assert!(cache.holds.is_empty(), "retained textures at step {step}");
+            for (target, _, frame) in batch {
+                assert_eq!(read_back(&device, &queue, &target)[0], frame as u8);
+            }
+        }
+        cache.finish_writes();
+        assert_eq!(
+            frames(&project.join("out/baked/pages")).len(),
+            expected.len()
+        );
+        drop(cache);
+        let _ = std::fs::remove_dir_all(project);
+    }
+
     #[test]
     fn a_frame_drawn_once_is_read_back_after_and_an_edit_draws_it_again() {
         let instance = wgpu::Instance::default();
@@ -514,25 +617,6 @@ mod tests {
             return;
         };
         let project = tempdir("kept");
-        let texture = |w, h| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::COPY_DST
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-        };
         let request = |t: f64, mode| Request {
             src: "pages/box/index.html",
             t,
@@ -557,7 +641,7 @@ mod tests {
             .unwrap();
             let mut seen = vec![];
             for (t, mode) in frames {
-                let target = texture(40, 20);
+                let target = texture(&device, 40, 20);
                 assert_eq!(
                     c.frame(&device, &queue, &request(*t, *mode), &target),
                     Ok(Got::Fresh)

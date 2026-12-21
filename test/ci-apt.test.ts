@@ -17,7 +17,7 @@ const packages = {
   'engine-test': 'mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config',
   'engine-compare': 'mesa-vulkan-drivers ffmpeg',
   formal: 'ffmpeg',
-  cef: 'mesa-vulkan-drivers libfontconfig1-dev',
+  cef: 'mesa-vulkan-drivers libfontconfig1-dev ffmpeg',
   'ui-perf': 'libfontconfig1-dev libasound2-dev pkg-config',
 };
 
