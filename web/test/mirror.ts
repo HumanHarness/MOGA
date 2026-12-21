@@ -1,4 +1,5 @@
 // Run the store alone in a blank tab so only the test advances the mirror.
+import type { MirrorTab } from './mirror-api.ts';
 import fs, { touched, vol } from '../src/node/fs.ts';
 import { boot, ensureProject, flush, PROJECT } from '../src/store.ts';
 import { deletionTest, exercise, reopen } from './mirror-exercise.ts';
@@ -83,4 +84,5 @@ async function mirrorTest() {
   return { dirty, heard: memory, stored, pending, edited, loaded, late, inside, last: await (await file.getFile()).text() };
 }
 
-Object.assign(globalThis, { mirrorTest, deletionTest, exercise, reopen });
+const tab: MirrorTab = { deletionTest, exercise, reopen };
+Object.assign(globalThis, { mirrorTest, ...tab });

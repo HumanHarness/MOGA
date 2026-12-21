@@ -1,3 +1,4 @@
+import type { MirrorTab as Tab } from '../web/test/mirror-api.ts';
 // Two tabs of one browser on the same project (web/src/tabs.ts, docs/decisions/sync.md#atomic): each keeps the project
 // in memory and mirrors it to browser storage. A tab hears the other's writes and takes them, and two edits to
 // different properties of one composition made at once in the two tabs both survive a reload. Before, the second
@@ -444,7 +445,6 @@ test('OPFS full during the first launch keeps a usable project until space retur
 });
 
 test('two tabs add, edit, rename and delete files across repeated closes', { skip: !!real, timeout: 60000 }, async (t) => {
-  type Tab = typeof import('../web/test/mirror-exercise.ts');
   const context = await browser.newContext();
   t.after(() => context.close());
   await context.route(base, (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
