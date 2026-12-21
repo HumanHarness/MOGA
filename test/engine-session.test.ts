@@ -2,7 +2,7 @@
 // GPU, a still stopped part way leaving the next one its own answers, an ended engine started again, a composition
 // with `<Html>` layers left to the command line, and the same pixels as the command line draws (its faces found as
 // `--source` finds them). Needs moga-gpu built (cd engine && cargo build --release --bin moga-gpu, or MOGA_GPU).
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,7 +25,7 @@ const real = engineBinary();
 const skip = !fs.existsSync(real) && 'moga-gpu is not built';
 
 test('cancelling a one-shot draw stops its child and frees its holding', async (t) => {
-  const dir = project();
+  const dir = project(t);
   const controller = new AbortController();
   const spawn = childProcess.spawn;
   let pid = 0;
@@ -65,8 +65,9 @@ const film = `export default (
 );
 `;
 
-function project(source = film) {
+function project(t: TestContext, source = film) {
   const dir = tmpProject();
+  t.after(() => letGoOfEngine(path.resolve(dir)));
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), source);
   return dir;
@@ -88,8 +89,8 @@ const serving = (dir: string) =>
     .filter((l) => l.includes('--serve') && l.includes(`--media ${path.resolve(dir)}`))
     .map((l) => Number(l.trim().split(/\s+/)[0]));
 
-test('stills of a project are drawn by one engine kept running', { skip }, async () => {
-  const dir = project();
+test('stills of a project are drawn by one engine kept running', { skip }, async (t) => {
+  const dir = project(t);
   const a = await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [0, 60], { outDir: out() }));
   const pids = serving(dir);
   assert.equal(pids.length, 1);
@@ -117,8 +118,8 @@ test('stills of a project are drawn by one engine kept running', { skip }, async
   assert.ok(q.data[i + 1]! > 200 && q.data[i]! < 60, 'drawn from the edited source');
 });
 
-test('a still asked at a width is shrunk on the GPU, in proportion', { skip }, async () => {
-  const dir = project();
+test('a still asked at a width is shrunk on the GPU, in proportion', { skip }, async (t) => {
+  const dir = project(t);
   const [s] = (await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [60], { outDir: out(), width: 160 })))!;
   const p = read(s!.file);
   assert.deepEqual([p.width, p.height], [160, 90]);
@@ -126,8 +127,8 @@ test('a still asked at a width is shrunk on the GPU, in proportion', { skip }, a
   assert.ok(p.data[i]! > 200 && p.data[i + 1]! < 60, 'the plate at half size');
 });
 
-test('a still stopped part way leaves the next one its own answers, and an ended engine is started again', { skip }, async () => {
-  const dir = project();
+test('a still stopped part way leaves the next one its own answers, and an ended engine is started again', { skip }, async (t) => {
+  const dir = project(t);
   const frames = Array.from({ length: 40 }, (_, f) => f * 3);
   const fiber = Effect.runFork(sessionStills(dir, 'compositions/film.tsx', frames, { outDir: out() }));
   await new Promise((r) => setTimeout(r, 30));
@@ -150,15 +151,15 @@ test('a still stopped part way leaves the next one its own answers, and an ended
   assert.equal(serving(dir).length, 1);
 });
 
-test('a composition with <Html> layers is left to the command line', { skip }, async () => {
-  const dir = project(film.replace('  </Composition>', '    <Html id="page" src="page/index.html" w={320} h={180} x={160} y={90} />\n  </Composition>'));
+test('a composition with <Html> layers is left to the command line', { skip }, async (t) => {
+  const dir = project(t, film.replace('  </Composition>', '    <Html id="page" src="page/index.html" w={320} h={180} x={160} y={90} />\n  </Composition>'));
   fs.mkdirSync(path.join(dir, 'page'));
   fs.writeFileSync(path.join(dir, 'page', 'index.html'), '<p>hi</p>');
   assert.equal(await Effect.runPromise(sessionStills(dir, 'compositions/film.tsx', [0], { outDir: out() })), null);
 });
 
-test('a still from the engine kept running is the one the command line draws', { skip }, async () => {
-  const dir = project();
+test('a still from the engine kept running is the one the command line draws', { skip }, async (t) => {
+  const dir = project(t);
   const prev = process.env.MOGA_GPU;
   process.env.MOGA_GPU = real;
   try {
@@ -171,8 +172,9 @@ test('a still from the engine kept running is the one the command line draws', {
   }
 });
 
-test('a still with a video no decoder draws fails and names it', { skip }, async () => {
+test('a still with a video no decoder draws fails and names it', { skip }, async (t) => {
   const dir = project(
+    t,
     `export default (<Composition id="film" width={128} height={64} fps={25} duration={1}><Video id="v" src="media/broken.mp4" x={64} y={32} w={128} h={64} /></Composition>);\n`,
   );
   fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
@@ -184,7 +186,7 @@ test('a still with a video no decoder draws fails and names it', { skip }, async
 });
 
 test('a kept engine takes a changed pool on its next idle draw', async (t) => {
-  const dir = project();
+  const dir = project(t);
   const old = memoryCap();
   const starts: string[][] = [];
   const exits: Promise<void>[] = [];
