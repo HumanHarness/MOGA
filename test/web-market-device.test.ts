@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { test } from 'node:test';
+import { launchChromium } from './web-chromium.ts';
+
+declare const pageDrawer: typeof import('../runtime/engine-pages.ts').pageDrawer;
+
+test('the isolated Marketplace device delivers visible, changing pixels and releases the frame', async (t) => {
+  const browser = await launchChromium();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const read = (file: string) => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  await page.addScriptTag({ content: stripTypeScriptTypes(read('runtime/engine-pages.ts')).replaceAll('export ', '') });
+  const result = await page.evaluate(
+    async ({ html, shim }) => {
+      const drawer = pageDrawer(
+        () => {
+          throw new Error('unexpected URL');
+        },
+        shim,
+        html,
+      );
+      const canvas = document.createElement('canvas');
+      canvas.width = 430;
+      canvas.height = 250;
+      const g = canvas.getContext('2d')!;
+      const sample = async (frame: number) => {
+        const { drawn, errors } = await drawer.draw(
+          [
+            {
+              key: 'device',
+              src: 'packages/@moga/product-ui/pages/device-3d.html',
+              css: [860, 500],
+              width: 430,
+              height: 250,
+              scale: 0.5,
+              frame,
+              t: frame / 30,
+              fps: 30,
+              owed: true,
+              state: { duration: 6, params: { demo: 1 } },
+            },
+          ],
+          15000,
+        );
+        if (!drawn.length) throw new Error(JSON.stringify(errors));
+        const bitmap = drawn[0]!.bitmap;
+        g.clearRect(0, 0, 430, 250);
+        g.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        return g.getImageData(0, 0, 430, 250).data;
+      };
+      const a = await sample(30);
+      const b = await sample(120);
+      const iframe = document.querySelector('iframe')!;
+      const isolated = iframe.contentDocument === null && iframe.getAttribute('sandbox') === 'allow-scripts';
+      drawer.dispose();
+      let first = 0,
+        second = 0,
+        changed = 0;
+      for (let i = 3; i < a.length; i += 4) {
+        if (a[i]! > 128) first++;
+        if (b[i]! > 128) second++;
+        if (Math.abs(a[i]! - b[i]!) > 128) changed++;
+      }
+      return { first, second, changed, isolated, released: !document.querySelector('iframe,canvas') };
+    },
+    { html: read('engine/library/product-ui/pages/device-3d.html'), shim: read('engine/src/outside/shim.js') },
+  );
+  assert.ok(result.isolated && result.released);
+  assert.ok(result.first > 1000 && result.second > 1000 && result.changed > 100, JSON.stringify(result));
+});

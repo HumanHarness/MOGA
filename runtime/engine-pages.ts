@@ -61,22 +61,35 @@ export const pageUrl =
 export function deviceDocument(src: string, html: string, shim: string) {
   if (!html || src !== 'packages/@moga/product-ui/pages/device-3d.html') throw new Error('unavailable package page');
   const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+  // Chromium can report a successful paint while omitting an opaque-origin iframe.
+  // This pinned page draws one WebGL canvas. Copy it inside its sandbox, including
+  // the entrance opacity and excluding the clock marker, then transfer only pixels.
   const bridge = `(() => {
     const tick = requestAnimationFrame.bind(window);
     addEventListener('message', function connect(e) {
       if (e.source !== parent || !e.ports[0]) return;
       removeEventListener('message', connect);
       const port = e.ports[0];
-      port.onmessage = ({ data: { frame, fps, state } }) => {
+      port.onmessage = ({ data: { frame, fps, state, width, height } }) => {
         try {
           window.__moga.goto(frame, fps, state);
           function check() {
             const shown = window.__moga.shown();
-            if (shown === frame + 1 || shown === 65535 || shown === 65534) port.postMessage(shown);
-            else tick(check);
+            if (shown === 65535 || shown === 65534) return port.postMessage(null);
+            if (shown !== frame + 1) return tick(check);
+            try {
+              const source = document.querySelector('device-3d canvas');
+              const target = new OffscreenCanvas(width, height);
+              const g = target.getContext('2d');
+              g.globalAlpha = Number(getComputedStyle(source).opacity);
+              g.drawImage(source, 0, 0, source.width, source.height * (innerHeight - ${MARKER}) / innerHeight, 0, 0, width, height);
+              const bitmap = target.transferToImageBitmap();
+              try { port.postMessage({ frame, bitmap }, [bitmap]); }
+              catch (error) { bitmap.close(); throw error; }
+            } catch { port.postMessage(null); }
           }
           check();
-        } catch { port.postMessage(65535); }
+        } catch { port.postMessage(null); }
       };
     });
   })();`;
@@ -117,7 +130,12 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       iframe.onload = () => {
         iframe.onload = null;
         p.release = undefined;
-        iframe.contentWindow?.postMessage(null, '*', [channel.port2]);
+        try {
+          iframe.contentWindow!.postMessage(null, '*', [channel.port2]);
+        } catch {
+          channel.port2.close();
+          p.cancel?.();
+        }
       };
       pages.set(w.key, p);
       canvas.appendChild(iframe);
@@ -171,20 +189,32 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     if (p.port) {
       const page = p,
         port = p.port;
-      await new Promise<void>((resolve, reject) => {
-        const finish = (ok: boolean) => {
+      return new Promise<ImageBitmap>((resolve, reject) => {
+        const finish = (bitmap?: ImageBitmap) => {
           clearTimeout(timer);
-          port.onmessage = null;
+          // A transfer already queued when the budget ran out still owns its pixels.
+          port.onmessage = ({ data }) => data?.bitmap?.close();
           page.cancel = undefined;
-          if (ok) resolve();
-          else reject(new Error('package page failed'));
+          if (bitmap) {
+            page.at = w.frame;
+            resolve(bitmap);
+          } else reject(new Error('package page failed'));
         };
-        const timer = setTimeout(() => finish(false), budget);
-        page.cancel = () => finish(false);
-        port.onmessage = (e) => finish(e.data === w.frame + 1);
-        port.postMessage({ frame: w.frame, fps: w.fps, state: w.state ?? null });
+        const timer = setTimeout(() => finish(), budget);
+        page.cancel = () => finish();
+        port.onmessage = ({ data }) => {
+          if (data?.frame === w.frame && data.bitmap?.width === w.width && data.bitmap.height === w.height) finish(data.bitmap);
+          else {
+            data?.bitmap?.close();
+            finish();
+          }
+        };
+        try {
+          port.postMessage({ frame: w.frame, fps: w.fps, state: w.state ?? null, width: w.width, height: w.height });
+        } catch {
+          finish();
+        }
       });
-      p.at = w.frame;
     } else {
       const shim = win()?.__moga;
       if (!shim) throw new Error(`${w.src}: the page has no clock (it did not load)`);

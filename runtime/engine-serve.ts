@@ -69,6 +69,7 @@ export type EngineOptions = {
   wasm?: ArrayBuffer;
   browserRgb?: boolean;
   pages?: 'server' | 'canvas' | 'none';
+  marketBitmap?: boolean;
   pageBase?: string;
   opfs?: string;
   files?: ProjectFiles;
@@ -317,7 +318,7 @@ export async function serveEngine(
     if (market && pages) {
       const owed = pages.filter((p) => p.owed);
       if (!owed.length) return a;
-      if (opts.pages !== 'canvas' || !drawPages) throw new Error('market.preview.htmlUnsupported');
+      if (!(opts.marketBitmap ?? opts.pages === 'canvas') || !drawPages) throw new Error('market.preview.htmlUnsupported');
       try {
         const got = await drawPages(owed, 5000, (shim ||= pkg.pageShim()));
         if (got.errors.length || got.drawn.length !== owed.length || lastAt !== at) {
@@ -325,9 +326,15 @@ export async function serveEngine(
           throw new Error('page unavailable');
         }
         const hand = queue.then(() => {
-          for (const d of got.drawn) {
-            if (lastAt !== at) d.bitmap.close();
-            else engine.handPage(d.key, d.frame, d.bitmap);
+          let handed = 0;
+          try {
+            if (lastAt === at)
+              for (const d of got.drawn) {
+                engine.handPage(d.key, d.frame, d.bitmap);
+                handed++;
+              }
+          } finally {
+            for (const d of got.drawn.slice(handed)) d.bitmap.close();
           }
         });
         queue = hand.catch(() => {});

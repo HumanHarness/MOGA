@@ -32,7 +32,12 @@ export async function openEngine(
   opts: { page?: boolean } & EngineOptions = {},
 ): Promise<EngineClient> {
   const { page: _page, ...engineOpts } = opts;
-  // pages drawn here, with HTML-in-Canvas: where the browser has none, nobody draws them and the engine says so
+  // The verified device page transfers its own bitmap. Ordinary pages still need HTML-in-Canvas.
+  engineOpts.marketBitmap =
+    engineOpts.pages === 'canvas' &&
+    typeof OffscreenCanvas !== 'undefined' &&
+    'transferToImageBitmap' in OffscreenCanvas.prototype &&
+    typeof MessageChannel !== 'undefined';
   if (engineOpts.pages === 'canvas' && !drawsPages()) engineOpts.pages = 'none';
   let drawer: ReturnType<typeof pageDrawer> | null = null;
   let device: string | undefined;
@@ -66,12 +71,25 @@ export async function openEngine(
         if (m.moga === 'draw-pages') {
           const d = m as unknown as { id: number; pages: PageWanted[]; budget: number; shim?: string };
           shim ||= d.shim ?? '';
-          return void drawPages(d.pages, d.budget, shim).then((r) =>
-            worker.postMessage(
-              { moga: 'pages-drawn', id: d.id, ...r },
-              r.drawn.map((p) => p.bitmap),
-            ),
-          );
+          const pending = drawPages(d.pages, d.budget, shim);
+          const owner = drawer;
+          const failed = () =>
+            worker.postMessage({ moga: 'pages-drawn', id: d.id, drawn: [], errors: d.pages.map(({ key }) => ({ key, error: 'page unavailable' })) });
+          return void pending.then((r) => {
+            if (owner === drawer) {
+              try {
+                worker.postMessage(
+                  { moga: 'pages-drawn', id: d.id, ...r },
+                  r.drawn.map((p) => p.bitmap),
+                );
+                return;
+              } catch {
+                // A failed transfer leaves ownership on this thread.
+              }
+            }
+            for (const d of r.drawn) d.bitmap.close();
+            failed();
+          }, failed);
         }
         if (m.moga === 'time' || m.moga === 'ended' || m.moga === 'unplayable') return onPlay(m as unknown as PlayEvent);
         if (typeof m.id === 'number') {

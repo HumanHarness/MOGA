@@ -21,6 +21,17 @@ enum Pixels {
     Bitmap(web_sys::ImageBitmap),
 }
 
+// The engine owns a transferred frame until the page leaves or its next frame replaces it.
+// Keep it available for a new texture in the meantime.
+#[cfg(target_arch = "wasm32")]
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        if let Self::Bitmap(bitmap) = self {
+            bitmap.close();
+        }
+    }
+}
+
 /// A page's frame as handed in.
 struct Held {
     frame: i64,
