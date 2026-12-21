@@ -92,15 +92,18 @@ test('pre-push retries the entry file of a wrapped failure and falls back to the
   // each test that finishes is said while its file still runs, and changes nothing about which files are run again
   assert.match(fs.readFileSync(report, 'utf8'), /^1\n/);
   // Reproduce a child exiting successfully in the middle of a synchronous burst, independent of pipe capacity.
-  fs.writeFileSync(
-    path.join(dir, 'sync.mjs'),
-    `
+  const burst = (stop: number) =>
+    fs.writeFileSync(
+      path.join(dir, 'sync.mjs'),
+      `
     import { test } from 'node:test';
     for (let i = 0; i < 67; i++) test('sync ' + i, () => {
-      if (i === 40 && process.execArgv.includes('--test-force-exit')) process.exit(0);
+      if (i === ${stop} && process.execArgv.includes('--test-force-exit')) process.exit(0);
     });
   `,
-  );
+    );
+  // The first run of #2300 printed 65 of 67 names, its forced retry only 40.
+  burst(65);
   const mixed = [...entries, 'sync.mjs'];
   assert.equal(run(mixed).status, 1);
   const batches = retryBatches(retryPlan(report, mixed, 1), flags);
@@ -108,6 +111,11 @@ test('pre-push retries the entry file of a wrapped failure and falls back to the
     { files: entries, flags },
     { files: ['sync.mjs'], flags: flags.slice(1) },
   ]);
+  // A real failure in the forced batch must still fail the retry.
+  const persistent = run(batches[0]!.files, batches[0]!.flags);
+  assert.equal(persistent.status, 1, persistent.stderr);
+  assert.deepEqual(retryFiles(report, entries, 1), ['entry.mjs']);
+  burst(40);
   // A file with a live handle must still finish in the forced batch.
   fs.writeFileSync(
     path.join(dir, 'entry.mjs'),
@@ -132,6 +140,26 @@ test('pre-push retries the entry file of a wrapped failure and falls back to the
   fs.unlinkSync(path.join(dir, 'pid'));
   const hung = run(['entry.mjs'], flags.slice(1));
   assert.equal(hung.status, 1, hung.stderr);
+  released();
+  // A natural-exit retry still has the file timeout and must release its worker.
+  fs.unlinkSync(path.join(dir, 'pid'));
+  fs.writeFileSync(
+    path.join(dir, 'entry.mjs'),
+    `
+    import {test} from 'node:test';
+    import fs from 'node:fs';
+    test('blocked', (t) => {
+      fs.writeFileSync('pid', String(process.pid));
+      const timer = setInterval(() => {}, 1000);
+      t.after(() => clearInterval(timer));
+      return new Promise(() => {});
+    });
+  `,
+  );
+  const timeout = run(['entry.mjs'], ['--test-concurrency=1', '--test-timeout=2000']);
+  assert.ifError(timeout.error);
+  assert.equal(timeout.status, 1, timeout.stderr);
+  assert.deepEqual(retryFiles(report, ['entry.mjs'], 1), ['entry.mjs']);
   released();
   fs.writeFileSync(report, '{');
   assert.deepEqual(retryFiles(report, entries, 0), entries);
