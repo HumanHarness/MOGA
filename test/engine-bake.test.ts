@@ -1,6 +1,8 @@
 // The engine preview's bake (runtime/engine-bake.ts, ops/engine-baked.ts): a second played too slowly is baked while
 // the preview rests and shown from its bake after; the folder keeps to its budget; the stamp follows the files.
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { within, noteHeld, cacheTotal } from '../ops/disk-budget.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -120,6 +122,21 @@ test('baked frames are kept under their key only, within the budget, the one use
   assert.deepEqual(left, [0, 7, 8, 9].map(name));
 });
 
+test('a frame left on its way by a writer that stopped goes when the folder is kept, one being written stays', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-baked-'));
+  const name = `${'1'.padStart(32, '0')}.rgba.z`;
+  putBakedFrame(dir, name, new Uint8Array(1000));
+  const folder = path.join(dir, 'out', 'baked', 'engine');
+  const left = path.join(folder, `${name}.1.a.part`);
+  const writing = path.join(folder, `${name}.1.b.part`);
+  fs.writeFileSync(left, new Uint8Array(1000));
+  fs.writeFileSync(writing, new Uint8Array(1000));
+  const long = new Date(Date.now() - 10 * 60_000);
+  fs.utimesSync(left, long, long);
+  pruneBakedFrames(dir, 1e9);
+  assert.deepEqual(fs.readdirSync(folder).sort(), [name, `${name}.1.b.part`]);
+});
+
 test("the stamp follows the files a frame names, not the project's others", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-stamp-'));
   fs.mkdirSync(path.join(dir, 'media'));
@@ -153,4 +170,30 @@ test('stamped for the files a composition names, a clip it does not use changes 
   assert.notEqual(bakedStamp(dir, named), b);
   // a name outside the project is not read
   assert.equal(bakedStamp(dir, [...named, '../outside.mp4']), bakedStamp(dir, named));
+});
+
+test('another process can grow a frame before its watch event reaches the next PUT', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-burst-'));
+  const out = path.join(dir, 'out');
+  const name = (c: string) => c.repeat(32) + '.rgba.z';
+  const file = (c: string) => bakedFramePath(dir, name(c))!;
+  const limit = 256 * 2 ** 20;
+  fs.mkdirSync(path.dirname(file('c')), { recursive: true });
+  noteHeld(out, 'footage', cacheTotal(out));
+  fs.writeFileSync(file('c'), 'c');
+  fs.utimesSync(file('c'), new Date(1), new Date(1));
+  const stat = fs.statSync;
+  t.mock.method(fs, 'statSync', (p: string, ...args: unknown[]) => {
+    const s = Reflect.apply(stat, fs, [p, ...args]);
+    if (s && p === file('c')) s.size = limit - 10;
+    return s;
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.ok(putBakedFrame(dir, name('a'), Buffer.from('abc')));
+  execFileSync(process.execPath, ['-e', "require('fs').appendFileSync(process.argv[1],'1234567890')", file('a')], { windowsHide: true });
+  assert.ok(putBakedFrame(dir, name('b'), Buffer.from('x')));
+  assert.equal(fs.existsSync(file('c')), false);
+  assert.equal(fs.readFileSync(file('a'), 'utf8'), 'abc1234567890');
+  assert.equal(fs.readFileSync(file('b'), 'utf8'), 'x');
+  assert.equal(within(out, 'pages', limit * 2, cacheTotal(out) + limit * 2), limit * 2 - 14);
 });
