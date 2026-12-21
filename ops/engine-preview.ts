@@ -18,7 +18,7 @@ import { probeMedia } from './media-read.ts';
 import { referenceFile } from './references.ts';
 import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
-import { parseTsx, TsxError } from './tsx-parse.ts';
+import { parseTsx, TsxError } from './tsx-format-reader.ts';
 import { tsxImports } from './tsx-imports.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
