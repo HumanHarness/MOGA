@@ -382,7 +382,7 @@ test('prepaid periods follow signed payment time across shuffled deliveries and 
       months: [1, 3, 12][random() % 3]!,
     }));
     const sorted = [...payments].sort((a, b) => a.paidAt.localeCompare(b.paidAt) || a.orderId.localeCompare(b.orderId));
-    let profile = base;
+    let profile: OrgProfile = base;
     const msg = JSON.stringify({ seed, round });
     while (payments.length) {
       const [event] = payments.splice(random() % payments.length, 1);
