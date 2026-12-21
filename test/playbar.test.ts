@@ -162,3 +162,80 @@ test('regular reports, a burst after a stall and the end share the same short gl
     b.release();
   }
 });
+
+test('one slow frame after a hold advances only as far as the new sample', () => {
+  const b = bar();
+  b.report(1);
+  assert.equal(b.advance(200), b.x(1));
+  b.report(31 / 30);
+  const middle = b.advance(16);
+  assert.ok(middle > b.x(1) && middle < b.x(31 / 30));
+  assert.equal(b.advance(200), b.x(31 / 30));
+  b.release();
+  assert.ok(!b.running());
+});
+
+test('seeded play bar samples follow the ruler through holds and deliberate jumps', () => {
+  const ops = ['play', 'hold', 'slow', 'advance', 'pause', 'seek', 'loop', 'switch', 'end', 'unmount'] as const;
+  const seen = new Set<string>();
+  let b = bar();
+  let seed = 2232,
+    frame = 0,
+    playing = false;
+  const random = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) % n;
+  for (let i = 0; i < 2000; i++) {
+    const op = ops[random(ops.length)]!;
+    seen.add(op);
+    switch (op) {
+      case 'play':
+        playing = true;
+        if (frame === 299) frame = 0;
+        break;
+      case 'hold':
+        break;
+      case 'slow':
+        if (playing) frame = Math.min(299, frame + 1);
+        break;
+      case 'advance':
+        if (playing) frame = Math.min(299, frame + 5);
+        break;
+      case 'pause':
+        playing = false;
+        break;
+      case 'seek':
+        frame = random(300);
+        break;
+      case 'loop':
+        frame = 30;
+        playing = true;
+        break;
+      case 'switch':
+        frame = 0;
+        playing = false;
+        break;
+      case 'end':
+        frame = 299;
+        playing = false;
+        break;
+      case 'unmount':
+        b.release();
+        assert.ok(!b.running());
+        b = bar();
+        b.play(false);
+        b.report(frame / 30);
+        b.play(playing);
+        continue;
+    }
+    const time = frame / 30;
+    b.play(playing);
+    b.report(time);
+    const shown = b.advance(random(500));
+    if (playing) {
+      assert.ok(shown <= b.x(time) + 1e-9, `step ${i} ${op}`);
+      assert.ok(Math.abs(b.advance(67) - b.x(time)) < 1e-9);
+    } else assert.ok(!b.running());
+  }
+  b.release();
+  assert.ok(!b.running());
+  assert.equal(seen.size, ops.length);
+});
