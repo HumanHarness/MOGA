@@ -85,8 +85,11 @@ export type SyncStatus = {
  * sent, down from them once the room says a file is new. */
 export type MediaMover = {
   upload(abs: string, rel: string, f: ManifestFile, progress: (done: number, total: number) => void): Promise<void>;
-  /** halted: the copy stopped while this fetch waited its turn (a fetch not started then is not started) */
-  fetch(rel: string, f: ManifestFile, progress?: (done: number) => void, halted?: () => boolean): Promise<Uint8Array>;
+  /** Brings the file's bytes into `into`, a new file beside its place (its folder made) that the copy renames over it (sync.md#large):
+   * a chunk at a time, each checked and the whole checked, never held whole in memory; on a failure nothing is left at
+   * `into`. 'here': the file at rel already holds them (a copy started again), and nothing is written. halted: the copy
+   * stopped while this fetch waited its turn (a fetch not started then is not started). */
+  fetch(rel: string, f: ManifestFile, into: string, progress?: (done: number) => void, halted?: () => boolean): Promise<'fetched' | 'here'>;
   /** Fetches a file only when asked (bring): the browser, whose storage is small, gets a file when it plays or
    * exports it, and meanwhile leaves it in the cloud. */
   lazy?: boolean;

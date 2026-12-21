@@ -8,6 +8,7 @@ import { formatOf, type TsxLines, type TsxTree } from '../../core/tsx-tree.ts';
 import { op, rpc } from '../api';
 import { here, perScope, scoped, scopedComputed, type Win } from '../scope';
 import { flashFor } from './tsx-code';
+import { loadRows } from './timeline-rows';
 import { CLOSED, step, type TsxEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
 
 export const tsxState = scoped<TsxState>(CLOSED);
@@ -51,7 +52,11 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
     const before = tsxState();
     const [after, out] = step(before, e);
     tsxState.set(after);
-    if (after.revision !== before.revision) flash(before, after);
+    if (after.revision !== before.revision) {
+      flash(before, after);
+      // A write already returned the new tree. Refresh just the timeline, without waiting for a file notification.
+      if (e.type === 'written' && after.path) void loadRows(after.path, () => tsxState().path === after.path, s);
+    }
     const w = waiting(s);
     const answers = (n: number, written: boolean) => w.edits.splice(0, n).forEach((f) => f(written));
     if (e.type === 'edit' && before.phase !== 'ready') w.edits.pop()?.(false);
@@ -130,7 +135,7 @@ function send(o: TsxSend, s: Win) {
                             ? { path: o.path, sets: o.edit.sets }
                             : 'set' in o.edit
                               ? { path: o.path, ...o.edit.set }
-                              : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+                              : { path: o.path, ...o.edit },
               s,
             );
     void written.then(

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import { verifyOfflineDeck } from './web-deck-proof.ts';
+import { newComposition } from './web-new-composition.ts';
 import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -793,3 +794,5 @@ test(
 );
 
 test('the Web Studio engine exports a standalone presentation the browser can play offline', { timeout: 120_000 }, () => verifyOfflineDeck(browser, base, tmp));
+
+test('New composition opens the selected timeline in the tab', { timeout: 120_000 }, () => newComposition(browser, base, !!real));

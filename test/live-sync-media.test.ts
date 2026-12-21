@@ -376,7 +376,7 @@ test('a copy opened before its media (media-later.ts) never sends them as remove
     token: () => 'x',
     connect,
     gather: 0,
-    media: { ...base, fetch: (rel, f, p) => (fetched.push(rel), base.fetch(rel, f, p)) },
+    media: { ...base, fetch: (rel, f, into, p) => (fetched.push(rel), base.fetch(rel, f, into, p)) },
   }).start();
   await until(() => three.status().state === 'live', 'it joins');
   await three.idle();

@@ -6,7 +6,7 @@
 // refused, and so is a change against a version of the rows that another device or an agent changed since.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { rpc } from '../api';
+import { rpc, stillInProject } from '../api';
 import { here, type Win } from '../scope';
 import { loadProject, refresh, selection, tell, tellError, timelineComposition, type Selection } from '../store';
 import { picksOf } from './feedback';
@@ -25,29 +25,41 @@ export function deletable(s: Selection | null | undefined): string[] {
 
 /** Takes what is picked out of the composition in front, in one change, and lets the pick go. `ripple`: in a track
  * composition, what comes after closes the gap (a layer composition deletes as usual). */
-export async function deletePicked(how: { ripple?: boolean } = {}) {
+export async function deletePicked(how: { ripple?: boolean; cut?: boolean } = {}) {
   // the composition in front, a TSX one's file included (its tab has no JSON composition)
   const name = untracked(timelineComposition);
-  const ids = deletable(untracked(selection));
+  const picked = untracked(selection);
+  const ids = deletable(picked);
   if (!name || !ids.length) return;
   const w = here();
   const r = untracked(rows);
   // with the magnetic main track on, a delete on track 1 ripples, as Shift+Delete does
   const ripple = r?.layout === 'tracks' && (!!how.ripple || ids.every((id) => magneticOn(trackOfElement(id))));
+  const current = stillInProject(w);
+  let result;
   try {
-    await rpc('delete_elements', { composition: name, elements: ids, ...(ripple ? { ripple } : {}), ...(r?.version ? { base: r.version } : {}) }, w);
+    result = await rpc(
+      'delete_elements',
+      { composition: name, elements: ids, ...(how.cut ? { cut: true } : {}), ...(ripple ? { ripple } : {}), ...(r?.version ? { base: r.version } : {}) },
+      w,
+    );
   } catch (e) {
-    return w.run(() => tellError(errorWords(e), e));
+    w.run(() => tellError(errorWords(e), e));
+    return;
   }
+  if (!current()) return;
   w.run(() => {
-    clearHover();
-    selection.set(null);
+    if (untracked(selection) === picked) {
+      clearHover();
+      selection.set(null);
+    }
     tell(ids.length > 1 ? tr('menu.library.deleted_n', { n: ids.length }) : tr('menu.library.deleted', { name: ids[0]! }), {
       label: tr('shortcut.undo'),
       run: () => void undoDelete(w),
     });
   });
   await w.run(refresh);
+  if (result.fromVersion && current()) return { from: name, elements: ids, fromVersion: result.fromVersion };
 }
 
 /** The snack bar's undo: the project's last change, which is the delete unless something changed it since. */

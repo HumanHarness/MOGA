@@ -46,7 +46,8 @@ export function tsxNewComposition(ctx: Context, rel: string, i: RpcInput<'new_co
     `background=${JSON.stringify(i.background || CLEAR)}`,
     ...(i.theme ? [`theme=${JSON.stringify(i.theme)}`] : []),
   ];
-  const tree = withMeta(parseTsx(`export default (<Composition ${attrs.join(' ')} />);`), { title: i.title, label: i.label, icon: i.icon });
+  const body = i.timeline === 'tracks' ? 'timeline="tracks"><Track id="v1" /></Composition>' : '/>';
+  const tree = withMeta(parseTsx(`export default (<Composition ${attrs.join(' ')} ${body});`), { title: i.title, label: i.label, icon: i.icon });
   write(ctx, rel, printTree(tree));
   tagMade(ctx.project, 'composition', i.name, i.tags);
   return { name: i.name, path: rel, meta };

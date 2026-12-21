@@ -90,6 +90,16 @@ Row and Column transitions: run `cargo test --release --manifest-path engine/Car
 
 Motion blur (#1942). In a 640 × 360 composition at 30 fps on black, use the rotating bar from the motion spec. Compare `still` at frame 30 with and without `motionBlur={180}`. The ends soften above and below the bar while the centre stays sharp. Replace rotation with `scale={(t) => 1 + 6 * (t - 1)}`, then apply the same expression to camera zoom instead with `shutter={180}`. Both soften the left and right edges. Check that `motionBlurOff` restores the sharp bar. Run `cargo test --manifest-path engine/Cargo.toml --test motion_blur` for pixel checks including a camera tracking a particle in wind and the 300 px limit.
 
+### Picture effects on text
+
+Use a copy with a centred `<Text id="title" text="Sunrise" x={480} y={270} size={104} />` in a 960 × 540
+`compositions/layers.tsx`. Run `nsh test --target web test/text-effects.test.tsx` in `studio/` with the isolated Host on port 8790.
+Add Blur with the wand and key its radius. Undo twice and try the target in
+the palette, a drop on the row, the timeline lane and the glyphs in the preview. Drop a second card on the same
+glyphs. Check one layer still draws one editable text through both effects. Compare `export_frame` with the
+preview at zero and positive radius. Run `node formal/text-effects/check.mjs` and
+`SEED=2308 STEPS=60 node --import ./test/home.ts --test test/text-effects-monkey.test.ts` for the chain and history.
+
 ## Gotchas
 
 - Frames are numbered from 0 at the composition's fps: t = 1 at 30 fps is `f00030`.

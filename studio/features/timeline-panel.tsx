@@ -5,7 +5,7 @@
 // playhead across them; over the lanes the time ruler, pressed to move the playhead, and the cache bar
 // (timeline-ruler.tsx). A search field over the headers filters the rows by name; the gap between headers and lanes is
 // dragged to size the headers. A press on a clip picks it, as a press on the stage does; either edge of a clip is dragged
-// to trim it (held-timing.ts): only the panel and the playhead move while it is held, and letting go writes one trim.
+// to trim it (held-timing.ts): the playhead can follow the edge, and letting go writes one trim.
 // Its body dragged moves it along time and, in a track composition, onto the track under the hand (one move). A lane's
 // empty space boxes elements with a stretch (timeline-lane-box.ts); the work area is a band behind the lanes.
 // A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
@@ -68,7 +68,7 @@ import { ColumnHeads, query, timelineHeader } from './timeline-header';
 import { trackMenu } from './timeline-track-menu';
 import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
 import { laneDropRef, lanesTake } from './timeline-lane-drops';
-import { NewTrackLine } from './timeline-new-track-line';
+import { LaneDropHints } from './timeline-lane-hints';
 import { rowsUnder } from './timeline-new-track';
 import { magneticOn } from './timeline-gaps';
 import { layerName } from './labels';
@@ -224,7 +224,7 @@ function TimelinePane() {
                     }}
                   </Each>
                   <PastEndBand x={x} testID="timeline-lanes-past-end" />
-                  <NewTrackLine />
+                  <LaneDropHints />
                   {/* a box being drawn to pick the keyframes inside it, or from a lane's empty space the elements it touches */}
                   <If when={drawnBox()}>
                     {(b) => <View class="absolute rounded-(--radius-xs) bg-primary/15" style={{ ...b().at, pointerEvents: 'none' }} testID={b().id} />}

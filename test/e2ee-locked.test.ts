@@ -162,7 +162,10 @@ function copy(dir: string, tag: string) {
     undefined,
     dir,
   );
-  const counted = { ...mover, fetch: (rel: string, f: never, p?: (n: number) => void) => mover.fetch(rel, f, (d) => ((fetched += d), p?.(d))) };
+  const counted = {
+    ...mover,
+    fetch: (rel: string, f: never, into: string, p?: (n: number) => void) => mover.fetch(rel, f, into, (d) => ((fetched += d), p?.(d))),
+  };
   const s: LiveSync = new LiveSync(dir, ROOM, {
     token: () => 'x',
     connect: connect(tag),
