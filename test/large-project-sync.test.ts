@@ -87,17 +87,32 @@ async function pinsResolve(dir: string) {
   }
 }
 
+// Nested compositions use forward slashes even on Windows. Compare only their
+// project roots as equal, keeping every relative path and every literal intact.
+function localPaths(dir: string) {
+  const roots = [dir + path.sep, dir.split(path.sep).join('/') + '/'];
+  return (key: string, value: unknown) =>
+    key === 'composition' && typeof value === 'string' && roots.some((root) => value.startsWith(root)) ? '<dir>/' + value.slice(dir.length + 1) : value;
+}
+
+test('only a nested composition inside this folder loses the folder prefix', () => {
+  const dir = path.resolve('project');
+  const local = localPaths(dir);
+  const root = dir.split(path.sep).join('/');
+  const file = root + '/one.tsx';
+  assert.equal(local('composition', path.join(dir, 'one.tsx')), '<dir>/one.tsx');
+  assert.equal(local('composition', file), '<dir>/one.tsx');
+  assert.notEqual(local('composition', root + '/nested/one.tsx'), local('composition', file));
+  assert.equal(local('composition', root + '-copy/one.tsx'), root + '-copy/one.tsx');
+  assert.equal(local('text', file), file);
+  assert.equal(local('composition', 'literal ' + file), 'literal ' + file);
+});
+
 /** Every composition compiles on the copy as on the saving folder, and the outermost draws the same boxes. */
 async function compilesAlike(dir: string) {
   for (const name of p.compositionNames) {
     const rel = `compositions/${name}.tsx`;
-    // the compiler names a nested composition by its path on this computer
-    const here = async (d: string) =>
-      JSON.parse(
-        JSON.stringify(await compileTsx(d, rel))
-          .replaceAll(JSON.stringify(d).slice(1, -1), '<dir>')
-          .replaceAll(JSON.stringify(d.split(path.sep).join('/')).slice(1, -1), '<dir>'),
-      );
+    const here = async (d: string) => JSON.parse(JSON.stringify(await compileTsx(d, rel), localPaths(d)));
     const [mine, theirs] = await Promise.all([here(p.dir), here(dir)]);
     assert.deepEqual(theirs.diagnostics, [], `${label}: ${name} compiles`);
     assert.deepEqual(theirs, mine, `${label}: ${name} compiles as on the saving folder`);
