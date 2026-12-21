@@ -86,6 +86,16 @@ test("a bundle's composition and a component are previewed from the Hub, nothing
   assert.ok(KEEP >= 1);
 });
 
+test('the Marketplace rejects an unreviewed page even at the expected path', async (t) => {
+  const { marketDevice } = await import('../ops/market-source.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'market-page-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const pages = path.join(dir, 'packages/@moga/product-ui/pages');
+  fs.mkdirSync(pages, { recursive: true });
+  fs.writeFileSync(path.join(pages, 'device-3d.html'), '<!doctype html><script>throw 1</script>');
+  assert.equal(marketDevice(dir), undefined);
+});
+
 test('the engine draws a Hub item from its source, converted in the throwaway copy as an older project is', async () => {
   const a = createContext(tmpProject());
   const c = path.join(a.project.dir, 'components', 'flag-tile');

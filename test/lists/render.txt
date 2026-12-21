@@ -19,6 +19,8 @@ test/ground-render.test.ts
 test/input-space-surfaces.test.ts
 test/library-sort-sound.test.ts
 test/loudness.test.ts
+test/market-bitmap.test.ts
+test/market-text-render.test.ts
 test/media-pack.test.ts
 test/monkey-pixels.test.ts
 test/nest-elements.test.ts
