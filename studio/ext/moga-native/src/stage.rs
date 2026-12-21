@@ -1021,8 +1021,8 @@ impl Stage {
                     json!({ "seq": load_seq, "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
                 )),
                 Fetched::Failed(message) => events.push(("error", json!({ "seq": load_seq, "message": message }))),
-                // a newer tune was taken meanwhile: it is drawn, or the loader answers it next
-                Fetched::Tuned { seq, .. } | Fetched::Untuned(_, seq) if seq != self.tunes => {}
+                // A later tune or load supersedes this answer.
+                Fetched::Tuned { seq, .. } | Fetched::Untuned(_, seq) if seq != self.tunes || seq <= self.load_tunes => {}
                 Fetched::Tuned {
                     comp,
                     faces,
@@ -2256,6 +2256,34 @@ mod tests {
         stage.set_prop("load", None);
         assert!(!stage.animating() && !stage.playback.playing() && stage.speaker.is_none());
         assert!(stage.shown.is_none() && stage.loader.is_none() && stage.last.is_none());
+    }
+
+    #[test]
+    fn a_new_load_replaces_pending_tunes_and_unloading_retires_its_replies() {
+        let (asks, _requests) = channel();
+        let (reply, answers) = channel();
+        let mut stage = Stage {
+            loader: Some(Loader { asks, answers }),
+            ..Stage::new()
+        };
+        let mut events = vec![];
+        stage.set_prop("load", Some(&json!("1 first")));
+        stage.set_prop("playing", Some(&json!(true)));
+        stage.set_prop("tune", Some(&json!({"url":"first?tune=1"})));
+        stage.set_prop("load", Some(&json!("2 second")));
+        reply.send((0, Fetched::Untuned("old".into(), 1))).unwrap();
+        stage.take_loaded(&mut events);
+        assert!(events.is_empty() && !stage.animating());
+        stage.set_prop("tune", Some(&json!({"url":"second?tune=2"})));
+        reply
+            .send((0, Fetched::Untuned("current".into(), 2)))
+            .unwrap();
+        stage.take_loaded(&mut events);
+        assert_eq!(events, [("tuned", json!({"error":"current"}))]);
+        stage.set_prop("playing", Some(&json!(false)));
+        stage.set_prop("load", None);
+        assert!(reply.send((2, Fetched::Failed("late".into()))).is_err());
+        assert!(!stage.animating() && !stage.starting && stage.speaker.is_none());
     }
 
     #[test]
