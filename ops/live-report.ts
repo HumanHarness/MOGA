@@ -3,6 +3,7 @@
 // the room's refusal as a code the Studio words with a next step (core/error-code.ts), its English kept for the log.
 import type { ErrorCode } from '../core/error-code.ts';
 import { readOnly, same, type Bytes, type Files, type FromRoom } from '../core/sync-patch.ts';
+import { COPY_BUSY } from './sync-kinds.ts';
 import { hubStatus } from './hub.ts';
 import { unsureOf, type Link } from './live-link.ts';
 import type { SyncStatus } from './live-options.ts';
@@ -65,6 +66,11 @@ export class Writes {
   constructor(dirty: Set<string>) {
     this.dirty = dirty;
   }
+  /** A folder written or removed whole stands for every file known under it. */
+  touchPath(rel: string, local: Iterable<string>, shadow: Files | null, carries: (file: string) => boolean) {
+    const under = [...local, ...Object.keys(shadow ?? {})].filter((p) => rel === '' || p.startsWith(rel + '/'));
+    this.touch([rel, ...under].filter(carries));
+  }
   /** Written here: changed, and waiting to be sent. */
   touch = (files: Iterable<string>) => {
     for (const f of files) {
@@ -116,8 +122,9 @@ export function moving(
 type RoomCode = NonNullable<Extract<FromRoom, { t: 'error' }>['code']>;
 /** The room's refusals a person reads, as the codes the Studio words: the project no longer this person's to open, or
  * this version of MOGA too old for its files. */
-const ROOM_CODES: Partial<Record<RoomCode, ErrorCode>> = { access: 'sync/access_ended', upgrade: 'sync/upgrade' };
-export const roomErrorCode = (code: RoomCode | undefined): ErrorCode | undefined => (code ? ROOM_CODES[code] : undefined);
+const ROOM_CODES: Partial<Record<RoomCode, ErrorCode>> = { busy: 'sync/copy_busy', access: 'sync/access_ended', upgrade: 'sync/upgrade' };
+export const roomErrorCode = (m: Extract<FromRoom, { t: 'error' }>): ErrorCode | undefined =>
+  m.code ? ROOM_CODES[m.code] : m.error === COPY_BUSY.error ? 'sync/copy_busy' : undefined;
 
 /** What stops this copy syncing as a status says it: an error (the room's refusal with its code, or another's), and
  * why it only views (reading: the room said so; null while it edits). */

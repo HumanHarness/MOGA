@@ -6,7 +6,9 @@ import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
-import { LiveSync, type Socket } from '../ops/live-copy.ts';
+import { LiveSync, type Socket, type SyncStatus } from '../ops/live-copy.ts';
+import { killDuringSave } from './live-save-fault.ts';
+import { readCopy } from '../ops/live-owner.ts';
 import { memoryRoom, project, tick, write } from './live-room.ts';
 
 export type Room = ReturnType<typeof memoryRoom>;
@@ -42,14 +44,20 @@ export function homeDevice(t: TestContext, room: Room, gates: string[], token = 
   let offline = false;
   const parked: (() => void)[] = [];
   const live = new Map<string, Socket>();
+  let fenced: NonNullable<SyncStatus['fenced']> = [];
   const device = {
     dir,
     stages,
     state: '',
+    get fenced() {
+      return fenced;
+    },
     start() {
+      fenced = [];
       const me = fork(CHILD, [JSON.stringify({ dir, state, device: mac, gates })], { execArgv: process.execArgv, stdio: 'inherit' });
       child = me;
-      me.on('message', (m: { t: string; id: string; text: string; state: string } & Stage) => {
+      me.on('message', (m: { t: string; id: string; text: string; state: string; fenced?: SyncStatus['fenced'] } & Stage) => {
+        if (child !== me) return;
         if (m.t === 'stage')
           stages.push({
             stage: m.stage,
@@ -57,7 +65,10 @@ export function homeDevice(t: TestContext, room: Room, gates: string[], token = 
             text: m.text,
             pid: m.pid,
           });
-        if (m.t === 'state') device.state = m.state;
+        if (m.t === 'state') {
+          device.state = m.state;
+          fenced = m.fenced ?? [];
+        }
         if (m.t === 'connect') {
           const wire = () => {
             if (child !== me) return;
@@ -153,4 +164,20 @@ export function runHere(c: LiveSync, chat: string) {
   const f = path.join(c.dir, 'compositions', `${chat}.json`);
   const before = fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as { runs: number }).runs : 0;
   write(c, `compositions/${chat}.json`, { runs: before + 1 });
+}
+
+// Run the native save fault against the actual record the child left,
+// then let its next process read only what survived that save.
+export function interruptSave(dir: string, marker: 'skew' | 'legacy' | 'gap') {
+  const file = dir + '.kept.json';
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(state.copy.active);
+  if (marker === 'legacy') delete state.copy.active.historyHead;
+  else if (marker === 'gap') state.copy.active.historyHead = 'missing';
+  else state.copy.active.since = '2099-01-01T00:00:00.000Z';
+  const target = path.join(dir, '.moga', 'room.copy.json');
+  fs.writeFileSync(target, JSON.stringify(state.copy));
+  killDuringSave(target);
+  state.copy = readCopy(target);
+  fs.writeFileSync(file, JSON.stringify(state));
 }

@@ -37,6 +37,8 @@ const TURN_PIN = {
 // between take and execute. Current is the code before the fix: every guard off.
 const TAKEOVER = {
   Takeover: 'pass',
+  NoMarker: 'NoStaleWrite violated',
+  ScanFirst: 'NoStaleWrite violated',
   Current: 'Surfaced violated', // the ask still waits for its home while its tool has run
   NoLease: 'Once violated', // the tool ran, the home is killed, the sender takes the ask back and runs it again
   Unfenced: 'NoStaleWrite violated', // the asker leaves after the tool ran; the room takes the turn's result anyway

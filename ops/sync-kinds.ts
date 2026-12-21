@@ -161,6 +161,7 @@ export const UPGRADE = { t: 'error', error: 'Update MOGA to sync this project. T
 /** What a room says to a person the project is not, or no longer, theirs (someone else's; removed from its
  * organization). Both refusals carry a code a copy words with the next step (#2051), and the English a copy from
  * before shows as it did. */
+export const COPY_BUSY = { t: 'error', error: 'Another process is syncing this copy. Close it and reconnect.', code: 'busy' } as const;
 export const ACCESS_ENDED = { t: 'error', error: 'this project is not yours', code: 'access' } as const;
 export const requiresUpgrade = (files: Record<string, unknown>, copy: ProjectSupport) =>
   !(copy.projectFiles === true && copy.projectSources === true) && Object.keys(files).some((f) => unsupported(f, copy));

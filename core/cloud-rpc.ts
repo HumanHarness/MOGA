@@ -2,6 +2,7 @@
 // saving, taking in another computer's save, syncing now, the switch, and what the last sync did with how the live
 // copy stands; live sync turned on, reconnected and its overwritten values put back; one's cloud projects listed,
 // opened, moved to another space and deleted. The inputs the operation registry and the Studio's Hono client share, and what each answers.
+import type { Fenced } from './sync-ask.ts';
 import type { ProjectEntry } from './project-info.ts';
 import type { ErrorCode } from './error-code.ts';
 
@@ -107,6 +108,8 @@ export type LiveSyncStatus = {
   pending?: string[];
   /** files of the change sent with no answer from the room yet */
   unconfirmed?: string[];
+  /** Interrupted ask files kept locally. Review names files with no proven writer. */
+  fenced?: Fenced[];
   /** media changed here in an end-to-end encrypted project, waiting unsent for this device to hold its key */
   locked?: string[];
   uploading?: { file: string; done: number; total: number };

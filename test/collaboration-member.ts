@@ -52,7 +52,13 @@ export function member(t: TestContext, room: Room, name: string, initial = false
     inner.onopen = () => outer.onopen?.();
     inner.onclose = () => outer.onclose?.();
     inner.onmessage = (e) => {
-      if (holding && JSON.parse(String(e.data)).t === 'applied') down.push(() => outer.onmessage?.(e));
+      const t = JSON.parse(String(e.data)).t;
+      // the room's answers on one socket arrive in order: the answer to a replay goes with the held one it follows
+      const behind = down.length - 1;
+      if (holding && t === 'ignored' && behind >= 0) {
+        const before = down[behind]!;
+        down[behind] = () => (before(), outer.onmessage?.(e));
+      } else if (holding && t === 'applied') down.push(() => outer.onmessage?.(e));
       else outer.onmessage?.(e);
     };
     return outer;
