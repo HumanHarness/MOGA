@@ -23,7 +23,7 @@
 //   needs it. Its decoder runs below the drawing thread (`background`).
 import fs from 'node:fs';
 import path from 'node:path';
-import { msOf, type Asked, type FileLadder } from '../core/clip-stills.ts';
+import { type Asked, type FileLadder } from '../core/clip-stills.ts';
 import { log } from '../core/log.ts';
 import { cacheFolder } from './cache-store.ts';
 import { noteHeld, stripBudget, within } from './disk-budget.ts';
@@ -66,7 +66,11 @@ export function clipStrip(dir: string, src: string): Promise<ClipStrip> {
     p = keyFramesAsync(dir, src).catch(() => {
       const v = probeMedia(f);
       if (!v.video || !v.duration) throw new Error(`${src} has no video frames`);
-      return { ladder: { duration: v.duration, keys: [] }, width: v.video.width, height: v.video.height };
+      return {
+        ladder: { duration: v.duration, keys: [], ...(v.video.fps ? { lastFrame: Math.max(0, v.duration - 1 / v.video.fps) } : {}) },
+        width: v.video.width,
+        height: v.video.height,
+      };
     });
     p.catch(() => strips.delete(key));
     strips.set(key, p);
@@ -178,7 +182,7 @@ export async function clipStills(
   const w = Math.max(2, Math.round((height * strip.width) / Math.max(1, strip.height) / 2) * 2);
   const { name, look } = await nameOf(dir, src, f, height);
   const store = storeOf(outDir, dir);
-  const keyOf = (a: Asked) => `${name}-${msOf(a.t)}`;
+  const keyOf = (a: Asked) => `${name}-t${a.t}`;
   const seen = new Set<string>();
   const wanted = asked.filter((a) => {
     const k = keyOf(a);
@@ -187,7 +191,7 @@ export async function clipStills(
     return true;
   });
   const missing = wanted.filter((a) => !store.has(keyOf(a))).slice(0, BATCH);
-  if (missing.length) {
+  if (missing.length && !o.signal?.aborted) {
     const stop = new AbortController();
     const abort = () => stop.abort(o.signal?.reason);
     o.signal?.addEventListener('abort', abort, { once: true });
@@ -241,7 +245,7 @@ async function makeOne(
     // the tab decodes the frame with the browser's own decoder; shrunk here
     const tmp = path.join(outDir, 'tmp', 'strips');
     fs.mkdirSync(tmp, { recursive: true });
-    const out = await tab(from.file, path.join(tmp, `${process.pid}-${msOf(a.t)}.png`), { t: a.t, ...(look ? { look } : {}) });
+    const out = await tab(from.file, path.join(tmp, `${process.pid}-${a.t}.png`), { t: a.t, ...(look ? { look } : {}) });
     const png = await readPng(fs.readFileSync(out), w);
     fs.rmSync(out, { force: true });
     return put(Buffer.from(await encodeWebp(new Uint8ClampedArray(png.data), png.width, png.height, QUALITY)));
