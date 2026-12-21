@@ -15,7 +15,7 @@ import { applyAll, same, type Change, type Files } from '../core/sync-patch.ts';
 import { projectMove, retryMove, type Retry } from '../core/tsx-refactor.ts';
 import type { LiveUndo } from './live-undo.ts';
 import { checkedPath } from './branch-migrate.ts';
-import { KeepFailed } from './live-keep.ts';
+import { KeepFailed } from './live-keep-error.ts';
 import { logError } from '../core/log.ts';
 import { isTsxPath } from '../core/tsx-tree.ts';
 

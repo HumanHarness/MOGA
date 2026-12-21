@@ -3,6 +3,7 @@
 // waits until it is kept before sending it; a copy that starts again with it says hello as the same copy, so the room's
 // answer says whether that change landed and fences a message still on the wire under that id (formal/sync Quit.cfg).
 // Without a keep (a browser tab, whose storage the other tabs share) the id is new each start, as before.
+import { KeepFailed } from './live-keep-error.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hasTsxParser, isBytes, type Bytes, type Change, type Lease, type Origin, type Files, type ToRoom } from '../core/sync-patch.ts';
@@ -54,12 +55,6 @@ export function agreement(
     ...(fetching.size ? { fetching: Object.fromEntries(fetching) } : {}),
     ...(Object.keys(over).length ? { fetchingOver: over } : {}),
   };
-}
-
-export class KeepFailed extends Error {
-  constructor() {
-    super('Unable to save the sync record. Check local storage and reconnect.');
-  }
 }
 
 export class CopyKeep {
