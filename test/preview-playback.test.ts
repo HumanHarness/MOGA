@@ -49,6 +49,9 @@ function studio() {
     cleanup: (f: () => void) => (close = f),
     server: () => '',
     base: () => '',
+    noteStageFormat: noop,
+    refusedByEngine: (message: string) => assert.fail(message),
+    stageFrame: noop,
     stageNames: noop,
     stagePage: () => 'engine-stage',
     loadWhat: () => ({ composition: composition() }),
@@ -540,6 +543,7 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
     s.p.onMessage(data, port);
   };
   const imports = {
+    stageStyles: () => [],
     served: () => true,
     comparisonSound: () => ({ load() {} }),
     engineMixer: () => null,
