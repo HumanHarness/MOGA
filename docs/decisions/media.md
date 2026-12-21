@@ -324,7 +324,7 @@ most three frames (`IN_FLIGHT`, 33 MB each at 4K) are on their way; one kept whi
 next time it is shown from memory or on an idle draw while still resident.
 
 With a disk store (#2385), the playhead and its upcoming half second stay in memory. A complete draw or an upload
-can replace the oldest resident outside that window, preferring frames without deferred writes. A pending write
+can replace a resident outside that window. Prefer a frame without a deferred write, then one just passed so the next loop can reuse the earlier frames. A pending write
 owns its copy independently of the resident. A deferred write owns no pixels and goes away with its resident.
 If the store stays slower than playback for longer than the window can absorb, some frames will need another pass.
 The stage keeps excluding Html frames. Exports never consult this cache.

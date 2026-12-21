@@ -699,7 +699,17 @@ impl FrameCache {
                             .window
                             .is_some_and(|(a, b)| k.film.is_some_and(|f| (a..=b).contains(&f)))
                 })
-                .min_by_key(|(key, k)| (d.retry.contains(key), k.shown))
+                .min_by_key(|(key, k)| {
+                    // The just-passed frame is furthest away on the next loop.
+                    // Replacing the oldest instead would pull the entire film
+                    // back from disk even with most of it already resident.
+                    let rank = match (self.window, k.film) {
+                        (Some((first, _)), Some(f)) if f < first => (0, first.abs_diff(f)),
+                        (Some((first, _)), Some(f)) => (1, u64::MAX - first.abs_diff(f)),
+                        _ => (2, k.shown),
+                    };
+                    (d.retry.contains(key), rank)
+                })
                 .map(|(&key, _)| key);
             if let Some(key) = victim {
                 self.remove(key);

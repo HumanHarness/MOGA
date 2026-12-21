@@ -383,3 +383,37 @@ fn window_seed_2385() {
     }
     assert!(seen.into_iter().all(|op| op));
 }
+
+#[test]
+fn a_loop_preserves_its_start_instead_of_reading_the_entire_film_again() {
+    let store = Arc::new(TestStore::default());
+    let mut cache = with_disk(&store);
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let red = frame("#ff0000", None);
+    cache
+        .ledger
+        .set_budget(64 * 512 * HEADROOM / (HEADROOM - 1) + 1);
+    for film in 0..96 {
+        cache.playhead(film, film + 15);
+        at_place(
+            &mut cache,
+            &mut gpu,
+            &mut painter,
+            &red,
+            Place {
+                at: film as u64,
+                film,
+            },
+        );
+        assert!(cache.disk.as_mut().unwrap().wait_for_write());
+    }
+    assert_eq!(cache.stats().frames, 64);
+    for film in 0..63 {
+        assert!(cache.holds_place(Place {
+            at: film as u64,
+            film
+        }));
+    }
+    assert!(cache.holds_place(Place { at: 95, film: 95 }));
+}
