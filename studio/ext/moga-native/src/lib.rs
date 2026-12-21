@@ -20,7 +20,7 @@ fn native(registry: &mut Registry) {
     registry.module::<AppIcon>();
     // the preview drawn by MOGA's engine on the Studio's device (#1499)
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-    nsh_gpu::GpuRegistry::gpu_renderer(registry, "moga/stage", stage::Stage::new);
+    stage::register(registry);
     // the camera panel's picture (#1503)
     nsh_gpu::GpuRegistry::gpu_renderer(registry, "moga/camera", camera::Camera::new);
 }
