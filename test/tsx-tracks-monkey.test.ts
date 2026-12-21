@@ -18,6 +18,7 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { checkpoint, head } from '../ops/history.ts';
 import { forgetMemos } from '../ops/memo.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
 import { lanes, overlapIn, type Lane } from '../core/tsx-tracks.ts';
@@ -295,6 +296,7 @@ async function walk(seed: number) {
       const before = read();
       const step = pickStep(r, parseTsx(before));
       const what = `seed ${seed} step ${k}: ${step.op} ${JSON.stringify(step.input)}`;
+      const base = step.op === 'move_elements' ? checkpoint(ctx.project) : undefined;
       let taken = true;
       try {
         await registry.run(step.op, { composition: 'film', ...step.input }, ctx);
@@ -319,6 +321,23 @@ async function walk(seed: number) {
       across(parseTsx(before), parseTsx(after), step, what);
       if (keysAcross(parseTsx(before), parseTsx(after), step, what) && KEYS.has(step.op)) ran.push('key-outside');
       if (after === before) continue;
+      // Duplicate delivery of a move whose source changed must leave the first write as the only undo step.
+      if (base) {
+        const id = (step.input.elements as string[])[0];
+        const clip = (s: string) =>
+          lanes(parseTsx(s))
+            .flatMap((l) => l.clips)
+            .find((c) => c.id === id);
+        const was = clip(before),
+          now = clip(after);
+        if (was && now && (was.from !== now.from || was.track !== now.track)) {
+          const version = head(ctx.project)?.id;
+          await assert.rejects(registry.run('move_elements', { composition: 'film', ...step.input, base }, ctx), { code: 'timeline/changed' }, what);
+          assert.equal(head(ctx.project)?.id, version, what);
+          assert.equal(read(), after, what);
+          ran.push('duplicate');
+        }
+      }
       await registry.run('undo', {}, ctx);
       assert.equal(read(), before, `${what}: undo did not put back the file before it`);
       await registry.run('redo', {}, ctx);
@@ -363,6 +382,7 @@ if (ONLY === null)
       'ease_keyframes',
       'delete_keyframes',
       'key-outside',
+      'duplicate',
     ])
       assert.ok(seen.has(op), `no walk took a ${op}`);
   });

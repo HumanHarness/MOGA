@@ -1,0 +1,74 @@
+// A delayed move may cross edits elsewhere. Compare the inputs to the same edit on both versions,
+// including clips the move would displace in either one (docs/decisions/timeline.md §5).
+import { coded } from '../../core/error-code.ts';
+import { findElement } from '../../core/tsx-attr.ts';
+import { planTrackMove } from '../../core/tsx-clip-edit.ts';
+import { windowOf } from '../../core/tsx-time.ts';
+import { fpsOf, isTrackTree, lanes } from '../../core/tsx-tracks.ts';
+import type { TsxTree } from '../../core/tsx-tree.ts';
+import * as history from '../history.ts';
+import type { Project } from '../project.ts';
+import { parseTsx } from '../tsx-parse.ts';
+import type { TsxTimelineInput } from './tsx-timeline.ts';
+
+export type MoveInput = TsxTimelineInput & { elements: string[]; by: number; base?: string };
+
+// Follow a rename back to the gesture. A new file at the old path must never inherit its moves,
+// even when the replacement has exactly the same clips.
+function pathAt(project: Project, rel: string, base: string) {
+  for (const commit of history.commitsAfter(project, base).reverse()) {
+    if (!commit.changes.some((c) => c.path === rel && c.before === null)) continue;
+    const files = commit.changes.filter((c) => /^compositions\/.+\.tsx$/.test(c.path));
+    const added = files.filter((c) => c.before === null);
+    const removed = files.filter((c) => c.after === null);
+    if (added.length !== 1 || removed.length !== 1 || (commit.op !== 'rename' && removed[0]!.before !== added[0]!.after)) return null;
+    rel = removed[0]!.path;
+  }
+  return rel;
+}
+
+function reads(tree: TsxTree, input: MoveInput) {
+  if (!isTrackTree(tree)) {
+    const layers = input.elements.map((name) => {
+      const f = findElement(tree, name);
+      if ('why' in f) throw new Error(f.why);
+      const time = windowOf(tree, f.path);
+      if ('why' in time) throw new Error(time.why);
+      return [f.path.slice(1), f.el.tag, time, f.el.attrs.duration];
+    });
+    return [fpsOf(tree), 'layers', layers];
+  }
+  // Reuse the planner's actual splice, split, overwrite and sync rules. Even a clip shifted out
+  // and back into place is read. Newly generated split ids are not inputs.
+  const plan = planTrackMove(tree, input);
+  const used = new Set([...plan.ids, ...plan.changed, ...plan.removed]);
+  const tracks = lanes(tree);
+  const clips = tracks.flatMap((lane) => lane.clips.filter((c) => used.has(c.id))).sort((a, b) => a.id.localeCompare(b.id));
+  const existing = new Set(clips.map((c) => c.id));
+  const landed = lanes(plan.tree)
+    .flatMap((lane) => lane.clips.filter((c) => existing.has(c.id)))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const slot = input.new_track;
+  const beside = slot === undefined ? null : [tracks[slot - 1]?.id, tracks[slot]?.id];
+  return [fpsOf(tree), 'tracks', beside, clips, landed];
+}
+
+export function checkMoveBase(project: Project, rel: string, current: { tree: TsxTree; text: string }, input: MoveInput) {
+  const { base } = input;
+  if (base === undefined) return;
+  try {
+    // History also accepts prefixes for interactive lookups. A gesture supplies the exact version.
+    if (history.get(project, base).id === base) {
+      const path = history.head(project)?.id === base ? rel : pathAt(project, rel, base);
+      if (path) {
+        const text = history.show(project, base, path) as string;
+        if (text === current.text) return;
+        const before = parseTsx(text);
+        if (JSON.stringify(reads(before, input)) === JSON.stringify(reads(current.tree, input))) return;
+      }
+    }
+  } catch {
+    // An unreadable version or an edit no longer possible cannot establish the same reads.
+  }
+  throw coded('timeline/changed', { composition: rel }, `${rel} changed since ${base}: read it again and redo the move`);
+}
