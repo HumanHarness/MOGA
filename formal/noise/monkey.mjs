@@ -1,8 +1,6 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { launchChromium } from '../../test/web-chromium.ts';
 
 const sources = ['film-grain', 'glitch', 'dissolve'].map(
   (name) =>
@@ -10,30 +8,31 @@ const sources = ['film-grain', 'glitch', 'dissolve'].map(
       .split('frag={`')[1]
       .split('`}')[0],
 );
-const dir = mkdtempSync(join(tmpdir(), 'noise-'));
+const timeout = 120_000;
+const deadline = performance.now() + timeout;
+const browser = await launchChromium({
+  ...(process.argv[2] && { executablePath: process.argv[2] }),
+  args: ['--use-gl=angle', '--use-angle=swiftshader'],
+  timeout,
+});
+let timer;
 try {
-  const file = join(dir, 'test.html');
-  writeFileSync(
-    file,
-    `<body><script>try{document.body.textContent='PASS '+JSON.stringify((${run})(${JSON.stringify(sources)}))}catch(e){document.body.textContent=e.stack}</script>`,
+  const result = await Promise.race([
+    browser.newPage().then((page) => page.evaluate(run, sources)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error('Noise replay timed out')), Math.max(0, deadline - performance.now()));
+    }),
+  ]);
+  assert.equal(result.live, 0);
+  assert.ok(result.draws > 0 && result.created > 0);
+  assert.equal(
+    Object.values(result.counts).reduce((total, n) => total + n, 0),
+    3 * 64,
   );
-  const output = execFileSync(
-    process.argv[2],
-    [
-      '--no-first-run',
-      '--disable-background-networking',
-      '--use-gl=angle',
-      '--use-angle=swiftshader',
-      '--enable-unsafe-swiftshader',
-      '--dump-dom',
-      pathToFileURL(file).href,
-    ],
-    { encoding: 'utf8', timeout: 120000, windowsHide: true },
-  );
-  if (!output.includes('<body>PASS ')) throw Error(output);
-  console.log(output);
+  console.log('PASS', JSON.stringify(result));
 } finally {
-  rmSync(dir, { recursive: true, force: true });
+  clearTimeout(timer);
+  await browser.close();
 }
 
 function run(src) {

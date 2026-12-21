@@ -14,8 +14,14 @@ existing hash returns a value in [0, 1) and checks every possible signed offset,
 the integer fast path. At the minimum grain size, a 32768 pixel extent takes 65536 cells.
 The model bounds the inputs to the hash. It does not prove that hash outputs are unique.
 
-Run `node formal/noise/monkey.mjs <absolute-path-to-chrome-headless-shell>` with
-`MOGA_FILE_MANAGER=off`. This reads the preset fragments directly and uses WebGL 1
+Install the project’s Chromium with `pnpm exec playwright install --only-shell chromium`.
+Run `MOGA_FILE_MANAGER=off node formal/noise/monkey.mjs`. The shared web launcher
+uses Playwright’s matching headless shell. To pick another executable, append its
+absolute path or set `CHROMIUM`. The argument takes precedence. Launch and replay
+share a 120-second deadline. An exception, timeout or incomplete result fails the
+command. The browser closes on success or failure.
+
+The replay reads the preset fragments directly and uses WebGL 1
 on SwiftShader. A 64 by 32 image has constant green for grain measurements and a red
 ramp to show horizontal shifts. A collapsed grain loses levels or produces runs of
 identical neighbours. The limits allow 100 tied pairs out of 2016 and require 200 of
