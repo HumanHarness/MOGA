@@ -82,7 +82,7 @@ export const remaining = {
   Review:
     'list_feedback_tags list_notes feedback_state features list_features cases distill check_lint_rule recall_feedback trail list_examples get_example check_examples',
   'Media, files and staging': [
-    'read_picture media_credits list_references list_media find_media source_uses media_state colour_hint media_look upload_part missing_references missing_media',
+    'read_picture media_credits list_references list_media find_media source_uses cached_frames media_state colour_hint media_look upload_part missing_references missing_media',
     'list_codebases list_sites read_document reference_frame transcript inspect_colour_config convert_colour project_colour colour_views',
   ].join(' '),
   'Project and library': [
