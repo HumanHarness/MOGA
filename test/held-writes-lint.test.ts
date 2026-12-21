@@ -65,34 +65,90 @@ test("a component's own props called from a held handler are held where it is us
   );
 });
 
-test('a held control may go through the held-value module and its adapters, which write once as the hold ends', () => {
-  const writer = "import { rpc } from '../api';\nexport function setParam(v: number) {\n  return rpc('set_param', { value: v });\n}\n";
-  assert.deepEqual(
-    check({
-      'studio/features/params.ts': writer,
-      'studio/features/held-param.ts':
-        "import { setParam } from './params';\nexport const holdParam = (v: number) => hold({ write: (n: number) => setParam(n) }, v);\n",
-      'studio/features/a.tsx': ["import { holdParam } from './held-param';", 'export const A = () => <Slider onChange={(n) => holdParam(n)} />;'].join('\n'),
-    }),
-    [],
-  );
+const size = `
+  import { held as hand, picture } from './held-stage';
+  import { rpc as send } from '../api';
+  const adapter = () => picture({
+    key: 'width', doc: () => 10, draw: v => ({ card: { width: v } }),
+    write: v => send('set_param', {value:v}), drop() {}, undraw() {}
+  });
+  export const holdWidth = v => hand().hold(adapter(), v);
+  export const finish = () => hand().commit('width');
+`;
+
+test('a picture adapter may defer its write to the shared holder, regardless of file name', () => {
+  const files = {
+    'studio/features/size.ts': size,
+    'studio/features/a.tsx': "import {holdWidth, finish} from './size'; const a=<Slider onChange={holdWidth} onEnd={finish}/>;",
+  };
+  assert.deepEqual(check(files), []);
+  assert.deepEqual(check(files, true), []);
 });
 
-test('only the held-value module draws a held value on the stage (held/stage)', () => {
-  const stage = 'export function tune(e: string, p: string, v: unknown) {}\nexport function untune(w?: Promise<boolean>) {}\n';
-  assert.deepEqual(
-    check({
-      'studio/features/preview-stage.ts': stage,
-      'studio/features/held-param.ts':
-        "import { tune, untune } from './preview-stage';\nexport const a = { draw: (v: unknown) => tune('e', 'p', v), settle: (w: Promise<boolean>) => untune(w) };\n",
-      'studio/features/key-edit.ts':
-        "import { tune, untune } from './preview-stage';\nexport function tuneValue(v: unknown) {\n  tune('e', 'p', v);\n  untune();\n}\n",
-    }),
-    [
-      'studio/features/key-edit.ts:3 tune() draws a held value on the stage outside the held-value module',
-      'studio/features/key-edit.ts:4 untune() draws a held value on the stage outside the held-value module',
-    ],
-  );
+test('the stage and holder are private even through aliases, namespaces, re-exports and held-* file names', () => {
+  const files = {
+    'studio/features/held-stage.ts': "import { holder } from './held-value'; import { tune, untune } from './preview-stage';",
+    'studio/features/preview-stage.ts': "post({type:'tune',tune:over})",
+    'studio/features/a.ts': "import { st } from './preview-stage'",
+  };
+  assert.deepEqual(check(files), []);
+  for (const text of [
+    "import {tune as show} from './preview-stage'; register(show)",
+    "import * as stage from './preview-stage'; stage.tuneAll({})",
+    "export {untune as done} from './preview-stage.ts'",
+    "export * from './preview-stage'",
+    "const stage = await import('./preview-stage')",
+    "import { holder as make } from './held-value'; make()",
+    "import { mappingDraft as draft } from './held-mapping'; draft.set(next)",
+    "export { saveMapping } from './held-mapping'",
+    "import { offstage } from './held-stage'",
+    "import { overlay } from './held-stage'",
+    "post({type:'tune', tune:next})",
+    "post({type:'load', tune:next})",
+  ]) {
+    const got = check({ ...files, 'studio/features/held-fake.ts': text });
+    assert.equal(got.length, 1, text);
+    assert.match(got[0]!, /held-fake/);
+  }
+});
+
+test('a mapping can preview across seeks but its write must wait for release', () => {
+  const file = 'studio/features/graph-focus.tsx';
+  const edit = "import {mapping as map} from './held-stage'; const a=<Slider onChange={map.hold} onEnd={map.commit}/>;";
+  assert.deepEqual(check({ [file]: edit }), []);
+  assert.deepEqual(check({ [file]: edit }, true), []);
+  assert.match(check({ [file]: edit.replace('map.hold', 'map.commit') }).join(' '), /held commit/);
+});
+
+test('renaming a writer to hold, using a fake hand or importing a no-op never counts as a live preview', () => {
+  for (const fn of ["rpc('set_param', {v})", 'draft.set(v)', 'other().hold(adapter,v)']) {
+    const files = {
+      'studio/features/held-fake.ts': 'export const holdWidth = v => ' + fn,
+      'studio/features/a.tsx': "import {holdWidth} from './held-fake'; const a=<NumberField onChange={holdWidth} />;",
+    };
+    assert.equal(check(files, true).length, 1, fn);
+    assert.equal(check(files).length, fn.startsWith('rpc') ? 1 : 0, fn);
+  }
+});
+
+test('move cannot commit through a helper or write through an adapter callback', () => {
+  const files = {
+    'studio/features/held-size.ts': size,
+    'studio/features/a.tsx': "import {holdWidth, finish} from './held-size'; const a=<Slider onChange={v=>{holdWidth(v); finish()}} />;",
+  };
+  assert.match(check(files).join(' '), /held commit/);
+  for (const prop of ['draw', 'doc', 'drop', 'undraw', 'refresh']) {
+    const edit = "import {picture} from './held-stage'; import {rpc as send} from '../api'; const a=picture({" + prop + ": () => send('put_token', {})});";
+    assert.match(check({ 'studio/features/held-size.ts': edit }).join(' '), /put_token/, prop);
+  }
+});
+
+test('a real preview cannot be followed by a second direct write on release', () => {
+  const files = {
+    'studio/features/size.ts': size,
+    'studio/features/a.tsx': "import {holdWidth} from './size'; const a=<Slider onChange={holdWidth} onEnd={v=>rpc('set_param',{v})}/>;",
+  };
+  assert.match(check(files, true).join(' '), /commit its held value/);
 });
 
 test('a draft-only numeric control, a colour without a move, and an adapter that merely imports tune fail preview lint', () => {
@@ -105,13 +161,13 @@ test('a draft-only numeric control, a colour without a move, and an adapter that
     true,
   );
   assert.equal(bad.length, 3);
-  assert.match(bad.join(' '), /adapter draw.*NumberField.*ColorValue/);
+  assert.match(bad.join(' '), /picture.*NumberField.*ColorValue/);
 });
 
 test('a numeric control must reach its preview even when its neighbours already do', () => {
   const findings = check(
     {
-      'studio/features/held-a.ts': 'export function holdWidth(n:number){}',
+      'studio/features/held-a.ts': size,
       'studio/features/size.tsx':
         "import {holdWidth as hold} from './held-a'; const move=(v:number)=>hold(v); const a=<Slider value={w} onChange={move} onEnd={save}/>; const b=<Slider value={h} onChange={v=>draft.set(v)} onEnd={save}/>;",
     },
@@ -121,7 +177,7 @@ test('a numeric control must reach its preview even when its neighbours already 
   assert.match(findings[0]!, /Slider/);
 });
 
-test('an adapter must release its preview and a scoped field cannot replace the live callback by a draft', () => {
+test('a handwritten adapter and a scoped field cannot replace the live callback by a draft', () => {
   const got = check(
     {
       'studio/features/preview-stage.ts': 'export function tuneAll(){}',
@@ -131,7 +187,7 @@ test('an adapter must release its preview and a scoped field cannot replace the 
     true,
   );
   assert.equal(got.length, 2);
-  assert.match(got[0]!, /settle/);
+  assert.match(got[0]!, /picture/);
 });
 
 test('custom responders must preview edits and cannot write from a spread move handler', () => {
@@ -140,4 +196,65 @@ test('custom responders must preview edits and cannot write from a spread move h
   };
   assert.equal(check(files, true).length, 1);
   assert.equal(check(files).length, 1);
+});
+
+test('spread responders also reject a standalone move write and a draft followed by commit', () => {
+  const files = {
+    'studio/features/size.ts': size,
+    'studio/features/a.tsx': `import {finish} from './size'; import {op as save} from '../api';
+      const a={onPointerMove:v=>save('set_param',{v})};
+      const b={onResponderMove:v=>draft.set(v),onResponderRelease:finish};`,
+  };
+  assert.equal(check(files, true).length, 1);
+  assert.match(check(files).join(' '), /set_param/);
+});
+
+test('a mouse drag cannot write directly on mouse up', () => {
+  const file = "const a=<View onMouseMove={v=>draft.set(v)} onMouseUp={v=>rpc('set_param',{v})}/>;";
+  assert.match(check({ 'studio/features/custom.tsx': file }, true).join(' '), /commit its held value/);
+});
+
+test('a picker release and the blur of a held text field cannot bypass the shared write', () => {
+  const files = {
+    'studio/features/size.ts': size,
+    'studio/features/edit.tsx': `import {holdWidth} from './size';
+      const save = v => rpc('set_param',{v});
+      const a = <ColorPicker onChange={v=>draft.set(v)} onChangeEnd={save}/>;
+      const b = <TextField onChange={holdWidth} onBlur={save}/>;
+      const c = <TextField onChange={v=>search.set(v)} onSubmit={searchLibrary}/>;`,
+  };
+  assert.equal(check(files, true).length, 2);
+});
+
+test('a field factory defers only the save callback and a move cannot invoke its end method', () => {
+  const field = "import {heldField} from './held-stage'; const f=heldField('k',read,show,v=>({card:{x:v}}),v=>rpc('set_param',{v}));";
+  const files = { 'studio/features/c.tsx': field + 'const a=<NumberField onChange={f.move} onEnd={f.end}/>;' };
+  assert.deepEqual(check(files), []);
+  assert.deepEqual(check(files, true), []);
+  assert.match(check({ 'studio/features/c.tsx': field + 'const a=<View onMouseMove={v=>f.end(v)}/>;' }).join(' '), /held commit/);
+  assert.match(check({ 'studio/features/c.tsx': field.replace('read,show', "read,v=>rpc('put_token',{v})") }).join(' '), /put_token/);
+  assert.match(check({ 'studio/features/c.tsx': field.replace('({card:{x:v}})', '({})') }, true).join(' '), /stage change/);
+});
+
+test('a picture must return a change even when a block updates its row', () => {
+  for (const draw of ['v=>null', 'v=>draft.set(v)', 'v=>({})', 'v=>{draft.set(v);}', 'v=>{draft.set(v);return null;}']) {
+    const file = "import {picture} from './held-stage'; picture({draw:" + draw + '});';
+    assert.match(check({ 'studio/features/held-x.ts': file }, true).join(' '), /stage change/);
+  }
+});
+
+test('a namespaced helper and a renamed control do not hide writes', () => {
+  const files = {
+    'studio/features/held-other.ts': "import * as api from '../api'; export function save(v) { return api.op('put_token',{v}) }",
+    'studio/features/c.tsx':
+      "import {Slider as Range} from '../ui/scrub'; import * as other from './held-other'; const a=<Range onChange={v=>other.save(v)}/>;",
+  };
+  assert.match(check(files).join(' '), /put_token/);
+  assert.match(check(files, true).join(' '), /Slider/);
+});
+
+test('the move handler cannot choose a write dynamically or pass a handwritten writer to the holder', () => {
+  const file = 'studio/features/size.tsx';
+  assert.match(check({ [file]: 'const a=<View onPointerMove={v=>rpc(action,v)}/>;' }).join(' '), /dynamic operation/);
+  assert.match(check({ [file]: "import {held} from './held-stage';const h=held(); h.hold({doc,draw,write},v);" }, true).join(' '), /picture/);
 });

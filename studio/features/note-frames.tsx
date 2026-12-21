@@ -8,7 +8,8 @@ import { viewable } from '../in-app';
 import { info, tell } from '../store';
 import { here } from '../scope';
 import { Chip } from '../ui/chip';
-import { Box, fitted } from './picture-region';
+import { Edge } from '../ui/pick-box';
+import { fitted } from './picture-region';
 
 type Size = { width: number; height: number };
 
@@ -37,8 +38,7 @@ function KeptFrame(props: { note: Note; file: string; label?: string }) {
           testID="note-frame"
         />
         <If when={region()}>
-          {/* in the annotation red, as everywhere a part is circled */}
-          <Box r={region()!} testID="note-frame-region" />
+          <Edge at={region()!} t={2} fill="bg-annotation" testID="note-frame-region" />
         </If>
       </View>
       <If when={props.label}>

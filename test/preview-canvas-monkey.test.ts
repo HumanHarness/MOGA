@@ -9,6 +9,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { drawnBoxes, followedBoxes, placementMatrix, quadOf, type PreviewBox } from '../core/preview-boxes.ts';
+import { anchorAt, grab, turnHandle } from '../core/transform-gesture.ts';
 import path from 'node:path';
 import {
   clampZoom,
@@ -314,6 +316,52 @@ test('monkey walk: preview-below cursor and responder isolation under 10,000 ran
       if (target === 'empty' && Math.hypot(dx, dy) > TAP_SLOP) {
         assert.equal(playing, false, `seed ${seed} step ${step}: empty drag past slop must pause, never play`);
       }
+    }
+  }
+});
+
+test('monkey walk: rotated and off-frame picks keep their own handles across zoom changes', () => {
+  for (let seed = ONLY ?? 1; seed <= (ONLY ?? SEEDS); seed++) {
+    const random = rng(seed);
+    for (let step = 0; step < STEPS; step++) {
+      const k = 0.3 + random() * 4;
+      const x = random() * 2400 - 300,
+        y = random() * 1500 - 200;
+      const w = 250 + random() * 200,
+        h = 180 + random() * 120;
+      const anchorX = w / 2,
+        anchorY = h / 2;
+      const matrix = placementMatrix({ x, y, anchorX, anchorY, scale: 1, rotate: random() * 360 });
+      const card: PreviewBox = {
+        id: 'card',
+        w,
+        h,
+        anchorX,
+        anchorY,
+        matrix,
+        parent: [1, 0, 0, 1, 0, 0],
+        quad: quadOf(matrix, w, h),
+        flat: true,
+        visible: x > 0 && y > 0,
+        drawn: true,
+      };
+      const frames = drawnBoxes([card, { ...card, id: 'hidden', drawn: false }, { ...card, id: 'other' }]);
+      const picks = followedBoxes(frames, [
+        { scene: 'main', layer: 'card' },
+        { scene: 'main', layer: 'hidden' },
+      ]);
+      const why = `CANVAS_SEED=${seed} step=${step}`;
+      assert.equal(picks.length, 1, why);
+      const b = picks[0]!.frame;
+      assert.deepEqual(b.quad, card.quad, why);
+      const [, tr, br] = card.quad;
+      const at = (point: [number, number]) => grab([b], point, 7 / k, false, 24 / k);
+      assert.equal(at([x, y])?.kind, 'move', why);
+      assert.deepEqual(at([(tr[0] + br[0]) / 2, (tr[1] + br[1]) / 2]), { kind: 'scale', hx: 1, hy: 0 }, why);
+      const turn = turnHandle(b, 24 / k);
+      assert.ok(Math.abs(Math.hypot(turn.at[0] - turn.from[0], turn.at[1] - turn.from[1]) * k - 24) < EPS, why);
+      assert.equal(at(turn.at)?.kind, 'rotate', why);
+      assert.equal(grab([b], anchorAt(card), 7 / k, true)?.kind, 'anchor', why);
     }
   }
 });

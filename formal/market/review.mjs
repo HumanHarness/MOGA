@@ -584,8 +584,9 @@ test('the package load brackets its first engine draw so Back can release withou
   const s = openDetail();
   const painting = Promise.withResolvers();
   const done = Promise.withResolvers();
-  const load = runInNewContext(fragment(stage, 'async function load(m:', '/** A tuned placing') + 'load', {
+  const load = runInNewContext(fragment(stage, 'async function load(', 'async function handle(') + 'load', {
     loadGen: 0,
+    running: false,
     t: 0,
     comparison: { load() {} },
     boot: async () => ({ ask: async ({ op }) => ({ answer: op === 'meta' ? { rate: { num: 30, den: 1 }, duration: 2 } : null }) }),
@@ -737,9 +738,20 @@ test('HTML failure releases loading and playback, old events cannot stop a new l
   }
 });
 
-test('only the exact page path opens without a URL', async () => {
+test('only the reviewed package page passes and only its exact path opens without a URL', async () => {
+  const { createHash } = await import('node:crypto');
   const { deviceDocument } = await import('../../runtime/engine-pages.ts');
-  const html = '<!doctype html><script>clock()</script>';
+  const root = path.resolve('engine/library/product-ui');
+  const folder = fragment('ops/packages.ts', 'function folderFiles', 'export const hashesOf');
+  const read = runInNewContext(folder + fragment('ops/market-source.ts', 'function marketDevice', '/** The sandbox') + 'marketDevice', {
+    fs,
+    path,
+    TextDecoder,
+    sourceDir: () => root,
+    sha: (html) => createHash('sha256').update(html).digest('hex'),
+  });
+  const html = read();
+  assert.ok(html?.startsWith('<!doctype html>'));
   const src = 'packages/@moga/product-ui/pages/device-3d.html';
   const doc = deviceDocument(src, html, 'clock()');
   assert.ok(doc.indexOf("default-src 'none'") < doc.indexOf('<script>'));

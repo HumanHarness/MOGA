@@ -1,7 +1,7 @@
 import { Canvas, token } from 'nsh';
 import type { PenStyle } from '../../core/pen.ts';
 import { shapeEdit, type ShapeDraft } from './shape-gesture';
-import { scoped } from '../scope';
+import { overlay } from './held-stage';
 import { composition, playhead } from '../store';
 import type { Point } from '../ui/spot';
 import { colorOf } from './choices';
@@ -10,14 +10,16 @@ import { shapeTag } from './shape-menu';
 import { tsxShown } from './stage-page';
 import { editTsx, tsxOpen } from './tsx-open';
 
-const draft = scoped<ShapeDraft | null>(null);
+type Draft = ShapeDraft & { style: PenStyle };
+const shape = overlay<Draft>('shape', addShape);
+const draft = shape.draft;
 export function cancelShape() {
   const held = !!draft();
-  draft.set(null);
+  shape.cancel();
   return held;
 }
-export function shapePress(e: Point, k: number) {
-  draft.set({ file: tsxShown()!, tag: shapeTag(), start: Math.max(0, playhead()), x: e.locationX / k, y: e.locationY / k, bounds: null });
+export function shapePress(e: Point, k: number, style: PenStyle) {
+  shape.hold({ style, file: tsxShown()!, tag: shapeTag(), start: Math.max(0, playhead()), x: e.locationX / k, y: e.locationY / k, bounds: null });
   return true;
 }
 export function shapeMove(e: Point, k: number) {
@@ -35,18 +37,19 @@ export function shapeMove(e: Point, k: number) {
       : e.modifiers?.alt
         ? { x: d.x, y: d.y, w: w * 2, h: h * 2 }
         : { x: d.x + (dx < 0 ? -w : w) / 2, y: d.y + (dy < 0 ? -h : h) / 2, w, h };
-  draft.set({ ...d, bounds });
+  shape.hold({ ...d, bounds });
   return true;
 }
-export function shapeRelease(style: PenStyle) {
-  const d = draft();
-  if (!d) return false;
-  cancelShape();
-  const edit = shapeEdit(d, tsxShown(), tsxOpen()?.tree, style);
-  if (edit) void editTsx(edit);
+export function shapeRelease() {
+  if (!draft()) return false;
+  void shape.commit();
   return true;
 }
-export function ShapeOverlay(props: { k: number; ax: number; ay: number; style: PenStyle }) {
+async function addShape(d: Draft) {
+  const edit = shapeEdit(d, tsxShown(), tsxOpen()?.tree, d.style);
+  return edit ? editTsx(edit) : false;
+}
+export function ShapeOverlay(props: { k: number; ax: number; ay: number }) {
   return (
     <If when={draft()?.file === tsxShown() && !!draft()?.bounds}>
       <Canvas
@@ -78,7 +81,7 @@ export function ShapeOverlay(props: { k: number; ax: number; ay: number; style: 
             }
             cx.closePath();
           }
-          const s = props.style;
+          const s = d.style;
           const paint = (v: string, fallback: 'primary' | 'primary-container') => {
             const css = colorOf(v, composition());
             return css === 'transparent' && v.startsWith('{') ? (token(fallback) as string) : css;

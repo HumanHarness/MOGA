@@ -5,19 +5,16 @@
 import { untracked } from 'nsh';
 import type { ElementParams } from '../../core/params.ts';
 import { rpc } from '../api';
-import { here, perScope, scoped } from '../scope';
+import { here, scoped } from '../scope';
 import { refresh, tell, timelineComposition } from '../store';
-import { holder, type Adapter } from './held-value';
+import { picture, type Adapter } from './held-stage';
 import { colorOf, tokenList } from './choices';
 import { tokenMap } from './curve-maths';
 import { tsxParamAt } from './tsx-sample';
 import { nowOf } from './param-now';
-import { tune, untune } from './preview-stage';
 import { keyParams } from './timeline-rows';
 import { errorWords } from './error-words';
 
-/** This window's held key-row values. */
-export const keyHeld = perScope(() => holder());
 /** What each key row draws while its value is held, by `element:name`. */
 export const keyDraft = scoped<Record<string, unknown>>({});
 
@@ -48,9 +45,8 @@ export function keyAdapter(composition: string, element: string, name: string, a
     delete d[k];
     keyDraft.set(d);
   };
-  return {
+  return picture({
     key: `timeline-key:${k}`,
-    frame: 'tuned',
     doc: () => {
       const p = untracked(keyParams)[element];
       return p ? valueAt(p, name, at(), tsx) : undefined;
@@ -58,7 +54,7 @@ export function keyAdapter(composition: string, element: string, name: string, a
     draw: (v) => {
       keyDraft.set({ ...untracked(keyDraft), [k]: v });
       const x = untracked(keyParams)[element]?.params.find((o) => o.name === name);
-      if (x) tune(element, x.prop, v);
+      return x ? [element, x.prop, v] : null;
     },
     write: (v) => {
       const p = untracked(keyParams)[element];
@@ -68,13 +64,11 @@ export function keyAdapter(composition: string, element: string, name: string, a
         (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
-    settle: (written) => untune(written),
     drop: (v) => {
       if (untracked(keyDraft)[k] === v) undraft();
     },
     undraw: () => {
       undraft();
-      void untune();
     },
-  };
+  });
 }

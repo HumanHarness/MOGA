@@ -4,6 +4,8 @@ import { previewFormat } from './preview-format';
 // just changed, what is lit, and what a circled region holds at the frame shown (set by preview.tsx as the playhead
 // moves).
 import { computed } from 'nsh';
+import { drawnBoxes } from '../../core/preview-boxes.ts';
+import { transformShown } from './held-transform';
 import type { Region } from '../api';
 import { scoped } from '../scope';
 import { selection } from '../store';
@@ -11,11 +13,11 @@ import { Box } from '../ui/pick-box';
 import { LitOnStage } from './feedback-lit';
 import { picksOf } from './feedback';
 import { hovered } from './element-hover';
-import { elementIcon, elementLabel, layerName } from './labels';
+import { elementIcon, layerName } from './labels';
 import { pickLabels } from './pick-labels';
 import { JustChanged, OthersOnStage } from './presence-stage';
 import { UnitsOnStage } from './preview-units';
-import { followed, followList, picksKey } from './stage-follow';
+import { drawnId, followed, followList, picksKey } from './stage-follow';
 
 /** What a circled region holds at the frame shown, by element. */
 export const regionNow = scoped<Record<string, Region>>({});
@@ -36,7 +38,16 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
     const f = followed();
     return f && f.key === picksKey(followList()) ? f.boxes : null;
   });
-  const live = computed(() => all()?.filter((b) => picks().some((p) => p.layer === b.layer)) ?? null);
+  const live = computed(() => {
+    const draft = transformShown();
+    if (draft)
+      return drawnBoxes(draft.boxes).map(({ id, box, frame }) => ({
+        layer: picks().find((p) => drawnId(p.layer) === id)?.layer ?? id,
+        box,
+        frame,
+      }));
+    return all()?.filter((b) => picks().some((p) => p.layer === b.layer)) ?? null;
+  });
   const still = computed(() => {
     const s = selection();
     if (!s) return [];
@@ -55,7 +66,6 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
           k={k()}
           frame={frame()}
           area={props.area}
-          label={elementLabel(hovered()!.layer)}
           tab={pickLabels()}
           testID="hovered-box"
         />
@@ -69,7 +79,7 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
           k={k()}
           frame={frame()}
           area={props.area}
-          label={elementLabel(b.layer)}
+          traced={!!props.area && 'frame' in b && !!b.frame}
           tab={pickLabels()}
           testID={`picked-box-${b.layer}`}
         />
@@ -92,7 +102,6 @@ export function Outlines(props: { width: number; area?: { x: number; y: number; 
             k={k()}
             frame={frame()}
             area={props.area}
-            label={elementLabel(name)}
             tab={pickLabels()}
             testID={`region-now-${name}`}
           />
