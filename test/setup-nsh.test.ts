@@ -40,3 +40,8 @@ test("setup-nsh's git leaves the repository whose hook ran it alone", () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('Ubuntu Actions installs missing web tools from signed Ubuntu archives only', { skip: process.platform !== 'linux' }, (t) => {
+  if (!fs.existsSync('/etc/os-release') || !/^ID="?ubuntu"?$/m.test(fs.readFileSync('/etc/os-release', 'utf8'))) return t.skip('Ubuntu only');
+  execFileSync('sh', ['test/nsh-llvm.sh'], { cwd: path.resolve(import.meta.dirname, '..') });
+});
