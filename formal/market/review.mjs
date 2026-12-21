@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { followedBoxes } from '../../core/preview-boxes.ts';
 import { sourceFiles } from '../../ops/engine-preview.ts';
 import { marketStageTarget, readLayer } from '../../studio/features/market-stage-target.ts';
 
@@ -330,6 +331,55 @@ test('engine echoes the frame request and load sequence on success', async () =>
   delayed.resolve();
   assert.equal(await late, undefined);
   assert.deepEqual({ ...latest }, { type: 'shown', t: 1.5, seq: 3, request: 21 });
+});
+test('a second frame at the same time or a new load supersedes pending boxes and shown', async () => {
+  const code =
+    fragment(stage, 'async function reportBoxes(', '/** Every pickable') +
+    fragment(stage, 'async function stop(', 'const comparison =') +
+    fragment(stage, 'async function load(', "addEventListener('message'") +
+    'handle';
+  for (const replace of ['frame', 'load']) {
+    const started = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    const boot = Promise.withResolvers();
+    const replies = [];
+    let calls = 0;
+    const handle = runInNewContext(code, {
+      ...transportState(),
+      ready: {},
+      draw: async () => {},
+      comparison: { load() {} },
+      boot: () => boot.promise,
+      source: async () => null,
+      follow: [{ scene: 'scene', layer: 'a' }],
+      followedBoxes,
+      boxesAt: async () => {
+        if (++calls === 1) {
+          started.resolve();
+          return delayed.promise;
+        }
+        return [{ id: 'a', box: 'new' }];
+      },
+      reply: (m) => replies.push(m),
+    });
+    const frame = { type: 'frame', t: 1, request: 1, seq: 3 };
+    const late = handle(frame);
+    await started.promise;
+    const next = handle(replace === 'frame' ? { ...frame, request: 2 } : { type: 'load', seq: 4 });
+    boot.resolve({});
+    await next;
+    delayed.resolve([{ id: 'a', box: 'old' }]);
+    await late;
+    assert.deepEqual(
+      replies.map((m) => [m.type, m.boxes?.[0]?.box ?? m.request]),
+      replace === 'frame'
+        ? [
+            ['boxes', 'new'],
+            ['shown', 2],
+          ]
+        : [],
+    );
+  }
 });
 test('disposed stage ignores delayed HTML', async () => {
   const s = mount();
