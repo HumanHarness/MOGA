@@ -161,6 +161,8 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
     if (disposed) return;
     let m: {
       type: string;
+      html?: boolean;
+      failed?: boolean;
       phase?: string;
       id?: number;
       url?: string;
@@ -186,12 +188,18 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       }
       return;
     }
+    if (layer && m.type === 'unplayable' && m.html) {
+      if (!listening() || m.seq !== seq || (m.request !== undefined && m.request !== drawing)) return;
+      m.type = 'error';
+      m.message = m.failed ? 'market.preview.htmlFailed' : 'market.preview.htmlUnsupported';
+      m.request = drawing;
+    }
     const completion = m.type === 'loaded' || m.type === 'error' || m.type === 'shown';
     if (completion && (!listening() || (engine && m.seq !== undefined && m.seq !== seq))) return;
     if (layer && completion) {
       if (m.type === 'shown' || m.request !== undefined) {
         if (drawing === undefined || m.request !== drawing) return;
-      } else if (ready() || m.seq !== seq) return;
+      } else if ((ready() && !m.html) || m.seq !== seq) return;
     }
     if (layer && completion) {
       props.onDraw?.(false);
@@ -216,7 +224,13 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
       // The failure view removes the WebView. Wait for a new hello after a theme change.
       retryTheme = mode();
       listening.set(0);
-      failed.set(m.message || tr('market.preview.failed'));
+      failed.set(
+        m.message === 'market.preview.htmlUnsupported'
+          ? tr('market.preview.htmlUnsupported')
+          : m.message === 'market.preview.htmlFailed'
+            ? tr('market.preview.htmlFailed')
+            : m.message || tr('market.preview.failed'),
+      );
     }
   };
   const meta = () => size() ?? (doc()?.doc as { meta?: { width?: number; height?: number } } | undefined)?.meta;
