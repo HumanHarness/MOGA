@@ -50,9 +50,9 @@ OpenCheckout == /\ State(source) = "suspended" /\ checkout = "idle"
                 /\ checkout' \in {"subscription","prepaid"}
                 /\ UNCHANGED <<waiting,published,holder,made,source,before,snapshot>>
 Current == IF checkout = "paid" THEN 3 ELSE 2
-Receive(order,origin) ==
+Receive(incoming,origin) ==
     /\ Exists /\ checkout # "idle"
-    /\ IF origin = Current /\ order = 3
+    /\ IF origin = Current /\ incoming = 3
        THEN /\ Set("paid") /\ checkout' = "paid"
        ELSE UNCHANGED <<source,before,checkout>>
     /\ UNCHANGED <<waiting,published,holder,made,snapshot>>
