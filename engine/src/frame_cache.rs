@@ -160,7 +160,7 @@ pub struct FrameCache {
     #[cfg(not(target_arch = "wasm32"))]
     last_upload: Option<i64>,
     #[cfg(not(target_arch = "wasm32"))]
-    simple: Option<(i64, std::time::Duration)>,
+    simple: Option<(i64, std::time::Duration, std::time::Duration)>,
     #[cfg(not(target_arch = "wasm32"))]
     redraw: HashMap<u128, std::time::Duration>,
     /// A failed eviction proved that every retained frame belongs to this edit and size.
@@ -262,7 +262,12 @@ impl FrameCache {
             self.redraw.clear();
         }
         self.redraw.insert(key, cost);
-        self.simple = self.window.map(|(film, _)| (film, cost));
+        // One delayed submission must not switch an entire read-ahead
+        // window to uploads. Two costly draws can still reverse the choice.
+        let previous = self.simple.map_or(cost, |(_, last, _)| last);
+        self.simple = self
+            .window
+            .map(|(film, _)| (film, cost, previous.min(cost)));
     }
 
     /// A direct draw with unmeasured decoder or effect work ends a run of simple draws.
@@ -279,7 +284,7 @@ impl FrameCache {
         if let Some(cost) = self.redraw.get(&key) {
             return self.reuse_cost.is_some_and(|reuse| *cost < reuse);
         }
-        let (Some((head, _)), Some((drawn, cost))) = (self.window, self.simple) else {
+        let (Some((head, _)), Some((drawn, _, cost))) = (self.window, self.simple) else {
             return false;
         };
         if film <= head {
@@ -329,7 +334,17 @@ impl FrameCache {
         }
         let key = self.place_key(place);
         if self.prefer_draw(key, place.film) {
-            self.disk.as_mut().unwrap().stats.cheaper_draw += 1;
+            let d = self.disk.as_mut().unwrap();
+            d.stats.cheaper_draw += 1;
+            // Check only the next cheap redraw. A valid file lets the draw
+            // go straight to the view without rotating the resident set.
+            if d.verify_writes
+                && self.window.is_some_and(|(f, _)| f + 1 == place.film)
+                && !d.confirmed(key, size)
+                && !d.prefetching()
+            {
+                d.want(key, None, self.edit, size);
+            }
             return;
         }
         if self.kept.contains_key(&key) {
@@ -601,6 +616,21 @@ impl FrameCache {
     ) {
         self.stats.misses += 1;
         let v = view.texture();
+        #[cfg(not(target_arch = "wasm32"))]
+        if whole
+            && self
+                .simple
+                .zip(self.reuse_cost)
+                .is_some_and(|((_, _, draw), reuse)| draw < reuse)
+            && self.disk.as_ref().is_some_and(|d| {
+                d.verify_writes && d.confirmed(key, (v.width(), v.height(), v.format()))
+            })
+            && prims.pictures.is_empty()
+            && prims.ops.iter().all(|op| matches!(op, crate::Op::Box(_)))
+        {
+            gpu.draw(prims, view);
+            return;
+        }
         self.paint(
             gpu,
             key,

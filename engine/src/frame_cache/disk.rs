@@ -311,7 +311,15 @@ impl Disk {
                             if current.load(Ordering::Acquire) != r.epoch {
                                 return None;
                             }
-                            crate::baked::decode_bands(&r.name, &bytes, raw as usize).ok()
+                            let pixels =
+                                crate::baked::decode_bands(&r.name, &bytes, raw as usize).ok()?;
+                            // A verification consumes its decoded buffer on this worker.
+                            // Only a display read hands pixels to the render thread.
+                            Some(if r.place.is_some() {
+                                pixels
+                            } else {
+                                Vec::new()
+                            })
                         });
                     let loaded = Loaded {
                         reservation,
@@ -630,6 +638,11 @@ impl Disk {
                 self.read_bytes += bytes;
             }
         }
+    }
+
+    pub fn confirmed(&self, key: u128, size: (u32, u32, wgpu::TextureFormat)) -> bool {
+        self.written
+            .contains(&name(key, &self.stamp, size.0, size.1, size.2))
     }
 
     pub fn prefetching(&self) -> bool {

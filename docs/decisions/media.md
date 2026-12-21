@@ -346,6 +346,9 @@ On a fresh process a simple draw gives the first estimate for nearby unknown key
 before filling the queue. Compare read, decode and upload against the draw measured after taking in reads.
 Refresh each side within 32 frames of continuous simple playback. A jump, edit or source change clears the
 local prediction. A draw with media or effects ends the run. Known places keep their own draw measurements.
+After a cheap draw, one slow sample alone cannot open a full prefetch window. The reader can check the
+next cheap frame ahead of its redraw, dropping the decoded buffer on the worker. With a confirmed file,
+a simple redraw can go straight to the view without rotating the resident textures.
 
 A playing window drops queued requests it has passed. Each read already running keeps its reservation
 until it returns. Before copying a redraw back, the Stage lets an outstanding read finish. For an unknown

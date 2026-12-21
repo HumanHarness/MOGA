@@ -588,7 +588,10 @@ fn a_fresh_window_samples_one_read_and_reconsiders_after_a_change() {
     assert_eq!(c.stats().disk.pending_reads, 1);
     c.playhead(2, 17);
     c.note_redraw(c.place_key(place(2)), Duration::from_millis(15));
-    for i in 3..=17 {
+    assert!(c.prefer_draw(c.place_key(place(3)), 3));
+    c.playhead(3, 18);
+    c.note_redraw(c.place_key(place(3)), Duration::from_millis(15));
+    for i in 4..=18 {
         c.want(place(i), size);
     }
     assert_eq!(c.stats().disk.pending_reads, 16);
@@ -811,4 +814,41 @@ fn a_small_folder_rechecks_pruned_files_before_repair() {
     assert!(store.get("other.rgba.z").is_none());
     drop(c);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_already_verified_cheap_draw_needs_no_second_texture_or_write() {
+    use std::time::{Duration, Instant};
+    let store = Arc::new(TestStore::default());
+    let mut gpu = renderer();
+    let format = gpu.target(16, 8).format();
+    let mut painter = crate::Painter::new(false);
+    let red = frame("#ff0000", None);
+    let mut first = with_disk(&store);
+    let place = Place { at: 8, film: 1 };
+    let original = at_place(&mut first, &mut gpu, &mut painter, &red, place).1;
+    assert!(first.disk.as_mut().unwrap().wait_for_write());
+    drop(first);
+    let mut c = with_disk(&store);
+    c.verify_writes();
+    c.playhead(0, 15);
+    c.note_redraw(c.place_key(SEVEN), Duration::from_millis(1));
+    c.last_upload = Some(0);
+    c.reuse_cost = Some(Duration::from_millis(7));
+    c.want(place, (16, 8, format));
+    let until = Instant::now() + Duration::from_secs(3);
+    while c.reading_back() {
+        c.tend(&gpu);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(c.stats().disk.verified, 1);
+    c.playhead(1, 16);
+    assert_eq!(
+        at_place(&mut c, &mut gpu, &mut painter, &red, place),
+        (false, original)
+    );
+    assert!(!c.holds_place(place));
+    assert_eq!(c.stats().disk.readbacks, 0);
+    assert_eq!(c.stats().disk.uploaded, 0);
 }
