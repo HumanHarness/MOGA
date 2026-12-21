@@ -12220,12 +12220,17 @@ impl From<f64> for At {
 }
 
 impl Comp {
-    /// Layer nodes have local ids. Follow a path through the groups the compiler places around a node,
+    /// Imported nodes keep their qualified ids. Layer nodes can have local ids. Follow a path through the groups the compiler places around a node,
     /// keeping each group's clock. Bare ids retain their original first-match lookup.
     pub(crate) fn node_at(&self, id: &str, t: f64) -> Option<(&Node, &[Node], At)> {
-        fn find<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, &'a [Node], At)> {
+        fn find<'a>(
+            nodes: &'a [Node],
+            full: &str,
+            id: &str,
+            at: At,
+        ) -> Option<(&'a Node, &'a [Node], At)> {
             nodes.iter().find_map(|n| {
-                if n.id == id {
+                if n.id == full || n.id == id {
                     return Some((n, nodes, at));
                 }
                 let inner = if n.kind == Kind::Group {
@@ -12237,7 +12242,7 @@ impl Comp {
                     Some((parent, child)) if parent == n.id => child,
                     _ => id,
                 };
-                find(&n.children, target, inner)
+                find(&n.children, full, target, inner)
             })
         }
         let at = At {
@@ -12246,7 +12251,7 @@ impl Comp {
             size: [self.width, self.height],
             ..At::default()
         };
-        find(&self.nodes, id, at)
+        find(&self.nodes, id, id, at)
     }
 
     /// What attribute `attr` of element `id` is at composition time `t`, at the element's own time (a group's `start`,
