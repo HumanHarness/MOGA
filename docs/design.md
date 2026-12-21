@@ -361,6 +361,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/colour-views.ts`
   - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
+  - `ops/render-encoder.ts`
   - `ops/proxy-jobs.ts`
   - `ops/speech-job.ts`
   - `ops/waveform.ts`
