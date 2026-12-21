@@ -11,7 +11,7 @@ const tabStill = (ctx: Context): TabStill | undefined => (ctx.renderer as { medi
 
 export const CLIP_STILLS = rpcOperation('clip_stills', {
   fr: 'FR4',
-  description: `A video's stills along a timeline clip, small WebPs kept in out/strips/. Without stills: its ladder (key frame times, or intra for a file whose every frame is one) and picture size. With stills: makes up to ${BATCH} missing ones when nothing more pressing runs, and answers those there are.`,
+  description: `A video's stills along a timeline clip, small WebPs kept in out/strips/. Without stills: its ladder (key frame times and/or intra for a file whose every frame is one) and picture size. With stills: makes up to ${BATCH} missing ones when nothing more pressing runs, and answers those there are.`,
   positional: ['src'],
   writes: true,
   idempotent: true,
@@ -19,7 +19,12 @@ export const CLIP_STILLS = rpcOperation('clip_stills', {
     const dir = ctx.project.dir;
     const strip = await clipStrip(dir, i.src);
     const facts = { src: i.src, duration: strip.ladder.duration, width: strip.width, height: strip.height };
-    if (!i.stills) return { ...facts, ...(strip.ladder.intra ? { intra: strip.ladder.intra } : { keys: strip.ladder.keys ?? [] }), stills: [] };
+    if (!i.stills)
+      return {
+        ...facts,
+        ...strip.ladder,
+        stills: [],
+      };
     const tab = tabStill(ctx);
     const made = await clipStills(
       dir,
