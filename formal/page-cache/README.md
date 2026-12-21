@@ -19,3 +19,9 @@ uses a virtual clock and also checks overlapping retirement and restart.
 `engine/src/bin/moga-gpu.rs`. `Deferred` allows a failed frame into readback
 or encoding. The CEF test `a_failed_page_stops_the_encode_at_its_first_bad_frame`
 checks the named error and the absence of a successful encode report.
+
+`PageDrain` models normal EOF on Windows with a writer running behind
+acknowledged bakes. `DropPending` exits while frames are still queued.
+It assumes successful writes, room for the files and no forced kill.
+The texture monkey checks distinct names before dropping the cache, and
+the CEF integration test checks the directory after the server exits.

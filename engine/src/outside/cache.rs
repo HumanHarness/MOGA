@@ -357,6 +357,13 @@ impl OutsideRenderer for Cached {
         self.asked = false;
     }
 
+    fn finish_writes(&mut self) {
+        if let Some((send, writer)) = self.writer.take() {
+            drop(send);
+            let _ = writer.join();
+        }
+    }
+
     fn reloads(&self) -> usize {
         self.inner.reloads()
     }
@@ -364,11 +371,7 @@ impl OutsideRenderer for Cached {
 
 impl Drop for Cached {
     fn drop(&mut self) {
-        // every frame handed to the writer is on disk before the process goes on (an export ends right after)
-        if let Some((send, writer)) = self.writer.take() {
-            drop(send);
-            let _ = writer.join();
-        }
+        self.finish_writes();
     }
 }
 
@@ -548,6 +551,7 @@ mod tests {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             seed >> 16
         };
+        let mut expected = std::collections::HashSet::new();
         for step in 0..32 {
             let preview = random() % 2 == 0;
             let mut batch = Vec::new();
@@ -576,6 +580,7 @@ mod tests {
                     cache.frame(&device, &queue, &request, &target),
                     Ok(Got::Fresh)
                 );
+                expected.insert(cache.names(&request, !preview).unwrap());
                 batch.push((target, request, frame));
             }
             if preview {
@@ -595,6 +600,11 @@ mod tests {
                 assert_eq!(read_back(&device, &queue, &target)[0], frame as u8);
             }
         }
+        cache.finish_writes();
+        assert_eq!(
+            frames(&project.join("out/baked/pages")).len(),
+            expected.len()
+        );
         drop(cache);
         let _ = std::fs::remove_dir_all(project);
     }
