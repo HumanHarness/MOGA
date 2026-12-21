@@ -625,6 +625,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-over.ts`
   - `ops/live-undo.ts`
   - `ops/live-keep.ts`
+  - `ops/live-keep-error.ts`
   - `ops/live-turn.ts`
   - `ops/live-rejoin.ts`
   - `ops/live-steps.ts`
