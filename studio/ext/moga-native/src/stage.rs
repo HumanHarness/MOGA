@@ -49,7 +49,7 @@ use std::time::{Duration, Instant};
 
 use moga_gpu::changed::{Fingerprint, Frames, files_named};
 use moga_gpu::format::{self, Comp};
-use moga_gpu::frame_cache::disk::Store;
+use moga_gpu::frame_cache::disk::{DiskSlot, Store};
 use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
 use moga_gpu::gpu::Renderer;
 use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
@@ -494,7 +494,7 @@ impl Store for Baked {
     }
 
     fn put(&self, name: &str, bytes: &[u8]) -> bool {
-        // Disk joins this writer on close, including when the local server stops answering.
+        // The view joins this writer on destruction, including when the local server stops answering.
         match ureq::put(format!("{}/baked/engine/{name}", self.origin))
             .config()
             .timeout_global(Some(self.timeout))
@@ -877,6 +877,7 @@ pub struct Stage {
     tuned_here: bool,
     /// whole frames drawn, kept by what they show and drawn again from there (made with the first frame drawn)
     cache: Option<FrameCache>,
+    disk: Arc<DiskSlot>,
     /// the composition as the cache last took it ([`Stage::edited`]): an edit compares the next with it
     print: Option<Fingerprint>,
     /// the project's files as the keys of the frames kept take them (`Fetched::Stamp`)
@@ -933,9 +934,45 @@ fn tune_in_place(comp: &mut Comp, over: &JsonValue) -> Option<Vec<format::Tuned>
 // leaves the thread that opened it.
 unsafe impl Send for Stage {}
 
+// A registry can outlive every window. Only surface runtimes and stages own the
+// account; the render thread has no access to the surface's reactive globals.
+fn shared_disk() -> Arc<DiskSlot> {
+    static DISK: Mutex<std::sync::Weak<DiskSlot>> = Mutex::new(std::sync::Weak::new());
+    let mut weak = DISK.lock().unwrap_or_else(|e| e.into_inner());
+    weak.upgrade().unwrap_or_else(|| {
+        let disk = Arc::new(DiskSlot::default());
+        *weak = Arc::downgrade(&disk);
+        disk
+    })
+}
+
+pub fn register(registry: &mut nsh_core::prelude::Registry) {
+    registry.setup(|| {
+        nsh_core::prelude::global::<Option<Arc<DiskSlot>>>().set(Some(shared_disk()));
+    });
+    nsh_gpu::GpuRegistry::gpu_renderer(registry, "moga/stage", Stage::new);
+}
+
 impl Stage {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            disk: shared_disk(),
+            ..Self::default()
+        }
+    }
+
+    fn release_frames(&mut self) {
+        if let Some((_, gpu)) = &mut self.gpu {
+            gpu.outside = None;
+        }
+        self.attached = 0;
+        self.pages = None;
+        self.cache = None;
+        self.print = None;
+        self.paused_read = PausedRead::default();
+        self.loading_strip = None;
+        self.strip = None;
+        self.reported = None;
     }
 
     /// What is drawn may have changed: the cache finds frames by the places of the composition as it stands now,
@@ -1010,9 +1047,8 @@ impl Stage {
                 Fetched::Loading(strip, origin) => {
                     // A disk tier retains its store even when its stamp changes.
                     if origin != self.origin {
-                        self.cache = None;
+                        self.release_frames();
                         self.shown = None;
-                        self.paused_read = PausedRead::default();
                         self.origin = origin;
                     }
                     self.loading_strip = strip;
@@ -1023,7 +1059,7 @@ impl Stage {
                         if let Some(cache) = &mut self.cache {
                             cache.clear();
                             if !self.origin.is_empty() {
-                                cache.keep_on_disk(baked_store(&self.origin), &stamp);
+                                self.disk.attach(cache, || baked_store(&self.origin), &stamp);
                             }
                         }
                         self.stamp = stamp;
@@ -1476,6 +1512,7 @@ impl GpuRenderer for Stage {
                 }
                 Some(_) => {}
                 None => {
+                    self.release_frames();
                     self.source = None;
                     // a compile under way ends unanswered: the loader's thread ends with it
                     self.loader = None;
@@ -1761,11 +1798,12 @@ impl GpuRenderer for Stage {
             if let Some(print) = &self.print {
                 cache.set_edit(print.identity(), |_| true);
             }
-            if !self.origin.is_empty() {
-                cache.keep_on_disk(baked_store(&self.origin), &self.stamp);
-            }
             cache
         });
+        if !self.origin.is_empty() {
+            self.disk
+                .attach(cache, || baked_store(&self.origin), &self.stamp);
+        }
         cache.give_way();
         cache.tend(gpu);
         let place = place_of(film, (width, height), self.placed, self.seen_n);
@@ -2059,7 +2097,7 @@ mod tests {
 
     #[test]
     fn unchanged_load_keeps_the_session_and_clearing_twice_is_safe() {
-        let mut stage = Stage::new();
+        let mut stage = Stage::default();
         let mut session = Session::new(false);
         session.comp = Some(
             format::compile(
@@ -2101,7 +2139,7 @@ mod tests {
 
     #[test]
     fn load_matches_the_report_and_the_cache_generation_independently() {
-        let mut stage = Stage::new();
+        let mut stage = Stage::default();
         let (asks, asked) = channel();
         let (answer, answers) = channel();
         stage.loader = Some(Loader { asks, answers });
@@ -2167,7 +2205,7 @@ mod tests {
 
     #[test]
     fn play_waits_for_a_drawable_film_and_can_be_cancelled() {
-        let mut stage = Stage::new();
+        let mut stage = Stage::default();
         let mut events = vec![];
         stage.set_prop("t", Some(&json!(2.5)));
         stage.set_prop("playing", Some(&json!(true)));
@@ -2199,7 +2237,7 @@ mod tests {
     #[test]
     fn cold_play_starts_when_ready_then_follows_elapsed_time() {
         for prediction in [None, Some(7), Some(180)] {
-            let mut stage = Stage::new();
+            let mut stage = Stage::default();
             let mut session = Session::new(false);
             session.comp = format::compile(
                 r#"export default (<Composition id="c" width={40} height={40} fps={30} duration={80}></Composition>);"#,
@@ -2233,7 +2271,7 @@ mod tests {
 
     #[test]
     fn a_wake_between_predictions_and_a_seek() {
-        let mut stage = Stage::new();
+        let mut stage = Stage::default();
         let start = Instant::now();
         let ms = Duration::from_millis;
         let shown = start + ms(27);
@@ -2260,7 +2298,7 @@ mod tests {
     #[test]
     fn playback_boundaries_and_session_release() {
         for cycle in 0..10 {
-            let mut stage = Stage::new();
+            let mut stage = Stage::default();
             let mut session = Session::new(false);
             session.comp = format::compile(r#"export default (<Composition id="c" width={40} height={40} fps={30} duration={80}></Composition>);"#).comp;
             let held = std::rc::Rc::downgrade(&session.handed);
@@ -2472,7 +2510,7 @@ mod tests {
         let (reply, answers) = channel();
         let mut stage = Stage {
             loader: Some(Loader { asks, answers }),
-            ..Stage::new()
+            ..Stage::default()
         };
         let compiled = || {
             let body = json!({"entry":"film.tsx","files":{"film.tsx":r#"export default <Composition id="film" width={40} height={40} fps={30} duration={8}/>;"#}});
@@ -2523,7 +2561,7 @@ mod tests {
         let (reply, answers) = channel();
         let mut stage = Stage {
             loader: Some(Loader { asks, answers }),
-            ..Stage::new()
+            ..Stage::default()
         };
         let mut events = vec![];
         stage.set_prop("load", Some(&json!("1 first")));
@@ -2564,3 +2602,6 @@ mod tests {
         assert_eq!(events, [("error", json!({ "seq": 41, "message": "old" }))]);
     }
 }
+
+#[cfg(test)]
+mod unload;

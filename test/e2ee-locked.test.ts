@@ -324,6 +324,33 @@ test('edits while locked: documents go, media waits unsent and nothing plain rea
   two.stop();
 });
 
+// UAT (#2042): after e2ee_unlock a held file said 待解锁 until the next retry, up to KeyWait.RETRY (30 s) later. Saving
+// the key (what e2ee_unlock does) sends what waited for it at once.
+test('unlocking sends what waited for the key at once, not at the next retry', async () => {
+  const retry = KeyWait.RETRY;
+  KeyWait.RETRY = 60_000;
+  const two = copy(twoDir, 'two');
+  try {
+    await live(two, 'two');
+    await two.idle();
+    lock();
+    const edit = crypto.randomBytes(70_000);
+    write(two, 'media/x.bin', edit);
+    await until(() => (two.status().locked ?? []).includes('media/x.bin'), 'the media edit waits for the key');
+    fs.rmSync(keyFile + '.aside');
+    seal.saveDeviceKey(key); // e2ee_unlock
+    // well before the next retry, or the next look at the files' stamps (LOOK_MS, 3 s and more)
+    const at = performance.now();
+    while (roomSha('media/x.bin') !== sha(edit) && performance.now() - at < 1500) await tick();
+    assert.equal(roomSha('media/x.bin'), sha(edit), 'with the key it goes at once');
+    await two.idle();
+    assert.equal(two.status().locked, undefined);
+  } finally {
+    KeyWait.RETRY = retry;
+    two.stop();
+  }
+});
+
 test('writing over a file on its way while locked ends that fetch: the bytes wait for the key, across a restart, then reach the room', async () => {
   const X = 'media/x.bin';
   const two = copy(twoDir, 'two');

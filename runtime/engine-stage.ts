@@ -25,7 +25,7 @@ import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, 
 import { answered, askApp, askVia } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
-import { served } from './footage.ts';
+import { reachedServer, served } from './footage.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -115,6 +115,8 @@ function applyView(m: Msg) {
 
 /** The project's root, where the page's ../ paths lead (the page is <root>/runtime/engine-stage.html). */
 const projectRoot = new URL('../', document.baseURI).href;
+// A sandboxed srcdoc has no origin even with a local MOGA server drawing its HTML pages.
+if (new URL(document.baseURI).searchParams.get('served') === '1') reachedServer();
 /** The site's own files, fetched as they are even where the project is the site's root: the engine's build, the
  * shipped faces and the Studio's scripts. */
 const SITE = /^\/(engine|assets|@[a-z]+|node_modules|runtime\/[^/]+\.ts)\b/;
@@ -134,6 +136,8 @@ if (!served()) {
     const range = new Headers(input instanceof Request ? input.headers : init?.headers).get('range');
     return askApp(url.href.slice(projectRoot.length), range ? { headers: { range } } : undefined);
   };
+}
+if (!served() || window.origin === 'null') {
   // a frame of no origin may start no sound: its sounds go to the Studio, which heard the tap on play
   // (studio/features/stage-sound.ts), named by their paths in the project; the stage server's streams are this
   // page's, so the Studio decodes each file whole
@@ -151,6 +155,8 @@ let rate: Rate = { num: 30, den: 1 };
 let t = 0;
 let running = false;
 let playId: number | undefined;
+// A pause or seek can overtake another pause without changing the host's playId.
+let transport = 0;
 let loadGen = 0;
 /** Each element the Studio can pick, by id, with the group (scene) it is in (ops/engine-preview.ts `pickable`). */
 let owners: Record<string, string> = {};
@@ -227,6 +233,7 @@ function onPlay(e: PlayEvent) {
   if (!running || (e.playId !== undefined && e.playId !== playId)) return;
   if (e.moga === 'ended') {
     running = false;
+    comparison.stop();
     t = duration;
     return reply({ type: 'ended', playId: e.playId });
   }
@@ -458,13 +465,13 @@ async function askSpans(e: EngineClient, u: NonNullable<typeof untuned>, over: T
   return true;
 }
 
-async function stop(e: EngineClient | null) {
+async function stop(e: EngineClient | null, command: number) {
   if (!running) return;
   running = false;
-  const stopped = playId;
+  comparison.stop();
   if (e) {
     const frame = await e.pause();
-    if (!running && stopped === playId) t = secondsOf(frame, rate);
+    if (command === transport) t = secondsOf(frame, rate);
   }
 }
 
@@ -480,7 +487,8 @@ async function load(m: Msg) {
   comparison.load();
   const gen = ++loadGen;
   const e = await boot();
-  await stop(e);
+  if (gen !== loadGen) return;
+  await stop(e, ++transport);
   if (gen !== loadGen) return;
   if (m.package) e.marketPage?.('');
   shown = {
@@ -607,11 +615,17 @@ async function handle(m: Msg) {
   if (m.type === 'proxy-settings') return ready?.ask({ op: 'proxy-settings' });
   if (m.type === 'frame' && typeof m.t === 'number') {
     const gen = loadGen;
-    await stop(ready);
-    if (m.seq !== undefined && gen !== loadGen) return;
+    const command = ++transport;
+    await stop(ready, command);
+    if (command !== transport || gen !== loadGen) return;
     t = m.t;
     if (ready) await draw(ready);
-    if (follow.length) reply({ type: 'boxes', t, boxes: await followed() });
+    if (command !== transport || gen !== loadGen) return;
+    if (follow.length) {
+      const boxes = await followed();
+      if (command !== transport || gen !== loadGen) return;
+      reply({ type: 'boxes', t, boxes });
+    }
     return reply({ type: 'shown', t, request: m.request, seq: m.seq });
   }
   if (m.type === 'follow') {
@@ -708,8 +722,10 @@ async function handle(m: Msg) {
     });
   }
   if (m.type === 'play' && typeof m.t === 'number') {
+    const command = ++transport;
     running = true;
     playId = m.playId;
+    if (!(await comparison.play(m.t)) || command !== transport || !running) return;
     return e.play(
       frameOf(m.t, rate),
       follow.map((p) => p.layer),
@@ -718,9 +734,9 @@ async function handle(m: Msg) {
   }
   if (m.type === 'tune') return tune(m.tune ?? null);
   if (m.type === 'pause') {
-    const stopped = playId;
-    await stop(e);
-    if (!running && stopped === playId) return reply({ type: 'time', t, playId: stopped });
+    const command = ++transport;
+    await stop(e, command);
+    if (command === transport) return reply({ type: 'time', t, playId });
   }
 }
 

@@ -542,10 +542,20 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
     replies.push(JSON.parse(data));
     s.p.onMessage(data, port);
   };
+  let stops = 0;
+  const comparison = {
+    load() {},
+    stop() {
+      stops++;
+    },
+    play: async () => true,
+  };
+  let pause = async () => 57;
   const imports = {
     stageStyles: () => [],
     served: () => true,
-    comparisonSound: () => ({ load() {} }),
+    handSoundTo() {},
+    comparisonSound: () => comparison,
     engineMixer: () => null,
     configChange: () => null,
     colourChanges: () => [],
@@ -560,7 +570,7 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
           frames.push(frame);
           ids.push(playId);
         },
-        pause: async () => 57,
+        pause: () => pause(),
       };
     },
   };
@@ -581,6 +591,7 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
   assert.equal(s.p.ready(), true, JSON.stringify(replies));
   assert.ok(!replies.some((r) => r.type === 'error'), JSON.stringify(replies));
   s.play();
+  await flush();
   report({ moga: 'time', frame: 56 });
   report({ moga: 'time', frame: 57 });
   assert.equal(s.playhead(), 56 / 30);
@@ -607,6 +618,45 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
   assert.equal(s.playing(), true);
   s.play(false);
   assert.equal(s.playhead(), 57 / 30);
+  // Drive the retired page alone. Resolve the old sound and pause after a new play or seek.
+  const post = (m: object) => receive({ data: JSON.stringify(m) });
+  const sound = Promise.withResolvers<boolean>();
+  const paused = Promise.withResolvers<number>();
+  comparison.play = () => sound.promise;
+  pause = () => paused.promise;
+  const priorStops = stops;
+  post({ type: 'play', t: 1, playId: 70 });
+  post({ type: 'pause' });
+  comparison.play = async () => true;
+  post({ type: 'play', t: 2, playId: 71 });
+  await flush();
+  const before = replies.length;
+  sound.resolve(true);
+  paused.resolve(99);
+  await flush();
+  assert.equal(stops, priorStops + 1);
+  assert.deepEqual(frames, [0, 57, 60]);
+  assert.equal(replies.length, before);
+  const oldPause = Promise.withResolvers<number>();
+  pause = () => oldPause.promise;
+  post({ type: 'pause' });
+  post({ type: 'frame', t: 4, request: 81 });
+  await flush();
+  oldPause.resolve(1);
+  await flush();
+  assert.deepEqual(replies.at(-1), { type: 'shown', t: 4, request: 81 });
+  post({ type: 'pause' });
+  await flush();
+  assert.deepEqual(replies.at(-1), { type: 'time', t: 4, playId: 71 });
+  const late = Promise.withResolvers<boolean>();
+  comparison.play = () => late.promise;
+  post({ type: 'play', t: 3, playId: 72 });
+  post({ type: 'frame', t: 5, request: 82 });
+  await flush();
+  late.resolve(true);
+  await flush();
+  assert.deepEqual(frames, [0, 57, 60]);
+  assert.deepEqual(replies.at(-1), { type: 'shown', t: 5, request: 82 });
   s.close();
 });
 

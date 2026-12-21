@@ -111,3 +111,20 @@ preview at zero and positive radius. Run `node formal/text-effects/check.mjs` an
 In the local Windows or macOS Studio, export one composition and choose a folder outside the project. The queue details and green completion notice show the resulting file's absolute path. **Show in folder** selects that file. The notice stays until closed or another export completes. Queuing several videos asks for one folder. Cancel the picker and verify no new job or file appears.
 
 Repeat with **Project → Pack project** and an item in the **Exports** panel. On the web, the same actions download files through the browser. The CLI still returns project-relative render paths by default.
+
+## Local Studio playback with an Html layer
+
+Run `moga serve` on an isolated TSX project with a video, an audible tone
+and a moving opaque Html rectangle. Use a fresh browser profile and project
+cache. Open the composition, wait for the stage to answer, seek forward and
+immediately back to frame zero, then leave the pointer still. Check that the
+video and rectangle both settle at frame zero. Play to the end and check the
+last picture, both sound windows and the end event. Repeat with a pause
+during startup. A superseded start must stay silent.
+
+For the CEF page server also bake a frame and request that same frame on
+a new preview texture with the disk cache disabled. Check the returned
+pixels against the opaque fixture. A page with transparent content remains
+valid. Run the ignored `the_page_server_hands_back_a_page_at_its_frame` test
+in `engine/tests/outside_cef.rs` with CEF installed. Run `node formal/page-cache/check.mjs`
+and `pnpm verify:stage` from the repository root for the bounded models.

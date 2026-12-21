@@ -24,7 +24,7 @@ import { hubStatus, hubUrl, session, token } from './hub.ts';
 import { bindingOf, cloudProjects, cloudSave, deleteCloudProject, firstSaveRunning, reserveFile, unbind, uploadFile, type Progress } from './cloud.ts';
 import { liveDownload } from './cloud-files.ts';
 import { fetchFile } from './cloud-fetch.ts';
-import { home, idOf, onMoved } from './projects.ts';
+import { idOf, onMoved } from './projects.ts';
 import { projectE2ee, sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
@@ -32,47 +32,30 @@ import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
 import { checkedPath } from './branch-migrate.ts';
 import { onWritten, WRITTEN } from './write-signal.ts';
 import { putBackKept, restorable } from './live-over.ts';
-import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
+import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import { askOffline, GATE_WORDS, unknownOutcome } from './ask-words.ts';
 import { personsEdits, theirEdits } from './live-fence.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { dropFramesOfGoneNotes } from './note-frame-files.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
+import * as owner from './live-owner.ts';
 import { coded } from '../core/error-code.ts';
 
 export { LiveSync, type Agreed, type CopyRecord, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
 
-const syncDir = () => path.join(home(), 'sync');
-const roomsFile = () => path.join(syncDir(), 'rooms.json');
-const agreedFile = (room: string) => path.join(syncDir(), `${room}.json`);
-/** Who this computer's copy is to the room (live-copy.ts CopyRecord), kept apart from what it agreed: written before each
- * change goes out, where the agreed files are written a moment after they change. */
-const copyFile = (room: string) => path.join(syncDir(), `${room}.copy.json`);
-function readCopy(room: string): CopyRecord | null {
-  try {
-    const c = JSON.parse(fs.readFileSync(copyFile(room), 'utf8')) as CopyRecord;
-    return typeof c.id === 'string' && typeof c.seq === 'number' ? c : null;
-  } catch {
-    return null;
-  }
-}
-const forgetAgreed = (room: string) => {
-  fs.rmSync(agreedFile(room), { force: true });
-  fs.rmSync(copyFile(room), { force: true });
-};
 /** Each project's room by its id, when it joined a room other than its own cloud project's (false: from before every
  * cloud project was live, when one could be turned off; read as no entry). */
 type Rooms = Record<string, string | false>;
 function rooms(): Rooms {
   try {
-    return JSON.parse(fs.readFileSync(roomsFile(), 'utf8')) as Rooms;
+    return JSON.parse(fs.readFileSync(owner.roomsFile(), 'utf8')) as Rooms;
   } catch {
     return {};
   }
 }
 function saveRooms(r: Rooms) {
-  fs.mkdirSync(syncDir(), { recursive: true });
-  fs.writeFileSync(roomsFile(), JSON.stringify(r, null, 2) + '\n');
+  fs.mkdirSync(owner.syncDir(), { recursive: true });
+  fs.writeFileSync(owner.roomsFile(), JSON.stringify(r, null, 2) + '\n');
 }
 // a project moved to another folder keeps the room it joined
 onMoved.add((from, to) => {
@@ -82,14 +65,6 @@ onMoved.add((from, to) => {
   delete r[idOf(from)];
   saveRooms(r);
 });
-function readAgreed(room: string): (Agreed & { through?: string | null }) | null {
-  try {
-    return JSON.parse(fs.readFileSync(agreedFile(room), 'utf8')) as Agreed & { through?: string | null };
-  } catch {
-    return null;
-  }
-}
-
 /** The commit another device's change is recorded as here: its author, operation and words when it carried one
  * commit; several, as one commit in their words, by their author when they share one; the device it came from. */
 export function commitOf(from: Origin | undefined): { author: history.Author; op: string; message: string; device?: Origin['device'] } {
@@ -130,6 +105,7 @@ export const writes: { watch: (dir: string, f: (abs: string) => void) => () => v
 /** A conversation is sent whole when its turn ends (sync.md#chats): the agent says whether a turn runs in a project,
  * and pokes live sync when one ends. */
 export const turns = { running: (_dir: string) => false };
+export const holdChats = (dir: string) => (rel: string) => rel.startsWith('chats/') && turns.running(dir);
 export function turnEnded(dir: string) {
   (running.get(path.resolve(dir)) ?? running.get(dir))?.sync.poke();
 }
@@ -171,6 +147,7 @@ export function liveAsk(
 /** The gate of a chat's turn (agent/turn.ts TurnInput.gate) when it runs another device's ask: the room is asked
  * before each tool (live-asks.ts gate), a fresh answer reused for the next few; none for any other turn. */
 export const turnGates = {
+  toolsEnded: (dir: string, message: string) => (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.asks.toolsEnded(dir, message),
   of(dir: string, chat: string, message: string): ((tool: string) => Promise<string | null>) | undefined {
     const g = (running.get(dir) ?? running.get(path.resolve(dir)))?.sync.asks.gate(chat, message);
     return (
@@ -310,10 +287,10 @@ export const pauses = (since: number | null, resumed: number | undefined, now: n
 const PING_MS = 30_000;
 /** How soon a copy turned away for the plan's device limit asks again (a device may have closed the project since). */
 const AGAIN_MS = 60_000;
-function pinging(ws: WebSocket): Socket {
+function pinging(ws: WebSocket, lifetime: AbortSignal): Socket {
   const timer = setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), PING_MS);
   (timer as { unref?: () => void }).unref?.();
-  ws.addEventListener('close', () => clearInterval(timer));
+  lifetime.addEventListener('abort', () => clearInterval(timer), { once: true });
   return ws as unknown as Socket;
 }
 
@@ -359,6 +336,19 @@ function viewOf(dir: string): ShareView | null {
 
 function begin(dir: string, room: string): LiveSync {
   end(dir);
+  const release = host.keep && !viewOf(dir) ? owner.ownCopy(owner.copyFile(room) + '.lock') : () => {};
+  try {
+    const sync = openCopy(dir, room, release);
+    owner.blockedCopies.delete(room);
+    return sync;
+  } catch (e) {
+    release();
+    throw e;
+  }
+}
+function openCopy(dir: string, room: string, release: () => void): LiveSync {
+  let closed = false;
+  const isClosed = () => closed;
   let saving: ReturnType<typeof setTimeout> | null = null;
   let last: Agreed | null = null;
   let offlineSince: number | null = null;
@@ -366,7 +356,7 @@ function begin(dir: string, room: string): LiveSync {
   // a viewer keeps nothing agreed (its owner's copy on this computer may share the room): it takes the room whole on
   // joining, and sends nothing (live-copy.ts share)
   const view = viewOf(dir);
-  const kept = view ? null : readAgreed(room);
+  const kept = view ? null : owner.readAgreed(owner.agreedFile(room));
   const keep = view ? undefined : host.keep;
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
@@ -380,10 +370,10 @@ function begin(dir: string, room: string): LiveSync {
   const sync = new LiveSync(dir, room, {
     token,
     ...(view ? { share: view.token } : {}),
-    connect: () => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room))),
+    connect: (lifetime) => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room)), lifetime),
     media: host.media ? hubMedia(room, say, host.media === 'lazy', view?.token, dir) : undefined,
     lock: (fn) => history.exclusiveAfter(dir, fn),
-    holds: (rel) => rel.startsWith('chats/') && turns.running(dir),
+    holds: holdChats(dir),
     device: thisDevice(),
     fp: fingerprint(),
     run: (chat, input, id) => asks.run(dir, chat, input, id),
@@ -411,14 +401,13 @@ function begin(dir: string, room: string): LiveSync {
       sent = history.head(project)!.id;
     },
     agreed: kept,
-    ...(keep ? { copy: readCopy(room), keep: (c: CopyRecord) => (fs.mkdirSync(syncDir(), { recursive: true }), keep(copyFile(room), JSON.stringify(c))) } : {}),
+    ...(keep ? owner.copyRecord(room, keep, isClosed, () => last, kept) : {}),
     onAgreed: (a) => {
-      if (view) return;
+      if (view || closed) return;
       last = a;
       saving ??= setTimeout(() => {
         saving = null;
-        fs.mkdirSync(syncDir(), { recursive: true });
-        fs.writeFileSync(agreedFile(room), JSON.stringify({ ...last, through: sent }));
+        owner.saveAgreement(room, JSON.stringify({ ...last, through: sent }), keep);
       }, 500);
     },
     onRemote: (files) => reportRemote(dir, files),
@@ -431,14 +420,18 @@ function begin(dir: string, room: string): LiveSync {
     },
     onPresence: (by, list, device, fresh) => present?.heard(by, list, device, fresh),
   });
+  sync.start();
   present = presenceLink(dir, (list, fresh) => sync.sayPresence(list, fresh));
   const watching = writes.watch(dir, (abs) => sync.noteWrite(abs));
   const unwatch = () => {
     watching();
     present?.stop();
+    closed = true;
+    if (saving) clearTimeout(saving);
+    release();
   };
   running.set(dir, { sync, unwatch, at: Date.now(), account: view ? undefined : session()?.user.id });
-  return sync.start();
+  return sync;
 }
 /** Files on their way, here, or up to the Hub from here or another device, said to the Studio at most once a second
  * each. */
@@ -619,7 +612,7 @@ export async function setLiveSync(
   if (roomOf(dir) !== name) {
     // joining another room: what this copy agreed with its old room says nothing about the new one
     const was = roomOf(dir);
-    if (was) forgetAgreed(was);
+    if (was) owner.forgetAgreed(was);
     r[id] = name;
     saveRooms(r);
   }
@@ -634,7 +627,7 @@ export function forgetRoom(room: string) {
   const r = rooms();
   const left = Object.entries(r).filter(([, v]) => v !== room);
   if (left.length !== Object.keys(r).length) saveRooms(Object.fromEntries(left));
-  forgetAgreed(room);
+  owner.forgetAgreed(room);
 }
 
 /** The room a project syncs with: the one it joined, else its own cloud project's, else the one the public link it was
@@ -675,11 +668,12 @@ export function liveSyncStatus(dir: string): SyncStatus | { state: 'off'; delete
   if (live) return r?.paused ? { ...live, paused: true } : live;
   const k = keptLink(dir);
   if (!room || k?.state === 'left') return { state: 'off', ...(k?.state === 'left' ? { deleted: k.at } : {}) };
+  if (host.on && owner.blockedCopies.has(room)) return { room, state: 'error', rev: 0, error: owner.blockedCopies.get(room) };
   // its first save still on its way (新建工程 in the cloud, a turn-on): the room is joined once it lands (cloud_save,
   // setLiveSync), so it is getting there, not offline
   const status: SyncStatus = firstSaveRunning(dir)
     ? { room, state: 'connecting', rev: 0, joining: true }
-    : { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 };
+    : { room, state: 'offline', rev: owner.readAgreed(owner.agreedFile(room))?.rev ?? 0 };
   // a CLI command or an agent's MCP server only edits the files (sync.md, "On a computer"): it cannot see the room, so
   // it says who can instead of reading as a project that lost its connection
   return host.on
@@ -747,7 +741,14 @@ export function resumeLiveSync(dir: string) {
   if (r?.switched) return;
   const again = !!r && isDevicesFull(r.sync.status().error) && Date.now() - r.at > AGAIN_MS;
   // a viewer needs no account: its link is its key
-  if (room && (r?.sync.room !== room || again) && (token() || viewOf(dir))) begin(dir, room);
+  if (room && (r?.sync.room !== room || again) && (token() || viewOf(dir))) {
+    try {
+      begin(dir, room);
+    } catch (e) {
+      if (e instanceof owner.DamagedCopy) owner.blockedCopies.set(room, e.message);
+      else if (!(e instanceof owner.SyncBusy)) throw e; // keepLive retries after the owner exits
+    }
+  }
 }
 
 /** Deletes the cloud projects failed turn-ons made (ops/project-link.ts unmade); one the Hub cannot reach now stays
