@@ -35,6 +35,7 @@ type Msg = {
   t?: number;
   to?: number;
   seq?: number;
+  playId?: number;
   request?: number;
   composition?: string;
   package?: string;
@@ -152,6 +153,9 @@ let duration = 0;
 let rate: Rate = { num: 30, den: 1 };
 let t = 0;
 let running = false;
+let playId: number | undefined;
+// A pause or seek can overtake another pause without changing the host's playId.
+let transport = 0;
 let loadGen = 0;
 /** Each element the Studio can pick, by id, with the group (scene) it is in (ops/engine-preview.ts `pickable`). */
 let owners: Record<string, string> = {};
@@ -171,7 +175,7 @@ async function boxesAt(seconds: number, ids: string[]) {
   return drawnBoxes((await ready.ask<PreviewBox[]>({ op: 'boxes', at: at(seconds), ids })).answer);
 }
 /** A later pick or load can replace the one whose boxes the engine is measuring. */
-async function reportBoxes() {
+async function reportBoxes(command?: number) {
   const picks = follow;
   const seconds = t;
   const gen = loadGen;
@@ -179,7 +183,8 @@ async function reportBoxes() {
     seconds,
     picks.map((p) => p.layer),
   );
-  if (follow === picks && t === seconds && gen === loadGen) reply({ type: 'boxes', t, boxes: followedBoxes(boxes, picks) });
+  if ((command === undefined || command === transport) && follow === picks && t === seconds && gen === loadGen)
+    reply({ type: 'boxes', t, boxes: followedBoxes(boxes, picks) });
 }
 /** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
 const drawnAt = async (seconds: number) =>
@@ -204,12 +209,12 @@ let reported = 0;
 function onPlay(e: PlayEvent) {
   if (e.moga === 'unplayable')
     return reply({ type: 'unplayable', src: e.src, message: e.error, ...(e.html ? { html: true } : {}), ...(e.failed ? { failed: true } : {}) });
-  if (!running) return;
+  if (!running || (e.playId !== undefined && e.playId !== playId)) return;
   if (e.moga === 'ended') {
     running = false;
     comparison.stop();
     t = duration;
-    return reply({ type: 'ended' });
+    return reply({ type: 'ended', playId: e.playId });
   }
   t = secondsOf(e.frame, rate);
   tally.frames++;
@@ -218,7 +223,7 @@ function onPlay(e: PlayEvent) {
     reply({ type: 'perf', t, frames: e.frame, painted: 0, still: 0, layers: 0, decodedSamples: e.decodedSamples, decodeLate: e.decodeLate });
   }
   const boxes = e.boxes ? followedBoxes(drawnBoxes(e.boxes as PreviewBox[]), follow) : null;
-  reply(boxes && follow.length ? { type: 'time', t, boxes } : { type: 'time', t });
+  reply({ type: 'time', t, playId: e.playId, ...(boxes && follow.length ? { boxes } : {}) });
 }
 
 async function boot(): Promise<EngineClient> {
@@ -438,11 +443,14 @@ async function askSpans(e: EngineClient, u: NonNullable<typeof untuned>, over: T
   }
 }
 
-async function stop(e: EngineClient | null) {
+async function stop(e: EngineClient | null, command: number) {
   if (!running) return;
   running = false;
   comparison.stop();
-  if (e) t = secondsOf(await e.pause(), rate);
+  if (e) {
+    const frame = await e.pause();
+    if (command === transport) t = secondsOf(frame, rate);
+  }
 }
 
 const comparison = comparisonSound(
@@ -471,7 +479,8 @@ async function load(m: Msg) {
   };
   held = m.tune?.$look ? { $look: m.tune.$look } : null;
   const e = await boot();
-  await stop(e);
+  if (gen !== loadGen) return;
+  await stop(e, ++transport);
   if (gen !== loadGen) return;
   if (m.package) e.marketPage?.('');
   const loading = shown;
@@ -587,11 +596,14 @@ async function handle(m: Msg) {
   if (m.type === 'proxy-settings') return ready?.ask({ op: 'proxy-settings' });
   if (m.type === 'frame' && typeof m.t === 'number') {
     const gen = loadGen;
-    await stop(ready);
-    if (m.seq !== undefined && gen !== loadGen) return;
+    const command = ++transport;
+    await stop(ready, command);
+    if (command !== transport || gen !== loadGen) return;
     t = m.t;
     if (ready) await draw(ready);
-    if (follow.length) await reportBoxes();
+    if (command !== transport || gen !== loadGen) return;
+    if (follow.length) await reportBoxes(command);
+    if (command !== transport || gen !== loadGen) return;
     return reply({ type: 'shown', t, request: m.request, seq: m.seq });
   }
   if (m.type === 'follow') {
@@ -688,17 +700,21 @@ async function handle(m: Msg) {
     });
   }
   if (m.type === 'play' && typeof m.t === 'number') {
+    const command = ++transport;
     running = true;
-    if (!(await comparison.play(m.t))) return;
+    playId = m.playId;
+    if (!(await comparison.play(m.t)) || command !== transport || !running) return;
     return e.play(
       frameOf(m.t, rate),
       follow.map((p) => p.layer),
+      m.playId,
     );
   }
   if (m.type === 'tune') return tune(m.tune ?? null);
   if (m.type === 'pause') {
-    await stop(e);
-    return reply({ type: 'time', t });
+    const command = ++transport;
+    await stop(e, command);
+    if (command === transport) return reply({ type: 'time', t, playId });
   }
 }
 
