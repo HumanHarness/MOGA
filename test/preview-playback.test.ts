@@ -572,7 +572,9 @@ test('Web engine messages resume at 57 after overlapping loads and ignore a reti
     window: { origin: 'null', nsh: { postMessage: send } },
     document: { baseURI: 'https://example.test/runtime/engine-stage.html', getElementById: () => ({}) },
     fetch: async () => ({ text: async () => '', json: async () => ({ entry: 'cards', files: {} }) }),
-    addEventListener: (_event: string, cb: typeof receive) => (receive = cb),
+    addEventListener: (event: string, cb: typeof receive) => {
+      if (event === 'message') receive = cb;
+    },
   });
   const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
   await flush();
