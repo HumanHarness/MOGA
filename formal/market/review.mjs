@@ -737,9 +737,20 @@ test('HTML failure releases loading and playback, old events cannot stop a new l
   }
 });
 
-test('only the exact page path opens without a URL', async () => {
+test('only the reviewed package page passes and only its exact path opens without a URL', async () => {
+  const { createHash } = await import('node:crypto');
   const { deviceDocument } = await import('../../runtime/engine-pages.ts');
-  const html = '<!doctype html><script>clock()</script>';
+  const root = path.resolve('engine/library/product-ui');
+  const folder = fragment('ops/packages.ts', 'function folderFiles', 'export const hashesOf');
+  const read = runInNewContext(folder + fragment('ops/market-source.ts', 'function marketDevice', '/** The sandbox') + 'marketDevice', {
+    fs,
+    path,
+    TextDecoder,
+    sourceDir: () => root,
+    sha: (html) => createHash('sha256').update(html).digest('hex'),
+  });
+  const html = read();
+  assert.ok(html?.startsWith('<!doctype html>'));
   const src = 'packages/@moga/product-ui/pages/device-3d.html';
   const doc = deviceDocument(src, html, 'clock()');
   assert.ok(doc.indexOf("default-src 'none'") < doc.indexOf('<script>'));
