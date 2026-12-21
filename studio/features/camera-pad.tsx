@@ -18,7 +18,7 @@ import { Segmented } from '../ui/tabs';
 import { inContent } from '../ui/zoom';
 import { PRECISE } from '../ui/cursors';
 import { steering, cameraKey, cameraWheel, HOME, type Direction } from './camera-input';
-import { held } from './held-param';
+import { held } from './held-stage';
 import { toolHeld } from './held-tool';
 import { editTsx, tsxState } from './tsx-open';
 import { viewOnlyNow } from './read-only';

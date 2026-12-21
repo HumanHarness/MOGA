@@ -6,6 +6,8 @@ import { t as tr } from 'nsh/i18n';
 import { type Region } from '../api';
 import { selection, shownNotes } from '../store';
 import { type Point } from '../ui/spot';
+import { Edge } from '../ui/pick-box';
+import { Marquee } from './preview-pick';
 import { DRAG_SLOP } from './double-press';
 import { regionText } from './describe';
 import { noteFocused } from './feedback';
@@ -16,19 +18,6 @@ type Size = { width: number; height: number };
 export function fitted(box: Size, pic: Size) {
   const k = Math.min(box.width / pic.width, box.height / pic.height) || 1;
   return { k, x: (box.width - pic.width * k) / 2, y: (box.height - pic.height * k) / 2 };
-}
-
-/** The edged box both the drawing and a part already picked use: a solid 2 pt edge in the annotation red and nothing
- * inside, so the colours in it are seen as they are. */
-export function Box(props: { r: Region; testID: string }) {
-  return (
-    <View class="absolute" style={{ left: props.r.x, top: props.r.y, width: props.r.w, height: props.r.h, pointerEvents: 'none' }} testID={props.testID}>
-      <View class="absolute inset-x-0 top-0 h-0.5 bg-annotation" />
-      <View class="absolute inset-x-0 bottom-0 h-0.5 bg-annotation" />
-      <View class="absolute inset-y-0 left-0 w-0.5 bg-annotation" />
-      <View class="absolute inset-y-0 right-0 w-0.5 bg-annotation" />
-    </View>
-  );
 }
 
 /** A picture under media/, whole in the room it has, that a drag circles a part of. */
@@ -85,10 +74,10 @@ export function PictureRegion(props: { src: string; name: string }) {
     >
       <Image src={props.src} class="h-full w-full object-contain" accessibilityLabel={props.name} onLoad={(e) => pic.set(e.size)} testID="media-image" />
       <If when={drawn() && (drawn()!.w >= DRAG_SLOP || drawn()!.h >= DRAG_SLOP)}>
-        <Box r={drawn()!} testID="marquee" />
+        <Marquee box={drawn()!} />
       </If>
       <If when={!drawn() && shown() && fit()}>
-        <Box r={onScreen(shown()!)} testID="picked-region" />
+        <Edge at={onScreen(shown()!)} t={1} fill="bg-primary" testID="picked-region" />
       </If>
     </View>
   );
