@@ -54,7 +54,7 @@ function offsetOf(text: TextAt): number {
  * the keyframe at the playhead (set where there is one, added where there is none), as the tab column's field sets it. */
 function heldText(text: TextAt): TsxValueAt {
   const offset = text.stops ? offsetOf(text) : 0;
-  const local = () => Math.max(0, untracked(playhead) - offset);
+  const local = () => untracked(playhead) - offset;
   return {
     layer: text.layer,
     node: text.node,

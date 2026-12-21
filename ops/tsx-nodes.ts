@@ -258,7 +258,7 @@ export function prepareTsxAttrs(dir: string, rel: string, changes: (tree: TsxTre
   let now = tree;
   for (const x of sets) {
     const w = setAttr(now, x.element, x.attr, x.value);
-    if (!w.ok) throw new Error(`${x.element}.${x.attr}: ${w.why}`);
+    if (!w.ok) throw refused({ ...w, why: `${x.element}.${x.attr}: ${w.why}` });
     now = w.tree;
   }
   for (const x of sets) checkOrientation(now, x.element, x.attr);

@@ -104,6 +104,7 @@ export const choices: Record<string, string[]> = {
 /** Choices written once, never keyed: a sound's pitch is the same all along it (engine/format `PITCHES`). */
 const unkeyed: Record<string, string[]> = { Video: ['pitch'], Audio: ['pitch'] };
 export const keyable = (tag: string, attr: string) => !unkeyed[tag]?.includes(attr);
+export { isLifeCurve } from './keyframe-domain.ts';
 const fixed: Record<string, string[]> = {
   Camera: ['shutter', 'orient'],
   Audio: ['offset', 'fadeIn', 'fadeOut'],

@@ -3,6 +3,7 @@
 // when the call does not validate as sent; otherwise the refusal says what type the field wants.
 import { Ajv, type ErrorObject } from 'ajv';
 import type { In, Operation } from '../operation.ts';
+import { coded } from '../../core/error-code.ts';
 
 type Prop = { type?: unknown; enum?: unknown[]; items?: Prop; anyOf?: Prop[]; properties?: Record<string, Prop> };
 export type Schema = { properties?: Record<string, Prop> };
@@ -131,7 +132,7 @@ export function checkedInput(op: Operation, i: In): In {
   if (!validate(i)) {
     const why = `invalid input for ${op.name}: ${inputErrors(validate.errors)}${typeHint(i, op.input as Schema)}`;
     const fixed = unquoteJson(i, op.input as Schema);
-    if (!fixed || !validate(fixed)) throw new Error(why);
+    if (!fixed || !validate(fixed)) throw coded('input/invalid', {}, why);
     i = fixed;
   }
   op.checkInput?.(i);

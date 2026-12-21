@@ -38,6 +38,7 @@ import { TIMELINE_TRANSFORM_OPERATIONS } from './timeline-transform.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mediaTable } from '../media-ids.ts';
+import { coded } from '../../core/error-code.ts';
 
 /** The project's colour looks, as an adjustment element's lut names them ("/media/luts/<name>.cube"), by name. */
 const projectLuts = (dir: string): string[] => {
@@ -381,15 +382,15 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) => {
       const names: string[] = i.names ?? (i.name !== undefined ? [i.name] : []);
-      if (!names.length) throw new Error('set_param takes name (or names, to move several keyframes)');
-      if (names.length > 1 && i.to === undefined) throw new Error('names is for moving several keyframes: give t and to');
+      if (!names.length) throw coded('input/invalid', {}, 'set_param takes name (or names, to move several keyframes)');
+      if (names.length > 1 && i.to === undefined) throw coded('input/invalid', {}, 'names is for moving several keyframes: give t and to');
       if (i.fit) return fitParam(ctx, i);
       const edits = i.remove || i.to !== undefined || i.ease !== undefined || i.split;
-      if (i.value === undefined && !edits) throw new Error('set_param takes a value (or t with remove, to, ease or split)');
+      if (i.value === undefined && !edits) throw coded('input/invalid', {}, 'set_param takes a value (or t with remove, to, ease or split)');
       if (i.ts && (i.ease === undefined || i.value !== undefined || i.remove || i.to !== undefined || i.split))
-        throw new Error('ts is for easing several keyframes: give ease alone');
-      if (edits && typeof i.t !== 'number' && !i.ts) throw new Error('remove, to, ease and split take t: the moment of the keyframe');
-      if (i.split && i.value !== undefined) throw new Error('split takes no value: the keyframe holds the value already at t');
+        throw coded('input/invalid', {}, 'ts is for easing several keyframes: give ease alone');
+      if (edits && typeof i.t !== 'number' && !i.ts) throw coded('input/invalid', {}, 'remove, to, ease and split take t: the moment of the keyframe');
+      if (i.split && i.value !== undefined) throw coded('input/invalid', {}, 'split takes no value: the keyframe holds the value already at t');
       const raw = ctx.project.get('compositions', i.composition) as Doc;
       const id = MG.elementNames(raw).get(i.element) ?? i.element;
       const c = ctx.project.compiled({ composition: i.composition });
@@ -407,13 +408,19 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       const ps = names.map((n) => {
         const p = params.find((x) => x.name === n);
         if (!p)
-          throw new Error(
+          throw coded(
+            'param/missing',
+            { element: id, name: n },
             params.length
               ? `"${id}" has no value "${n}" (it has ${params.map((x) => x.name).join(', ')})`
               : `"${id}" has no values to tune: a code element's params, a component's props, a shape's, an adjustment's grade and a video's sound have them`,
           );
         if ((p.prop === 'anchorX' || p.prop === 'anchorY') && i.value !== undefined && !(typeof i.value === 'number' && Number.isFinite(i.value)))
-          throw new Error(`"${p.name}" takes a finite number in local pixels; edit_elements props with null restores the automatic centre`);
+          throw coded(
+            'param/invalid_value',
+            { name: p.name },
+            `"${p.name}" takes a finite number in local pixels; edit_elements props with null restores the automatic centre`,
+          );
         // a colour look given by its media id (as documents name a file once it is in the media table: one moved by hand
         // or gone for now too, which missing_media lists, as edit_elements takes it) or by the path of a file that is
         // there, one moved out of media/luts too, which the choices do not list
@@ -422,7 +429,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         const at = typeof i.value === 'string' && i.value.startsWith('/media/') ? i.value.slice(1) : undefined;
         const look = p.prop === 'lut' && (cube(named?.path) || (cube(at) && fs.existsSync(path.join(ctx.project.dir, at!))));
         if (p.type === 'choice' && i.value !== undefined && !look && !p.options?.includes(String(i.value)))
-          throw new Error(`"${n}" is one of ${p.options?.join(', ')}`);
+          throw coded('param/invalid_value', { name: n }, `"${n}" is one of ${p.options?.join(', ')}`);
         return p;
       });
       return mutateComposition(ctx, i.composition, (d) => {

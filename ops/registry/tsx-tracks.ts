@@ -30,6 +30,7 @@ import {
   unlocked,
 } from '../../core/tsx-tracks.ts';
 import type { Context } from '../context.ts';
+import { coded, refused } from '../../core/error-code.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { checkMoveBase, type MoveInput } from './tsx-move-base.ts';
 import { ok } from './tsx-elements.ts';
@@ -136,7 +137,7 @@ export function tsxCloseGaps(ctx: Context, rel: string, i: { track: string; at?:
   if (i.at !== undefined) {
     const at = framesOf(tree, i.at);
     const g = gaps.find((x) => x.from <= at && at < x.to);
-    if (!g) throw new Error(`${trackName(lane)} has no gap at ${i.at}: a gap is a stretch between its start or a clip and the next clip`);
+    if (!g) throw coded('timeline/no_gap', {}, `${trackName(lane)} has no gap at ${i.at}: a gap is a stretch between its start or a clip and the next clip`);
     gaps = [g];
   }
   const changed = new Set<string>();
@@ -156,11 +157,11 @@ export function tsxInsertGap(ctx: Context, rel: string, i: { at: Time; length: T
   let tree = trackTree(ctx, rel, 'insert_gap');
   const ls = lanes(tree);
   const lane = i.track === undefined ? ls[0] : laneOf(ls, i.track);
-  if (!lane) throw new Error('the composition has no track to open a gap on');
+  if (!lane) throw coded('timeline/track_missing', { track: '' }, 'the composition has no track to open a gap on');
   const at = framesOf(tree, i.at);
   const by = framesOf(tree, i.length);
-  if (at < 0) throw new Error(`at is a time in the composition, not before its start (${i.at})`);
-  if (by <= 0) throw new Error(`length is at least one frame (${i.length})`);
+  if (at < 0) throw coded('timeline/before_zero', { id: lane.id }, `at is a time in the composition, not before its start (${i.at})`);
+  if (by <= 0) throw coded('timeline/too_short', { id: lane.id }, `length is at least one frame (${i.length})`);
   const pushed = pushFrom(tree, lane.id, at, by, new Set());
   tree = finish(ctx, rel, pushed.tree, 'the gap would run them into each other');
   return { moved: timed(tree, pushed.changed) };
@@ -192,7 +193,7 @@ export function tsxDeleteTrack(ctx: Context, rel: string, i: { track: string }) 
   let tree = trackTree(ctx, rel, 'delete_track');
   const ls = lanes(tree);
   const lane = laneOf(ls, i.track);
-  if (ls.length === 1) throw new Error('a track composition keeps at least one track: this is its last');
+  if (ls.length === 1) throw coded('timeline/track_last', {}, 'a track composition keeps at least one track: this is its last');
   unlocked(lane);
   tree = ok(editTree(tree, { edit: 'delete', elements: [`${tree.root[0]!.id}/${lane.id}`] }));
   writeTsxTree(ctx.project.dir, rel, tree);
@@ -228,7 +229,7 @@ export function tsxSetTrack(
   const root = tree.root[0]!.id;
   const set = (id: string, attr: string, src: string | null) => {
     const f = findElement(tree, `${root}/${id}`);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     if (src === null ? f.el.attrs[attr] === undefined : f.el.attrs[attr] === src) return;
     tree = ok(setAttr(tree, `${root}/${id}`, attr, src));
   };
@@ -265,15 +266,24 @@ export function tsxSeparateAudio(ctx: Context, rel: string, i: { elements: strin
   const newTracks: string[] = [];
   for (const name of i.elements) {
     const f = findElement(tree, name);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     const el = f.el;
     if (done.includes(el.id)) continue;
-    if (el.tag !== 'Video') throw new Error(`\`${el.id}\` is not a video: only a video's own sound separates (a composition's sound is its own elements)`);
+    if (el.tag !== 'Video')
+      throw coded(
+        'timeline/wrong_kind',
+        { id: el.id },
+        `\`${el.id}\` is not a video: only a video's own sound separates (a composition's sound is its own elements)`,
+      );
     const speed = numberOf(el, 'speed');
     if (el.attrs.time !== undefined || (speed !== undefined && speed !== 1))
-      throw new Error(`\`${el.id}\` plays its source at a speed or time of its own: a sound element plays at speed 1, so set its speed to 1 first`);
-    if (switchOf(el, 'muted')) throw new Error(`\`${el.id}\` is already muted: there is no sound to separate`);
-    if (switchOf(el, 'locked')) throw new Error(`\`${el.id}\` is locked: unlock it first (set_layers locked false)`);
+      throw coded(
+        'timeline/time_written',
+        { id: el.id },
+        `\`${el.id}\` plays its source at a speed or time of its own: a sound element plays at speed 1, so set its speed to 1 first`,
+      );
+    if (switchOf(el, 'muted')) throw coded('timeline/already_muted', { id: el.id }, `\`${el.id}\` is already muted: there is no sound to separate`);
+    if (switchOf(el, 'locked')) throw coded('element/locked', { id: el.id }, `\`${el.id}\` is locked: unlock it first (set_layers locked false)`);
     const id = freeClipId(tree, `${el.id}-audio`);
     const attrs = Object.fromEntries(SOUND.flatMap((k) => (el.attrs[k] !== undefined ? [[k, el.attrs[k]!]] : [])));
     let parent: string;
@@ -284,7 +294,8 @@ export function tsxSeparateAudio(ctx: Context, rel: string, i: { elements: strin
       if (i.track !== undefined) {
         const l = laneOf(lanes(tree), i.track);
         unlocked(l);
-        if (!freeOver(l, clip.from, clip.to)) throw new Error(`${trackName(l)} is not free over \`${el.id}\`'s time: give another track, or leave track out`);
+        if (!freeOver(l, clip.from, clip.to))
+          throw coded('timeline/overlap', {}, `${trackName(l)} is not free over \`${el.id}\`'s time: give another track, or leave track out`);
         parent = `${root}/${l.id}`;
       } else {
         const below = trackBelow(tree, lane.id, clip.from, clip.to);
@@ -293,7 +304,7 @@ export function tsxSeparateAudio(ctx: Context, rel: string, i: { elements: strin
         parent = `${root}/${below.track}`;
       }
     } else {
-      if (f.path.length !== 2) throw new Error(`\`${el.id}\` is inside a group: separate it where it is shown, or ungroup it first`);
+      if (f.path.length !== 2) throw coded('timeline/group_mismatch', {}, `\`${el.id}\` is inside a group: separate it where it is shown, or ungroup it first`);
       // a row right below it: what is written earlier draws under it
       parent = root;
       at = tree.root[0]!.children.findIndex((c) => c.id === el.id);
