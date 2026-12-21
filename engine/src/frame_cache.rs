@@ -207,6 +207,15 @@ impl FrameCache {
         }
     }
 
+    /// A paused host sleeps until read completion or the return of enough room.
+    /// Pass None when playback takes over. Retire even nearby paused seeks.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pause_reads(&mut self, place: Option<u128>, wake: impl Fn() + Send + Sync + 'static) {
+        if let Some(d) = &mut self.disk {
+            d.pause(place, wake);
+        }
+    }
+
     /// Protect the playhead and the frames the host will request next.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn playhead(&mut self, film: i64, last: i64) {
@@ -291,10 +300,10 @@ impl FrameCache {
         };
         let loaded = d.take_loaded();
         let mut staged = d.read_bytes + loaded.iter().map(|l| l.reservation.bytes()).sum::<u64>();
-        for l in loaded {
+        for mut l in loaded {
             let credit = staged;
             staged -= l.reservation.bytes();
-            let Some(px) = l.px else {
+            let Some(px) = l.px.take() else {
                 continue;
             };
             let (width, height, format) = l.size;
@@ -311,7 +320,13 @@ impl FrameCache {
                 continue;
             }
             // The read grant already covers decoded pixels and a second copy for upload.
-            if self.ledger.over() || !self.room(bytes, l.size, true, credit) {
+            if self.ledger.over() {
+                let d = self.disk.as_mut().unwrap();
+                d.stats.yielded += 1;
+                d.retry_paused(l);
+                continue;
+            }
+            if !self.room(bytes, l.size, true, credit) {
                 self.disk.as_mut().unwrap().stats.yielded += 1;
                 continue;
             }
@@ -344,6 +359,7 @@ impl FrameCache {
                 },
             );
         }
+        self.disk.as_mut().unwrap().dispatch();
     }
 
     pub fn stats(&self) -> CacheStats {

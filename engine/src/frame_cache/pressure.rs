@@ -417,3 +417,148 @@ fn a_loop_preserves_its_start_instead_of_reading_the_entire_film_again() {
     }
     assert!(cache.holds_place(Place { at: 95, film: 95 }));
 }
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn retiring_a_blocked_read_releases_every_grant_without_upload() {
+    use std::sync::{Mutex, mpsc};
+    use std::time::{Duration, Instant};
+    struct Block {
+        entered: mpsc::Sender<()>,
+        release: Mutex<mpsc::Receiver<()>>,
+        store: TestStore,
+    }
+    impl disk::Store for Block {
+        fn get(&self, name: &str) -> Option<Vec<u8>> {
+            self.entered.send(()).unwrap();
+            self.release
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            self.store.get(name)
+        }
+        fn put(&self, name: &str, bytes: &[u8]) -> bool {
+            self.store.put(name, bytes)
+        }
+    }
+    let mut gpu = renderer();
+    let format = gpu.target(16, 8).format();
+    let mut painter = crate::Painter::new(false);
+    for action in ["seek", "edit", "stamp", "close"] {
+        let (entered, rx) = mpsc::channel();
+        let (tx, release) = mpsc::channel();
+        let store = Arc::new(Block {
+            entered,
+            release: Mutex::new(release),
+            store: TestStore::default(),
+        });
+        let ledger = Arc::new(Ledger::new(1 << 20));
+        let mut c = FrameCache::new(ledger.clone());
+        c.keep_on_disk(store.clone(), "a");
+        c.playhead(0, 15);
+        at_place(
+            &mut c,
+            &mut gpu,
+            &mut painter,
+            &frame("#ff0000", None),
+            SEVEN,
+        );
+        assert!(c.disk.as_mut().unwrap().wait_for_write());
+        c.clear();
+        c.playhead(0, 15);
+        c.want(SEVEN, (16, 8, format));
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        for i in 8..108 {
+            c.want(
+                Place {
+                    film: i,
+                    at: i as u64,
+                },
+                (16, 8, format),
+            );
+        }
+        assert_eq!(c.stats().disk.pending_reads, 16);
+        let start = Instant::now();
+        match action {
+            "seek" => c.playhead(100, 115),
+            "edit" => c.set_edit(42, |_| true),
+            "stamp" => c.keep_on_disk(store.clone(), "b"),
+            _ => {}
+        }
+        let mut cache = Some(c);
+        if action == "close" {
+            drop(cache.take())
+        }
+
+        tx.send(()).unwrap();
+        if let Some(mut c) = cache {
+            while c.reading_back() {
+                c.tend(&gpu);
+                assert!(start.elapsed() < Duration::from_secs(3));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(!c.holds_place(SEVEN));
+            assert_eq!(c.stats().disk.uploaded, 0);
+        }
+        while ledger.used() > 0 && start.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(ledger.used(), 0);
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
+fn paused_window_seed_2386() {
+    use std::sync::mpsc::channel;
+    let mut seed = 2386u32;
+    let mut seen = [false; 6];
+    let store = Arc::new(TestStore::default());
+    for _ in 0..96 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let action = (seed >> 16) as usize % 6;
+        seen[action] = true;
+        let mut cache = with_disk(&store);
+        let ledger = cache.ledger.clone();
+        let (tx, rx) = channel();
+        cache.pause_reads(Some(7), move || {
+            let _ = tx.send(());
+        });
+        cache.playhead(0, 15);
+        let block = ledger.charge(Class::Now, ledger.budget() - 512);
+        let size = (16, 8, wgpu::TextureFormat::Rgba8Unorm);
+        for i in 0..128 {
+            let place = Place {
+                at: i % 24,
+                film: (i % 24) as i64,
+            };
+            cache.want(place, size);
+            cache.want(place, size);
+        }
+        assert_eq!(cache.stats().disk.pending_reads, 16);
+        assert_eq!(cache.stats().disk.yielded, 1);
+        assert!(!cache.reading_back());
+        assert_eq!(ledger.held(Class::Ahead), 0);
+        match action {
+            0 => cache.playhead(99, 114),
+            1 => cache.set_edit(42, |_| true),
+            2 => cache.keep_on_disk(store.clone(), "new"),
+            3 => cache.pause_reads(Some(8), || {}),
+            4 => cache.pause_reads(None, || {}),
+            _ => {
+                drop(cache);
+                drop(block);
+                assert!(rx.try_recv().is_err());
+                assert_eq!(ledger.used(), 0);
+                continue;
+            }
+        }
+        drop(block);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(cache.stats().disk.pending_reads, 0);
+        assert_eq!(cache.stats().disk.uploaded, 0);
+        assert_eq!(ledger.used(), 0);
+    }
+    assert_eq!(seen, [true; 6]);
+}

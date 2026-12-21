@@ -26,6 +26,10 @@ const EXPECT = {
 };
 
 check(here, 'FrameDisk', EXPECT, [
+  {
+    module: 'PausedRead',
+    expect: { PausedRead: 'pass', DropDenied: 'temporal violated', LostWake: 'temporal violated', LatePaused: 'NoStale violated' },
+  },
   { module: 'FrameWindow', expect: { FrameWindow: 'pass', FrozenWindow: 'Current violated', StaleUpload: 'Current violated', LostGrant: 'Bounded violated' } },
   { module: 'FrameWrite', expect: { FrameWrite: 'pass', EarlyPoll: 'CallbackObserved violated', FalseAck: 'Retryable violated' } },
   {

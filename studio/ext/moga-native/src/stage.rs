@@ -1796,10 +1796,14 @@ impl GpuRenderer for Stage {
             self.disk
                 .attach(cache, || baked_store(&self.origin), &self.stamp);
         }
+        let place = place_of(film, (width, height), self.placed, self.seen_n);
+        if let Some(waker) = self.waker.clone() {
+            let paused = (!self.playback.playing()).then(|| cache.place_key(place));
+            cache.pause_reads(paused, move || waker.wake());
+        }
         cache.playhead(film, (film + (fps * PREROLL).ceil() as i64).min(ends - 1));
         cache.give_way();
         cache.tend(gpu);
-        let place = place_of(film, (width, height), self.placed, self.seen_n);
         let prims = if cache.show_place(gpu, place, frame.target()) {
             None
         } else {
@@ -1941,12 +1945,9 @@ impl GpuRenderer for Stage {
             self.rested = None;
         }
         if !self.playback.playing() && self.cache.as_ref().is_some_and(FrameCache::reading_back) {
-            // The next tend takes in disk hits before we choose a missing frame to fill.
+            // The reader wakes the view after posting its result.
             if resting {
                 self.rested.get_or_insert(begun);
-            }
-            if let Some(ticker) = &self.ticker {
-                ticker.at(Instant::now() + Duration::from_millis(30));
             }
         } else if resting
             && self.fill_failures < FILL_TRIES
@@ -2199,6 +2200,131 @@ mod tests {
         assert!(store.get("frame").is_none());
         let _ = tx.send(());
         peer.join().unwrap().unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs a GPU adapter"]
+    fn paused_read_resumes_after_pressure_without_another_request() {
+        use moga_gpu::memory::{Class, Ledger};
+        struct Saved;
+        impl Store for Saved {
+            fn get(&self, name: &str) -> Option<Vec<u8>> {
+                Some(moga_gpu::baked::encode(name, &[255; 512], 16))
+            }
+            fn put(&self, _: &str, _: &[u8]) -> bool {
+                false
+            }
+        }
+        let (_, device, queue) =
+            pollster::block_on(moga_gpu::gpu::device(&wgpu::Instance::default(), None)).unwrap();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let gpu =
+            pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)).unwrap();
+        let ledger = Arc::new(Ledger::new(1 << 20));
+        let mut cache = FrameCache::new(ledger.clone());
+        cache.keep_on_disk(Arc::new(Saved), "paused");
+        let mut read = PausedRead::default();
+        let place = Place { film: 0, at: 7 };
+        cache.playhead(0, 0);
+        let mut pressure = ledger.charge(Class::Now, ledger.budget() - 512);
+        let paused = Some(cache.place_key(place));
+        let (tx, rx) = channel();
+        let waker = GpuWaker::new(move || {
+            let _ = tx.send(());
+        });
+        cache.pause_reads(paused, move || waker.wake());
+        for film in read.window(paused, 0, 30., 1) {
+            assert_eq!(film, 0);
+            cache.want(place, (16, 8, format));
+        }
+        assert!(read.window(paused, 0, 30., 1).is_empty());
+        assert!(!cache.reading_back());
+        for _ in 0..4 {
+            assert!(rx.try_recv().is_err());
+            drop(pressure);
+            rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            pressure = ledger.charge(Class::Now, ledger.budget() - 512);
+            cache.tend(&gpu);
+            assert!(!cache.reading_back());
+            assert_eq!(cache.stats().disk.pending_reads, 1);
+        }
+        drop(pressure);
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        cache.tend(&gpu);
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        cache.tend(&gpu);
+        assert_eq!(cache.stats().disk.uploaded, 1);
+        assert!(rx.try_recv().is_err());
+        assert!(
+            cache.holds_place(place),
+            "paused read lost after Now returned"
+        );
+        drop(cache);
+        assert_eq!(ledger.used(), 0);
+        // Render only in response to NSH notifications. No display ticks or
+        // idle-fill timer can rescue a lost read in this paused view.
+        let (tx, rx) = channel();
+        let mut stage = Stage::new();
+        stage.mute = true;
+        stage.prepare(
+            &GpuContext::new(&device, &queue).with_waker(GpuWaker::new(move || {
+                let _ = tx.send(());
+            })),
+        );
+        stage.ticker = None;
+        let mut session = Session::new(false);
+        session.comp=format::compile(r##"export default <Composition id="film" width={16} height={8} fps={30} duration={1}><Rect id="a" w={8} h={4} fill="#ffffff"/></Composition>;"##).comp;
+        assert!(session.comp.is_some());
+        stage.shown = Some(Loaded {
+            session,
+            rate: RateIn { num: 30, den: 1 },
+            tracks: true,
+        });
+        stage.cache = Some(FrameCache::new(ledger.clone()));
+        stage.edited();
+        stage
+            .cache
+            .as_mut()
+            .unwrap()
+            .keep_on_disk(Arc::new(Saved), "paused");
+        let view = gpu.target(16, 8).create_view(&Default::default());
+        stage.gpu = Some((format, gpu));
+        let render = |stage: &mut Stage| {
+            assert!(!stage.animating());
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let mut events = vec![];
+            stage.render(&mut GpuFrame::new(nsh_gpu::GpuFrameParts::new(
+                &device,
+                &queue,
+                &view,
+                format,
+                (16, 8),
+                1.,
+                Duration::ZERO,
+                &mut encoder,
+                &mut events,
+            )));
+            queue.submit([encoder.finish()]);
+            assert!(!events.iter().any(|e| e.name.as_ref() == "error"));
+        };
+        let block = ledger.charge(Class::Now, ledger.budget() - 512);
+        render(&mut stage);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(stage.cache.as_ref().unwrap().stats().disk.pending_reads, 16);
+        drop(block);
+        for _ in 0..20 {
+            rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            render(&mut stage);
+            if stage.cache.as_ref().unwrap().stats().disk.pending_reads == 0 {
+                break;
+            }
+        }
+        let stats = stage.cache.as_ref().unwrap().stats().disk;
+        assert_eq!(stats.pending_reads, 0);
+        assert_eq!(stats.read, 16);
+        assert!(stats.uploaded >= 15);
+        drop(stage);
+        assert_eq!(ledger.used(), 0);
     }
 
     #[test]

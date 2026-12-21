@@ -9,7 +9,8 @@
 //! only, so writing never holds up the drawing thread or grows without bound, and is written the next time it is
 //! shown or at rest. The reader holds at most three grants, including decoded frames awaiting upload.
 
-use crate::memory::{Charge, Class, Ledger};
+use crate::memory::{Charge, Class, Ledger, RoomWake};
+type Wake = Arc<dyn Fn() + Send + Sync>;
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -170,6 +171,9 @@ pub(crate) struct Disk {
     writes: Sender<Write>,
     reads: Sender<(Read, Charge)>,
     queue: VecDeque<Read>,
+    paused: Option<u128>,
+    notify: Arc<Mutex<Option<Wake>>>,
+    waiting: Option<Arc<RoomWake>>,
     epoch: Arc<AtomicUsize>,
     generation: Arc<AtomicUsize>,
     pub retry: HashSet<u128>,
@@ -289,6 +293,8 @@ impl Disk {
                 .ok()
         };
         // sched: ahead via ledger (dispatch reserves the file and decoded pixels until upload)
+        let notify = Arc::new(Mutex::new(None::<Wake>));
+        let complete = notify.clone();
         let reader = std::thread::Builder::new()
             .name("moga frame cache read".into())
             .spawn(move || {
@@ -320,6 +326,10 @@ impl Disk {
                     if loaded_tx.send(loaded).is_err() {
                         break;
                     }
+                    let wake = complete.lock().unwrap().clone();
+                    if let Some(wake) = wake {
+                        wake();
+                    }
                 }
             })
             .ok();
@@ -330,6 +340,9 @@ impl Disk {
             epoch,
             generation,
             queue: VecDeque::new(),
+            notify,
+            paused: None,
+            waiting: None,
             retry: HashSet::new(),
             ledger: Ledger::shared(),
             loaded,
@@ -492,7 +505,19 @@ impl Disk {
         self.dispatch();
     }
 
+    pub fn pause(&mut self, place: Option<u128>, wake: impl Fn() + Send + Sync + 'static) {
+        if self.paused == place {
+            return;
+        }
+        if self.paused.is_some() {
+            self.cancel();
+        }
+        self.paused = place;
+        *self.notify.lock().unwrap() = place.map(|_| Arc::new(wake) as Wake);
+    }
+
     pub fn cancel(&mut self) {
+        self.waiting = None;
         self.epoch.fetch_add(1, Ordering::AcqRel);
         self.queue.clear();
         self.asked.clear();
@@ -503,24 +528,62 @@ impl Disk {
             && self.ledger.room_beside(Class::Later, bytes)
     }
 
-    fn dispatch(&mut self) {
+    pub fn retry_paused(&mut self, loaded: Loaded) {
+        if self.paused.is_some() && self.asked.insert(loaded.name.clone()) {
+            self.queue.push_back(Read {
+                epoch: loaded.epoch,
+                key: loaded.key,
+                kept: true,
+                place: loaded.place,
+                edit: loaded.edit,
+                name: loaded.name,
+                size: loaded.size,
+            });
+        }
+    }
+
+    fn grant(ledger: &Ledger, raw: u64) -> Option<u64> {
+        let free = ledger.budget().saturating_sub(ledger.used());
+        let bytes = raw.saturating_mul(3).saturating_add(512).min(free);
+        (bytes >= raw.saturating_mul(2)
+            && ledger.used().saturating_add(bytes) <= ledger.budget()
+            && ledger.room_beside(Class::Later, bytes))
+        .then_some(bytes)
+    }
+
+    pub fn dispatch(&mut self) {
+        if let Some(waiter) = &self.waiting {
+            if !waiter.ready.load(Ordering::Acquire) {
+                return;
+            }
+            self.waiting = None;
+        }
         while self.pending < IN_FLIGHT
             && let Some(r) = self.queue.front()
         {
             let raw = u64::from(r.size.0)
                 .saturating_mul(u64::from(r.size.1))
                 .saturating_mul(4);
-            let free = self.ledger.budget().saturating_sub(self.ledger.used());
-            let bytes = raw.saturating_mul(3).saturating_add(512).min(free);
-            if bytes < raw.saturating_mul(2) || !self.admit(bytes) {
+            let Some(bytes) = Self::grant(&self.ledger, raw) else {
                 if self.pending > 0 {
+                    break;
+                }
+                if let Some(wake) = self.notify.lock().unwrap().clone() {
+                    let waiter = Arc::new(RoomWake {
+                        ready: Default::default(),
+                        fits: Box::new(move |ledger| Self::grant(ledger, raw).is_some()),
+                        wake: Box::new(move || wake()),
+                    });
+                    self.ledger.when_room(&waiter);
+                    self.waiting = Some(waiter);
+                    self.stats.yielded += 1;
                     break;
                 }
                 let r = self.queue.pop_front().unwrap();
                 self.asked.remove(&r.name);
                 self.stats.yielded += 1;
                 continue;
-            }
+            };
             let r = self.queue.pop_front().unwrap();
             let reservation = self.ledger.charge(Class::Ahead, bytes);
             if self.reads.send((r, reservation)).is_ok() {
@@ -531,7 +594,7 @@ impl Disk {
     }
 
     pub fn reading(&self) -> bool {
-        self.pending > 0 || !self.queue.is_empty()
+        self.pending > 0 || (self.waiting.is_none() && !self.queue.is_empty())
     }
 
     pub fn snapshot(&self) -> DiskStats {
