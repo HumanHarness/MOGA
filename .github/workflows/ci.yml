@@ -171,7 +171,7 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       - if: matrix.target == 'native'
-        run: cargo test --release --lib --manifest-path engine/Cargo.toml
+        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
         run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:
@@ -228,6 +228,9 @@ jobs:
           engine/target/release/moga-gpu --source engine/fixture/source/layers.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 20 --to 60 --step 40 --out engine/out/gpu
           node engine/web/check.ts --source layers.tsx --out engine/out --frames 20,60 --min-psnr 60
           node engine/web/check.ts --source layers.tsx --out engine/out --frames 60 --page --min-psnr 60
+          # a filter drawn in steps
+          engine/target/release/moga-gpu --source engine/fixture/source/bloom.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 45 --to 45 --out engine/out/bloom/gpu
+          node engine/web/check.ts --source bloom.tsx --out engine/out/bloom --frames 45 --min-psnr 55
       # a picture and clips (VP9, and H.264 stored on its side): natively decoded by ffmpeg, in the browser by the engine worker's driver (mediabunny and
       # WebCodecs, NV12 into the engine's shader); the clip is made here, not kept in the repository
       - name: the same clip, decoded natively and by the engine worker's WebCodecs driver
