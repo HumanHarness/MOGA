@@ -205,6 +205,54 @@ export function unquote(src: string | undefined): string | undefined {
 
 const COL = 248;
 const GAP = 24;
+
+/** Only the downstream chain may give way. Treat groups and other boxes as fixed obstacles. */
+export function splicePlaces(
+  { boxes, wires, frames }: LayerGraph,
+  node: string,
+  from: string,
+  at: { x: number; y: number },
+): Record<string, { x: number; y: number }> {
+  const held = boxes.find((b) => b.id === node);
+  const source = boxes.find((b) => b.id === from);
+  if (!held || !source) return {};
+  const insert = { ...held, ...at };
+  const rect = (b: Box) => ({ x: b.x, y: b.y, w: BOX_W, h: boxHeight(b) });
+  const overlaps = (a: Box, b: ReturnType<typeof rect>) => a.x < b.x + b.w && b.x < a.x + BOX_W && a.y < b.y + b.h && b.y < a.y + boxHeight(a);
+  const others = boxes.filter((b) => b.id !== node);
+  const groups = frames.filter((f) => !f.of.includes(node));
+  if (!others.some((b) => overlaps(insert, rect(b))) && !groups.some((f) => overlaps(insert, f))) return {};
+
+  const next = new Map(wires.filter((w) => w.port === 'in' && !w.through).map((w) => [w.from, w.to]));
+  const chain = new Set<string>();
+  for (let id = next.get(from); id && id !== from && !chain.has(id); id = next.get(id)) chain.add(id);
+  const grouped = new Set(frames.flatMap((f) => f.of));
+  const movable = (b: Box) => chain.has(b.id) && !grouped.has(b.id);
+  const fixed = others.filter((b) => !movable(b)).map(rect);
+  const target = others.find((b) => b.id === next.get(from));
+  const sourceX = source.x;
+  function place(direction: 1 | -1) {
+    const moved: Box[] = [];
+    const settled = [...fixed, ...groups];
+    const row = others.filter(movable).sort((a, b) => direction * (a.x - b.x));
+    for (const box of [insert, ...row]) {
+      if (box !== insert && !moved.some((b) => overlaps(box, rect(b)))) {
+        settled.push(rect(box));
+        continue;
+      }
+      const b = { ...box };
+      if (box === insert) b.x = sourceX + direction * Math.max(COL, direction * (at.x - sourceX));
+      for (const obstacle of settled.sort((a, b) => (direction > 0 ? a.x - b.x : b.x + b.w - a.x - a.w))) {
+        if (overlaps(b, obstacle)) b.x = direction > 0 ? obstacle.x + obstacle.w + COL - BOX_W : obstacle.x - COL;
+      }
+      if (b.x < 0 && direction < 0) return null;
+      moved.push(b);
+      settled.push(rect(b));
+    }
+    return Object.fromEntries(moved.map(({ id, x, y }) => [id, { x, y }]));
+  }
+  return (target && target.x < source.x ? place(-1) : null) ?? place(1) ?? {};
+}
 /** Places for the boxes the file gives none, as the automatic layout of core/node-places.ts does (a column per step
  * from the nodes that take nothing; Draw, then each effect in its chain, then Output after them), stepping down a column
  * by each box's own height so none overlaps. A box placed keeps its place; this never moves one. */

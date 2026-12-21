@@ -169,6 +169,106 @@ pub struct FilterOp {
     pub shader: Arc<shader::Prepared>,
     pub time: f32,
     pub uniforms: Vec<(String, Vec<f64>)>,
+    /// the steps drawn before it, in order
+    pub steps: Vec<StepOp>,
+    /// the step each picture its shader names is, in [`shader::Prepared::pictures`]' order
+    pub reads: Vec<ShaderRead>,
+    /// how far it draws outside what its layer drew, in screen pixels
+    pub reach: f32,
+    /// how many screen pixels one of its layer's is (`uPx`)
+    pub px: f32,
+}
+
+/// A filter at a time, its shaders read: why not, when one of them does not compile or names a step it was not given.
+fn filter_op(
+    shaders: &mut shader::Cache,
+    f: &scene::Filter,
+    placed: Affine,
+    mut picture: impl FnMut(&str) -> Result<ShaderRead, String>,
+) -> Result<FilterOp, String> {
+    let mut read = |shader: &shader::Prepared,
+                    given: &[(String, usize)],
+                    files: &[(String, String)],
+                    above: usize| {
+        shader
+            .pictures
+            .iter()
+            .map(|name| {
+                if let Some((_, src)) = files.iter().find(|(n, _)| n == name) {
+                    if !scene::picture_path(src) {
+                        return Err(format!("invalid shader picture {src}"));
+                    }
+                    return picture(src);
+                }
+                given
+                    .iter()
+                    .find(|(n, i)| n == name && *i < above)
+                    .map(|(_, i)| ShaderRead::Step(*i))
+                    .ok_or_else(|| format!("`{name}` names no step before it"))
+            })
+            .collect::<Result<Vec<ShaderRead>, String>>()
+    };
+    let linear = f.linear;
+    let step_role = shader::Role {
+        filter: false,
+        step: true,
+        linear,
+    };
+    if f.steps.len() > scene::MAX_FILTER_STEPS {
+        return Err("more than 12 shader steps".into());
+    }
+    let mut steps = Vec::with_capacity(f.steps.len());
+    let mut pixels = 0;
+    for (i, s) in f.steps.iter().enumerate() {
+        if let Some([w, h]) = s.size {
+            if !(1..=scene::MAX_STEP_SIDE).contains(&w)
+                || !(1..=scene::MAX_STEP_SIDE).contains(&h)
+                || {
+                    pixels += w * h;
+                    pixels > scene::MAX_FIXED_PIXELS
+                }
+            {
+                return Err("fixed shader picture exceeds its limits".into());
+            }
+        }
+        let shader = shaders.get_as(&s.frag, step_role)?;
+        steps.push(StepOp {
+            reads: read(&shader, &s.reads, &s.files, i)?,
+            shader,
+            uniforms: s.uniforms.clone(),
+            size: s.size,
+            resolution: s.resolution as f32,
+        });
+    }
+    let role = shader::Role::final_shader(!steps.is_empty() || !f.files.is_empty(), linear);
+    let shader = shaders.get_as(&f.frag, role)?;
+    let k = placed.as_coeffs();
+    let px = (k[0] * k[3] - k[1] * k[2]).abs().sqrt();
+    Ok(FilterOp {
+        reads: read(&shader, &f.reads, &f.files, steps.len())?,
+        shader,
+        time: f.time as f32,
+        uniforms: f.uniforms.clone(),
+        steps,
+        reach: (f.reach * px) as f32,
+        px: px as f32,
+    })
+}
+
+#[derive(Clone, Copy)]
+pub enum ShaderRead {
+    Step(usize),
+    File { id: u64, size: [u32; 2] },
+}
+
+/// One step of a filter, drawn into a picture of its own that later steps read.
+pub struct StepOp {
+    pub shader: Arc<shader::Prepared>,
+    pub uniforms: Vec<(String, Vec<f64>)>,
+    pub reads: Vec<ShaderRead>,
+    pub size: Option<[u32; 2]>,
+    /// its picture's share of the filter's size
+    pub resolution: f32,
 }
 
 /// A layer's colour grade (core/grade.ts) as the shader applies it.
@@ -946,19 +1046,38 @@ impl Painter {
                         [(x * k[0].hypot(k[1])) as f32, (y * k[2].hypot(k[3])) as f32]
                     });
                     // a filter's shader, read once; one that does not read is left out, and said
-                    let filter = filter
-                        .as_ref()
-                        .and_then(|f| match self.shaders.get(&f.frag) {
-                            Ok(shader) => Some(FilterOp {
-                                shader,
-                                time: f.time as f32,
-                                uniforms: f.uniforms.clone(),
-                            }),
+                    let filter = filter.as_ref().and_then(|f| {
+                        match filter_op(&mut self.shaders, f, m, |src| {
+                            let pic = self
+                                .media
+                                .as_mut()
+                                .ok_or_else(|| format!("no media for {src}"))?
+                                .picture(src)
+                                .map_err(|e| format!("{src}: {e}"))?;
+                            if [pic.width, pic.height]
+                                .iter()
+                                .any(|v| !(1..=8192).contains(v))
+                            {
+                                return Err(format!(
+                                    "{src}: shader pictures must be 1 to 8192 pixels on each side"
+                                ));
+                            }
+                            let read = ShaderRead::File {
+                                id: pic.id,
+                                size: [pic.width, pic.height],
+                            };
+                            if !out.pictures.iter().any(|p| p.id == pic.id) {
+                                out.pictures.push(pic);
+                            }
+                            Ok(read)
+                        }) {
+                            Ok(op) => Some(op),
                             Err(e) => {
                                 out.missing.push(format!("shader: {e}"));
                                 None
                             }
-                        });
+                        }
+                    });
                     // the turn, from the flat layer's frame pixels to where it is seen: m · H · m⁻¹
                     let warp = warp.map(|h| {
                         let a = m.as_coeffs();
@@ -3412,6 +3531,21 @@ pub fn fitted(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_filter_without_steps_or_uin_keeps_the_original_shader_output() {
+        let mut cache = shader::Cache::default();
+        let mut f: scene::Filter = serde_json::from_str(
+            r#"{"frag":"void main() { gl_FragColor = vec4(0.5, 0.25, 0.0, 1.0); }"}"#,
+        )
+        .unwrap();
+        let original = cache.get(&f.frag).unwrap();
+        let legacy = filter_op(&mut cache, &f, Affine::IDENTITY, |_| unreachable!()).unwrap();
+        assert_eq!(legacy.shader.wgsl, original.wgsl);
+        f.linear = true;
+        let linear = filter_op(&mut cache, &f, Affine::IDENTITY, |_| unreachable!()).unwrap();
+        assert_ne!(linear.shader.wgsl, original.wgsl);
+    }
 
     /// what edges cover, signed (the shoelace sum over them)
     fn area(segs: &[[f32; 4]]) -> f64 {

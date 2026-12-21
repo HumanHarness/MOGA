@@ -24,6 +24,7 @@ import { localLine, localWord } from './local-copy';
 import { busy, cloudStatusNow, keepMine, lastLine, named, openTheirs, syncAction, syncStatus, waitSaid, type LiveStatus, type SyncStatus } from './cloud-sync';
 import { movedNow, readReason, toPlan } from './read-only';
 import { errorWords } from './error-words';
+import { carrying } from '../ui/carrying';
 
 /** A media file live sync has not got everywhere yet, as media_state says (only: on one device alone, and why). */
 type Waiting = Pick<MediaState, 'path' | 'size' | 'error' | 'only'> & (Pick<MediaState, 'phase' | 'kind'> | { phase: 'ready' });
@@ -161,7 +162,12 @@ export function RailCloud() {
             accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${spoken(now().label)}` : tr('cloud.panel_title')}
             tooltip={
               open() ? undefined : (
-                <Tooltip placement="right" delay={600} class="max-w-md rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
+                <Tooltip
+                  placement="right"
+                  delay={600}
+                  disabled={carrying()}
+                  class="max-w-md rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
+                >
                   <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
                     {s() ? lastLine(s()!) : tr('cloud.panel_title')}
                   </Text>

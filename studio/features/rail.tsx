@@ -34,6 +34,7 @@ import { draggingPanel, dropAt, isOpen, onRail, open, panels, pressSwitch, railC
 import { keysOf, railAction, shown } from '../shortcuts';
 import { bind } from '../scope';
 import { t as tr } from 'nsh/i18n';
+import { carrying } from '../ui/carrying';
 
 const keyLabel = (k: string) => {
   try {
@@ -75,6 +76,7 @@ function Switch(props: { p: PanelDef }) {
           <Tooltip
             placement="right"
             delay={600}
+            disabled={carrying()}
             class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
             testID={`rail-tip-${props.p.id}`}
           >
@@ -171,7 +173,7 @@ function More(props: { held: () => PanelDef[] }) {
           accessibilityLabel={tr('rail.more')}
           tooltip={
             list() ? undefined : (
-              <Tooltip placement="right" delay={600} class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
+              <Tooltip placement="right" delay={600} disabled={carrying()} class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
                 <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
                   {props
                     .held()

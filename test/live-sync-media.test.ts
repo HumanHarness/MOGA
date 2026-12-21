@@ -15,7 +15,7 @@ import type { Env } from '../hub/worker.ts';
 import { joinedAs, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import { exportScopes, keepRoomBytes, spaceUsed as usage } from '../hub/space.ts';
 import type { Applied, Files } from '../core/sync-patch.ts';
-import { LiveSync, type MediaMover, type Socket } from '../ops/live-sync.ts';
+import { LiveSync, type Agreed, type MediaMover, type Socket } from '../ops/live-sync.ts';
 import { adopt, hubMedia } from '../ops/live-sync.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -25,6 +25,9 @@ import { addLater, fetchLater, mediaLater } from '../ops/media-later.ts';
 import { entryAt, idOf, setUpload } from '../ops/media-ids.ts';
 import { mediaStateOf } from '../ops/media-state.ts';
 import { thisDevice } from '../ops/device.ts';
+import { checkGrain, picture, shaderFiles } from './shader-files.ts';
+import { grainPreview, grainPng } from './shader-preview.ts';
+import { manifestOf } from '../ops/cloud.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
@@ -426,4 +429,72 @@ test('two copies bringing in different files with the same name at once each kee
   assert.deepEqual(table(one), table(two), 'both copies end with the same table');
   const paths = Object.values(table(one)).map((e) => e.path);
   assert.ok(paths.includes('media/a/logo.png') && paths.includes('media/b/logo.png'), `both files have an id: ${JSON.stringify(table(one))} (named ${ids})`);
+});
+
+test('a shader picture travels in private saves and between copies through update and deletion', async (t) => {
+  const png = grainPng(42);
+  for (const [rel, src] of Object.entries(shaderFiles)) write(one, rel, Buffer.from(src));
+  write(one, picture, png);
+  const paths = [...Object.keys(shaderFiles), picture];
+  const saved = manifestOf(one.dir, 'P').manifest.files;
+  for (const rel of paths) assert.ok(saved[rel], rel);
+  await until(() => paths.every((rel) => has(two, rel)), 'shader and picture arrive');
+  await checkGrain(two.dir, png);
+  const livePreview = await grainPreview(t, two.dir);
+  await livePreview(png);
+  const dir = project({});
+  let agreed: Agreed | undefined;
+  const reconnect = () => {
+    const copy: LiveSync = new LiveSync(dir, ROOM, {
+      token: () => 'x',
+      connect,
+      gather: 0,
+      agreed,
+      onAgreed: (a) => (agreed = structuredClone(a)),
+      media: mover(() => copy),
+    }).start();
+    return copy;
+  };
+  const offline = reconnect();
+  let preview: Awaited<ReturnType<typeof grainPreview>>;
+  try {
+    await until(() => paths.every((rel) => has(offline, rel)), 'a fresh copy has the shader');
+    await offline.idle();
+    preview = await grainPreview(t, dir);
+    await preview(png);
+  } finally {
+    offline.stop();
+  }
+  const newer = grainPng(125);
+  write(two, picture, newer);
+  await until(() => fs.readFileSync(path.join(one.dir, picture)).equals(newer), 'picture updated');
+  await checkGrain(one.dir, newer);
+  await livePreview(newer);
+  assert.ok(agreed);
+  await preview(png);
+  const online = reconnect();
+  try {
+    await until(() => has(online, picture) && fs.readFileSync(path.join(dir, picture)).equals(newer), 'reconnected copy has the update');
+    await checkGrain(dir, newer);
+    await preview(newer);
+  } finally {
+    online.stop();
+  }
+  fs.unlinkSync(path.join(one.dir, picture));
+  one.noteWrite(path.join(one.dir, picture));
+  await until(() => !has(two, picture), 'picture deleted');
+  await livePreview(null);
+  await preview(newer);
+  const restored = reconnect();
+  try {
+    await until(() => !has(restored, picture), 'deletion reaches reconnected copy');
+    await preview(null);
+  } finally {
+    restored.stop();
+  }
+  for (const rel of Object.keys(shaderFiles)) {
+    fs.unlinkSync(path.join(one.dir, rel));
+    one.noteWrite(path.join(one.dir, rel));
+  }
+  await until(() => paths.every((rel) => !has(two, rel)), 'shader and picture removed');
 });

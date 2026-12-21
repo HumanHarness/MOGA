@@ -135,7 +135,7 @@ function send(o: TsxSend, s: Win) {
                             ? { path: o.path, sets: o.edit.sets }
                             : 'set' in o.edit
                               ? { path: o.path, ...o.edit.set }
-                              : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+                              : { path: o.path, ...o.edit },
               s,
             );
     void written.then(
