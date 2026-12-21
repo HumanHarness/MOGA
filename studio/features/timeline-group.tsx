@@ -21,7 +21,7 @@ import { inContent } from '../ui/zoom';
 import { deletable } from './delete-elements';
 import { secondPress } from './double-press';
 import { pickMany } from './feedback';
-import { clipPress } from './timeline-grip';
+import { clipPress } from './timeline-clip-press';
 import { cancelMove, dropMove, holdMove, moveDraft, type MoveDrag } from './held-timing';
 import { DRAG_PX } from './param-looks';
 import { opened, rows, type RowEdit } from './timeline-rows';

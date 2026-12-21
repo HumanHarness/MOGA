@@ -2,10 +2,10 @@
 // it, else on whole frames, never shorter than a frame; in a track composition Ctrl/⌘ held (or the magnetic main
 // track) ripples. With a clip's halves on (timeline-halves.tsx) each edge is two grips: the upper trims the clip alone,
 // the lower ripples, and Ctrl/⌘ turns one into the other. The playhead can follow the edge while it is held.
-import { cleanup, View, type GestureResponderEvent } from 'nsh';
+import { View, type GestureResponderEvent } from 'nsh';
 import type { RowClip } from '../../core/timeline-edit-rpc.ts';
-import { bind, perScope } from '../scope';
-import { timelinePresses } from './timeline-press';
+import { bind } from '../scope';
+import { clipPress } from './timeline-clip-press';
 import { playhead, timelineComposition } from '../store';
 import { TRIM } from '../ui/cursors';
 import { togglesOne } from '../ui/held';
@@ -19,19 +19,6 @@ import { toolNow } from './timeline-tools';
 import { magneticOn, trackOfElement } from './timeline-gaps';
 import { HALF_LOOK, halfOf, pointedHalf, type Half } from './timeline-halves';
 import { Icon } from '../ui/icon';
-
-const presses = perScope(timelinePresses);
-
-export function clipPress(handlers: {
-  grant(e: GestureResponderEvent, half?: Half): void;
-  move(e: GestureResponderEvent): void;
-  release(): void;
-  terminate(): void;
-}) {
-  const press = presses()(handlers);
-  cleanup(bind(press.dispose));
-  return press;
-}
 
 /** How wide the grip at each end of a clip is. */
 const GRIP = 6;

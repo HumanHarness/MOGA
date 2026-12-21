@@ -54,7 +54,8 @@ import { keyedElements, opened, pickedClip, rows, type RowEdit } from './timelin
 import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { hasFader, TrackFader } from './timeline-track-volume';
-import { ClipGrips, clipPress } from './timeline-grip';
+import { ClipGrips } from './timeline-grip';
+import { clipPress } from './timeline-clip-press';
 import { clipHalves, landing, type Half } from './timeline-halves';
 import { pickedTrack, pickTrack } from './timeline-track-pick';
 import { panelMoments, snapLine } from './timeline-snapping';
