@@ -11,7 +11,7 @@
 
 use crate::memory::{Charge, Class, Ledger, RoomWake};
 type Wake = Arc<dyn Fn() + Send + Sync>;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -144,7 +144,7 @@ struct Read {
     key: u128,
     /// the file was written whole under this name, as far as this cache knows when asking: missing, it was pruned
     kept: bool,
-    place: Place,
+    place: Option<Place>,
     edit: u128,
     name: String,
     size: (u32, u32, wgpu::TextureFormat),
@@ -160,7 +160,7 @@ pub(crate) struct Loaded {
     kept: bool,
     /// the file it was read from
     name: String,
-    pub place: Place,
+    pub place: Option<Place>,
     pub edit: u128,
     pub size: (u32, u32, wgpu::TextureFormat),
     pub px: Option<Vec<u8>>,
@@ -183,6 +183,8 @@ pub(crate) struct Disk {
     in_flight: Arc<AtomicUsize>,
     /// files asked for and not yet read, or found missing (asked again only under another stamp)
     asked: HashSet<String>,
+    active: HashMap<String, Option<Place>>,
+    pub verify_writes: bool,
     /// files written or read whole, under any stamp: frames not to write again. A stamp the project's files come back
     /// to (a file changed, then changed back) names the same files, so they are not forgotten when the stamp moves.
     written: HashSet<String>,
@@ -348,6 +350,8 @@ impl Disk {
             loaded,
             in_flight,
             asked: HashSet::new(),
+            active: HashMap::new(),
+            verify_writes: false,
             written: HashSet::new(),
             writing: HashSet::new(),
             put,
@@ -398,6 +402,21 @@ impl Disk {
             self.retry.remove(&key);
             return;
         }
+        // A redraw can beat its read, or skip prefetch altogether. Verify on
+        // the reader, before allocating a GPU copy. Only a miss needs a PUT.
+        if self.verify_writes && !self.asked.contains(&name) {
+            if self.queue.is_empty() {
+                self.want(key, None, 0, (width, height, format));
+            }
+            if !self.asked.contains(&name) {
+                self.retry.insert(key);
+                return;
+            }
+        }
+        if self.active.contains_key(&name) {
+            self.retry.insert(key);
+            return;
+        }
         let padded = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
             * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         // Map, unpadded pixels, predictor, compressed bands and assembled file.
@@ -436,6 +455,7 @@ impl Disk {
             let _ = tell.send(r.is_ok());
         });
         self.in_flight.fetch_add(1, Ordering::Relaxed);
+        self.stats.readbacks += 1;
         let write = Write {
             reservation: Some(reservation),
             generation: self.generation.load(Ordering::Acquire),
@@ -470,7 +490,7 @@ impl Disk {
     pub fn want(
         &mut self,
         key: u128,
-        place: Place,
+        place: Option<Place>,
         edit: u128,
         size: (u32, u32, wgpu::TextureFormat),
     ) {
@@ -485,11 +505,12 @@ impl Disk {
             return;
         }
         if self.asked.len() >= WRITTEN_MOST {
-            self.asked.clear();
+            self.asked = self.active.keys().cloned().collect();
         }
         if !self.asked.insert(name.clone()) {
             return;
         }
+        self.active.insert(name.clone(), place);
         self.settle();
         let kept = self.written.contains(&name) && !self.writing.contains(&name);
         let read = Read {
@@ -516,10 +537,26 @@ impl Disk {
         *self.notify.lock().unwrap() = place.map(|_| Arc::new(wake) as Wake);
     }
 
+    /// Keep in-flight reads accounted for until completion. Queued frames
+    /// behind the playhead must not crowd out the next window on a slow disk.
+    pub fn advance(&mut self, film: i64, last: i64) {
+        self.queue.retain(|r| {
+            if r.place.is_some_and(|p| !(film..=last).contains(&p.film)) {
+                self.asked.remove(&r.name);
+                self.active.remove(&r.name);
+                self.stats.cancelled += 1;
+                false
+            } else {
+                true
+            }
+        });
+    }
+
     pub fn cancel(&mut self) {
         self.waiting = None;
         self.epoch.fetch_add(1, Ordering::AcqRel);
         self.queue.clear();
+        self.active.clear();
         self.asked.clear();
     }
 
@@ -530,6 +567,7 @@ impl Disk {
 
     pub fn retry_paused(&mut self, loaded: Loaded) {
         if self.paused.is_some() && self.asked.insert(loaded.name.clone()) {
+            self.active.insert(loaded.name.clone(), loaded.place);
             self.queue.push_back(Read {
                 epoch: loaded.epoch,
                 key: loaded.key,
@@ -581,6 +619,7 @@ impl Disk {
                 }
                 let r = self.queue.pop_front().unwrap();
                 self.asked.remove(&r.name);
+                self.active.remove(&r.name);
                 self.stats.yielded += 1;
                 continue;
             };
@@ -591,6 +630,14 @@ impl Disk {
                 self.read_bytes += bytes;
             }
         }
+    }
+
+    pub fn prefetching(&self) -> bool {
+        self.active.values().any(Option::is_some)
+    }
+
+    pub fn wakes_for_reads(&self) -> bool {
+        self.paused.is_some() && (self.waiting.is_some() || self.reading())
     }
 
     pub fn reading(&self) -> bool {
@@ -668,13 +715,19 @@ impl Disk {
                 continue;
             }
             self.pending = self.pending.saturating_sub(1);
+            self.active.remove(&l.name);
             let (w, h, f) = l.size;
             let file = name(l.key, &self.stamp, w, h, f);
             if l.name != file {
                 continue;
             }
             if l.px.is_some() {
-                self.stats.read += 1;
+                if l.place.is_some() {
+                    self.stats.read += 1;
+                } else {
+                    self.stats.verified += 1;
+                }
+                self.retry.remove(&l.key);
                 // read again if it goes from memory and is asked for again
                 self.asked.remove(&file);
                 // and not written again when it is shown: the file it came from is the one it would be written to

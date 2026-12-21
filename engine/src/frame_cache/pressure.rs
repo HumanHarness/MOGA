@@ -562,3 +562,253 @@ fn paused_window_seed_2386() {
     }
     assert_eq!(seen, [true; 6]);
 }
+
+#[test]
+fn a_fresh_window_samples_one_read_and_reconsiders_after_a_change() {
+    use std::time::Duration;
+    let store = Arc::new(TestStore::default());
+    let mut c = with_disk(&store);
+    let size = (16, 8, wgpu::TextureFormat::Rgba8Unorm);
+    let place = |film| Place {
+        at: film as u64,
+        film,
+    };
+    c.playhead(0, 15);
+    c.note_redraw(c.place_key(place(0)), Duration::from_millis(1));
+    for i in 1..=15 {
+        c.want(place(i), size);
+    }
+    assert_eq!(c.stats().disk.pending_reads, 1);
+    c.last_upload = Some(1);
+    c.reuse_cost = Some(Duration::from_millis(6));
+    c.playhead(1, 16);
+    for i in 2..=16 {
+        c.want(place(i), size);
+    }
+    assert_eq!(c.stats().disk.pending_reads, 1);
+    c.playhead(2, 17);
+    c.note_redraw(c.place_key(place(2)), Duration::from_millis(15));
+    for i in 3..=17 {
+        c.want(place(i), size);
+    }
+    assert_eq!(c.stats().disk.pending_reads, 16);
+}
+
+#[test]
+fn a_sample_expires_and_never_predicts_across_media_edits_or_seeks() {
+    use std::time::Duration;
+    let store = Arc::new(TestStore::default());
+    let mut cache = with_disk(&store);
+    cache.playhead(0, 15);
+    cache.note_redraw(0, Duration::from_millis(1));
+    cache.last_upload = Some(1);
+    cache.reuse_cost = Some(Duration::from_millis(8));
+    assert!(cache.prefer_draw(1, 2));
+    cache.playhead(33, 48);
+    assert!(!cache.prefer_draw(1, 34));
+    cache.note_redraw(33, Duration::from_millis(1));
+    cache.last_upload = Some(1);
+    assert!(!cache.prefer_draw(1, 34));
+    assert!(cache.prefer_draw(1, 35));
+    cache.end_simple_draws();
+    assert!(!cache.prefer_draw(1, 35));
+    cache.note_redraw(33, Duration::from_millis(1));
+    cache.set_edit(12, |_| true);
+    assert!(!cache.prefer_draw(1, 35));
+}
+
+#[test]
+fn redraw_checks_before_copying_and_repairs_only_missing_or_corrupt_files() {
+    use std::time::{Duration, Instant};
+    let mut gpu = renderer();
+    let format = gpu.target(16, 8).format();
+    let mut painter = crate::Painter::new(false);
+    let store = Arc::new(TestStore::default());
+    let mut run = |stamp: &str, edit: u128, expected: u64| {
+        let mut c = with_disk(&store);
+        c.keep_on_disk(store.clone(), stamp);
+        c.set_edit(edit, |_| true);
+        c.verify_writes();
+        c.playhead(0, 15);
+        let key = c.place_key(SEVEN);
+        let name = disk::name(key, stamp, 16, 8, format);
+        at_place(
+            &mut c,
+            &mut gpu,
+            &mut painter,
+            &frame("#ff0000", None),
+            SEVEN,
+        );
+        assert_eq!(c.stats().disk.readbacks, 0);
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            c.tend(&gpu);
+            c.maintain(&gpu);
+            let d = c.stats().disk;
+            if d.pending_reads + d.pending_writes + d.deferred == 0 {
+                break;
+            }
+            assert!(Instant::now() < until, "{d:?}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let d = c.stats().disk;
+        assert_eq!(
+            (d.readbacks, d.written, d.verified, d.uploaded),
+            (expected, expected, 1 - expected, 0)
+        );
+        let bytes = store.0.lock().unwrap()[&name].clone();
+        assert!(crate::baked::decode_bands(&name, &bytes, 512).is_ok());
+        let ledger = c.ledger.clone();
+        drop(c);
+        assert_eq!(ledger.used(), 0);
+        name
+    };
+    let original = run("a", 5, 1);
+    for _ in 0..3 {
+        run("a", 5, 0);
+    }
+    store.0.lock().unwrap().remove(&original);
+    run("a", 5, 1);
+    store
+        .0
+        .lock()
+        .unwrap()
+        .insert(original.clone(), vec![1; 13]);
+    run("a", 5, 1);
+    assert_ne!(original, run("b", 5, 1));
+    assert_ne!(original, run("a", 6, 1));
+    run("a", 5, 0);
+}
+
+#[test]
+fn a_blocked_reader_skips_obsolete_queued_frames_and_recovers_the_next_window() {
+    use std::sync::{Mutex, mpsc};
+    use std::time::{Duration, Instant};
+    struct Slow {
+        names: mpsc::Sender<String>,
+        release: Mutex<mpsc::Receiver<()>>,
+        first: std::sync::atomic::AtomicBool,
+    }
+    impl disk::Store for Slow {
+        fn get(&self, name: &str) -> Option<Vec<u8>> {
+            self.names.send(name.to_owned()).unwrap();
+            if self.first.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                self.release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+            }
+            Some(crate::baked::encode(name, &[255; 512], 16))
+        }
+        fn put(&self, _: &str, _: &[u8]) -> bool {
+            panic!("valid file overwritten")
+        }
+    }
+    let gpu = renderer();
+    let format = gpu.target(16, 8).format();
+    let (names, rx) = mpsc::channel();
+    let (tx, release) = mpsc::channel();
+    let ledger = Arc::new(Ledger::new(1 << 20));
+    let mut c = FrameCache::new(ledger.clone());
+    c.keep_on_disk(
+        Arc::new(Slow {
+            names,
+            release: Mutex::new(release),
+            first: true.into(),
+        }),
+        "a",
+    );
+    c.verify_writes();
+    let place = |film: i64| Place {
+        film,
+        at: film as u64,
+    };
+    let file = |i| disk::name(c.place_key(place(i)), "a", 16, 8, format);
+    let expected: Vec<_> = (0..3).chain(16..29).map(file).collect();
+    c.playhead(0, 15);
+    for i in 0..16 {
+        c.want(place(i), (16, 8, format));
+    }
+    let first = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    for i in 1..=16 {
+        c.playhead(i, i + 15);
+    }
+    assert_eq!(c.stats().disk.pending_reads, 3);
+    for i in 16..32 {
+        c.want(place(i), (16, 8, format));
+    }
+    assert_eq!(c.stats().disk.pending_reads, 16);
+    tx.send(()).unwrap();
+    let until = Instant::now() + Duration::from_secs(3);
+    while c.reading_back() {
+        c.tend(&gpu);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        std::iter::once(first)
+            .chain(rx.try_iter())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(c.stats().disk.uploaded, 13);
+    assert_eq!(c.stats().disk.cancelled, 16);
+    for i in 0..29 {
+        assert_eq!(c.holds_place(place(i)), i >= 16);
+    }
+    drop(c);
+    assert_eq!(ledger.used(), 0);
+}
+
+#[test]
+fn a_small_folder_rechecks_pruned_files_before_repair() {
+    use disk::Store;
+    use std::time::{Duration, Instant, SystemTime};
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let dir = std::env::temp_dir().join(format!("moga-window-prune-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let make = |budget| Arc::new(disk::Folder::new(&dir, budget));
+    let mut c = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+    let name = disk::name(c.place_key(SEVEN), "a", 16, 8, gpu.target(16, 8).format());
+    let bytes = crate::baked::encode(&name, &[255; 512], 16);
+    let budget = bytes.len() as u64 * 3 / 2;
+    let store = make(budget);
+    assert!(store.put(&name, &bytes));
+    std::fs::File::options()
+        .write(true)
+        .open(dir.join(&name))
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    assert!(store.put("other.rgba.z", &bytes));
+    assert!(store.get(&name).is_none());
+    std::fs::File::options()
+        .write(true)
+        .open(dir.join("other.rgba.z"))
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    c.keep_on_disk(store.clone(), "a");
+    c.verify_writes();
+    at_place(
+        &mut c,
+        &mut gpu,
+        &mut painter,
+        &frame("#ffffff", None),
+        SEVEN,
+    );
+    let until = Instant::now() + Duration::from_secs(5);
+    while c.reading_back() || c.stats().disk.pending_writes > 0 || c.stats().disk.deferred > 0 {
+        c.tend(&gpu);
+        c.maintain(&gpu);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(c.stats().disk.written, 1);
+    assert!(crate::baked::decode_bands(&name, &store.get(&name).unwrap(), 512).is_ok());
+    assert!(store.get("other.rgba.z").is_none());
+    drop(c);
+    std::fs::remove_dir_all(dir).unwrap();
+}

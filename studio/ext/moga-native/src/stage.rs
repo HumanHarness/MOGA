@@ -1801,9 +1801,11 @@ impl GpuRenderer for Stage {
             let paused = (!self.playback.playing()).then(|| cache.place_key(place));
             cache.pause_reads(paused, move || waker.wake());
         }
+        cache.verify_writes();
         cache.playhead(film, (film + (fps * PREROLL).ceil() as i64).min(ends - 1));
         cache.give_way();
         cache.tend(gpu);
+        let redraw = Instant::now();
         let prims = if cache.show_place(gpu, place, frame.target()) {
             None
         } else {
@@ -1841,14 +1843,17 @@ impl GpuRenderer for Stage {
                     && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
-                if whole
+                if self.playback.playing()
+                    && whole
                     && prims.pictures.is_empty()
                     && prims
                         .ops
                         .iter()
                         .all(|op| matches!(op, moga_gpu::Op::Box(_)))
                 {
-                    cache.note_redraw(key, begun.elapsed());
+                    cache.note_redraw(key, redraw.elapsed());
+                } else {
+                    cache.end_simple_draws();
                 }
                 Some(prims)
             }

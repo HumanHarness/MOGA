@@ -336,6 +336,24 @@ ledger, with reads ranked ahead and writes later. A simple boxes-only redraw mea
 read, decode and upload submission can skip prefetch. Video, particles and effects keep their prefetch because
 CPU submission time alone can miss their cost. Count a successful read, upload and first use separately.
 
+A paused view asks once per place. When memory is tight it leaves those names in the same bounded queue
+without holding any read bytes. Registering a one-shot wake rechecks admission, covering a grant returned
+during registration. A charge or set-aside released, or a budget increase, wakes the view once enough space
+returns. The reader also wakes it after posting a result. A new paused place, resume, edit, stamp change or
+close retires the wait. The host needs no periodic timer for reads.
+
+On a fresh process a simple draw gives the first estimate for nearby unknown keys. Probe the next frame
+before filling the queue. Compare read, decode and upload against the draw measured after taking in reads.
+Refresh each side within 32 frames of continuous simple playback. A jump, edit or source change clears the
+local prediction. A draw with media or effects ends the run. Known places keep their own draw measurements.
+
+A playing window drops queued requests it has passed. Each read already running keeps its reservation
+until it returns. Before copying a redraw back, the Stage lets an outstanding read finish. For an unknown
+name it uses the same reader and memory grants to validate the file without uploading. The reader gives
+playback priority over these checks. A miss can start a copy while the texture remains resident. A full
+queue defers the check. Count validated files, copies started and confirmed writes separately. Reopening
+rechecks the files so a pruned or damaged file can be repaired.
+
 The writer waits for the map callback even after the GPU submission completes.
 Another thread polling the device can still be delivering that callback. The submission and callback share the
 five-second limit used for export readback. Each local frame GET or PUT also gets five seconds so a stalled
