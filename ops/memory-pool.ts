@@ -13,10 +13,9 @@
 //   are asked to, the lowest class and the largest first; a `now` borrowing (what a person's hand waits on) is granted
 //   from a small reserve past the pool rather than refused. A process borrows for the children it starts: their memory
 //   is its own holding.
-import { availableGiB, COST, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
+import { availableGiB, COST, MIB_PER_GIB, NOW_RESERVE_GIB, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
 import { claimMiB, countedMiB, holdingNow, others, othersMiB, reservedMiB } from './memory-ledger.ts';
 
-const MIB_PER_GIB = 1024;
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
 
 let held = 0;
@@ -41,9 +40,6 @@ function tryTake(n: number, budget = memoryBudget()) {
 export const CLASSES = ['now', 'ahead', 'asked', 'later', 'upkeep'] as const;
 export type MemoryClass = (typeof CLASSES)[number];
 const rank = (c: MemoryClass) => CLASSES.indexOf(c);
-/** What `now` borrowings may take past the pool, in GiB: enough for a panel or two to open under a person's hand. */
-export const NOW_RESERVE_GIB = 0.25;
-
 type Borrowing = { cls: MemoryClass; mib: number; giveBack?: () => void; asked: boolean };
 const borrowings = new Set<Borrowing>();
 /** MiB `now` borrowings hold past the pool. */

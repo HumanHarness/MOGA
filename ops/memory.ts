@@ -22,6 +22,9 @@ import { writeFileAtomic } from './write-atomic.ts';
 export const MEMORY_CAPS: readonly number[] = [0, 2, 4, 8, 16];
 /** GiB the Studio's window keeps out of the budget, so the interface stays quick while drawing runs. */
 export const UI_GIB = 1.5;
+export const MIB_PER_GIB = 1024;
+/** What `now` borrowings may take past the pool, in GiB: enough for a panel or two to open under a person's hand. */
+export const NOW_RESERVE_GIB = 0.25;
 /** What drawing takes, in GiB: once for the engine and browser, then for each page (a little over what was measured). */
 export const COST = { page: { base: 0.75, each: 0.2 }, stage: { base: 0, each: 1.25 } } as const;
 export type PageKind = keyof typeof COST;

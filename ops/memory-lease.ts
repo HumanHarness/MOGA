@@ -2,7 +2,8 @@
 import { Effect, Exit, Scope } from 'effect';
 import type { PageKind } from './memory.ts';
 import { takePages } from './memory-pool.ts';
-export { CLASSES, NOW_RESERVE_GIB, holdMemory, poolState, type MemoryClass } from './memory-pool.ts';
+export { NOW_RESERVE_GIB } from './memory.ts';
+export { CLASSES, holdMemory, poolState, type MemoryClass } from './memory-pool.ts';
 
 /** Up to `want` pages (or views) of `kind`: how many it may run, at least one, held until the scope closes. */
 export const leasePages = (kind: PageKind, want: number, budget?: number): Effect.Effect<number, never, Scope.Scope> =>
