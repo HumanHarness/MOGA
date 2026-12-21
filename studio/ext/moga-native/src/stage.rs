@@ -729,6 +729,8 @@ pub struct Stage {
     plays: u64,
     // Props can stay unchanged across a restart even though now() stopped at the end.
     requested_playing: bool,
+    /// A stopped play is opening its first frame. A seek during playback keeps its clock.
+    starting: bool,
     requested_t: f64,
     /// the Studio's newest frame request, answered with `shown` once a frame is drawn for it
     request: Option<i64>,
@@ -1156,6 +1158,41 @@ impl Stage {
         }
     }
 
+    fn tell_speaker(&mut self, t: f64, shown_at: Instant) {
+        // a machine with no output device reads no samples, and is not asked again each load
+        if self.speaker.as_ref().is_some_and(Speaker::silent) {
+            self.speaker = None;
+            self.mute = true;
+        }
+        if let Some(speaker) = &self.speaker {
+            // the sound plays on from where the film is now, held while paused, muted while exact playing is behind or
+            // slowed
+            speaker.at(
+                if self.playback.playing() {
+                    self.heard
+                } else {
+                    t
+                },
+                shown_at,
+                self.playback.playing(),
+                self.behind || self.slowed,
+            );
+            if self.playback.playing() && self.play_corrections.is_none() {
+                self.play_corrections = Some(speaker.corrections());
+            }
+        }
+    }
+
+    /// Opening clips, making the renderer and drawing the first image are startup
+    /// work. Start sound and picture together when that image can first be shown.
+    fn start_ready(&mut self, shown_at: Instant, clock: Duration, ready: Instant) -> Instant {
+        let at = shown_at.max(ready);
+        self.last_target = Some(at);
+        self.playback.follow(clock + (at - shown_at), self.heard);
+        self.tell_speaker(self.heard, at);
+        at
+    }
+
     fn display_time(
         &mut self,
         begun: Instant,
@@ -1319,7 +1356,7 @@ impl GpuRenderer for Stage {
                 self.plays = value.and_then(JsonValue::as_f64).unwrap_or(0.0) as u64;
                 if !self.playback.playing() {
                     self.playback.seek(self.requested_t);
-                    self.playback.set_playing(self.requested_playing);
+                    self.starting = self.playback.set_playing(self.requested_playing);
                 }
                 self.playback.restart();
                 self.last = None;
@@ -1400,6 +1437,7 @@ impl GpuRenderer for Stage {
                 let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
                 self.requested_playing = playing;
                 if self.playback.set_playing(playing) {
+                    self.starting = playing;
                     self.last = None;
                 }
             }
@@ -1430,27 +1468,9 @@ impl GpuRenderer for Stage {
             self.playback.follow(clock, heard);
         }
         let t = self.now(clock, &mut events);
-        // a machine with no output device reads no samples, and is not asked again each load
-        if self.speaker.as_ref().is_some_and(Speaker::silent) {
-            self.speaker = None;
-            self.mute = true;
-        }
-        if let Some(speaker) = &self.speaker {
-            // the sound plays on from where the film is now, held while paused, muted while exact playing is behind or
-            // slowed
-            speaker.at(
-                if self.playback.playing() {
-                    self.heard
-                } else {
-                    t
-                },
-                shown_at,
-                self.playback.playing(),
-                self.behind || self.slowed,
-            );
-            if self.playback.playing() && self.play_corrections.is_none() {
-                self.play_corrections = Some(speaker.corrections());
-            }
+        let starting = std::mem::take(&mut self.starting) && !exact && self.playback.playing();
+        if !starting {
+            self.tell_speaker(t, shown_at);
         }
         // a play stopped: how evenly its frames reached the screen, and how often the sound had to be moved to the
         // picture (#2226, #2227)
@@ -1555,7 +1575,9 @@ impl GpuRenderer for Stage {
                 }
                 return;
             }
-            self.stats.shown(film, shown_at);
+            if !starting {
+                self.stats.shown(film, shown_at);
+            }
             let mut time = json!({ "t": t, "viewpoint": self.seen_n, "plays": self.plays });
             if !self.follow.is_empty()
                 && let Ok(Step::Done(boxes)) = session.answer(
@@ -1773,6 +1795,10 @@ impl GpuRenderer for Stage {
                 }
             }
         }
+        if starting {
+            let at = self.start_ready(shown_at, clock, Instant::now());
+            self.stats.shown(film, at);
+        }
         // kept for a frame shown from the cache too: exact playing holds the film to the frame after it
         self.last = self
             .playback
@@ -1819,6 +1845,41 @@ fn clear(frame: &mut GpuFrame<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cold_play_starts_when_ready_then_follows_elapsed_time() {
+        for prediction in [None, Some(7), Some(180)] {
+            let mut stage = Stage::new();
+            let mut session = Session::new(false);
+            session.comp = format::compile(
+                r#"export default (<Composition id="c" width={40} height={40} fps={30} duration={80}></Composition>);"#,
+            )
+            .comp;
+            stage.shown = Some(Loaded {
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: true,
+            });
+            let origin = Instant::now();
+            let ms = Duration::from_millis;
+            stage.set_prop("t", Some(&json!(2.5)));
+            stage.set_prop("playing", Some(&json!(true)));
+            assert!(std::mem::take(&mut stage.starting));
+            let target = prediction.map(|n| origin + ms(n));
+            let (shown, clock) = stage.display_time(origin, ms(0), target, origin);
+            let mut events = vec![];
+            assert_eq!(stage.now(clock, &mut events), 2.5);
+            let ready = origin + ms(160);
+            let at = stage.start_ready(shown, clock, ready);
+            assert_eq!(at, ready.max(shown));
+            let start = at - origin;
+            assert_eq!(stage.now(start + ms(34), &mut events), 76. / 30.);
+            assert_eq!(stage.now(start + ms(170), &mut events), 80. / 30.);
+            stage.set_prop("t", Some(&json!(1.)));
+            assert!(!stage.starting);
+            assert_eq!(stage.now(start + ms(180), &mut events), 1.);
+        }
+    }
 
     #[test]
     fn a_wake_between_predictions_and_a_seek() {
