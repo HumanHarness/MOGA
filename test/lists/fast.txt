@@ -139,6 +139,7 @@ test/export-rpc.test.ts
 test/export-sound-monkey.test.ts
 test/export-sound.test.ts
 test/extension-access.test.ts
+test/extension-panel-budget.test.ts
 test/extension-panel-schedule.test.ts
 test/extension-panel.test.ts
 test/extensions.test.ts
@@ -330,6 +331,7 @@ test/perf-lint.test.ts
 test/performance-keys.test.ts
 test/pick-under.test.ts
 test/place-link.test.ts
+test/playbar.test.ts
 test/plays.test.ts
 test/pointing-words.test.ts
 test/pr-evidence.test.ts
