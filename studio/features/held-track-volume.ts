@@ -5,8 +5,7 @@ import { rpc } from '../api';
 import { scoped, type Win } from '../scope';
 import { refresh, tell, timelineComposition } from '../store';
 import { errorWords } from './error-words';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
+import { held, offstage, type Adapter } from './held-stage';
 import { rows } from './timeline-rows';
 
 /** The level held on each track's fader, by track id, shown at once on the fader. */
@@ -38,7 +37,7 @@ const forget = (track: string) =>
   });
 
 export function trackVolumeHeld(t: TrackVolume): Adapter {
-  return {
+  return offstage({
     key: `track-volume:${t.track}`,
     frame: { not: "a track's volume changes what is heard, never the picture: the stage has nothing to tune" },
     doc: () => untracked(rows)?.rows.find((r) => r.id === t.track)?.volume ?? 1,
@@ -52,7 +51,7 @@ export function trackVolumeHeld(t: TrackVolume): Adapter {
       if (untracked(volumeDrafts)[t.track] === v) forget(t.track);
     },
     undraw: () => forget(t.track),
-  };
+  });
 }
 
 /** What a fader shows now: the level held on it, or undefined for the track's own. */
