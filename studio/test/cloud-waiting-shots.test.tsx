@@ -10,13 +10,24 @@ const live = { room: 'pj-wait', state: 'live', rev: 42 };
 const states = {
   unconfirmed: { ...live, unconfirmed: ['compositions/intro.tsx'] },
   pending: { ...live, pending: ['compositions/intro.tsx', 'moga.json'] },
+  busy: { ...live, state: 'error', joining: true, error: 'Another process is syncing this copy.', code: 'sync/copy_busy' },
+  review: { ...live, fenced: [{ ask: 'a', chat: 'c', dir: '.moga/fenced/a', files: ['compositions/main.tsx'], review: ['compositions/main.tsx'] }] },
   access: { ...live, state: 'error', error: 'this project is not yours', code: 'sync/access_ended' },
   refused: { ...live, state: 'error', error: 'this project is not yours', code: 'sync/access_ended', pending: ['compositions/intro.tsx'] },
   offline: { ...live, state: 'offline', unconfirmed: ['compositions/intro.tsx'], pending: ['compositions/outro.tsx', 'TASTE.md'] },
   // an end-to-end encrypted project's media, with no key on this device: it waits for the key, not 待上传
   locked: { ...live, pending: ['media/launch.mp4', 'TASTE.md'], locked: ['media/launch.mp4'] },
 };
-const words = { unconfirmed: '待确认', pending: '待上传', access: '出错', refused: '出错', offline: '离线', locked: '待解锁' };
+const words = {
+  busy: '出错',
+  review: '检查文件',
+  unconfirmed: '待确认',
+  pending: '待上传',
+  access: '出错',
+  refused: '出错',
+  offline: '离线',
+  locked: '待解锁',
+};
 
 for (const [name, liveSync] of Object.entries(states) as [keyof typeof states, object][])
   for (const colorScheme of ['light', 'dark'] as const)
@@ -44,7 +55,12 @@ for (const [name, liveSync] of Object.entries(states) as [keyof typeof states, o
       // the room's refusal in the person's language, with what to do next, never its English
       if (name === 'access') expect(app.texts().some((t) => t.includes('not yours'))).toBe(false);
       // turned away for access: it asks again by itself, and 重新连接 asks now (#2042, a member added back)
-      expect(app.shows('id:cloud-reconnect')).toBe(name === 'access' || name === 'refused');
+      expect(app.shows('id:cloud-reconnect')).toBe(name === 'access' || name === 'refused' || name === 'busy');
+      if (name === 'busy') {
+        expect(app.texts().some((t) => t.includes('另一个进程正在同步此副本'))).toBe(true);
+        expect(app.texts().some((t) => t.includes('自动恢复同步'))).toBe(false);
+      }
+      if (name === 'review') expect(app.texts().some((t) => t.includes('.moga/fenced/a/compositions/main.tsx'))).toBe(true);
       if (name === 'access' || name === 'refused') expect(app.texts().some((t) => t.includes('通常 10 分钟内会自动恢复同步'))).toBe(true);
     }, 60000);
 

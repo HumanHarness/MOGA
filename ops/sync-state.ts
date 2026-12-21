@@ -31,10 +31,12 @@ export type SyncWord =
   | 'locked'
   | 'unconfirmed'
   | 'pending'
+  | 'review'
   | 'synced';
 
 export type SyncOverview = {
   state: SyncWord;
+  review?: string[];
   signedIn: boolean;
   /** the project is in the cloud and its copies are kept one (live sync) */
   live: boolean;
@@ -86,6 +88,8 @@ const NEXT: Record<SyncWord, string> = {
     'The project is end-to-end encrypted and this device has no key to it: its new media stays saved here, unsent, until the person unlocks this device with their recovery key (e2ee_unlock); then it goes by itself.',
   unconfirmed: 'Sent; waiting for the room to confirm. Nothing to do: it is never sent twice.',
   pending: 'Saved here; sent as soon as it can be. Nothing to do.',
+  review:
+    'The writer of some files could not be verified after an interrupted request. Review the local copies listed in review before restoring any edits. Move reviewed copies out of the folder and restart to dismiss this warning.',
   synced: 'The room has every change made here.',
 };
 /** Said after the next step when an undo or redo did not take (undoSkipped). */
@@ -98,6 +102,7 @@ const DROPPED_NEXT =
 const ERROR_NEXT: Partial<Record<ErrorCode, string>> = {
   'sync/access_ended':
     'This person has no access to sync the project (never given it, removed from its organization, or someone else’s). Its files stay here: they keep working on this device, or ask the owner to add them. Once added back, it usually syncs again by itself within 10 minutes (up to about 20 when the Hub misses the membership change), or at once when the person presses Reconnect in the cloud panel (live_sync_reconnect); what changed here meanwhile then syncs.',
+  'sync/copy_busy': 'Close the other process syncing this copy, then use live_sync_reconnect. This copy waits for a manual reconnect.',
   'sync/upgrade': 'This version of MOGA cannot read every file of the project: the person updates MOGA, and it syncs again.',
 };
 
@@ -118,6 +123,7 @@ function wordOf(s: CloudSyncStatus, l: On | null): SyncWord {
   if (l.locked?.length) return 'locked';
   if (l.unconfirmed?.length) return 'unconfirmed';
   if (l.pending?.length) return 'pending';
+  if (l.fenced?.some((entry) => entry.review?.length)) return 'review';
   return 'synced';
 }
 
@@ -130,8 +136,10 @@ export function syncOverview(s: CloudSyncStatus): SyncOverview {
   const error = l?.state === 'error' ? (isErrorCode(l.code) ? l.code : 'other') : undefined;
   const unsaved = s.local?.state === 'unsaved' ? (s.local.files ?? []) : undefined;
   const locked = l?.locked ?? [];
+  const review = l?.fenced?.flatMap((entry) => entry.review?.map((file) => entry.dir + '/' + file) ?? []);
   return {
     state,
+    ...(review?.length && { review }),
     signedIn: s.signedIn,
     live: !!l,
     pending: (l?.pending ?? []).filter((f) => !locked.includes(f)),

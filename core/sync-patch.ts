@@ -54,6 +54,7 @@ export type ToRoom =
    * reads changes to a prop-keyed array (`@<prop>`, sync.md#keyframes) */
   | (ProjectSupport & {
       t: 'hello';
+      keepUncertain?: true; // Keeps an uncertain first upload before accepting a snapshot.
       token?: string;
       /** a public link's token (hub/shares.ts): follow the project read-only, as anyone holding the link may */
       share?: string;
@@ -66,8 +67,7 @@ export type ToRoom =
       keys?: boolean;
       /** it reads items' birth stamps (BORN) and keeps them in its own changes */
       born?: boolean;
-      /** this process's id, new each start: a lease its device held under another process ended with that process
-       * (sync.md#chats) */
+      /** A new process id ends the previous process's lease (sync.md#chats). */
       proc?: string;
     })
   /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
@@ -149,13 +149,11 @@ export function presenceList(v: unknown): RoomPresence[] | null {
   return out;
 }
 /** A value a change set over a newer one another copy set while it was away; device: whose value it was; base: for a
- * curve, the one both sides edited (the room keeps it with the replaced value, so putting it back brings only the
- * stretches that clash; never passed on). */
+ * curve, the one both sides edited (kept by the room with the replaced value; never passed on). */
 export type Over = { file: string; path: Seg[]; device?: Device; base?: unknown };
-/** A value the room replaced whole with a change made without it (sync.md#offline), kept in the room's storage so the
- * value can be put back from any device, after a restart or on a new copy. value: what was there (absent: nothing);
- * base: for a curve, the one the replacing change was made on, so putting it back brings only the stretches that clash;
- * by: whose value it was; replacedBy: the device whose change replaced it; at: when (ms). */
+/** A value the room replaced whole with a change made without it (sync.md#offline), kept so it can be put back from any
+ * device. value: what was there (absent: nothing); base: for a curve, the one the replacing change was made on (putting
+ * it back brings only the stretches that clash); by: whose value it was; replacedBy: whose change replaced it; at: ms. */
 export type Kept = { id: string; file: string; path: Seg[]; value?: unknown; base?: unknown; rev: number; at: number; by?: Device; replacedBy?: Device };
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (removed
@@ -176,7 +174,8 @@ export type Applied = {
   settled?: string[];
 };
 /** What a room says to a copy. last: the last number of this copy's changes the room applied (a copy that said hello
- * with its id, sync.md#reconnect); keys: the room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). */
+ * with its id, sync.md#reconnect); fence: the highest it ignores, when past the copy's own (numbered after it); keys: the
+ * room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). ignored: change `seq` was not applied. */
 export type FromRoom =
   | {
       t: 'state';
@@ -197,6 +196,7 @@ export type FromRoom =
       forgot?: true;
       /** every value the room keeps to put back (sync.md#offline): a room from before says none */
       kept?: Kept[];
+      fence?: number;
     }
   | {
       t: 'catchup';
@@ -204,6 +204,7 @@ export type FromRoom =
       rev: number;
       applied: Applied[];
       last?: number;
+      fence?: number;
       keys?: true;
       kept?: Kept[];
     }
@@ -231,12 +232,13 @@ export type FromRoom =
   | { t: 'lease'; id: string; why: LeaseWhy }
   /** this copy's change (seq) carried a lease that is not current: the room applied none of it */
   | { t: 'fenced'; seq: number; id: string; why: LeaseWhy }
+  | { t: 'ignored'; seq: number; fence: number }
   /** who is on the project on another copy's device (an empty list: that copy left) */
   | { t: 'presence'; by: string; device?: string; list: RoomPresence[]; fresh?: true }
   // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own.
   // retry: the room failed while applying this copy's change and applied none of it; the copy says hello again (its
   // answer says so) and sends what is still changed here. access, upgrade: ops/sync-kinds.ts ACCESS_ENDED, UPGRADE
-  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' | 'retry' | 'access' | 'upgrade' }
+  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' | 'retry' | 'access' | 'upgrade' | 'busy' }
   /** this copy only views now (limit: the plan's devices, all editing; moved: the same sign-in took it over from
    * another network, hub/room-seat.ts takenOver), or edits again (null) */
   | { t: 'read'; limit: number | null; moved?: true };
@@ -702,8 +704,7 @@ export function applyAll(files: Files, changes: Change[], options?: { published?
  * needs to). value: the item as added, by which it is known (its id aside). */
 export type Moved = { file: string; path: Seg[]; from: string; to: string; value: Record<string, unknown> };
 
-/** The id the item an add put in has in these files, known by its content (its own id first); undefined when not
- * there. */
+/** The id the item an add put in has in these files, known by its content (its own id first); undefined if not there. */
 function addedAt(files: Files, c: Change): string | undefined {
   if (!('value' in c) || !c.add || !isObj(c.value)) return undefined;
   const holder = valueAt(files[c.file], c.path.slice(0, -1));
@@ -770,8 +771,7 @@ export const hasTsxParser = () => tsxParser !== null;
 
 /** A file's value from its bytes: JSON for `.json` (its text when it does not parse); a composition's TSX as its tree
  * (its text when it does not parse, which live sync holds back: ops/live-tsx.ts); text otherwise. */
-/** Whether sync reads a file as JSON (parseFile): a `.json` file, not one of a package's or a branch's. Its value is its
- * text only when it does not parse. */
+/** Whether sync reads a file as JSON (parseFile): a `.json` file, not a package's or a branch's (text if it does not parse). */
 export function jsonDocument(path: string): boolean {
   return path.endsWith('.json') && !inPackage(path) && !branchHash(path.slice(path.lastIndexOf('/.branches/') + 1));
 }

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Agreed, type CopyRecord, type Socket, type SyncStatus } from '../ops/live-sync.ts';
 import { F, memoryRoom, project, settle, write } from './live-room.ts';
+import { addSink, type Entry } from '../core/log.ts';
 
 const start = { meta: { title: 'Launch' }, scenes: [{ id: 's1', layers: [] as unknown[] }] };
 type Comp = typeof start;
@@ -218,4 +219,58 @@ test('edited while it was not running and started again offline: the edit is pen
     'joined, the edit is said waiting until sent',
   );
   back.stop();
+});
+
+// UAT (#2042): a copy force-quit and opened again took about 68 s to sync, its socket open and silent for 71 s. The
+// room had fenced numbers past the copy's own (hub/room.ts change: a number at or below the fence answered nothing),
+// so its next change waited ANSWER_MS for an answer that never came, then said hello again. Here the fence is raised by
+// a second process said to be the same copy (the app's earlier process still running, or a kept record behind the room).
+test('a fence past the copy’s own numbers: its next change is answered at once, not after ANSWER_MS', async () => {
+  const room = memoryRoom();
+  const { one, b, two } = await setup(room, 'restart-fence', true);
+  title(two, 'Zero');
+  await idle(one, two);
+  assert.ok(b.kept.copy, 'the copy keeps who it is');
+  // another process as the same copy: the same kept record, its own folder
+  const other = device(room, project({ 'moga.json': { name: 'empty' } }), 'restart-fence', true);
+  other.kept.copy = structuredClone(b.kept.copy);
+  const twin = other.run();
+  await idle(one, two, twin);
+  title(twin, 'One'); // raises the room's fence for this id past what `two` numbered
+  await idle(one, two, twin);
+  assert.equal(applications(room, 'One'), 1);
+  const steps: Entry[] = [];
+  const stop = addSink((e) => e.ev.startsWith('sync.') && steps.push(e));
+  title(two, 'Two');
+  await idle(one, two, twin);
+  stop();
+  assert.equal(applications(room, 'Two'), 1, 'answered and sent again under a number past the fence, well before ANSWER_MS');
+  // the step log says where the time went: the change, the room ignoring its number, the change again and its answer
+  const said = steps.filter((e) => e.data?.room === 'restart-fence').map((e) => e.ev);
+  assert.deepEqual(said.slice(0, 4), ['sync.change', 'sync.ignored', 'sync.change', 'sync.answered']);
+  assert.equal(read(one).meta.title, 'Two');
+  one.stop();
+  two.stop();
+  twin.stop();
+});
+
+test('a failed copy save stops the send and reconnect retries the pending edit', async (t) => {
+  const room = memoryRoom();
+  let full = true;
+  const c = new LiveSync(project({ [F]: start }), 'failed-save', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    keep: async () => {
+      if (full) throw Error('disk full');
+    },
+  }).start();
+  t.after(() => c.stop());
+  await idle(c);
+  assert.equal(c.state, 'error');
+  assert.equal(room.saved.files[F], undefined);
+  full = false;
+  c.rejoin();
+  await idle(c);
+  assert.partialDeepStrictEqual(room.saved.files[F], start);
 });

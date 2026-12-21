@@ -29,7 +29,8 @@ export const tempBeside = (file: string) => `${file}.moga-${pid()}-${Math.random
 let ownPid: number | undefined;
 const pid = () => (Number.isInteger(process.pid) && process.pid > 0 ? process.pid : (ownPid ??= 1 + Math.floor(Math.random() * 0x7ffffffe)));
 
-export function writeFileAtomic(file: string, data: string | Buffer, options: { mode?: number } = {}) {
+type WriteOptions = { mode?: number; durable?: boolean };
+export function writeFileAtomic(file: string, data: string | Buffer, options: WriteOptions = {}) {
   write(file, data, options);
   // a listener's timers and callbacks are not part of the change that wrote: a write they make after it ended is not
   // kept as its own (ops/history.ts around)
@@ -37,10 +38,10 @@ export function writeFileAtomic(file: string, data: string | Buffer, options: { 
     for (const f of atomicWrites) f(file);
   });
 }
-function write(file: string, data: string | Buffer, options: { mode?: number }) {
+function write(file: string, data: string | Buffer, options: WriteOptions) {
   const tmp = tempBeside(file);
   try {
-    fs.writeFileSync(tmp, data, options);
+    fs.writeFileSync(tmp, data, options.durable ? { mode: options.mode, flush: true } : options);
     const keep = beforeReplace.getStore();
     if (keep) {
       // a change history records: the body is on the disk before the rename points the file at it, or a power cut
@@ -62,7 +63,7 @@ function write(file: string, data: string | Buffer, options: { mode?: number }) 
     try {
       renameWhenFree(tmp, file);
     } catch (e) {
-      if (keep || !refused(e)) throw e;
+      if (options.durable || keep || !refused(e)) throw e;
       fs.rmSync(tmp, { force: true });
       inPlace(file, data, options);
     }
