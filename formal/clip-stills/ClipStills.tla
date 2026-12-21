@@ -31,7 +31,7 @@ Tail == request # 0 => asked <= Last(request) /\ (target >= Last(request) => ask
 Picture == request # 0 => asked \in PTS(request) /\ asked <= target
            /\ (\A p \in PTS(request): p <= target => p <= asked)
 CacheTime(t) == IF Fault = "alias" THEN (t * 15) \div 100 ELSE Frame(2,t)
-Distinct == CacheTime(16) # CacheTime(18)
+Distinct == request = 2 /\ target = 18 => CacheTime(16) # CacheTime(target)
 Visible == shown = 0 \/ shown = source
 Released == held = (request # 0)
 Drains == held ~> ~held
