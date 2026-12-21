@@ -10,6 +10,7 @@ import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { isDiscrete, trackKind } from './tsx-inputs.ts';
 import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { sourceOf, textSource, valueAt, valueOf, type Stop } from './tsx-values.ts';
+import { shiftSource, splitMotion } from './tsx-split.ts';
 import type { Refusal } from './error-code.ts';
 
 /** One timeline edit. Times are seconds on the composition's clock; `by` is signed seconds. */
@@ -164,14 +165,16 @@ export function playedIn(el: TsxEl, attrs: Record<string, string>, by: number): 
 
 /** The element's children each started `by` seconds later on its clock: when its own start moves by -`by`, what it
  * holds stays at its time. A layer's nodes, and what has no start written, have their keyframes moved instead. */
-function shiftChildren(el: TsxEl, by: number): TsxEl[] {
+function shiftChildren(el: TsxEl, by: number, onSharedClock?: (child: TsxEl, attrs: Record<string, string>) => void): TsxEl[] {
   if (playsIn(el) && el.tag !== 'Video' && el.tag !== 'Audio' && el.tag !== 'Html') return el.children;
   // a remapped time says the second its children play at, and its keys move with it: they stay where they are on it
   if (el.attrs.time !== undefined) return el.children;
   return el.children.map((c) => {
     const s = numberOf(c, 'start');
     if (el.tag === 'Layer' || (s === undefined && c.attrs.duration === undefined && !playsIn(c))) {
-      return { ...c, attrs: shiftKeys(c, by), children: shiftChildren(c, by) };
+      const attrs = shiftKeys(c, by);
+      onSharedClock?.(c, attrs);
+      return { ...c, attrs, children: shiftChildren(c, by, onSharedClock) };
     }
     if (typeof s !== 'number' && s !== undefined) return c;
     // a clip or a sound that would start before its parent does is shown from further in
@@ -245,6 +248,13 @@ function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritte
   return { ok: true, tree: { ...tree, root } };
 }
 
+export const isTrackTree = (tree: TsxTree): boolean => {
+  const src = tree.root[0]?.attrs.timeline;
+  if (src === undefined) return false;
+  const v = valueOf(src);
+  return v.kind === 'text' && v.text === 'tracks';
+};
+
 function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWritten {
   const f = found(tree, [e.element]);
   if ('why' in f) return refuse(f);
@@ -260,13 +270,27 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const id = e.id ?? freeId(el.id, taken);
   if (taken.has(id)) return refuse(`\`${id}\` is taken`);
   const cut = e.at - w.start;
-  const head: TsxEl = { ...el, attrs: { ...el.attrs, duration: clipTime(el, cut) } };
-  const tailAttrs = playedIn(el, shiftKeys(el, -cut), cut);
+  // Track edits retain the handles beyond each edge for later trims. A layer splits its own animation and its nodes'.
+  const layer = !isTrackTree(tree);
+  const time = (n: number) => (layer ? `{${n}}` : clipTime(el, n));
+  const nodes = layer && el.tag !== 'Group' && el.attrs.time === undefined;
+  const parts = layer ? splitMotion(el, cut, nodes) : ([el, { ...el, attrs: shiftKeys(el, -cut) }] as const);
+  if ('why' in parts) return refuse(parts);
+  const [first, second] = parts;
+  const head: TsxEl = { ...first, attrs: { ...first.attrs, duration: time(cut) } };
+  const tailAttrs = playedIn(el, second.attrs, cut);
   if ('why' in tailAttrs) return refuse(tailAttrs.why as string);
-  tailAttrs.start = clipTime(el, e.at - w.parentStart);
-  if (el.attrs.duration !== undefined) tailAttrs.duration = clipTime(el, end - e.at);
+  tailAttrs.start = time(e.at - w.parentStart);
+  if (el.attrs.duration !== undefined) tailAttrs.duration = time(end - e.at);
   // its children keep their ids: they are told apart by their path (core/tsx-attr.ts findElement)
-  const tail: TsxEl = { ...el, id, attrs: tailAttrs, children: shiftChildren(el, -cut) };
+  // Untimed children of a group also read its clock. A timed child's start already moved instead.
+  let failure: { why: string } | undefined;
+  const retime = (child: TsxEl, attrs: Record<string, string>) => {
+    for (const [name, src] of Object.entries(child.attrs)) if (valueOf(src).kind === 'source') failure ??= shiftSource(attrs, child.id, name, src, cut);
+  };
+  const children = nodes ? second.children : shiftChildren(el, -cut, layer ? retime : undefined);
+  if (failure) return refuse(failure);
+  const tail: TsxEl = { ...el, id, attrs: tailAttrs, children };
   const place = (list: TsxEl[]) => list.flatMap((c) => (c.id === el.id ? [head, tail] : [c]));
   const root = parent.length ? swapAt(tree.root, parent, (p) => ({ ...p, children: place(p.children) })) : place(tree.root);
   return { ok: true, tree: { ...tree, root } };

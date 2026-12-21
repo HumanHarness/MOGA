@@ -2,6 +2,7 @@
 // element's children under it, shown while it is open (its chevron, `opened` in timeline-rows.ts, the same press that
 // shows its values). A layer's nodes come in the order they are written, as its nodes run down to its Output; any other
 // element's children come top first, as they are drawn. Pure: timeline-group.tsx arrange() lays the panel out with it.
+import { textSource } from '../../core/tsx-values.ts';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 
 /** How far a row of a composition in TSX, and its value rows, step in for each element it is in. */
@@ -54,5 +55,5 @@ export function tsxKeyToggle(
 ): { op: 'set_param'; input: { t: number; value?: unknown; remove?: true } } | { op: 'set_tsx_attr'; value: string } {
   if (!here) return { op: 'set_param', input: { t, value: now } };
   if (stops.length > 1) return { op: 'set_param', input: { t: here.t, remove: true } };
-  return { op: 'set_tsx_attr', value: typeof here.v === 'number' ? `{${here.v}}` : JSON.stringify(here.v) };
+  return { op: 'set_tsx_attr', value: typeof here.v === 'string' ? textSource(here.v) : `{${here.v}}` };
 }

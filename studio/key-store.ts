@@ -2,6 +2,7 @@
 // on this device, and the keys an action has in a scope now (key-presets.ts says how they combine; shortcuts.ts binds
 // them).
 import { keymap, platform, signal, Storage } from 'nsh';
+import { t as tr } from 'nsh/i18n';
 import MOGA_KEYS from './presets/keys/moga.json';
 import RESOLVE_KEYS from './presets/keys/resolve.json';
 import PREMIERE_KEYS from './presets/keys/premiere.json';
@@ -89,4 +90,10 @@ export function keysHere(id: string): string {
   const has = scopesOfAction(id);
   const s = scopesNow().find((x) => has.includes(x)) ?? has[0];
   return (s && shown(keysAt(s, id))) || '';
+}
+
+/** A tooltip names the action even when the person has cleared its keys. */
+export function withKeys(label: string, id: string) {
+  const keys = keysHere(id);
+  return keys ? tr('preview.with_keys', { label, keys }) : label;
 }

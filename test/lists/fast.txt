@@ -48,6 +48,7 @@ test/chat-turn-rpc.test.ts
 test/chat.test.ts
 test/clip-stills.test.ts
 test/cloud-cover.test.ts
+test/cloud-fetch.test.ts
 test/cloud-files.test.ts
 test/cloud-parallel.test.ts
 test/cloud-projects-rpc.test.ts
@@ -102,12 +103,15 @@ test/diagnostics-rpc.test.ts
 test/disk-total.test.ts
 test/doctor.test.ts
 test/documents.test.ts
+test/download-group.test.ts
+test/download-queue.test.ts
 test/download.test.ts
 test/duck.test.ts
 test/e2ee-devices.test.ts
 test/e2ee-live.test.ts
 test/e2ee-locked.test.ts
 test/e2ee.test.ts
+test/edge-follow.test.ts
 test/edit-rpc.test.ts
 test/effect-presets.test.ts
 test/effects-lint.test.ts
@@ -194,6 +198,7 @@ test/hub-counts.test.ts
 test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
+test/hub-org-ending.test.ts
 test/hub-org-hand.test.ts
 test/hub-org-paging.test.ts
 test/hub-orgs.test.ts
@@ -220,12 +225,14 @@ test/isolate.test.ts
 test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
+test/key-toggle-monkey.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
 test/large-project-sync.test.ts
 test/launch.test.ts
 test/layer-cst.test.ts
+test/layer-edits-monkey.test.ts
 test/layer-log.test.ts
 test/layer-package.test.ts
 test/ledger.test.ts
@@ -390,6 +397,7 @@ test/server-unblocked.test.ts
 test/settings-rpc.test.ts
 test/setup-nsh.test.ts
 test/sfx.test.ts
+test/shape-tool-monkey.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
 test/sound-heard.test.ts
@@ -417,6 +425,7 @@ test/take-recording.test.ts
 test/test-lists.test.ts
 test/test-temp.test.ts
 test/text-animator.test.ts
+test/text-effects-monkey.test.ts
 test/time-view.test.ts
 test/timeline-add.test.ts
 test/timeline-audio.test.ts
@@ -504,6 +513,7 @@ test/version-grid-time.test.ts
 test/video-sound.test.ts
 test/viewpoint-monkey.test.ts
 test/wait-feedback.test.ts
+test/watch-download.test.ts
 test/waveform.test.ts
 test/web-alive.test.ts
 test/web-async-hooks.test.ts

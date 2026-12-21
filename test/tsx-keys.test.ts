@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { keyEdit, keyCounts, propertyControl, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
+import { keyEdit, keyCounts, editParamKeys, propertyControl, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
 import { sourceOf, valueAt, valueOf, type Stop } from '../core/tsx-values.ts';
 
 const FILE = `export default (
@@ -277,4 +277,70 @@ test('TSX fields keep numeric entry alongside declared and inferred sliders', ()
   assert.equal(editor('x', '{20}').field, 'number');
   assert.equal(editor('fill', '"#222222"').field, 'color');
   assert.equal(editor('muted', '{true}').field, 'boolean');
+});
+
+test('unwritten layer values can take a first key, while fixed values and expressions stay out', () => {
+  const tree = parseTsx(`export default (
+    <Composition id="film" width={720} height={480} fps={30} duration={4}>
+      <Text id="title" text="Hi" weight={500} rotate={t => t * 90} />
+      <Layer id="card"><Rect id="plate" w={20} h={30} /><Draw id="draw" in={[ref("plate")]} /><Output id="out" in={ref("draw")} /></Layer>
+      <Video id="movie" src="movie.mp4" fadeIn={0.2} pitch="shift" />
+      <Image id="photo" src="photo.jpg" />
+      <Audio id="song" src="song.wav" />
+      <Group id="group" />
+      <Grade id="grade" />
+      <Adjustment id="adjust" />
+      <Camera id="cam" lens="50mm" shutter={90} />
+      <Null id="rig" />
+    </Composition>
+  );`);
+  const all = tsxParams('film', tree, true);
+  const byName = new Map(all.params.map((p) => [p.name, p]));
+  for (const [name, value] of Object.entries({
+    'title/opacity': 1,
+    'title/scale': 1,
+    'title/scaleX': 1,
+    'title/size': 48,
+    'title/z': 0,
+    'card/opacity': 1,
+    'card/plate/opacity': 1,
+    'movie/opacity': 1,
+    'movie/volume': 1,
+    'photo/opacity': 1,
+    'song/volume': 1,
+    'song/speed': 1,
+    'group/opacity': 1,
+    'grade/opacity': 1,
+    'adjust/opacity': 1,
+    'cam/zoom': 1,
+    'cam/lens': 1000,
+    'cam/focusDistance': 1000,
+    'rig/rotateY': 0,
+  })) {
+    const p = byName.get(name);
+    assert.ok(p?.keyable, name);
+    assert.equal(p.value, value, name);
+    assert.deepEqual(p.stops, []);
+  }
+  for (const name of ['title/weight', 'title/rotate', 'movie/fadeIn', 'movie/pitch', 'song/opacity', 'cam/shutter', 'rig/opacity', 'card/draw/opacity'])
+    assert.ok(!byName.get(name)?.keyable, name);
+  assert.deepEqual(tsxParams('film', tree).params, []);
+});
+
+test('an effect default starts its curve on the sound clock and fixed choices have no toggle', async () => {
+  const { soundEffectKinds } = await import('../ops/tsx-compile.ts');
+  const tree = parseTsx(`export default (
+    <Composition id="film" width={640} height={360} fps={30} duration={4}>
+      <Audio id="voice" src="a.wav" start={1}><Eq id="eq" /></Audio>
+    </Composition>
+  );`);
+  const out = tsxParams('film', tree, true, undefined, await soundEffectKinds());
+  const eq = out.params.find((p) => p.name === 'voice/eq/frequency');
+  assert.ok(eq?.keyable);
+  assert.equal(eq.value, 1000);
+  assert.equal(out.params.find((p) => p.name === 'voice/eq/shape')?.keyable, false);
+  const add = editParamKeys(eq, undefined, { t: 1.5, value: eq.value }, out.fps);
+  assert.ok('src' in add);
+  assert.deepEqual(keys(add.src), [{ at: 0.5, value: 1000 }]);
+  assert.deepEqual(editParamKeys(eq, add.src, { t: 1.5, remove: true }, out.fps), { src: '{1000}' });
 });

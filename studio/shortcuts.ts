@@ -1,18 +1,14 @@
 // Keyboard shortcuts: one set for the window that has the focus, each one changeable in Settings. Each key applies
 // everywhere, on a track composition, on a layer composition or over the graph view (key-presets.ts), and a scope's
 // keys come from the preset chosen for it (MOGA's, DaVinci Resolve's, Premiere Pro's or After Effects',
-// presets/keys/*.json) with the person's own on top. The preview here is
-// for watching and commenting, not for moving things, so the keys play, step, jump, pick a stretch and comment on it
-// (an editor's cut, trim and move keys have nothing to do here). Defaults follow common editors: Space plays, the
-// arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, C comments on the frame
-// and Shift+C quotes it. The one edit is Delete (Backspace), which takes what is picked out, as its right-click menu
-// does, undone by ⌘Z.
+// presets/keys/*.json) with the person's own on top.
 import { effect, keymap, signal, Storage } from 'nsh';
 import { actionsIn, normal, slot, type Action, type Scope } from './key-presets';
 import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
 import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
 import { rpc } from './api';
 import { paramWrites } from './timeline-read';
@@ -41,17 +37,18 @@ import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
-import { deletePickedKeys, keyPicked, pasteKeys } from './features/held-picked';
+import { deletePickedKeys, keyPicked } from './features/held-picked';
 import { cameraCuts } from './features/timeline-rows';
 import { closePickedGap, toggleMagnetic } from './features/timeline-gaps';
 import { moveLayer, moveToPlayhead, splitPicked, trimToPlayhead } from './features/timeline-split';
 import { shuttleBack, shuttleForward, shuttleStop } from './features/shuttle';
 import { TRACK_ACTIONS } from './track-actions';
-import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
+import { duplicatePicked } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
 import { nextCameraTool, selectTool } from './features/camera-tool';
+import { edgePreview } from './features/timeline-edge-follow';
 import { setParamsView, snapping } from './features/params';
 import { centrePicked, fitPicked } from './features/transform-box';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
@@ -63,6 +60,7 @@ import { graphHere, toggleCut } from './features/graph-tools';
 
 export type { Action } from './key-presets';
 
+const deleteSelection = () => void (undoPoint() || deleteFocusedKey() || deletePickedKeys() || closePickedGap() || deletePicked());
 const fps = () => timeline()?.fps ?? 30;
 const end = () => timeline()?.duration ?? 0;
 /** Moves the playhead to a frame, kept inside the film. */
@@ -426,7 +424,14 @@ export const ACTIONS: Action[] = [
     // the Mac's delete key (Backspace elsewhere): the keyframe picked out on the play bar goes (key-edit.ts), else the
     // keyframes picked on the timeline (held-picked.ts), else what is picked leaves the composition; one undo brings it
     // back
-    run: () => void (undoPoint() || deleteFocusedKey() || deletePickedKeys() || closePickedGap() || deletePicked()),
+    run: deleteSelection,
+  },
+  {
+    id: 'forward-delete',
+    get label() {
+      return tr('shortcut.delete');
+    },
+    run: deleteSelection,
   },
   {
     id: 'ripple-delete',
@@ -490,6 +495,13 @@ export const ACTIONS: Action[] = [
     run: () => void splitPicked(),
   },
   {
+    id: 'split-alternate',
+    get label() {
+      return tr('shortcut.split');
+    },
+    run: () => void splitPicked(),
+  },
+  {
     id: 'duplicate',
     get label() {
       return tr('shortcut.duplicate');
@@ -512,23 +524,6 @@ export const ACTIONS: Action[] = [
     },
     // the picked layers' group layer taken away, the layers left where they are
     run: () => void ungroupPicked(),
-  },
-  {
-    id: 'copy',
-    get label() {
-      return tr('shortcut.copy');
-    },
-    // the picked keyframes, else what is picked, kept for ⌘V (timeline-paste.ts); text selected on the page still copies
-    passThrough: true,
-    run: () => void copyPicked(),
-  },
-  {
-    id: 'paste-keys',
-    get label() {
-      return tr('shortcut.paste_keys');
-    },
-    // the keyframes copied, else the elements copied, at the playhead (held-picked.ts, timeline-paste.ts)
-    run: () => void (pasteKeys() || pasteElements()),
   },
   {
     id: 'shape-tool',
@@ -595,7 +590,7 @@ export const ACTIONS: Action[] = [
     run: () => {
       // a gesture on the frame (a camera drag or the wheel's dolly, the transform box's drag, a stroke, a marquee) is
       // let go first, writing nothing, then the pick (docs/decisions/timeline.md §7.6; features/frame-gesture.ts)
-      if (cancelGesture()) return;
+      if (edgePreview().blur() || cancelGesture()) return;
       // the words opened on a pick close first, leaving the pick
       if (finishPen()) return;
       if (subject()) subject.set(null);
@@ -646,6 +641,15 @@ export const ACTIONS: Action[] = [
         },
       ] satisfies Action[])
     : []),
+  {
+    id: 'new-composition',
+    get label() {
+      return tr('preview.new_composition');
+    },
+    run: () => {
+      if (free()) openNewComposition();
+    },
+  },
   {
     // a start screen in a window of its own: a project to open there, or a new one (not on the web: one window)
     id: 'new-window',

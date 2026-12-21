@@ -191,3 +191,9 @@ test('the CI sync groups run every TLC config once with its original module and 
   );
   assert.deepEqual(groups.flatMap((g) => plan(g)).sort(), all.sort());
 });
+
+test('streamed downloads and placement select the sync model', () => {
+  for (const file of ['ops/download.ts', 'ops/chunk-fetch.ts', 'ops/cloud-fetch.ts', 'ops/write-atomic.ts']) {
+    assert.ok(reachesFormal([file]).includes('sync'), file);
+  }
+});
