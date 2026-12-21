@@ -13,7 +13,12 @@ test('the benchmark sees a still decoded before insertion and refuses a hidden t
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="blue"/></svg>',
     }),
   );
-  await page.setContent('<div data-layer="t0"><img></div><div data-layer="t1" hidden><img></div>');
+  await page.setContent(`
+    <div data-layer="t0"><img></div>
+    <div data-layer="t1" hidden><img></div>
+    <div data-layer="t2" style="visibility:hidden"><img></div>
+    <div data-layer="t3" style="opacity:0"><img></div>
+  `);
   await page.evaluate(async () => {
     const replacements = await Promise.all(
       Array.from(document.images, async (img, i) => {
@@ -34,5 +39,5 @@ test('the benchmark sees a still decoded before insertion and refuses a hidden t
   const r = await page.evaluate(observePlayback, { secs: 0.15, fps: 30 });
   assert.deepEqual(r.shown, { t0: 1 });
   assert.equal(r.lag.length, 1);
-  assert.throws(() => playbackMetrics('two layers', 2, r), /no frames shown on t1/);
+  assert.throws(() => playbackMetrics('four layers', 4, r), /no frames shown on t1, t2, t3/);
 });

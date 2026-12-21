@@ -50,6 +50,7 @@ export function windowsTree(root: number) {
 // Sum deltas while each child is alive. Subtracting two tree totals loses the CPU of children that exited.
 export function windowsUsage() {
   let last = windowsTree(process.pid);
+  const start = performance.now();
   let seconds = 0;
   return () => {
     const tree = windowsTree(process.pid);
@@ -60,6 +61,6 @@ export function windowsUsage() {
       seconds += row.cpu - (old?.created === row.created ? old.cpu : 0);
     }
     last = tree;
-    return { rss: bytes / 1048576, seconds };
+    return { rss: bytes / 1048576, seconds, cores: seconds / ((performance.now() - start) / 1000) };
   };
 }

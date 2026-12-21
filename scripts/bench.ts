@@ -85,7 +85,7 @@ async function sampled<T>(work: () => Promise<T>): Promise<{ value: T; seconds: 
       value,
       seconds: +seconds.toFixed(2),
       peakMB: Math.round(Math.max(peak, end?.rss ?? 0)),
-      cpu: Math.round(end ? (end.seconds * 100) / seconds : cpus.reduce((a, b) => a + b, 0) / Math.max(1, cpus.length)),
+      cpu: Math.round(end ? end.cores * 100 : cpus.reduce((a, b) => a + b, 0) / Math.max(1, cpus.length)),
     };
   } finally {
     clearInterval(timer);
@@ -372,7 +372,8 @@ async function playback(browser: import('playwright').Browser, port: number) {
       const sample = usage && setInterval(usage, 250);
       const playbackRun = page.evaluate(observePlayback, { secs: SECONDS, fps: f.fps });
       const r = await playbackRun.finally(() => clearInterval(sample));
-      const cores = (usage ? usage().seconds : cpuOf(process.pid) - before) / r.wall;
+      // The Windows snapshots also span the decoder warmup before the playback clock starts.
+      const cores = usage ? usage().cores : (cpuOf(process.pid) - before) / r.wall;
       await page.close();
       const key = `playback.${f.name}.${n}`;
       console.log(key, 'frames shown per track', r.shown);

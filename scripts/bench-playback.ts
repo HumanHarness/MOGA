@@ -2,11 +2,10 @@ type Playback = { shown: Record<string, number>; lag: number[]; wall: number };
 
 export function playbackMetrics(key: string, tracks: number, { shown, lag, wall }: Playback) {
   if (!Number.isFinite(wall) || wall <= 0) throw new Error(`${key}: invalid duration`);
-  const per = Array.from({ length: tracks }, (_, k) => {
-    const count = shown[`t${k}`];
-    if (!Number.isSafeInteger(count) || count <= 0) throw new Error(`${key}: no frames shown on t${k}, refusing baseline`);
-    return count / wall;
-  });
+  const ids = Array.from({ length: tracks }, (_, k) => `t${k}`);
+  const missing = ids.filter((id) => !Number.isSafeInteger(shown[id]) || shown[id] <= 0);
+  if (missing.length) throw new Error(`${key}: no frames shown on ${missing.join(', ')}, refusing baseline`);
+  const per = ids.map((id) => shown[id] / wall);
   if (!lag.length || !lag.every(Number.isFinite)) throw new Error(`${key}: missing or invalid lag samples`);
   const sorted = lag.map(Math.abs).sort((a, b) => a - b);
   return {
@@ -23,6 +22,7 @@ export async function observePlayback({ secs, fps }: { secs: number; fps: number
   const lag: number[] = [];
   let t0 = 0;
   const clock = () => (performance.now() - t0) / 1000;
+  const visible = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const seen = (layer: string, frame: number) => {
     if (!t0) return;
     shown[layer] = (shown[layer] || 0) + 1;
@@ -33,7 +33,7 @@ export async function observePlayback({ secs, fps }: { secs: number; fps: number
   const stills = new MutationObserver((records) => {
     for (const record of records)
       for (const img of record.addedNodes) {
-        if (!(img instanceof HTMLImageElement) || !img.naturalWidth || !img.checkVisibility()) continue;
+        if (!(img instanceof HTMLImageElement) || !img.naturalWidth || !visible(img)) continue;
         const m = /[?&]n=(\d+)/.exec(img.src);
         const layer = img.closest<HTMLElement>('[data-layer]')?.dataset.layer;
         if (layer && m) seen(layer, +m[1]);
@@ -46,7 +46,7 @@ export async function observePlayback({ secs, fps }: { secs: number; fps: number
       (v as any).__seen = true;
       const cb = (_: number, md: { mediaTime: number }) => {
         const layer = v.closest<HTMLElement>('[data-layer]')?.dataset.layer;
-        if (layer && v.checkVisibility()) seen(layer, Math.round(md.mediaTime * fps));
+        if (layer && visible(v)) seen(layer, Math.round(md.mediaTime * fps));
         v.requestVideoFrameCallback(cb);
       };
       v.requestVideoFrameCallback(cb);
@@ -58,8 +58,10 @@ export async function observePlayback({ secs, fps }: { secs: number; fps: number
   document.addEventListener('moga:frame', (e) => {
     const d = (e as CustomEvent).detail as { n: number; target: number; painted: boolean };
     if (!t0) return;
-    const layer = (e.target as HTMLElement).dataset.layer || '';
-    if (d.painted && (e.target as HTMLElement).checkVisibility()) shown[layer] = (shown[layer] || 0) + 1;
+    const el = e.target as HTMLElement;
+    const layer = el.dataset.layer;
+    if (!layer || !visible(el)) return;
+    if (d.painted) shown[layer] = (shown[layer] || 0) + 1;
     lag.push(d.target - d.n);
   });
   // the stage plays on its own clock where it can; otherwise it is painted every display frame, as the Studio did

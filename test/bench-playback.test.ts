@@ -8,6 +8,7 @@ test('a clock alone, a stalled track or missing lag cannot become a playback bas
     assert.throws(() => playbackMetrics('sample', 2, { shown, lag: [1], wall: 1 }), /sample.*t[01]/);
   }
   const sample = { shown: { t0: 30, t1: 20 }, lag: [1, 2, 3], wall: 1 };
+  assert.throws(() => playbackMetrics('sample', 4, sample), /no frames shown on t2, t3/);
   assert.throws(() => playbackMetrics('sample', 2, { ...sample, lag: [] }), /lag/);
   assert.throws(() => playbackMetrics('sample', 2, { ...sample, wall: 0 }), /duration/);
   assert.deepEqual(playbackMetrics('sample', 2, sample), { mean: 25, worst: 20, lagFrames: 2 });
@@ -28,6 +29,7 @@ test('Windows counts only the running process tree, including a real child', { s
   assert.ok(!tree.has(process.ppid));
   const sample = usage();
   assert.ok(sample.rss > 0 && sample.seconds > 0);
+  assert.ok(Number.isFinite(sample.cores) && sample.cores > 0);
   const closed = once(child, 'close');
   child.stdin.end();
   await closed;
