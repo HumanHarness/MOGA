@@ -165,6 +165,7 @@ pub(crate) struct Disk {
     pub stats: DiskStats,
     // Keep last so the channels close before a synchronous drop waits for writes.
     workers: Workers,
+    owner: Option<Arc<DiskSlot>>,
 }
 
 #[derive(Default)]
@@ -181,41 +182,48 @@ impl Drop for Workers {
     }
 }
 
-/// One view's disk workers. A new cache stays memory-only while the old workers finish.
+impl Drop for Disk {
+    fn drop(&mut self) {
+        if let Some(owner) = &self.owner {
+            // Only handles leave the view. The channels close before the last owner can join.
+            owner
+                .retiring
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(std::mem::take(&mut self.workers));
+        }
+    }
+}
+
+/// Shared by the Studio's surfaces and their stages. Removing a view never waits on disk.
+/// No new pair starts while any pair drains, so even simultaneous removals retain at most
+/// the peak number of live pairs. The last owner waits for accepted writes (Workers::drop).
 #[derive(Default)]
 pub struct DiskSlot {
-    retiring: Workers,
+    retiring: Mutex<Vec<Workers>>,
 }
 
 impl DiskSlot {
-    /// Close the queues now. Already accepted writes finish on the existing writer.
-    pub fn retire(&mut self, cache: super::FrameCache) {
-        if let Some(disk) = cache.disk {
-            self.retiring = disk.workers;
-        }
-    }
-
     pub fn attach(
-        &mut self,
+        self: &Arc<Self>,
         cache: &mut super::FrameCache,
         store: impl FnOnce() -> Arc<dyn Store>,
         stamp: &str,
     ) {
         if let Some(disk) = &mut cache.disk {
             disk.set_stamp(stamp);
-        } else if self
-            .retiring
-            .writer
-            .as_ref()
-            .is_none_or(|w| w.is_finished())
-            && self
-                .retiring
-                .reader
-                .as_ref()
-                .is_none_or(|r| r.is_finished())
-        {
-            self.retiring = Workers::default();
-            cache.keep_on_disk(store(), stamp);
+            return;
+        }
+        let mut retiring = self.retiring.lock().unwrap_or_else(|e| e.into_inner());
+        retiring.retain(|pair| {
+            pair.writer.as_ref().is_some_and(|w| !w.is_finished())
+                || pair.reader.as_ref().is_some_and(|r| !r.is_finished())
+        });
+        if retiring.is_empty() {
+            drop(retiring);
+            let mut disk = Disk::new(store(), stamp);
+            disk.owner = Some(self.clone());
+            cache.disk = Some(disk);
         }
     }
 }
@@ -279,6 +287,7 @@ impl Disk {
             pending: 0,
             stats: DiskStats::default(),
             workers: Workers { writer, reader },
+            owner: None,
         }
     }
 

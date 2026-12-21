@@ -841,7 +841,7 @@ pub struct Stage {
     tuned_here: bool,
     /// whole frames drawn, kept by what they show and drawn again from there (made with the first frame drawn)
     cache: Option<FrameCache>,
-    disk: DiskSlot,
+    disk: Arc<DiskSlot>,
     /// the composition as the cache last took it ([`Stage::edited`]): an edit compares the next with it
     print: Option<Fingerprint>,
     /// the project's files as the keys of the frames kept take them (`Fetched::Stamp`)
@@ -898,9 +898,31 @@ fn tune_in_place(comp: &mut Comp, over: &JsonValue) -> Option<Vec<format::Tuned>
 // leaves the thread that opened it.
 unsafe impl Send for Stage {}
 
+// A registry can outlive every window. Only surface runtimes and stages own the
+// account; the render thread has no access to the surface's reactive globals.
+fn shared_disk() -> Arc<DiskSlot> {
+    static DISK: Mutex<std::sync::Weak<DiskSlot>> = Mutex::new(std::sync::Weak::new());
+    let mut weak = DISK.lock().unwrap_or_else(|e| e.into_inner());
+    weak.upgrade().unwrap_or_else(|| {
+        let disk = Arc::new(DiskSlot::default());
+        *weak = Arc::downgrade(&disk);
+        disk
+    })
+}
+
+pub fn register(registry: &mut nsh_core::prelude::Registry) {
+    registry.setup(|| {
+        nsh_core::prelude::global::<Option<Arc<DiskSlot>>>().set(Some(shared_disk()));
+    });
+    nsh_gpu::GpuRegistry::gpu_renderer(registry, "moga/stage", Stage::new);
+}
+
 impl Stage {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            disk: shared_disk(),
+            ..Self::default()
+        }
     }
 
     fn release_frames(&mut self) {
@@ -909,9 +931,7 @@ impl Stage {
         }
         self.attached = 0;
         self.pages = None;
-        if let Some(cache) = self.cache.take() {
-            self.disk.retire(cache);
-        }
+        self.cache = None;
         self.print = None;
         self.paused_read = PausedRead::default();
         self.loading_strip = None;
@@ -1862,7 +1882,7 @@ mod tests {
 
     #[test]
     fn unchanged_load_keeps_the_session_and_clearing_twice_is_safe() {
-        let mut stage = Stage::new();
+        let mut stage = Stage::default();
         let mut session = Session::new(false);
         session.comp = Some(
             format::compile(

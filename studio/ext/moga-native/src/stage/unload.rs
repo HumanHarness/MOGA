@@ -47,60 +47,91 @@ fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
         view_formats: &[],
     });
     let view = target.create_view(&Default::default());
-    let mut stage = Stage::new();
-    stage.prepare(&GpuContext::new(&device, &queue));
-    let mut session = Session::new(false);
-    session.comp=format::compile(r##"export default <Composition id="film" width={64} height={64} fps={30} duration={2}><Rect id="r" w={24} h={24} fill="red"/></Composition>;"##).comp;
-    let handed = std::rc::Rc::downgrade(&session.handed);
-    stage.shown = Some(Loaded {
-        session,
-        rate: RateIn { num: 30, den: 1 },
-        tracks: false,
-    });
-    let (started, pending) = channel();
-    let (release, gate) = channel();
-    let (finished, result) = channel();
-    let store = Arc::new(HeldWrite {
-        started,
-        release: Mutex::new(gate),
-        finished,
-    });
-    let weak = Arc::downgrade(&store);
-    let cache = stage
-        .cache
-        .insert(FrameCache::new(moga_gpu::memory::Ledger::shared()));
-    stage.disk.attach(cache, || store, "first");
-    stage.stamp = "first".into();
-    stage.edited();
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let mut events = vec![];
-    stage.render(&mut GpuFrame::new(GpuFrameParts::new(
-        &device,
-        &queue,
-        &view,
-        format,
-        (64, 64),
-        1.,
-        Duration::ZERO,
-        &mut encoder,
-        &mut events,
-    )));
-    queue.submit([encoder.finish()]);
-    pending.recv_timeout(Duration::from_secs(10)).unwrap();
-    assert_eq!(handed.strong_count(), 2);
-    stage.set_prop("load", None);
-    assert!(handed.upgrade().is_none() && stage.cache.is_none());
-    for _ in 0..3 {
+    let surface = || {
+        let mut core = nsh_core::Core::new(nsh_core::ApproxTextEngine, Default::default());
+        let mut registry = nsh_core::prelude::Registry::new();
+        register(&mut registry);
+        core.set_components(registry);
+        core
+    };
+    let first = surface();
+    let last = surface();
+    let draw = || {
+        let mut stage = Stage::new();
+        stage.prepare(&GpuContext::new(&device, &queue));
+        let mut session = Session::new(false);
+        session.comp=format::compile(r##"export default <Composition id="film" width={64} height={64} fps={30} duration={2}><Rect id="r" w={24} h={24} fill="red"/></Composition>;"##).comp;
+        let handed = std::rc::Rc::downgrade(&session.handed);
+        stage.shown = Some(Loaded {
+            session,
+            rate: RateIn { num: 30, den: 1 },
+            tracks: false,
+        });
+        let (started, pending) = channel();
+        let (release, gate) = channel();
+        let (finished, result) = channel();
+        let store = Arc::new(HeldWrite {
+            started,
+            release: Mutex::new(gate),
+            finished,
+        });
+        let weak = Arc::downgrade(&store);
         let cache = stage
             .cache
             .insert(FrameCache::new(moga_gpu::memory::Ledger::shared()));
-        stage
-            .disk
-            .attach(cache, || panic!("second worker pair"), "next");
-        stage.set_prop("load", None);
+        stage.disk.attach(cache, || store, "first");
+        stage.stamp = "first".into();
+        stage.edited();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut events = vec![];
+        stage.render(&mut GpuFrame::new(GpuFrameParts::new(
+            &device,
+            &queue,
+            &view,
+            format,
+            (64, 64),
+            1.,
+            Duration::ZERO,
+            &mut encoder,
+            &mut events,
+        )));
+        queue.submit([encoder.finish()]);
+        pending.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(handed.strong_count(), 2);
+        (stage, handed, release, result, weak)
+    };
+    let (mut stage, handed, release, result, weak) = draw();
+    let (other, pages, resume, finished, store) = draw();
+    stage.set_prop("load", None);
+    assert!(handed.upgrade().is_none() && stage.cache.is_none());
+    drop(stage);
+    drop(first);
+    drop(other);
+    assert!(pages.upgrade().is_none());
+
+    // Neither a replacement view nor a new surface may start a pair while either drains.
+    let rebuild = || {
+        let mut next = Stage::new();
+        let cache = next
+            .cache
+            .insert(FrameCache::new(moga_gpu::memory::Ledger::shared()));
+        next.disk
+            .attach(cache, || panic!("overlapping worker pair"), "next");
+        next
+    };
+    let mut seed = 2365u32;
+    for _ in 0..96 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let mut next = rebuild();
+        if seed >> 31 == 1 {
+            next.set_prop("load", None);
+        }
     }
     release.send(()).unwrap();
     assert!(result.recv_timeout(Duration::from_secs(2)).unwrap());
+    let mut stage = rebuild();
+    resume.send(()).unwrap();
+    assert!(finished.recv_timeout(Duration::from_secs(2)).unwrap());
     let deadline = Instant::now() + Duration::from_secs(2);
     let cache = stage
         .cache
@@ -118,5 +149,10 @@ fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
-    assert!(weak.upgrade().is_none());
+    assert!(weak.upgrade().is_none() && store.upgrade().is_none());
+    let account = Arc::downgrade(&stage.disk);
+    drop(stage);
+    assert!(account.upgrade().is_some());
+    drop(last);
+    assert!(account.upgrade().is_none());
 }
