@@ -656,7 +656,8 @@ impl Op {
             Op::Matrix { m, offset } => {
                 let v = *p;
                 for i in 0..3 {
-                    p[i] = m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2] + offset[i];
+                    // Keep the product low bits through the sum, especially before inverse gamut compression.
+                    p[i] = m[i][2].mul_add(v[2], m[i][1].mul_add(v[1], m[i][0] * v[0])) + offset[i];
                 }
             }
             Op::Power { exponent, negative } => {
@@ -1026,7 +1027,7 @@ impl Op {
                 kind::GAMUT_COMP_13,
                 g.inverse as u8 as f32,
                 g.power,
-                vec![v3(g.threshold), v3(g.scale)],
+                vec![v3(g.threshold), v3(g.scale), v3(g.limit_offset)],
             ),
             Op::Surround(s) => op(
                 kind::SURROUND,

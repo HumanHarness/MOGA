@@ -343,7 +343,7 @@ fn ocio_curve(c: vec3<f32>, flags: u32, body: u32) -> vec3<f32> {
 }
 
 // the ACES 1.3 reference gamut compression's one channel (fixed.rs GamutComp13::channel)
-fn gamut_comp_13(val: f32, ach: f32, thr: f32, scale: f32, power: f32, inverse: bool) -> f32 {
+fn gamut_comp_13(val: f32, ach: f32, thr: f32, scale: f32, limit_offset: f32, power: f32, inverse: bool) -> f32 {
   if (ach == 0.0) {
     return 0.0;
   }
@@ -352,13 +352,19 @@ fn gamut_comp_13(val: f32, ach: f32, thr: f32, scale: f32, power: f32, inverse: 
     return val;
   }
   let nd = (dist - thr) / scale;
-  let p = pow(nd, power);
   var compressed: f32;
   if (!inverse) {
-    compressed = thr + scale * nd / pow(1.0 + p, 1.0 / power);
+    compressed = thr + scale * nd / pow(1.0 + pow(nd, power), 1.0 / power);
   } else if (dist >= thr + scale) {
     compressed = dist;
+  } else if (ach > 0.0 && nd > 0.999) {
+    // Near the inverse limit, subtracting pow(nd, power) from one loses the gap.
+    let gap = fma(ach, limit_offset, val) / ach / scale;
+    if (gap <= 0.0) { return val; }
+    let denom = power * gap * (1.0 - 0.5 * (power - 1.0) * gap);
+    compressed = thr + scale * nd / pow(denom, 1.0 / power);
   } else {
+    let p = pow(nd, power);
     compressed = thr + scale * pow(-(p / (p - 1.0)), 1.0 / power);
   }
   return ach - compressed * abs(ach);
@@ -831,12 +837,13 @@ fn ocio_run(rgb: vec3<f32>, start: u32) -> vec3<f32> {
       case 11u: {
         let thr = program_at(body).xyz;
         let scale = program_at(body + 1u).xyz;
+        let limit_offset = program_at(body + 2u).xyz;
         let ach = ocio_max1(c.r, ocio_max1(c.g, c.b));
         let inverse = flags == 1u;
         c = vec3(
-          gamut_comp_13(c.r, ach, thr.x, scale.x, h.z, inverse),
-          gamut_comp_13(c.g, ach, thr.y, scale.y, h.z, inverse),
-          gamut_comp_13(c.b, ach, thr.z, scale.z, h.z, inverse),
+          gamut_comp_13(c.r, ach, thr.x, scale.x, limit_offset.x, h.z, inverse),
+          gamut_comp_13(c.g, ach, thr.y, scale.y, limit_offset.y, h.z, inverse),
+          gamut_comp_13(c.b, ach, thr.z, scale.z, limit_offset.z, h.z, inverse),
         );
       }
       case 13u: {

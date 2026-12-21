@@ -356,3 +356,25 @@ fn programs_past_the_first_row_are_read_where_they_were_put() {
         assert!(off(cpu, *g) <= TOLERANCE, "{cpu:?} {g:?}");
     }
 }
+
+#[test]
+fn aces_13_inverse_near_the_magenta_limit() {
+    let mut gpu = renderer();
+    let (_, program) = builtin_programs()
+        .into_iter()
+        .find(|(name, _)| name == "ACES-LMT - ACES 1.3 Reference Gamut Compression (inverse)")
+        .unwrap();
+    // AP0 → AP1 → inverse compression → AP0 evaluated at 65 decimal digits
+    // from the ACES primaries and the exact f32 input. The magenta denominator is about 9.526e-5.
+    let rgb = [0.018, 0.002, 0.09];
+    let reference = [-8.095855, -49.56684, -0.14207551];
+    let cpu = program.apply_rgb(rgb);
+    let start = gpu.colour_program(&program);
+    let actual = run(&mut gpu, &[(rgb, start)])[0];
+    eprintln!("reference {reference:?}, CPU {cpu:?}, GPU {actual:?}");
+    for result in [cpu, actual] {
+        assert!(result.iter().all(|v| v.is_finite()));
+        assert!(off(reference, result) <= TOLERANCE, "{result:?}");
+    }
+    assert!(off(cpu, actual) <= TOLERANCE);
+}
