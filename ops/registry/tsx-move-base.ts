@@ -16,7 +16,11 @@ export type MoveInput = TsxTimelineInput & { elements: string[]; by: number; bas
 // Follow a rename back to the gesture. A new file at the old path must never inherit its moves,
 // even when the replacement has exactly the same clips.
 function pathAt(project: Project, rel: string, base: string) {
+  // History skips damaged log lines. A readable earlier entry alone cannot prove continuity.
+  let expected = history.head(project)?.id;
   for (const commit of history.commitsAfter(project, base).reverse()) {
+    if (commit.id !== expected) return null;
+    expected = commit.parent ?? undefined;
     if (!commit.changes.some((c) => c.path === rel && c.before === null)) continue;
     const files = commit.changes.filter((c) => /^compositions\/.+\.tsx$/.test(c.path));
     const added = files.filter((c) => c.before === null);
@@ -24,7 +28,7 @@ function pathAt(project: Project, rel: string, base: string) {
     if (added.length !== 1 || removed.length !== 1 || (commit.op !== 'rename' && removed[0]!.before !== added[0]!.after)) return null;
     rel = removed[0]!.path;
   }
-  return rel;
+  return expected === base ? rel : null;
 }
 
 function reads(tree: TsxTree, input: MoveInput) {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createContext } from '../ops/context.ts';
-import { checkpoint, commits, head, undoState } from '../ops/history.ts';
+import { checkpoint, commits, head, objectFile, undoState } from '../ops/history.ts';
 import { forgetMemos } from '../ops/memo.ts';
 import { registry } from '../ops/registry.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
@@ -96,8 +96,19 @@ for (const http of [false, true])
     assert.match(read(), /Elsewhere/);
     await reject(insert);
     await undo();
+    // A version with a missing source object cannot prove that a move is still safe.
+    save(source.replace('text="Hi"', 'text="Missing"'));
+    const missing = version();
+    const blob = objectFile(ctx.project, head(ctx.project)!.tree[composition]!);
+    save(source);
+    version();
+    fs.unlinkSync(blob);
+    await reject({ base: missing });
     const renamed = 'compositions/renamed.tsx';
-    fs.renameSync(file, path.join(dir, renamed));
+    const middle = path.join(dir, 'compositions/middle.tsx');
+    fs.renameSync(file, middle);
+    version();
+    fs.renameSync(middle, path.join(dir, renamed));
     version();
     await call({ composition: renamed, base });
     await undo();
@@ -115,4 +126,10 @@ for (const http of [false, true])
     const layer = { base: version(), elements: ['a'], overwrite: false };
     await call(layer);
     await reject(layer);
+    // Simulate a log with a detached head. Identical source bytes cannot authenticate a disconnected base.
+    const prior = head(ctx.project)!;
+    const detached = { ...prior, id: 'detached', parent: null, changes: [] };
+    fs.appendFileSync(path.join(dir, 'history/commits.jsonl'), JSON.stringify(detached) + '\n');
+    assert.equal(head(ctx.project)?.id, detached.id);
+    await reject({ ...layer, base: prior.id });
   });
