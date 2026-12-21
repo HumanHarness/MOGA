@@ -275,6 +275,7 @@ export async function serveEngine(
   const isPlaying = () => playingNow;
   let shown = 0;
   // frames came that a drawing waited for: draw it again, unless playing draws on anyway
+  let market = false;
   let again = false;
   let decodedSamples = 0,
     decodeLate = 0;
@@ -286,7 +287,10 @@ export async function serveEngine(
       again = true;
       queueMicrotask(() => {
         again = false;
-        if (lastAt) void draw(lastAt);
+        if (lastAt) {
+          if (market) void ask({ op: 'draw', at: lastAt, preview: true });
+          else void draw(lastAt);
+        }
       });
     },
     { planes: !opts.browserRgb, opfs: opts.opfs, files: opts.files, unplayable: (src, error) => emit({ moga: 'unplayable', src, error }) },
@@ -308,6 +312,34 @@ export async function serveEngine(
           if (w.waited) decodeLate++;
         }
     const pages = answer?.pages;
+    // The market clock waits for the whole frame. Never consult a project's page
+    // cache or page server, or detach the failure from this load and frame request.
+    if (market && pages) {
+      const owed = pages.filter((p) => p.owed);
+      if (!owed.length) return a;
+      if (opts.pages !== 'canvas' || !drawPages) throw new Error('market.preview.htmlUnsupported');
+      try {
+        const got = await drawPages(owed, 5000, (shim ||= pkg.pageShim()));
+        if (got.errors.length || got.drawn.length !== owed.length || lastAt !== at) {
+          for (const d of got.drawn) d.bitmap.close();
+          throw new Error('page unavailable');
+        }
+        const hand = queue.then(() => {
+          for (const d of got.drawn) {
+            if (lastAt !== at) d.bitmap.close();
+            else engine.handPage(d.key, d.frame, d.bitmap);
+          }
+        });
+        queue = hand.catch(() => {});
+        await hand;
+        if (lastAt !== at) throw new Error('superseded');
+        const painted = await ask({ op: 'draw', at, preview: true });
+        if ((painted.answer as { pages?: PageWanted[] } | null)?.pages?.some((p) => p.owed)) throw new Error('page still missing');
+        return painted;
+      } catch {
+        throw new Error('market.preview.htmlFailed');
+      }
+    }
     if (pages && playingNow) {
       if (counted !== at.frame) {
         counted = at.frame;
@@ -398,12 +430,16 @@ export async function serveEngine(
         const at = req.at as At;
         shown = at.frame;
         // a still frame drawn (a scrub, a seek): a bake waits until the preview rests again
-        bake?.rest(at.frame, (restRate = at.rate));
-        pageBake?.from(at.frame, at.rate);
+        market = req.market === true;
+        if (!market) {
+          bake?.rest(at.frame, (restRate = at.rate));
+          pageBake?.from(at.frame, at.rate);
+        }
         return draw(at);
       }
       // what frames draw changes: what the bake knew of them goes
       if (req.op === 'load' || req.op === 'shown') {
+        if (market) lastAt = null;
         bake?.forget();
         kept?.forget();
         pageBake?.forget();

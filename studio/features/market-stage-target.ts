@@ -16,7 +16,7 @@ export async function readLayer(card: { hash?: string; visibility?: string; list
   let cache: Cache;
   const key = url + '&previewHash=' + encodeURIComponent(hash);
   try {
-    cache = await caches.open('moga-market-source-v1');
+    cache = await caches.open('moga-market-source-v2');
     const hit = await cache.match(key);
     if (hit && hit.headers.get('x-moga-preview-hash') === hash) return hit;
   } catch {

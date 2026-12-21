@@ -64,6 +64,7 @@ function mount(i = item, native = false, detail = {}, frames = {}) {
       effect,
       mode,
       cleanup: (fn) => cleanup.push(fn),
+      tr: (key) => key,
       marketStageTarget,
       readLayer,
       splashDone,
@@ -112,7 +113,22 @@ test('legacy web, phone and native routing', () => {
     }
   }
 });
-const ops = ['theme', 'loaded', 'lateLoaded', 'lateError', 'shown', 'tick', 'fetch', 'switch', 'fail', 'lateShown', 'reload', 'seek'];
+const ops = [
+  'theme',
+  'loaded',
+  'lateLoaded',
+  'lateError',
+  'shown',
+  'tick',
+  'fetch',
+  'switch',
+  'fail',
+  'lateShown',
+  'reload',
+  'seek',
+  'htmlFailure',
+  'lateHtmlFailure',
+];
 test('seeded market operations, release timers and drop answers after switching', () => {
   const seed = Number(process.env.SEED ?? 2296);
   let random = seed,
@@ -174,6 +190,15 @@ test('seeded market operations, release timers and drop answers after switching'
       case 'fail':
         if (ready && frame) stage.send({ ...frame, type: 'error', message: 'failed' });
         else stage.send({ type: 'error', seq, message: 'load failed' });
+        break;
+      case 'htmlFailure':
+        stage.send({ type: 'unplayable', html: true, seq, failed: true });
+        assert.equal(stage.ready(), false, label);
+        break;
+      case 'lateHtmlFailure':
+        stage.send({ type: 'unplayable', html: true, seq: seq - 1 });
+        assert.equal(stage.ready(), ready, label);
+        assert.equal(stage.failed(), failed, label);
         break;
       case 'tick':
         for (const tick of stage.timers) tick();
@@ -648,7 +673,15 @@ test('reuse only verified public sources of the same version, layer and theme, w
     if (before) Object.defineProperty(globalThis, 'caches', before);
     else delete globalThis.caches;
   });
-  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => cache } });
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    value: {
+      open: async (name) => {
+        assert.equal(name, 'moga-market-source-v2');
+        return cache;
+      },
+    },
+  });
   let calls = 0,
     actual = 'a',
     status = 200;
@@ -676,4 +709,123 @@ test('reuse only verified public sources of the same version, layer and theme, w
     throw Error('unavailable');
   };
   assert.equal(await read(), '21');
+});
+
+test('HTML failure releases loading and playback, old events cannot stop a new layer', () => {
+  for (const ready of [true, false]) {
+    const s = ready ? playing() : mount();
+    if (!ready) s.send({ type: 'hello' });
+    s.send({ type: 'unplayable', seq: 1, request: 999, html: true });
+    s.send({ type: 'unplayable', seq: 1 });
+    assert.equal(s.failed(), '');
+    s.send({ type: 'unplayable', html: true, seq: 1 });
+    assert.equal(s.failed(), 'market.preview.htmlUnsupported');
+    assert.equal(s.timers.size, 0);
+    assert.ok(s.idle());
+    s.send({ type: 'loaded', seq: 1 });
+    assert.equal(s.ready(), false);
+    s.mode.set('dark');
+    s.send({ type: 'hello' });
+    s.send({ type: 'loaded', seq: 2 });
+    s.send({ type: 'unplayable', html: true, seq: 1 });
+    assert.equal(s.failed(), '');
+    assert.ok(s.ready());
+    s.send({ ...s.posts.at(-1), type: 'error', message: 'market.preview.htmlFailed' });
+    assert.equal(s.failed(), 'market.preview.htmlFailed');
+    assert.equal(s.timers.size, 0);
+    s.dispose();
+  }
+});
+
+test('only the reviewed package page passes and only its exact path opens without a URL', async () => {
+  const { createHash } = await import('node:crypto');
+  const { deviceDocument } = await import('../../runtime/engine-pages.ts');
+  const root = path.resolve('engine/library/product-ui');
+  const folder = fragment('ops/packages.ts', 'function folderFiles', 'export const hashesOf');
+  const read = runInNewContext(folder + fragment('ops/market-source.ts', 'function marketDevice', '/** The sandbox') + 'marketDevice', {
+    fs,
+    path,
+    TextDecoder,
+    sourceDir: () => root,
+    sha: (html) => createHash('sha256').update(html).digest('hex'),
+  });
+  const html = read();
+  assert.ok(html?.startsWith('<!doctype html>'));
+  const src = 'packages/@moga/product-ui/pages/device-3d.html';
+  const doc = deviceDocument(src, html, 'clock()');
+  assert.ok(doc.indexOf("default-src 'none'") < doc.indexOf('<script>'));
+  assert.ok(doc.includes("base-uri 'none'"));
+  for (const path of ['../' + src, '/' + src, src + '?x', 'https://example.org', 'data:,x', 'blob:x', '__proto__'])
+    assert.throws(() => deviceDocument(path, html, ''));
+  assert.throws(() => deviceDocument(src, '', ''));
+});
+
+test('market draws wait for HTML and fail closed without consulting the project', async () => {
+  const body = fragment('runtime/engine-serve.ts', '  const draw = async (at: At)', "// the preview's own bake");
+  const page = { key: 'phone', frame: 2, owed: true };
+  function run(pages, drawPages, wanted = [page]) {
+    const calls = [];
+    const draw = runInNewContext(body + 'draw', {
+      lastAt: null,
+      tries: 0,
+      target: {},
+      opts: { pages },
+      media: { want() {} },
+      playingNow: false,
+      market: true,
+      shim: 'clock',
+      queue: Promise.resolve(),
+      drawPages,
+      ask: async () => ({ answer: { pages: calls.length ? [] : wanted } }),
+      engine: { handPage: (...args) => calls.push(args) },
+    });
+    return { calls, done: draw({ frame: 2 }) };
+  }
+  await assert.rejects(run('none').done, /htmlUnsupported/);
+  await assert.rejects(run('server').done, /htmlUnsupported/);
+  await assert.rejects(run('canvas', async () => ({ drawn: [], errors: [{}] })).done, /htmlFailed/);
+  await run('none', undefined, []).done;
+  const pending = Promise.withResolvers();
+  const { calls, done } = run('canvas', async (pages, budget, shim) => {
+    assert.equal(pages[0], page);
+    assert.equal(shim, 'clock');
+    return pending.promise;
+  });
+  assert.deepEqual(calls, []);
+  pending.resolve({ drawn: [{ ...page, bitmap: 42 }], errors: [] });
+  await done;
+  assert.deepEqual(calls, [['phone', 2, 42]]);
+});
+
+test('packaged page drawer uses an opaque frame and cancels a pending clock on disposal', async () => {
+  const text = readFileSync(new URL('../../runtime/engine-pages.ts', import.meta.url), 'utf8');
+  const body = stripTypeScriptTypes(text).replaceAll('export ', '');
+  const attrs = {};
+  let iframe,
+    removed = 0;
+  const createElement = () => ({
+    setAttribute: (k, v) => (attrs[k] = v),
+    style: {},
+    getContext: () => ({}),
+    appendChild: (el) => {
+      iframe = el;
+    },
+    remove: () => removed++,
+  });
+  const drawer = runInNewContext(body + 'pageDrawer', {
+    document: { createElement, body: { appendChild() {} } },
+    MessageChannel,
+    performance,
+    setTimeout,
+    clearTimeout,
+  })(() => assert.fail('URL resolution'), 'clock()', '<!doctype html>');
+  const wanted = { key: 'x', src: 'packages/@moga/product-ui/pages/device-3d.html', css: [80, 60], frame: 1, owed: true };
+  const pending = drawer.draw([wanted], 5000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(attrs.sandbox, 'allow-scripts');
+  assert.ok(iframe.srcdoc.includes("default-src 'none'"));
+  drawer.dispose();
+  assert.equal((await pending).errors.length, 1);
+  assert.equal(removed, 2);
+  assert.equal((await drawer.draw([wanted], 5000)).errors.length, 1);
 });

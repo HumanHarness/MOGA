@@ -56,13 +56,44 @@ export const pageUrl =
   (src: string) =>
     /^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL(base, location.href)).href;
 
+// A package never receives the stage origin. Only the pinned, self-contained device
+// page is eligible. Send clock commands through a private port, without a URL resolver.
+export function deviceDocument(src: string, html: string, shim: string) {
+  if (!html || src !== 'packages/@moga/product-ui/pages/device-3d.html') throw new Error('unavailable package page');
+  const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+  const bridge = `(() => {
+    const tick = requestAnimationFrame.bind(window);
+    addEventListener('message', function connect(e) {
+      if (e.source !== parent || !e.ports[0]) return;
+      removeEventListener('message', connect);
+      const port = e.ports[0];
+      port.onmessage = ({ data: { frame, fps, state } }) => {
+        try {
+          window.__moga.goto(frame, fps, state);
+          function check() {
+            const shown = window.__moga.shown();
+            if (shown === frame + 1 || shown === 65535 || shown === 65534) port.postMessage(shown);
+            else tick(check);
+          }
+          check();
+        } catch { port.postMessage(65535); }
+      };
+    });
+  })();`;
+  return html.replace(
+    '<!doctype html>',
+    () =>
+      `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><script>${bridge}</script><script>${shim.replace(/<\/script/gi, '<\\/script')}</script>`,
+  );
+}
+
 const tick = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 /**
  * Draws pages on this page: `url` says where a page's src is read from, `shim` is the clock the engine gives
  * (`pageShim`). One page is drawn at a time.
  */
-export function pageDrawer(url: (src: string) => string, shim: string) {
+export function pageDrawer(url: (src: string) => string, shim: string, device?: string) {
   const canvas = document.createElement('canvas') as PaintCanvas;
   canvas.setAttribute('layoutsubtree', '');
   canvas.setAttribute('content', 'drawable');
@@ -70,13 +101,28 @@ export function pageDrawer(url: (src: string) => string, shim: string) {
   canvas.style.cssText = 'position:fixed;left:0;top:0;z-index:-1;pointer-events:none';
   const g = canvas.getContext('2d') as Draws;
   document.body.appendChild(canvas);
-  type Page = { src: string; iframe: HTMLIFrameElement; ready: Promise<void>; at: number };
+  let disposed = false;
+  type Page = { port?: MessagePort; release?: () => void; cancel?: () => void; src: string; iframe: HTMLIFrameElement; ready: Promise<void>; at: number };
   const pages = new Map<string, Page>();
   let chain: Promise<unknown> = Promise.resolve();
 
   const open = (w: PageWanted): Page => {
     const iframe = document.createElement('iframe');
     iframe.setAttribute('drawable', '');
+    if (device !== undefined) {
+      iframe.setAttribute('sandbox', 'allow-scripts');
+      iframe.srcdoc = deviceDocument(w.src, device, shim);
+      const channel = new MessageChannel();
+      const p: Page = { src: w.src, iframe, at: -1, port: channel.port1, release: () => channel.port2.close(), ready: Promise.resolve() };
+      iframe.onload = () => {
+        iframe.onload = null;
+        p.release = undefined;
+        iframe.contentWindow?.postMessage(null, '*', [channel.port2]);
+      };
+      pages.set(w.key, p);
+      canvas.appendChild(iframe);
+      return p;
+    }
     const ready = (async () => {
       const href = new URL(url(w.src), location.href).href;
       const res = await fetch(href);
@@ -92,16 +138,24 @@ export function pageDrawer(url: (src: string) => string, shim: string) {
     return p;
   };
   const close = (key: string) => {
-    pages.get(key)?.iframe.remove();
+    const p = pages.get(key);
+    p?.cancel?.();
+    if (p?.port) {
+      p.iframe.onload = null;
+      p.port.close();
+      p.release?.();
+    }
+    p?.iframe.remove();
     pages.delete(key);
   };
 
   /** One page at its frame, as the browser paints it; null if it did not show that frame within `budget` ms. */
   const one = async (w: PageWanted, budget: number): Promise<ImageBitmap | null> => {
+    if (disposed) throw new Error('closed');
     let p = pages.get(w.key);
     // another page under the same key, or one that cannot go back in time (no `seek`): loaded again
     const win = () => p!.iframe.contentWindow as (Window & { __moga?: Shim; seek?: unknown }) | null;
-    if (p && (p.src !== w.src || (w.frame < p.at && typeof win()?.seek !== 'function'))) {
+    if (p && (p.src !== w.src || (w.frame < p.at && (p.port || typeof win()?.seek !== 'function')))) {
       close(w.key);
       p = undefined;
     }
@@ -113,19 +167,40 @@ export function pageDrawer(url: (src: string) => string, shim: string) {
     canvas.style.height = `${Math.max(ch + MARKER, parseFloat(canvas.style.height) || 0)}px`;
     const start = performance.now();
     await p.ready;
-    const shim = win()?.__moga;
-    if (!shim) throw new Error(`${w.src}: the page has no clock (it did not load)`);
-    if (p.at !== w.frame) shim.goto(w.frame, w.fps, w.state ?? null);
-    p.at = w.frame;
-    for (;;) {
-      const shown = shim.shown();
-      if (shown === w.frame + 1) break;
-      if (shown === FAILED)
-        throw new Error(p.iframe.contentDocument?.documentElement.dataset.mogaComponentError || `frame ${w.frame}: its seek or moga.onFrame failed`);
-      if (shown === LATE) throw new Error(`frame ${w.frame}: moga.onFrame or a video did not settle`);
-      if (performance.now() - start > budget) return null;
-      await tick();
+    if (disposed) throw new Error('closed');
+    if (p.port) {
+      const page = p,
+        port = p.port;
+      await new Promise<void>((resolve, reject) => {
+        const finish = (ok: boolean) => {
+          clearTimeout(timer);
+          port.onmessage = null;
+          page.cancel = undefined;
+          if (ok) resolve();
+          else reject(new Error('package page failed'));
+        };
+        const timer = setTimeout(() => finish(false), budget);
+        page.cancel = () => finish(false);
+        port.onmessage = (e) => finish(e.data === w.frame + 1);
+        port.postMessage({ frame: w.frame, fps: w.fps, state: w.state ?? null });
+      });
+      p.at = w.frame;
+    } else {
+      const shim = win()?.__moga;
+      if (!shim) throw new Error(`${w.src}: the page has no clock (it did not load)`);
+      if (p.at !== w.frame) shim.goto(w.frame, w.fps, w.state ?? null);
+      p.at = w.frame;
+      for (;;) {
+        const shown = shim.shown();
+        if (shown === w.frame + 1) break;
+        if (shown === FAILED)
+          throw new Error(p.iframe.contentDocument?.documentElement.dataset.mogaComponentError || `frame ${w.frame}: its seek or moga.onFrame failed`);
+        if (shown === LATE) throw new Error(`frame ${w.frame}: moga.onFrame or a video did not settle`);
+        if (performance.now() - start > budget) return null;
+        await tick();
+      }
     }
+    if (disposed) throw new Error('closed');
     // the page's paint at that frame: the canvas's next paint has it
     const scale = w.width / cw;
     const W = w.width,
@@ -133,8 +208,17 @@ export function pageDrawer(url: (src: string) => string, shim: string) {
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== H) canvas.height = H;
     await new Promise<void>((resolve, reject) => {
-      const late = setTimeout(() => ((canvas.onpaint = null), reject(new Error('the page was not painted'))), 2000);
+      const page = p;
+      const cancel = () => {
+        clearTimeout(late);
+        canvas.onpaint = null;
+        page.cancel = undefined;
+        reject(new Error('the page was not painted'));
+      };
+      const late = setTimeout(cancel, 2000);
+      page.cancel = cancel;
       canvas.onpaint = () => {
+        page.cancel = undefined;
         canvas.onpaint = null;
         clearTimeout(late);
         try {
@@ -145,7 +229,11 @@ export function pageDrawer(url: (src: string) => string, shim: string) {
           reject(e as Error);
         }
       };
-      canvas.requestPaint();
+      try {
+        canvas.requestPaint();
+      } catch {
+        cancel();
+      }
     });
     // the marker is not part of the page
     return createImageBitmap(canvas, 0, 0, w.width, w.height);
@@ -159,8 +247,10 @@ export function pageDrawer(url: (src: string) => string, shim: string) {
         if (!w.owed) continue;
         try {
           const bitmap = await one(w, budget);
-          if (bitmap) out.drawn.push({ key: w.key, frame: w.frame, bitmap });
+          if (disposed) bitmap?.close();
+          else if (bitmap) out.drawn.push({ key: w.key, frame: w.frame, bitmap });
         } catch (e) {
+          if (device !== undefined) close(w.key);
           out.errors.push({ key: w.key, error: e instanceof Error ? e.message : String(e) });
         }
       }
@@ -174,6 +264,7 @@ export function pageDrawer(url: (src: string) => string, shim: string) {
 
   /** Lets every page go, and the canvas they were drawn on. */
   const dispose = () => {
+    disposed = true;
     for (const key of pages.keys()) close(key);
     canvas.remove();
   };

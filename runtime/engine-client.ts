@@ -13,6 +13,8 @@ export type EngineClient = {
   play(from: number, follow: string[]): void;
   /** Stops playing; answers the frame last drawn. */
   pause(): Promise<number>;
+  /** Switch to a package-only drawer. An empty string denies every page. */
+  marketPage?(html: string): void;
   /** Where the engine runs: in its worker, or on this page. */
   where: 'worker' | 'page';
 };
@@ -33,7 +35,13 @@ export async function openEngine(
   // pages drawn here, with HTML-in-Canvas: where the browser has none, nobody draws them and the engine says so
   if (engineOpts.pages === 'canvas' && !drawsPages()) engineOpts.pages = 'none';
   let drawer: ReturnType<typeof pageDrawer> | null = null;
-  const drawPages: DrawPages = (pages, budget, shim) => (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim)).draw(pages, budget);
+  let device: string | undefined;
+  const marketPage = (html: string) => {
+    drawer?.dispose();
+    drawer = null;
+    device = html;
+  };
+  const drawPages: DrawPages = (pages, budget, shim) => (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, device)).draw(pages, budget);
   let shim = '';
   if (!opts.page && typeof Worker === 'function' && 'transferControlToOffscreen' in canvas) {
     const worker = new Worker(new URL('./engine-worker.ts', import.meta.url), {
@@ -80,6 +88,7 @@ export async function openEngine(
       throw err;
     }
     return {
+      marketPage,
       where: 'worker',
       ask: (req, bytes) =>
         new Promise<Answered>((resolve) => {
@@ -97,6 +106,7 @@ export async function openEngine(
   }
   const s: EngineServer = await serveEngine(canvas, onPlay, engineOpts, drawPages);
   return {
+    marketPage,
     where: 'page',
     ask: (req, bytes) =>
       s.ask(req, bytes).then(failed) as Promise<{
