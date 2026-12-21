@@ -203,21 +203,33 @@ test('two tabs keep first replies, tags and translations across a reload', { tim
         void navigator.locks.request('moga-opfs', () => new Promise<void>((release) => ready(release)));
       }),
   );
+  const replies: ReturnType<typeof op>[] = [];
   try {
     for (const [page, name] of [
       [a, 'first'],
       [b, 'second'],
     ] as const) {
-      const r = await op(page, 'reply_note', { ...ref, text: name });
-      assert.ok(r.ok, r.error);
-      const tag = await op(page, 'tag_note', { ...ref, tag: name });
-      assert.ok(tag.ok, tag.error);
-      const locale = await op(page, 'put_strings', { lang: 'fr', strings: { [name]: name } });
-      assert.ok(locale.ok, locale.error);
+      replies.push(op(page, 'reply_note', { ...ref, text: name }));
+      replies.push(op(page, 'tag_note', { ...ref, tag: name }));
+      replies.push(op(page, 'put_strings', { lang: 'fr', strings: { [name]: name } }));
+      // Replies wait for storage. Observe the three changes in memory before releasing the lock.
+      await t.waitFor(
+        async () => {
+          const n = await review(page);
+          const history = await op(page, 'history', {});
+          assert.ok(
+            n?.tags?.includes(name) &&
+              n.thread?.some((r: { text: string }) => r.text === name) &&
+              history.result.some((c: { op: string }) => c.op === 'put_strings'),
+          );
+        },
+        { timeout: 5000 },
+      );
     }
   } finally {
     await lock.evaluate((release) => release());
   }
+  for (const reply of await Promise.all(replies)) assert.ok(reply.ok, reply.error);
   const both = async (p: Page) => {
     for (let i = 0; i < 50; i++) {
       const n = await review(p);
@@ -407,7 +419,10 @@ test('OPFS full during the first launch keeps a usable project until space retur
   await page.goto(base + '?engine=page');
   await started(page);
   const made = await op(page, 'put_composition', { name: 'tabs', tsx: SOURCE });
-  assert.ok(made.ok, made.error);
+  assert.equal(made.ok, false);
+  assert.equal(made.applied, true);
+  assert.match(made.error ?? '', /unconfirmed/i);
+  assert.match((await source(page))!, /id="one"/);
   await page.evaluate(() => {
     sessionStorage.setItem('space', 'ok');
     document.dispatchEvent(new Event('visibilitychange'));
