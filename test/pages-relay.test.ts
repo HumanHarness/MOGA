@@ -2,7 +2,7 @@
 // reads them, and each framed answer comes back whole; a page server that stops fails the ask waiting on it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frame, pageServer, stoppedWhy } from '../server/pages.ts';
+import { frame, PAGE_IDLE_MS, pageServer, releaseIdlePages, stoppedWhy } from '../server/pages.ts';
 
 // a stand-in page server: for each ask, a frame of its pages' keys and one byte per page
 const STAND_IN = `
@@ -83,4 +83,75 @@ test('a page server is told to stop (its stdin closed) and given time to end, an
   assert.ok(Date.now() - began >= 1900, 'killed only after its time to stop');
   // closing one never started, or closed already, is done at once
   await deaf.close();
+});
+
+test('page server monkey keeps every queued ask alive and releases only after a full idle interval', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let starts = 0,
+    stops = 0,
+    seed = 2339;
+  const pending: Array<() => void> = [];
+  const s = releaseIdlePages(() => {
+    const id = ++starts;
+    return {
+      ask: () => new Promise<Buffer>((resolve) => pending.push(() => resolve(Buffer.of(id)))),
+      async close() {
+        assert.equal(pending.length, 0);
+        stops++;
+      },
+    };
+  });
+  for (let i = 0; i < 100; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const asks = Array.from({ length: 1 + (seed % 5) }, () => s.ask({}));
+    const id = starts;
+    assert.equal(starts, stops + 1);
+    for (const ask of asks) {
+      t.mock.timers.tick(PAGE_IDLE_MS * 2);
+      assert.equal(stops, id - 1);
+      pending.shift()!();
+      assert.equal((await ask)[0], id);
+    }
+    t.mock.timers.tick(PAGE_IDLE_MS - 1);
+    assert.equal(stops, id - 1);
+    if (seed & 256) {
+      t.mock.timers.tick(1);
+      assert.equal(stops, id);
+    }
+  }
+  await s.close();
+  assert.equal(stops, starts);
+  await assert.rejects(s.ask({}), /closed/);
+});
+
+test('a retired page server may finish after its replacement answers and shutdown waits for both', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let finish!: () => void;
+  const retired = new Promise<void>((resolve) => (finish = resolve));
+  let started = 0;
+  const s = releaseIdlePages(() => {
+    const id = ++started;
+    return {
+      ask: async () => Buffer.of(id),
+      close: () => (id === 1 ? retired : Promise.resolve()),
+    };
+  });
+  assert.equal((await s.ask({}))[0], 1);
+  t.mock.timers.tick(PAGE_IDLE_MS);
+  assert.equal((await s.ask({}))[0], 2);
+  let done = false;
+  const closed = s.close().then(() => (done = true));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(done, false);
+  finish();
+  await closed;
+  assert.equal(done, true);
+});
+
+test('closing the project cancels a waiting page and prevents queued requests from launching another process', async () => {
+  const s = pageServer(process.execPath, ['-e', 'process.stdin.resume()'], process.cwd());
+  const requests = [s.ask({}), s.ask({})].map((ask) => assert.rejects(ask, /closed/));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await s.close();
+  await Promise.all(requests);
 });

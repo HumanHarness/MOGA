@@ -6,7 +6,7 @@ import type { Point } from '../ui/spot';
 import { tokenList } from './choices';
 import { tokenMap } from './curve-maths';
 import { DRAG_SLOP } from './double-press';
-import { held } from './held-param';
+import { held } from './held-stage';
 import { tsxHeld } from './held-tsx';
 import { penTarget, type PenTarget } from './pen-target';
 import { followed } from './stage-follow';

@@ -7,9 +7,7 @@ import { op } from '../api';
 import { here } from '../scope';
 import { refresh, tell } from '../store';
 import { errorWords } from './error-words';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
-import { tune, untune } from './preview-stage';
+import { held, picture, type Adapter } from './held-stage';
 
 export type FollowHold = {
   composition: string;
@@ -26,14 +24,13 @@ const keyOf = (d: FollowHold) => 'camera-follow:' + d.camera;
 
 function followHeld(d: FollowHold): Adapter {
   const w = here();
-  return {
+  return picture({
     key: keyOf(d),
-    frame: 'tuned',
     doc: () => d.spring(),
     draw: (v) => {
       const s = v as Spring;
       d.show(s);
-      tune(d.camera, 'followSpring', { bounce: s.bounce, duration: s.duration });
+      return [d.camera, 'followSpring', { bounce: s.bounce, duration: s.duration }];
     },
     write: (v) => {
       const s = v as Spring;
@@ -42,13 +39,11 @@ function followHeld(d: FollowHold): Adapter {
         (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
-    settle: (written) => untune(written),
     drop: () => d.show(null),
     undraw: () => {
       d.show(null);
-      void untune();
     },
-  };
+  });
 }
 
 /** The spring dragged to s: drawn, nothing written. */

@@ -221,6 +221,36 @@ fn a_page_that_is_not_exact_or_fails_is_named() {
 
 #[test]
 #[ignore = "needs CEF"]
+fn a_failed_page_stops_the_encode_at_its_first_bad_frame() {
+    let dir = scratch("failed-encode");
+    std::fs::create_dir_all(&dir).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside"))
+        .args([
+            "--source",
+            "throws.tsx",
+            "--outside",
+            "cef",
+            "--encoder",
+            "ffmpeg",
+            "--encode",
+        ])
+        .arg(dir.join("bad.mp4"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+    let err = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success(), "{err}");
+    assert!(
+        err.contains("throws.html") && err.contains("frame 15:") && err.contains("no picture"),
+        "{err}"
+    );
+    assert_eq!(err.matches("html throws.html at").count(), 1, "{err}");
+    assert!(!String::from_utf8_lossy(&result.stdout).contains(" frames of "));
+}
+
+#[test]
+#[ignore = "needs CEF"]
 fn a_page_whose_file_does_not_load_is_named() {
     let (ok, said) = run("missing.tsx", &[]);
     assert!(!ok, "a page whose module is missing exported");
@@ -399,6 +429,31 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
             got = Some((p.clone(), bytes));
             break;
         }
+    }
+    // A bake and a preview share a browser but write into different textures. Asking for
+    // the same frame on a new target must give the picture again, even without a disk cache.
+    let mut bake = ask.clone();
+    bake["bake"] = serde_json::json!(true);
+    stdin.write_all(&framed(&bake, &[])).unwrap();
+    stdin.flush().unwrap();
+    let (answer, _) = read_framed(&mut stdout).unwrap();
+    assert_eq!(answer["baked"], serde_json::json!(["page.html#0"]));
+    let mut next = ask.clone();
+    for key in ["page.html#1", "page.html#2"] {
+        next["pages"][0]["key"] = serde_json::json!(key);
+        let mut pixels = None;
+        for _ in 0..20 {
+            stdin.write_all(&framed(&next, &[])).unwrap();
+            stdin.flush().unwrap();
+            let (answer, bytes) = read_framed(&mut stdout).unwrap();
+            assert_eq!(answer["errors"], serde_json::json!([]));
+            if answer["pages"][0]["frame"] == 3 {
+                pixels = Some(bytes);
+                break;
+            }
+        }
+        let bytes = pixels.expect("frame 3 on the new target");
+        assert!(bytes.chunks_exact(4).any(|p| p[3] != 0), "empty {key}");
     }
     drop(stdin);
     let _ = child.wait();

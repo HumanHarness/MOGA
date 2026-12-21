@@ -8,12 +8,11 @@ import type { ViewDrag } from './viewpoint';
 import { op } from '../api';
 import { here } from '../scope';
 import { refresh, tell } from '../store';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
-import { tuneAll, untune } from './preview-stage';
+import { held, picture, type Adapter } from './held-stage';
 import { errorWords } from './error-words';
 
 const KEY = 'camera-tool';
+type Pending = Promise<{ rig: Rigged; move: Move }>;
 
 /** The rig as read for this drag: its camera, and how it stands (null until camera_rig answers). */
 export type Rigged = Rig & { id: string; camera: string; position: boolean; orient?: string | null };
@@ -46,35 +45,39 @@ function tunedOf(r: Rigged, m: Move): Record<string, unknown> {
 
 function cameraHeld(d: CameraDrag): Adapter {
   const w = here();
-  return {
+  return picture({
     key: KEY,
-    frame: 'tuned',
     doc: () => null,
     draw: (v) => {
       const r = d.rig;
-      if (!r || !v) return;
+      if (!r || !v || v instanceof Promise) return null;
       try {
-        tuneAll({ [r.id]: tunedOf(r, v as Move) });
+        return { [r.id]: tunedOf(r, v as Move) };
       } catch {
         // a dolly past the target: the camera stays drawn where it last could be
+        return null;
       }
     },
-    write: (v) => {
-      const r = d.rig;
-      if (!r || !v) return Promise.resolve(false);
-      return op('move_camera', { composition: d.composition, camera: r.camera, at: d.at, ...(v as Move) }, w).then(
-        () => (void w.run(refresh), true),
-        (e: unknown) => (w.run(() => tell(errorWords(e))), false),
-      );
+    write: async (v) => {
+      if (!v) return false;
+      try {
+        const { rig, move } = v instanceof Promise ? await (v as Pending) : { rig: d.rig, move: v as Move };
+        if (!rig) return false;
+        await op('move_camera', { composition: d.composition, camera: rig.camera, at: d.at, ...move }, w);
+        void w.run(refresh);
+        return true;
+      } catch (e) {
+        w.run(() => tell(errorWords(e)));
+        return false;
+      }
     },
-    settle: (written) => untune(written),
     drop: () => {},
-    undraw: () => void untune(),
-  };
+    undraw: () => {},
+  });
 }
 
 /** The camera dragged by `m`: drawn, nothing written. */
-export const holdCamera = (d: CameraDrag, m: Move) => held().hold(cameraHeld(d), m);
+export const holdCamera = (d: CameraDrag, m: Move | Pending) => held().hold(cameraHeld(d), m);
 /** Let go: written once. */
 export const dropCamera = () => held().commit(KEY);
 /** The drag given up: the camera stays where it was. */

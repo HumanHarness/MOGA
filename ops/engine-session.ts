@@ -42,8 +42,8 @@ type Engine = {
   ask(req: object, bytes?: Buffer): Effect.Effect<Answer, Error>;
   permit: Semaphore.Semaphore;
   loaded: Loaded | null;
-  /** why it ended, once it has */
-  ended: string | null;
+  /** No further requests. A final answer may still be buffered on stdout. */
+  retired: boolean;
   close(): void;
   /** the stills drawing with it now, and the timer letting go of it once none is */
   users: number;
@@ -55,6 +55,8 @@ const frame = (b: Buffer) => {
   len.writeUInt32LE(b.length);
   return [len, b];
 };
+
+class Retired extends Error {}
 
 function start(dir: string, memory: string[]): Engine {
   const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir, ...memory], {
@@ -75,11 +77,11 @@ function start(dir: string, memory: string[]): Engine {
     pool: memory[1]!,
     permit: Semaphore.makeUnsafe(1),
     loaded: null,
-    ended: null,
+    retired: false,
     users: 0,
     ask: (req, bytes) =>
       Effect.callback<Answer, Error>((resume) => {
-        if (engine.ended) return resume(Effect.fail(new Error(engine.ended)));
+        if (engine.retired) return resume(Effect.fail(new Retired('moga-gpu already exited')));
         if (!waiting.length) hold(true);
         waiting.push((a) => resume(a instanceof Error ? Effect.fail(a) : Effect.succeed(a)));
         p.stdin.write(Buffer.concat([...frame(Buffer.from(JSON.stringify(req))), ...frame(bytes ?? Buffer.alloc(0))]));
@@ -100,16 +102,26 @@ function start(dir: string, memory: string[]): Engine {
     }),
   );
   p.stderr.on('data', (d: Buffer) => (err = (err + d).slice(-4000)));
-  const end = (why: string) => {
-    if (engine.ended) return;
-    engine.ended = why;
-    for (const w of waiting.splice(0)) w(new Error(why));
+  const retire = () => {
+    engine.retired = true;
+    if (kept.get(dir) === engine) kept.delete(dir);
+    clearTimeout(engine.idle);
+  };
+  const end = (why: Error) => {
+    retire();
+    for (const w of waiting.splice(0)) w(why);
     hold(false);
   };
-  p.on('error', (e) => end(`moga-gpu (${engineBinary()}): ${e.message}`));
-  p.on('close', (code) => end(`moga-gpu ended (${code}): ${err.trim().split('\n').at(-1) ?? ''}`));
-  // a closed input is how it is told to end; writing to it then is not an error of the still asked
-  p.stdin.on('error', (e) => end(`moga-gpu: ${e.message}`));
+  // exit can precede the last complete answer. Only close proves no more bytes will arrive.
+  let pipe: Retired | undefined;
+  p.on('exit', retire);
+  p.on('error', (e) => end(new Error(`moga-gpu (${engineBinary()}): ${e.message}`)));
+  p.on('close', (code) => end(pipe ?? new Error(`moga-gpu ended (${code}): ${err.trim().split('\n').at(-1) ?? ''}`)));
+  p.stdin.on('error', (e: NodeJS.ErrnoException) => {
+    retire();
+    if (e.code === 'EPIPE') pipe = new Retired(`moga-gpu: ${e.message}`);
+    else end(new Error(`moga-gpu: ${e.message}`));
+  });
   return engine;
 }
 
@@ -125,7 +137,7 @@ const engineOf = (dir: string) =>
         letGoOfEngine(dir);
         e = undefined;
       }
-      if (!e || e.ended) kept.set(dir, (e = start(dir, memory)));
+      if (!e) kept.set(dir, (e = start(dir, memory)));
       clearTimeout(e.idle);
       e.users++;
       return e;
@@ -135,10 +147,7 @@ const engineOf = (dir: string) =>
         if (--e.users) return;
         // one that ended (no engine built, a crash) draws nothing more: the next still starts another, so it is not
         // kept, nor a timer for it (#1805: each project drawn held one for IDLE_MS)
-        if (e.ended) {
-          if (kept.get(dir) === e) kept.delete(dir);
-          return;
-        }
+        if (e.retired) return;
         e.idle = setTimeout(() => {
           if (kept.get(dir) === e) kept.delete(dir);
           e.close();
@@ -196,43 +205,50 @@ export const sessionStills = (
   o: { theme?: string; outDir: string; width?: number; transparent?: boolean },
   drawPage?: (page: PageWanted) => Effect.Effect<Buffer, Error, Scope.Scope>,
 ): Effect.Effect<SessionStill[] | null, Error> =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const e = yield* engineOf(path.resolve(dir));
-      return yield* e.permit.withPermit(
-        Effect.gen(function* () {
-          const loaded = yield* load(e, dir, rel);
-          if (loaded.pages && !drawPage) return null;
-          fs.mkdirSync(o.outDir, { recursive: true });
-          const out: SessionStill[] = [];
-          for (const f of frames) {
-            const at = { frame: f, rate: loaded.rate };
-            const request = { op: 'pixels', at, ...(o.width ? { width: o.width } : {}), ...(o.transparent ? { ground: false } : {}) };
-            let a = yield* fail(`frame ${f}`, yield* e.ask(request));
-            if (drawPage && a.json.pages) {
-              for (const w of a.json.pages as PageWanted[]) {
-                if (!w.owed) continue;
-                const rgba = yield* drawPage(w);
-                yield* fail('outside', yield* e.ask({ op: 'outside', key: w.key, frame: w.frame, width: w.width, height: w.height }, rgba));
+  Effect.suspend(() => {
+    // Only the private in-engine work before the first outward effect is repeatable.
+    let repeatable = true;
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const e = yield* engineOf(path.resolve(dir));
+        return yield* e.permit.withPermit(
+          Effect.gen(function* () {
+            const loaded = yield* load(e, dir, rel);
+            if (loaded.pages && !drawPage) return null;
+            fs.mkdirSync(o.outDir, { recursive: true });
+            const out: SessionStill[] = [];
+            for (const f of frames) {
+              const at = { frame: f, rate: loaded.rate };
+              const request = { op: 'pixels', at, ...(o.width ? { width: o.width } : {}), ...(o.transparent ? { ground: false } : {}) };
+              let a = yield* fail(`frame ${f}`, yield* e.ask(request));
+              if (drawPage && a.json.pages) {
+                for (const w of a.json.pages as PageWanted[]) {
+                  if (!w.owed) continue;
+                  repeatable = false;
+                  const rgba = yield* drawPage(w);
+                  yield* fail('outside', yield* e.ask({ op: 'outside', key: w.key, frame: w.frame, width: w.width, height: w.height }, rgba));
+                }
+                a = yield* fail(`frame ${f}`, yield* e.ask(request));
+                if ((a.json.pages as PageWanted[] | undefined)?.some((w) => w.owed))
+                  return yield* Effect.fail(new Error(`frame ${f}: HTML page did not settle`));
               }
-              a = yield* fail(`frame ${f}`, yield* e.ask(request));
-              if ((a.json.pages as PageWanted[] | undefined)?.some((w) => w.owed)) return yield* Effect.fail(new Error(`frame ${f}: HTML page did not settle`));
+              const { width, height, noGlyph, unsupportedGlyphs } = a.json as { width: number; height: number; noGlyph?: string; unsupportedGlyphs?: string[] };
+              if (a.bytes.length !== width * height * 4)
+                return yield* Effect.fail(new Error(`moga-gpu read back ${a.bytes.length} bytes for ${width}×${height}`));
+              const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
+              repeatable = false;
+              fs.writeFileSync(file, yield* Effect.tryPromise({ try: () => writePng(a.bytes, width, height), catch: (e) => e as Error }));
+              out.push({
+                frame: f,
+                t: (f * loaded.rate.den) / loaded.rate.num,
+                file,
+                ...(noGlyph ? { noGlyph } : {}),
+                ...(unsupportedGlyphs ? { unsupportedGlyphs } : {}),
+              });
             }
-            const { width, height, noGlyph, unsupportedGlyphs } = a.json as { width: number; height: number; noGlyph?: string; unsupportedGlyphs?: string[] };
-            if (a.bytes.length !== width * height * 4)
-              return yield* Effect.fail(new Error(`moga-gpu read back ${a.bytes.length} bytes for ${width}×${height}`));
-            const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
-            fs.writeFileSync(file, yield* Effect.tryPromise({ try: () => writePng(a.bytes, width, height), catch: (e) => e as Error }));
-            out.push({
-              frame: f,
-              t: (f * loaded.rate.den) / loaded.rate.num,
-              file,
-              ...(noGlyph ? { noGlyph } : {}),
-              ...(unsupportedGlyphs ? { unsupportedGlyphs } : {}),
-            });
-          }
-          return out;
-        }),
-      );
-    }),
-  );
+            return out;
+          }),
+        );
+      }),
+    ).pipe(Effect.retry({ times: 1, while: (e) => repeatable && e instanceof Retired }));
+  });

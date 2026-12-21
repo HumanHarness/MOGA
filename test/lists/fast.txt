@@ -128,8 +128,10 @@ test/engine-download.test.ts
 test/engine-draw.test.ts
 test/engine-history.test.ts
 test/engine-media.test.ts
+test/engine-page-seek.test.ts
 test/engine-preview.test.ts
 test/engine-render.test.ts
+test/engine-session-retire.test.ts
 test/engine-session.test.ts
 test/engine-tune.test.ts
 test/engines.test.ts
@@ -249,6 +251,7 @@ test/listen-volume.test.ts
 test/live-agent-attribution.test.ts
 test/live-agent-handoff.test.ts
 test/live-agent-monkey.test.ts
+test/live-agent-recovery.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
 test/live-first-join.test.ts
@@ -269,6 +272,7 @@ test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
 test/live-sync-weak.test.ts
 test/live-sync.test.ts
+test/live-twin.test.ts
 test/live-undo-delivery.test.ts
 test/live-undo.test.ts
 test/live-unheard.test.ts
@@ -386,6 +390,7 @@ test/room-inflight.test.ts
 test/room-keep.test.ts
 test/room-meta.test.ts
 test/room-share.test.ts
+test/room-upgrade.test.ts
 test/rpc-child.test.ts
 test/said-clusters.test.ts
 test/sample-package.test.ts
@@ -406,6 +411,7 @@ test/shape-tool-monkey.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
 test/sound-heard.test.ts
+test/source-covers.test.ts
 test/source-packages.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
@@ -481,6 +487,7 @@ test/tsx-layers-shared.test.ts
 test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
 test/tsx-migrate.test.ts
+test/tsx-move-base.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts

@@ -162,6 +162,19 @@ export default function Orbit() {
   assert.equal(text('packages/@demo/orbit/orbit.tsx'), layer);
 });
 
+test('the market sends only the reviewed device page, never a modified cache copy or a sibling', async () => {
+  const name = '@moga/product-ui';
+  const root = path.resolve(import.meta.dirname, '../engine/library/product-ui');
+  const { bytes } = packSource(root, { name, version: '2.0.0', title: 'Devices', description: 'Devices' });
+  await publish(bytes);
+  const load = () => marketSource(name, 'component:device-3d', 'light');
+  const first = await load();
+  assert.ok(first.deviceHtml?.includes('application/moga+json'));
+  assert.equal((await marketSource(name, 'component:toast-note', 'light')).deviceHtml, undefined);
+  fs.writeFileSync(path.join(first.dir, 'packages', name, 'pages/device-3d.html'), '<script>throw 1</script>');
+  assert.equal((await load()).deviceHtml, undefined);
+});
+
 test('native market previews a source package in isolation and keeps each theme', async () => {
   const { bytes } = packSource(path.resolve(import.meta.dirname, '../engine/library/callouts'), {
     name: '@demo/notes',

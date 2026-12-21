@@ -583,6 +583,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP17 Live sync: one room per project that orders every change, the copy on each device that keeps its own changes on top of the room's, who is on the project now, the Hub's signed-in MCP server through which an agent with no MOGA of its own reaches a cloud project, and the edge entry that routes every request to the Hub.
   - `hub/room.ts`
   - `hub/room-access.ts`
+  - `hub/room-sockets.ts`
   - `hub/room-asks.ts`
   - `hub/room-store.ts`
   - `hub/oauth.ts`
@@ -600,6 +601,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-copy.ts`
   - `ops/live-asks.ts`
   - `ops/live-fence.ts`
+  - `ops/live-review.ts`
+  - `ops/live-owner.ts`
+  - `ops/live-session.ts`
   - `ops/live-dropped.ts`
   - `ops/ask-words.ts`
   - `ops/live-tsx.ts`
@@ -624,8 +628,10 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-over.ts`
   - `ops/live-undo.ts`
   - `ops/live-keep.ts`
+  - `ops/live-keep-error.ts`
   - `ops/live-turn.ts`
   - `ops/live-rejoin.ts`
+  - `ops/live-steps.ts`
   - `ops/live-lazy.ts`
   - `ops/presence.ts`
   - `ops/presence-live.ts`

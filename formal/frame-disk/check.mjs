@@ -27,4 +27,14 @@ const EXPECT = {
 
 check(here, 'FrameDisk', EXPECT, [
   { module: 'FrameWrite', expect: { FrameWrite: 'pass', EarlyPoll: 'CallbackObserved violated', FalseAck: 'Retryable violated' } },
+  {
+    module: 'ViewRemoval',
+    expect: {
+      ViewRemoval: 'pass',
+      OverlapViews: 'NoOverlap violated',
+      DiscardWrite: 'Accounted violated',
+      JoinOnRemove: 'SiblingFree violated',
+      DetachOnExit: 'ExitDrained violated',
+    },
+  },
 ]);

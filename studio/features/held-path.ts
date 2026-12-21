@@ -9,10 +9,8 @@ import { sampler, type NowStop } from './param-now';
 import type { Tokens } from '../../core/types.ts';
 import { refresh, tell, playhead } from '../store';
 import { here } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
+import { held, picture, type Adapter } from './held-stage';
 import { errorWords } from './error-words';
-import { tuneAll, untune } from './preview-stage';
 
 /** One axis's keyframe at a square: its prop, its moment as the source writes it (from the element's start) and value. */
 export type AxisKey = { prop: string; at: number; value: number; insert?: boolean; stops?: NowStop[] };
@@ -35,9 +33,8 @@ export type PathDrag = { path: MotionPath; key: number; composition: string; ver
 export function pathHeld(d: PathDrag, show: (by: Pt) => void): Adapter {
   const w = here();
   const key = d.path.keys[d.key]!;
-  return {
+  return picture({
     key: `path:${d.path.id}:${key.t}`,
-    frame: 'tuned',
     doc: () => [0, 0],
     draw: (v) => {
       const by = v as Pt;
@@ -63,7 +60,7 @@ export function pathHeld(d: PathDrag, show: (by: Pt) => void): Adapter {
         const still = sampler(next, d.path.tokens ?? {}, d.path.theme ?? '')(playhead() - (d.path.start ?? 0));
         over[axis.prop] = { key: { at: axis.at, value, insert: axis.insert }, still };
       }
-      tuneAll(Object.keys(over).length ? { [d.path.id]: over } : {});
+      return Object.keys(over).length ? { [d.path.id]: over } : {};
     },
     write: (v) => {
       const by = v as Pt;
@@ -84,13 +81,11 @@ export function pathHeld(d: PathDrag, show: (by: Pt) => void): Adapter {
         (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
-    settle: (written) => untune(written),
     drop: () => show([0, 0]),
     undraw: () => {
       show([0, 0]);
-      void untune();
     },
-  };
+  });
 }
 
 /** The square moved by `by` on the frame: drawn, nothing written. */

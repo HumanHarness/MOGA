@@ -82,6 +82,18 @@ jobs:
       - run: pnpm ${{ matrix.group == 'monkey' && 'test' || 'check:fast' }}
         env:
           MOGA_FAST_GROUP: ${{ matrix.group }}
+      # 1500 takes the normal save at written. Seed 1 interrupts the record
+      # replacement at late, then reopens twice. Both roll back a live turn.
+      - if: matrix.group == 'monkey'
+        run: |
+          for seed in 1 1500; do
+            SCHEDULE_SEED=$seed node --import ./test/home.ts --test --test-concurrency=1 \
+              --test-name-pattern='live fence monkey|crash, create and restart' \
+              test/live-agent-attribution.test.ts test/live-agent-recovery.test.ts
+          done
+        env:
+          MOGA_FILE_MANAGER: 'off'
+          MOGA_HUB_URL: http://127.0.0.1:1
   web:
     needs: [changes, format-wasm]
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
@@ -403,7 +415,7 @@ jobs:
       CEF_PATH: ${{ github.workspace }}/.cache/cef
     steps:
       - uses: actions/checkout@v7
-      - run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev
+      - run: sh scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev ffmpeg
       - uses: actions/cache@v6
         with:
           path: .cache/cef

@@ -11,7 +11,7 @@ import { hashFile, type Cached } from './cloud.ts';
 import type { MediaMover } from './live-options.ts';
 import { comingPointer } from './media-later.ts';
 import { gone } from './live-unread.ts';
-import { projectE2ee, sealId, sealOf, trySealOf, type Seal } from './seal.ts';
+import { keySaved, projectE2ee, sealId, sealOf, trySealOf, type Seal } from './seal.ts';
 
 /** Whether the project in dir is end-to-end encrypted and this device holds no key that opens it. */
 export const lockedOut = (dir: string) => !!projectE2ee(dir) && !trySealOf(dir);
@@ -127,14 +127,25 @@ export class KeyWait {
       this.marked.add(f);
       this.mark(f);
     }
-    if (!this.files.size) return changes;
-    this.timer ??= setTimeout(() => ((this.timer = undefined), again()), KeyWait.RETRY);
+    if (!this.files.size) return (this.stop(), changes);
+    this.timer ??= setTimeout(this.retry, KeyWait.RETRY);
     this.timer.unref?.();
+    // the key put here (e2ee_unlock): tried again at once, not at the next retry (#2042: 待解锁 up to RETRY after it)
+    this.again = again;
+    keySaved.add(this.retry);
     return changes.filter((c) => !held.has(c.file));
   }
+  private again?: () => void;
+  private readonly retry = () => {
+    const again = this.again;
+    this.stop();
+    again?.();
+  };
   stop() {
     clearTimeout(this.timer);
     this.timer = undefined;
+    this.again = undefined;
+    keySaved.delete(this.retry);
   }
 }
 
