@@ -57,7 +57,6 @@ export function TsxKeyButton(props: { x: Param | undefined; id: string }) {
           icon={stopHere(params()!, item()) ? 'diamond-filled' : 'diamond-plus'}
           label={stopHere(params()!, item()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
           tone={PARAM_LOOK[lookOf(params()!, item().name)].ink}
-          disabled={playhead() < (item().node?.offset ?? 0)}
           onPress={() => void toggleKey(params()!, item())}
         />
       )}

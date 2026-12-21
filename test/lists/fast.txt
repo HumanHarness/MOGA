@@ -231,6 +231,7 @@ test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
 test/key-toggle-monkey.test.ts
+test/keyframe-domain.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
@@ -315,6 +316,7 @@ test/note-frame-files.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
 test/notes.test.ts
+test/notification-i18n-monkey.test.ts
 test/number-precision.test.ts
 test/operation-words.test.ts
 test/ops-motion.test.ts

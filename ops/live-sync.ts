@@ -320,7 +320,13 @@ export function readOnlyWhy(dir: string): { why: string } | null {
  * it before every changing operation, apart from who claimed what (agent/claims.ts). */
 export function mayWrite(p: { dir: string; config: { view?: ShareView } }) {
   const why = viewOnly(p.config.view) ?? readOnlyWhy(p.dir)?.why;
-  if (why) throw new Error(why);
+  if (!why) return;
+  if (/is a view of a public link/.test(why)) throw coded('project/read_only_view', {}, why);
+  if (/edited from another network signed in as you/.test(why)) throw coded('project/read_only_moved', {}, why);
+  if (/organization may not edit/.test(why)) throw coded('project/read_only_org', {}, why);
+  const devices = /open on (\d+) device/.exec(why);
+  if (devices) throw coded('project/read_only_devices', { n: Number(devices[1]) }, why);
+  throw coded('project/read_only_view', {}, why);
 }
 
 export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/rooms/${room}`;

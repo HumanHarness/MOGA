@@ -15,6 +15,8 @@ import { paramWrites } from './timeline-read';
 import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
+import { errorCode } from '../core/error-code.ts';
+import { errorWords } from './features/error-words';
 import { undoLook } from './features/visibility';
 import {
   focusSay,
@@ -87,9 +89,9 @@ export async function step(name: 'undo' | 'redo') {
     const m = /^(撤回|重做)：([a-z_]+)(.*)$/s.exec(r.message);
     w.run(() => tell(m ? tr(m[1] === '撤回' ? 'shortcut.undid' : 'shortcut.redid', { what: opName(m[2]!) + m[3] }) : r.message));
   } catch (e) {
-    w.run(() =>
-      /nothing to/.test(String(e)) ? tell(name === 'undo' ? tr('shortcut.nothing_to_undo') : tr('shortcut.nothing_to_redo')) : tellError(String(e), e),
-    );
+    const code = errorCode(e)?.code;
+    const empty = code === 'history/nothing_to_undo' || code === 'history/nothing_to_redo' || /nothing to/.test(String(e));
+    w.run(() => (empty ? tell(tr(name === 'undo' ? 'shortcut.nothing_to_undo' : 'shortcut.nothing_to_redo')) : tellError(errorWords(e), e)));
   }
 }
 

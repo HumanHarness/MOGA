@@ -66,7 +66,7 @@ export function UseBranch(props: { item?: Item; slot: string; ready: boolean }) 
         return Promise.all([refresh(), loadVersions()]);
       });
     } catch (e) {
-      if (same()) w.run(() => tell((e as Error).message));
+      if (same()) w.run(() => tell(errorWords(e)));
     } finally {
       choice.set(null);
       working.set(false);

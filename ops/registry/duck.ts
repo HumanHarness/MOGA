@@ -10,6 +10,7 @@ import { duckGain, duckedVolume, loudSpans, type Span } from '../../core/duck.ts
 import { levelAt, quietLevel } from '../../core/quiet.ts';
 import type { PlacedSound } from '../../core/sound-track.ts';
 import { findElement } from '../../core/tsx-attr.ts';
+import { refused } from '../../core/error-code.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 import { parseTranscript, transcriptPath } from '../../core/transcript.ts';
@@ -139,7 +140,7 @@ export const DUCK_OPERATIONS: Operation[] = [
           const back: string[] = [];
           for (const name of i.music ?? ducked(tree)) {
             const f = findElement(tree, name);
-            if ('why' in f) throw new Error(f.why);
+            if ('why' in f) throw refused(f);
             const was = f.el.attrs.duckedFrom;
             if (was === undefined) continue;
             const at = f.path.join('/');
@@ -160,7 +161,7 @@ export const DUCK_OPERATIONS: Operation[] = [
           if (!placed.length) throw new Error(`${name} plays no sound in ${i.composition}`);
           if (placed.some((s) => s.map)) throw new Error(`${name} plays at another speed: its volume's clock is not the film's, so it is not ducked yet`);
           const f = findElement(tree, name);
-          if ('why' in f) throw new Error(f.why);
+          if ('why' in f) throw refused(f);
           const src = f.el.attrs.duckedFrom ?? f.el.attrs.volume ?? '{1}';
           const v = valueOf(src);
           if (v.kind !== 'number' && !(v.kind === 'keys' && v.numeric && v.stops.every((k) => k.ease === undefined || k.ease === 'linear')))

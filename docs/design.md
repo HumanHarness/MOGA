@@ -195,6 +195,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/camera-focus.ts`
   - `core/camera-follow.ts`
   - `core/tsx-inputs.ts`
+  - `core/keyframe-domain.ts`
   - `core/number-precision.ts`
   - `core/tsx-dependencies.ts`
   - `core/tsx-time.ts`

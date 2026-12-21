@@ -1,22 +1,24 @@
 ------------------------------ MODULE Toggle ------------------------------
-EXTENDS Naturals
+EXTENDS Integers
 
 \* core/tsx-properties.ts supplies missing values to studio/features/tsx-keys.ts
 \* and ops/registry/tsx-read.ts. studio/features/timeline-tree.ts turns a
-\* last key back into a literal. Frames here are on the composition clock.
-CONSTANT IncludeDefaults
+\* last key back into a literal. Frames here are on the composition clock,
+\* including before a clip's start (negative local time) and past its end.
+CONSTANTS IncludeDefaults, AllowOutside
 VARIABLES selected, frame, doc, undo, expected
 vars == <<selected, frame, doc, undo, expected>>
 
 Editable == {"implicit", "explicit"}
 Fields == Editable \cup {"pitch", "formula"}
 Surfaces == {"preview", "layer", "clip"}
-Frames == {2, 3}
+Frames == {1, 2, 4}
 Offset(surface) == IF surface = "clip" THEN 2 ELSE 0
 Value(field) == IF field = "implicit" THEN 1 ELSE 0
 Initial == [f \in Fields |-> [written |-> f # "implicit", keys |-> {}, value |-> Value(f)]]
 Visible(f) == f \in Editable /\ (IncludeDefaults \/ doc[f].written)
-Local(surface) == frame - Offset(surface)
+Local(surface) ==
+  IF AllowOutside \/ frame >= Offset(surface) THEN frame - Offset(surface) ELSE 0
 Here(surface) == Local(surface) \in doc[selected].keys
 
 Init == /\ selected \in Fields
@@ -43,7 +45,7 @@ Undo == /\ undo # <<>>
         /\ undo' = <<>>
         /\ UNCHANGED <<selected, frame>>
 
-\* Each run uses one surface, with one undo slot and two seek positions.
+\* Each run uses one surface, with one undo slot and seek positions before, on, and after the clip.
 VARIABLE panel
 Spec == (Init /\ panel \in Surfaces) /\ [][(Select \/ Seek \/ Toggle(panel) \/ Undo) /\ UNCHANGED panel]_<<vars, panel>>
 Available == Visible(selected) = (selected \in Editable)
