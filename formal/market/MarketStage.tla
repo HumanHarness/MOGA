@@ -27,11 +27,19 @@ Dispose == /\ phase' = "closed" /\ timer' = FALSE /\ draws' = {}
 Html == /\ html = "pending"
         /\ html' = IF phase # "closed" THEN "set" ELSE IF Guard THEN "ignored" ELSE "late"
         /\ UNCHANGED <<gen, phase, draws, timer, stale>>
+PageFailure(g) ==
+    /\ g \in 1..gen /\ phase \in {"loading", "ready"}
+    /\ IF Guard /\ g # gen
+       THEN UNCHANGED <<phase, timer, stale, draws>>
+       ELSE /\ phase' = "failed" /\ timer' = FALSE /\ stale' = (g # gen)
+            /\ draws' = draws \ {gen}
+    /\ UNCHANGED <<gen, html>>
 Next == Loaded \/ Theme \/ Tick \/ Dispose \/ Html
+        \/ (\E g \in 1..gen : PageFailure(g))
         \/ \E g \in draws : Reply(g, TRUE) \/ Reply(g, FALSE)
 Spec == Init /\ [][Next]_vars
 Released == phase = "closed" => (~timer /\ draws = {})
-Stopped == phase = "failed" => ~timer
+Stopped == phase = "failed" => (~timer /\ gen \notin draws)
 Current == ~stale
 NoLateWrite == html # "late"
 =========================================================================
