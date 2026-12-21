@@ -369,6 +369,9 @@ pub(crate) struct GamutComp13 {
     pub threshold: [f32; 3],
     /// each distance's scale, so a distance at its limit lands on 1
     pub scale: [f32; 3],
+    /// Distance to the inverse asymptote from 1, rounded once before the shader can reassociate it.
+    pub limit_offset: [f32; 3],
+    pub limit_tail: [f32; 3],
     pub power: f32,
     pub inverse: bool,
 }
@@ -376,15 +379,22 @@ pub(crate) struct GamutComp13 {
 impl GamutComp13 {
     /// From OpenColorIO's parameters: the limits and thresholds for cyan, magenta and yellow, then the power.
     pub(crate) fn new(params: [f64; 7], inverse: bool) -> Self {
-        let p = params.map(|v| v as f32);
-        let power = p[6];
-        let scale = |lim: f32, thr: f32| {
-            (lim - thr) / (((1.0 - thr) / (lim - thr)).powf(-power) - 1.0).powf(1.0 / power)
-        };
+        let power = params[6];
+        let threshold = [params[3], params[4], params[5]];
+        let scale: [f64; 3] = std::array::from_fn(|i| {
+            let width = params[i] - threshold[i];
+            let headroom = 1.0 - threshold[i];
+            width / ((headroom / width).powf(-power) - 1.0).powf(1.0 / power)
+        });
+        // Keep the rounding residual: adjacent input values can straddle the pole.
+        let offset: [f64; 3] = std::array::from_fn(|i| scale[i] - (1.0 - threshold[i]));
+        let limit_offset = offset.map(|x| x as f32);
         GamutComp13 {
-            threshold: [p[3], p[4], p[5]],
-            scale: [scale(p[0], p[3]), scale(p[1], p[4]), scale(p[2], p[5])],
-            power,
+            threshold: threshold.map(|v| v as f32),
+            scale: scale.map(|v| v as f32),
+            limit_offset,
+            limit_tail: std::array::from_fn(|i| (offset[i] - f64::from(limit_offset[i])) as f32),
+            power: power as f32,
             inverse,
         }
     }
@@ -393,12 +403,14 @@ impl GamutComp13 {
     pub(crate) fn apply(&self, p: &mut [f32; 3]) {
         let ach = cmax(p[0], cmax(p[1], p[2]));
         for c in 0..3 {
-            p[c] = self.channel(p[c], ach, self.threshold[c], self.scale[c]);
+            p[c] = self.channel(p[c], ach, c);
         }
     }
 
     #[inline]
-    fn channel(&self, val: f32, ach: f32, thr: f32, scale: f32) -> f32 {
+    fn channel(&self, val: f32, ach: f32, channel: usize) -> f32 {
+        let thr = self.threshold[channel];
+        let scale = self.scale[channel];
         if ach == 0.0 {
             return 0.0;
         }
@@ -409,13 +421,25 @@ impl GamutComp13 {
         }
         let power = self.power;
         let nd = (dist - thr) / scale;
-        let p = nd.powf(power);
         let compressed = if !self.inverse {
-            thr + scale * nd / (1.0 + p).powf(1.0 / power)
-        } else if dist >= thr + scale {
-            // past the limit the inverse has no value: OpenColorIO leaves the distance as it is
-            dist
+            thr + scale * nd / (1.0 + nd.powf(power)).powf(1.0 / power)
+        } else if nd > 0.99 {
+            // Test the gap before rounding dist can put the last interior sample outside.
+            // For negative ach the distance starts at -1 instead of 1.
+            let v = if ach < 0.0 { val - 2.0 * ach } else { val };
+            let high = ach.abs().mul_add(self.limit_offset[channel], v);
+            let gap = (high / ach.abs() + self.limit_tail[channel]) / scale;
+            // OpenColorIO leaves distances beyond the inverse limit alone.
+            if gap <= 0.0 {
+                return val;
+            }
+            // Expand 1 - (1 - gap)^power through the cubic term. At power 1.2
+            // and gap <= 0.01 the next term is below 1.3e-8 relative.
+            let denom =
+                power * gap * (1.0 - 0.5 * (power - 1.0) * gap * (1.0 - (power - 2.0) * gap / 3.0));
+            thr + scale * nd / denom.powf(1.0 / power)
         } else {
+            let p = nd.powf(power);
             thr + scale * (-(p / (p - 1.0))).powf(1.0 / power)
         };
         ach - compressed * ach.abs()
@@ -509,6 +533,89 @@ mod tests {
         // the two halves of HLG meet at the break
         let [a, b, c, brk] = HLG;
         assert!((brk.sqrt() - (a * (brk - b).ln() + c)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn seeded_gamut_inverse_matches_the_unexpanded_curve() {
+        let params = [1.147, 1.264, 1.312, 0.815, 0.803, 0.88, 1.2];
+        let inv = GamutComp13::new(params, true);
+        let forward = GamutComp13::new(params, false);
+        let mut seed = 2363_u32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            f64::from(seed) / f64::from(u32::MAX)
+        };
+        for i in 0..3 {
+            let t = params[3 + i];
+            let width = params[i] - t;
+            let power = params[6];
+            let scale = width / (((width / (1.0 - t)).powf(power) - 1.0).powf(1.0 / power));
+            let check = |v: f32, a: f32| {
+                // Evaluate the original inverse in f64 on the exact input pair, including
+                // the discontinuous pass-through beyond the asymptote.
+                let ach = f64::from(a);
+                let n = ((ach - f64::from(v)) / ach.abs() - t) / scale;
+                let expected = if (0.0..1.0).contains(&n) {
+                    ach - ach.abs() * (t + scale * (n.powf(-power) - 1.0).powf(-1.0 / power))
+                } else {
+                    f64::from(v)
+                };
+                let got = inv.channel(v, a, i);
+                let err = (f64::from(got) - expected).abs() / expected.abs().max(ach.abs());
+                assert!(
+                    err <= 2e-4,
+                    "channel {i} v={v:?} a={a:?} n={n} got={got} reference={expected} error={err}"
+                );
+                if n < 1.0 {
+                    let back = forward.channel(got, a, i);
+                    assert!(
+                        (back - v).abs() <= 2e-4 * a.abs(),
+                        "{i} {a} {v} -> {got} -> {back}"
+                    );
+                }
+                (f64::from(got), expected)
+            };
+            // Former failures just below the old switch, at a negative peak and one
+            // rounded input inside the asymptote.
+            check([-0.14230187, -0.088651836, -0.02667457][i], 1.0);
+            check([-2.1422691, -2.0889096, -2.0268068][i], -1.0);
+            for _ in 0..128 {
+                let a = (2.0_f64.powf(28.0 * random() - 14.0)
+                    * if random() < 0.5 { -1.0 } else { 1.0 }) as f32;
+                for n in [
+                    0.0,
+                    0.99,
+                    0.999,
+                    1.0,
+                    random(),
+                    1.0 - 10.0_f64.powf(-7.0 * random()),
+                ] {
+                    let v = (f64::from(a) - f64::from(a.abs()) * (t + scale * n)) as f32;
+                    let (left, lo) = check(v.next_down(), a);
+                    check(v, a);
+                    let (right, hi) = check(v.next_up(), a);
+                    if n == 0.99 || n == 0.999 {
+                        assert!(
+                            // The curve itself is steep. Compare the step with the actual f64 slope.
+                            ((right - left) - (hi - lo)).abs() <= 2e-4 * lo.abs(),
+                            "jump at {n}: {left} {right}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn gamut_inverse_stays_finite_at_the_limit_and_leaves_larger_distances_alone() {
+        let inv = GamutComp13::new([1.147, 1.264, 1.312, 0.815, 0.803, 0.88, 1.2], true);
+        for (i, offset) in inv.limit_offset.into_iter().enumerate() {
+            let edge = -offset;
+            assert!(inv.channel(edge, 1.0, i).is_finite());
+            let outside = edge - 0.0001;
+            assert!((inv.channel(outside, 1.0, i) - outside).abs() < 1e-6);
+            assert!(inv.channel(edge + 0.00001, 1.0, i) < -1.0);
+        }
     }
 
     #[test]
