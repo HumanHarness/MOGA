@@ -14,7 +14,7 @@ import { eventQueue } from '../studio/features/panel-events.ts';
 import { answeredDraft } from '../studio/features/param-draft.ts';
 import { sharedNow, type Shared } from '../studio/features/tsx-layers.ts';
 
-type Call = { name: string; input: Record<string, unknown>; answer: (v: unknown) => void };
+type Call = { name: string; input: Record<string, unknown>; answer: (v: unknown) => void; refuse: (e: Error) => void };
 const calls: Call[] = [];
 let paint = () => {};
 let depth = 0;
@@ -66,10 +66,11 @@ const untracked = <T>(f: () => T): T => {
     reading = outer;
   }
 };
-const rpc = (name: string, input: Record<string, unknown>) => new Promise((answer) => calls.push({ name, input, answer }));
+const rpc = (name: string, input: Record<string, unknown>) => new Promise((answer, refuse) => calls.push({ name, input, answer, refuse }));
 /** The stage sends the load with the write: until then a released tune stays. */
-let loadSent = () => {};
-const stage = pictures({ run: (f) => f(), show: () => {}, release: () => new Promise<void>((done) => (loadSent = done)) });
+const loads: (() => void)[] = [];
+const loadSent = () => loads.splice(0).forEach((done) => done());
+const stage = pictures({ run: (f) => f(), show: () => {}, release: () => new Promise<void>((done) => void loads.push(done)) });
 const hand = holder();
 let refresh: () => Promise<unknown> = async () => {};
 let edited: (ok: boolean) => void = () => {};
@@ -114,10 +115,17 @@ const { drafts, putToken } = await load('held-token');
 const { tokenList } = await load('choices');
 const { keyId } = await load('key-pick');
 
-const answer = async (name: string, v: unknown) => {
+const asked = (name: string) => {
   const i = calls.findIndex((c) => c.name === name);
   assert.ok(i >= 0, `${name} was asked for (waiting: ${calls.map((c) => c.name).join(', ')})`);
-  calls.splice(i, 1)[0]!.answer(v);
+  return calls.splice(i, 1)[0]!;
+};
+const answer = async (name: string, v: unknown) => {
+  asked(name).answer(v);
+  await turn();
+};
+const refuse = async (name: string) => {
+  asked(name).refuse(new Error('refused'));
   await turn();
 };
 const rowsAt = (start: number) => ({
@@ -217,15 +225,134 @@ test('rows that have the move before its write is answered show it once, with it
   assert.deepEqual(seen, ['3 3']);
 });
 
-test('rows with the clip in place are shown without waiting for its keyframes', async () => {
-  await open(1 / 30);
-  // element_params answers to the millisecond
-  keyParams.set({ card: { ...paramsAt(0.033) } });
+const stay = { by: 0, track: null, dy: 0 };
+for (const ok of [true, false])
+  test(`a clip taken again and put back ends its first move's drawing when that write is ${ok ? 'answered' : 'refused'}`, async () => {
+    await open(1);
+    holdMove(drag, { by: 2, track: null, dy: 0 });
+    void dropMove(drag);
+    holdMove(drag, { by: 1, track: null, dy: 0 });
+    holdMove(drag, stay);
+    void dropMove(drag);
+    // put back writes nothing: the first move is still on its way
+    assert.equal(clipAndKeys(), '3 3');
+    if (ok) {
+      await answer('move_elements', {});
+      await answer('timeline_rows', rowsAt(3));
+    } else await refuse('move_elements');
+    loadSent();
+    await turn();
+    assert.equal(moveDraft(), null);
+    assert.equal(clipAndKeys(), ok ? '3 3' : '1 1');
+  });
+
+const other = (id: string) => ({ id, layer: {}, clips: [{ element: id, start: 0, end: 5 }] });
+test('a row added above by another leaves a released clip where it was dropped', async () => {
+  await open(1);
+  holdMove(drag, { by: 2, track: null, dy: 0 });
+  void dropMove(drag);
+  const at = () => near(rows()!.rows.find((r: { id: string }) => r.id === 'card').clips[0].start + (moveDraft()?.by ?? 0));
   void refresh();
-  await answer('timeline_rows', { ...rowsAt(1 / 30), version: 'other' });
-  assert.equal(rows()!.version, 'other');
-  await answer('element_params', paramsAt(0.033));
+  await answer('timeline_rows', { ...rowsAt(1), version: 'other', rows: [other('new'), ...rowsAt(1).rows] });
+  assert.equal(at(), 3);
+  await answer('move_elements', {});
+  loadSent();
+  await answer('timeline_rows', { ...rowsAt(3), rows: [other('new'), ...rowsAt(3).rows] });
+  assert.equal(at(), 3);
+  assert.equal(moveDraft(), null);
 });
+
+test('a layer put in another row ends with rows that have it past that row, not with one added above', async () => {
+  await open(1);
+  const card = rowsAt(1).rows[0]!;
+  rows.set({ ...rowsAt(1), rows: [card, other('low')] });
+  holdMove(drag, { by: 0, track: 'low', dy: 24 });
+  void dropMove(drag);
+  void refresh();
+  await answer('timeline_rows', { ...rowsAt(1), version: 'other', rows: [other('new'), card, other('low')] });
+  assert.equal(moveDraft()?.dy, 24);
+  void refresh();
+  await answer('timeline_rows', { ...rowsAt(1), version: 'moved', rows: [other('new'), other('low'), card] });
+  assert.equal(moveDraft(), null);
+  await answer('move_elements', {});
+  loadSent();
+  await answer('timeline_rows', { ...rowsAt(1), version: 'moved', rows: [other('new'), other('low'), card] });
+});
+
+test("another's moves show as they are read, keyframes with them, however often and whatever becomes of the values", async () => {
+  await open(1);
+  for (let start = 2; start <= 6; start++) {
+    void refresh();
+    await answer('timeline_rows', rowsAt(start));
+    assert.equal(clipAndKeys(), `${start} ${start}`);
+    // the values are asked for each time: one read fails, the others are never answered
+    if (start === 3) await refuse('element_params');
+    assert.equal(clipAndKeys(), `${start} ${start}`);
+  }
+});
+
+test("a move of one's own lands though its keyframes' values are never answered, with others' changes coming in", async () => {
+  await open(1);
+  holdMove(drag, { by: 2, track: null, dy: 0 });
+  const seen = watch(clipAndKeys);
+  const done = dropMove(drag);
+  await answer('move_elements', {});
+  await answer('timeline_rows', rowsAt(3));
+  for (let i = 0; i < 5; i++) {
+    void refresh();
+    await answer('timeline_rows', rowsAt(3));
+    assert.equal(moveDraft(), null);
+  }
+  loadSent();
+  void done;
+  assert.deepEqual(seen, ['3 3']);
+});
+
+test('keyframes read ahead of their rows, or of a clip whose rows start elsewhere, are not moved twice', async () => {
+  await open(1);
+  keyParams.set({ card: paramsAt(3) });
+  void refresh();
+  await answer('timeline_rows', rowsAt(3));
+  assert.equal(keyParams().card!.start, 3);
+  // a group with no time of its own: its row starts with what it holds, its values at 0
+  await open(1);
+  keyParams.set({ card: paramsAt(0) });
+  void refresh();
+  await answer('timeline_rows', { ...rowsAt(1), version: 'other' });
+  assert.equal(rows()!.version, 'other');
+  assert.equal(keyParams().card!.start, 0);
+});
+
+test('a head trimmed by another leaves the keyframes where they are on the clock', async () => {
+  await open(1);
+  void refresh();
+  const trimmed = rowsAt(1.5);
+  trimmed.rows[0]!.clips[0]!.end = 2;
+  await answer('timeline_rows', trimmed);
+  assert.equal(keyParams().card!.start, 1);
+});
+
+for (const answered of [false, true])
+  test(`a clip taken again and let go with Escape is drawn moved once (${answered ? 'write answered, rows not read' : 'rows read, write not answered'})`, async () => {
+    await open(1);
+    holdMove(drag, { by: 2, track: null, dy: 0 });
+    void dropMove(drag);
+    if (answered) await answer('move_elements', {});
+    else {
+      void refresh();
+      await answer('timeline_rows', rowsAt(3));
+    }
+    holdMove(drag, { by: 1, track: null, dy: 0 });
+    cancelMove(drag);
+    assert.equal(clipAndKeys(), '3 3');
+    if (!answered) await answer('move_elements', {});
+    loadSent();
+    await turn();
+    // each of the two settles with a read of its own
+    while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(3));
+    assert.equal(clipAndKeys(), '3 3');
+    assert.equal(moveDraft(), null);
+  });
 
 test('a written move undone before the rows are read again ends with them, though they have the clip where it was', async () => {
   await open(1);

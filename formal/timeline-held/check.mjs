@@ -29,7 +29,27 @@ const EXPECT = process.env.ONLY
       NoWait: 'NoFlashBack violated',
       // a refused write keeps the held value on screen: it never settles back to the document
       KeepOnRefuse: 'temporal violated',
+      // a clip let go, drawn over the rows until they have it: once, with its keyframes, whatever is read or held meanwhile
+      MoveHandover: 'pass',
+      // ended by any change in the rows: another's edit elsewhere takes the clip back to where it was
+      EndOnChange: 'Once violated',
+      // ended only after the answer: rows read before it have the move, which is drawn twice
+      EndOnAnswer: 'Once violated',
+      // a refusal ends only what was not taken again since: put back, the clip stays drawn where the write was refused
+      KeepRefused: 'Once violated',
+      // a clip given up goes on from the rows as they are now: they may have the move, which is drawn twice
+      FromAgain: 'Once violated',
+      // keyframes follow once their values are read
+      KeysAfter: 'KeysTogether violated',
     };
+
+const HANDOVER = ['MoveHandover', 'EndOnChange', 'EndOnAnswer', 'KeepRefused', 'FromAgain', 'KeysAfter'];
+/** The model of a config, where it is not TimelineHeld. */
+const MODEL = {
+  MoveContent: 'MoveContent.tla',
+  ClockOnly: 'MoveContent.tla',
+  ...Object.fromEntries(HANDOVER.map((c) => [c, 'MoveHandover.tla'])),
+};
 
 function jar() {
   if (process.env.TLA2TOOLS) return process.env.TLA2TOOLS;
@@ -53,7 +73,7 @@ const java = process.env.JAVA ?? 'java';
 let wrong = 0;
 for (const [cfg, want] of Object.entries(EXPECT)) {
   const meta = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tlc-'));
-  const model = cfg === 'MoveContent' || cfg === 'ClockOnly' ? 'MoveContent.tla' : 'TimelineHeld.tla';
+  const model = MODEL[cfg] ?? 'TimelineHeld.tla';
   const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, model], {
     cwd: here,
     encoding: 'utf8',

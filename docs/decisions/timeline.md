@@ -242,8 +242,11 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   becoming a reader: nothing is written, and the timeline and the frame show the document again.
 - **writing → settling → idle.** As §14: the stage keeps the tuned picture until it has loaded the write, so the old
   times never flash. A moved clip is drawn from where the rows had it when it was let go: rows that have it
-  elsewhere, or the first rows read after the write is answered, end that at once, with its keyframes. Rows changed by
-  something else leave it, and so do both for a drag begun since.
+  on another row or at another start, the first rows read after the write is answered, or its refusal end that at once.
+  Rows changed elsewhere leave it. A drag begun since is cleared only by its own end; put back or given up with Escape,
+  it leaves the first move as it was let go. The keyframes of a clip that rows have moved whole go with it in the same
+  batch, by as far as the clip went, and their values are read after, so rows never wait for them (only keyframes
+  themselves let go do). Modelled in `formal/timeline-held/MoveHandover.tla`.
 - **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.
   Fields the gesture did not read may have changed: it writes over them as usual.

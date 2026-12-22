@@ -1,0 +1,95 @@
+---------------------------- MODULE MoveHandover ----------------------------
+(***************************************************************************)
+(* A clip let go on the timeline, until the rows have it where it was put *)
+(* (docs/decisions/timeline.md §6). TimelineHeld.tla has the write and the *)
+(* values it sets; here is what is drawn. The clip is drawn by an offset   *)
+(* over the rows (`submitted`), so the same offset over rows that have the *)
+(* move already would move it twice, and rows may be read before the write *)
+(* is answered. The clip may be taken again while its write is on its way, *)
+(* and put back or given up with Escape: neither writes anything.          *)
+(*                                                                         *)
+(* The promises:                                                           *)
+(*  1. With no hand on it, the clip shows where it was let go until its    *)
+(*     write is known to be refused, then where the rows have it (Once).   *)
+(*  2. Its keyframes are drawn with it (KeysTogether).                     *)
+(*  3. The offset goes away once the write came back (Settles).            *)
+(*                                                                         *)
+(* Code: studio/features/held-timing.ts (moveHeld, placeOf),               *)
+(* timeline-rows.ts (carried, landWithRows). test/panel-handoff.test.ts    *)
+(* runs them through these orders.                                         *)
+(***************************************************************************)
+EXTENDS Naturals
+
+CONSTANTS
+    Others,        \* how many changes others make elsewhere in the composition
+    Grabs,         \* how many times the clip is taken again
+    EndsWith,      \* rows that end the offset: "place" (they have the clip elsewhere), "change" (any change), "answer" (none before the answer)
+    EndOnRefuse,   \* TRUE: a refused write ends its offset whatever was held since; FALSE: only when nothing was
+    KeepFrom,      \* TRUE: a clip given up goes on from where the rows had it when it was let go; FALSE: from where they have it now
+    CarryKeys      \* TRUE: the keyframes move with the rows; FALSE: once their values are read
+
+By == 2
+VARIABLES
+    write,   \* "none", "sent", "taken" or "denied" by the server, "ok" or "refused" as answered here
+    hand,    \* "up", "first" (the move), "again"
+    srv, rows, keys,  \* where the clip starts: on the server, in the rows shown, in the keyframes' values
+    head, seen,       \* the version on the server, and of the rows shown
+    sub,     \* the offset kept: whether it is, and the rows' start and version it is over
+    since,   \* the clip was taken again after it was let go
+    others, grabs
+vars == <<write, hand, srv, rows, keys, head, seen, sub, since, others, grabs>>
+
+Gone == [on |-> FALSE, from |-> 0, at |-> 0]
+Over == [on |-> TRUE, from |-> rows, at |-> seen]
+
+Init ==
+    /\ write = "none" /\ hand = "up" /\ srv = 1 /\ rows = 1 /\ keys = 1 /\ head = 0 /\ seen = 0
+    /\ sub = Gone /\ since = FALSE /\ others = Others /\ grabs = Grabs
+
+Press == write = "none" /\ hand = "up" /\ hand' = "first"
+         /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, since, others, grabs>>
+Release == hand = "first" /\ hand' = "up" /\ write' = "sent" /\ sub' = Over
+           /\ UNCHANGED <<srv, rows, keys, head, seen, since, others, grabs>>
+Serve == /\ write = "sent"
+         /\ \/ write' = "taken" /\ srv' = srv + By /\ head' = head + 1
+            \/ write' = "denied" /\ UNCHANGED <<srv, head>>
+         /\ UNCHANGED <<hand, rows, keys, seen, sub, since, others, grabs>>
+Answer == /\ \/ write = "taken" /\ write' = "ok" /\ UNCHANGED sub
+             \/ write = "denied" /\ write' = "refused" /\ sub' = IF EndOnRefuse \/ ~since THEN Gone ELSE sub
+          /\ UNCHANGED <<hand, srv, rows, keys, head, seen, since, others, grabs>>
+
+Again == /\ hand = "up" /\ write \in {"sent", "taken", "denied", "ok"} /\ sub.on /\ grabs > 0
+         /\ hand' = "again" /\ since' = TRUE /\ grabs' = grabs - 1
+         /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, others>>
+PutBack == hand = "again" /\ hand' = "up"
+           /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, since, others, grabs>>
+\* The holder has the first move under the hand again; its own write settles it.
+Escape == /\ hand = "again" /\ hand' = "up"
+          /\ sub' = IF sub.on /\ ~KeepFrom THEN Over ELSE sub
+          /\ since' = FALSE
+          /\ UNCHANGED <<write, srv, rows, keys, head, seen, others, grabs>>
+
+\* The rows are read, whoever asked. The first read after the answer lands the move.
+Read == /\ rows' = srv /\ seen' = head
+        /\ keys' = IF CarryKeys THEN keys + srv - rows ELSE keys
+        /\ sub' = IF write = "ok" THEN Gone ELSE sub
+        /\ UNCHANGED <<write, hand, srv, head, since, others, grabs>>
+ReadKeys == keys' = rows
+            /\ UNCHANGED <<write, hand, srv, rows, head, seen, sub, since, others, grabs>>
+Other == /\ others > 0 /\ others' = others - 1 /\ head' = head + 1
+         /\ UNCHANGED <<write, hand, srv, rows, keys, seen, sub, since, grabs>>
+
+Next == Press \/ Release \/ Serve \/ Answer \/ Again \/ PutBack \/ Escape \/ Read \/ ReadKeys \/ Other
+Spec == /\ Init /\ [][Next]_vars
+        /\ WF_vars(Release) /\ WF_vars(Serve) /\ WF_vars(Answer) /\ WF_vars(PutBack \/ Escape) /\ WF_vars(Read)
+
+Drawn == /\ sub.on
+         /\ CASE EndsWith = "place" -> rows = sub.from
+              [] EndsWith = "change" -> seen = sub.at
+              [] EndsWith = "answer" -> TRUE
+Offset == IF Drawn THEN By ELSE 0
+
+Once == hand = "up" /\ write # "none" => rows + Offset = IF write = "refused" THEN rows ELSE 1 + By
+KeysTogether == hand = "up" => keys = rows
+Settles == [](write \in {"ok", "refused"} => <>(~sub.on))
+=============================================================================
