@@ -119,6 +119,7 @@ export function cancelHeld() {
 export function holder(log: (msg: string) => void = console.error) {
   const entries = new Map<string, Entry>();
   let seq = 0;
+  const writes = new Set<Promise<unknown>>();
   const table = machine('held value', HELD, log);
   const go = (e: Entry, to: HeldState) => {
     table.move(e.st, to, e.a.key);
@@ -180,13 +181,13 @@ export function holder(log: (msg: string) => void = console.error) {
       e.a.undraw();
       return Promise.resolve();
     }
-    return send(
-      e,
-      e.a.write(e.v).catch((error: unknown) => {
-        log('held write failed: ' + (error instanceof Error ? error.message : String(error)));
-        return false;
-      }),
-    );
+    const written = e.a.write(e.v).catch((error: unknown) => {
+      log('held write failed: ' + (error instanceof Error ? error.message : String(error)));
+      return false;
+    });
+    writes.add(written);
+    void written.then(() => writes.delete(written));
+    return send(e, written);
   }
 
   /** Let go without writing (Escape, the control gone): what showed before the hold shows again, the document's value
@@ -220,6 +221,9 @@ export function holder(log: (msg: string) => void = console.error) {
       for (const k of entries.keys()) cancel(k);
     },
     forget,
+    /** Every write sent so far was answered: a gesture that reads the document it starts from waits for it, or it would
+     * start from before the last one. */
+    landed: (): Promise<unknown> => Promise.all(writes),
     /** A value's state. */
     state: (key: string): HeldState => entries.get(key)?.st ?? 'idle',
     /** What a row shows: the value held (or being written), else the document's. */

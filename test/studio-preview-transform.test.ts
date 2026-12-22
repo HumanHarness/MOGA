@@ -9,7 +9,10 @@ import type { Frame, Page } from 'playwright';
 import { PNG } from 'pngjs';
 import { launch, openStudio, serve } from '../scripts/ui-perf/studio.ts';
 
-async function preview(t: TestContext) {
+const STILL = `<Rect id="card" x={480} y={270} w={300} h={160} fill="#f0c020" />
+      <Text id="title" x={690} y={80} size={54} text="远程创作" color="#1420cf" />`;
+
+async function preview(t: TestContext, layers = STILL) {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-preview-transform-'));
   t.after(() => fs.rmSync(project, { recursive: true, force: true }));
   fs.mkdirSync(path.join(project, 'compositions'));
@@ -18,8 +21,7 @@ async function preview(t: TestContext) {
     path.join(project, 'compositions/main.tsx'),
     `export default (
     <Composition id="main" width={960} height={540} fps={30} duration={4} background="#edf0f5">
-      <Rect id="card" x={480} y={270} w={300} h={160} fill="#f0c020" />
-      <Text id="title" x={690} y={80} size={54} text="远程创作" color="#1420cf" />
+      ${layers}
     </Composition>
   );`,
   );
@@ -291,5 +293,87 @@ test('touch one corner with the marquee, then move, stretch, turn and undo in th
   await mouse.up();
   await checkText(title.x);
   assert.equal(takeOps().transform_elements ?? 0, 0);
+  assert.deepEqual(errors, []);
+});
+
+/** Where the yellow card's pixels are on the page, across, on the row of the frame at `y`. */
+async function cardSpan(page: Page, frame: { x: number; width: number }, y: number) {
+  const { data, width } = PNG.sync.read(await page.screenshot({ clip: { x: frame.x, y, width: frame.width, height: 1 } }));
+  const cols: number[] = [];
+  for (let i = 0; i < width; i++) if (data[i * 4]! > 200 && data[i * 4 + 1]! > 150 && data[i * 4 + 2]! < 120) cols.push(i);
+  return cols.length ? { left: frame.x + cols[0]!, right: frame.x + cols.at(-1)! + 1 } : null;
+}
+
+test('the hover outline goes as playing starts and is on the element where it stops', { timeout: 90_000 }, async (t) => {
+  const { page, errors } = await preview(t, '<Rect id="card" x={(t) => 200 + 100 * t} y={270} w={200} h={160} fill="#f0c020" />');
+  const frame = (await page.getByTestId('stage-zoomed').boundingBox())!;
+  const at = (x: number, y: number) => [frame.x + (frame.width * x) / 960, frame.y + (frame.height * y) / 540] as const;
+  const outline = page.getByTestId('hovered-box');
+  /** The outline is where the card is drawn. */
+  const agrees = async (why: string) => {
+    let last = '';
+    for (let i = 0; i < 40; i++) {
+      const box = (await outline.count()) ? await outline.boundingBox() : null;
+      const card = await cardSpan(page, frame, Math.round(at(0, 300)[1]));
+      last = JSON.stringify({ box, card });
+      if (box && card && Math.abs(box.x + box.width / 2 - (card.left + card.right) / 2) < 4) return card;
+      await page.waitForTimeout(50);
+    }
+    assert.fail(why + ': ' + last);
+  };
+  await page.mouse.click(...at(900, 500)); // the preview has the keys
+  await page.mouse.move(...at(260, 270));
+  const before = await agrees('hovered while still');
+
+  await page.keyboard.press('Space');
+  await outline.waitFor({ state: 'detached', timeout: 5000 });
+  await page.waitForTimeout(300);
+  assert.equal(await outline.count(), 0, 'nothing is outlined while it plays');
+  await page.keyboard.press('Space');
+  const after = await agrees('outlined where it stopped, the pointer still');
+  assert.ok(after.left > before.left + 5, 'the card moved while it played');
+
+  // a frame stepped under the still pointer
+  await page.keyboard.down('Alt');
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Alt');
+  await page.waitForTimeout(400);
+  await agrees('outlined on the frame stepped to');
+  assert.deepEqual(errors, []);
+});
+
+test('a camera drag right after another goes on from where that one left the picture', { timeout: 90_000 }, async (t) => {
+  const { page, errors } = await preview(
+    t,
+    '<Camera id="cam" x={480} y={270} lens={1000} />\n<Rect id="card" x={480} y={270} w={200} h={160} fill="#f0c020" />',
+  );
+  const frame = (await page.getByTestId('stage-zoomed').boundingBox())!;
+  const y = Math.round(frame.y + frame.height / 2);
+  const first = (await cardSpan(page, frame, y))!;
+  assert.ok(first, 'the card is drawn');
+  for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+V');
+  const x = Math.round(frame.x + frame.width / 2);
+  const flick = async () => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 20, y);
+    await page.mouse.move(x - 40, y);
+  };
+  await flick();
+  await page.mouse.up();
+  await flick();
+  const seen: number[] = [];
+  for (let i = 0; i < 25; i++) {
+    seen.push(Math.round((await cardSpan(page, frame, y))!.left - first.left));
+    await page.waitForTimeout(40);
+  }
+  assert.ok(Math.abs(seen.at(-1)! + 80) < 4, 'both drags are drawn while the second is held: ' + seen.join(' '));
+  assert.ok(
+    seen.every((v, i) => i === 0 || v <= seen[i - 1]! + 3),
+    'it never goes back: ' + seen.join(' '),
+  );
+  await page.mouse.up();
+  await page.waitForTimeout(1500);
+  assert.ok(Math.abs((await cardSpan(page, frame, y))!.left - first.left + 80) < 4, 'and stay as drawn once written');
   assert.deepEqual(errors, []);
 });
