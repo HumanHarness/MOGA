@@ -6,7 +6,7 @@
 // is drawn again when it comes, and `pixels` (what an export and a check read) waits until every frame it shows is
 // there. docs/decisions/web.md, sections 1, 2 and 4.
 import { mediaDriver, type Answered, type Ask, type ProjectFiles, type Wanted } from './engine-media.ts';
-import { unsupported, type PagesDrawn, type PageWanted } from './engine-pages.ts';
+import { unfinished, unsupported, type PagesDrawn, type PageWanted } from './engine-pages.ts';
 import { baker } from './engine-bake.ts';
 import { pageFrames } from './engine-page-frames.ts';
 import { pageBaker } from './engine-page-bake.ts';
@@ -158,9 +158,12 @@ export async function serveEngine(
     return head.pages ?? [];
   };
   let shim = '';
-  /** This browser's frames for `list` (HTML-in-Canvas), handed in as they are, on the GPU. */
-  const fromCanvas = async (all: PageWanted[], budget: number, signal?: AbortSignal) => {
-    const list = kept ? all.filter((w) => !kept.refuses(w.src)).map(kept.placed) : all;
+  /** A page of the last frame asked for is still starting, or still at that frame: it goes on, and is asked again. */
+  let going = false;
+  /** This browser's frames for `list` (HTML-in-Canvas), handed in as they are, on the GPU. `whole`: for a read back,
+   * where a page that cannot be drawn is an error every time, not a frame without it. */
+  const fromCanvas = async (all: PageWanted[], budget: number, signal?: AbortSignal, whole = false) => {
+    const list = kept ? all.filter((w) => whole || !kept.refuses(w.src)).map(kept.placed) : all;
     if (!list.length) return [];
     const epoch = pageEpoch;
     const began = performance.now();
@@ -194,10 +197,12 @@ export async function serveEngine(
       for (const d of got.drawn.slice(handed)) d.bitmap.close();
     }
     stats.handMs += performance.now() - drawn;
+    if (!whole) going = got.errors.some((e) => e.error === unfinished);
     for (const e of got.errors) {
       const w = rest.find((x) => x.key === e.key);
       if (w && e.error === unsupported) kept?.refuse(w);
-      pageFailed(e.key.split('#')[0]!, e.error);
+      if (e.error !== unfinished) pageFailed(e.key.split('#')[0]!, e.error);
+      if (whole) throw new Error(e.error === unfinished ? `${w?.src}: frame ${w?.frame} did not show within ${budget / 1000} s` : `${w?.src}: ${e.error}`);
     }
     return [...fromFile, ...got.drawn.map(({ key, frame }) => ({ key, frame }))];
   };
@@ -207,7 +212,7 @@ export async function serveEngine(
       const got = await drawPages!([w], 20_000, (shim ||= pkg.pageShim()), signal);
       const d = got.drawn[0];
       for (const e of got.errors) {
-        console.warn(`moga: html bake ${w.src}: ${e.error}`);
+        if (e.error !== unfinished) console.warn(`moga: html bake ${w.src}: ${e.error}`);
         if (!signal.aborted && e.error === unsupported) kept!.refuse(w);
       }
       try {
@@ -259,8 +264,8 @@ export async function serveEngine(
     emit({ moga: 'unplayable', src, error, html: true, failed: true });
   };
   /** The frames of the pages in `list` drawn and handed in, by whoever draws them here; the pages that came. */
-  const bring = (list: PageWanted[], budget: number, signal?: AbortSignal): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
-    if (opts.pages === 'canvas' && drawPages) return fromCanvas(list, budget, signal);
+  const bring = (list: PageWanted[], budget: number, signal?: AbortSignal, whole = false): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
+    if (opts.pages === 'canvas' && drawPages) return fromCanvas(list, budget, signal, whole);
     if (opts.pages === 'none' || opts.pages === 'canvas') {
       // a browser without HTML-in-Canvas draws no page: said once for each
       for (const w of list)
@@ -315,9 +320,10 @@ export async function serveEngine(
       // the frame still shown is drawn again with its pages: a still one with whatever came, a playing one when a page
       // came at its time (an older picture waits for the next frame)
       if (lastAt === at && (isPlaying() ? came.some((p) => p.frame === at.frame) : came.length > 0)) await draw(at);
-      // a still frame whose pages have not come yet (a page still loading) asks again, a while
-      if (!playingNow && lastAt === at && epoch === pageEpoch && waits() && !came.some((p) => p.frame === at.frame) && tries < 100) {
-        tries++;
+      // a still frame whose pages have not come yet asks again, a while; one still starting as long as it is given to
+      // (`OPENING`, runtime/engine-pages.ts, which says so when that is over)
+      if (!playingNow && lastAt === at && epoch === pageEpoch && waits() && !came.some((p) => p.frame === at.frame) && (going || tries < 100)) {
+        if (!going) tries++;
         setTimeout(() => lastAt === at && epoch === pageEpoch && !playingNow && void askPages(pages, at), 30);
       }
     } catch (e) {
@@ -354,7 +360,7 @@ export async function serveEngine(
       const owed = pages.filter((p) => p.owed);
       if (!owed.length) return a;
       if (i >= 20) throw new Error('page capture did not settle');
-      const came = await bring(owed, 20_000, signal);
+      const came = await bring(owed, opts.pages === 'canvas' ? 60_000 : 20_000, signal, true);
       if (came === WAITING) {
         await new Promise((r) => setTimeout(r, 1000));
         continue;
@@ -461,7 +467,7 @@ export async function serveEngine(
   // the preview's own bake (runtime/engine-bake.ts): what it cannot play in time is baked while it rests
   const bake =
     target && !opts.opfs && !opts.files
-      ? baker(ask, exactly, originBase(), opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v1:' : '', kept)
+      ? baker(ask, exactly, originBase(), opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : '', kept)
       : null;
   let restRate: Rate | null = null;
   /** A page shown here has other files now: nothing drawn from the old ones is shown or kept, and the frame on screen
