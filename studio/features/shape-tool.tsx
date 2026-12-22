@@ -1,6 +1,6 @@
 import { Canvas, token } from 'nsh';
 import type { PenStyle } from '../../core/pen.ts';
-import { shapeEdit, type ShapeDraft } from './shape-gesture';
+import { renamedShape, shapeEdit, type ShapeDraft } from './shape-gesture';
 import { overlay } from './held-stage';
 import { composition, playhead } from '../store';
 import type { Point } from '../ui/spot';
@@ -8,18 +8,26 @@ import { colorOf } from './choices';
 import { DRAG_SLOP } from './double-press';
 import { shapeTag } from './shape-menu';
 import { tsxShown } from './stage-page';
-import { editTsx, tsxOpen, tsxState } from './tsx-open';
+import { editOrigin, editTsx, tsxOpen, tsxState } from './tsx-open';
 
 type Draft = ShapeDraft & { style: PenStyle };
 const shape = overlay<Draft>('shape', addShape);
 const draft = shape.draft;
+export function moveShape(from: string, to: string) {
+  const d = draft();
+  const moved = renamedShape(d, from, to);
+  if (d && moved && moved !== d) shape.hold({ ...moved, style: d.style });
+}
 export function cancelShape() {
   const held = !!draft();
   shape.cancel();
   return held;
 }
 export function shapePress(e: Point, k: number, style: PenStyle) {
-  shape.hold({ style, file: tsxShown()!, tag: shapeTag(), start: Math.max(0, playhead()), x: e.locationX / k, y: e.locationY / k, bounds: null });
+  const file = tsxShown();
+  const origin = file && editOrigin(file);
+  if (!file || !origin) return cancelShape();
+  shape.hold({ style, file, origin, tag: shapeTag(), start: Math.max(0, playhead()), x: e.locationX / k, y: e.locationY / k, bounds: null });
   return true;
 }
 export function shapeMove(e: Point, k: number) {
@@ -47,16 +55,17 @@ export function shapeRelease() {
 }
 async function addShape(d: Draft) {
   // A second release may precede the first write's reply and still see the old tree.
-  const { flight, queue } = tsxState();
+  const { flight, queue, origin } = tsxState();
   const reserved = [flight, ...queue].flatMap((e) => (e && 'edit' in e && e.edit.edit === 'add' ? [e.edit.node.id] : []));
-  const edit = shapeEdit(d, tsxShown(), tsxOpen()?.tree, d.style, reserved);
+  const edit = shapeEdit(d, tsxShown(), origin, tsxOpen()?.tree, d.style, reserved);
   return edit ? editTsx(edit) : false;
 }
 export function ShapeOverlay(props: { k: number; ax: number; ay: number }) {
   const drawings = () => {
-    const visible = shape.released().filter((d) => d.file === tsxShown() && d.bounds && playhead() >= d.start);
+    const here = (d: Draft) => d.file === tsxShown() && d.origin === tsxState().origin && !!d.bounds;
+    const visible = shape.released().filter((d) => here(d) && playhead() >= d.start);
     const active = draft();
-    if (active?.file === tsxShown() && active?.bounds) visible.push(active);
+    if (active && here(active)) visible.push(active);
     return visible;
   };
   return (

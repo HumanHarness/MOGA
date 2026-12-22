@@ -21,8 +21,8 @@ export type At = { frame: number; rate: Rate };
  * the end, and a clip or picture this browser cannot open or decode, or an `<Html>` page it cannot draw (`html`), drawn
  * without it. */
 export type PlayEvent =
-  | { moga: 'time'; frame: number; boxes?: unknown; decodedSamples?: number; decodeLate?: number }
-  | { moga: 'ended'; frame: number }
+  | { moga: 'time'; playId?: number; frame: number; boxes?: unknown; decodedSamples?: number; decodeLate?: number }
+  | { moga: 'ended'; playId?: number; frame: number }
   | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean };
 /** The composition loaded, as `meta` answers it. */
 export type Meta = {
@@ -45,7 +45,7 @@ type Wasm = {
 export type EngineServer = {
   ask(req: Ask, bytes?: Uint8Array): Promise<Answered>;
   /** Plays from frame `from`, following the elements named; each frame drawn is said through `emit`. */
-  play(from: number, follow: string[]): void;
+  play(from: number, follow: string[], playId?: number): void;
   /** Stops playing; answers the frame last drawn. */
   pause(): number;
 };
@@ -392,7 +392,7 @@ export async function serveEngine(
   const bake = target && !opts.opfs && !opts.files ? baker(ask, exactly, originBase()) : null;
   let restRate: Rate | null = null;
   const later = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 1000 / 60));
-  const play = (from: number, follow: string[]) => {
+  const play = (from: number, follow: string[], playId?: number) => {
     const run = ++playing;
     playingNow = true;
     bake?.stop();
@@ -423,11 +423,11 @@ export async function serveEngine(
             playingNow = false;
             bake?.rest(frame, rate);
             pageBake?.from(frame, rate);
-            return emit({ moga: 'ended', frame });
+            return emit({ moga: 'ended', playId, frame });
           }
           const boxes = follow.length ? (await ask({ op: 'boxes', at, ids: follow })).answer : undefined;
           if (run !== playing) return;
-          emit({ moga: 'time', frame, ...(boxes ? { boxes } : {}), decodedSamples, decodeLate });
+          emit({ moga: 'time', playId, frame, ...(boxes ? { boxes } : {}), decodedSamples, decodeLate });
         }
         later(() => void tick());
       };

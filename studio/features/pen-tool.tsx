@@ -1,4 +1,4 @@
-import { ShapeOverlay, cancelShape, shapePress, shapeMove, shapeRelease } from './shape-tool';
+import { ShapeOverlay, cancelShape, moveShape, shapePress, shapeMove, shapeRelease } from './shape-tool';
 import { Canvas, token } from 'nsh';
 import { anchor, defaultPen, inLayer, pathAttrs, segments, type Anchor, type XY } from '../../core/pen.ts';
 import { freeId } from '../../core/tsx-tree.ts';
@@ -21,6 +21,11 @@ const path = overlay<Draft>('pen', addPath);
 const draft = path.draft;
 export const penStyle = scoped(defaultPen);
 export const drawingPath = () => !!current();
+export function moveDrawing(from: string, to: string) {
+  const d = draft();
+  if (d?.file === from) path.hold({ ...d, file: to });
+  moveShape(from, to);
+}
 export function resetPen() {
   cancelShape();
   cancelEdit();

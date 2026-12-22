@@ -6,6 +6,7 @@ import path from 'node:path';
 import { captionLines, heard, lanesOf, type Line } from '../../core/captions.ts';
 import type { PlacedSound } from '../../core/sound-track.ts';
 import { findElement } from '../../core/tsx-attr.ts';
+import { refused } from '../../core/error-code.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { addTrack, freeClipId, inOrder, isTrackTree, laneOf, lanes, switchOf, unlocked } from '../../core/tsx-tracks.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
@@ -32,7 +33,7 @@ const under = (e: TsxEl): string[] => [e.id, ...e.children.flatMap(under)];
 function voices(tree: TsxTree, sounds: PlacedSound[], i: { elements?: string[]; from?: string }): PlacedSound[] {
   const named = [...(i.elements ?? []), ...(i.from !== undefined ? [i.from] : [])].map((name) => {
     const f = findElement(tree, name);
-    if ('why' in f) throw new Error(f.why);
+    if ('why' in f) throw refused(f);
     return { name, ids: new Set(under(f.el)) };
   });
   const loud = sounds.filter((s) => s.volume !== 0);
@@ -126,7 +127,7 @@ export const CAPTION_OPERATIONS: Operation[] = [
           let style = look(root, k);
           if (refill !== undefined) {
             const f = findElement(tree, refill);
-            if ('why' in f) throw new Error(f.why);
+            if ('why' in f) throw refused(f);
             if (tracks) unlocked(laneOf(lanes(tree), f.el.id));
             else if (f.el.tag !== 'Group' || switchOf(f.el, 'locked')) throw new Error(`\`${refill}\` is not an unlocked group of captions`);
             at = f.path.join('/');

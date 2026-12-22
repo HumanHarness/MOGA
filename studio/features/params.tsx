@@ -151,8 +151,8 @@ export const keysFocus = scopedComputed<Target | null>(
 );
 
 export const frameOf = (t: number, fps: number) => Math.round(t * fps);
-/** The playhead, as a moment of the element (seconds from its start, on a whole frame). */
-export const momentOf = (p: Params) => Math.max(0, frameOf(playhead() - p.start, p.fps)) / p.fps;
+/** The playhead, as a moment of the element (seconds from its start, on a whole frame; negative before start). */
+export const momentOf = (p: Params) => frameOf(playhead() - p.start, p.fps) / p.fps + 0;
 /** The playhead's frame in the element: what the values at the playhead follow (a move within a frame changes nothing). */
 const nowFrame = scopedComputed(() => {
   const p = params();
@@ -433,7 +433,7 @@ function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string
   if (!item) return Promise.resolve(done(false));
   const r = editParamKeys(x, src, input, p.fps);
   if ('refused' in r) {
-    tell(tr(`preview.tsx_key_refused.${r.refused}`));
+    tell(r.refused === 'life_range' ? tr('error.key_life_range', { attr: at.attr }) : tr(`preview.tsx_key_refused.${r.refused}`));
     return Promise.resolve(done(false));
   }
   if (r.src === src) return Promise.resolve(done(true));

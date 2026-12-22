@@ -6,7 +6,7 @@
 import { untracked } from 'nsh';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { playhead, refresh, selection, tell, timelineComposition } from '../store';
+import { playhead, refresh, selection, tell, timelineComposition, moveTarget } from '../store';
 import { picksOf, pickWithStretch } from './feedback';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
@@ -64,7 +64,9 @@ export function nudgePicked(frames: number, w = here()): boolean {
   const ids = deletable(untracked(selection));
   const r = untracked(rows);
   if (!name || !ids.length) return false;
-  void rpc('move_elements', { composition: name, elements: ids, by: frames, ...(r?.version ? { base: r.version } : {}) }, w).then(
+  const target = moveTarget(name);
+  if (!target) return false;
+  void rpc('move_elements', { ...target, elements: ids, by: frames, ...(r?.version ? { base: r.version } : {}) }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );

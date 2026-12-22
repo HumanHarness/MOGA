@@ -4,11 +4,30 @@ import type { TsxTree } from '../../core/tsx-tree.ts';
 import { newId } from './graph-gesture.ts';
 
 type Bounds = { x: number; y: number; w: number; h: number };
-export type ShapeDraft = { file: string; tag: 'Rect' | 'Ellipse' | 'Polygon' | 'Star'; start: number; x: number; y: number; bounds: Bounds | null };
+export type ShapeDraft = {
+  file: string;
+  origin: string;
+  tag: 'Rect' | 'Ellipse' | 'Polygon' | 'Star';
+  start: number;
+  x: number;
+  y: number;
+  bounds: Bounds | null;
+};
+
+export function renamedShape(d: ShapeDraft | null, from: string, to: string) {
+  return d?.file === from ? { ...d, file: to } : d;
+}
 
 /** What a release writes. An escaped drag, a click or a change of tab writes nothing. */
-export function shapeEdit(d: ShapeDraft | null, file: string | null, tree: TsxTree | undefined, style: PenStyle, reserved: string[] = []) {
-  if (!tree?.root[0] || !d?.bounds || d.file !== file) return null;
+export function shapeEdit(
+  d: ShapeDraft | null,
+  file: string | null,
+  origin: string | undefined,
+  tree: TsxTree | undefined,
+  style: PenStyle,
+  reserved: string[] = [],
+) {
+  if (!tree?.root[0] || !d?.bounds || d.file !== file || d.origin !== origin) return null;
   const { x, y, w, h } = d.bounds;
   const tag = d.tag;
   const taken = idsIn(tree);

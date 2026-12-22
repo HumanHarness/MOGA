@@ -17,7 +17,7 @@ import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { registerPanel } from '../panels';
 import { bind, here, onScope, scoped } from '../scope';
-import { playhead, refresh, selection, tell, timelineComposition } from '../store';
+import { playhead, refresh, selection, tell, timelineComposition, moveTarget } from '../store';
 import { IconButton, RowSwitch } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
@@ -633,10 +633,8 @@ function Clip(props: {
       drag = null;
       return;
     }
-    drag =
-      r && !props.locked
-        ? { composition: timelineComposition(), element: c.element, start: c.start, fps: r.fps, version: r.version, tracks: r.layout === 'tracks' }
-        : null;
+    const target = r && !props.locked ? moveTarget(timelineComposition()) : null;
+    drag = r && target ? { ...target, element: c.element, start: c.start, fps: r.fps, version: r.version, tracks: r.layout === 'tracks' } : null;
     moments = drag ? panelMoments({ playhead: playhead(), skipClip: c.element }) : [];
   };
   const move = (e: GestureResponderEvent) => {

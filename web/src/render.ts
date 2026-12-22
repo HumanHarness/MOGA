@@ -1,6 +1,7 @@
 // ops/render.ts in the browser (DP9): stills come from the stage page in the tab instead of headless Chromium, and
 // videos from the exporter (export.ts: WebCodecs and Web Audio, no ffmpeg). Where the desktop's programs are Effects, here a
 // program is a task that runs when given an abort signal, so `render` runs in the foreground or as a job the same way.
+import { saveBackground } from './background-save.ts';
 import type { Look } from '../../ops/input-look.ts';
 import { EventEmitter } from 'events';
 import fs from 'node:fs';
@@ -35,6 +36,7 @@ export type Job = {
   kind: string;
   input: unknown;
   status: JobStatus;
+  saved?: false;
   done: number;
   total: number;
   started: string;
@@ -43,7 +45,8 @@ export type Job = {
   error?: string;
 };
 /** What a program is here: work that starts when it is given a signal to stop it by. */
-type Task<A> = (signal?: AbortSignal) => Promise<A>;
+type Write = (run: () => void) => void;
+type Task<A> = (signal?: AbortSignal, write?: Write) => Promise<A>;
 type VideoItem = {
   target: Target;
   options: {
@@ -165,7 +168,7 @@ export class Renderer extends EventEmitter {
   /** Each item's video, one after another, written where the desktop would write it (.webm where the browser cannot
    * encode H.264). Progress counts frames across all of them. */
   videosE(items: VideoItem[], onFrame?: Progress): Task<VideoResult[]> {
-    return async (signal) => {
+    return async (signal, write = (run) => run()) => {
       const total = items.reduce((n, it) => n + it.options.range.toFrame - it.options.range.fromFrame, 0);
       let before = 0;
       const out: VideoResult[] = [];
@@ -184,8 +187,11 @@ export class Renderer extends EventEmitter {
           onProgress: (d) => onFrame?.(before + d, total),
         });
         const file = it.options.out.replace(/\.(mp4|webm|mov)$/, '') + '.' + r.ext;
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, Buffer.from(await r.blob.arrayBuffer()));
+        const bytes = Buffer.from(await r.blob.arrayBuffer());
+        write(() => {
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, bytes);
+        });
         // read once, so render's check of the file (ffprobe on the desktop) answers what it holds
         await probe(file);
         out.push({
@@ -213,22 +219,27 @@ export class Renderer extends EventEmitter {
     const job: Job = { id, kind, input, status: 'running', done: 0, total: 0, started: new Date().toISOString() };
     const emit = () => this.emit('job', { ...job });
     const task = make((done, total, stage, reason) => {
+      if (job.status !== 'running') return;
       Object.assign(job, { done, total, ...(stage ? { stage } : {}), reason });
       emit();
     });
-    const finishedP = task(stop.signal)
-      .then(
-        (result) => void Object.assign(job, { status: 'done', result: o.shape ? o.shape(result) : result }),
-        (e: unknown) =>
-          void Object.assign(job, stop.signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: (e as Error)?.message ?? String(e) }),
-      )
-      .then(() => {
-        try {
-          o.end?.();
-        } catch {}
-        job.finished = new Date().toISOString();
-        emit();
-      });
+    const finishedP = (async () => {
+      const save = saveBackground();
+      let outcome: Pick<Job, 'status' | 'result' | 'error'>;
+      try {
+        const result = await task(stop.signal, save.write);
+        outcome = { status: 'done', result: o.shape ? o.shape(result) : result };
+      } catch (e) {
+        outcome = stop.signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: (e as Error)?.message ?? String(e) };
+      }
+      // A second request for this output follows the same job while the mirror closes.
+      if (!(await save.finish())) job.saved = false;
+      Object.assign(job, outcome, { finished: new Date().toISOString() });
+      try {
+        o.end?.();
+      } catch {}
+      emit();
+    })();
     this.jobs.set(id, Object.assign(job, { stop, finishedP }));
     emit();
     return this.describe(id);
@@ -237,10 +248,17 @@ export class Renderer extends EventEmitter {
   work<A>(
     kind: string,
     input: unknown,
-    run: (signal: AbortSignal, progress: Progress) => Promise<A>,
+    run: (signal: AbortSignal, progress: Progress, write: Write) => Promise<A>,
     o: { shape?: (a: A) => unknown; end?: () => void } = {},
   ): Job {
-    return this.start(kind, input, (progress) => (signal) => run(signal ?? new AbortController().signal, progress), o);
+    return this.start(
+      kind,
+      input,
+      (progress) =>
+        (signal, write = (fn) => fn()) =>
+          run(signal ?? new AbortController().signal, progress, write),
+      o,
+    );
   }
   /** A tab has one window and so one runner: a job asked for again is the same job. */
   follow(_owner: unknown, id: string): Job {

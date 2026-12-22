@@ -22,9 +22,9 @@
 //! `time` (`viewpoint`) so the Studio takes no box measured from another, and told with `viewpoint` `{ n }` once a frame
 //! is drawn from it. Events: `loaded`
 //! `{ width, height, fps, rate, duration, pickable, tracks }` (`tracks`: its videos are on tracks) once a source is drawn, `error` `{ message }` when one cannot be,
-//! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, boxes? }` each film frame drawn while
+//! `shown` `{ request, t }` once a frame is drawn for a request, `time` `{ t, plays, boxes? }` each film frame drawn while
 //! playing (at the composition's rate, not the display's), `waiting` `{ waiting }` when exact playing starts or stops
-//! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, `unplayable` `{ src, message, html, failed }` for an `<Html>` page the page server could not draw (or the page server itself, `src` empty: crate::pages), and `ended`.
+//! falling behind the clock for a frame not drawn in time or running slower than its rate, paced by what its frames cost (what mutes its sound while it waits), `answer` `{ id, answer }` or `{ id, error }`, `tuned` `{}` or `{ error }` once a tune is drawn or cannot be, `unplayable` `{ src, message, html, failed }` for an `<Html>` page the page server could not draw (or the page server itself, `src` empty: crate::pages), and `ended` `{ plays }`.
 //!
 //! The engine's protocol `Session` keeps what the web's engine worker keeps (the composition, its faces and clips,
 //! solo and hide), so a request is answered here as it is there: one protocol on every platform (docs/decisions/web.md,
@@ -32,10 +32,14 @@
 //!
 //! A source is fetched and compiled, and its faces read, on a thread of its own (`Loader`), one at a time and the newest
 //! of those asked, so the render thread keeps drawing the frame before until it lands, and wakes the view when it has.
-//! The same source again keeps what is drawn, compiled once. Playing, the view is drawn at the film's rate,
-//! not the display's: each film frame drawn asks for the next at its time (`Ticker`, through NSH's `GpuWaker`), and
-//! no display frame in between draws or presents anything. The frame is drawn at the view's size in pixels, the composition where
-//! `view` puts it, or fitted and centred, as moga-play draws it into its window.
+//! The same source again keeps what is drawn, compiled once. Playing, the view runs on the display's clock (#2226:
+//! `GpuRenderer::animating`): each display frame shows the film frame due when it reaches the screen
+//! (`GpuFrame::shown_at`, #2225), and one that falls in the film frame already shown keeps it on screen
+//! (`GpuFrame::keep`), drawing and presenting nothing; a timer thread waking the view instead missed display frames
+//! by its lateness (about 15.6 ms on Windows), which made the film judder. Playing in real time with sound, the film's
+//! time is the sound card's (#2227: `Speaker::heard`), so the sound plays on by itself and the picture follows it;
+//! without sound, and playing exact, it is the display's. The frame is drawn at the view's size in pixels, the
+//! composition where `view` puts it, or fitted and centred, as moga-play draws it into its window.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -243,15 +247,18 @@ enum Fetched {
 /// as the composition many times over: two at once held 65 MB more at their peak).
 struct Loader {
     asks: Sender<Ask>,
-    answers: Receiver<Fetched>,
+    answers: Receiver<(u64, Fetched)>,
 }
 
 /// What the loader is asked.
 enum Ask {
     /// a load's URL; `tuned` when it carries values tuned and not yet written, so its source is no base for a tune
     Load {
+        seq: u64,
         url: String,
         tuned: bool,
+        drawn: u64,
+        stamp: String,
         strip: Option<u64>,
     },
     /// values tuned on what was loaded last (`tune`), with the tune's number (`Stage::tunes`)
@@ -285,9 +292,8 @@ impl Loader {
         std::thread::Builder::new()
             .name("moga-stage-load".into())
             .spawn(move || {
-                // the last source compiled, by its hash: the render thread takes the answers in order, so one the
-                // same as it is drawn by the time it reads this answer (or it did not open, and is told so again);
-                // 0 once something tuned is drawn instead
+                // A newer load may supersede a compilation before the stage opens it.
+                // Reuse only a source and file stamp the stage actually drew.
                 let mut last = 0;
                 let mut untuned: Option<Untuned> = None;
                 // the files the composition compiled last names ([`files_named`]): None, every file
@@ -302,15 +308,24 @@ impl Loader {
                     let (mut load, mut tune) = (None, None);
                     for ask in std::iter::once(first).chain(asked.try_iter()) {
                         match ask {
-                            Ask::Load { url, tuned, strip } => {
-                                load = Some((url, tuned, strip));
+                            Ask::Load {
+                                seq,
+                                url,
+                                tuned,
+                                drawn,
+                                stamp,
+                                strip,
+                            } => {
+                                load = Some((seq, url, tuned, drawn, stamp, strip));
                                 tune = None;
                             }
                             Ask::Tune(t, seq) => tune = Some((t, seq)),
                         }
                     }
                     let mut answered = vec![];
-                    if let Some((url, tuned, strip)) = load {
+                    // A load already compiling can finish after the next one was requested.
+                    let load_seq = load.as_ref().map_or(0, |(seq, ..)| *seq);
+                    if let Some((_, url, tuned, drawn, shown_stamp, strip)) = load {
                         let origin = url
                             .split_once("/api/engine-source")
                             .map(|(o, _)| o.to_owned());
@@ -327,15 +342,19 @@ impl Loader {
                                 // the same source naming files that stand as they did: nothing to open again. A file
                                 // it names replaced is opened again (a new `Media`), as the clips already open read
                                 // on from the file they opened, and drew the old clip again under the new stamp
-                                let same = hash == last && !tuned && {
-                                    let now = origin
-                                        .as_deref()
-                                        .map(|o| stamp(o, named.as_deref()))
-                                        .unwrap_or_default();
-                                    let same = now == stamped;
-                                    stamp_now = Some(now);
-                                    same
-                                };
+                                let same = hash == last
+                                    && hash == drawn
+                                    && shown_stamp == stamped
+                                    && !tuned
+                                    && {
+                                        let now = origin
+                                            .as_deref()
+                                            .map(|o| stamp(o, named.as_deref()))
+                                            .unwrap_or_default();
+                                        let same = now == stamped;
+                                        stamp_now = Some(now);
+                                        same
+                                    };
                                 if same {
                                     Fetched::Unchanged(hash)
                                 } else {
@@ -365,7 +384,7 @@ impl Loader {
                         answered.push(retune(&t, seq, untuned.as_ref()));
                     }
                     for fetched in answered {
-                        if answer.send(fetched).is_err() {
+                        if answer.send((load_seq, fetched)).is_err() {
                             return;
                         }
                     }
@@ -683,8 +702,9 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
     ))
 }
 
-/// Asks for the view's next frame at a time: a thread of its own that sleeps until then and wakes the view (a film
-/// frame lasts 33 ms at 30 fps; a display at 144 Hz shows a frame every 7 ms).
+/// Asks for the view's next frame at a time, while it rests (the heavy seconds filled into the cache once it has
+/// rested for [`REST`]): a thread of its own that sleeps until then and wakes the view. Playing runs on the display's
+/// clock instead ([`Stage::animating`]).
 struct Ticker {
     due: Arc<(Mutex<Due>, Condvar)>,
 }
@@ -753,7 +773,7 @@ pub struct Stage {
     device: Option<(wgpu::Device, wgpu::Queue)>,
     /// wakes the view when a source has loaded (from the loader thread)
     waker: Option<GpuWaker>,
-    /// wakes the view at the next film frame while playing
+    /// wakes the view once it has rested long enough to fill the cache
     ticker: Option<Ticker>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
@@ -767,6 +787,7 @@ pub struct Stage {
     loading_strip: Option<u64>,
     strip: Option<u64>,
     reported: Option<Instant>,
+    load_seq: u64,
     /// fetches and compiles the sources loaded (made with the first)
     loader: Option<Loader>,
     /// the hash of the source drawn (0: none)
@@ -777,6 +798,16 @@ pub struct Stage {
     pickable: JsonValue,
     /// the play's clock on the view's (`GpuFrame::time`), and whether its clips were cued since the last load or play
     playback: Playback,
+    /// Map Instant to the view clock once. Sampling elapsed and Instant
+    /// afresh each draw makes even equal predictions disagree.
+    view_epoch: Option<Instant>,
+    last_target: Option<Instant>,
+    plays: u64,
+    // Props can stay unchanged across a restart even though now() stopped at the end.
+    requested_playing: bool,
+    /// A stopped play is opening its first frame. A seek during playback keeps its clock.
+    starting: bool,
+    requested_t: f64,
     /// the Studio's newest frame request, answered with `shown` once a frame is drawn for it
     request: Option<i64>,
     /// the film frame last drawn while playing, at the view's size, with what it drew: a display frame that falls in
@@ -823,8 +854,13 @@ pub struct Stage {
     origin: String,
     /// the listening volume (`volume`), None for full
     volume: Option<f32>,
-    /// where playing has got to on the view's clock, before it is held to a frame's start: the sound's clock
+    /// where playing has got to when the frame drawn is shown, before it is held to a frame's start: where the sound
+    /// is then
     heard: f64,
+    /// the speaker's corrections when this play started (logged when it stops: none while the card is the clock)
+    play_corrections: Option<u64>,
+    /// how evenly this play's film frames reached the screen, logged when it stops
+    stats: crate::play_stats::PlayStats,
     /// the tunes taken (`tune`), numbered: a tune the loader answers after a newer one was set here is not drawn
     tunes: u64,
     /// the values tuned set in the composition drawn, in place (`Comp::tune`), with what each replaced
@@ -965,7 +1001,7 @@ impl Stage {
             let Some(loader) = &self.loader else {
                 return;
             };
-            let fetched = match loader.answers.try_recv() {
+            let (load_seq, fetched) = match loader.answers.try_recv() {
                 Ok(fetched) => fetched,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
@@ -973,6 +1009,19 @@ impl Stage {
                     return;
                 }
             };
+            // A superseded load must not install its session, cache stamp or sound.
+            // Errors still carry their original number for the Studio to match.
+            if load_seq != self.load_seq
+                && matches!(
+                    fetched,
+                    Fetched::Loading(..)
+                        | Fetched::Stamp(_)
+                        | Fetched::Compiled(..)
+                        | Fetched::Unchanged(_)
+                )
+            {
+                continue;
+            }
             match fetched {
                 Fetched::Loading(strip, origin) => {
                     // A disk tier retains its store even when its stamp changes.
@@ -1044,27 +1093,27 @@ impl Stage {
                             self.last = None;
                             self.edited();
                             self.drawn = hash;
-                            self.loaded(events);
+                            self.loaded(load_seq, events);
                         }
                         Err(message) => {
                             self.drawn = 0;
                             self.opened = Some(message.clone());
-                            events.push(("error", json!({ "message": message })));
+                            events.push(("error", json!({ "seq": load_seq, "message": message })));
                         }
                     }
                 }
                 Fetched::Unchanged(hash) if self.shown.is_some() && self.drawn == hash => {
                     self.last = None;
-                    self.loaded(events);
+                    self.loaded(load_seq, events);
                 }
                 // the same source as one that did not open: answered as it was
                 Fetched::Unchanged(_) => events.push((
                     "error",
-                    json!({ "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
+                    json!({ "seq": load_seq, "message": self.opened.clone().unwrap_or_else(|| "the source did not open".into()) }),
                 )),
-                Fetched::Failed(message) => events.push(("error", json!({ "message": message }))),
-                // a newer tune was taken meanwhile: it is drawn, or the loader answers it next
-                Fetched::Tuned { seq, .. } | Fetched::Untuned(_, seq) if seq != self.tunes => {}
+                Fetched::Failed(message) => events.push(("error", json!({ "seq": load_seq, "message": message }))),
+                // A later tune or load supersedes this answer.
+                Fetched::Tuned { seq, .. } | Fetched::Untuned(_, seq) if seq != self.tunes || seq <= self.load_tunes => {}
                 Fetched::Tuned {
                     comp,
                     faces,
@@ -1137,7 +1186,7 @@ impl Stage {
     }
 
     /// Answers a load with what is drawn.
-    fn loaded(&mut self, events: &mut Vec<(&'static str, JsonValue)>) {
+    fn loaded(&mut self, seq: u64, events: &mut Vec<(&'static str, JsonValue)>) {
         self.strip = self.loading_strip;
         self.reported = None;
         let Some(loaded) = &self.shown else {
@@ -1152,6 +1201,7 @@ impl Stage {
         events.push((
             "loaded",
             json!({
+                "seq": seq,
                 // the media files it names, as compiled (imports, constants and component inputs followed); null when
                 // they cannot all be told: the Studio draws it again when one of them changes
                 "media": files_named(c),
@@ -1227,6 +1277,74 @@ impl Stage {
         }
     }
 
+    fn tell_speaker(&mut self, t: f64, shown_at: Instant) {
+        // a machine with no output device reads no samples, and is not asked again each load
+        if self.speaker.as_ref().is_some_and(Speaker::silent) {
+            self.speaker = None;
+            self.mute = true;
+        }
+        if let Some(speaker) = &self.speaker {
+            // the sound plays on from where the film is now, held while paused, muted while exact playing is behind or
+            // slowed
+            speaker.at(
+                if self.playback.playing() {
+                    self.heard
+                } else {
+                    t
+                },
+                shown_at,
+                self.playback.playing(),
+                self.behind || self.slowed,
+            );
+            if self.playback.playing() && self.play_corrections.is_none() {
+                self.play_corrections = Some(speaker.corrections());
+            }
+        }
+    }
+
+    /// Opening clips, making the renderer and drawing the first image are startup
+    /// work. Start sound and picture together when that image can first be shown.
+    fn start_ready(&mut self, shown_at: Instant, clock: Duration, ready: Instant) -> Instant {
+        let at = shown_at.max(ready);
+        self.last_target = Some(at);
+        self.playback.follow(clock + (at - shown_at), self.heard);
+        self.tell_speaker(self.heard, at);
+        at
+    }
+
+    fn display_time(
+        &mut self,
+        begun: Instant,
+        elapsed: Duration,
+        prediction: Option<Instant>,
+        rendered: Instant,
+    ) -> (Instant, Duration) {
+        let epoch = *self
+            .view_epoch
+            .get_or_insert_with(|| begun.checked_sub(elapsed).unwrap_or(begun));
+        let mut shown_at = prediction.unwrap_or(rendered);
+        if self.playback.started().is_some() {
+            // An off-link wake may precede the previous prediction. Give
+            // the speaker and the picture the same time even on that wake.
+            shown_at = shown_at.max(self.last_target.unwrap_or(shown_at));
+        }
+        self.last_target = Some(shown_at);
+        let clock = shown_at.saturating_duration_since(epoch);
+        (shown_at, clock)
+    }
+
+    /// A play can arrive before the first load. A missing film has no end to report.
+    fn draw_time(
+        &mut self,
+        clock: Duration,
+        events: &mut Vec<(&'static str, JsonValue)>,
+    ) -> Option<f64> {
+        if self.starting && (self.comp().is_none() || self.gpu.is_none()) {
+            return None;
+        }
+        Some(self.now(clock, events))
+    }
+
     /// The time to draw: the paused time, or where playing has got to on the view's clock.
     fn now(&mut self, clock: Duration, events: &mut Vec<(&'static str, JsonValue)>) -> f64 {
         let duration = self.comp().map_or(0.0, |c| c.duration);
@@ -1250,12 +1368,22 @@ impl Stage {
         self.slowed = now.slowed;
         self.heard = now.t;
         if now.ended {
-            events.push(("ended", json!({})));
+            events.push(("ended", json!({ "plays": self.plays })));
             return duration;
         }
         // the frame that holds t, drawn at its start as an export draws it
         let fps = self.comp().map_or(30.0, |c| c.fps).max(1.0);
-        frame_start(now.t, fps)
+        let frame = frame_start(now.t, fps);
+        // The card can correct across a frame edge between two close predictions.
+        // Keep the last picture until the corrected clock catches up. Sound follows
+        // the unrounded time above. A seek, restart or replacement clears last.
+        if !now.wrapped
+            && self.real_time_now()
+            && let Some((last, ..)) = &self.last
+        {
+            return frame.max(*last as f64 / fps);
+        }
+        frame
     }
 }
 
@@ -1277,7 +1405,59 @@ fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::o
     from..end.min(from + 256)
 }
 
+fn image_frame(t: f64, fps: f64, frames: Option<i64>) -> i64 {
+    let frame = (t * fps + 1e-6).floor() as i64;
+    frames.map_or(frame, |count| frame.min((count - 1).max(0)))
+}
+
+#[test]
+fn end_redraw_uses_the_final_image() {
+    let mut comp = format::compile(
+        r#"export default (<Composition id="c" width={40} height={40} fps={30} duration={80}></Composition>);"#,
+    )
+    .comp
+    .unwrap();
+    for (num, den, count) in [(30, 1, 31), (30000, 1001, 247), (24, 1, 1), (60, 1, 2)] {
+        comp.rate = Rate::new(num, den);
+        let fps = comp.rate.fps();
+        let duration = count as f64 / fps;
+        comp.duration = duration;
+        let frames = Some(comp.frames());
+        assert_eq!(frames, Some(count));
+        let mut play = Playback::new();
+        play.set_playing(true);
+        play.now(Duration::ZERO, duration, None);
+        let last = play.now(
+            Duration::from_secs_f64(duration - 0.5 / fps),
+            duration,
+            None,
+        );
+        assert!(!last.ended);
+        assert_eq!(image_frame(last.t, fps, frames), count - 1);
+        let end = play.now(Duration::from_secs(10), duration, None);
+        assert!(end.ended);
+        assert_eq!(image_frame(end.t, fps, frames), count - 1);
+        let paused = play.now(Duration::from_secs(11), duration, None);
+        assert!(!paused.ended);
+        assert_eq!(paused.t, duration);
+        assert_eq!(image_frame(paused.t, fps, frames), count - 1);
+    }
+    comp.rate = Rate::new(30, 1);
+    comp.duration = 80.;
+    assert_eq!(image_frame(80., 30., Some(comp.frames())), 2399);
+    comp.duration = 80.01;
+    assert_eq!(image_frame(80.01, 30., Some(comp.frames())), 2400);
+    assert_eq!(image_frame(0., 30., Some(0)), 0);
+    assert_eq!(image_frame(1., 30., None), 30);
+}
+
 impl GpuRenderer for Stage {
+    /// Playing, on every display frame (#2226): each shows the film frame due when it reaches the screen, or keeps
+    /// the one shown.
+    fn animating(&self) -> bool {
+        self.playback.playing() && self.shown.is_some() && self.refused.is_none()
+    }
+
     fn prepare(&mut self, cx: &GpuContext<'_>) {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
         self.waker = Some(cx.waker());
@@ -1300,10 +1480,19 @@ impl GpuRenderer for Stage {
                     let tuned = url
                         .split_once('?')
                         .is_some_and(|(_, q)| q.split('&').any(|p| p.starts_with("tune=")));
+                    let token = load.split_once(' ').map_or("", |(id, _)| id);
+                    let (strip, number) =
+                        token.strip_prefix("strip-").map_or((None, token), |id| {
+                            let (generation, number) = id.split_once(':').unwrap_or((id, "0"));
+                            (generation.parse().ok(), number)
+                        });
+                    let seq = number.parse().unwrap_or(0);
+                    self.load_seq = seq;
                     self.ask(Ask::Load {
-                        strip: load
-                            .split_once(' ')
-                            .and_then(|(id, _)| id.strip_prefix("strip-")?.parse().ok()),
+                        strip,
+                        seq,
+                        drawn: self.drawn,
+                        stamp: self.stamp.clone(),
                         url: url.to_owned(),
                         tuned,
                     });
@@ -1317,17 +1506,29 @@ impl GpuRenderer for Stage {
                     // a compile under way ends unanswered: the loader's thread ends with it
                     self.loader = None;
                     self.shown = None;
+                    self.drawn = 0;
+                    self.last = None;
+                    self.speaker = None;
+                    self.play_corrections = None;
+                    self.playback.set_playing(false);
+                    self.starting = false;
+                    self.requested_playing = false;
                     self.here = None;
                     self.compiled_tuned = false;
                 }
             },
             "t" => {
-                self.playback
-                    .seek(value.and_then(JsonValue::as_f64).unwrap_or(0.0));
+                self.requested_t = value.and_then(JsonValue::as_f64).unwrap_or(0.0);
+                self.playback.seek(self.requested_t);
                 self.last = None;
             }
             // a play asked while playing (Home, a layer's stretch played over): from `t` again, its clips cued again
             "plays" => {
+                self.plays = value.and_then(JsonValue::as_f64).unwrap_or(0.0) as u64;
+                if !self.playback.playing() {
+                    self.playback.seek(self.requested_t);
+                    self.starting = self.playback.set_playing(self.requested_playing);
+                }
                 self.playback.restart();
                 self.last = None;
             }
@@ -1408,7 +1609,9 @@ impl GpuRenderer for Stage {
             }
             "playing" => {
                 let playing = value.and_then(JsonValue::as_bool).unwrap_or(false);
+                self.requested_playing = playing;
                 if self.playback.set_playing(playing) {
+                    self.starting = playing;
                     self.last = None;
                 }
             }
@@ -1424,27 +1627,6 @@ impl GpuRenderer for Stage {
             events.push(("tuned", json!({})));
         }
         self.answer(&mut events);
-        let t = self.now(frame.time(), &mut events);
-        let exact = !self.real_time_now();
-        // a machine with no output device reads no samples, and is not asked again each load
-        if self.speaker.as_ref().is_some_and(Speaker::silent) {
-            self.speaker = None;
-            self.mute = true;
-        }
-        if let Some(speaker) = &self.speaker {
-            // the sound plays on from where the film is now, held while paused, muted while exact playing is behind or
-            // slowed
-            speaker.at(
-                if self.playback.playing() {
-                    self.heard
-                } else {
-                    t
-                },
-                Instant::now(),
-                self.playback.playing(),
-                self.behind || self.slowed,
-            );
-        }
         let (width, height, format) = (frame.width(), frame.height(), frame.format());
         let Some((device, queue)) = &self.device else {
             return;
@@ -1465,6 +1647,47 @@ impl GpuRenderer for Stage {
                     events.push(("error", json!({ "message": message })));
                     self.refused = Some((format, message));
                 }
+            }
+        }
+        // when this frame reaches the screen (#2225): the film shown is the one due then, and the sound is told where
+        // the film is then. Where NSH cannot tell, it is shown once drawn.
+        let (shown_at, clock) =
+            self.display_time(begun, frame.time(), frame.shown_at(), Instant::now());
+        let exact = !self.real_time_now();
+        // playing in real time with sound, the sound card is the clock (#2227): the picture shows where the card is
+        // when it is shown, and the sound is never moved. Only once the play has drawn a frame (a play or seek
+        // since tells the card first).
+        if !exact
+            && self.playback.started().is_some()
+            && let Some(heard) = self.speaker.as_ref().and_then(|s| s.heard(shown_at))
+        {
+            self.playback.follow(clock, heard);
+        }
+        let Some(t) = self.draw_time(clock, &mut events) else {
+            clear(frame);
+            for (name, data) in events {
+                frame.emit(name, data);
+            }
+            return;
+        };
+        let starting = self.starting && !exact && self.playback.playing();
+        if !starting {
+            self.tell_speaker(t, shown_at);
+        }
+        // a play stopped: how evenly its frames reached the screen, and how often the sound had to be moved to the
+        // picture (#2226, #2227)
+        if !self.playback.playing() {
+            let fps = self
+                .shown
+                .as_ref()
+                .map_or(30.0, |s| s.rate.num as f64 / s.rate.den.max(1) as f64);
+            let moved = self
+                .play_corrections
+                .take()
+                .zip(self.speaker.as_ref())
+                .map(|(from, s)| s.corrections() - from);
+            if let Some(line) = self.stats.stopped(fps, moved) {
+                log::info!("{line}");
             }
         }
         let Some((_, gpu)) = self.gpu.as_mut() else {
@@ -1495,45 +1718,48 @@ impl GpuRenderer for Stage {
         if let Some(pages) = &mut self.pages {
             pages.take(&session.handed, &mut events);
         }
-        let film = (t * rate.num as f64 / rate.den.max(1) as f64 + 1e-6).floor() as i64;
+        // The ended event and playhead own the duration. The image at that
+        // boundary is still the final frame, including on paused redraws.
+        let fps = rate.num as f64 / rate.den.max(1) as f64;
+        let frames = session.comp.as_ref().map(|c| c.frames());
+        let film = image_frame(t, fps, frames);
+        let ends = frames.unwrap_or(0);
         let at = At {
             frame: film,
             rate: *rate,
         };
-        if self.playback.playing()
-            && let Some(ticker) = &self.ticker
-            // the next film frame's start, on the view's clock at the play's pace, then on the system's
-            && let Some(next) = self
-                .playback
-                .clock_of((film + 1) as f64 * rate.den as f64 / rate.num.max(1) as f64)
-        {
-            ticker.at(Instant::now() + next.saturating_sub(frame.time()));
-        }
         if self.playback.playing() {
-            if let Some((f, size, placed, prims)) = &self.last
+            // a display frame in the film frame shown: kept on screen, nothing drawn or presented; drawn again
+            // only where NSH cannot keep one
+            if !self.starting
+                && let Some((f, size, placed, prims)) = &self.last
                 && *f == film
                 && *size == (width, height)
                 && *placed == self.placed
-                && match prims {
-                    Some(prims) => {
-                        gpu.draw(prims, frame.target());
-                        true
-                    }
-                    None => self.cache.as_mut().is_some_and(|cache| {
-                        cache.show_place(
-                            gpu,
-                            place_of(film, (width, height), self.placed, self.seen_n),
-                            frame.target(),
-                        )
-                    }),
-                }
+                && (frame.keep()
+                    || match prims {
+                        Some(prims) => {
+                            gpu.draw(prims, frame.target());
+                            true
+                        }
+                        None => self.cache.as_mut().is_some_and(|cache| {
+                            cache.show_place(
+                                gpu,
+                                place_of(film, (width, height), self.placed, self.seen_n),
+                                frame.target(),
+                            )
+                        }),
+                    })
             {
                 for (name, data) in events {
                     frame.emit(name, data);
                 }
                 return;
             }
-            let mut time = json!({ "t": t, "viewpoint": self.seen_n });
+            if !starting {
+                self.stats.shown(film, shown_at);
+            }
+            let mut time = json!({ "t": t, "viewpoint": self.seen_n, "plays": self.plays });
             if !self.follow.is_empty()
                 && let Ok(Step::Done(boxes)) = session.answer(
                     Request::Boxes {
@@ -1576,6 +1802,10 @@ impl GpuRenderer for Stage {
             let mut drawn = match session.frame_at(at) {
                 Ok(drawn) => drawn,
                 Err(message) => {
+                    if self.starting {
+                        self.playback.restart();
+                        events.retain(|(name, _)| *name != "time");
+                    }
                     events.push(("error", json!({ "message": message })));
                     for (name, data) in events {
                         frame.emit(name, data);
@@ -1644,10 +1874,6 @@ impl GpuRenderer for Stage {
         // A paused preview also asks for the playhead itself if the draw didn't keep it.
         if let Some(cache) = &mut self.cache {
             let fps = rate.num as f64 / rate.den.max(1) as f64;
-            let ends = session
-                .comp
-                .as_ref()
-                .map_or(0, |c| (c.duration * fps).ceil() as i64);
             let format = frame.target().texture().format();
             let paused = (!self.playback.playing()).then(|| cache.place_key(place));
             for f in self.paused_read.window(paused, film, fps, ends) {
@@ -1668,10 +1894,6 @@ impl GpuRenderer for Stage {
                 self.heavy.played(was, fps, cost > 1.0 / fps);
             }
             self.costing = Some((begun, begun.elapsed().as_secs_f64(), prims.is_none(), film));
-            let ends = session
-                .comp
-                .as_ref()
-                .map_or(0, |c| (c.duration * fps).ceil() as i64);
             let (view, placed, seen) = ((width, height), self.placed, self.seen_n);
             let ahead = (film + 1..=film + (fps * PREROLL).ceil() as i64)
                 .take_while(|&f| f < ends)
@@ -1709,10 +1931,8 @@ impl GpuRenderer for Stage {
         } else if resting
             && self.fill_failures < FILL_TRIES
             && let Some(cache) = &mut self.cache
-            && let Some(comp) = &session.comp
+            && session.comp.is_some()
         {
-            let fps = rate.num as f64 / rate.den.max(1) as f64;
-            let ends = (comp.duration * fps).ceil() as i64;
             let size = (width, height, frame.target().texture().format());
             let placed = self.placed;
             let seen = self.seen_n;
@@ -1812,6 +2032,11 @@ impl GpuRenderer for Stage {
         {
             ticker.by(last + Duration::from_millis(300));
         }
+        self.starting = false;
+        if starting {
+            let at = self.start_ready(shown_at, clock, Instant::now());
+            self.stats.shown(film, at);
+        }
         // kept for a frame shown from the cache too: exact playing holds the film to the frame after it
         self.last = self
             .playback
@@ -1884,8 +2109,11 @@ mod tests {
         let (answer, answers) = channel();
         stage.loader = Some(Loader { asks, answers });
         stage.set_prop("load", Some(&json!("2 film")));
-        assert!(matches!(asked.try_recv(), Ok(Ask::Load { url, .. }) if url == "film"));
-        answer.send(Fetched::Unchanged(7)).unwrap();
+        let Ask::Load { seq, url, .. } = asked.try_recv().unwrap() else {
+            panic!("expected load")
+        };
+        assert_eq!(url, "film");
+        answer.send((seq, Fetched::Unchanged(7))).unwrap();
         let mut events = vec![];
         stage.take_loaded(&mut events);
         assert_eq!(events[0].0, "loaded");
@@ -1896,6 +2124,31 @@ mod tests {
             assert!(stage.shown.is_none() && stage.loader.is_none() && stage.source.is_none());
             assert!(handed.upgrade().is_none());
         }
+    }
+
+    #[test]
+    fn load_matches_the_report_and_the_cache_generation_independently() {
+        let mut stage = Stage::default();
+        let (asks, asked) = channel();
+        let (answer, answers) = channel();
+        stage.loader = Some(Loader { asks, answers });
+        stage.set_prop("load", Some(&json!("strip-17:4 film")));
+        let Ask::Load {
+            seq, strip, url, ..
+        } = asked.try_recv().unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!((seq, strip, url.as_str()), (4, Some(17), "film"));
+        answer
+            .send((4, Fetched::Loading(strip, "current".into())))
+            .unwrap();
+        answer
+            .send((3, Fetched::Loading(Some(16), "old".into())))
+            .unwrap();
+        stage.take_loaded(&mut vec![]);
+        assert_eq!(stage.origin, "current");
+        assert_eq!(stage.loading_strip, Some(17));
     }
 
     #[test]
@@ -1937,6 +2190,135 @@ mod tests {
         assert_eq!(read.window(None, 3, 30.0, 40), 4..=18);
         assert_eq!(read.window(Some(2), 39, 30.0, 40), 39..=39);
         assert!(read.window(Some(3), 0, 30.0, 0).is_empty());
+    }
+
+    #[test]
+    fn play_waits_for_a_drawable_film_and_can_be_cancelled() {
+        let mut stage = Stage::default();
+        let mut events = vec![];
+        stage.set_prop("t", Some(&json!(2.5)));
+        stage.set_prop("playing", Some(&json!(true)));
+        for seconds in [0, 2] {
+            assert_eq!(
+                stage.draw_time(Duration::from_secs(seconds), &mut events),
+                None
+            );
+            assert!(stage.playback.playing() && stage.starting);
+            assert!(stage.playback.started().is_none());
+            assert!(events.is_empty());
+        }
+        stage.set_prop("playing", Some(&json!(false)));
+        assert!(!stage.playback.playing() && !stage.starting);
+        let mut session = Session::new(false);
+        session.comp = format::compile(r#"export default <Composition id="film" width={40} height={40} fps={30} duration={8}/>;"#).comp;
+        stage.shown = Some(Loaded {
+            session,
+            rate: RateIn { num: 30, den: 1 },
+            tracks: true,
+        });
+        assert_eq!(
+            stage.draw_time(Duration::from_secs(3), &mut events),
+            Some(2.5)
+        );
+        assert!(!stage.animating() && events.is_empty());
+    }
+
+    #[test]
+    fn cold_play_starts_when_ready_then_follows_elapsed_time() {
+        for prediction in [None, Some(7), Some(180)] {
+            let mut stage = Stage::default();
+            let mut session = Session::new(false);
+            session.comp = format::compile(
+                r#"export default (<Composition id="c" width={40} height={40} fps={30} duration={80}></Composition>);"#,
+            )
+            .comp;
+            stage.shown = Some(Loaded {
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: true,
+            });
+            let origin = Instant::now();
+            let ms = Duration::from_millis;
+            stage.set_prop("t", Some(&json!(2.5)));
+            stage.set_prop("playing", Some(&json!(true)));
+            assert!(std::mem::take(&mut stage.starting));
+            let target = prediction.map(|n| origin + ms(n));
+            let (shown, clock) = stage.display_time(origin, ms(0), target, origin);
+            let mut events = vec![];
+            assert_eq!(stage.now(clock, &mut events), 2.5);
+            let ready = origin + ms(160);
+            let at = stage.start_ready(shown, clock, ready);
+            assert_eq!(at, ready.max(shown));
+            let start = at - origin;
+            assert_eq!(stage.now(start + ms(34), &mut events), 76. / 30.);
+            assert_eq!(stage.now(start + ms(170), &mut events), 80. / 30.);
+            stage.set_prop("t", Some(&json!(1.)));
+            assert!(!stage.starting);
+            assert_eq!(stage.now(start + ms(180), &mut events), 1.);
+        }
+    }
+
+    #[test]
+    fn a_wake_between_predictions_and_a_seek() {
+        let mut stage = Stage::default();
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let shown = start + ms(27);
+        stage.playback.set_playing(true);
+        let first = stage.display_time(start, ms(0), Some(shown), start);
+        stage.playback.now(first.1, 80., None);
+        assert_eq!(
+            stage.display_time(start + ms(7), ms(6), None, start + ms(8)),
+            first
+        );
+        assert_eq!(
+            stage.display_time(start + ms(14), ms(12), Some(shown), start + ms(15)),
+            first
+        );
+        stage.set_prop("t", Some(&json!(0.5)));
+        assert_eq!(
+            stage
+                .display_time(start + ms(21), ms(20), None, start + ms(22))
+                .1,
+            ms(22)
+        );
+    }
+
+    #[test]
+    fn playback_boundaries_and_session_release() {
+        for cycle in 0..10 {
+            let mut stage = Stage::default();
+            let mut session = Session::new(false);
+            session.comp = format::compile(r#"export default (<Composition id="c" width={40} height={40} fps={30} duration={80}></Composition>);"#).comp;
+            let held = std::rc::Rc::downgrade(&session.handed);
+            stage.shown = Some(Loaded {
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: false,
+            });
+            let mut events = vec![];
+            stage.set_prop("playing", Some(&json!(true)));
+            let at = Duration::from_micros;
+            stage.now(at(0), &mut events);
+            stage.last = Some((56, (40, 40), None, None));
+            assert_eq!(stage.now(at(1910255), &mut events), 57. / 30.);
+            // A repeated or earlier prediction cannot stop a play.
+            assert_eq!(stage.now(at(1903306), &mut events), 57. / 30.);
+            assert!(stage.playback.playing() && events.is_empty());
+            stage.set_prop("playing", Some(&json!(false)));
+            stage.set_prop("t", Some(&json!(56. / 30.)));
+            stage.set_prop("playing", Some(&json!(true)));
+            assert_eq!(stage.now(at(1945000), &mut events), 56. / 30.);
+            if cycle % 2 == 0 {
+                stage.now(at(81945000), &mut events);
+                stage.now(at(81952000), &mut events);
+                assert_eq!(events.len(), 1);
+                assert_eq!(events[0].0, "ended");
+                assert!(!stage.playback.playing());
+            }
+            drop(stage);
+            assert!(held.upgrade().is_none());
+        }
     }
 
     #[test]
@@ -2094,7 +2476,124 @@ mod tests {
         assert!(!tracks(r#"<Video id="a" src="a.mp4" w={100} h={100} />"#));
         assert!(!tracks(r#"<Rect id="r" w={10} h={10} />"#));
     }
+
+    #[test]
+    fn a_restart_before_delivery_of_ended_plays_again_from_the_same_time() {
+        let mut stage = Stage::default();
+        stage.set_prop("t", Some(&json!(1.0)));
+        stage.set_prop("plays", Some(&json!(7)));
+        stage.set_prop("playing", Some(&json!(true)));
+        let mut events = vec![];
+        // No composition, so duration is zero and the first tick ends this play.
+        stage.now(Duration::ZERO, &mut events);
+        assert!(!stage.playback.playing());
+        stage.set_prop("plays", Some(&json!(8)));
+        assert!(stage.playback.playing());
+        assert_eq!(stage.playback.now(Duration::ZERO, 10.0, None).t, 1.0);
+        assert_eq!(events, [("ended", json!({ "plays": 7 }))]);
+    }
+
+    #[test]
+    fn only_the_current_load_can_start_a_waiting_play() {
+        let (asks, _requests) = channel();
+        let (reply, answers) = channel();
+        let mut stage = Stage {
+            loader: Some(Loader { asks, answers }),
+            ..Stage::default()
+        };
+        let compiled = || {
+            let body = json!({"entry":"film.tsx","files":{"film.tsx":r#"export default <Composition id="film" width={40} height={40} fps={30} duration={8}/>;"#}});
+            Fetched::Compiled(9, Box::new(compile(&body.to_string()).unwrap().0))
+        };
+        let mut events = vec![];
+        stage.set_prop("load", Some(&json!("1 old")));
+        stage.set_prop("playing", Some(&json!(true)));
+        stage.set_prop("load", Some(&json!("2 new")));
+        stage.set_prop("t", Some(&json!(3.)));
+        reply.send((1, Fetched::Stamp("old".into()))).unwrap();
+        reply.send((1, compiled())).unwrap();
+        reply
+            .send((2, Fetched::Failed("try again".into())))
+            .unwrap();
+        stage.take_loaded(&mut events);
+        assert!(stage.shown.is_none() && stage.stamp.is_empty() && !stage.animating());
+        assert_eq!(events, [("error", json!({"seq":2,"message":"try again"}))]);
+        stage.set_prop("load", Some(&json!("3 new")));
+        stage.set_prop("t", Some(&json!(4.)));
+        reply.send((3, compiled())).unwrap();
+        stage.take_loaded(&mut events);
+        assert!(stage.animating());
+        assert_eq!(stage.now(Duration::ZERO, &mut events), 4.);
+        stage.starting = false;
+        stage.set_prop("load", Some(&json!("4 new?theme=dark")));
+        reply.send((4, Fetched::Unchanged(9))).unwrap();
+        stage.take_loaded(&mut events);
+        assert_eq!(stage.now(Duration::from_secs(1), &mut events), 5.);
+        for number in [11, 12] {
+            stage.set_prop("plays", Some(&json!(number)));
+            events.clear();
+            assert_eq!(stage.now(Duration::ZERO, &mut events), 4.);
+            for seconds in [5, 6] {
+                stage.now(Duration::from_secs(seconds), &mut events);
+            }
+            assert_eq!(events, [("ended", json!({"plays":number}))]);
+        }
+        stage.set_prop("playing", Some(&json!(true)));
+        stage.set_prop("load", None);
+        assert!(!stage.animating() && !stage.playback.playing() && stage.speaker.is_none());
+        assert!(stage.shown.is_none() && stage.loader.is_none() && stage.last.is_none());
+    }
+
+    #[test]
+    fn a_new_load_replaces_pending_tunes_and_unloading_retires_its_replies() {
+        let (asks, _requests) = channel();
+        let (reply, answers) = channel();
+        let mut stage = Stage {
+            loader: Some(Loader { asks, answers }),
+            ..Stage::default()
+        };
+        let mut events = vec![];
+        stage.set_prop("load", Some(&json!("1 first")));
+        stage.set_prop("playing", Some(&json!(true)));
+        stage.set_prop("tune", Some(&json!({"url":"first?tune=1"})));
+        stage.set_prop("load", Some(&json!("2 second")));
+        reply.send((0, Fetched::Untuned("old".into(), 1))).unwrap();
+        stage.take_loaded(&mut events);
+        assert!(events.is_empty() && !stage.animating());
+        stage.set_prop("tune", Some(&json!({"url":"second?tune=2"})));
+        reply
+            .send((0, Fetched::Untuned("current".into(), 2)))
+            .unwrap();
+        stage.take_loaded(&mut events);
+        assert_eq!(events, [("tuned", json!({"error":"current"}))]);
+        stage.set_prop("playing", Some(&json!(false)));
+        stage.set_prop("load", None);
+        assert!(reply.send((2, Fetched::Failed("late".into()))).is_err());
+        assert!(!stage.animating() && !stage.starting && stage.speaker.is_none());
+    }
+
+    #[test]
+    fn a_late_load_answers_with_its_own_number() {
+        let (asks, requests) = channel();
+        let (reply, answers) = channel();
+        let mut stage = Stage {
+            loader: Some(Loader { asks, answers }),
+            ..Stage::default()
+        };
+        stage.set_prop("load", Some(&json!("41 same-url")));
+        let Ask::Load { seq, .. } = requests.try_recv().unwrap() else {
+            panic!("expected load")
+        };
+        stage.set_prop("load", Some(&json!("42 same-url")));
+        reply.send((seq, Fetched::Failed("old".into()))).unwrap();
+        let mut events = vec![];
+        stage.take_loaded(&mut events);
+        assert_eq!(events, [("error", json!({ "seq": 41, "message": "old" }))]);
+    }
 }
 
 #[cfg(test)]
 mod unload;
+
+#[cfg(test)]
+mod forward;

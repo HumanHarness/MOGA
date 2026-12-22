@@ -10,11 +10,12 @@ import type { ExportedBundle } from '../core/export-rpc.ts';
 import type { ImportedItem } from '../core/composition-rpc.ts';
 import type { OpenedRef } from '../core/frame-rpc.ts';
 import type { Doc } from '../core/types.ts';
-import { requestOperation } from './operation-client.ts';
+import { operationBody, requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
-import { here, scoped, scopedComputed, type Win } from './scope';
+import { here, retainForSave, scoped, scopedComputed, type Win } from './scope';
+import { coded } from '../core/error-code.ts';
 import { outPath, urlPath } from './file-url';
 import { enginePage, IN_APP_ORIGIN, inApp, inAppFetch } from './in-app';
 export { inApp, inAppStage, viewable } from './in-app';
@@ -37,7 +38,8 @@ const OWN = /^(?:\/p\/[^/]+)?\/api\//;
 if (WEB)
   (globalThis as { fetch: typeof fetch }).fetch = (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (lostWorker() && url.startsWith(page.location!.origin) && OWN.test(new URL(url).pathname)) return Promise.reject(new Error(NOT_RUNNING));
+    if (lostWorker() && url.startsWith(page.location!.origin) && OWN.test(new URL(url).pathname))
+      return Promise.reject(coded('web/worker_lost', {}, NOT_RUNNING));
     return (page as unknown as { fetch: typeof fetch }).fetch(input, init);
   };
 // the phone app: MOGA runs inside it (in-app.ts), answering IN_APP_ORIGIN; every other request goes out as before
@@ -86,9 +88,33 @@ export async function projectForOpen(s: Win, current = stillInProject(s)) {
 
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
 export async function op<T>(name: string, input: object = {}, s: Win = here(), signal?: AbortSignal): Promise<T> {
-  return observeOp<T>(name, s, signal, (at) =>
-    fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input), signal }),
-  );
+  // Some guarded edits (graph positions, the timeline) bypass the tab's queue.
+  const release = !s.closed && name !== 'read_tsx' && 'ifOrigin' in input ? retainForSave(s) : undefined;
+  let written = false;
+  try {
+    const { result, confirmed } = await observeOp<T>(name, s, signal, (at) =>
+      fetch(`${at}/api/ops/${name}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(operationBody(name, input)),
+        signal,
+      }),
+    );
+    written = confirmed;
+    return result;
+  } catch (error) {
+    // A pre-guard Host sees none of the required fields inside tsxEdit.
+    if (
+      release &&
+      error instanceof Error &&
+      error.message.startsWith('invalid input for ' + name + ':') &&
+      /must have required property '(path|composition)'/.test(error.message)
+    )
+      Object.assign(error, { code: 'tsx/identity', args: {} });
+    throw error;
+  } finally {
+    release?.(written);
+  }
 }
 
 export function rpc(name: 'fetch_media', input: RpcInput<'fetch_media'> & { list: true }, s?: Win, signal?: AbortSignal): Promise<PendingMedia[]>;
@@ -139,7 +165,9 @@ export function rpc(
 export function rpc(name: 'lookup', input: { ref: string }, s?: Win, signal?: AbortSignal): Promise<OpenedRef>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, signal?: AbortSignal): Promise<RpcResults[N]>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
-  return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
+  const body: unknown = input;
+  if (body && typeof body === 'object' && 'ifOrigin' in body) return op<RpcResults[N]>(name, body, s, signal);
+  return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal)).then(({ result }) => result);
 }
 
 /** A failed answer as an error: its message, its reference in the log, and its code and values when it has them
@@ -147,21 +175,36 @@ export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = her
 const failure = (b: Extract<Reply<unknown>, { ok: false }>) =>
   Object.assign(new Error(b.error), b.ref ? { ref: b.ref } : {}, b.code ? { code: b.code, args: b.args ?? {} } : {});
 
+export const localStatus: { refresh?: (at: string) => void } = {};
+
+export function unconfirmed(at: string, name: string, ms: number, ref?: string) {
+  note('warn', `studio.op.${name}`, { ok: false, ms, ref, data: { applied: true, saved: false } });
+  if (name !== 'cloud_sync_status') localStatus.refresh?.(at);
+}
+
+function appliedResult<T>(body: Reply<T>, at: string, name: string, ms: number): T {
+  if (body.ok) return body.result;
+  if (!('applied' in body) || body.applied !== true) throw failure(body);
+  unconfirmed(at, name, ms, body.ref);
+  return body.result;
+}
+
 async function observeOp<T>(
   name: string,
   s: Win,
   signal: AbortSignal | undefined,
   request: (at: string) => Promise<{ json(): Promise<Reply<T>> }>,
-): Promise<T> {
+): Promise<{ result: T; confirmed: boolean }> {
   const t0 = Date.now();
   const at = base.of(s)();
   try {
     const body = await (await request(at)).json();
-    if (!body.ok) throw failure(body);
+    // The edit already took effect. Keep its result and let cloud_sync_status report local storage.
+    const result = appliedResult(body, at, name, Date.now() - t0);
     // the export carries the Studio's own log: it would only repeat itself
-    if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
+    if (body.ok && name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
     afterOp(name);
-    return body.result;
+    return { result, confirmed: body.ok };
   } catch (e) {
     // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
     // never reached MOGA (the server is down, the network failed) gets a reference here
@@ -175,9 +218,10 @@ async function observeOp<T>(
 /** An operation run in a project by its id, whichever project this window is in (a Home card's cover). Its failure
  * is the caller's to note. */
 export async function rpcIn<N extends RpcName>(id: string, name: N, input: RpcInput<N>, signal?: AbortSignal): Promise<RpcResults[N]> {
-  const body = await (await requestOperation(`${server()}/p/${id}`, name, input, signal)).json();
-  if (!body.ok) throw failure(body);
-  return body.result;
+  const at = `${server()}/p/${id}`;
+  const t0 = Date.now();
+  const body = await (await requestOperation(at, name, input, signal)).json();
+  return appliedResult(body, at, name, Date.now() - t0);
 }
 
 // ---- what the operations return (see ops/registry.ts)

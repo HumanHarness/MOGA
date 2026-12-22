@@ -2,7 +2,7 @@
 // the front (studio/features/tabs-gone.ts; the Studio's closeTabsWhere and drop-gone.ts act on it).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frontAfter, missing, renamedTab, renamedTo, shows, showsAny } from '../studio/features/tabs-gone.ts';
+import { destinations, sameVersion, frontAfter, missing, renamedTab, renamedTo, shows, showsAny } from '../studio/features/tabs-gone.ts';
 
 test('a deleted composition takes its own tab and the tabs of its elements, nothing else', () => {
   const g = { kind: 'composition', name: 'teaser' } as const;
@@ -95,4 +95,76 @@ test('a rename points a composition tab and its element tabs at the new name, no
   const asset = { kind: 'asset', name: 'main' };
   assert.equal(renamedTab(asset, 'composition', 'main', 'promo'), asset);
   assert.deepEqual(renamedTab(asset, 'asset', 'main', 'promo'), { kind: 'asset', name: 'promo' });
+});
+
+test('a TSX rename rewrites the root id, follows chains and leaves same-named components alone', () => {
+  const main = { kind: 'composition', name: 'main' } as const;
+  const tab = { kind: 'tsx', name: 'compositions/main.tsx' };
+  const component = { kind: 'tsx', name: 'components/main.tsx' };
+  assert.deepEqual(missing([tab, component, tab], has([])), [main]);
+  assert.ok(shows(tab, main));
+  assert.ok(!shows(component, main));
+  assert.equal(renamedTab(component, 'composition', 'main', 'intro'), component);
+  assert.equal(renamedTab(tab, 'composition', 'main', 'intro').name, 'compositions/intro.tsx');
+  const rename = {
+    op: 'rename',
+    changes: [
+      { path: tab.name, before: 'old', after: null },
+      { path: 'compositions/intro.tsx', before: null, after: 'new' },
+      { path: 'compositions/intro.graph.json', before: null, after: 'layout' },
+      { path: 'compositions/parent.tsx', before: 'a', after: 'b' },
+    ],
+  };
+  assert.equal(renamedTo(main, [rename], has(['intro'])), 'intro');
+  assert.equal(renamedTo(main, [{ op: 'rename', ...moved('compositions/intro.tsx', 'compositions/end.tsx') }, rename], has(['end'])), 'end');
+  assert.equal(renamedTo(main, [{ ...rename, op: 'put_composition' }], has(['intro'])), undefined);
+  assert.equal(
+    renamedTo(main, [{ ...rename, changes: [...rename.changes, { path: 'compositions/other.tsx', before: null, after: 'x' }] }], has(['intro', 'other'])),
+    undefined,
+  );
+  assert.equal(renamedTo(main, [{ changes: [{ path: 'compositions/intro.tsx', before: 'new', after: null }] }, rename], has(['intro'])), undefined);
+});
+
+test('a later history page cannot justify removing a tab from an earlier listing', () => {
+  assert.equal(sameVersion('B', 'C', 'C'), false);
+  assert.equal(sameVersion('B', 'B', 'C'), false);
+  assert.equal(sameVersion('C', 'B', 'C'), false);
+  assert.equal(sameVersion('C', 'C', 'C'), true);
+});
+
+test('old A follows its origin, new A stays put, and actual deletion ends that lifetime', () => {
+  const a = 'compositions/a.tsx',
+    b = 'compositions/b.tsx';
+  const old = { kind: 'tsx', name: a, origin: 'first' };
+  const next = { ...old, origin: 'second' };
+  const to = destinations({ ...has(['a', 'b']), tsxOrigins: { [a]: 'second', [b]: 'first' } }, []);
+  assert.deepEqual(to(old), { ...old, name: b });
+  assert.equal(to(next), next);
+  assert.equal(destinations({ ...has(['a']), tsxOrigins: { [a]: 'second' } }, [])(old), null);
+});
+
+test('a failed identity read follows only later moves, even when the old name is already reused', () => {
+  const a = 'compositions/a.tsx';
+  const b = 'compositions/b.tsx';
+  const tab = { kind: 'tsx', name: a, unverifiedSince: 'opened' };
+  const move = {
+    id: 'move',
+    op: 'rename',
+    changes: [
+      { path: a, before: 'old', after: null },
+      { path: b, before: null, after: 'moved' },
+    ],
+  };
+  const at = { id: 'opened', changes: [] };
+  const listing = has(['a', 'b']);
+  const cached = { kind: 'tsx', name: a, origin: 'opened:' + a };
+  assert.deepEqual(destinations(listing, [move, at])(cached), { ...cached, name: b });
+  assert.equal(destinations(listing, [move])(cached), null);
+  const moved = { ...tab, name: b, unverifiedSince: 'move' };
+  assert.deepEqual(destinations(listing, [move, at])(tab), moved);
+  const second = { ...move, id: 'second', changes: [move.changes[0]!, { path: 'compositions/c.tsx', before: null, after: 'c' }] };
+  assert.deepEqual(destinations(has(['a', 'b', 'c']), [second, move, at])(tab), moved);
+  assert.equal(destinations(listing, [at, move])(tab), tab);
+  assert.equal(destinations(listing, [move])(tab), null);
+  assert.equal(destinations(listing, [{ changes: [move.changes[0]!] }, at])(tab), null);
 });

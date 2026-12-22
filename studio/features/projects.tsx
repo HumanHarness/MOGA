@@ -40,10 +40,7 @@ export async function exportProject() {
     await w.run(() => deliverExport(e.dir));
   } catch (e) {
     w.run(() =>
-      tellError(
-        (e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : (e as Error).message,
-        e,
-      ),
+      tellError((e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : errorWords(e), e),
     );
   }
 }
@@ -172,7 +169,7 @@ export async function openLinked(): Promise<boolean> {
       (k) => Storage.removeItem(k),
     );
   } catch (e) {
-    tellError(tr('account.sign_in_failed', { error: (e as Error).message }), e);
+    tellError(tr('account.sign_in_failed', { error: errorWords(e) }), e);
   }
   if (back) {
     // through NSH, which keeps the page's address (features/place.ts reads it from there)
@@ -268,7 +265,7 @@ export async function openShared(token: string): Promise<boolean> {
     await w.run(loadProject);
     return true;
   } catch (e) {
-    w.run(() => tellError(tr('public.open_failed', { error: (e as Error).message }), e));
+    w.run(() => tellError(tr('public.open_failed', { error: errorWords(e) }), e));
     return false;
   } finally {
     w.run(() => opening.set(null));
@@ -283,7 +280,7 @@ async function openCloudNow(id: string): Promise<boolean> {
     await w.run(() => goTo(p.id));
     return true;
   } catch (e) {
-    w.run(() => tellError(tr('cloud.link_failed', { error: (e as Error).message }), e));
+    w.run(() => tellError(tr('cloud.link_failed', { error: errorWords(e) }), e));
     return false;
   } finally {
     w.run(() => opening.set(null));

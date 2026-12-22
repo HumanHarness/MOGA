@@ -677,7 +677,8 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         const stay = i.copy ? stops : stops.filter((s) => !moving.has(f(s.t)));
         const moved = stops.filter((s) => moving.has(f(s.t))).map((s) => ({ ...s, t: (f(s.t) + i.by) / fps }));
         for (const m of moved) {
-          if (stay.some((s) => f(s.t) === f(m.t))) throw new Error(`${where}: a keyframe would land on another at ${m.t.toFixed(3)} s`);
+          if (stay.some((s) => f(s.t) === f(m.t)))
+            throw coded('key/collision', { attr: where }, `${where}: a keyframe would land on another at ${m.t.toFixed(3)} s`);
         }
         return [...stay, ...moved].sort((a, b) => a.t - b.t);
       }),
@@ -707,8 +708,10 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         (stops, _ts, fps, where, ks, p) => {
           const f = (t: number) => Math.round(t * fps);
           const pasted = ks.map((k) => {
-            if (p.type === 'number' && !(typeof k.v === 'number' && Number.isFinite(k.v))) throw new Error(`${where} takes a finite number`);
-            if (p.type === 'choice' && !p.options?.includes(String(k.v))) throw new Error(`${where} is one of ${p.options?.join(', ')}`);
+            if (p.type === 'number' && !(typeof k.v === 'number' && Number.isFinite(k.v)))
+              throw coded('param/invalid_value', { name: p.name }, `${where} takes a finite number`);
+            if (p.type === 'choice' && !p.options?.includes(String(k.v)))
+              throw coded('param/invalid_value', { name: p.name }, `${where} is one of ${p.options?.join(', ')}`);
             return { t: f(k.t) / fps, v: k.v, ...(k.ease !== undefined ? { ease: k.ease } : {}) };
           });
           const at = new Set(pasted.map((s) => f(s.t)));
@@ -773,12 +776,13 @@ function keyframesEdit<K extends { element: string; value: string; t: number }>(
       id,
       changes: [...values].map(([name, ks]) => {
         const p = params.find((x) => x.name === name);
-        if (!p?.keyable) throw new Error(`"${id}" has no keyframed value "${name}"`);
+        if (!p?.keyable) throw coded('key/not_keyable', { attr: name }, `"${id}" has no keyframed value "${name}"`);
         const stops = ('stops' in p ? (p.stops as Stop[]) : []) ?? [];
         const ts = ks.map((k) => k.t);
         if (there)
           for (const t of ts)
-            if (!stops.some((s) => Math.round(s.t * fps) === Math.round(t * fps))) throw new Error(`"${id}" ${name} has no keyframe at ${t} s`);
+            if (!stops.some((s) => Math.round(s.t * fps) === Math.round(t * fps)))
+              throw coded('key/missing', { attr: name }, `"${id}" ${name} has no keyframe at ${t} s`);
         return { prop: p.prop, stops: next(stops, ts, fps, `"${id}" ${name}`, ks, p) };
       }),
     };

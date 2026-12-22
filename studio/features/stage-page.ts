@@ -6,6 +6,7 @@
 // (runtime/stage.html). In the phone app, the DOM stage or the engine's page, a beta turned on in Settings
 // (docs/decisions/gpu-engine.md, "The Studio's preview through the engine").
 import { untracked } from 'nsh';
+import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
 import { here, perScope, scoped, scopedComputed } from '../scope';
@@ -155,4 +156,19 @@ export function unplayable(m: { type?: string; src?: string; message?: string; h
   return true;
 }
 
-/** Whether the preview is the engine drawn natively (#1499, native-stage.tsx) rather than a stage page in a web view. */
+/** Where the whole frame is in the stage, which is only the part of it inside the preview's canvas (preview-zoom.tsx). */
+export const stageFrame = scoped<(() => PreviewFrame) | null>(null);
+
+/** Keep subpixel layout noise out of the message used to detect a changed view. */
+export function viewMessage(f: PreviewFrame) {
+  const q = (n: number) => Math.round(n * 1000) / 1000;
+  return JSON.stringify({
+    type: 'view',
+    x: q(f.x),
+    y: q(f.y),
+    width: q(f.width),
+    height: q(f.height),
+    viewportWidth: f.viewportWidth,
+    viewportHeight: f.viewportHeight,
+  });
+}

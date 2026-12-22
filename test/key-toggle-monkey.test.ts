@@ -36,7 +36,9 @@ for (const surface of ['preview', 'layer', 'clip'] as const)
     const ctx = createContext(dir);
     const run = (op: string, input: Record<string, unknown>) => registry.run(op, input, ctx);
     let field: Field = 'opacity';
-    let frame = 45;
+    // Frames span before clip start (start=1s -> f30), inside [f30, f120], and after end (f135)
+    const frames = [15, 27, 45, 75, 135];
+    let frame = 15;
     let expected: Record<Field, number[]> = { opacity: [], x: [] };
     const history: (typeof expected)[] = [];
     const trace: string[] = [];
@@ -76,13 +78,15 @@ for (const surface of ['preview', 'layer', 'clip'] as const)
         trace.push(`${action} ${field}@${frame}`);
         covered.add(action);
         if (action === 'select') field = field === 'opacity' ? 'x' : 'opacity';
-        else if (action === 'seek') frame = frame === 45 ? 75 : 45;
-        else if (action === 'undo') {
+        else if (action === 'seek') {
+          const others = frames.filter((f) => f !== frame);
+          frame = others[Math.floor(random() * others.length)]!;
+        } else if (action === 'undo') {
           await run('undo', {});
           expected = history.pop()!;
         } else {
           const { x, p, src } = state;
-          const t = frame / 30 - p.start;
+          const t = Math.round((frame / 30 - p.start) * 30) / 30;
           if (surface === 'preview') {
             const change = editParamKeys(x, src, here ? { t, remove: true } : { t, value: x.value }, p.fps);
             assert.ok('src' in change);
@@ -91,7 +95,7 @@ for (const surface of ['preview', 'layer', 'clip'] as const)
             const stops = x.stops ?? [];
             const change = tsxKeyToggle(
               stops,
-              stops.find((s) => s.t === t),
+              stops.find((s) => Math.round(s.t * 30) === Math.round(t * 30)),
               t,
               x.value,
             );
