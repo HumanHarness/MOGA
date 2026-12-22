@@ -7,10 +7,22 @@ const H: usize = 96;
 
 /// The first and last columns a white word lights, drawn with `attrs` at x = 240.
 fn columns(attrs: &str) -> (usize, usize) {
+    lit(&text(attrs))
+}
+
+/// The word drawn with `attrs` at x = 240.
+fn text(attrs: &str) -> String {
+    format!(
+        r##"<Text id="t" x={{240}} y={{48}} text="Wide words" font="Fixture Face" size={{40}} color="#fff" {attrs} />"##
+    )
+}
+
+/// The first and last columns `body` lights in white.
+fn lit(body: &str) -> (usize, usize) {
     let src = format!(
         r##"export default (
   <Composition id="c" width={{{W}}} height={{{H}}} fps={{30}} duration={{1}} background="#000">
-    <Text id="t" x={{240}} y={{48}} text="Wide words" font="Fixture Face" size={{40}} color="#fff" {attrs} />
+    {body}
   </Composition>
 );"##
     );
@@ -68,4 +80,45 @@ fn a_text_without_a_width_stands_by_the_edge_its_align_names() {
     // with a width the box stands by its centre and align lays the words inside it, as before
     let (b0, _) = columns(r#"align="left" w={400}"#);
     assert!(b0.abs_diff(40) <= 4, "boxed: {b0}");
+}
+
+/// An `<Outline>` of such a text is its glyphs where the text draws them: by the edge its align names too.
+#[test]
+fn an_outline_of_a_text_without_a_width_stands_where_the_text_does() {
+    for align in ["left", "right", "center"] {
+        let attrs = format!(r#"align="{align}""#);
+        let drawn = columns(&attrs);
+        let outlined = lit(&format!(
+            r##"<Outline id="o" fill="#fff">{}</Outline>"##,
+            text(&attrs)
+        ));
+        assert!(
+            outlined.0.abs_diff(drawn.0) <= 2 && outlined.1.abs_diff(drawn.1) <= 2,
+            "{align}: outline {outlined:?}, text {drawn:?}"
+        );
+    }
+}
+
+/// A text split into units in a `<Row>` takes the room its box takes where its align stands it, as the text alone
+/// does: the units are drawn where the text would be.
+#[test]
+fn units_of_a_text_without_a_width_in_a_row_stand_where_the_text_does() {
+    for align in ["left", "right"] {
+        let word = format!(
+            r##"<Text id="w" text="Wide words" font="Fixture Face" size={{40}} color="#fff" align="{align}" />"##
+        );
+        let row = |inner: &str| {
+            lit(&format!(
+                r##"<Row id="r" x={{240}} y={{48}} gap={{0}}><Rect id="pad" w={{60}} h={{10}} fill="#000" />{inner}</Row>"##
+            ))
+        };
+        let alone = row(&word);
+        let split = row(&format!(
+            r##"<Units id="u" split="chars">{word}<Text id="unit" /></Units>"##
+        ));
+        assert!(
+            split.0.abs_diff(alone.0) <= 2 && split.1.abs_diff(alone.1) <= 2,
+            "{align}: units {split:?}, text {alone:?}"
+        );
+    }
 }

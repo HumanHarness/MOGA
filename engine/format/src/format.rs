@@ -2783,6 +2783,21 @@ fn laid_of(id: &str, field: usize) -> f64 {
     LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
 }
 
+/// A text's laid-out size as the frame being drawn measures it (its `Cx`), or estimated outside a frame.
+fn drawn_text_size(item: &Item) -> [f64; 2] {
+    let cx = CX.get();
+    if cx.is_null() {
+        return Cx {
+            paths: &PathCache::default(),
+            measure: None,
+        }
+        .text_size(item);
+    }
+    // SAFETY: as in `laid_of`
+    let cx = unsafe { &*(cx as *const Cx) };
+    cx.text_size(item)
+}
+
 /// `spanOf`: of the text `id` (before \u{1} in `key`), the box of the last of the runs after it (each looked for
 /// after the one before), field x, y, w or h.
 fn span_of(key: &str, field: usize) -> f64 {
@@ -13997,9 +14012,18 @@ impl Node {
                 else {
                     unreachable!()
                 };
+                // the outline is laid about its box's middle; the text stands by the point of its box its align
+                // names (`anchor_along_x`), so the outline is moved from the middle to that point as the text is
+                let along = place.anchor_x.is_none().then_some(place.anchor_along_x);
+                let shift = match (&on, along) {
+                    (None, Some(a)) if a != 0.5 => (0.5 - a) * drawn_text_size(&item)[0],
+                    _ => 0.0,
+                };
                 let m = match on {
                     Some(_) => kurbo::Affine::IDENTITY,
-                    None => crate::placed(&place, 0.0, 0.0),
+                    None => {
+                        crate::placed(&place, 0.0, 0.0) * kurbo::Affine::translate((shift, 0.0))
+                    }
                 };
                 let mut key = vec![
                     Kind::Outline as u64,
@@ -14552,11 +14576,15 @@ impl Node {
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
             // a text's units take the room the text does
+            // where the text's box is: about its x by the point its align or anchor names, as its units are drawn
             Kind::Units => match self.children.first().filter(|c| c.kind == Kind::Text) {
-                Some(src) => (
-                    cx.text_size(&src.text_item(src.place(t), t)),
-                    [src.num("x", t, 0.0), src.num("y", t, 0.0)],
-                ),
+                Some(src) => {
+                    let (size, [cx_, cy]) = src.extent(t, cx);
+                    (
+                        size,
+                        [src.num("x", t, 0.0) + cx_, src.num("y", t, 0.0) + cy],
+                    )
+                }
                 None => ([0.0, 0.0], [0.0, 0.0]),
             },
             // a group with a size of its own is that box from its origin; one without is as big as what it draws
