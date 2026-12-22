@@ -1111,6 +1111,13 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
     9. **Blur** (about 1 week). Downsample, then a separable Gaussian using linear sampling to halve the taps, then
        upsample; σ in device space; bounds grown before allocating (vello_gpu). Today: a full-resolution separable
        Gaussian with a stride of σ/8, σ already in screen pixels. Decided by: frame time at large σ and PSNR against today's full-resolution blur.
+       Done for σ ≥ 8 px (#2058): the layer is averaged into a copy at 1/k size (k the largest power of two at most
+       σ/4, up to 32), blurred there across and down with σ' = √(σ²/k² − ¼) (the box and the tent drawing back add
+       k²/12 and k²/6 of variance), and drawn back between its texels (`blur_scale`, `shrink_fs`, `grow_fs`). The
+       capped taps had made every pixel pay 2 × 49 reads past σ = 8 whatever the radius: a 1080p frame of 24 cards on
+       lavapipe took 451–496 ms at σ 8–150 and now 55–102 ms, and inside the frame it is nearer the exact Gaussian than
+       the strided taps were (σ 60: mean error 0.36 against 0.97 of 255, p99 1.5 against 3.5), since averaging first
+       leaves no line between taps. Linear-sampling tap halving is not needed at these sizes.
     10. **At most 2–4 submissions in flight** (Rerun), and rebuilding GPU resources from the paths kept on the CPU when
         the device is lost (Bevy) (days). Decided by: latency and frame time under load; recovery after a forced device loss.
 

@@ -82,11 +82,11 @@ for (const [tag, geometry] of Object.entries<Record<string, string>>({
     const layer = layers[0]!;
     assert.equal(layer.tag, 'Layer');
     assert.equal(layer.id, 'first');
-    assert.deepEqual(layer.attrs, { start: '{1}' });
+    assert.deepEqual(layer.attrs, { start: '{1}', x: '{130}', y: '{80}' });
     const graph = graphOf(layer);
     assert.equal(graph.nodes.length, 1);
     assert.equal(graph.nodes[0]!.tag, tag);
-    assert.deepEqual(graph.nodes[0]!.attrs, attrs);
+    assert.deepEqual(graph.nodes[0]!.attrs, { ...geometry, ...paintAttrs(true, defaultPen) });
     assert.deepEqual(graph.drawn, [graph.nodes[0]!.id]);
     await check(text);
   });

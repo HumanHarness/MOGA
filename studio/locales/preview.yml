@@ -492,6 +492,16 @@ preview.html_failed:
   fr: "Un calque HTML n'a pas pu être dessiné, l'aperçu le laisse de côté : %{error}"
   pt: 'Não foi possível desenhar uma camada HTML, então a pré-visualização a deixa de fora: %{error}'
 
+preview.html_web:
+  en: "The web preview can't draw the HTML layer %{file} yet, so it leaves it out. The MOGA desktop app shows it"
+  zh: '网页版预览还画不了 HTML 图层 %{file}，先空着。用 MOGA 桌面端可以看到'
+  zh-Hant: '網頁版預覽還畫不了 HTML 圖層 %{file}，先空著。用 MOGA 桌面版可以看到'
+  ja: 'Web 版のプレビューでは HTML レイヤー %{file} をまだ描画できないため、空白になっています。MOGA デスクトップ版では表示されます'
+  ko: '웹 미리보기는 아직 HTML 레이어 %{file}을(를) 그릴 수 없어 비워 둡니다. MOGA 데스크톱 앱에서는 볼 수 있습니다'
+  es: 'La vista previa web aún no puede dibujar la capa HTML %{file}, así que la omite. La app de escritorio de MOGA la muestra'
+  de: 'Die Web-Vorschau kann die HTML-Ebene %{file} noch nicht zeichnen und lässt sie weg. Die MOGA-Desktop-App zeigt sie'
+  fr: "L'aperçu web ne sait pas encore dessiner le calque HTML %{file} et le laisse de côté. L'app de bureau MOGA l'affiche"
+  pt: 'A prévia na web ainda não desenha a camada HTML %{file}, então a deixa de fora. O app MOGA para desktop a mostra'
 preview.no_html:
   en: 'This project uses an HTML layer, which this browser cannot draw. Use a recent Chrome or Edge, or the MOGA desktop app'
   zh: '你的工程用到了 HTML 图层，当前浏览器无法渲染。请换用较新版本的 Chrome 或 Edge，或使用 MOGA 桌面端'

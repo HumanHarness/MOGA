@@ -60,10 +60,12 @@ export function keyAdapter(composition: string, element: string, name: string, a
       const p = untracked(keyParams)[element];
       const keyed = !!p?.params.find((o) => o.name === name)?.stops?.length;
       return rpc('set_param', { composition, element, name, value: v, ...(keyed && p ? { t: local(p, at()) } : {}) }, w).then(
-        () => (w.run(refresh), true),
+        () => true,
         (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
+    // the row keeps the value until it has read it back
+    refresh,
     drop: (v) => {
       if (untracked(keyDraft)[k] === v) undraft();
     },

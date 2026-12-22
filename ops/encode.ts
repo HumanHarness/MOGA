@@ -185,3 +185,28 @@ export function scaleCrop(c: Crop, scale: number, W: number, H: number): Crop {
     h = even(Math.min(fh, Math.round((c.y + c.h) * scale)) - y);
   return { x, y, w, h };
 }
+
+/** Arguments for an encoder reading rendered JPEG or transparent PNG frames from stdin. */
+export function imagePipeArgs(out: string, fps: number, fast: boolean, e: Encode | undefined, o: { alpha?: boolean; crop?: Crop }) {
+  const alpha = !!o.alpha;
+  const enc = encodeArgs(fps, fast, e, alpha);
+  const crop = o.crop ? ['-vf', `crop=${o.crop.w}:${o.crop.h}:${o.crop.x}:${o.crop.y}`] : [];
+  return [
+    '-y',
+    '-v',
+    'error',
+    '-f',
+    'image2pipe',
+    '-framerate',
+    rateArg(fps),
+    '-c:v',
+    alpha ? 'png' : 'mjpeg',
+    '-i',
+    '-',
+    ...crop,
+    ...enc,
+    '-pix_fmt',
+    pixelFormat(e?.codec, alpha),
+    out,
+  ];
+}

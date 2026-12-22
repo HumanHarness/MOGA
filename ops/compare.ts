@@ -2,8 +2,7 @@
 // Both are reduced to small grey frames; each frame is measured as how much "ink" (anything off the ground) it
 // shows, where that ink sits, and how sharp it is. Comparing those curves says, in numbers, whether a move starts
 // late, lands slowly, travels the wrong way or stays too soft, which is what a person sees but cannot measure.
-import { spawnSync } from 'node:child_process';
-import { ffmpeg } from './ffmpeg.ts';
+import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
 
 /** One frame, measured. ink: share of the frame off the ground; cx, cy: where that ink sits (0–1); edge: sharpness. */
 export type FrameStats = { ink: number; cx: number; cy: number; edge: number };
@@ -22,7 +21,7 @@ function cropFilter(region?: Region) {
 
 /** Grey frames of a video stretch, resampled to fps. */
 export function videoFrames(file: string, start: number, frames: number, fps: number, region?: Region): Uint8Array[] {
-  const r = spawnSync(
+  const r = ffmpegSync(
     ffmpeg(),
     [
       '-v',
@@ -50,7 +49,7 @@ export function videoFrames(file: string, start: number, frames: number, fps: nu
 /** Grey frames of still images (one per file). */
 export function imageFrames(files: string[], region?: Region): Uint8Array[] {
   return files.map((f) => {
-    const r = spawnSync(ffmpeg(), ['-v', 'error', '-i', f, '-vf', `${cropFilter(region)}scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-'], {
+    const r = ffmpegSync(ffmpeg(), ['-v', 'error', '-i', f, '-vf', `${cropFilter(region)}scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-'], {
       maxBuffer: 1 << 24,
     });
     if (r.status) throw new Error('ffmpeg: ' + r.stderr.toString().trim());

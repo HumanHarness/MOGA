@@ -278,7 +278,10 @@ How it works (`runtime/engine-bake.ts`, `engine/src/protocol.rs`, `ops/engine-ba
 
 - The engine names a frame: `key` hashes (XXH3-128) the frame's description with the engine's version and the
   project's media stamp (`GET /api/baked-stamp`, a hash of the paths, sizes and times of `media/`, `fonts/` and
-  `sites/`). A frame that does not change, such as a hold, keeps its key, so it is baked once.
+  `sites/`), and the folder hash of every `<Html>` page the frame shows (`pageFolders`), wherever its `src` is in the
+  project. A frame that does not change, such as a hold, keeps its key, so it is baked once. The hashes are asked for
+  again before a play, a bake and each write, so an edited page is never shown from an old frame. A page with no hash
+  (an `http(s)` address) leaves its frames unnamed: they are drawn each time.
 - While playing, the engine worker counts each second's slow frames (drawn later than a frame's time, or waiting for
   `<Html>` pages). A second becomes heavy once at least half its frames were played and over 10% were slow.
 - When the playhead rests (600 ms after a pause or a still), the worker bakes the heavy seconds nearest the playhead
