@@ -1,6 +1,6 @@
 use moga_gpu::format::compile;
-use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::frame_cache::{FrameCache, Place, disk};
+use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::memory::Ledger;
 use moga_gpu::{Painter, protocol};
 use std::sync::Arc;
@@ -51,7 +51,14 @@ fn a_refused_frame_is_neither_kept_nor_written() {
         painter.paint(&dots(count)).0
     };
     let (many, few) = (prims(20_000), prims(200));
-    cache.draw(&mut gpu, 1, Some(Place { at: 1, film: 1 }), &many, true, &view);
+    cache.draw(
+        &mut gpu,
+        1,
+        Some(Place { at: 1, film: 1 }),
+        &many,
+        true,
+        &view,
+    );
     assert!(gpu.refused_frame().is_some());
     assert!(!cache.fill(&mut gpu, Place { at: 2, film: 2 }, &many, true, size));
     assert_eq!(cache.stats().frames, 0);
