@@ -2,8 +2,8 @@ import { dirFor } from './opfs-dir.ts';
 
 const quota = (error: unknown) => (error as Error | null)?.name === 'QuotaExceededError';
 
-/** One project lock, one bounded scan, one retry. Only the renderer's flat frame files
- * are disposable. A failed document write must still reach the mirror's retry queue. */
+/** One project lock, one bounded scan, and one retry when the scan freed a file. Only the
+ * renderer's flat frame files are disposable. A failed document write must still reach the mirror's retry queue. */
 export async function writeWithFrameEviction(
   root: FileSystemDirectoryHandle,
   folder: string | null,
@@ -12,11 +12,13 @@ export async function writeWithFrameEviction(
   busy: (path: string) => boolean,
   discard: (path: string) => void,
 ): Promise<boolean> {
+  let refused: unknown;
   try {
     await write();
     return true;
   } catch (error) {
     if (!folder || !quota(error)) throw error;
+    refused = error;
   }
   const prefix = folder + '/out/baked/';
   let scanned = 0,
@@ -34,10 +36,12 @@ export async function writeWithFrameEviction(
         if (!busy(candidate)) discard(candidate);
       }
     } catch {
-      // Missing, in use, or already evicted. The write below is authoritative.
+      // Missing, in use, or already evicted.
     }
   }
   try {
+    // Nothing freed: writing again would only be refused again.
+    if (!removed) throw refused;
     await write();
     return true;
   } catch (error) {

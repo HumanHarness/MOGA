@@ -57,6 +57,41 @@ test('quota retries once, discarding only a bounded set of regenerable frames of
   assert.equal(deleted.length, count);
 });
 
+test('a full disk with no frame to free is written to once: a document is refused, a frame is dropped', async () => {
+  const folder = 'home/.moga/projects/card';
+  const frame = folder + '/out/baked/engine/' + '1'.repeat(32) + '.rgba.z';
+  const dir = (files: string[]): unknown => ({
+    getDirectoryHandle: async () => dir(files),
+    async *[Symbol.asyncIterator]() {
+      for (const file of files) yield [file, { kind: 'file' }];
+    },
+    removeEntry: async () => assert.fail('nothing here may be removed'),
+  });
+  const missing = { getDirectoryHandle: () => Promise.reject(new DOMException('no folder', 'NotFoundError')) };
+  for (const root of [missing, dir([]), dir(['original.mov', '2'.repeat(32) + '.rgba.z'])]) {
+    let tries = 0;
+    const discarded: string[] = [];
+    const write = (path: string) =>
+      writeWithFrameEviction(
+        root as FileSystemDirectoryHandle,
+        folder,
+        path,
+        async () => {
+          tries++;
+          throw new DOMException('full', 'QuotaExceededError');
+        },
+        (p) => p.includes('2'.repeat(32)),
+        (p) => discarded.push(p),
+      );
+    await assert.rejects(write(folder + '/moga.json'), { name: 'QuotaExceededError' });
+    assert.equal(tries, 1);
+    assert.deepEqual(discarded, []);
+    assert.equal(await write(frame), false);
+    assert.equal(tries, 2);
+    assert.deepEqual(discarded, [frame]);
+  }
+});
+
 test('only a whole MOG2 frame of the current project is kept, and an old GET is no receipt', async (t) => {
   const file = '1'.repeat(32) + '.rgba.z';
   const bytes = await encodeFrame(file, Buffer.alloc(4096), 32);
