@@ -3,7 +3,8 @@ import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import { base, inAppStage, rpc, WEB, type Region } from '../api';
-import { answerAsk, answerFrame, handsDoc, referenceFiles, stageDocument } from './stage-asks';
+import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
+import { answerFrame, fromHost, keepsFrames, type FrameHost } from './stage-frames';
 import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
@@ -50,7 +51,7 @@ export const st = perScope(() => ({
   handed: new Map<string, string>(),
   loadAt: 0,
   loadSeq: 0,
-  frameHost: null as { server: string; seq: number; view: WebViewRef } | null,
+  frameHost: null as FrameHost | null,
   observedInputs: undefined as string | null | undefined,
   loadKey: '',
   drawnKey: '',
@@ -557,10 +558,8 @@ export function onMessage(data: string, source?: WebViewRef | null) {
   else if (m.type === 'keepFrame' && WEB && source) {
     const own = st(),
       host = own.frameHost;
-    if (!host || source !== host.view || host.server !== base() || host.seq !== m.seq || host.seq !== own.loadSeq) return;
-    answerFrame(m as unknown as { id: number; url: string; data: string }, host.server, (response) => {
-      if (own.frameHost === host && own.loadSeq === host.seq) source.postMessage(JSON.stringify(response));
-    });
+    if (!fromHost(host, { source, server: base(), seq: m.seq, loadSeq: own.loadSeq })) return;
+    answerFrame(m, host.server, (r) => own.frameHost === host && own.loadSeq === host.seq && source.postMessage(JSON.stringify(r)));
   } else if (m.type === 'fetch') answerAsk(m as { id?: number; url?: string; range?: string }, post);
   else if (m.type === 'beat') {
     // the stage's heartbeat while it plays (runtime/host.ts): a start or a clock that stopped is noted once
@@ -622,8 +621,7 @@ export function load() {
     // posted earlier would reach whatever page the web view still holds, such as the DOM stage on its way out while the
     // engine's page for a TSX file is fetched. The page's hello loads again.
     if (seq !== own.loadSeq || !own.helloAt) return;
-    own.frameHost =
-      WEB && own.web && asksItself() && 'tsx' in m && !('package' in m) && !reference() && base() === server ? { server, seq, view: own.web } : null;
+    own.frameHost = WEB && own.web && asksItself() && keepsFrames(m, reference()) && base() === server ? { server, seq, view: own.web } : null;
     post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuneForLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();

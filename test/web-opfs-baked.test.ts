@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeWithFrameEviction } from '../web/src/opfs-baked.ts';
+import { encodeFrame } from '../ops/preview-rgba.ts';
+import { answered, askApp, askVia, keepFrame } from '../runtime/app-fetch.ts';
+import { answerFrame, fromHost, keepsFrames } from '../studio/features/stage-frames.ts';
+import { validFrame, writeWithFrameEviction } from '../web/src/opfs-baked.ts';
 
 test('quota retries once, discarding only a bounded set of regenerable frames of this project', async () => {
   const deleted: string[] = [],
@@ -54,94 +57,86 @@ test('quota retries once, discarding only a bounded set of regenerable frames of
   assert.equal(deleted.length, count);
 });
 
-import { encodeFrame } from '../ops/preview-rgba.ts';
-import { validFrame } from '../web/src/opfs-baked.ts';
-import { answered, askApp, askVia, keepFrame } from '../runtime/app-fetch.ts';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
-import { runInNewContext } from 'node:vm';
-
-test('only the current project frame may put MOG2, and an old GET is no receipt', async (t) => {
+test('only a whole MOG2 frame of the current project is kept, and an old GET is no receipt', async (t) => {
   const file = '1'.repeat(32) + '.rgba.z';
   const bytes = await encodeFrame(file, Buffer.alloc(4096), 32);
   assert.ok(await validFrame(file, bytes));
   assert.ok(!(await validFrame('2'.repeat(32) + '.rgba.z', bytes)));
   assert.ok(!(await validFrame(file, bytes.subarray(0, -1))));
-  const read = (name: string) => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-  const src = read('studio/features/stage-asks.ts').replace(/^import .*$/gm, '');
-  const writes: string[] = [];
   const server = 'https://example.test/p/p0123456789';
-  const host = runInNewContext(stripTypeScriptTypes(src).replaceAll('export ', '') + ';({answerFrame,answerAsk})', {
-    base: () => server,
-    atob,
-    Uint8Array,
-    base64: (b: Uint8Array) => Buffer.from(b).toString('base64'),
-    fetch: async (url: string, init: RequestInit) => {
-      if (!init.method) return new Response(new Uint8Array([9, 8, 7]));
-      assert.equal(init.method, 'PUT');
-      assert.deepEqual(Buffer.from(init.body as Uint8Array), bytes);
-      writes.push(url);
-      return writes.length === 1 ? new Response(new Uint8Array([9, 8, 7])) : new Response(null, { status: 204 });
-    },
+  const writes: string[] = [];
+  const answers = [new Response(new Uint8Array([9, 8, 7])), new Response(null, { status: 507 }), new Response(null, { status: 204 })];
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+    askVia(null);
   });
-  t.after(() => askVia(null));
+  globalThis.fetch = async (url, init) => {
+    assert.equal(init?.method, 'PUT');
+    assert.deepEqual(Buffer.from(init.body as Uint8Array), bytes);
+    writes.push(String(url));
+    return answers[writes.length - 1]!;
+  };
+  const asked: string[] = [];
   askVia((m) => {
-    if (m.type === 'fetch') host.answerAsk(m, answered);
-    else host.answerFrame(m, server, answered);
+    asked.push(m.type);
+    if (m.type === 'fetch') answered({ id: m.id, status: 200, data: 'CQgH' });
+    else answerFrame(m, server, answered);
   });
-  for (const path of [
-    '../baked/pages/' + file,
-    'baked/pages/' + file + '?x',
-    'baked/engine/%2e%2e/' + file,
-    'media/' + file,
-    'https://elsewhere.test/' + file,
-  ]) {
-    assert.equal((await keepFrame(path, bytes, 1)).status, 403);
+  const refused = ['../baked/pages/' + file, 'baked/pages/' + file + '?x', 'baked/engine/%2e%2e/' + file, 'media/' + file, 'https://elsewhere.test/' + file];
+  for (const url of refused) {
+    assert.equal((await keepFrame(url, bytes, 1)).status, 403);
+    // the host does not take the stage's word for it
+    let status = 0;
+    answerFrame({ id: 1, url, data: bytes.toString('base64') }, server, (r) => (status = (r as { status: number }).status));
+    assert.equal(status, 403);
   }
-  const path = 'baked/engine/' + file;
-  assert.equal((await keepFrame(path, new Uint8Array([1]), 1)).status, 400);
-  assert.equal((await keepFrame(path, bytes, 1)).status, 507);
-  assert.equal((await keepFrame('baked/pages/' + file, bytes, 1)).status, 204);
-  assert.deepEqual(writes, [server + '/' + path, server + '/baked/pages/' + file]);
-  assert.deepEqual(new Uint8Array(await (await askApp(path)).arrayBuffer()), new Uint8Array([9, 8, 7]));
+  assert.deepEqual(asked, []);
+  const engine = 'baked/engine/' + file,
+    pages = 'baked/pages/' + file;
+  assert.equal((await keepFrame(engine, new Uint8Array([1]), 1)).status, 400);
+  assert.deepEqual(writes, []);
+  assert.equal((await keepFrame(engine, bytes, 1)).status, 507, 'a 200 with the previous bytes');
+  assert.equal((await keepFrame(engine, bytes, 1)).status, 507, 'storage is full');
+  assert.equal((await keepFrame(pages, bytes, 1)).status, 204);
+  assert.deepEqual(writes, [`${server}/${engine}`, `${server}/${engine}`, `${server}/${pages}`]);
+  assert.deepEqual(new Uint8Array(await (await askApp(engine)).arrayBuffer()), new Uint8Array([9, 8, 7]));
 });
 
-test('a replacement view, load, project or market cannot keep a frame or receive a late receipt', () => {
-  const src = readFileSync(new URL('../studio/features/preview-stage.ts', import.meta.url), 'utf8');
-  const binding = src.slice(src.indexOf('own.frameHost = WEB'), src.indexOf('post({ ...m, tune:'));
-  const handler = src.slice(src.indexOf("if (m.type === 'keepFrame'"), src.indexOf("else if (m.type === 'fetch'"));
-  let receipts = 0;
-  const view = { postMessage: () => receipts++ };
-  const own = { web: view, loadSeq: 1, frameHost: null };
-  const callbacks: ((r: object) => void)[] = [];
-  const server = '/p/one';
-  let current = server;
-  const { bind, receive } = runInNewContext(stripTypeScriptTypes('({bind(m){' + binding + '}, receive(m,source){' + handler + '}})'), {
-    own,
-    server,
-    WEB: true,
-    seq: 1,
-    st: () => own,
-    asksItself: () => true,
-    base: () => current,
-    reference: () => null,
-    answerFrame: (_m: unknown, _server: string, cb: (r: object) => void) => callbacks.push(cb),
+test('at most four frames are written at once', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
   });
-  const message = { type: 'keepFrame', seq: 1 };
-  bind({ tsx: 'a', package: {} });
-  receive(message, view);
-  bind({ tsx: 'a' });
-  receive(message, {});
-  receive({ ...message, seq: 2 }, view);
-  current = '/p/two';
-  receive(message, view);
-  current = server;
-  assert.equal(callbacks.length, 0);
-  receive(message, view);
-  callbacks[0]!({});
-  own.loadSeq++;
-  receive(message, view);
-  callbacks[0]!({});
-  assert.equal(callbacks.length, 1);
-  assert.equal(receipts, 1);
+  const open: ((r: Response) => void)[] = [];
+  globalThis.fetch = () => new Promise((ok) => open.push(ok));
+  const file = '1'.repeat(32) + '.rgba.z';
+  const data = (await encodeFrame(file, Buffer.alloc(4096), 32)).toString('base64');
+  const said: number[] = [];
+  const keep = (id: number) => answerFrame({ id, url: 'baked/engine/' + file, data }, '', (r) => said.push((r as { status: number }).status));
+  for (let i = 1; i <= 5; i++) keep(i);
+  assert.equal(open.length, 4);
+  assert.deepEqual(said, [429]);
+  for (const ok of open.splice(0)) ok(new Response(null, { status: 204 }));
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(said, [429, 204, 204, 204, 204]);
+  keep(6);
+  assert.equal(open.length, 1);
+  open[0]!(new Response(null, { status: 204 }));
+});
+
+test('a frame is taken only from the view, project and load it was baked for, never from a market package', () => {
+  assert.ok(keepsFrames({ tsx: 'a' }, null));
+  assert.ok(!keepsFrames({ tsx: 'a', package: '@moga/x' }, null));
+  assert.ok(!keepsFrames({ tsx: 'a' }, 'refs/a.mp4'));
+  assert.ok(!keepsFrames({ doc: '' }, null));
+  const view = {},
+    host = { server: '/p/one', seq: 1, view };
+  const now = { source: view, server: '/p/one', seq: 1, loadSeq: 1 };
+  assert.ok(fromHost(host, now));
+  assert.ok(!fromHost(null, now));
+  assert.ok(!fromHost(host, { ...now, source: {} }));
+  assert.ok(!fromHost(host, { ...now, server: '/p/two' }));
+  assert.ok(!fromHost(host, { ...now, seq: 2 }));
+  assert.ok(!fromHost(host, { ...now, loadSeq: 2 }));
 });
