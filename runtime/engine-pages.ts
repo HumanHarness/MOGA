@@ -417,6 +417,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
   /** One page at its frame, as the browser paints it; an error (`unfinished`) if it did not come within `budget` ms. */
   const one = async (w: PageWanted, budget: number): Promise<ImageBitmap> => {
     if (disposed) throw new Error('closed');
+    if (typeof MessageChannel !== 'function') throw new Error(unsupported);
     if (
       typeof device !== 'string' &&
       (!Number.isSafeInteger(w.frame) ||

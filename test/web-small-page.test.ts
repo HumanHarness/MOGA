@@ -76,7 +76,10 @@ const filmed = (page: Page, name: string, frames: number, points: [number, numbe
 const colour = ([red, green, blue]: number[]) =>
   blue! > 150 && red! < 110 ? 'blue' : red! > 200 && green! > 160 && blue! < 80 ? 'yellow' : red! < 60 && blue! < 60 ? 'ground' : `${red},${green},${blue}`;
 
-test('an <Html> layer under 64 px is in the exported film, at full size and in a smaller export', { timeout: 300_000 }, async (t) => {
+let built: Promise<string> | undefined;
+/** The built tab: MOGA_WEB_DIST, or one built here for both tests. */
+const site = () => (built ??= buildSite());
+async function buildSite(): Promise<string> {
   assert.ok(fs.existsSync(path.join(repo, 'engine/pkg/moga_gpu_bg.wasm')), 'needs engine/pkg: node scripts/engine-wasm.ts');
   const real = process.env.MOGA_WEB_DIST;
   const dist = real ? path.resolve(real) : path.join(tmp, 'dist');
@@ -91,6 +94,12 @@ test('an <Html> layer under 64 px is in the exported film, at full size and in a
     process.env.MOGA_WEB_STUDIO = path.join(tmp, 'studio');
     await build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
   }
+  return dist;
+}
+
+/** A real tab whose project holds `files` as well. */
+async function opened(t: { after(f: () => unknown): void }, files: Record<string, string>): Promise<Page> {
+  const dist = await site();
   const server = await preview({
     configFile: path.join(repo, 'web/vite.config.ts'),
     logLevel: 'error',
@@ -104,21 +113,22 @@ test('an <Html> layer under 64 px is in the exported film, at full size and in a
   await page.goto(server.resolvedUrls!.local[0]!);
   await started(page);
   await page.waitForTimeout(1500);
-  await page.evaluate(
-    async ({ film, chip }) => {
-      const root = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('moga')).getDirectoryHandle('project');
-      const put = async (dir: string, name: string, body: string) => {
-        const w = await (await (await root.getDirectoryHandle(dir, { create: true })).getFileHandle(name, { create: true })).createWritable();
-        await w.write(body);
-        await w.close();
-      };
-      await put('compositions', 'small.tsx', film);
-      await put('pages', 'chip.html', chip);
-    },
-    { film, chip },
-  );
+  await page.evaluate(async (files) => {
+    const root = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('moga')).getDirectoryHandle('project');
+    for (const [file, body] of Object.entries(files)) {
+      const [dir, name] = file.split('/') as [string, string];
+      const w = await (await (await root.getDirectoryHandle(dir, { create: true })).getFileHandle(name, { create: true })).createWritable();
+      await w.write(body);
+      await w.close();
+    }
+  }, files);
   await page.reload();
   await started(page);
+  return page;
+}
+
+test('an <Html> layer under 64 px is in the exported film, at full size and in a smaller export', { timeout: 300_000 }, async (t) => {
+  const page = await opened(t, { 'compositions/small.tsx': film, 'pages/chip.html': chip });
   // at a quarter, the layers are 12 and 50 px wide
   for (const scale of [1, 0.25]) {
     const out = `small-${scale * 100}.mp4`;
@@ -137,4 +147,56 @@ test('an <Html> layer under 64 px is in the exported film, at full size and in a
       assert.deepEqual(row.map(colour), [want, want, 'ground'], `scale ${scale}, frame ${f}`);
     }
   }
+});
+
+test('an <Html> layer is in a still, a look and the project cover, and one that cannot be drawn fails every time', { timeout: 300_000 }, async (t) => {
+  const page = await opened(t, {
+    'compositions/small.tsx': film,
+    'compositions/broken.tsx': film.replaceAll('small', 'broken').replaceAll('chip.html', 'broken.html'),
+    'pages/chip.html': chip,
+    'pages/broken.html': '<!doctype html><script type="module" src="gone.js"></script>',
+  });
+  /** Whether a picture the tab wrote has a good part of it in the layer's yellow. */
+  const yellow = (file: string) =>
+    page.evaluate(async (file) => {
+      let blob: Blob | null = null;
+      for (let i = 0; i < 100 && !blob?.size; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        try {
+          const parts = file.replace(/^.*\/project\//, '').split('/');
+          let d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('moga')).getDirectoryHandle('project');
+          for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+          blob = await (await d.getFileHandle(parts.at(-1)!)).getFile();
+        } catch {}
+      }
+      if (!blob?.size) throw new Error(`${file} never reached browser storage`);
+      const b = await createImageBitmap(blob);
+      const g = new OffscreenCanvas(b.width, b.height).getContext('2d')!;
+      g.drawImage(b, 0, 0);
+      const d = g.getImageData(0, 0, b.width, b.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i]! > 200 && d[i + 1]! > 160 && d[i + 2]! < 90) n++;
+      return n / (b.width * b.height);
+    }, file);
+  const pictures = (r: { result?: unknown }) => [...new Set(JSON.stringify(r.result).match(/[^"]+\.(png|webp)/g) ?? [])];
+  for (const [name, body] of [
+    ['still', { composition: 'small', t: [0] }],
+    ['look', { composition: 'small', t: [0] }],
+    ['project_cover', { composition: 'small', t: 0 }],
+  ] as const) {
+    const r = await op(page, name, body);
+    assert.ok(r.ok, `${name}: ${JSON.stringify(r).slice(0, 600)}`);
+    const files = pictures(r);
+    assert.ok(files.length, `${name} wrote a picture: ${JSON.stringify(r).slice(0, 600)}`);
+    for (const f of files) assert.ok((await yellow(f)) > 0.05, `${name}: ${f} shows the layer`);
+  }
+  for (const turn of [1, 2])
+    for (const [name, body] of [
+      ['render', { composition: 'broken', quality: 'final', out: 'out/broken.mp4' }],
+      ['still', { composition: 'broken', t: [0] }],
+    ] as const) {
+      const r = await op(page, name, body);
+      assert.equal(r.ok, false, `${name}, time ${turn}`);
+      assert.match(String(r.error), /pages\/broken\.html: the page imports pages\/gone\.js, which is not in the project/, `${name}, time ${turn}`);
+    }
 });

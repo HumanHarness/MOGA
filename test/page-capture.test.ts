@@ -17,6 +17,8 @@ test('canvas-v1 checks the whole surface, frame identity, opaque origin and pixe
   const b = await launchChromium();
   t.after(() => b.close());
   const p = await b.newPage();
+  await p.route('https://fixture.invalid/', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body>' }));
+  await p.goto('https://fixture.invalid/');
   const read = (name: string) => fs.readFileSync(new URL('../' + name, import.meta.url), 'utf8');
   await p.addScriptTag({ content: drawerScript('web/src/pages-host.ts') });
   const original = read('engine/library/product-ui/pages/device-3d.html');

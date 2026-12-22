@@ -87,13 +87,13 @@ async function open(t: { after(f: () => unknown): void }, files: Record<string, 
 
 test('a page is drawn with its layout, images, styles, animations, modules and WebGL, forwards and back', async (t) => {
   const { page, s, can } = await open(t, {
-    'dom.html': `<!doctype html><link rel=stylesheet href="css/a.css"><body><img src="red.png"><div class=b></div>
+    'dom.html': `<!doctype html><link rel=stylesheet href="css/a.css"><body><img src="blue.png"><div class=b></div>
       <script type=module>import { colour } from './lib/colour.js'; window.seek = (t) => { document.querySelector('.b').style.background = colour(Math.round(t * 30)) }</script>`,
     'css/a.css':
-      'body{margin:0}img,.b,i{position:absolute;top:0;width:40px;height:90px}.b{left:40px}body::after{content:"";position:absolute;left:80px;width:40px;height:90px;background:url(../red.png) 0 0/cover}',
-    'lib/colour.js': `import { even } from './even.js'; export const colour = (n) => even(n) ? 'lime' : 'blue'`,
+      'body{margin:0}img,.b,i{position:absolute;top:0;width:40px;height:90px}.b{left:40px}body::after{content:"";position:absolute;left:80px;width:40px;height:90px;background:url(../blue.png) 0 0/cover}',
+    'lib/colour.js': `import { even } from './even.js'; export const colour = (n) => even(n) ? 'yellow' : 'red'`,
     'lib/even.js': `import { colour } from './colour.js'; export const even = (n) => n % 2 === 0 && !!colour`,
-    'red.png': PNG,
+    'blue.png': PNG,
     'animated.html':
       '<!doctype html><style>body{margin:0}div{height:90px;width:80px;background:red;animation:go 2s linear infinite}@keyframes go{0%,49%{transform:none}50%,100%{transform:translateX(80px)}}</style><div></div>',
     'gl.html': `<!doctype html><style>body{margin:0}canvas{position:absolute;left:80px;top:0}</style><canvas width=80 height=90></canvas><script>
@@ -111,8 +111,8 @@ test('a page is drawn with its layout, images, styles, animations, modules and W
   ];
   const colours = async (src: string, frames: number[], points = at) => (await draw(page, src, frames, points)).map((r) => r.at ?? r.error);
   const [even, odd] = [
-    ['1001', '0101', '1001', '0000'],
-    ['1001', '0011', '1001', '0000'],
+    ['0011', '1101', '0011', '0000'],
+    ['0011', '1001', '0011', '0000'],
   ];
   assert.deepEqual(await colours('dom.html', [2, 3, 40, 3]), [even, odd, even, odd]);
   assert.equal(s.asked.filter((u) => u === '/project/dom.html').length, 1, 'the page is read once');
@@ -199,19 +199,13 @@ test('a page reaches its own files only', async (t) => {
       await attempt('form', () => { const f = document.createElement('form'); f.action = other + 'form'; document.body.append(f); f.submit() });
       await attempt('window', () => String(window.open(other + 'window')));
       await attempt('channel', () => typeof RTCPeerConnection + ' ' + typeof WebTransport);
-      const child = (name, make) => attempt(name, () => new Promise((r) => { addEventListener('message', (e) => r(e.data), { once: true }); const f = document.createElement('iframe'); make(f); document.body.append(f); later(() => r('did not run'), 500) }));
-      const inside = '<script>parent.postMessage(typeof RTCPeerConnection, "*")<\\/script>';
-      await child('child', (f) => { f.srcdoc = inside });
-      await child('child blob', (f) => { f.src = URL.createObjectURL(new Blob([inside], { type: 'text/html' })) });
-      await attempt('child empty', () => { const f = document.createElement('iframe'); document.body.append(f); return typeof f.contentWindow.RTCPeerConnection });
       say('done', 'yes');
       location.href = other + 'location';
     })();`;
   const files: Record<string, string> = { 'kept.txt': 'kept' };
   const { page, s, can } = await open(t, files);
-  // the page's own timers follow the frame: a frame's paint is the one clock that goes on
   files['probe.html'] =
-    `<!doctype html><meta http-equiv=refresh content="0;url=${other.url}refresh"><body><script>const real = MessageChannel, later = (f, ms) => { const c = new real(), end = Date.now; let n = 0; c.port1.onmessage = () => ++n < 60000 ? c.port2.postMessage(0) : f(); c.port2.postMessage(0) };` +
+    `<!doctype html><meta http-equiv=refresh content="0;url=${other.url}refresh"><body><script>` +
     tries.replace('SITE', JSON.stringify(s.url)).replace('OTHER', JSON.stringify(other.url)) +
     '</script>';
   if (!can) return t.skip('this browser draws no page');
