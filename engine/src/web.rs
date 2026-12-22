@@ -197,6 +197,14 @@ impl WebEngine {
         }
     }
 
+    /// A new document cannot inherit another document's held textures or folder hashes.
+    #[wasm_bindgen(js_name = resetPages)]
+    pub fn reset_pages(&mut self, preview: bool) {
+        let mut pages = self.session.handed.borrow_mut();
+        *pages = Default::default();
+        pages.preview_pages = preview;
+    }
+
     /// The protocol's `outside` with a browser picture in place of bytes: a page's frame for `key` (a drawn frame's
     /// `pages`), copied to its texture on the GPU, transferred, never read back.
     #[wasm_bindgen(js_name = handPage)]
