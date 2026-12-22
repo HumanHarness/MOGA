@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { FfmpegMemoryError, runFfmpeg } from '../ffmpeg.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Context } from '../context.ts';
@@ -43,10 +44,15 @@ function supported(format: 'prores' | 'dnxhr') {
     try {
       const args = proxyArgs('testsrc2=size=640x360:rate=24:duration=0.25', file, '1/24', format === 'prores' ? 'prores_ks' : 'dnxhd');
       args.splice(args.indexOf('-i'), 0, '-f', 'lavfi');
-      await run('ffmpeg', args, opts);
+      await runFfmpeg('ffmpeg', args, { signal: AbortSignal.timeout(opts.timeout), waitMs: 2000 });
       await run(tool, [file, '--fps', '24', '--shuffle', '--stills', '6'], opts);
       return true;
-    } catch {
+    } catch (error) {
+      // A media check refused under pressure can succeed after memory is returned.
+      if (error instanceof FfmpegMemoryError) {
+        checks.delete(key);
+        throw error;
+      }
       return false;
     } finally {
       await fs.promises.rm(tmp, { recursive: true, force: true });
@@ -65,7 +71,15 @@ export const PROXY_OPERATIONS: Operation[] = [
     run: async (ctx, input) => {
       const dir = ctx.project.dir;
       const browser = ctx.surface === 'http';
-      const formats = { h264: true, prores: !browser && (await supported('prores')), dnxhr: !browser && (await supported('dnxhr')) };
+      const available = async (format: 'prores' | 'dnxhr') => {
+        try {
+          return !browser && (await supported(format));
+        } catch (error) {
+          if (error instanceof FfmpegMemoryError && input.format !== format) return false;
+          throw error;
+        }
+      };
+      const formats = { h264: true, prores: await available('prores'), dnxhr: await available('dnxhr') };
       if (input.format && !formats[input.format]) throw new Error('This player cannot create and read that format. Choose H.264.');
       const p = { ...preferences(dir), ...input };
       if (Object.keys(input).length) savePreferences(dir, p);
