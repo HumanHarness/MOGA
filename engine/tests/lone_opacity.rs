@@ -1,9 +1,16 @@
 use moga_gpu::format::compile;
 use moga_gpu::gpu::{self, Renderer};
+use moga_gpu::scene::Item;
 use moga_gpu::{Painter, protocol};
 
 /// `n` overlapping translucent shapes, each written as `shape(i)`, drawn: the frame's bytes and its render passes.
 fn draw(n: usize, shape: impl Fn(usize) -> String) -> (Vec<u8>, usize) {
+    draw_as(n, shape, false)
+}
+
+/// As `draw`; `laid` samples the frame with the painter's measurements (`frame_lay`), as the player does, so a still
+/// element becomes an `Item::Steady` of its own, and says that one is there.
+fn draw_as(n: usize, shape: impl Fn(usize) -> String, laid: bool) -> (Vec<u8>, usize) {
     let body: String = (0..n).map(shape).collect();
     let src = format!(
         r##"export default (<Composition id="c" width={{160}} height={{96}} fps={{30}} duration={{1}} background="#203040">{body}</Composition>);"##
@@ -16,7 +23,17 @@ fn draw(n: usize, shape: impl Fn(usize) -> String) -> (Vec<u8>, usize) {
     let mut gpu = Renderer::new(device, queue);
     gpu.observe(true);
     let mut painter = Painter::new(false);
-    let frame = out.comp.unwrap().frame(0.);
+    let comp = out.comp.unwrap();
+    let frame = if laid {
+        let frame = comp.frame_lay(0., &mut painter);
+        assert!(
+            frame.items.iter().any(|i| matches!(i, Item::Steady { .. })),
+            "no still group in the frame"
+        );
+        frame
+    } else {
+        comp.frame(0.)
+    };
     let rgba = pollster::block_on(protocol::read(&mut painter, &mut gpu, &frame, None))
         .unwrap()
         .2;
@@ -72,7 +89,11 @@ fn a_lone_shape_inside_a_still_group_needs_no_layer() {
     let at = |i: usize| (20 + (i * 7) % 120, 20 + (i * 13) % 56);
     let still = |inner: &dyn Fn(usize) -> String| {
         let body: String = (0..40).map(inner).collect();
-        draw(1, move |_| format!(r##"<Group id="still">{body}</Group>"##))
+        draw_as(
+            1,
+            move |_| format!(r##"<Group id="still">{body}</Group>"##),
+            true,
+        )
     };
     let grouped = still(&|i| {
         let (x, y) = at(i);
@@ -101,4 +122,11 @@ fn a_lone_shape_inside_a_still_group_needs_no_layer() {
         .max()
         .unwrap();
     assert!(worst <= 1, "off by {worst}");
+    // two shapes in a fading group inside the still group still overlap in a layer of their own
+    let (_, passes) = still(&|i| {
+        format!(
+            r##"<Group id="g{i}" opacity={{0.5}}><Rect id="a{i}" x={{40}} y={{40}} w={{30}} h={{30}} fill="#fff" /><Rect id="b{i}" x={{50}} y={{50}} w={{30}} h={{30}} fill="#fff" /></Group>"##
+        )
+    });
+    assert!(passes > 3, "{passes} passes");
 }
