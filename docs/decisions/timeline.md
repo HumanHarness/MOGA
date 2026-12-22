@@ -668,32 +668,47 @@ _Accepted (#2164)._
 
 <a id="keys"></a>
 
-| Key                   | Does                                                     |
-| --------------------- | -------------------------------------------------------- |
-| Space                 | Play, pause                                              |
-| ← → / Shift           | One frame / ten                                          |
-| ↑ ↓                   | Previous, next edit point                                |
-| J K L                 | Back, stop, forward                                      |
-| B                     | Split at the playhead                                    |
-| Delete / Shift+Delete | Delete / ripple delete (tracks)                          |
-| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                   |
-| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                               |
-| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                    |
-| S                     | Snapping                                                 |
-| N                     | Magnetic main track (tracks)                             |
-| I, O                  | Work area in, out                                        |
-| = - \                 | Zoom in, out, fit                                        |
-| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead    |
-| [ / ]                 | Move the picked elements' start / end to the playhead    |
-| Esc                   | Cancel the gesture, then let the pick go                 |
-| A / Shift+A           | Pick everything from the playhead on / on this track     |
-| Alt+← → / Shift       | Nudge what is picked a frame / ten                       |
-| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)       |
-| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)                |
-| E / X / T             | Select, Blade, Ripple trim tool (tracks, [§7.8](#tools)) |
+| Key                   | Does                                                      |
+| --------------------- | --------------------------------------------------------- |
+| Space                 | Play, pause                                               |
+| ← → / Shift           | One frame / ten                                           |
+| ↑ ↓                   | Previous, next edit point                                 |
+| J K L                 | Back, stop, forward                                       |
+| B                     | Split at the playhead                                     |
+| Delete / Shift+Delete | Delete / ripple delete (tracks)                           |
+| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                    |
+| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                                |
+| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                     |
+| S                     | Snapping                                                  |
+| N                     | Magnetic main track (tracks)                              |
+| I, O                  | Work area in, out                                         |
+| = - \                 | Zoom in, out, fit                                         |
+| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead     |
+| [ / ]                 | Move the picked elements' start / end to the playhead     |
+| Esc                   | Cancel the gesture, then let the pick go                  |
+| A / Shift+A           | Pick everything from the playhead on / on this track      |
+| Alt+← → / Shift       | Nudge what is picked a frame / ten                        |
+| ⌘/Ctrl+Shift+[ / ]    | Ripple trim the picked clip's head / tail (tracks)        |
+| ⌘/Ctrl+Shift+V        | Paste and insert at the playhead (tracks)                 |
+| E / X / T             | Select, Blade, Ripple trim tool (tracks, [§7.8](#tools))  |
+| ⌘/Ctrl+← →            | Pick the clip before / after on its track (tracks)        |
+| Alt+↑ ↓               | Pick the nearest clip on the track above / below (tracks) |
 
 Whoever has the focus keeps its own keys (`studio/shortcuts.ts`). The table is MOGA's own preset; on track
 compositions 剪映's is the default ([below](#key-scopes)).
+
+<a id="keyboard-reach"></a>
+**Every clip by keyboard, and said** (_#2439, 2026-12-22_). The pick steps one clip at a time: to the clip before or
+after on its track, or to the nearest clip (by the picked one's start) on the next track up or down that has one; with
+nothing picked it starts from the playhead on track 1. The playhead goes to the newly picked clip's start, so the preview
+shows it, and a locked track is passed over (`studio/features/timeline-step.ts`). Only MOGA's preset binds these keys;
+the other presets leave them unbound, since none of their published defaults was confirmed to have them. For a screen
+reader each clip is named by its name, track and time, with what is off about it (hidden, own sound off, locked), and is
+`selected` while picked (`clipWords`, `timeline-looks.ts`). A key that changes what a person cannot otherwise hear says
+it, through NSH's `announce` and only while a screen reader runs: the clip it picked, snapping on or off, the tool it
+chose (the magnetic main track already tells it). Each timeline edit that succeeds is said by its operation's word, the
+one the history shows (`op.<name>`; `studio/features/timeline-say.ts`). The work is done where the change is made, not
+in an effect watching signals (design lint `effect/nsh`).
 
 <a id="key-scopes"></a>
 

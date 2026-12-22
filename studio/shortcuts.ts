@@ -45,13 +45,14 @@ import { closePickedGap, toggleMagnetic } from './features/timeline-gaps';
 import { moveLayer, moveToPlayhead, splitPicked, trimToPlayhead } from './features/timeline-split';
 import { shuttleBack, shuttleForward, shuttleStop } from './features/shuttle';
 import { TRACK_ACTIONS } from './track-actions';
+import { toggleSnapping } from './features/timeline-say';
 import { duplicatePicked } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
 import { nextCameraTool, selectTool } from './features/camera-tool';
 import { edgePreview } from './features/timeline-edge-follow';
-import { setParamsView, snapping } from './features/params';
+import { setParamsView } from './features/params';
 import { centrePicked, fitPicked } from './features/transform-box';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
 import { canvasZoom, spaceOverPreview } from './features/preview-zoom';
@@ -394,7 +395,7 @@ export const ACTIONS: Action[] = [
     },
     // the magnet (the play bar's, the timeline's and the canvas's): drags stop at the playhead, edges, keyframes and whole
     // seconds, and an element moved on the frame at the frame's and the other elements' edges and centres
-    run: () => setParamsView({ snap: !snapping() }),
+    run: toggleSnapping,
   },
   // the timeline's time zoom (timeline-view.ts), as the keys of §7.6: = in, - out, \ the whole composition
   {

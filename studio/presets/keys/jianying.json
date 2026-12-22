@@ -49,7 +49,11 @@
       "tool-ripple": null,
       "tool-slip": null,
       "tool-pick": null,
-      "nest-clips": null
+      "nest-clips": null,
+      "pick-prev-clip": null,
+      "pick-next-clip": null,
+      "pick-clip-up": null,
+      "pick-clip-down": null
     }
   }
 }

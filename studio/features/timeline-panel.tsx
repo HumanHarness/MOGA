@@ -44,7 +44,7 @@ import {
   type MoveTo,
   type SlipDrag,
 } from './held-timing';
-import { iconOfClip, iconOfRow, isFolder, labelOfClip, labelOfRow, lookOfRow } from './timeline-looks';
+import { clipWords, iconOfClip, iconOfRow, isFolder, labelOfClip, labelOfRow, lookOfRow } from './timeline-looks';
 import { KEY_ROW, KeyChip, keyItemsOf, KeyPopover, keyRowOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
@@ -752,6 +752,8 @@ function Clip(props: {
       onResponderMove={move}
       onResponderRelease={release}
       onResponderTerminate={terminate}
+      accessibilityLabel={clipWords(c, props.track)}
+      accessibilityState={{ selected: picked() }}
       testID={`timeline-clip-${c.element}`}
     >
       <If

@@ -69,6 +69,8 @@ export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
 /** Told every operation's failure, with the window it was asked from (read-only.ts: a project this device only views
  * says so once, whoever asked). */
 export const opFailed: { hear?: (e: Error, s: Win) => void } = {};
+/** Told every operation that succeeded, with the window it was asked from (timeline-say.ts says the timeline's edits). */
+export const opDone: { hear?: (name: string, s: Win) => void } = {};
 
 /** Told when a window reads the project it opens (the preview's monitor view reads the project's colour views). */
 export const projectRead: { hear?: (s: Win) => void } = {};
@@ -204,6 +206,7 @@ async function observeOp<T>(
     // the export carries the Studio's own log: it would only repeat itself
     if (body.ok && name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
     afterOp(name);
+    if (!s.closed) opDone.hear?.(name, s);
     return { result, confirmed: body.ok };
   } catch (e) {
     // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
