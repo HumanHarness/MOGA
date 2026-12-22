@@ -69,7 +69,7 @@ export async function mixSounds(
   const mix = await engineMix(dir, sounds, from, len, m, 'f32');
   if (!mix) return;
   try {
-    mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', mix.file], ['-map', '0:v', '-map', '1:a'], args);
+    mux(video, ['-f', 'f32le', '-ar', String(RATE), '-ac', String(CHANNELS), '-i', mix.file], ['-map', '0:v', '-map', '1:a', ...endAt(len)], args);
     return mix.mixed;
   } finally {
     mix.dispose();
@@ -170,19 +170,45 @@ async function engineMix(
   }
 }
 
-/** A film's mix (mixFilm's WAVE) encoded as AAC at `kbps` beside the picture an encoder wrote without it, in place:
- * for a bitrate the encoder's own AAC does not take (Media Foundation's stops at 192 kbps). */
-export function muxFilmSound(video: string, wav: string, kbps: number) {
-  mux(video, ['-i', wav], ['-map', '0:v', '-map', '1:a'], audioArgs('aac', kbps));
+/** A film's mix (mixFilm's WAVE) encoded as AAC at `kbps` beside the picture an encoder wrote without it, in place and
+ * cut at the film's end (`len` seconds): for a bitrate the encoder's own AAC does not take (Media Foundation's stops at
+ * 192 kbps). */
+export function muxFilmSound(video: string, wav: string, kbps: number, len: number) {
+  mux(video, ['-i', wav], ['-map', '0:v', '-map', '1:a', ...endAt(len)], audioArgs('aac', kbps));
 }
 
-/** The video with the sound `input` gives (mapped by `maps`) encoded beside its picture with `args`, in place. */
+/** Ends the sound at `len` seconds, to the sample. */
+const endAt = (len: number) => ['-af', `atrim=end_sample=${Math.round(len * RATE)}`];
+
+/** How many packets of picture a file holds, counted from the packets themselves. */
+function picturePackets(file: string): number {
+  const r = spawnSync(
+    'ffprobe',
+    ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', file],
+    {
+      encoding: 'utf8',
+    },
+  );
+  const n = Number.parseInt(r.stdout ?? '', 10);
+  if (r.status || !(n > 0)) throw new Error(`ffprobe could not count the frames of ${path.basename(file)}: ${(r.stderr || r.error?.message || '').trim()}`);
+  return n;
+}
+
+/** The video with the sound `input` gives (mapped by `maps`, which ends it with the picture) encoded beside its picture
+ * with `args`, in place. Never with -shortest: when the sound's end reaches ffmpeg's muxer before the last pictures, it
+ * drops them and still exits 0 (#2392). The picture is counted, so a file missing any is refused, not delivered. */
 function mux(video: string, input: string[], maps: string[], args: string[]) {
   const ext = path.extname(video) || '.mp4';
   const tmp = video.slice(0, video.length - path.extname(video).length) + '.sound' + ext;
-  const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', '-i', video, ...input, ...maps, '-c:v', 'copy', ...args, '-shortest', tmp]);
-  if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
-  fs.renameSync(tmp, video);
+  try {
+    const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', '-i', video, ...input, ...maps, '-c:v', 'copy', ...args, tmp]);
+    if (p.status !== 0) throw new Error('ffmpeg: ' + (p.stderr?.toString().trim() || p.error?.message || `stopped by ${p.signal}`));
+    const [want, got] = [picturePackets(video), picturePackets(tmp)];
+    if (got !== want) throw new Error(`ffmpeg wrote ${got} of the film's ${want} frames beside its sound`);
+    fs.renameSync(tmp, video);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 /** The same mix as an ffmpeg graph, where the engine is not built: its inputs (numbered from `first`, after any
