@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeFrame } from '../ops/preview-rgba.ts';
-import { answered, askApp, askVia, keepFrame } from '../runtime/app-fetch.ts';
+import { answered, askApp, askVia, keepFrame, viaApp } from '../runtime/app-fetch.ts';
 import { answerFrame, fromHost, keepsFrames } from '../studio/features/stage-frames.ts';
 import { validFrame, writeWithFrameEviction } from '../web/src/opfs-baked.ts';
 
@@ -139,4 +139,31 @@ test('a frame is taken only from the view, project and load it was baked for, ne
   assert.ok(!fromHost(host, { ...now, server: '/p/two' }));
   assert.ok(!fromHost(host, { ...now, seq: 2 }));
   assert.ok(!fromHost(host, { ...now, loadSeq: 2 }));
+});
+
+test('the stage sends on reads and its own frames only, and no write from a market package', async (t) => {
+  t.after(() => askVia(null));
+  const asked: { type: string; url: string; range?: string; seq?: number }[] = [];
+  askVia((m) => {
+    asked.push(m);
+    answered({ id: m.id, status: m.type === 'fetch' ? 200 : 204 });
+  });
+  const frame = 'baked/engine/' + '1'.repeat(32) + '.rgba.z';
+  const body = new Uint8Array([1]);
+  for (const method of ['POST', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'put']) assert.equal((await viaApp(frame, method, 7, { body })).status, 403, method);
+  assert.equal((await viaApp(frame, 'PUT', undefined, { body })).status, 403, 'a market package, or a load not done');
+  assert.equal((await viaApp(frame, 'PUT', 7, { body: 'text' })).status, 403);
+  assert.equal((await viaApp(frame, 'PUT', 7)).status, 403);
+  assert.equal((await viaApp(frame, 'PUT', 7, { body: { byteLength: 1 } })).status, 403);
+  assert.equal((await keepFrame(frame, new Uint8Array(64 * 2 ** 20 + 1), 7)).status, 403, 'past the largest frame');
+  assert.deepEqual(asked, []);
+  assert.equal((await viaApp('media/a.mp4', 'GET', undefined, { headers: { range: 'bytes=0-9' } })).status, 200);
+  assert.equal((await viaApp(frame, 'PUT', 7, { body })).status, 204);
+  assert.deepEqual(
+    asked.map(({ type, url, range, seq }) => [type, url, range, seq]),
+    [
+      ['fetch', 'media/a.mp4', 'bytes=0-9', undefined],
+      ['keepFrame', frame, undefined, 7],
+    ],
+  );
 });

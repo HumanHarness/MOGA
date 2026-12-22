@@ -23,7 +23,7 @@ import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
-import { answered, askApp, askVia, keepFrame } from './app-fetch.ts';
+import { answered, askVia, viaApp } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
 import { reachedServer, served } from './footage.ts';
@@ -137,13 +137,11 @@ if (!served()) {
     const cache = url.origin === new URL(projectRoot).origin && /^\/(?:baked\/|api\/(?:baked-stamp|page-folder|pages-kept)$)/.test(url.pathname);
     if (!cache && !ofProject(url)) return own(input, init);
     const relative = cache ? url.pathname.slice(1) + url.search : url.href.slice(projectRoot.length);
-    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
-    if (method !== 'GET') {
-      if (method === 'PUT' && init?.body instanceof Uint8Array && !shown?.package && cacheSeq !== undefined) return keepFrame(relative, init.body, cacheSeq);
-      return Promise.resolve(new Response(null, { status: 403 }));
-    }
-    const range = new Headers(input instanceof Request ? input.headers : init?.headers).get('range');
-    return askApp(relative, range ? { headers: { range } } : undefined);
+    const from = input instanceof Request ? input : undefined;
+    return viaApp(relative, init?.method ?? from?.method ?? 'GET', shown?.package ? undefined : cacheSeq, {
+      headers: init?.headers ?? from?.headers,
+      body: init?.body,
+    });
   };
 }
 if (!served() || window.origin === 'null') {

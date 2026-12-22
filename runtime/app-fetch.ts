@@ -33,6 +33,18 @@ export function keepFrame(url: string, bytes: Uint8Array, load: number): Promise
   return request({ type: 'keepFrame', id: ++seq, url, data, seq: load });
 }
 
+/** A request of the page's own, sent through the app. Reads go as they are. The only write is a baked frame of `load`,
+ * the project load on screen (undefined while loading and for a market package). Anything else is refused here: sent
+ * on as a read, it could come back as a success. */
+export function viaApp(url: string, method: string, load: number | undefined, init?: { headers?: HeadersInit; body?: unknown }): Promise<Response> {
+  if (method === 'GET') {
+    const range = new Headers(init?.headers).get('range');
+    return askApp(url, range ? { headers: { range } } : undefined);
+  }
+  if (method === 'PUT' && init?.body instanceof Uint8Array && load !== undefined) return keepFrame(url, init.body, load);
+  return Promise.resolve(new Response(null, { status: 403 }));
+}
+
 function request(message: FileAsk | BakeAsk): Promise<Response> {
   const { id } = message;
   return new Promise((ok, reject) => {

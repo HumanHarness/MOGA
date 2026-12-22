@@ -180,3 +180,61 @@ test('a confirmed project write replaces an old file in both caches across a col
     assert.deepEqual(read, [200, bytes]);
   }
 });
+
+test('a frame write that is not a whole frame of this project reaches no file', { timeout: 180_000 }, async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(base);
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  const key = 'a'.repeat(32);
+  const file = key + '.rgba.z';
+  const frame = [...(await encodeFrame(file, Buffer.alloc(4096, 7), 32))];
+  /** Every file in browser storage that a write below could have made. */
+  const kept = () =>
+    page.evaluate(async (key) => {
+      const out: string[] = [];
+      const walk = async (d: FileSystemDirectoryHandle, at: string) => {
+        for await (const [name, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+          if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, `${at}/${name}`);
+          else if (name.toLowerCase().includes(key.slice(0, 31)) || at.includes('/baked')) out.push(`${at}/${name}`);
+        }
+      };
+      await walk(await navigator.storage.getDirectory(), '');
+      return out.sort();
+    }, key);
+  const put = (path: string, method = 'PUT', bytes: number[] | number = frame) =>
+    page.evaluate(
+      async ({ path, method, bytes }) => {
+        const body = typeof bytes === 'number' ? new Uint8Array(bytes) : new Uint8Array(bytes);
+        return (await fetch(path, { method, headers: { 'x-moga-frame': 'confirm' }, body })).status;
+      },
+      { path, method, bytes },
+    );
+  assert.deepEqual(await kept(), []);
+  const paths = [
+    `/baked/engine/..%2f..%2f${file}`,
+    `/baked/engine/%2e%2e/${file}`,
+    `/baked/engine/../../media/${file}`,
+    `/baked/${file}`,
+    `/baked/other/${file}`,
+    `/out/baked/engine/${file}`,
+    `/media/${file}`,
+    `/compositions/${file}`,
+    `/baked/engine/${file}?x=1`,
+    `/baked/engine/${key.slice(1)}.rgba.z`,
+    `/baked/engine/${key}a.rgba.z`,
+    `/baked/engine/${key.toUpperCase()}.rgba.z`,
+    `/baked/engine/${key.slice(1)}g.rgba.z`,
+    `/baked/engine/${key}.tsx`,
+    `/p/pffffffffff/baked/engine/${file}`,
+  ];
+  for (const p of paths) assert.ok((await put(p)) >= 400, p);
+  for (const method of ['POST', 'DELETE', 'PATCH']) assert.ok((await put(`/baked/engine/${file}`, method)) >= 400, method);
+  assert.ok((await put(`/baked/engine/${file}`, 'PUT', 64 * 2 ** 20 + 1)) >= 400, 'too large');
+  assert.ok((await put(`/baked/engine/${file}`, 'PUT', 4096)) >= 400, 'not a frame');
+  assert.ok((await put(`/baked/engine/${'b'.repeat(32)}.rgba.z`)) >= 400, "another frame's name");
+  assert.deepEqual(await kept(), []);
+  // the same frame under its own name is kept
+  assert.equal(await put(`/baked/engine/${file}`), 204);
+  assert.equal((await kept()).length, 1);
+});

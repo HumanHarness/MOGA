@@ -119,11 +119,14 @@ export function unplayable(m: { type?: string; src?: string; message?: string; h
   if (m.type !== 'unplayable') return false;
   note('warn', 'stage.unplayable', { data: { src: m.src ?? null, message: m.message ?? null, html: !!m.html, failed: !!m.failed } });
   // an <Html> page that could not be drawn here, or the page server that draws them (#1548): what went wrong, said
+  const file = (m.src ?? '').split('/').pop() ?? '';
   const text = m.failed
-    ? tr('preview.html_failed', { error: m.message ?? '' })
+    ? WEB && m.message === 'page capture unsupported'
+      ? tr('preview.html_web', { file })
+      : tr('preview.html_failed', { error: m.message ?? '' })
     : m.html
       ? tr('preview.no_html')
-      : tr('preview.unplayable', { file: (m.src ?? '').split('/').pop() ?? '' });
+      : tr('preview.unplayable', { file });
   tell(text, undefined, true);
   return true;
 }
