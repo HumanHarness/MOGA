@@ -247,6 +247,22 @@ export const timelineEditInputs = {
       into: { type: 'string', description: 'A track (or group) of captions to make again: its texts are replaced, in the look of its first' },
     },
   },
+  apply_look: {
+    type: 'object',
+    required: ['composition', 'from'],
+    properties: {
+      composition: { type: 'string', description: 'The composition the source text is in (written in TSX)' },
+      from: { type: 'string', description: 'The text whose look is given' },
+      scope: {
+        type: 'string',
+        enum: ['elements', 'track', 'tracks', 'project'],
+        description: 'elements (named), track (its track or group), tracks (every track of only texts), project (every text; attrs required)',
+      },
+      elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'With scope elements: the texts' },
+      attrs: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Only these attributes (required with scope project)' },
+      dry: { type: 'boolean', description: 'Count only, write nothing' },
+    },
+  },
   separate_audio: {
     type: 'object',
     required: ['composition', 'elements'],
@@ -691,6 +707,13 @@ export type TimelineEditResults = {
   set_group: { group: string };
   freeze_frame: { element: string; start?: number; end?: number; later: string | null };
   add_captions: { tracks: { track: string; lines: number }[]; start?: number; untranscribed?: string[] };
+  apply_look: {
+    texts: number;
+    changed: number;
+    compositions: { composition: string; texts: number; changed: number }[];
+    locked?: { composition: string; element: string }[];
+    dry?: true;
+  };
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };

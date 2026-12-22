@@ -10,7 +10,7 @@ import { findElement } from '../../core/tsx-attr.ts';
 import { editTree, type TsxEdit } from '../../core/tsx-edits.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { readTsx, tsxCompositions, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
 import { ok } from './tsx-elements.ts';
@@ -80,10 +80,12 @@ const at = (tree: TsxTree, p: string[]): TsxEl => {
 /** Whether the text at this path, or its track or a group it is in, is locked. */
 const locked = (tree: TsxTree, p: string[]) => p.some((_, k) => switchOf(at(tree, p.slice(0, k + 1)), 'locked') === true);
 
-export async function applyLook(ctx: Context, i: Record<string, any>) {
-  const scope = (i.scope ?? 'elements') as Scope;
+type In = { composition: string; from: string; scope?: Scope; elements?: string[]; attrs?: string[]; dry?: boolean };
+
+async function applyLook(ctx: Context, i: In) {
+  const scope = i.scope ?? 'elements';
   if (!SCOPES.includes(scope)) throw new Error(`scope is one of ${SCOPES.join(', ')}`);
-  const attrs = i.attrs as string[] | undefined;
+  const attrs = i.attrs;
   if (scope === 'project' && !attrs?.length)
     throw new Error('scope project takes attrs: which of the look to give every text in the project (a font, say), so no text is moved');
   const own = attrs?.filter((a) => OWN.has(a));
@@ -95,12 +97,12 @@ export async function applyLook(ctx: Context, i: Record<string, any>) {
   if ('why' in f) throw refused(f);
   if (!isText(f.el)) throw new Error(`\`${i.from}\` is a ${f.el.tag}: apply_look gives a text's look to other texts`);
   const source = f.el;
-  if (scope === 'elements' && !(i.elements as string[] | undefined)?.length) throw new Error('scope elements takes elements: the texts to give the look to');
+  if (scope === 'elements' && !i.elements?.length) throw new Error('scope elements takes elements: the texts to give the look to');
   // each composition the scope reaches, and the edits it takes
   const files = scope === 'project' ? tsxCompositions(dir) : [rel];
   const plan = files.map((file) => {
     const t = file === rel ? tree : readTsx(dir, file).tree;
-    const all = targets(t, scope, f, (i.elements as string[] | undefined) ?? []).filter((p) => !(file === rel && p.join('/') === f.path.join('/')));
+    const all = targets(t, scope, f, i.elements ?? []).filter((p) => !(file === rel && p.join('/') === f.path.join('/')));
     // a locked text is left as it is: named, it is refused; in a wider scope it is passed over and named in the answer
     const shut = all.filter((p) => locked(t, p));
     if (scope === 'elements' && shut.length) throw new Error(`\`${shut[0]!.join('/')}\` is locked: unlock it first`);
@@ -118,7 +120,7 @@ export async function applyLook(ctx: Context, i: Record<string, any>) {
       ? { locked: plan.flatMap((p) => p.locked.map((element) => ({ composition: path.basename(p.file, '.tsx'), element }))) }
       : {}),
   };
-  if (i.dry) return { ...answer, dry: true };
+  if (i.dry) return { ...answer, dry: true as const };
   // one write of every file it changes: each is checked (it still compiles, nothing locked moved), and a later one
   // failing puts back the ones before it
   const write = async (k: number): Promise<void> => {
@@ -136,24 +138,11 @@ export async function applyLook(ctx: Context, i: Record<string, any>) {
   return answer;
 }
 
-export const APPLY_LOOK: Operation = {
-  name: 'apply_look',
+export const APPLY_LOOK: Operation = rpcOperation('apply_look', {
   fr: 'FR4',
   description:
-    "Give one text's look to more texts, in one write and one undo step: every attribute but its words, time, name and switches (font, size, colour, place, and its effects: split, stagger and unit keyframes, counted from each text's own start), or only the attrs named. scope: elements (the texts named), track (the texts on its track, or in its group in a layer composition), tracks (every track or group of only texts in its composition: its captions), project (every text in every composition; attrs required, so nothing is moved). dry: how many texts, and in which compositions, without writing. A locked text is refused when named and passed over (listed in locked) in a wider scope; when any text can't take it, nothing is written. Answers how many texts it reached and changed, by composition.",
+    "Give one text's look to more texts, in one write and one undo step: every attribute but its words, time, name and switches (font, size, colour, place, and its effects: split, stagger and unit keyframes, counted from each text's own start), or only the attrs named. scope: elements (the texts named, the default), track (the texts on its track, or in its group in a layer composition), tracks (every track or group of only texts in its composition: its captions), project (every text in every composition; attrs required, so nothing is moved). dry: how many texts, and in which compositions, without writing. A locked text is refused when named and passed over (listed in locked) in a wider scope; when any text can't take it, nothing is written. Answers how many texts it reached and changed, by composition.",
   mutates: true,
-  input: {
-    type: 'object',
-    required: ['composition', 'from'],
-    properties: {
-      composition: { type: 'string', description: 'The composition the source text is in' },
-      from: { type: 'string', description: 'The text whose look is given' },
-      scope: { enum: [...SCOPES], default: 'elements' },
-      elements: { type: 'array', items: { type: 'string' }, description: 'With scope elements: the texts' },
-      attrs: { type: 'array', items: { type: 'string' }, description: 'Only these attributes (required with scope project)' },
-      dry: { type: 'boolean', description: 'Count only, write nothing' },
-    },
-  },
   positional: ['composition', 'from'],
   run: applyLook,
-};
+});
