@@ -1,4 +1,5 @@
 // A piece of feedback remembers what was on screen, even on a device without the original history.
+import { FORMAT } from '../core/tsx-migrate.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +22,7 @@ const source = `export default (
 const at = { composition: 'main', element: 'badge', t: 1.5, text: 'Keep the quiet entry' };
 const edit = (value: number) => ({ composition: 'main', element: 'badge', name: 'x', value });
 function copy(t: TestContext, empty = false) {
-  const dir = project({ 'moga.json': { name: 'Test', format: '2.0' }, ...(!empty ? { [entry]: source } : {}) });
+  const dir = project({ 'moga.json': { name: 'Test', format: FORMAT }, ...(!empty ? { [entry]: source } : {}) });
   const ctx = createContext(dir);
   const run = (name: string, input: Record<string, unknown>, surface?: 'mcp' | 'cli'): Promise<any> =>
     registry.run(name, input, surface ? { ...ctx, surface } : ctx);

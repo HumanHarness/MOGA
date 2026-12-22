@@ -1,5 +1,6 @@
 // Real registry and live sync on one organisation member's copy. Tests can hold both
 // directions of its socket independently. Only project changes enter the queues.
+import { FORMAT } from '../core/tsx-migrate.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { TestContext } from 'node:test';
@@ -22,7 +23,7 @@ type Room = ReturnType<typeof memoryRoom>;
 
 /** device: the copy says which device it is, as the app's copies do, so it is told when its values are overwritten. */
 export function member(t: TestContext, room: Room, name: string, initial = false, o: { device?: boolean } = {}) {
-  const dir = project(initial ? { 'moga.json': { name: 'Test', format: '2.0', lang: 'zh' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
+  const dir = project(initial ? { 'moga.json': { name: 'Test', format: FORMAT, lang: 'zh' }, [file]: source } : { 'moga.json': { name: 'Empty' } });
   const ctx = createContext(dir);
   const p = ctx.project;
   const token = 'person:' + name;
