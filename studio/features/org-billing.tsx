@@ -1,7 +1,8 @@
 // What an organization pays for, in Settings › 方案与账单 (docs/decisions/hub.md#lifecycle): its state said in words
 // (waiting for payment, renewal cancelled, a failed charge, paused), and for its owner what fits it now: paying for it
 // in the Team dialog while it is unpaid or paused (team-flow.tsx), its seats while a subscription runs
-// (hub_org_checkout; hub_org_cancel stops it renewing), the next period or more seats while a prepaid one does.
+// (hub_org_checkout; hub_org_cancel stops it renewing), the next period or more seats while a prepaid one does. Paused
+// by a charge that failed, its subscription may still charge: it is canceled, or its card changed, before paying again.
 import { openUrl, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -24,8 +25,9 @@ const prorate = (perMonth: number, until: string | null) => Math.max(0.5, (perMo
 
 const muted = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
 
-/** The organization's state in words, for everyone in it; nothing while it simply works. */
-export function OrgStateNote(props: { o: OrgPay }) {
+/** The organization's state in words, for everyone in it; nothing while it simply works. `mine`: said to its owner, who
+ * can do something about the subscription that stopped it. */
+export function OrgStateNote(props: { o: OrgPay; mine?: boolean }) {
   const o = () => props.o;
   const line = () =>
     o().payment_review
@@ -37,7 +39,7 @@ export function OrgStateNote(props: { o: OrgPay }) {
           : o().state === 'past_due'
             ? tr('orgs.state_past_due', { date: dateOf(o().suspends) })
             : o().state === 'suspended'
-              ? tr('orgs.state_suspended')
+              ? tr(props.mine && o().billing?.earlier ? `orgs.earlier_${o().billing!.earlier!}` : 'orgs.state_suspended')
               : '';
   const bad = () => o().state === 'past_due' || o().state === 'suspended';
   // only the states line() words have a chip
@@ -84,6 +86,27 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
       </View>
     </View>
   );
+  const cancel = (label: string, variant: 'text' | 'tonal') => (
+    <Button
+      label={label}
+      variant={variant}
+      disabled={!!props.busy()}
+      onPress={() =>
+        void props
+          .act(
+            'cancel',
+            (w) => rpc('hub_org_cancel', { id: o().id }, w),
+            (r) =>
+              o().state !== 'suspended' ? tr('orgs.canceled_renewal', { date: dateOf(r.until) }) : tr(r.canceling ? 'orgs.earlier_asked' : 'orgs.earlier_over'),
+          )
+          .then(props.done)
+      }
+      testID="org-cancel"
+    />
+  );
+  const card = () => (
+    <Button label={tr('orgs.manage_payment')} icon="external-link" variant="text" disabled={!!props.busy()} onPress={portal} testID="org-portal" />
+  );
   const portal = () =>
     void props
       .act('portal', (w) => rpc('hub_test_portal', {}, w))
@@ -110,7 +133,13 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
         <Text class={muted}>{tr('orgs.scheduled_seats', { seats: change.seats, date: dateOf(change.since) })}</Text>
       ))}
       {b()?.pay === 'prepaid' && b()?.scheduled?.length ? <Text class={muted}>{tr('orgs.paid_through', { date: dateOf(b()!.period_end) })}</Text> : null}
-      {fresh() ? (
+      {b()?.earlier ? (
+        // paid for again only once the subscription that stopped it is over
+        <View class="flex-row flex-wrap items-center gap-(--space-2)">
+          {cancel(tr(b()!.earlier === 'canceling' ? 'orgs.earlier_check' : 'orgs.earlier_cancel'), 'tonal')}
+          {b()!.earlier === 'canceling' ? null : card()}
+        </View>
+      ) : fresh() ? (
         <View class="flex-row">
           <Button
             label={tr(o().state === 'pending' ? 'orgs.finish_buying' : 'orgs.pay_again')}
@@ -137,22 +166,8 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
               onPress={() => checkout({ seats: seats() })}
               testID="org-change-seats"
             />
-            <Button
-              label={tr('orgs.cancel_renewal')}
-              variant="text"
-              disabled={!!props.busy()}
-              onPress={() =>
-                void props
-                  .act(
-                    'cancel',
-                    (w) => rpc('hub_org_cancel', { id: o().id }, w),
-                    (r) => tr('orgs.canceled_renewal', { date: dateOf(r.until) }),
-                  )
-                  .then(props.done)
-              }
-              testID="org-cancel"
-            />
-            <Button label={tr('orgs.manage_payment')} icon="external-link" variant="text" disabled={!!props.busy()} onPress={portal} testID="org-portal" />
+            {cancel(tr('orgs.cancel_renewal'), 'text')}
+            {card()}
           </View>
           <Text class={muted}>{tr('orgs.seats_hint')}</Text>
         </>

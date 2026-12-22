@@ -72,6 +72,9 @@ export type Org = {
     seats: number;
     status: string;
     period_end: string | null;
+    /** suspended, and its subscription is not over: it may still charge, or is being canceled. Until it is, the organization
+     * cannot be paid for again; hub_org_cancel cancels it, and asked again finds out whether it is over */
+    earlier?: 'may_charge' | 'canceling';
     scheduled?: { since: string; seats: number }[];
   } | null;
   payment_review?: boolean;
@@ -92,7 +95,8 @@ export type OrgResults = {
   hub_orgs: { orgs: OrgCard[] };
   hub_org: Org;
   hub_org_checkout: Checkout;
-  hub_org_cancel: { id: string; canceling: true; until: string | null };
+  /** canceling: false once the provider says the subscription is over */
+  hub_org_cancel: { id: string; canceling: boolean; until: string | null };
   hub_org_create: Org & { checkout: unknown; note?: string };
   hub_org_rename: Org;
   hub_org_delete: { id: string; deleted: true };

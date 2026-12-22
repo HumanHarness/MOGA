@@ -9,7 +9,8 @@
 // An organization's checkout is openOrgCheckout, from its routes (orgs.ts). Test-only: 503 unless WAFFO_TEST_MODE.
 import { profileOf } from './people.ts';
 import { fail, json, now, type Env, type Who } from './base.ts';
-import { planAsk, type OrgProfile, type PaidPlan } from './space.ts';
+import { orgAsk, orgEventAsk, planAsk, type OrgProfile, type PaidPlan } from './space.ts';
+import { renews } from './org-pay.ts';
 import { whoIs } from './who.ts';
 import { liveBillingRoute } from './billing-live.ts';
 import { dodoBillingRoute } from './billing-dodo.ts';
@@ -166,13 +167,66 @@ async function changeTestPlan(req: Request, env: Env): Promise<Response> {
   );
 }
 
-/** Cancels a subscription order at Waffo: it renews no more and ends with its paid period (Waffo's canceling, then
- * canceled by its webhook). No refund. */
-export async function cancelOrder(env: Env, orderId: string): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+/** Cancels a subscription order at Waffo: it renews no more and ends with its paid period, or at once when a charge
+ * failed (Waffo's canceling, then canceled by its webhook). No refund. `over`: Waffo says it has ended already. Waffo
+ * refuses to cancel one twice, so when it refuses, or says nothing of the order, it is asked how the order stands:
+ * asking again is safe, and finds out what a lost webhook would have said. */
+export async function cancelOrder(env: Env, orderId: string): Promise<{ ok: true; over: boolean } | { ok: false; status: number; message: string }> {
   const cfg = checkoutConfig(env);
   if (!cfg) return { ok: false, status: 503, message: 'test billing is not set up on this hub' };
-  const r = await waffo(cfg, CANCEL_PATH, { orderId });
-  return r.ok ? { ok: true } : r;
+  const r = await waffo<{ status?: string }>(cfg, CANCEL_PATH, { orderId });
+  let status = r.ok ? r.data.status : undefined;
+  if (!status) {
+    const query = 'query($id: String!) { subscriptionOrder(id: $id) { status } }';
+    const q = await waffo<{ subscriptionOrder?: { status?: string } | null }>(cfg, '/v1/graphql', { query, variables: { id: orderId } });
+    status = q.ok ? q.data.subscriptionOrder?.status : undefined;
+  }
+  if (status === 'canceled' || status === 'closed' || status === 'expired') return { ok: true, over: true };
+  return r.ok || status === 'canceling' ? { ok: true, over: false } : r;
+}
+
+/** POST /v1/orgs/<id>/cancel (orgs.ts): its subscription renews no more. One whose charge failed keeps the organization
+ * from being paid for another way until Waffo says it is over; asked again, this finds out. */
+export async function cancelOrg(env: Env, id: string, org: OrgProfile): Promise<Response> {
+  const sub = org.sub;
+  // the webhook said so since the owner last looked
+  if (sub?.pay === 'subscription' && sub.status === 'canceled' && orgStateOf(org) === 'suspended')
+    return json({ id, canceling: false, until: sub.periodEnd }, 200, 'no-store');
+  if (!sub?.orderId || !renews(sub)) return fail(409, 'it has no renewing subscription to cancel');
+  const r = await cancelOrder(env, sub.orderId);
+  if (!r.ok)
+    return fail(
+      r.status === 503 ? 503 : 502,
+      `the payment provider did not cancel its subscription (${r.message}); it may still charge, so try again in a minute`,
+    );
+  const stopped = orgStateOf(org) === 'suspended' || sub.status === 'past_due';
+  if (r.over && stopped) {
+    const t = now();
+    await orgEventAsk(env, id, {
+      dedupKey: `asked:${sub.orderId}`,
+      eventType: 'subscription.canceled',
+      kind: 'subscription',
+      months: null,
+      originOrderId: null,
+      mode: sub.mode,
+      orderId: sub.orderId,
+      externalId: sub.externalId ?? '',
+      seats: sub.seats,
+      interval: sub.interval,
+      plan: org.plan ?? 'team',
+      periodEnd: null,
+      // whatever Waffo said of it before, it is over now
+      eventAt: sub.eventAt && sub.eventAt > t ? sub.eventAt : t,
+      now: t,
+    });
+    await env.DB.prepare("UPDATE billing_test_checkouts SET status = 'canceled', updated_at = ? WHERE order_id = ? AND status != 'review'")
+      .bind(t, sub.orderId)
+      .run();
+  } else if (stopped)
+    // news that came meanwhile knows better
+    await orgAsk(env, id, { op: 'org', expected: org, change: { sub: { ...sub, stopping: now() } } });
+  // one that works waits for the webhook: a change of plan ends the old order too, and the new one's news is on its way
+  return json({ id, canceling: !(r.over && stopped), until: sub.periodEnd }, 200, 'no-store');
 }
 
 /** POST /v1/billing/test/cancel: stops a person's own subscription renewing; it lasts until its period ends. */
@@ -204,7 +258,8 @@ async function testPortal(req: Request, env: Env): Promise<Response> {
 export type OrgBuy = { pay?: unknown; interval?: unknown; months?: unknown; seats?: unknown } & CheckoutBody;
 
 /** Opens the checkout that pays for an organization's seats, as its state allows (org-life.ts):
- *   unpaid or suspended   a subscription { pay: 'subscription', interval, seats } or a prepaid period { pay: 'prepaid',
+ *   unpaid or suspended   nothing while its earlier subscription may still charge (renews); else
+ *                         a subscription { pay: 'subscription', interval, seats } or a prepaid period { pay: 'prepaid',
  *                         months, seats }; seats at least those taken (members and open invitations), and 1
  *   paid by subscription  { seats }: more now (Waffo charges the difference for what is left), fewer from the next
  *                         period; never below those taken
@@ -229,6 +284,14 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
   const base = { user: who.id, email, org: org.id, plan: 'team' as const, originOrderId: sub?.orderId ?? undefined };
   const fresh = state === 'pending' || state === 'suspended';
   if (fresh) {
+    // it stopped because a charge failed, and Waffo may still take it: paid for twice, it would work once
+    if (renews(sub))
+      return fail(
+        409,
+        sub?.stopping
+          ? 'its earlier subscription is being canceled; pay again once the payment provider says it is over. To ask it now, cancel again (hub_org_cancel)'
+          : 'its earlier subscription may still charge: cancel it first (hub_org_cancel), then pay again; or change its card in the payment portal (hub_test_portal), and it opens again once a charge goes through',
+      );
     const n = seats ?? least;
     if (body.pay === 'prepaid' || body.months !== undefined) {
       const months = Number(body.months ?? 1);

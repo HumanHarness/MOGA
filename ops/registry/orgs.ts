@@ -43,7 +43,7 @@ export const ORG_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Pay for an organization (its owner only): opens a checkout and answers its checkout_url. Unpaid or suspended: a subscription { pay: subscription, interval, seats } or a prepaid period { pay: prepaid, months, seats }. Paid by subscription: { seats } changes them (more now, the difference for the days left; fewer from the next period). Prepaid: { months } buys the next period, { seats } more seats for the days left. One way at a time: no prepaid period beside a renewing subscription.',
+      'Pay for an organization (its owner only): opens a checkout and answers its checkout_url. Unpaid or suspended: a subscription { pay: subscription, interval, seats } or a prepaid period { pay: prepaid, months, seats }. Paid by subscription: { seats } changes them (more now, the difference for the days left; fewer from the next period). Prepaid: { months } buys the next period, { seats } more seats for the days left. One way at a time: no prepaid period beside a renewing subscription. Suspended because a charge failed (billing.earlier in hub_org), its old subscription may still charge: hub_org_cancel first, or change the card in hub_test_portal.',
     positional: ['id'],
     run: (_ctx, i) => orgs.orgCheckout(i.id, buy(i)),
   }),
@@ -53,7 +53,7 @@ export const ORG_OPERATIONS: Operation[] = [
     destructive: true,
     fr: 'FR1',
     description:
-      "Stop an organization's subscription renewing (its owner only): it works until its paid period ends, then is suspended (readable, nothing new kept) until paid again. No refund.",
+      "Stop an organization's subscription renewing (its owner only): it works until its paid period ends, then is suspended (readable, nothing new kept) until paid again. No refund. Suspended with a charge that failed, this is what lets it be paid for again: canceling true means the payment provider has not said yet that the old subscription is over; call it again to ask, safely, until canceling is false.",
     run: (_ctx, i) => orgs.orgCancel(i.id),
   }),
   rpcOperation('hub_org_rename', {

@@ -24,7 +24,8 @@
 // It also keeps the list of its cloud projects (space-projects.ts), and a person's curve presets and favorites
 // (space-personal.ts), telling each package's tally who keeps it (tally.ts).
 import { type Env, type Role } from './base.ts';
-import { orgAfter, prepaidAfter, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
+import { orgStateOf } from './org-life.ts';
+import { orgAfter, owed, paymentOf, prepaidAfter, type OrgSubEvent, type PrepaidEvent, type PrepaidRecord } from './org-pay.ts';
 import { subAfter, type SubEvent, type SubMode, type SubscriptionRecord } from './sub-life.ts';
 import { ProjectList, type ListAnswer, type ListAsk } from './space-projects.ts';
 import { isRenderAsk, RenderList, renderItems, type RenderAnswer, type RenderAsk } from './space-renders.ts';
@@ -115,6 +116,8 @@ export type Answer = Partial<ListAnswer> &
     liveSub?: SubscriptionRecord | null;
     prepaid?: PrepaidRecord | null;
     billingOutcome?: BillingOutcome;
+    /** a repeat: whether its order was given something */
+    billingGiven?: boolean;
     /** a link's chunks the Hub lacks (or is deleting): nothing was kept */
     missing?: string[];
   };
@@ -256,12 +259,33 @@ export class SpaceCore {
       const receipt = once ?? change;
       const seen = (key: string) => this.sql.all('SELECT 1 FROM billing_events WHERE k = ?', key).length > 0;
       const record = (key: string) => this.sql.all('INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING', key, ev.now);
-      if (ev.settled || (receipt ? seen(receipt) : seen(ev.dedupKey))) return { ...this.org(), billingOutcome: 'duplicate' as const };
+      const payment = receipt ? null : paymentOf(ev);
+      const ended = JSON.stringify([ev.mode, 'ended', ev.orderId]);
+      // how far this order was given; the order paying now says so itself when it is from before this was kept
+      const upto = JSON.stringify([ev.mode, 'until', ev.orderId]);
+      const until =
+        (this.sql.all('SELECT at FROM billing_events WHERE k = ?', upto)[0]?.at as string | undefined) ??
+        (had?.sub?.orderId === ev.orderId && had.sub.eventAt ? had.sub.periodEnd : null);
+      // looked at before the event's own id: a delivery cut off before D1 heard of it says the same again
+      if (payment && seen('review:' + payment)) return { ...this.org(), billingOutcome: 'review' as const };
+      if (ev.settled || (receipt ? seen(receipt) : seen(ev.dedupKey))) return { ...this.org(), billingOutcome: 'duplicate' as const, billingGiven: !!until };
       if (receipt && seen('review:' + receipt)) return { ...this.org(), billingOutcome: 'review' as const };
       if (receipt && ev.occupancy && (this.records.revision() !== ev.occupancy.revision || this.records.inviting()))
         return { ...this.org(), billingOutcome: 'retry' as const };
-      const next = !had || seen(ev.dedupKey) ? 'stale' : orgAfter(had, ev);
+      if (ev.eventType === 'subscription.canceled') record(ended);
+      const fresh = !seen(ev.dedupKey);
       record(ev.dedupKey);
+      const bare = payment && !ev.periodEnd ? 'paid:' + payment : null;
+      const given = bare ? seen(bare) : !!payment && !!until && ev.periodEnd! <= until;
+      const over = !once && ev.eventType !== 'subscription.canceled' && (ev.ended || seen(ended));
+      let next = !had || !fresh || given || over ? ('stale' as const) : orgAfter(had, ev);
+      // a charge that went through and opens nothing is as good as not applied
+      if (payment && next !== 'stale' && orgStateOf(next, ev.now) === 'suspended') next = 'stale';
+      if (next === 'stale' && fresh && !once && !(bare && given) && owed(had ?? null, ev, until)) {
+        record('review:' + (receipt ?? payment));
+        return { ...this.org(), billingOutcome: 'review' as const };
+      }
+      if (bare) record(bare);
       if (receipt && (once || next !== 'stale')) {
         const taken = (members?.length ?? 0) + (ev.occupancy?.invitations ?? 0);
         if (next === 'stale' || ev.seats < taken || (change && (ev.review || (ev.quote && ev.quote.base !== had?.seats)))) {
@@ -271,6 +295,8 @@ export class SpaceCore {
         record(receipt);
       }
       if (next === 'stale') return { ...this.org(), billingOutcome: 'stale' as const };
+      if (payment && next.sub?.periodEnd)
+        this.sql.all('INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET at = excluded.at', upto, next.sub.periodEnd);
       this.setMeta('org', JSON.stringify(next));
       return { ...this.org(), billingOutcome: 'applied' as const };
     });

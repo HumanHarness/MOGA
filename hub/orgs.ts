@@ -37,7 +37,8 @@
 //   POST   /v1/admin/orgs/<id>/ending { membership, act } retry one now, or clear it (kept out)       (MOGA)
 import { profileOf } from './people.ts';
 import { emailKey, fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
-import { billingRoute, cancelOrder, openOrgCheckout, type OrgBuy } from './billing-pay.ts';
+import { renews } from './org-pay.ts';
+import { billingRoute, cancelOrder, cancelOrg, openOrgCheckout, type OrgBuy } from './billing-pay.ts';
 import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import type { Ending } from './space-orgs.ts';
 import { may, whoIs } from './who.ts';
@@ -80,8 +81,8 @@ async function view(env: Env, id: string, u: URL) {
   }
   const { list: invitations, whole } = await pendingInvitations(env, id);
   const state = orgStateOf(o);
-  // while MOGA gives it, what its owner once paid by says nothing of it
-  const sub = o.gift ? null : (o.sub ?? null);
+  // while MOGA gives it, what its owner once paid by says nothing of it, unless it may still charge them
+  const sub = o.gift && !renews(o.sub) ? null : (o.sub ?? null);
   const at = now();
   const scheduled = sub?.nextSeats ? [sub.nextSeats] : sub?.periods?.filter((p) => p.since > at).map(({ since, seats }) => ({ since, seats }));
   return {
@@ -98,6 +99,8 @@ async function view(env: Env, id: string, u: URL) {
           seats: sub.seats,
           status: sub.status,
           period_end: sub.periodEnd,
+          // paid for another way only once this one is over (billing-pay.ts openOrgCheckout)
+          ...(state === 'suspended' && renews(sub) ? { earlier: sub.stopping ? 'canceling' : 'may_charge' } : {}),
           ...(scheduled?.length ? { scheduled } : {}),
         }
       : null,
@@ -125,7 +128,7 @@ async function mayOwnAnother(env: Env, who: Who): Promise<string | null> {
     const v = await orgAsk(env, id, { op: 'org' });
     if (!v.org || v.org.owner !== who.id) continue;
     const state = orgStateOf(v.org);
-    if (state === 'deleted' || (expired(v.org) && !(await paymentReview(env, id)))) continue;
+    if (state === 'deleted' || (expired(v.org) && !(await paymentSeen(env, id)))) continue;
     owned++;
     if (state === 'pending') unpaid++;
   }
@@ -197,7 +200,7 @@ async function give(env: Env, who: Who, req: Request, u: URL): Promise<Response>
     for (const [id, role] of Object.entries(await refreshOrgs(env, owner))) {
       if (role !== 'owner') continue;
       const o = (await orgAsk(env, id, { op: 'org' })).org;
-      if (o && o.name === name && orgStateOf(o) !== 'deleted' && (!expired(o) || (await paymentReview(env, id))))
+      if (o && o.name === name && orgStateOf(o) !== 'deleted' && (!expired(o) || (await paymentSeen(env, id))))
         return fail(409, `they already own an organization named ${name} (${id}): set its plan and seats instead (hub_plan)`);
     }
     const held = async () => (await orgAsk(env, owner, { op: 'orgs', giftClaim: { ...claim, check: true } })).ok === true;
@@ -242,13 +245,23 @@ async function paymentReview(env: Env, id: string) {
   return !!(await env.DB.prepare("SELECT 1 FROM billing_test_checkouts WHERE org_id = ? AND status = 'review' LIMIT 1").bind(id).first());
 }
 
+/** Whether verified news of a payment for it ever came, even if it could not be applied (WorkOS was down for as long as
+ * Waffo retried): a checkout gets its order from the first one. Such an organization is never deleted as unpaid. */
+async function paymentSeen(env: Env, id: string) {
+  return !!(await env.DB.prepare(
+    "SELECT 1 FROM billing_test_checkouts WHERE org_id = ? AND (status = 'review' OR (status = 'pending' AND order_id IS NOT NULL)) LIMIT 1",
+  )
+    .bind(id)
+    .first());
+}
+
 async function mine(env: Env, who: Who): Promise<Response> {
   const orgs = await refreshOrgs(env, who.id);
   const out = [];
   for (const [id, role] of Object.entries(orgs)) {
     const v = await orgAsk(env, id, { op: 'org' });
     if (!v.org) continue;
-    if (expired(v.org) && !(await paymentReview(env, id))) {
+    if (expired(v.org) && !(await paymentSeen(env, id))) {
       // unpaid for PENDING_DAYS: deleted as its owner would (it owns nothing and has nobody else)
       if (v.org.owner === who.id) await teardown(env, who, id, 'expired').catch(() => undefined);
       continue;
@@ -423,7 +436,7 @@ async function remove(env: Env, who: Who, id: string): Promise<Response> {
 async function teardown(env: Env, who: Who, id: string, why: 'deleted' | 'expired'): Promise<Response | null> {
   const v = await orgAsk(env, id, { op: 'org' });
   const sub = v.org?.sub ?? null;
-  if (sub?.pay === 'subscription' && sub.orderId && (sub.status === 'active' || sub.status === 'past_due')) {
+  if (sub?.orderId && renews(sub)) {
     const r = await cancelOrder(env, sub.orderId);
     if (!r.ok && r.status !== 503) return fail(502, `its subscription could not be canceled (${r.message}); try again`);
   }
@@ -550,13 +563,7 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
     if (!v.org) return fail(404, 'no such organization');
     const no = owns(who, id, orgStateOf(v.org), 'billing');
     if (no) return fail(403, no);
-    if (part === 'cancel') {
-      const s = v.org.sub;
-      if (!s || s.pay !== 'subscription' || !s.orderId || (s.status !== 'active' && s.status !== 'past_due'))
-        return fail(409, 'it has no renewing subscription to cancel');
-      const r = await cancelOrder(env, s.orderId);
-      return r.ok ? json({ id, canceling: true, until: s.periodEnd }, 200, 'no-store') : fail(r.status, r.message);
-    }
+    if (part === 'cancel') return cancelOrg(env, id, v.org);
     const body = (await req.json().catch(() => ({}))) as OrgBuy;
     // the least seats it may pay for counts every open invitation: a count from part of them, or none while WorkOS
     // is down, would let it pay for fewer seats than are taken

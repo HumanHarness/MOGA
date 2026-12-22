@@ -211,6 +211,34 @@ orgs.billing_sub:
   de: '%{seats} Plätze · verlängert sich per Karte jeden %{interval} · nächste am %{date}'
   fr: '%{seats} places · renouvelé par carte chaque %{interval} · prochain le %{date}'
   pt: '%{seats} vagas · renova no cartão a cada %{interval} · próxima em %{date}'
+orgs.earlier_may_charge:
+  en: 'Paused: a charge failed, and the old subscription may still charge you. Change the payment method and it reopens once the charge goes through, or cancel the old subscription and pay again.'
+  zh: '已暂停：扣费失败，旧订阅仍可能扣款。可以更新付款方式，扣款成功后自动恢复；也可以先取消旧订阅，再重新付款。'
+  zh-Hant: '已暫停：扣費失敗，舊訂閱仍可能扣款。可以更新付款方式，扣款成功後自動恢復；也可以先取消舊訂閱，再重新付款。'
+orgs.earlier_canceling:
+  en: 'Paused: the old subscription is being canceled. Once the payment provider confirms it, you can pay again. If this takes long, check again.'
+  zh: '已暂停：正在取消旧订阅。支付方确认后即可重新付款；如果等了很久，请重新查询。'
+  zh-Hant: '已暫停：正在取消舊訂閱。支付方確認後即可重新付款；如果等了很久，請重新查詢。'
+orgs.earlier_cancel:
+  en: 'Cancel old subscription'
+  zh: '取消旧订阅'
+  zh-Hant: '取消舊訂閱'
+orgs.earlier_check:
+  en: 'Check again'
+  zh: '重新查询'
+  zh-Hant: '重新查詢'
+orgs.earlier_open:
+  en: 'Fix payment'
+  zh: '处理付款'
+  zh-Hant: '處理付款'
+orgs.earlier_asked:
+  en: 'Asked the payment provider to cancel it. It has not confirmed yet.'
+  zh: '已申请取消，支付方尚未确认。'
+  zh-Hant: '已申請取消，支付方尚未確認。'
+orgs.earlier_over:
+  en: 'The old subscription is canceled. You can pay again now.'
+  zh: '旧订阅已取消，现在可以重新付款。'
+  zh-Hant: '舊訂閱已取消，現在可以重新付款。'
 orgs.payment_review:
   en: 'A payment needs review. Contact MOGA with your order number before paying again.'
   zh: '有一笔付款待核对。请带上订单号联系 MOGA，先不要重复付款。'

@@ -4,6 +4,7 @@
 //                                    binding and mapped product, then apply the event atomically in the space it pays
 //                                    for: a person's subscription or prepaid period, or an organization's seats.
 //                                    Never mutates live/production plans.
+import { soldNow, type Sold } from './billing-sold.ts';
 import { profileOf } from './people.ts';
 import { createHash, randomBytes, sign, verify } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
@@ -481,23 +482,6 @@ function productFits(cfg: WebhookConfig, row: CheckoutRow, kind: PayKind): boole
   return !!mapped && mapped.plan === row.plan && mapped.interval === row.interval;
 }
 
-/** What an order sells now: a person's plan, or an organization's seats. */
-type Sold = { plan: string; interval: string; product_id: string; seats: number | null };
-
-/** What the order a change was bought for sells now, from the space that keeps it; null once another order pays there. */
-async function soldNow(env: Env, cfg: WebhookConfig, change: CheckoutRow): Promise<Sold | null> {
-  if (!change.org_id) {
-    const sub = (await testSubAsk(env, change.user_id)).testSub;
-    if (!sub || sub.orderId !== change.origin_order_id) return null;
-    return { plan: sub.plan, interval: sub.interval, product_id: sub.productId, seats: null };
-  }
-  const sub = (await orgAsk(env, change.org_id, { op: 'org' })).org?.sub;
-  const product = sub && cfg.products.extra[`team_${sub.interval}`];
-  if (!product || sub.pay !== 'subscription' || sub.orderId !== change.origin_order_id) return null;
-  // fewer seats from the next period are sold already
-  return { plan: 'team', interval: sub.interval, product_id: product, seats: sub.nextSeats?.seats ?? sub.seats };
-}
-
 type WebhookEnvelope = {
   id?: unknown;
   timestamp?: unknown;
@@ -654,8 +638,9 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
     if (check?.order_id !== orderId) return fail(403, 'order id does not match checkout binding');
   }
 
-  // Never let a delayed non-cancel event resurrect an order already marked canceled in D1.
-  if (binding.status === 'canceled' && lifecycle !== 'subscription.canceled') {
+  // Never let a delayed non-cancel event resurrect an order already marked canceled in D1. An organization's space
+  // refuses it too, and tells whether it was paid for nothing.
+  if (!binding.org_id && binding.status === 'canceled' && lifecycle !== 'subscription.canceled') {
     await recordEvent(env, {
       mode: 'test',
       storeId: cfg.storeId,
@@ -674,6 +659,7 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
   let outcome: string;
   let rowStatus: string;
   let result: Record<string, unknown>;
+  let paying = false; // whether this order pays for the organization now
   if (binding.org_id) {
     let occupancy;
     if ((ONCE.has(kind) || kind === 'change') && binding.status === 'pending') {
@@ -705,6 +691,8 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
       originOrderId: binding.origin_order_id,
       unboundPrepaidAt: ONCE.has(kind) && binding.status === 'pending' && binding.origin_order_id === null ? binding.created_at : undefined,
       settled: ONCE.has(kind) && binding.status === 'paid',
+      unused: binding.status === 'pending' || binding.status === 'review',
+      ended: kind === 'subscription' && binding.status === 'canceled',
       mode: 'test',
       orderId,
       externalId: binding.external_id,
@@ -720,6 +708,8 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
     const o = ans.org;
     rowStatus = lifecycle === 'subscription.canceled' ? 'canceled' : ONCE.has(kind) ? 'paid' : (o?.sub?.status ?? binding.status);
     if (outcome === 'review') rowStatus = 'review';
+    // or did, before a change moved it to another order
+    paying = kind === 'subscription' && (o?.sub?.orderId === orderId || (binding.status === 'pending' && !!ans.billingGiven));
     result = { org: binding.org_id, state: o ? orgStateOf(o) : null, seats: o?.sub?.seats ?? null, until: o?.sub?.periodEnd ?? null };
   } else if (ONCE.has(kind)) {
     if (binding.plan === 'team' || (kind === 'prepaid' && !binding.months)) return fail(403, 'checkout binding is not a personal prepaid period');
@@ -763,21 +753,24 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
   // duplicate there: the checkout's status, and what the order it changed sells. That is read from the space, never from
   // this checkout: a late repeat of an older change must not undo a newer one.
   const writes = [];
-  const finishes = outcome === 'duplicate' && (lifecycle === 'subscription.plan_changed' || (binding.org_id && ONCE.has(kind)));
+  const finishes = outcome === 'duplicate' && (lifecycle === 'subscription.plan_changed' || paying || (binding.org_id && ONCE.has(kind)));
   if (outcome === 'applied' || outcome === 'review' || lifecycle === 'subscription.canceled' || finishes)
     writes.push(
-      env.DB.prepare(`UPDATE billing_test_checkouts SET status = ?, updated_at = ? WHERE external_id = ?`).bind(rowStatus, now(), binding.external_id),
+      // only a person settles a review, whatever comes after it
+      env.DB.prepare(
+        `UPDATE billing_test_checkouts SET status = CASE WHEN status = 'review' THEN status ELSE ? END, updated_at = ? WHERE external_id = ?`,
+      ).bind(rowStatus, now(), binding.external_id),
     );
   const sell = (s: Sold) =>
     env.DB.prepare(
       `UPDATE billing_test_checkouts SET plan = ?, interval = ?, product_id = ?, seats = ?, updated_at = ? WHERE order_id = ? AND external_id != ?`,
     ).bind(s.plan, s.interval, s.product_id, s.seats, now(), binding.origin_order_id, binding.external_id);
-  let sold = kind === 'change' && binding.origin_order_id && outcome !== 'review' ? await soldNow(env, cfg, binding) : null;
+  let sold = kind === 'change' && binding.origin_order_id && outcome !== 'review' ? await soldNow(env, cfg.products.extra, binding) : null;
   if (sold) writes.push(sell(sold));
   if (writes.length) await env.DB.batch(writes);
   // another change may have been applied and written since it was read: read again until D1 says the same
   for (let tries = 0; sold; tries++) {
-    const latest = await soldNow(env, cfg, binding);
+    const latest = await soldNow(env, cfg.products.extra, binding);
     if (JSON.stringify(latest) === JSON.stringify(sold)) break;
     if (tries === 3) return fail(503, 'The subscription is changing. Retry the payment notification.');
     if (latest) await sell(latest).run();

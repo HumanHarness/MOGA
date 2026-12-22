@@ -45,6 +45,9 @@ export type Org = {
     seats: number;
     status: string;
     period_end: string | null;
+    /** suspended, and its subscription is not over: it may still charge, or is being canceled. Until it is, the organization
+     * cannot be paid for again; hub_org_cancel cancels it, and asked again finds out whether it is over */
+    earlier?: 'may_charge' | 'canceling';
     scheduled?: { since: string; seats: number }[];
   } | null;
   /** pending: when it is deleted unless paid for; past_due: when it is suspended unless the charge goes through */
@@ -85,7 +88,7 @@ export const giveOrg = (to: { owner: string; name: string; seats?: number; plan?
   return call<Org>('/v1/admin/orgs', { method: 'POST', headers: { ...adminAuthed(), 'content-type': 'application/json' }, body: JSON.stringify(to) });
 };
 export const orgCheckout = (id: string, buy: OrgBuy) => send<TestCheckoutResult>(`${at(id)}/checkout`, 'POST', buy);
-export const orgCancel = (id: string) => send<{ id: string; canceling: true; until: string | null }>(`${at(id)}/cancel`, 'POST', {});
+export const orgCancel = (id: string) => send<{ id: string; canceling: boolean; until: string | null }>(`${at(id)}/cancel`, 'POST', {});
 export const renameOrg = (id: string, name: string) => send<Org>(at(id), 'PATCH', { name });
 export const deleteOrg = (id: string) => send<{ id: string; deleted: true }>(at(id), 'DELETE');
 export const invite = (id: string, email: string) => send<Org>(`${at(id)}/invitations`, 'POST', { email });

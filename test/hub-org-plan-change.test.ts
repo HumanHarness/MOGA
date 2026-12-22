@@ -1,10 +1,10 @@
-// A change of plan or seats on a running subscription, delivered as payment news really is (hub/billing.ts soldNow,
+// A change of plan or seats on a running subscription, delivered as payment news really is (hub/billing-sold.ts,
 // hub/space.ts, formal/billing/Change.tla): cut off between the space and D1, repeated, late, or after a renewal.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planOf } from '../hub/plans.ts';
 import { orgAsk } from '../hub/space.ts';
-import { PRODUCTS, asked, env, person, deliver, inMonths } from './hub-pay.ts';
+import { PRODUCTS, asked, env, person, deliver, inMonths, refusing } from './hub-pay.ts';
 
 /** Someone paying by subscription, with the deliveries of one order: a person on Plus, or an organization of one seat. */
 async function subscriber(kind: 'person' | 'org', name: string) {
@@ -36,9 +36,9 @@ async function subscriber(kind: 'person' | 'org', name: string) {
     /** what stands for a plan here: an organization buys seats instead */
     is,
     /** opens a change to a plan */
-    change: async (plan: Plan) => {
+    change: async (plan: Plan | number) => {
       const r = await client(org ? `/v1/orgs/${made.body.id}/checkout` : '/v1/billing/test/change', {
-        body: org ? { seats: seats[plan] } : { plan, interval: 'monthly' },
+        body: org ? { seats: typeof plan === 'number' ? plan : seats[plan] } : { plan, interval: 'monthly' },
       });
       assert.equal(r.status, 201, JSON.stringify(r.body));
       return r.body.checkout_id as string;
@@ -56,18 +56,6 @@ async function subscriber(kind: 'person' | 'org', name: string) {
     status: async (checkout: string) =>
       (await env.DB.prepare('SELECT status FROM billing_test_checkouts WHERE external_id = ?').bind(checkout).first<{ status: string }>())!.status,
   };
-}
-
-/** Runs `during` while D1 refuses to write one column of the checkouts, so a delivery stops after the space kept it. */
-async function refusing<T>(column: 'status' | 'plan', during: () => Promise<T>): Promise<T> {
-  await env.DB.prepare(
-    `CREATE TRIGGER refuse_checkout BEFORE UPDATE OF ${column} ON billing_test_checkouts BEGIN SELECT RAISE(ABORT, 'interrupted'); END`,
-  ).run();
-  try {
-    return await during();
-  } finally {
-    await env.DB.prepare('DROP TRIGGER refuse_checkout').run();
-  }
 }
 
 for (const kind of ['org', 'person'] as const)
@@ -122,52 +110,64 @@ for (const kind of ['org', 'person'] as const)
     assert.deepEqual([await s.has(), await s.sells()], [s.is('pro'), s.is('pro')]);
     assert.ok(late.body.until.startsWith(until), 'the renewed period stays');
     assert.equal(kind === 'org' ? late.body.state : late.body.status, 'canceling');
-    // an order that ended is not brought back
+    // an order that ended is not brought back; what an organization paid for it is looked at
     const studio = await s.change('studio');
     await s.send('canceled', s.first, 5);
-    assert.equal((await s.send('plan_changed', studio, 4)).body.outcome, 'stale');
+    assert.equal((await s.send('plan_changed', studio, 4)).body.outcome, kind === 'org' ? 'review' : 'stale');
   });
 
-test('changes, renewals, repeats and cut-off writes in any order leave D1 selling what the space holds', async () => {
+test('changes opened together, renewals, repeats and cut-off writes in any order are each given or looked at', async () => {
   let x = 2266;
   const roll = (n: number) => (x = (x * 48271) % 2147483647) % n;
   for (const kind of ['org', 'person'] as const) {
     const s = await subscriber(kind, `walk${kind}`);
-    const paid: { checkout: string; at: number; plan: 'pro' | 'studio' }[] = [];
-    const owed = new Set<number>();
-    let kept = -1; // the newest change that reached the space
-    const did = { change: 0, lost: 0, renew: 0, cut: 0, repeat: 0 };
+    const paid: { checkout: string; at: number; buys: number | string; over: number | string; got?: 'applied' | 'review' | 'stale' }[] = [];
+    let has: number | string = s.is('plus');
+    let soldAt = 0;
+    let behind = false; // a change stopped after the space kept it, and D1 has not heard since
+    const did = { open: 0, renew: 0, cut: 0, repeat: 0, applied: 0, review: 0, stale: 0 };
     let at = 0;
-    for (let step = 0; step < 120; step++) {
-      const does = roll(4);
-      const last = paid.at(-1);
-      if (does === 0) {
-        // fewer seats wait for the period to end, which a test above covers: here an organization only grows
-        if (owed.size || (kind === 'org' && last?.plan === 'studio')) continue;
-        const plan = last?.plan === 'pro' ? 'studio' : 'pro';
-        const p = { checkout: await s.change(plan), at: ++at, plan } as const;
-        owed.add(paid.push(p) - 1);
-        // its first delivery stops at D1, or never comes
-        if (roll(2)) {
-          assert.ok((await refusing(roll(2) ? 'status' : 'plan', () => s.send('plan_changed', p.checkout, p.at))).status >= 500);
-          kept = paid.length - 1;
-          did.change++;
-        } else did.lost++;
-      } else if (does === 1) {
+    const deliverOne = async (i: number, cut: boolean) => {
+      const p = paid[i]!;
+      const fresh = !p.got;
+      if (fresh) {
+        // an organization's change was priced from the seats it had when it opened, and one that no longer fits is
+        // looked at; a person's newest change is what they have
+        const fits = p.at > soldAt && (kind === 'person' || p.over === has);
+        p.got = fits ? 'applied' : kind === 'org' ? 'review' : 'stale';
+        did[p.got]++;
+        if (fits) [has, soldAt] = [p.buys, p.at];
+      }
+      const once = () => s.send('plan_changed', p.checkout, p.at);
+      const r = cut ? await refusing(roll(2) ? 'status' : 'plan', once) : await once();
+      if (r.status !== 200) behind ||= fresh && p.got === 'applied';
+      else if (p.got !== 'review') behind = false;
+      if (!cut) assert.equal(r.body.outcome, p.got === 'applied' && !fresh ? 'duplicate' : p.got);
+    };
+    for (let step = 0; step < 160; step++) {
+      const does = roll(5);
+      if (does < 2) {
+        const buys = kind === 'org' ? Number(has) + 1 + roll(2) : has === 'pro' ? 'studio' : 'pro';
+        paid.push({ checkout: await s.change(buys as 'pro' | number), at: ++at, buys, over: has });
+        did.open++;
+      } else if (does === 2) {
         await s.send('renewed', s.first, ++at, { currentPeriodEnd: inMonths(2) });
         did.renew++;
       } else if (paid.length) {
-        const i = roll(paid.length);
-        const again = () => s.send('plan_changed', paid[i]!.checkout, paid[i]!.at);
-        const r = does === 2 ? await refusing(roll(2) ? 'status' : 'plan', again) : await again();
-        kept = Math.max(kept, i);
-        if (r.status === 200) owed.delete(i);
-        did[does === 2 ? 'cut' : 'repeat']++;
+        // mostly the ones still on their way, in any order
+        const waiting = paid.flatMap((p, i) => (p.got ? [] : [i]));
+        const i = waiting.length && roll(3) ? waiting[roll(waiting.length)]! : roll(paid.length);
+        await deliverOne(i, does === 3);
+        did[does === 3 ? 'cut' : 'repeat']++;
       }
-      const now = s.is(paid[kept]?.plan ?? 'plus');
-      assert.equal(await s.has(), now, `${kind} step ${step}`);
-      if (!owed.size) assert.equal(await s.sells(), now, `${kind} step ${step}`);
+      assert.equal(await s.has(), has, `${kind} step ${step}`);
+      if (!behind) assert.equal(await s.sells(), has, `${kind} step ${step}`);
     }
-    assert.ok(did.change + did.lost > 1 && did.renew > 1 && did.cut > 1 && did.repeat > 1, JSON.stringify(did));
+    for (const i of paid.keys()) await deliverOne(i, false);
+    assert.deepEqual([await s.has(), await s.sells()], [has, has]);
+    for (const p of paid)
+      assert.equal(await s.status(p.checkout), p.got === 'applied' ? 'active' : p.got === 'review' ? 'review' : 'pending', `${kind} ${p.got} at ${p.at}`);
+    const { open, renew, cut, repeat, applied, review, stale } = did;
+    assert.ok(Math.min(open, renew, cut, repeat, applied, kind === 'org' ? review : stale) > 3, JSON.stringify(did));
   }
 });

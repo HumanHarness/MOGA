@@ -178,6 +178,8 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
         </View>
         {admin() && open() ? (
           <Button label={tr('orgs.invite_people')} icon="plus" disabled={o().taken >= o().seats || !!fullFrom()} onPress={invite} testID="org-invite" />
+        ) : me()?.role === 'owner' && o().billing?.earlier ? (
+          <Button label={tr('orgs.earlier_open')} icon="receipt" onPress={() => props.go('billing')} testID="org-earlier" />
         ) : me()?.role === 'owner' && (o().state === 'pending' || o().state === 'suspended') ? (
           <Button
             label={tr(o().state === 'pending' ? 'orgs.finish_buying' : 'orgs.pay_again')}
@@ -194,7 +196,7 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
           />
         ) : null}
       </View>
-      <OrgStateNote o={o()} />
+      <OrgStateNote o={o()} mine={me()?.role === 'owner'} />
       {o().state === 'pending' ? null : (
         <View class="flex-row flex-wrap gap-(--space-3)">
           <Stat label={tr('orgs.seats_label')} value={`${o().taken} / ${o().seats}`} testID="org-seats">

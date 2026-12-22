@@ -18,7 +18,7 @@ import { canTestCheckout, testAllowedFor, testBillingEnabled } from './billing.t
 import { liveCheckoutOpen } from './billing-live.ts';
 import { dodoCheckoutOpen } from './billing-dodo.ts';
 import { orgAsk, planAsk, type OrgProfile, type BillingInterval, type PlanRecord, type PrepaidRecord, type SubscriptionRecord } from './space.ts';
-import { currentSeats } from './org-pay.ts';
+import { currentSeats, renews } from './org-pay.ts';
 import { whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { GRACE_DAYS, ORG_ALLOWS, orgStateOf, moveOrg, personStateOf } from './org-life.ts';
@@ -283,6 +283,12 @@ export async function planRoute(req: Request, env: Env, u: URL): Promise<Respons
     const pays = !!had.sub && !had.gift && (from === 'active' || from === 'canceling' || from === 'past_due');
     if (b.until && pays) return fail(409, 'its owner pays for it, so it ends with what they paid for; until is for one MOGA gives');
     if (b.until !== undefined && !plan && from !== 'active' && !had.gift) return fail(400, 'until goes with a plan: give plan too');
+    // it stopped because a charge failed, and Waffo may still take it: nobody would then get what they paid for
+    if (from === 'suspended' && (plan || b.until) && renews(had.sub))
+      return fail(
+        409,
+        'its owner has a subscription that may still charge them; they cancel it first (their organization, or hub_org_cancel), then give it a plan',
+      );
     // a plan MOGA sets by hand pays for its seats as a subscription does: it activates the organization, and taking
     // it away suspends it (org-life.ts)
     const state = plan === undefined ? undefined : moveOrg(from, plan ? 'active' : from === 'pending' ? 'pending' : 'suspended');

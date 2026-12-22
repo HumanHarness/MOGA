@@ -82,8 +82,11 @@ test('an organization opens once its subscription is paid, follows its events, a
   assert.equal((await deliver('subscription.canceled', { orderId: order, orderStatus: 'canceled' })).body.state, 'suspended');
   v = (await ana(`/v1/orgs/${org}`)).body;
   assert.deepEqual([v.state, v.quota], ['suspended', 0]);
-  // a late event for the canceled order changes nothing
-  assert.equal((await deliver('subscription.renewed', { orderId: order, orderStatus: 'active', currentPeriodEnd: inMonths(3) })).body.outcome, 'stale');
+  // a late event for the canceled order changes nothing; one that took money for another period is looked at
+  const renewedFor = (months: number) => deliver('subscription.renewed', { orderId: order, orderStatus: 'active', currentPeriodEnd: inMonths(months) });
+  assert.equal((await renewedFor(1)).body.outcome, 'stale');
+  assert.equal((await renewedFor(3)).body.outcome, 'review');
+  assert.equal((await ana(`/v1/orgs/${org}`)).body.state, 'suspended');
 
   // paid again, by a period paid once this time
   const again = await ana(`/v1/orgs/${org}/checkout`, { body: { pay: 'prepaid', months: 3, seats: 2 } });
@@ -211,7 +214,7 @@ for (const pay of ['subscription', 'prepaid'])
         deliver('subscription.activated', { orderId: tag + name, orderMerchantExternalId: external, currentPeriodEnd: inMonths(2) });
       const expire = async () => {
         const sub = (await profile()).sub!;
-        await orgAsk(env, id, { op: 'org', set: { sub: { ...sub, periodEnd: inMonths(-1) } } });
+        await orgAsk(env, id, { op: 'org', set: { sub: { ...sub, periodEnd: inMonths(-1), status: 'canceled' } } });
       };
       assert.equal((await activate('older', made.body.checkout.checkout_id)).body.outcome, 'applied');
       await expire();
@@ -241,10 +244,10 @@ for (const pay of ['subscription', 'prepaid'])
       assert.equal((await complete()).body.outcome, 'duplicate');
       const paid = await profile();
       assert.deepEqual([paid.sub?.orderId, paid.seats, paid.gift, orgStateOf(paid, until)], [tag + 'new', 3, null, 'active']);
-      assert.equal((await deliver('subscription.plan_changed', { orderId: tag + 'old', orderMerchantExternalId: change })).body.outcome, 'stale');
+      assert.equal((await deliver('subscription.plan_changed', { orderId: tag + 'old', orderMerchantExternalId: change })).body.outcome, 'review');
       await expire();
       for (const name of ['old', 'older'])
-        assert.equal((await deliver('subscription.renewed', { orderId: tag + name, currentPeriodEnd: inMonths(3) })).body.outcome, 'stale');
+        assert.equal((await deliver('subscription.renewed', { orderId: tag + name, currentPeriodEnd: inMonths(3) })).body.outcome, 'review');
       assert.equal((await profile()).sub?.orderId, tag + 'new');
     });
   }

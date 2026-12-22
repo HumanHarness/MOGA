@@ -2,11 +2,13 @@
 // computer, and webhook deliveries are signed as Waffo signs them.
 import { seedPerson } from '../hub/people.ts';
 import { after } from 'node:test';
+import assert from 'node:assert/strict';
+import type { OrgSubscription } from '../hub/org-pay.ts';
 import http from 'node:http';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import type { Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
-import { planAsk, session } from '../hub/space.ts';
+import { orgAsk, planAsk, session } from '../hub/space.ts';
 
 export const GB = 1024 ** 3;
 const rsa = () =>
@@ -31,6 +33,10 @@ export const PRODUCTS = {
 
 /** What the Hub asked Waffo for, in order. */
 export const asked: { path: string; body: Record<string, any> }[] = [];
+/** How Waffo's subscriptions stand, by order (active when it says nothing), as its documentation has them: one is
+ * canceled once, a second time is refused with its status, and the query answers the status it has now. `down`: Waffo
+ * cancels nothing and answers no query. */
+export const standing = { orders: new Map<string, string>(), down: false };
 let seq = 0;
 const waffo = http.createServer(async (req, res) => {
   let raw = '';
@@ -43,7 +49,20 @@ const waffo = http.createServer(async (req, res) => {
     const sid = `cs_${++seq}`;
     return send({ sessionId: sid, checkoutUrl: `https://checkout.waffo.ai/t/${sid}`, expiresAt: '2099-01-01T00:00:00.000Z' });
   }
-  if (u.pathname.endsWith('/cancel-order')) return send({ orderId: body.orderId, status: 'canceling' });
+  const refuse = (status: number, message: string) =>
+    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ errors: [{ message }] }));
+  if (u.pathname.endsWith('/cancel-order')) {
+    const was = standing.orders.get(body.orderId);
+    if (standing.down) return refuse(502, 'Failed to cancel subscription');
+    if (was && was !== 'active' && was !== 'past_due') return refuse(400, `Subscription cannot be canceled, current status: ${was}`);
+    standing.orders.set(body.orderId, 'canceling');
+    return send({ orderId: body.orderId, status: 'canceling' });
+  }
+  if (u.pathname === '/v1/graphql') {
+    if (standing.down) return refuse(500, 'Internal server error');
+    const status = standing.orders.get(body.variables.id);
+    return send({ subscriptionOrder: status ? { status } : null });
+  }
   if (u.pathname.endsWith('/issue-session-token')) return send({ token: 'tok_1', portalUrl: 'https://portal.waffo.ai/s' });
   res.writeHead(404).end('{}');
 });
@@ -57,6 +76,8 @@ export const invitations: { id: string; email: string; organization_id: string; 
 let n = 0;
 /** Run while WorkOS makes an invitation. */
 export const inviting: { before?: () => Promise<void> } = {};
+/** While set, WorkOS answers no list of invitations. */
+export const unreadable = { invitations: false };
 const workos = http.createServer(async (req, res) => {
   let raw = '';
   for await (const c of req) raw += c;
@@ -90,6 +111,7 @@ const workos = http.createServer(async (req, res) => {
     invitations.push(i);
     return send(i, 201);
   }
+  if (u.pathname === '/user_management/invitations' && unreadable.invitations) return send({ message: 'down' }, 500);
   if (u.pathname === '/user_management/invitations')
     return send({ data: invitations.filter((i) => i.organization_id === u.searchParams.get('organization_id')) });
   const revoke = /^\/user_management\/invitations\/(inv_\w+)\/revoke$/.exec(u.pathname);
@@ -122,7 +144,7 @@ export const env: Env = {
 export const { server, url } = await serve(env);
 after(() => server.close());
 
-const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).digest('hex')}`;
+export const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).digest('hex')}`;
 export async function person(id: string) {
   await seedPerson(env, id, id, `${id}@example.com`);
   await session(env, id, 'login', createHash('sha256').update(tokenOf(id)).digest('hex'));
@@ -162,3 +184,50 @@ export function deliver(
 }
 export const lastSession = () => asked.filter((a) => a.path.endsWith('/create-session')).at(-1)!.body;
 export const inMonths = (m: number) => new Date(Date.now() + m * 30 * 86_400_000).toISOString().slice(0, 10);
+
+/** Runs `during` while D1 refuses to write the checkouts' status, what they sell (`plan`), or the journal of events, so
+ * a delivery stops after the space kept it. */
+export async function refusing<T>(what: 'status' | 'plan' | 'journal', during: () => Promise<T>): Promise<T> {
+  const on = what === 'journal' ? 'INSERT ON billing_test_events' : `UPDATE OF ${what} ON billing_test_checkouts`;
+  await env.DB.prepare(`CREATE TRIGGER refuse_checkout BEFORE ${on} BEGIN SELECT RAISE(ABORT, 'interrupted'); END`).run();
+  try {
+    return await during();
+  } finally {
+    await env.DB.prepare('DROP TRIGGER refuse_checkout').run();
+  }
+}
+
+const start = Date.now();
+/** An organization with a checkout open, and what its owner, MOGA and Waffo may do to it. */
+export async function owner(name: string, pay: 'subscription' | 'prepaid' = 'subscription') {
+  const client = await person(`user_${name}`);
+  const made = await client('/v1/orgs', { body: { name, pay } });
+  assert.equal(made.status, 201);
+  const id: string = made.body.id;
+  const org = async () => (await orgAsk(env, id, { op: 'org' })).org!;
+  return {
+    id,
+    client,
+    org,
+    first: made.body.checkout.checkout_id as string,
+    checkout: async (body: Record<string, unknown> = { pay: 'subscription' }) => {
+      const r = await client(`/v1/orgs/${id}/checkout`, { body });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      return r.body.checkout_id as string;
+    },
+    /** one delivery: `at` is when it happened, in seconds; `again` makes it another event about the same thing */
+    send: async (type: string, order: string, checkout: string, at: number, months: number | null = null, again = '') => {
+      const data = { orderId: `${name}_${order}`, orderMerchantExternalId: checkout, ...(months === null ? {} : { currentPeriodEnd: inMonths(months) }) };
+      const r = await deliver(type, data, `${name}:${type}:${order}:${checkout}:${at}${again}`, new Date(start + at * 1000).toISOString());
+      return r.status === 200 ? (r.body.outcome as string) : r.status;
+    },
+    status: async (checkout: string) =>
+      (await env.DB.prepare('SELECT status FROM billing_test_checkouts WHERE external_id = ?').bind(checkout).first<{ status: string }>())!.status,
+    flagged: async () => (await client(`/v1/orgs/${id}`)).body.payment_review === true,
+    sub: async (set: Partial<OrgSubscription>) => orgAsk(env, id, { op: 'org', set: { sub: { ...(await org()).sub!, ...set } } }),
+    grant: (body: Record<string, unknown> = { plan: 'team', seats: 4 }) =>
+      fetch(`${url}/v1/admin/plans/${id}`, { method: 'PUT', headers: { authorization: 'Bearer admin-secret' }, body: JSON.stringify(body) }).then(
+        async (r) => ({ status: r.status, body: (await r.json()) as any }),
+      ),
+  };
+}
