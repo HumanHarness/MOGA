@@ -55,16 +55,16 @@ export async function openEngine(
     device = html;
   };
   const folder = (src: string) => (/^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, document.baseURI, true));
-  const three = threeFiles(document.baseURI);
+  const own = () => ({ folder, three: threeFiles(document.baseURI) });
   const drawPages: DrawPages = async (pages, budget, shim, signal) => {
     if (!signal) {
       cancel();
-      return (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, device, device === undefined ? { folder, three } : {})).draw(pages, budget);
+      return (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, device, device === undefined ? own() : {})).draw(pages, budget);
     }
     if (signal.aborted || device !== undefined) return { drawn: [], errors: [] };
     signal.addEventListener('abort', cancel, { once: true });
     try {
-      return await (background ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, undefined, { folder, three })).draw(pages, budget);
+      return await (background ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, undefined, own())).draw(pages, budget);
     } finally {
       signal.removeEventListener('abort', cancel);
     }
