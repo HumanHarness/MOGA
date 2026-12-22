@@ -2,13 +2,18 @@
 // playhead, also into another composition (⌘C, ⌘V). Part of the operation registry (DP6); inputs in
 // core/timeline-edit-rpc.ts.
 import { mutateComposition } from './editing.ts';
-import { MG } from '../project.ts';
+import { MG, type Project } from '../project.ts';
+import * as history from '../history.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { isTrackComposition, trackIssues, onLockedTrack, trackLocked } from '../../core/tracks.ts';
 import { checkBase, find, overwriteUnder, partId, placeAll, timeOf, type Placed } from './timeline-edit.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
 import { coded } from '../../core/error-code.ts';
+
+/** Before the first edit timeline_rows has no version. That edit records the initial files as the first commit.
+ * When paste itself is the first edit the live source is still the initial one. */
+export const copyVersion = (project: Project, version?: string) => (version === 'start' ? history.commits(project)[0]?.id : version);
 
 /** Every id in a list of elements, nested ones too. */
 const idsIn = (list: Layer[], out = new Set<string>()): Set<string> => {
@@ -60,13 +65,18 @@ export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
   rpcOperation('paste_elements', {
     fr: 'FR1',
     description:
-      'Copy elements into a composition (the same one, as a duplicate, or another: from), as ⌘D and ⌘C ⌘V on the timeline do: new elements with new ids, their keyframes with them, keeping their times to each other, the earliest at at (seconds; default where the last of them ends). Media, assets and nested compositions they use are referenced, never copied. Track compositions: each goes on its own track (or track); one that lands on another element of its track is refused, unless free moves it up to the nearest track free for it (a new track on top when none is), as the Studio pastes, or overwrite takes out what it covers. base: the version it was worked out on. Answers each copy and what overwrite changed.',
+      'Copy elements into a composition (the same one, as a duplicate, or another: from), as ⌘D and ⌘C ⌘V on the timeline do: new elements with new ids, their keyframes with them, keeping their times to each other, the earliest at at (seconds; default where the last of them ends). fromVersion reads the source at copy time, even after a cut. Media, assets and nested compositions they use are referenced, never copied. Track compositions: each goes on its own track (or track); one that lands on another element of its track is refused, unless free moves it up to the nearest track free for it (a new track on top when none is), as the Studio pastes, or overwrite takes out what it covers. base: the version it was worked out on. Answers each copy and what overwrite changed.',
     mutates: true,
     run(ctx, i) {
       if (i.insert) throw new Error('insert is for a TSX track composition: this one is in JSON (overwrite or free)');
       const target = ctx.project.get('compositions', i.composition) as Doc;
       const fromName = i.from ?? i.composition;
-      const source = fromName === i.composition ? target : (ctx.project.get('compositions', fromName) as Doc);
+      const version = copyVersion(ctx.project, i.fromVersion);
+      const source = version
+        ? (history.show(ctx.project, version, `compositions/${fromName}.json`) as Doc)
+        : fromName === i.composition
+          ? target
+          : (ctx.project.get('compositions', fromName) as Doc);
       const c = ctx.project.compiled({ composition: i.composition });
       const { fps, bpm } = c.meta;
       const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
@@ -78,6 +88,7 @@ export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
         if (p.inSequence) throw new Error(`"${p.el.id}" is a part of a sequence: its time is its place in the sequence`);
       }
       const tracks = isTrackComposition(target);
+      if (!tracks) picked.sort((a, b) => a.list.indexOf(a.el) - b.list.indexOf(b.el));
       const trackOf = new Map((target.tracks ?? []).map((t) => [t.id, t]));
       if (i.overwrite && i.free) throw new Error('overwrite or free, one of them');
       if ((i.track !== undefined || i.overwrite || i.free) && !tracks)
@@ -112,7 +123,7 @@ export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
         });
         // a duplicate draws just above what it copies; a paste from elsewhere on top
         const last = fromName === i.composition ? Math.max(...picked.map((p) => list.findIndex((l) => l.id === p.el.id))) : list.length - 1;
-        list.splice(last + 1, 0, ...copies);
+        list.splice(last < 0 ? list.length : last + 1, 0, ...copies);
         for (const el of copies) {
           const p = placeAll(d, fps, bpm, length).get(el.id)!;
           answer.push({ element: el.id, start: p.from / fps, end: p.to / fps });

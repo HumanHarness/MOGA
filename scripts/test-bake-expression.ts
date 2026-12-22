@@ -18,6 +18,7 @@ import { readTsx } from '../ops/tsx-nodes.ts';
 const dir = tmpProject();
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-test-'));
 process.env.MOGA_HOME = home;
+process.env.MOGA_FILE_MANAGER = 'off'; // opens no Finder or Explorer window (ops/reveal.ts)
 const ctx = createContext(dir);
 const file = 'compositions/jump.tsx';
 const source = fs.readFileSync(path.join(REPO, 'examples/camera-pad/jump.tsx'), 'utf8');

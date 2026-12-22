@@ -11,10 +11,10 @@ import { landedPicks } from './presence-changed';
 import { litPicks } from './feedback-lit';
 
 /** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
- * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. The engine's stage
- * gives each box as drawn (`frame`), the web's engine stage a split text's `units` alone. */
+ * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. Both engine stages send the box as drawn
+ * (`frame`), including split text units. Older web stages sent only the units. */
 export type FollowedBox = { scene: string; layer: string; box: Region; frame?: PreviewBox; units?: Quad[] };
-export const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
+export const followed = scoped<{ key: string; boxes: FollowedBox[]; load?: number; viewpoint?: number } | null>(null);
 export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
 /** What the stage follows: this window's picks, then others' picks and changes (presence.tsx) and lit feedback, each once. */
 export const followList = (): ElementPick[] => {
@@ -26,11 +26,13 @@ export const followList = (): ElementPick[] => {
  * composition (`intro/intro-look/headline`, core/tsx-attr.ts findElement); the engines name it by its own id. */
 export const drawnId = (layer: string) => layer.slice(layer.lastIndexOf('/') + 1);
 /** The stage's boxes, under the names they were asked for: a nested element picked on the timeline keeps its path. */
-export function onBoxes(boxes: FollowedBox[]) {
+export function onBoxes(boxes: FollowedBox[], load?: number, viewpoint?: number) {
   const picks = untracked(followList);
   const named = boxes.flatMap((b) => {
     const asked = picks.filter((p) => drawnId(p.layer) === b.layer);
     return asked.length ? asked.map((p) => ({ ...b, layer: p.layer })) : [b];
   });
-  followed.set({ key: picksKey(picks), boxes: named });
+  // the load they were drawn after (preview-stage.ts): an arrow drawn from a load since replaced is not taken (#2000);
+  // and the viewpoint they were measured from (#1769): none from another is taken either
+  followed.set({ key: picksKey(picks), boxes: named, ...(load !== undefined ? { load } : {}), ...(viewpoint !== undefined ? { viewpoint } : {}) });
 }

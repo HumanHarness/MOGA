@@ -16,7 +16,7 @@ import { cloudRenders, loadRenders, RenderList } from './cloud-renders';
 import { HomeCard } from './home';
 import { CardGrid } from './home-cards';
 import { enter } from './home-data';
-import { folderName, homeQuery, homeView, ownSpace, viewFolder, viewOrg } from './home-nav';
+import { folderName, chooseHome, homeQuery, homeView, ownSpace, viewFolder, viewOrg } from './home-nav';
 import { launchNote } from './launch-menus';
 import { MarketPane } from './market';
 import { myOrgs } from './org-data';
@@ -178,7 +178,7 @@ export function HomeMain(props: { d: HomeData }) {
       ) : (
         <Page head={<Head title={tr('home.nav.home')} />} testID="home-dashboard">
           <HomeCard />
-          <Part title={tr('launcher.recent')} more={() => homeView.set('recent')} testID="home-recent-part">
+          <Part title={tr('launcher.recent')} more={() => chooseHome('recent')} testID="home-recent-part">
             <>
               <Note />
               {recentEmpty() ? (

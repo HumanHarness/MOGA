@@ -34,7 +34,7 @@ import { seek } from './feedback';
 import { tokenList } from './choices';
 import { valueFocus } from './adjusted';
 import { samplerOf, tokenMap } from './curve-maths';
-import { addGhost, closeValue, focusMoved, focusedKey, ghost, pressKey } from './key-edit';
+import { addGhost, focusMoved, focusedKey, ghost, pressKey, valueOpen } from './key-edit';
 import { KeyPopover } from './key-popover';
 import { focusValue } from './param-chips';
 import { cancelStop, dropStop, holdStop, type KeyDrag } from './held-keys';
@@ -193,16 +193,17 @@ export function KeyRow(props: { from: number; to: number }) {
     const dx = inContent(e).pageX - x0;
     // under DRAG_PX it is still a press
     if (!moved && Math.abs(dx) < DRAG_PX) return;
-    // the value left open before this drag is written as the drag starts
-    if (!moved) closeValue();
+    // Holding the stop commits the previous field through the same window holder.
+    if (!moved) valueOpen.set(null);
     moved = true;
     const per = span() / Math.max(1, width());
     const raw = d.t + dx * per;
     const caught = snapping() && Math.abs(raw - playhead()) <= SNAP_PX * per ? playhead() : snapTo(raw, SNAP_PX * per, d.t);
     const val = p.params.find((v) => v.name === d.name);
     const ts = val?.stops?.map((s) => p.start + s.t) ?? [];
-    // the playhead follows the keyframe, and the stage shows its value there, before anything is written
-    holdStop(keyOf(d, p), keyDrag(ts, d.t, caught, p.fps, p.start, p.end), show);
+    // the playhead follows the keyframe, and the stage shows its value there, before anything is written;
+    // like After Effects, keyframes can be dragged before the element's start or past its end across the play bar
+    holdStop(keyOf(d, p), keyDrag(ts, d.t, caught, p.fps, Math.min(props.from, ...ts), Math.max(props.to, ...ts)), show);
   };
   const release = () => {
     const d = drag();

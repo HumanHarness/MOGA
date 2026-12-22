@@ -2,6 +2,8 @@
 // `//`-separated items right to left at a steady pace, as a machine's status ticker. It wipes in from the left. Fills
 // its box (`boxW` × `boxH`). The converter writes the line out as the stage does, `//  item  ` for each item, repeated
 // `copies` times to cover the band twice over, as `run`; `pace` is the stage's `speed` (px a second).
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
   run: { type: 'string', default: '//  STATUS  //  STATUS  //  STATUS  ', group: 'Text' },
   copies: { type: 'number', default: 3, min: 1, group: 'Text' },

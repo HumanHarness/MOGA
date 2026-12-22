@@ -1,5 +1,4 @@
-import { folderFiles } from '../ops/packages.ts';
-import { exampleHash, nodeHost } from '../engine/convert-host.ts';
+import { exampleHashes, nodeHost } from '../engine/convert-host.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,6 +40,19 @@ function stagePage(): Plugin {
   return { name: 'moga-stage-page', buildStart: write };
 }
 
+// The engine's stage page is runtime/engine-stage.html with paths from web/: the web Studio's preview (#2236).
+function engineStagePage(): Plugin {
+  const write = () => {
+    const src = fs.readFileSync(path.join(repo, 'runtime/engine-stage.html'), 'utf8');
+    const out = src
+      .replace('src="./engine-stage.ts"', 'src="../runtime/engine-stage.ts"')
+      .replace('<head>', '<head>\n    <!-- generated from runtime/engine-stage.html by web/vite.config.ts; do not edit -->');
+    writeFileAtomic(path.join(web, 'engine-stage.html'), out);
+  };
+  write();
+  return { name: 'moga-engine-stage-page', buildStart: write };
+}
+
 // The tab has no esbuild, so the components of the official sample projects (@moga/sample, @moga/sample-en, from
 // examples/; their @m3e packages, in TypeScript) and the Tobs teaser are built here, as the desktop builds them, and the
 // tab finds each build by what it was made from (ops/components.ts contentKey) when one is opened from the Marketplace.
@@ -74,18 +86,7 @@ function prebuiltComponents(): Plugin {
         for (const k of keys) builds[k] = now;
       }
       // Only hashes travel to the tab. A downloaded package cannot vouch for its own equivalence to an original.
-      const examples: Record<string, string> = {};
-      for (const pack of fs.readdirSync(path.join(repo, 'engine/library'))) {
-        const folder = path.join(repo, 'examples', pack, 'components');
-        if (!fs.existsSync(folder)) continue;
-        for (const tag of fs.readdirSync(folder)) {
-          const original = path.join(folder, tag);
-          if (!fs.statSync(original).isDirectory() || !fs.existsSync(path.join(repo, 'engine/library', pack, tag + '.tsx'))) continue;
-          const files = folderFiles(original);
-          for (const f of Object.keys(files)) this.addWatchFile(path.join(original, f));
-          examples[pack + '/' + tag] = exampleHash(files);
-        }
-      }
+      const examples = exampleHashes(repo, (file) => this.addWatchFile(file));
       this.addWatchFile(path.join(repo, 'runtime/component-host.ts'));
       return `export const examples = ${JSON.stringify(examples)}; export const host = ${JSON.stringify(nodeHost(repo, repo).hostJs())}; export default ${JSON.stringify(builds)};`;
     },
@@ -102,14 +103,15 @@ function prebuiltDeckStage(): Plugin {
   };
 }
 
-// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
+// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts, ops/sound-export.ts and agent/engines.ts start Chromium, ffmpeg and agent processes, ops/media-read.ts
 // runs ffprobe and ffmpeg, ops/sheet.ts tiles stills with ffmpeg, ops/webp.ts and ops/jpeg.ts read their WebAssembly
-// from disk, and the speech model's files and runtime (ops/speech/files.ts, runtime.ts) live in the MOGA home and Node;
+// from disk, ops/speech-job.ts starts a process to transcribe in, and the speech model's files and runtime (ops/speech/files.ts, runtime.ts) live in the MOGA home and Node;
 // the tab has its own versions
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
     [path.join(repo, 'ops/engine-draw.ts')]: path.join(web, 'src/engine-draw.ts'),
+    [path.join(repo, 'ops/sound-export.ts')]: path.join(web, 'src/sound-export.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
     [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
     [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
@@ -117,6 +119,9 @@ function tabModules(): Plugin {
     [path.join(repo, 'ops/webp.ts')]: path.join(web, 'src/webp.ts'),
     [path.join(repo, 'ops/jpeg.ts')]: path.join(web, 'src/jpeg.ts'),
     [path.join(repo, 'ops/sheet.ts')]: path.join(web, 'src/sheet.ts'),
+    [path.join(repo, 'ops/speech-job.ts')]: path.join(web, 'src/speech-job.ts'),
+    [path.join(repo, 'ops/sound-decode.ts')]: path.join(web, 'src/sound-decode.ts'),
+    [path.join(repo, 'ops/denoise-job.ts')]: path.join(web, 'src/denoise-job.ts'),
     [path.join(repo, 'ops/speech/files.ts')]: path.join(web, 'src/speech-files.ts'),
     [path.join(repo, 'ops/speech/runtime.ts')]: path.join(web, 'src/speech-runtime.ts'),
   };
@@ -131,41 +136,68 @@ function tabModules(): Plugin {
   };
 }
 
-/** Where the engine's Wasm build is imported from (runtime/engine-serve.ts), as the desktop's stage server serves it. */
-const ENGINE_IMPORT = '/engine/pkg/moga_gpu.js';
-const ENGINE_PKG = path.join(repo, 'engine/pkg');
-const ENGINE_FILES = ['moga_gpu.js', 'moga_gpu_bg.wasm'];
-/** The engine's build in the site under a folder named by its bytes (engine/<hash>/), cached for good like assets/:
- * the glue finds its .wasm beside it (import.meta.url), so the two always come from the same build. Null without
- * engine/pkg (CI jobs that build no Rust): the import then fails in the tab with a clear error. */
-function enginePath(): string | null {
-  if (!ENGINE_FILES.every((f) => fs.existsSync(path.join(ENGINE_PKG, f)))) return null;
+/** A Rust crate's Wasm build (wasm-bindgen --target web) the tab imports by URL, never bundled: its glue loads its .wasm
+ * itself, beside it (import.meta.url). */
+type WasmPkg = {
+  /** what the tab's code imports, as the desktop's stage server serves it */
+  url: string;
+  /** the build's folder in the repository, relative, and where the dev server serves it */
+  dir: string;
+  /** its glue, then its .wasm */
+  files: [string, string];
+  /** the site's folder it is copied to, under a name of its bytes (<site>/<hash>/), cached for good like assets/ */
+  site: string;
+  /** what the tab cannot do without it, and how to build it */
+  missing: string;
+};
+/** MOGA's engine (engine/pkg): what draws TSX in the tab (web/src/engine-draw.ts, runtime/engine-serve.ts). */
+const ENGINE_PKG: WasmPkg = {
+  url: '/engine/pkg/moga_gpu.js',
+  dir: 'engine/pkg',
+  files: ['moga_gpu.js', 'moga_gpu_bg.wasm'],
+  site: 'engine',
+  missing: 'draws no TSX in the tab (build it: node scripts/engine-wasm.ts)',
+};
+/** The denoiser (engine/denoise/pkg): what takes a sound's noise out in the tab (web/src/denoise-job.ts), loaded the
+ * first time one is, so a visit that takes none out never fetches it. */
+const DENOISE_PKG: WasmPkg = {
+  url: '/engine/denoise/pkg/moga_denoise.js',
+  dir: 'engine/denoise/pkg',
+  files: ['moga_denoise.js', 'moga_denoise_bg.wasm'],
+  site: 'denoise',
+  missing: 'takes no noise out in the tab (build it: node scripts/engine-wasm.ts denoise)',
+};
+
+/** Where `pkg` is in the site, or null when it is not built (CI jobs that build no Rust): the import then fails in the
+ * tab with a clear error. */
+function pkgPath(pkg: WasmPkg): string | null {
+  const abs = path.join(repo, pkg.dir);
+  if (!pkg.files.every((f) => fs.existsSync(path.join(abs, f)))) return null;
   const h = createHash('sha256');
-  for (const f of ENGINE_FILES) h.update(fs.readFileSync(path.join(ENGINE_PKG, f)));
-  return `engine/${h.digest('hex').slice(0, 12)}`;
+  for (const f of pkg.files) h.update(fs.readFileSync(path.join(abs, f)));
+  return `${pkg.site}/${h.digest('hex').slice(0, 12)}`;
 }
 
-/** MOGA's engine (engine/pkg, its Wasm build) in the site, for what draws in the tab with it (web/src/engine-draw.ts):
- * the dev server serves engine/pkg where the desktop does; a build copies it to engine/<hash>/. The import stays a URL
- * the browser fetches, never bundled: the glue loads its 9 MB .wasm itself. */
-function enginePkg({ emit }: { emit: boolean }): Plugin {
+/** A Wasm build in the site: the dev server serves it where the desktop does; a build copies it to <site>/<hash>/. */
+function wasmPkg(pkg: WasmPkg, { emit }: { emit: boolean }): Plugin {
+  const abs = path.join(repo, pkg.dir);
   let dir: string | null = null;
   let serving = false;
   return {
-    name: 'moga-engine-pkg',
+    name: `moga-wasm-pkg:${pkg.site}`,
     enforce: 'pre',
     configResolved(c) {
       serving = c.command === 'serve';
-      dir = serving ? 'engine/pkg' : enginePath();
-      if (!dir) c.logger.warn('moga: engine/pkg is not built, so this build draws no TSX in the tab (build it: node scripts/engine-wasm.ts)');
+      dir = serving ? pkg.dir : pkgPath(pkg);
+      if (!dir) c.logger.warn(`moga: ${pkg.dir} is not built, so this build ${pkg.missing}`);
     },
     resolveId(source) {
-      if (source !== ENGINE_IMPORT) return null;
-      return { id: `/${dir ?? 'engine/pkg'}/moga_gpu.js`, external: true };
+      if (source !== pkg.url) return null;
+      return { id: `/${dir ?? pkg.dir}/${pkg.files[0]}`, external: true };
     },
     configureServer(s) {
-      s.middlewares.use('/engine/pkg', (req, res, next) => {
-        const f = path.join(ENGINE_PKG, path.basename((req.url ?? '').split('?')[0]!));
+      s.middlewares.use(`/${pkg.dir}`, (req, res, next) => {
+        const f = path.join(abs, path.basename((req.url ?? '').split('?')[0]!));
         if (!fs.existsSync(f)) return next();
         res.setHeader('content-type', f.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
         fs.createReadStream(f).pipe(res);
@@ -173,7 +205,7 @@ function enginePkg({ emit }: { emit: boolean }): Plugin {
     },
     generateBundle() {
       if (!emit || serving || !dir) return;
-      for (const f of ENGINE_FILES) this.emitFile({ type: 'asset', fileName: `${dir}/${f}`, source: fs.readFileSync(path.join(ENGINE_PKG, f)) });
+      for (const f of pkg.files) this.emitFile({ type: 'asset', fileName: `${dir}/${f}`, source: fs.readFileSync(path.join(abs, f)) });
     },
   };
 }
@@ -486,6 +518,14 @@ function uatHubGuard(): Plugin {
   };
 }
 
+const engineDir = pkgPath(ENGINE_PKG);
+const engineBuild = engineDir && {
+  path: `/${engineDir}/moga_gpu_bg.wasm`,
+  digest: createHash('sha256')
+    .update(fs.readFileSync(path.join(repo, ENGINE_PKG.dir, 'moga_gpu_bg.wasm')))
+    .digest('hex'),
+};
+
 export default defineConfig({
   root: web,
   tsconfig: TSCONFIG,
@@ -509,10 +549,12 @@ export default defineConfig({
   plugins: [
     uatHubGuard(),
     stagePage(),
+    engineStagePage(),
     prebuiltComponents(),
     prebuiltDeckStage(),
     relayDev(),
-    enginePkg({ emit: true }),
+    wasmPkg(ENGINE_PKG, { emit: true }),
+    wasmPkg(DENOISE_PKG, { emit: true }),
     tabModules(),
     nodePolyfills({
       // zlib: pngjs's sync read and write (ops/ink.ts trimStills, thumbs, placeholders) need it in the tab too
@@ -523,7 +565,7 @@ export default defineConfig({
   ],
   // Node's import.meta.dirname (ops/project.ts, ops/taste.ts, ops/projects.ts) is undefined in a browser; here it is the
   // module's folder in the site, as Node gives it on the desktop
-  define: { 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
+  define: { 'import.meta.env.MOGA_ENGINE_BUILD': JSON.stringify(engineBuild), 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
   server: { fs: { allow: [repo] } },
   // the Studio's preview frame has an opaque origin (NSH sandboxes web views): it loads the stage's files with CORS
   preview: {
@@ -538,7 +580,8 @@ export default defineConfig({
       uatHubGuard(),
       prebuiltComponents(),
       prebuiltDeckStage(),
-      enginePkg({ emit: false }),
+      wasmPkg(ENGINE_PKG, { emit: false }),
+      wasmPkg(DENOISE_PKG, { emit: false }),
       tabModules(),
       nodePolyfills({
         include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'],
@@ -555,6 +598,7 @@ export default defineConfig({
         boot: path.join(web, 'src/boot.ts'),
 
         stage: path.join(web, 'stage.html'),
+        'engine-stage': path.join(web, 'engine-stage.html'),
         engine: path.join(web, 'engine.html'),
         sw: path.join(web, 'src/sw.ts'),
       },

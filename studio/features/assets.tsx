@@ -13,6 +13,7 @@ import { Picker, SplitButton } from '../ui/select';
 import type { Example } from '../api';
 import { examples, playing } from '../store';
 import { sounding, toggleSound } from './listen';
+import { TranscribeJobs } from './transcribe-jobs';
 import { openTokens } from './tokens';
 import { OnlinePane } from './online';
 
@@ -61,7 +62,8 @@ import {
   shown as libraryShown,
 } from './assets-library';
 export { type Imported, browse, hideDemoRows, libraryRows, libraryView, localDetail, setView, showDemoRows } from './assets-library';
-import { openFormat } from './format';
+import { withKeys } from '../key-store';
+import { openNewComposition } from './format';
 import { phone } from './phone-mode';
 import { secondPress } from './double-press';
 import { togglesOne } from '../ui/held';
@@ -629,11 +631,18 @@ export function AssetsPane() {
           />
           <ExportPicked rows={pickedRows()} />
           <View class="flex-1" />
-          <IconButton icon="layers-plus" label={tr('preview.new_composition')} onPress={() => openFormat('new')} testID="new-composition" />
+          <IconButton
+            icon="layers-plus"
+            label={tr('preview.new_composition')}
+            hint={withKeys(tr('preview.new_composition'), 'new-composition')}
+            onPress={openNewComposition}
+            testID="new-composition"
+          />
           <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => void makeFolder()} testID="new-folder" />
         </View>
         <ActiveFilters toggle={toggle} />
       </View>
+      <TranscribeJobs />
       {/* the way back out of a folder; at the top there is nothing to show: the project's name is the window's, and its
         settings are the 工程 menu's (project-settings.tsx) */}
       <If when={!onHub() && !!folder()}>

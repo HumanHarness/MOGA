@@ -6,6 +6,9 @@ import { Icon } from '../ui/icon';
 import { PickMode, pickMode } from './pick-mode';
 import { PickTool, pickTool } from './preview-pick';
 import { PickLabels, pickLabels } from './pick-labels';
+import { AxisSpaceSwitch, axisSpace } from './axis-space';
+import { seeing, viewable } from './viewpoint';
+import { ViewpointSwitch } from './viewpoint-view';
 
 import { CameraTools, cameraTool, hasCamera } from './camera-tool';
 
@@ -22,7 +25,14 @@ function Section(props: { title: string; children: JSX.Element }) {
 
 export function PreviewTools(props: { on: boolean; compact?: boolean }) {
   const open = signal(false);
-  const lit = () => open() || pickMode() === 'add' || pickTool() === 'lasso' || !pickLabels() || !['select', 'pen', 'shape'].includes(cameraTool());
+  const lit = () =>
+    open() ||
+    pickMode() === 'add' ||
+    pickTool() === 'lasso' ||
+    !pickLabels() ||
+    axisSpace() === 'local' ||
+    seeing() !== 'camera' ||
+    !['select', 'pen', 'shape'].includes(cameraTool());
   return (
     <View class="flex-row items-center gap-(--space-2)" testID="preview-tools-inline">
       <View>
@@ -69,6 +79,11 @@ export function PreviewToolOptions(props: { on: boolean; folded?: boolean }) {
           <CameraTools on={props.on} camera />
         </Section>
       </If>
+      <If when={viewable()}>
+        <Section title={tr('preview.viewpoint')}>
+          <ViewpointSwitch />
+        </Section>
+      </If>
       <If when={props.on}>
         <Section title={tr('preview.tools_click')}>
           <PickMode words />
@@ -78,6 +93,9 @@ export function PreviewToolOptions(props: { on: boolean; folded?: boolean }) {
         </Section>
         <Section title={tr('preview.tools_labels')}>
           <PickLabels words />
+        </Section>
+        <Section title={tr('preview.tools_axes')}>
+          <AxisSpaceSwitch />
         </Section>
       </If>
     </View>

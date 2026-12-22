@@ -5,7 +5,14 @@
 //!
 //!   { op: "font", family?, ranges: [[first, last], …], weight?, italic? } + the face's bytes   → {}
 //!   { op: "faces", css }                       → [CssFace, …]: the faces a stylesheet declares (fonts::faces_in)
-//!   { op: "load", entry, files: { path: text } } → the compile's output: { diagnostics, editable, params? }
+//!   { op: "load", entry, files: { path: text }, tune? } → the compile's output: { diagnostics, params? }; the spans
+//!                                              of the source an editor can set in place are kept for `editable`.
+//!                                              `tune: true`: the source is the last load's with values set in
+//!                                              place (runtime/engine-tune.ts), so that load's spans stay
+//!   { op: "tune", over: { id: { prop: value } } | null } → true if applied to the compiled composition,
+//!                                              false if the host needs to compile. Each replaces the last.
+//!   { op: "editable", props: [[id, prop], …] } → [Editable, …]: the spans the last load (not a tune) keeps of each
+//!                                              element's prop, fixed (`id/prop`) or keyed (`id/prop/keys/…`)
 //!   { op: "meta" }                             → { width, height, rate: { num, den }, frames, duration } or null
 //!   { op: "sounds" }                           → { sounds: [Sound, …] }: what the loaded
 //!                                              composition plays, on the film's clock (moga_format::sounds), as
@@ -16,15 +23,24 @@
 //!                                              `width` (less than the frame's), shrunk on the GPU to that width and
 //!                                              its height in proportion before it is read (a cover, ops/covers.ts);
 //!                                              `ground: false` leaves the composition's background out (transparent)
-//!   { op: "planes", at }                       → { width, height, layout: "nv12" } + the frame as an export encodes it:
+//!   { op: "planes", at, size? }                → { width, height, layout: "nv12" } + the frame as an export encodes it:
 //!                                              BT.709 Y′CbCr, limited range, Y then CbCr interleaved at half size, rows
-//!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs
+//!                                              packed (crate::encode::Convert); what the browser's export hands WebCodecs;
+//!                                              with `size` ([width, height], even), drawn at that size (a render's scale)
 //!   { op: "drawList", frame } / { op: "pixelsList", frame }: the same for a display list (engine/display-list.ts)
 //!   { op: "boxes", at, ids: [id] }             → core/preview-boxes.ts `PreviewBox[]`
-//!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha }, …]: what is drawn under the point, front
-//!                                              to back, as `shown` leaves it, each with the elements holding it
-//!                                              (innermost first) and how opaque it is there (moga_format::boxes::hit)
+//!   { op: "hit", at, x, y }                    → [{ ids: [id, …], alpha, point? }, …]: what is drawn under the point,
+//!                                              front to back, as `shown` leaves it, each with the elements holding it
+//!                                              (innermost first), how opaque it is there and, when the camera filming
+//!                                              sees it, the point of it there in that camera's space, [x, y, z]
+//!                                              (moga_format::boxes::hit)
 //!   { op: "values", at, wants: [{ id, attr }] } → [value or null, …], in the order asked
+//!   { op: "viewpoint", viewpoint: { eye, axes, lens } | null } → {}: the composition loaded drawn, measured and hit
+//!                                              from the Studio's viewpoint in place of its cameras, until null or the
+//!                                              next load (moga_format::format::Viewpoint, #1769)
+//!   { op: "cameraPoses", frames: [n, …] }    → { width, height, frames, active: [id | null], cameras: [{ id, poses:
+//!                                              [{ eye, axes, lens, zoom, roll }] }] }: where each camera of the
+//!                                              composition stands at each frame (its frustum and path in a viewpoint)
 //!   { op: "clip", src, times: [s, …], end }  → {}: a video clip the host decodes itself (the web's WebCodecs driver),
 //!                                              with each frame's time in presentation order (media::Media::feed)
 //!   { op: "frame", src, index, width, height, ycbcr? } + bytes → {}: frame `index` of such a clip, decoded: RGBA,
@@ -39,8 +55,15 @@
 //!   { op: "working", fromBt709 } → {}: the project's working space, BT.709's linear RGB to its own (3×3, rows), or
 //!                                              null for BT.709's; frames drawn after are drawn in it
 //!   { op: "interpret", src, colour } → {}: what the file was recorded in when its tags do not say, a colour
-//!                                              interpretation's id (colour::camera, such as "slog3-sgamut3cine"), or
-//!                                              null to go by its tags again; its frames are asked for again
+//!                                              interpretation's id (colour::camera, such as "slog3-sgamut3cine"),
+//!                                              "ocio:" and a space of the project's colour configuration, or null to
+//!                                              go by its tags again; its frames are asked for again
+//!   { op: "colourConfig", config, working, paths, lengths } + the files' bytes one after another → {}: the
+//!                                              project's colour configuration for an engine that reads no files (the
+//!                                              web's), as ops/colour-config.ts bundles it: the config's text (`config`)
+//!                                              and the files it uses, by their paths from its folder; `working` the
+//!                                              space its conversions end in. config null: MOGA's built-in colour
+//!                                              management. Fails with the config's own fault when it does not load
 //!   { op: "sound", src } + samples → {}: a sound file the host decoded, stereo 32-bit floats at 48 kHz, interleaved,
 //!                                              little-endian (none for a video with no sound of its own)
 //!   { op: "mix", sounds: [Sound, …], from, len } → { frames } + the mix of those sounds over the film's seconds
@@ -175,6 +198,14 @@ pub enum Request {
     Load {
         entry: String,
         files: HashMap<String, String>,
+        #[serde(default)]
+        tune: bool,
+    },
+    Tune {
+        over: Option<Value>,
+    },
+    Editable {
+        props: Vec<(String, String)>,
     },
     Meta,
     Sounds,
@@ -199,6 +230,9 @@ pub enum Request {
     },
     Planes {
         at: At,
+        /// the film's size when not the composition's (a render's scale), even sides: the frame drawn at it
+        #[serde(default)]
+        size: Option<[u32; 2]>,
     },
     DrawList {
         frame: Frame,
@@ -206,6 +240,8 @@ pub enum Request {
     PixelsList {
         frame: Frame,
     },
+    /// Where the elements named are drawn at `at` (`boxes.rs` PreviewBox); one in depth also says how it is seen and
+    /// moved (`depth`, for the preview's axis handles).
     Boxes {
         at: At,
         ids: Vec<String>,
@@ -218,6 +254,12 @@ pub enum Request {
     Values {
         at: At,
         wants: Vec<Want>,
+    },
+    Viewpoint {
+        viewpoint: Option<format::Viewpoint>,
+    },
+    CameraPoses {
+        frames: Vec<i64>,
     },
     Clip {
         #[serde(default)]
@@ -253,10 +295,24 @@ pub enum Request {
         held: bool,
     },
     /// What a file was recorded in when its tags do not say: a colour interpretation's id (`colour::camera`, such as
-    /// `slog3-sgamut3cine`), or none to go by its tags again. `src` as the film names the file.
+    /// `slog3-sgamut3cine`), `ocio:` and a space of the project's colour configuration, or none to go by its tags
+    /// again. `src` as the film names the file.
     Interpret {
         src: String,
         colour: Option<String>,
+    },
+    /// The project's colour configuration, for an engine that reads no files: the config's text and the files it
+    /// uses (by their paths from its folder, their bytes one after another in the request's), and the working space
+    /// its conversions end in. None for MOGA's built-in colour management.
+    #[serde(rename = "colourConfig")]
+    ColourConfig {
+        config: Option<String>,
+        #[serde(default)]
+        working: String,
+        #[serde(default)]
+        paths: Vec<String>,
+        #[serde(default)]
+        lengths: Vec<u32>,
     },
     /// The project's working space (docs/decisions/colour.md#working-space-ocio): BT.709's linear RGB to its own, a
     /// 3×3 matrix by rows, worked out by the host from the project's colour configuration; none for BT.709's own.
@@ -298,6 +354,12 @@ pub enum Request {
         #[serde(default)]
         from: f64,
         len: f64,
+        /// the composition's master, applied to the whole mix (crate::loudness::master)
+        #[serde(default)]
+        master: crate::sounds::Master,
+        /// answer the mix's loudness too (crate::loudness::measure), after its master
+        #[serde(default)]
+        measure: bool,
     },
     Outside {
         key: String,
@@ -342,7 +404,8 @@ pub enum Step {
     Show(Frame),
     /// read back, at the width asked when it is smaller than the frame's
     Read(Frame, Option<u32>),
-    Planes(Frame),
+    /// drawn at the size asked when there is one ([`planes`])
+    Planes(Frame, Option<(u32, u32)>),
 }
 
 /// Everything the engine keeps between requests that is not the GPU: the faces, the composition loaded, solo and hide.
@@ -353,10 +416,15 @@ pub struct Session {
     /// the composition loaded (`load`), or one a host compiled on a thread of its own and set here (the Studio's
     /// native preview, studio/ext/moga-native/src/stage.rs)
     pub comp: Option<Comp>,
+    /// Values replaced in memory since the last load. A source compiled with edits cannot be restored this way.
+    tuned: Option<Vec<format::Tuned>>,
     solo: Vec<String>,
     hidden: Vec<String>,
     /// sounds the host decoded (`sound`), by src: interleaved stereo at crate::mix::RATE
     sounds: HashMap<String, Vec<f32>>,
+    /// the spans of the last load's source an editor can set in place (`editable`): asked for by prop rather than
+    /// answered whole with the load, where a composition keyed at every frame has hundreds of thousands
+    editable: Vec<format::Editable>,
 }
 
 /// Pixels handed in, rows packed, as a picture.
@@ -432,7 +500,39 @@ fn pixels(
     ))
 }
 
+/// Sets every element's values of a tune (`over`: by element id and prop) in place in `comp`, or none: None when one
+/// cannot be set that way, with `comp` as it was.
+pub fn tune_in_place(comp: &mut Comp, over: &Value) -> Option<Vec<format::Tuned>> {
+    let mut done = vec![];
+    for (id, props) in over.as_object()? {
+        let values: Option<Vec<(&str, &Value)>> = props
+            .as_object()
+            .map(|p| p.iter().map(|(k, v)| (k.as_str(), v)).collect());
+        match values.and_then(|v| comp.tune(id, &v)) {
+            Some(t) => done.push(t),
+            None => {
+                for t in done.into_iter().rev() {
+                    comp.untune(t);
+                }
+                return None;
+            }
+        }
+    }
+    Some(done)
+}
+
 impl Session {
+    /// The fingerprint of what later frames draw ([`crate::changed::Fingerprint`]): the composition loaded, with
+    /// what solo and hide leave out. None with no composition.
+    pub fn fingerprint(&self) -> Option<crate::changed::Fingerprint> {
+        let comp = self.comp.as_ref()?;
+        Some(crate::changed::Fingerprint::of(
+            comp,
+            &self.solo,
+            &self.hidden,
+        ))
+    }
+
     pub fn new(device_fonts: bool) -> Self {
         let mut painter = Painter::new(device_fonts);
         // pictures and clips: natively opened from the working folder; on the web asked of the host (`wants`)
@@ -441,9 +541,11 @@ impl Session {
             painter,
             handed: Default::default(),
             comp: None,
+            tuned: None,
             solo: vec![],
             hidden: vec![],
             sounds: HashMap::new(),
+            editable: vec![],
         }
     }
 
@@ -486,10 +588,50 @@ impl Session {
                 json!({})
             }
             Request::Faces { css } => json!(crate::fonts::faces_in(&css)),
-            Request::Load { entry, files } => {
+            Request::Load { entry, files, tune } => {
                 let mut out = format::compile_files(&entry, &|p| files.get(p).cloned());
                 self.comp = out.comp.take();
-                serde_json::to_value(&out).map_err(|e| e.to_string())?
+                self.tuned = (!tune).then(Vec::new);
+                let editable = std::mem::take(&mut out.editable);
+                if !tune {
+                    self.editable = editable;
+                }
+                let mut answer = serde_json::to_value(&out).map_err(|e| e.to_string())?;
+                if let Some(o) = answer.as_object_mut() {
+                    o.remove("editable");
+                }
+                answer
+            }
+            Request::Tune { over } => {
+                let comp = self.comp.as_mut().ok_or("no source loaded")?;
+                let Some(tuned) = &mut self.tuned else {
+                    return Ok(Step::Done(json!(false)));
+                };
+                for old in tuned.drain(..).rev() {
+                    comp.untune(old);
+                }
+                match over {
+                    None => json!(true),
+                    Some(values) => match tune_in_place(comp, &values) {
+                        Some(next) => {
+                            *tuned = next;
+                            json!(true)
+                        }
+                        None => json!(false),
+                    },
+                }
+            }
+            Request::Editable { props } => {
+                let of = |e: &format::Editable| {
+                    props.iter().any(|(id, prop)| {
+                        e.path
+                            .strip_prefix(id.as_str())
+                            .and_then(|r| r.strip_prefix('/'))
+                            .and_then(|r| r.strip_prefix(prop.as_str()))
+                            .is_some_and(|r| r.is_empty() || r.starts_with("/keys/"))
+                    })
+                };
+                json!(self.editable.iter().filter(|e| of(e)).collect::<Vec<_>>())
             }
             Request::Meta => match &self.comp {
                 Some(c) => json!({
@@ -519,7 +661,9 @@ impl Session {
                 }
                 return Ok(Step::Read(frame, width));
             }
-            Request::Planes { at } => return Ok(Step::Planes(self.frame_at(at)?)),
+            Request::Planes { at, size } => {
+                return Ok(Step::Planes(self.frame_at(at)?, size.map(|[w, h]| (w, h))));
+            }
             Request::DrawList { frame } => return Ok(Step::Show(frame)),
             Request::PixelsList { frame } => return Ok(Step::Read(frame, None)),
             Request::Boxes { at, ids } => {
@@ -594,13 +738,32 @@ impl Session {
                 json!({})
             }
             Request::Interpret { src, colour } => {
-                let colour = colour
-                    .map(|id| {
-                        crate::colour::Source::interpret(&id)
-                            .ok_or_else(|| format!("no colour interpretation {id}"))
-                    })
-                    .transpose()?;
-                self.media().interpret(&src, colour);
+                if let Some(id) = &colour
+                    && !id.starts_with(crate::colour::CONFIG_SPACE)
+                    && crate::colour::Source::interpret(id).is_none()
+                {
+                    return Err(format!("no colour interpretation {id}"));
+                }
+                self.media().interpret_id(&src, colour.as_deref());
+                json!({})
+            }
+            Request::ColourConfig {
+                config,
+                working,
+                paths,
+                lengths,
+            } => {
+                let config = match config {
+                    None => None,
+                    Some(text) => {
+                        use moga_format::ocio::{Config, json};
+                        let b = json::bundle(&text, &paths, &lengths, bytes.unwrap_or_default())?;
+                        let c = Config::load(&b)
+                            .map_err(|e| serde_json::to_string(&e).unwrap_or(e.message))?;
+                        Some((c, working))
+                    }
+                };
+                self.media().set_colour_config(config);
                 json!({})
             }
             Request::Picture {
@@ -628,19 +791,32 @@ impl Session {
                 self.sounds.insert(src, samples);
                 json!({})
             }
-            Request::Mix { sounds, from, len } => {
+            Request::Mix {
+                sounds,
+                from,
+                len,
+                master,
+                measure,
+            } => {
                 let mixed = crate::mix::mix(
                     &sounds,
                     |src| self.sounds.get(src).map(Vec::as_slice),
                     from,
                     len,
                 )?;
-                let Some(m) = mixed else {
+                let Some(mut m) = mixed else {
                     return Ok(Step::Done(json!({ "frames": 0 })));
                 };
+                let limited = crate::loudness::master(&mut m, &master);
                 let frames = m.len() / crate::mix::CHANNELS;
+                let mut said = json!({ "frames": frames });
+                if measure {
+                    said["loudness"] =
+                        serde_json::to_value(crate::loudness::measure(&m)).unwrap_or_default();
+                    said["limited"] = json!(limited);
+                }
                 return Ok(Step::Data(
-                    json!({ "frames": frames }),
+                    said,
                     m.iter().flat_map(|v| v.to_le_bytes()).collect(),
                 ));
             }
@@ -806,6 +982,14 @@ impl Session {
                         .collect(),
                 )
             }
+            Request::Viewpoint { viewpoint } => {
+                self.comp.as_mut().ok_or("no source loaded")?.viewpoint = viewpoint;
+                json!({})
+            }
+            Request::CameraPoses { frames } => {
+                serde_json::to_value(self.comp()?.camera_poses(&frames))
+                    .map_err(|e| e.to_string())?
+            }
         }))
     }
 
@@ -869,9 +1053,7 @@ impl Session {
         }
         let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
         let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
-        Ok(comp.with_lay(&mut self.painter, |measure| {
-            comp.frame_shown(t, &solo, &hidden, Some(measure))
-        }))
+        Ok(comp.frame_shown_lay(t, &solo, &hidden, &mut self.painter))
     }
 }
 
@@ -885,7 +1067,9 @@ pub async fn read(
     frame: &Frame,
     width: Option<u32>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
+    painter.draws_with(gpu);
     let (prims, _) = painter.paint(frame);
+    prims.whole()?;
     let (w, h) = (prims.width, prims.height);
     let target = gpu.target(w, h);
     gpu.draw_target(
@@ -910,15 +1094,18 @@ pub async fn read(
 
 /// Draws `frame` as [`read`] does and converts it into the planes an export encodes ([`crate::encode::Convert`], made
 /// the first time into `convert`, in the renderer's colour space): NV12, Y then CbCr, rows packed. Its size is the
-/// frame's, made even.
+/// frame's, or `size` when given: the frame drawn at it ([`Painter::paint_at`]), not drawn whole and resized.
 pub async fn planes(
     painter: &mut Painter,
     gpu: &mut Renderer,
     convert: &mut Option<crate::encode::Convert>,
     frame: &Frame,
+    size: Option<(u32, u32)>,
 ) -> Result<(u32, u32, Vec<u8>), String> {
     use crate::encode::{Convert, Layout, Planes};
-    let (prims, _) = painter.paint(frame);
+    painter.draws_with(gpu);
+    let (prims, _) = painter.paint_at(frame, size);
+    prims.whole()?;
     let (w, h) = (prims.width, prims.height);
     if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
         return Err(format!(
@@ -927,11 +1114,16 @@ pub async fn planes(
     }
     let working = gpu.draw_working(&prims);
     // made again when the project's working space changed since (its matrix is in the conversion)
-    if convert.as_ref().is_some_and(|c| c.working != gpu.working) {
+    if convert
+        .as_ref()
+        .is_some_and(|c| c.working != gpu.working || c.encoded != gpu.delivers_codes())
+    {
         *convert = None;
     }
-    let convert = convert
-        .get_or_insert_with(|| Convert::new(&gpu.device, gpu.output, &gpu.working, Layout::Nv12));
+    let encoded = gpu.delivers_codes();
+    let convert = convert.get_or_insert_with(|| {
+        Convert::new(&gpu.device, gpu.output, &gpu.working, Layout::Nv12, encoded)
+    });
     let layout = convert.planes;
     let (yf, uvf) = layout.formats();
     let (cw, ch) = layout.chroma(w, h);
@@ -971,7 +1163,7 @@ pub async fn planes(
 }
 
 /// Textures copied into one buffer to read back, each at rows padded to 256 bytes as wgpu copies them.
-struct Copy {
+pub(crate) struct Copy {
     buffer: wgpu::Buffer,
     /// each texture's offset in the buffer, its padded and packed row bytes, and its height
     parts: Vec<(u64, u32, u32, u32)>,
@@ -979,7 +1171,7 @@ struct Copy {
 
 impl Copy {
     /// Records the copies of `textures` (each with its bytes a pixel) on `enc`.
-    fn new(
+    pub(crate) fn new(
         device: &wgpu::Device,
         enc: &mut wgpu::CommandEncoder,
         textures: &[(&wgpu::Texture, u32)],
@@ -1020,7 +1212,7 @@ impl Copy {
     }
 
     /// The copies, once submitted, mapped and packed one after another, rows without padding.
-    async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
+    pub(crate) async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
         let (tx, rx) = futures_channel::oneshot::channel();
         self.buffer
             .slice(..)
@@ -1074,6 +1266,107 @@ mod tests {
     <Rect id="box" x={10} y={10} w={100} h={50} fill="#ff0000" />
   </Composition>
 );"##;
+
+    #[test]
+    fn preview_tunes_replace_one_another_and_end_at_the_next_load() {
+        let mut s = Session::new(false);
+        let load = |s: &mut Session, src: &str| {
+            done(ask(
+                s,
+                json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": src } }),
+            ));
+        };
+        let tune =
+            |s: &mut Session, over: Value| done(ask(s, json!({ "op": "tune", "over": over })));
+        let corner = |s: &mut Session| {
+            let at = json!({"frame": 0, "rate": {"num": 30, "den": 1}});
+            let b = done(ask(s, json!({"op": "boxes", "at": at, "ids": ["box"]})));
+            b[0]["quad"][0].clone()
+        };
+        load(&mut s, FILM);
+        let original = corner(&mut s);
+        assert_eq!(tune(&mut s, json!({"box": {"x": 110, "rotate": 45}})), true);
+        assert_ne!(corner(&mut s), original);
+        assert_eq!(tune(&mut s, json!({"box": {"x": 110}})), true);
+        let moved = corner(&mut s);
+        assert_eq!(
+            moved[0].as_f64().unwrap() - original[0].as_f64().unwrap(),
+            100.0
+        );
+        assert_eq!(moved[1], original[1]);
+        assert_eq!(
+            tune(&mut s, json!({"box": {"x": 80}, "missing": {"x": 20}})),
+            false
+        );
+        assert_eq!(corner(&mut s), original);
+        assert_eq!(tune(&mut s, json!({"box": {"scaleY": 2}})), true);
+        assert_eq!(tune(&mut s, Value::Null), true);
+        assert_eq!(corner(&mut s), original);
+        assert_eq!(tune(&mut s, json!({"box": {"x": 90}})), true);
+        load(&mut s, &FILM.replace("x={10}", "x={110}"));
+        assert_eq!(tune(&mut s, Value::Null), true);
+        assert_eq!(corner(&mut s), moved);
+    }
+
+    #[test]
+    fn a_load_keeps_its_editable_spans_for_the_props_asked() {
+        let mut s = Session::new(false);
+        let src = FILM.replace("x={10}", "x={[{ at: 0, value: 10 }, { at: 1, value: 40 }]}");
+        let out = done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": src } }),
+        ));
+        assert!(
+            out.get("editable").is_none(),
+            "the spans are asked for, not answered with the load"
+        );
+        let spans = |s: &mut Session, props: Value| {
+            done(ask(s, json!({ "op": "editable", "props": props })))
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    let (a, b) = (
+                        e["start"].as_u64().unwrap() as usize,
+                        e["end"].as_u64().unwrap() as usize,
+                    );
+                    format!("{}={}", e["path"].as_str().unwrap(), &src[a..b])
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(spans(&mut s, json!([["box", "y"]])), ["box/y=10"]);
+        assert_eq!(
+            spans(&mut s, json!([["box", "x"]])),
+            [
+                "box/x/keys/0/at=0",
+                "box/x/keys/0/value=10",
+                "box/x/keys/1/at=1",
+                "box/x/keys/1/value=40"
+            ]
+        );
+        // an element's id and a prop's name are matched whole
+        assert!(
+            spans(&mut s, json!([["bo", "y"], ["box", "h"]]))
+                .iter()
+                .all(|p| p.starts_with("box/h="))
+        );
+        // a tune of that source (values set in place) keeps the load's spans; another load brings its own
+        let tuned = src.replace("y={10}", "y={1000}");
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": tuned }, "tune": true }),
+        ));
+        assert_eq!(spans(&mut s, json!([["box", "y"]])), ["box/y=10"]);
+        done(ask(
+            &mut s,
+            json!({ "op": "load", "entry": "main.tsx", "files": { "main.tsx": FILM } }),
+        ));
+        assert!(
+            spans(&mut s, json!([["box", "x"]]))
+                .iter()
+                .all(|p| !p.contains("keys"))
+        );
+    }
 
     #[test]
     fn pixels_leave_the_ground_out_when_asked() {
@@ -1325,7 +1618,8 @@ mod tests {
         };
         assert_eq!(
             v,
-            json!({ "sounds": [{ "id": "a", "src": "a.wav", "at": 1.0, "dur": 3.0, "volume": 0.5 }] })
+            // `clock`: where the group's clock, which its volume's keys are on, starts on the film's
+            json!({ "sounds": [{ "id": "a", "src": "a.wav", "at": 1.0, "dur": 3.0, "volume": 0.5, "clock": 1.0 }] })
         );
         // as `mix` reads it
         let _: Vec<crate::mix::Sound> = serde_json::from_value(v["sounds"].clone()).unwrap();

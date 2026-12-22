@@ -5,6 +5,7 @@ import type { IconName, Tone } from '../ui/icon';
 import { DEFAULT_ICON, LOOK, kindLabel, type Label } from '../ui/labels';
 import { info, references, type Tab } from '../store';
 import { compositionIcon, compositionLabel, elementLook, type ElementLook } from './labels';
+import { tsxTabTitle } from './tsx-tab-title';
 import { layerFocusOf } from './layer-focus';
 
 export const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
@@ -72,7 +73,7 @@ export const tabTitle = (t: Pick<Tab, 'kind' | 'name' | 'compare' | 'market'>) =
           : t.kind === 'doc'
             ? docTitle(t.name)
             : t.kind === 'tsx'
-              ? t.name.slice(t.name.lastIndexOf('/') + 1).replace(/\.tsx$/, '')
+              ? tsxTabTitle(t.name, info()?.compositions)
               : t.name;
 
 /** A doc tab's title: a skill as its /name, a code file by its file name, a rule by its id. */

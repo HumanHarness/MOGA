@@ -449,7 +449,7 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
           !WRITES.has(name) || !within(i.projectDir, target)
             ? write()
             : i.record
-              ? await i.record({ path: path.relative(i.projectDir, target), ...said(args) }, write)
+              ? await i.record({ path: rel, ...said(args) }, write)
               : await exclusiveDir(i.projectDir, write);
         // a composition written answers what the compiler refuses in it (tsx-guard.ts)
         if (!check || !i.compiled) return { ok: true, text };
@@ -476,8 +476,10 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
   };
 }
 
-/** Two tool sources as one: MOGA's operations first, the file tools after. */
-export function joinTools(a: Tools, b: Tools): Tools {
+/** Two tool sources as one: MOGA's operations first, the file tools after. A name neither lists goes to `rest`: the
+ * first unless told otherwise (MOGA's MCP server answers load_tools in a chat, which it does not list, so the source
+ * that holds it is named when another goes first). */
+export function joinTools(a: Tools, b: Tools, rest: Tools = a): Tools {
   let owner = new Map<string, Tools>();
   return {
     async list() {
@@ -486,7 +488,7 @@ export function joinTools(a: Tools, b: Tools): Tools {
       const seen = new Set(x.map((t) => t.name));
       return [...x, ...y.filter((t) => !seen.has(t.name))];
     },
-    call: (name, input) => (owner.get(name) ?? a).call(name, input),
+    call: (name, input) => (owner.get(name) ?? rest).call(name, input),
     close() {
       a.close();
       b.close();

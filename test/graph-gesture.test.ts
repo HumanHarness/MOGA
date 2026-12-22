@@ -6,9 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { build } from 'esbuild';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { addNode, deleteNodes, graphOf, linkNodes, setDrawn, unlinkNodes, type NodeEdit } from '../core/node-edits.ts';
+import { addNode, broken, chainAfter, deleteNodes, graphOf, linkNodes, setDrawn, unlinkNodes, type NodeEdit } from '../core/node-edits.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import {
   COMP_ATTRS,
@@ -17,9 +18,11 @@ import {
   compUnlinkAsk,
   ADD_ALONE,
   ADD_TAKING,
+  dragSession,
   edgePan,
   GESTURE,
   gestures,
+  insertAsk,
   linkAsk,
   movedTo,
   newId,
@@ -32,7 +35,7 @@ import {
   wireChoices,
   type Gesture,
 } from '../studio/features/graph-gesture.ts';
-import { compLayers, layerGraph } from '../studio/features/graph-model.ts';
+import { BOX_W, boxHeight, compLayers, layerGraph, splicePlaces } from '../studio/features/graph-model.ts';
 
 const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
 const layers = fs
@@ -55,6 +58,7 @@ function apply(layer: TsxEl, e: NodeEdit) {
   if (e.edit === 'drawn') return setDrawn(layer, e.node, e.drawn);
   if (e.edit === 'add') return addNode(layer, e.node, e.inputs);
   if (e.edit === 'delete') return deleteNodes(layer, e.nodes);
+  if (e.edit === 'order' && 'after' in e) return chainAfter(layer, e.node, e.after);
   throw new Error(`not sent by the graph view: ${e.edit}`);
 }
 
@@ -237,5 +241,191 @@ test('every fixture: each right-click choice is an edit the layer takes, and eac
             );
         }
     }
+  }
+});
+
+test('Escape ends the drag once, ignores a late release and leaves the next drag usable', () => {
+  let escape: (() => void) | undefined;
+  const finishes: boolean[] = [];
+  const hand = dragSession(
+    (cancel) => {
+      escape = cancel;
+      return () => {
+        escape = undefined;
+      };
+    },
+    (cancelled) => finishes.push(cancelled),
+  );
+  hand.start();
+  escape!();
+  assert.equal(hand.active(), false);
+  assert.equal(escape, undefined);
+  hand.release();
+  hand.cancel();
+  assert.deepEqual(finishes, [true]);
+  hand.start();
+  hand.release();
+  assert.equal(escape, undefined);
+  assert.deepEqual(finishes, [true, false]);
+});
+
+test('a short wire makes room through the next boxes, leaving the source and other rows in place', () => {
+  const layer = layers.find(({ name }) => name === 'layers.tsx title')!.l;
+  const boxes = layerGraph(layer, null).boxes;
+  const source = boxes.find((b) => b.id === 'title-draw')!;
+  const node = 'title-glow';
+  const row = [node, 'title-shadow', 'title-out'];
+  const next = boxes.map((b) => (b.id === 'title-out' ? { ...b, x: source.x + 2 * (BOX_W + 40) } : b));
+  const other = { ...source, id: 'other', x: source.x + BOX_W, y: source.y + 2 * Math.max(...boxes.map(boxHeight)) };
+  const changes = splicePlaces({ ...layerGraph(layer, null), boxes: [...next, other] }, node, source.id, { x: source.x + BOX_W / 2, y: source.y });
+  assert.deepEqual(Object.keys(changes), row);
+  let x = source.x;
+  for (const id of row) {
+    assert.ok(changes[id]!.x >= x + BOX_W);
+    x = changes[id]!.x;
+  }
+  assert.deepEqual(splicePlaces({ ...layerGraph(layer, null), boxes: next }, node, source.id, { x: x + BOX_W, y: source.y }), {});
+});
+
+test('every fixture: an effect let go over each wire moves into the chain there, or the wire takes none', () => {
+  let moved = 0;
+  for (const { name, l } of layers) {
+    const g = layerGraph(l, null);
+    for (const e of graphOf(l).effects)
+      for (const w of g.wires) {
+        const ask = insertAsk(l, e.id, w);
+        if (!ask) continue;
+        const done = apply(l, ask.edit);
+        assert.ok(done.ok, `${name} ${e.id} onto ${w.from}→${w.to}`);
+        if (!done.ok) continue;
+        moved++;
+        assert.deepEqual(broken(done.layer), [], `${name} ${e.id} onto ${w.from}→${w.to}`);
+        // it now takes what the wire came from
+        const now = done.layer.children.find((c) => c.id === e.id)!;
+        assert.match(now.attrs.in!, new RegExp(`['"]${w.from}['"]`));
+      }
+    // a shape never goes into the chain
+    for (const n of graphOf(l).nodes) for (const w of g.wires) assert.equal(insertAsk(l, n.id, w), null);
+  }
+  assert.ok(moved > 0, 'some effect moved along a chain');
+});
+
+test('seed 2292: mount, grant, move, Escape, blur, terminate, release, unmount and late release', () => {
+  const actions = ['mount', 'grant', 'move', 'escape', 'blur', 'terminate', 'release', 'unmount', 'late'] as const;
+  let seed = 2292;
+  let bindings = 0;
+  let writes = 0;
+  let expected = 0;
+  let moved = false;
+  let held = false;
+  let hand: ReturnType<typeof dragSession> | undefined;
+  let stale: (() => void) | undefined;
+  let escape: (() => void) | undefined;
+  const mount = () =>
+    dragSession(
+      (cancel) => {
+        bindings++;
+        escape = cancel;
+        return () => {
+          bindings--;
+          escape = undefined;
+        };
+      },
+      (cancelled) => {
+        if (!cancelled && moved) writes++;
+      },
+    );
+  for (let step = 0; step < 5000; step++) {
+    seed = (seed * 16807) % 2147483647;
+    const action = actions[seed % actions.length]!;
+    if (action === 'mount') hand ??= mount();
+    else if (action === 'late') stale?.();
+    else if (hand) {
+      if (action === 'grant') {
+        if (!held) moved = false;
+        held = true;
+        hand.start();
+      } else if (action === 'move') {
+        if (hand.active()) moved = true;
+      } else {
+        if (action === 'release') {
+          if (held && moved) expected++;
+          hand.release();
+        } else if (action === 'escape') escape?.();
+        else hand.cancel();
+        held = false;
+        if (action === 'unmount') {
+          stale = hand.release;
+          hand = undefined;
+        }
+      }
+    }
+    assert.equal(bindings, Number(held), `step ${step} ${action}`);
+    assert.equal(writes, expected);
+    assert.equal(hand?.active() ?? false, held);
+  }
+  hand?.cancel();
+  assert.equal(bindings, 0);
+  assert.ok(expected > 0);
+});
+
+test('the mounted drag restores edge pan, releases Escape and ignores late events on every cancellation path', async () => {
+  // Run the Studio responder with a headless host for focus, cleanup and keys.
+  const bundle = await build({
+    stdin: {
+      contents: "export { drag, gestureNow } from './graph-surface.tsx'; export { unmount, keys } from 'nsh';",
+      resolveDir: path.join(import.meta.dirname, '../studio/features'),
+    },
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'node',
+    tsconfigRaw: {},
+    plugins: [
+      {
+        name: 'headless-graph',
+        setup(builder) {
+          builder.onResolve({ filter: /^(nsh|\.\.\/(scope|ui\/(zoom|cursors)))$/ }, () => ({ path: 'host', namespace: 'host' }));
+          builder.onLoad({ filter: /.*/, namespace: 'host' }, () => ({
+            contents: `
+            let dispose;
+            export const cleanup = f => dispose = f, unmount = () => dispose();
+            export const keys = new Set(), keymap = { bind(k, f) { keys.add(f); return () => keys.delete(f); } };
+            export const scoped = x => Object.assign(() => x, { set: v => x = v });
+            export const signal = scoped, inContent = e => e, dragCursor = () => {}, View = () => {};
+          `,
+          }));
+        },
+      },
+    ],
+  });
+  const { drag, gestureNow, unmount, keys } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0]!.contents).toString('base64'));
+  for (const reason of ['blur', 'unmount', 'terminate', 'escape']) {
+    let pan = { x: 20, y: 20 };
+    let focused = false;
+    const events: string[] = [];
+    const { props } = drag({ pan: () => pan, zoom: () => 1, size: () => ({ width: 400, height: 400 }), setPan: (p: typeof pan) => (pan = p) }, 'moving', {
+      near: () => ({ x: 350, y: 50 }),
+      move: () => events.push('move'),
+      end: () => events.push('end'),
+      cancel: () => events.push('cancel'),
+    });
+    props.ref({ focus: () => (focused = true) });
+    props.onResponderGrant({ pageX: 10, pageY: 10 });
+    props.onResponderMove({ pageX: 60, pageY: 10 });
+    assert.ok(focused && pan.x > 20);
+    assert.equal(keys.size, 1);
+    events.length = 0;
+    if (reason === 'blur') props.onBlur();
+    if (reason === 'unmount') unmount();
+    if (reason === 'terminate') props.onResponderTerminate();
+    if (reason === 'escape') for (const cancel of keys) cancel();
+    props.onResponderMove({ pageX: 65, pageY: 10 });
+    props.onResponderRelease();
+    if (reason !== 'unmount') unmount();
+    assert.deepEqual(events, ['cancel'], reason);
+    assert.deepEqual(pan, { x: 20, y: 20 });
+    assert.equal(keys.size, 0);
+    assert.equal(gestureNow(), 'idle');
   }
 });

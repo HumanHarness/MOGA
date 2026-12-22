@@ -1,6 +1,8 @@
 // look: what an agent sees of a composition, asset, reference, picture, video or component as one image: one frame,
 // the frames at a list of times, or a grid over a stretch, each tile with its time under it.
+import { lookOf, type Look } from '../input-look.ts';
 import crypto from 'node:crypto';
+import { stillView } from '../colour-views.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stillOf } from '../media-read.ts';
@@ -36,14 +38,14 @@ const gridFor = (n: number): [number, number] => {
 const spread = (from: number, to: number, n: number) =>
   n === 1 ? [Math.round((from + to) / 2)] : [...new Set(Array.from({ length: n }, (_, k) => Math.round(from + ((to - from) * k) / (n - 1))))];
 type Region = { x: number; y: number; w: number; h: number };
-type TabStill = (file: string, out: string, o?: { colour?: string; t?: number; region?: Region; crop?: boolean }) => Promise<string>;
+type TabStill = (file: string, out: string, o?: { look?: Look; t?: number; region?: Region; crop?: boolean }) => Promise<string>;
 /** The tab decodes pictures and video frames itself (web/src/render.ts mediaStill); the desktop asks ffmpeg. */
 const tabStill = (ctx: Context): TabStill | undefined => (ctx.renderer as { mediaStill?: TabStill }).mediaStill?.bind(ctx.renderer);
 /** A reference video's frame at t (seconds) written to out, its region boxed or (crop) cut out, on either target. */
 export async function referenceStill(ctx: Context, ref: string, t: number, out: string, o: { region?: Region; crop?: boolean } = {}): Promise<string> {
   const tab = tabStill(ctx);
   return tab
-    ? tab(referenceFile(ctx.project.dir, ref), out, { t, ...o, colour: colourAt(ctx.project.dir, ref) })
+    ? tab(referenceFile(ctx.project.dir, ref), out, { t, ...o, look: await lookOf(ctx.project.dir, colourAt(ctx.project.dir, ref)) })
     : referenceFrame(ctx.project.dir, ref, t, out, o);
 }
 
@@ -59,14 +61,14 @@ export const REFERENCE_FRAME = rpcOperation('reference_frame', {
       const file = path.resolve(dir, i.picture);
       if (!file.startsWith(path.resolve(dir, 'media') + path.sep) || mediaKind(file) !== 'image' || !fs.existsSync(file))
         throw coded('media/missing', { name: i.picture }, `no picture "${i.picture}" under media/`);
-      const colour = colourAt(dir, i.picture);
+      const look = await lookOf(dir, colourAt(dir, i.picture));
       const key = crypto
         .createHash('sha256')
-        .update(JSON.stringify([file, fs.statSync(file).mtimeMs, colour]))
+        .update(JSON.stringify([file, fs.statSync(file).mtimeMs, look?.key]))
         .digest('hex');
       const out = path.join(ctx.outDir, 'tmp', 'references', key + '.png');
       fs.mkdirSync(path.dirname(out), { recursive: true });
-      fs.writeFileSync(out, await stillOf({ file }, { format: 'png', colour }));
+      fs.writeFileSync(out, await stillOf({ file }, { format: 'png', look }));
       return { reference: i.picture, t: 0, file: rel(ctx, out) };
     }
     const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
@@ -81,7 +83,7 @@ export const REFERENCE_FRAME = rpcOperation('reference_frame', {
       'references',
       `${path.basename(ref)}-${crypto
         .createHash('sha256')
-        .update(JSON.stringify([ref, colourAt(dir, ref)]))
+        .update(JSON.stringify([ref, (await lookOf(dir, colourAt(dir, ref)))?.key]))
         .digest('hex')
         .slice(0, 16)}-${t.toFixed(3)}${region ? '-' + [region.x, region.y, region.w, region.h].map(Math.round).join('_') : ''}${i.crop ? '-crop' : ''}.png`,
     );
@@ -136,7 +138,10 @@ export async function look(
     name = path.basename(media);
     const file = path.join(ctx.outDir, 'tmp', 'look', `${name}.png`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, await stillOf({ file: path.join(ctx.project.dir, media) }, { format: 'png', colour: colourAt(ctx.project.dir, media) }));
+    fs.writeFileSync(
+      file,
+      await stillOf({ file: path.join(ctx.project.dir, media) }, { format: 'png', look: await lookOf(ctx.project.dir, colourAt(ctx.project.dir, media)) }),
+    );
     files = [{ frame: 0, t: 0, file }];
   } else if (ref) {
     // a reference: its own seconds (or frames), at t, across from/to, or across all of it
@@ -178,7 +183,9 @@ export async function look(
         ? [toFrame(ctx, tg, tg.t)]
         : (({ fromFrame, toFrame: end }) => spread(fromFrame, end - 1, n))(range(ctx, tg));
     name = (tg.asset || tg.composition) + langSuffix(i);
-    files = await ctx.renderer.stills(target(tg), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'look', name) });
+    // a reference picture: through the project's delivery view, as still and covers are
+    const view = await stillView(ctx.project, target(tg));
+    files = await ctx.renderer.stills(target(tg), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'look', name), ...(view ? { view } : {}) });
   }
   const span =
     files.length === 1
@@ -287,13 +294,17 @@ async function lookAgainst(ctx: Context, i: In) {
   const dir = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}`);
   let before: Still[], after: Still[];
   try {
+    // both through the delivery view the project has now, so only the composition's change shows
+    const view = await stillView(p, now);
     before = await ctx.renderer.stills({ composition: pin }, frames, {
       theme: i.theme,
       outDir: path.join(dir, 'before'),
+      ...(view ? { view } : {}),
     });
     after = await ctx.renderer.stills(now, frames, {
       theme: i.theme,
       outDir: path.join(dir, 'after'),
+      ...(view ? { view } : {}),
     });
   } finally {
     p.unpin(pin);

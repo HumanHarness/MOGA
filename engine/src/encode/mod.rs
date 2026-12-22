@@ -15,7 +15,7 @@
 //!   differ.
 //! - `ffmpeg` on Linux: the same pipe to ffmpeg's NVENC or VA-API encoder ([`ffmpeg::Ffmpeg::hardware`]).
 //! - `windows`: Media Foundation's sink writer (H.264, HEVC) through the GPU's hardware MFT (NVENC, Quick Sync, AMF),
-//!   fed planes read back to memory for now.
+//!   fed D3D11 textures on the GPU (`d3d11`), or planes read back to memory where wgpu cannot share them.
 //! - next: MediaCodec on Android.
 
 use std::path::{Path, PathBuf};
@@ -25,6 +25,8 @@ use crate::colour::Output;
 
 #[cfg(target_vendor = "apple")]
 pub mod apple;
+#[cfg(windows)]
+pub mod d3d11;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod faststart;
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,7 +36,7 @@ pub mod light;
 pub mod readback;
 pub mod sound;
 #[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests;
+pub(crate) mod tests;
 #[cfg(target_vendor = "apple")]
 mod timecode;
 #[cfg(not(target_arch = "wasm32"))]
@@ -162,15 +164,26 @@ pub struct Settings {
     /// picture as AAC, 48 kHz stereo, cut at the film's end (a shorter one ends early, silent after). None: a silent
     /// film.
     pub sound: Option<PathBuf>,
+    /// Number of pictures in a planned export. None for a stream whose end is unknown at open.
+    pub frame_count: Option<usize>,
+    /// The sound's AAC bitrate, kbps: 192 (a final render's) unless set; 128 for a draft (ops/encode.ts). Media
+    /// Foundation's AAC encoder takes 96, 128, 160 or 192 only and is given the nearest.
+    pub audio_kbps: u32,
     /// The colour space the film is written in and tagged with: BT.709 SDR (sRGB-encoded values, as the stage shows
     /// them) unless set. The frames handed to [`Encoder::frame`] must be drawn in it ([`crate::gpu::Renderer::output`]).
     pub colour: Output,
     /// The working space the frames were drawn in (`crate::gpu::Renderer::working`): BT.709's unless set.
     pub working: crate::colour::Working,
+    /// The frames already hold a display view's code values (`crate::gpu::Renderer::delivers_codes`,
+    /// docs/decisions/colour.md#views): they are written as they are, tagged as `colour`, with no output transform.
+    pub encoded: bool,
     /// 10 bits for an SDR HEVC film too (HDR and ProRes are always 10-bit).
     pub ten_bit: bool,
     /// Ask VideoToolbox to favour speed over quality for HEVC when supported.
     pub prioritize_speed: bool,
+    /// Threads a software encoder runs on: the export's share of the device's cores (`ops/cores.ts`, #2103). None:
+    /// the encoder's own choice (libx264's is 1.5 per core, past what the computer has beside anything else).
+    pub threads: Option<u32>,
 }
 
 impl Settings {
@@ -184,10 +197,14 @@ impl Settings {
             rate: Rate::Crf(18.0),
             keyframe: 2.0,
             sound: None,
+            frame_count: None,
+            audio_kbps: 192,
             colour: Output::Srgb,
             working: crate::colour::Working::BT709,
+            encoded: false,
             ten_bit: false,
             prioritize_speed: false,
+            threads: None,
         }
     }
 
@@ -331,6 +348,8 @@ pub struct Convert {
     pub planes: Layout,
     /// the working space the frames it converts were drawn in
     pub working: crate::colour::Working,
+    /// the frames are a display view's code values, converted to planes as they are
+    pub encoded: bool,
 }
 
 impl Convert {
@@ -339,11 +358,16 @@ impl Convert {
         colour: Output,
         working: &crate::colour::Working,
         planes: Layout,
+        encoded: bool,
     ) -> Self {
         let (kr, kb) = colour.primaries().luma();
         // nv12.wgsl Yuv, shared with the PQ meter.
         let mut params = [0.0f32; 20];
         params[..16].copy_from_slice(&colour.uniform(working));
+        // OutputColour.out.w: already the output's code values (colour.wgsl output_colour)
+        if encoded {
+            params[3] = 1.0;
+        }
         params[16..].copy_from_slice(&[
             kr as f32,
             kb as f32,
@@ -365,6 +389,7 @@ impl Convert {
             params,
             planes,
             working: *working,
+            encoded,
         }
     }
 
@@ -566,6 +591,7 @@ impl Encoder {
                 s.colour,
                 &s.working,
                 s.layout().unwrap_or(Layout::Nv12),
+                s.encoded,
             ),
             backend,
             light: (s.colour == Output::Pq).then(|| (light::Meter::new(device), s.path.clone())),

@@ -1,6 +1,7 @@
 // What one conversation turn takes and gives (DP8), shared by the engines and the loop they run API models with.
 import type { Usage } from '../ops/usage.ts';
 import type { ChatMode } from './modes.ts';
+import type { ComparisonSource } from '../core/history.ts';
 
 /** A tool as a source lists it, and the source: the MCP server, the file tools, an orchestrator's own (api-chat.ts). */
 export type Tool = { name: string; description?: string; inputSchema: unknown };
@@ -13,7 +14,10 @@ export type Tools = {
 };
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
-export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
+export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number; result?: KeptResult };
+/** What of a call's answer the conversation keeps (results.ts keptResult): only what the Studio replays from it, the
+ * versions a comparison link pinned (a link that left them to the server names none in its input). */
+export type KeptResult = { compare: ComparisonSource[] };
 /** Something the agent wants to do that the person's settings do not allow by themselves: a command, an edit; or, with
  * questions, what it asks the person before it goes on (a request of one sentence leaves the film's length, look or
  * voice open), each answered by picking options or in their own words. */
@@ -73,12 +77,19 @@ export type TurnInput = {
    * turn, with what the write says it answers and follows. Without it, a write only waits for the lock and the turn's
    * end records what it changed (history.settle). */
   record?: <T>(c: FileChange, write: () => T) => Promise<T>;
+  /** Asked before each tool the agent calls: null when it may run, else why not (the turn then stops). A turn that runs
+   * a chat ask from another device asks its room that the ask's lease holds and its sender may still edit
+   * (sync.md#chats); any other turn has none. */
+  gate?: Gate;
   /** Root compositions affected by a file, including imports and rule edits. */
   affected?: (file: string) => string[];
   /** The compile errors of a TSX composition a file tool just wrote, as lines to act on; '' when it compiles or the
    * path is no composition (WriteChecks.compiled). */
   compiled?: (path: string, before?: string) => Promise<string>;
 };
+/** Whether a tool may run now: null, or why not in words for the agent. */
+export type Gate = (tool: string) => Promise<string | null>;
+
 /** What a conversation's file writes ask of MOGA's compiler and its refs, which conversations do not import (the
  * registry and the renderer depend on them, not they on those: design/axioms.json); given by whoever opens the
  * conversations (ops/context.ts, web/src/moga.ts). */

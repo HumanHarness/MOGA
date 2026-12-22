@@ -39,6 +39,7 @@ import { bind, here, perScope, scoped } from '../scope';
 import { clearHover } from '../features/element-hover';
 import { InPanel, spot } from './spot';
 import { t as tr } from 'nsh/i18n';
+import { carrying } from './carrying';
 
 /** A panel's block. `id` (else the panel it is drawn in) lets it flash when its rail switch is pressed while it shows. */
 export function Panel(props: { children?: JSX.Element; testID?: string; id?: string }) {
@@ -276,7 +277,7 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
         } ${draggingPanel() === props.id ? 'bg-secondary-container' : ''}`}
         accessibilityLabel={tr('common.label_hint', { label: props.title ?? '', hint: hint() })}
         tooltip={
-          <Tooltip class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={600}>
+          <Tooltip class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={600} disabled={carrying()}>
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
               {props.compact ? tr('common.label_hint', { label: props.title ?? '', hint: hint() }) : hint()}
             </Text>

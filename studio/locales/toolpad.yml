@@ -399,3 +399,153 @@ toolpad.inputOnly:
   de: Nur dieser Regler wird aufgezeichnet.
   fr: Seul ce contrôle est enregistré.
   pt: Apenas este controle será gravado.
+toolpad.select:
+  en: Select a layer or a node in a TSX composition.
+  zh: 请在 TSX 合成中选中一个图层或节点。
+  zh-Hant: 請在 TSX 合成中選取圖層或節點。
+  ja: TSX コンポジションでレイヤーかノードを選択してください。
+  ko: TSX 컴포지션에서 레이어나 노드를 선택하세요.
+  es: Selecciona una capa o un nodo en una composición TSX.
+  de: Wähle eine Ebene oder einen Knoten in einer TSX-Komposition.
+  fr: Sélectionnez un calque ou un nœud dans une composition TSX.
+  pt: Selecione uma camada ou um nó em uma composição TSX.
+toolpad.remap:
+  en: Map last take again
+  zh: 重新映射上次录制
+  zh-Hant: 重新對應上次錄製
+  ja: 前回の記録を再適用
+  ko: 마지막 녹화 다시 적용
+  es: Reasignar la última toma
+  de: Letzte Aufnahme neu zuordnen
+  fr: Réappliquer la dernière prise
+  pt: Reaplicar a última gravação
+toolpad.forget:
+  en: Clear take
+  zh: 清除录制
+  zh-Hant: 清除錄製
+  ja: 記録を消去
+  ko: 녹화 지우기
+  es: Borrar toma
+  de: Aufnahme löschen
+  fr: Effacer la prise
+  pt: Limpar gravação
+toolpad.reopen:
+  en: Open again
+  zh: 重新打开
+  zh-Hant: 重新開啟
+  ja: 開き直す
+  ko: 다시 열기
+  es: Abrir de nuevo
+  de: Erneut öffnen
+  fr: Rouvrir
+  pt: Abrir novamente
+toolpad.why_unbound:
+  en: Choose an attribute.
+  zh: 请选择一个属性。
+  zh-Hant: 請選擇屬性。
+  ja: 属性を選択してください。
+  ko: 속성을 선택하세요.
+  es: Elige un atributo.
+  de: Wähle ein Attribut.
+  fr: Choisissez un attribut.
+  pt: Escolha um atributo.
+toolpad.why_expression:
+  en: Set by an expression or a link, so it is left alone.
+  zh: 由表达式或连线控制，不会改动。
+  zh-Hant: 由運算式或連線控制，不會更動。
+  ja: 式またはリンクで決まるため変更しません。
+  ko: 표현식이나 연결로 정해져 바꾸지 않습니다.
+  es: Lo define una expresión o un enlace, así que no se toca.
+  de: Wird von einem Ausdruck oder einer Verknüpfung bestimmt und bleibt unverändert.
+  fr: 'Défini par une expression ou un lien : il reste inchangé.'
+  pt: Definido por uma expressão ou um vínculo, por isso não é alterado.
+toolpad.why_time:
+  en: This element's clock is retimed, so a take would not line up.
+  zh: 该元素的时间经过变速，录制无法对齐。
+  zh-Hant: 此元素的時間經過變速，錄製無法對齊。
+  ja: この要素は時間が変更されているため、記録がずれます。
+  ko: 이 요소는 시간이 조정되어 녹화를 맞출 수 없습니다.
+  es: El tiempo de este elemento está modificado y la toma no encajaría.
+  de: Die Zeit dieses Elements ist verändert, eine Aufnahme würde nicht passen.
+  fr: 'Le temps de cet élément est modifié : la prise serait décalée.'
+  pt: O tempo deste elemento foi alterado e a gravação não ficaria alinhada.
+toolpad.why_taken:
+  en: Another parameter already uses this attribute.
+  zh: 另一个参数已在使用该属性。
+  zh-Hant: 另一個參數已在使用此屬性。
+  ja: 別のパラメーターがこの属性を使っています。
+  ko: 다른 매개변수가 이미 이 속성을 사용합니다.
+  es: Otro parámetro ya usa este atributo.
+  de: Ein anderer Parameter nutzt dieses Attribut bereits.
+  fr: Un autre paramètre utilise déjà cet attribut.
+  pt: Outro parâmetro já usa este atributo.
+toolpad.notice_broken:
+  en: The saved version does not load. The last good one goes on.
+  zh: 刚保存的版本无法载入，继续使用上一个可用版本。
+  zh-Hant: 剛儲存的版本無法載入，繼續使用上一個可用版本。
+  ja: 保存した版を読み込めません。前の正常な版を使い続けます。
+  ko: 저장한 버전을 불러올 수 없어 이전 정상 버전을 계속 사용합니다.
+  es: La versión guardada no carga. Sigue la última que funcionaba.
+  de: Die gespeicherte Version lädt nicht. Die letzte funktionierende läuft weiter.
+  fr: La version enregistrée ne se charge pas. La dernière valide continue.
+  pt: A versão salva não carrega. A última válida continua.
+toolpad.notice_failed:
+  en: The panel's code failed. Nothing was written.
+  zh: 面板代码出错，没有写入任何内容。
+  zh-Hant: 面板程式碼出錯，沒有寫入任何內容。
+  ja: パネルのコードでエラーが発生しました。何も書き込まれていません。
+  ko: 패널 코드에 오류가 났습니다. 기록된 내용은 없습니다.
+  es: Falló el código del panel. No se escribió nada.
+  de: Der Code des Panels ist fehlgeschlagen. Nichts wurde geschrieben.
+  fr: Le code du panneau a échoué. Rien n’a été écrit.
+  pt: O código do painel falhou. Nada foi gravado.
+toolpad.notice_slow:
+  en: The panel took too long, so this gesture was dropped.
+  zh: 面板响应太慢，已放弃这次操作。
+  zh-Hant: 面板回應太慢，已放棄這次操作。
+  ja: パネルの処理が遅すぎるため、この操作を破棄しました。
+  ko: 패널이 너무 느려 이번 동작을 취소했습니다.
+  es: El panel tardó demasiado y se descartó este gesto.
+  de: Das Panel brauchte zu lange, die Geste wurde verworfen.
+  fr: 'Le panneau a mis trop de temps : ce geste est abandonné.'
+  pt: O painel demorou demais e este gesto foi descartado.
+toolpad.notice_stopped:
+  en: This panel was stopped.
+  zh: 此面板已停止。
+  zh-Hant: 此面板已停止。
+  ja: このパネルは停止しました。
+  ko: 이 패널이 중지되었습니다.
+  es: Este panel se detuvo.
+  de: Dieses Panel wurde angehalten.
+  fr: Ce panneau a été arrêté.
+  pt: Este painel foi interrompido.
+toolpad.notice_refused:
+  en: The edit was not made.
+  zh: 没有写入这次修改。
+  zh-Hant: 沒有寫入這次修改。
+  ja: 編集は行われませんでした。
+  ko: 편집이 적용되지 않았습니다.
+  es: No se hizo el cambio.
+  de: Die Änderung wurde nicht vorgenommen.
+  fr: La modification n’a pas été faite.
+  pt: A alteração não foi feita.
+toolpad.notice_keyed:
+  en: This attribute has keyframes, so it was left alone.
+  zh: 该属性有关键帧，未作改动。
+  zh-Hant: 此屬性有關鍵影格，未作更動。
+  ja: この属性にはキーフレームがあるため変更しませんでした。
+  ko: 이 속성에는 키프레임이 있어 바꾸지 않았습니다.
+  es: Este atributo tiene fotogramas clave, así que no se tocó.
+  de: Dieses Attribut hat Keyframes und blieb unverändert.
+  fr: 'Cet attribut a des images clés : il reste inchangé.'
+  pt: Este atributo tem quadros-chave e não foi alterado.
+toolpad.notice_waiting:
+  en: An update asks for other operations. The version you accepted goes on.
+  zh: 更新申请了不同的操作，继续使用你同意过的版本。
+  zh-Hant: 更新要求不同的操作，繼續使用你同意過的版本。
+  ja: 更新版が別の操作を求めています。承認済みの版を使い続けます。
+  ko: 업데이트가 다른 작업을 요청합니다. 승인한 버전을 계속 사용합니다.
+  es: Una actualización pide otras operaciones. Sigue la versión que aceptaste.
+  de: Ein Update verlangt andere Operationen. Die akzeptierte Version läuft weiter.
+  fr: Une mise à jour demande d’autres opérations. La version acceptée continue.
+  pt: Uma atualização pede outras operações. A versão aceita continua.

@@ -6,7 +6,7 @@ import { TAGS_INPUT } from './library-rpc.ts';
 export type FileSource = { path: string } | { name: string; data: string } | { name: string; upload: string };
 
 export type ImportedFile = { name: string; path: string } & (
-  | { kind: MediaKind; id: string; src: string; colour?: string; autoColour?: true; describe?: string; folder?: string; files?: number }
+  | { kind: MediaKind; id: string; src: string; colour?: string; detected?: string; autoColour?: true; describe?: string; folder?: string; files?: number }
   | { kind: 'document'; pages?: number; chars: number; scanned?: true }
   | { kind: 'asset' | 'composition' | 'codebase' | 'skill' | 'component' }
 );
@@ -17,7 +17,21 @@ export const fileImportInputs = {
     required: ['media', 'colour'],
     properties: {
       media: { type: 'string', description: "The file: media:<id>, its path under media/, or a linked video's path" },
-      colour: { type: ['string', 'null'], enum: [...INTERPRETATION_IDS, null], description: 'A colour interpretation, or null for its own tags' },
+      colour: {
+        anyOf: [
+          { type: ['string', 'null'], enum: [...INTERPRETATION_IDS, null] },
+          { type: 'string', pattern: '^ocio:\\S', description: "A space of the project's colour configuration: ocio:<its name, an alias or a role>" },
+        ],
+        description: "A built-in colour interpretation, ocio:<space> of the project's colour configuration, or null for its own tags",
+      },
+    },
+  },
+
+  media_look: {
+    type: 'object',
+    required: ['media'],
+    properties: {
+      media: { type: 'string', description: "The video or picture: media:<id>, its path under media/, or a linked video's path" },
     },
   },
 

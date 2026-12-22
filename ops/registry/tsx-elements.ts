@@ -8,12 +8,13 @@ import { protectDriven } from '../../core/tsx-mapping.ts';
 import { setAttr, findElement } from '../../core/tsx-attr.ts';
 import { timeEdit } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
-import { instanceAttrs, trackKind } from '../../core/tsx-inputs.ts';
+import { instanceAttrs, keyable, trackKind } from '../../core/tsx-inputs.ts';
+import { resolveKeyAt } from '../../core/keyframe-domain.ts';
 import { keyAt, sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { nodeAttr } from './tsx-timeline.ts';
-import { refused } from '../../core/error-code.ts';
+import { coded, refused } from '../../core/error-code.ts';
 
 /** A value as the operations take it (JSON) written as an attribute's source: a text as "text", anything else as an
  * expression; a keyframe list as the file writes one. */
@@ -75,10 +76,10 @@ export type SetParamInput = {
  * (seconds from the element's start), its keyframe there: set, made (the first starts the list), moved (to), eased
  * (ease, or ts and ease) or taken away (remove). */
 export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
-  if (i.fit) throw new Error('fit is not yet for a TSX composition');
-  if (i.split) throw new Error('split is not yet for a TSX composition: set the value at t instead');
+  if (i.fit) throw coded('key/unsupported', { op: 'fit' }, 'fit is not yet for a TSX composition');
+  if (i.split) throw coded('key/unsupported', { op: 'split' }, 'split is not yet for a TSX composition: set the value at t instead');
   const names = i.names ?? (i.name !== undefined ? [i.name] : []);
-  if (!names.length) throw new Error('set_param takes name (or names, to move several keyframes)');
+  if (!names.length) throw coded('input/invalid', {}, 'set_param takes name (or names, to move several keyframes)');
   let tree = readTsx(ctx.project.dir, rel).tree;
   const f = findElement(tree, i.element);
   if ('why' in f) throw refused(f);
@@ -86,9 +87,9 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
   const where = (name: string) => nodeAttr(tree, f.path.join('/'), name);
   if (i.remove || i.to !== undefined || (i.ease !== undefined && i.value === undefined)) {
     const at = i.ts ?? (typeof i.t === 'number' ? [i.t] : []);
-    if (!at.length) throw new Error('remove, to and ease take t: the moment of the keyframe');
+    if (!at.length) throw coded('input/invalid', {}, 'remove, to and ease take t: the moment of the keyframe');
     if (i.ease !== undefined && typeof i.ease !== 'string' && !Array.isArray(i.ease))
-      throw new Error('on a TSX composition an ease is a name or [x1, y1, x2, y2]');
+      throw coded('key/invalid_ease', {}, 'on a TSX composition an ease is a name or [x1, y1, x2, y2]');
     for (const name of names) {
       const { element, attr } = where(name);
       const w = timeEdit(tree, {
@@ -101,25 +102,27 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
       tree = ok(w);
     }
   } else {
-    if (names.length > 1) throw new Error('names is for moving several keyframes: give t and to');
-    if (i.value === undefined) throw new Error('set_param takes a value (or t with remove, to or ease)');
+    if (names.length > 1) throw coded('input/invalid', {}, 'names is for moving several keyframes: give t and to');
+    if (i.value === undefined) throw coded('input/invalid', {}, 'set_param takes a value (or t with remove, to or ease)');
     const { element, attr, el } = where(names[0]!);
     const src = instanceAttrs(el, tree)[attr];
     const now = src === undefined ? null : valueOf(src);
     if ((now?.kind === 'source' && !rigControls(el)[attr]?.type.startsWith('point')) || now?.kind === 'ref')
-      throw new Error(`${attr} has a formula, path or binding. Edit its source to preserve the track.`);
+      throw coded('key/written', { attr }, `${attr} has a formula, path or binding. Edit its source to preserve the track.`);
     if (i.t === undefined) {
-      if (now?.kind === 'keys') throw new Error(`${attr} has keyframes: give t, the moment to set`);
+      if (now?.kind === 'keys') throw coded('key/need_time', { attr }, `${attr} has keyframes: give t, the moment to set`);
       tree = ok(setAttr(tree, element, attr, attrSource(i.value)));
     } else {
-      if (!['number', 'boolean', 'string'].includes(typeof i.value)) throw new Error('a keyframe holds a number, boolean, colour or text');
+      if (!['number', 'boolean', 'string'].includes(typeof i.value))
+        throw coded('param/invalid_value', { name: attr }, 'a keyframe holds a number, boolean, colour or text');
       const kind = trackKind(tree, el, attr, src ?? attrSource(i.value));
-      if (!kind) throw new Error(attr + ' cannot be keyframed');
-      if (typeof i.value !== (kind === 'boolean' || kind === 'number' ? kind : 'string')) throw new Error(attr + ' requires ' + kind);
+      if (!kind || !keyable(el.tag, attr)) throw coded('key/not_keyable', { attr }, attr + ' cannot be keyframed');
+      if (typeof i.value !== (kind === 'boolean' || kind === 'number' ? kind : 'string'))
+        throw coded('param/invalid_value', { name: attr }, attr + ' requires ' + kind);
       const fps = Number(tree.root[0]?.attrs.fps?.slice(1, -1)) || 30;
-      const t = Math.round(i.t * fps) / fps;
-      if (!Number.isFinite(t) || t < 0) throw new Error('invalid keyframe time');
-      const stops: Stop[] = now?.kind === 'keys' ? keyAt(now.stops, t, i.value as Stop['value']) : [{ at: t, value: i.value as Stop['value'] }];
+      const at = resolveKeyAt(el.tag, attr, i.t, fps);
+      if (!at.ok) throw refused(at.refusal);
+      const stops: Stop[] = now?.kind === 'keys' ? keyAt(now.stops, at.at, i.value as Stop['value']) : [{ at: at.at, value: i.value as Stop['value'] }];
       tree = ok(setAttr(tree, element, attr, attrSource(stops)));
     }
   }

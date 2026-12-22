@@ -28,6 +28,7 @@ import { accept, batches, changes, loadChanges, openCompare, rollback, sourceOf,
 import { CompareBar, comparing, inChat, inline, InlineCompare, target } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped } from '../scope';
+import { errorWords } from './error-words';
 import { spot } from '../ui/spot';
 
 /** An operation in words, as a version or a notice names what it did (studio/locales/op.yml, one for every operation
@@ -185,7 +186,7 @@ export async function revertChange(c: Commit, s: Scope) {
     const units = (all?.units ?? []).filter((u) => inScope(u, s));
     if (units.length) await w.run(() => rollback(c.parent!, c.id, units));
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tell(errorWords(e)));
   }
 }
 
@@ -379,7 +380,7 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
               {/* made for a comment: what was said, so the version reads as its answer */}
               <If when={why()}>
                 <View class="min-w-0 flex-row items-center gap-(--space-2)" testID={`version-feedback-${c.id}`}>
-                  <Icon name="message-square" size={14} tone="muted-foreground" />
+                  <Icon name="feedback-pin" size={14} tone="muted-foreground" />
                   <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{why()!}</Text>
                 </View>
               </If>

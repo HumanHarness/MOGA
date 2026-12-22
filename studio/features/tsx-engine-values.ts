@@ -25,7 +25,7 @@ function askEngine(t: number, revision: number, open: ReadonlySet<string>) {
       if (open.has(`${l.id}/${n.id}`))
         for (const [attr, src] of Object.entries(n.attrs)) {
           const k = valueOf(src).kind;
-          if (k === 'keys' || k === 'source') wants.push({ id: n.id, attr });
+          if (k === 'keys' || k === 'source') wants.push({ id: `${l.id}/${n.id}`, attr });
         }
   if (!wants.length) return;
   const mine = asked;

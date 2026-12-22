@@ -8,6 +8,9 @@
 //! under the BSD-3-Clause licence (<https://github.com/AcademySoftwareFoundation/OpenColorIO/blob/main/LICENSE>),
 //! credited in the Studio's licences (scripts/studio-licenses.ts).
 
+use super::aces2::output::Output;
+use super::config::Fixed;
+use super::fixed::{Curve, GamutComp13, Surround};
 use super::{Error, ErrorCode};
 use std::sync::Arc;
 
@@ -18,6 +21,7 @@ pub(crate) enum Op {
     Matrix {
         m: [[f32; 3]; 3],
         offset: [f32; 3],
+        fused: bool,
     },
     /// `ExponentTransform`: a power per channel; what happens below 0 is `negative`.
     Power {
@@ -49,6 +53,19 @@ pub(crate) enum Op {
         lut: Lut3d,
         tetrahedral: bool,
     },
+    /// A built-in curve ([`Curve`]) per channel.
+    Curve {
+        curve: Curve,
+        inverse: bool,
+        /// [`Curve::ends`]
+        ends: [f32; 2],
+    },
+    /// The ACES 1.3 reference gamut compression.
+    GamutComp13(GamutComp13),
+    /// BT.2100's surround: RGB gained by its luminance to a power.
+    Surround(Surround),
+    /// The ACES 2.0 display rendering, with its tables.
+    Aces2Output(Arc<Output>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -392,6 +409,7 @@ impl Op {
         Op::Matrix {
             m: m.map(|r| r.map(|v| v as f32)),
             offset: offset.map(|v| v as f32),
+            fused: false,
         }
     }
 
@@ -612,14 +630,41 @@ impl Op {
         }))
     }
 
+    /// A built-in transform's curve or fixed function.
+    pub(crate) fn fixed(function: Fixed, inverse: bool) -> Result<Op, Error> {
+        Ok(match function {
+            Fixed::Curve(curve) => Op::Curve {
+                curve,
+                inverse,
+                ends: curve.ends(),
+            },
+            Fixed::GamutComp13(params) => Op::GamutComp13(GamutComp13::new(params, inverse)),
+            Fixed::Surround(gamma) => Op::Surround(Surround::new(gamma, inverse)),
+            Fixed::Aces2Output(params) => {
+                Op::Aces2Output(Arc::new(Output::new(params, inverse).ok_or_else(|| {
+                    unsupported(
+                        "an ACES 2.0 output transform",
+                        "has limiting primaries with no inverse matrix",
+                    )
+                })?))
+            }
+        })
+    }
+
     /// The op applied to one colour (red, green, blue; alpha is never touched).
     #[inline]
     pub(crate) fn apply(&self, p: &mut [f32; 3]) {
         match self {
-            Op::Matrix { m, offset } => {
+            Op::Matrix { m, offset, fused } => {
                 let v = *p;
                 for i in 0..3 {
-                    p[i] = m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2] + offset[i];
+                    let [r, g, b] = m[i];
+                    let dot = if *fused {
+                        b.mul_add(v[2], g.mul_add(v[1], r * v[0]))
+                    } else {
+                        r * v[0] + g * v[1] + b * v[2]
+                    };
+                    p[i] = dot + offset[i];
                 }
             }
             Op::Power { exponent, negative } => {
@@ -741,6 +786,18 @@ impl Op {
             Op::Lut1d(l) => *p = [l.at(0, p[0]), l.at(1, p[1]), l.at(2, p[2])],
             Op::Lut1dInverse(l) => *p = [l.at(0, p[0]), l.at(1, p[1]), l.at(2, p[2])],
             Op::Lut3d { lut, tetrahedral } => lut.apply(p, *tetrahedral),
+            Op::Curve {
+                curve,
+                inverse,
+                ends,
+            } => {
+                for v in p.iter_mut() {
+                    *v = curve.apply(*v, *inverse, *ends);
+                }
+            }
+            Op::GamutComp13(g) => g.apply(p),
+            Op::Surround(s) => s.apply(p),
+            Op::Aces2Output(o) => o.apply(p),
         }
     }
 }
@@ -813,6 +870,193 @@ impl Logarithm {
             }
         }
     }
+}
+
+/// The kinds of a GPU program's op, the first number of its header texel (`colour.wgsl` `ocio_run` reads them).
+pub(crate) mod kind {
+    pub const MATRIX: f32 = 1.0;
+    pub const POWER: f32 = 2.0;
+    pub const MONCURVE: f32 = 3.0;
+    pub const LOG: f32 = 4.0;
+    pub const CDL: f32 = 5.0;
+    pub const RANGE: f32 = 6.0;
+    pub const LUT1D: f32 = 7.0;
+    pub const LUT1D_INVERSE: f32 = 8.0;
+    pub const LUT3D: f32 = 9.0;
+    pub const CURVE: f32 = 10.0;
+    pub const GAMUT_COMP_13: f32 = 11.0;
+    pub const SURROUND: f32 = 12.0;
+    pub const ACES2_OUTPUT: f32 = 13.0;
+}
+
+impl Op {
+    /// The op as texels of a GPU program ([`super::Processor::program`]): a header `(kind, flags, scalar, length)`,
+    /// then `length` texels of its numbers and any table, which the shader reads with the same arithmetic as
+    /// [`Op::apply`]. Numbers are f32 as here; whole numbers (kinds, flags, sizes) are exact in f32.
+    pub(crate) fn encode(&self, out: &mut Vec<[f32; 4]>) {
+        let v3 = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
+        let mut op = |kind: f32, flags: f32, scalar: f32, body: Vec<[f32; 4]>| {
+            out.push([kind, flags, scalar, body.len() as f32]);
+            out.extend(body);
+        };
+        match self {
+            Op::Matrix { m, offset, .. } => op(
+                kind::MATRIX,
+                0.0,
+                0.0,
+                (0..3)
+                    .map(|i| [m[i][0], m[i][1], m[i][2], offset[i]])
+                    .collect(),
+            ),
+            Op::Power { exponent, negative } => {
+                let flags = match negative {
+                    Negative::Clamp => 0.0,
+                    Negative::Mirror => 1.0,
+                    Negative::PassThru => 2.0,
+                };
+                op(kind::POWER, flags, 0.0, vec![v3(*exponent)])
+            }
+            Op::Moncurve {
+                params,
+                decode,
+                mirror,
+            } => {
+                let col = |f: fn(&Moncurve) -> f32| v3(std::array::from_fn(|c| f(&params[c])));
+                op(
+                    kind::MONCURVE,
+                    (*decode as u8 + 2 * *mirror as u8) as f32,
+                    0.0,
+                    vec![
+                        col(|r| r.gamma),
+                        col(|r| r.offset),
+                        col(|r| r.break_point),
+                        col(|r| r.slope),
+                        col(|r| r.scale),
+                    ],
+                )
+            }
+            Op::Log(log) => {
+                let (flags, scalar, body): (f32, f32, Vec<[f32; 3]>) = match *log {
+                    Logarithm::Log { scale } => (0.0, scale, vec![]),
+                    Logarithm::AntiLog { log2_base } => (1.0, log2_base, vec![]),
+                    Logarithm::LinToLog { m, b, klog, kb } => (2.0, 0.0, vec![m, b, klog, kb]),
+                    Logarithm::LogToLin {
+                        kinv,
+                        minuskb,
+                        minusb,
+                        minv,
+                    } => (3.0, 0.0, vec![kinv, minuskb, minusb, minv]),
+                    Logarithm::CameraLinToLog {
+                        m,
+                        b,
+                        klog,
+                        kb,
+                        linb,
+                        slope,
+                        offset,
+                    } => (4.0, 0.0, vec![m, b, klog, kb, linb, slope, offset]),
+                    Logarithm::CameraLogToLin {
+                        kinv,
+                        minuskb,
+                        minusb,
+                        minv,
+                        logb,
+                        slope_inv,
+                        minus_offset,
+                    } => (
+                        5.0,
+                        0.0,
+                        vec![kinv, minuskb, minusb, minv, logb, slope_inv, minus_offset],
+                    ),
+                };
+                op(kind::LOG, flags, scalar, body.into_iter().map(v3).collect())
+            }
+            Op::Cdl {
+                slope,
+                offset,
+                power,
+                saturation,
+                reverse,
+                clamp,
+            } => op(
+                kind::CDL,
+                (*reverse as u8 + 2 * *clamp as u8) as f32,
+                *saturation,
+                vec![v3(*slope), v3(*offset), v3(*power)],
+            ),
+            Op::Range(r) => {
+                let (flags, n) = match *r {
+                    Range::ScaleMinMax {
+                        scale,
+                        offset,
+                        lower,
+                        upper,
+                    } => (0.0, [scale, offset, lower, upper]),
+                    Range::MinMax { lower, upper } => (1.0, [0.0, 0.0, lower, upper]),
+                    Range::Min { lower } => (2.0, [0.0, 0.0, lower, 0.0]),
+                    Range::Max { upper } => (3.0, [0.0, 0.0, 0.0, upper]),
+                    Range::Scale { scale, offset } => (4.0, [scale, offset, 0.0, 0.0]),
+                };
+                op(kind::RANGE, flags, 0.0, vec![n])
+            }
+            Op::Lut1d(l) => op(kind::LUT1D, 0.0, 0.0, rows(&l.luts)),
+            Op::Lut1dInverse(l) => op(kind::LUT1D_INVERSE, 0.0, 0.0, rows(&l.luts)),
+            Op::Lut3d { lut, tetrahedral } => op(
+                kind::LUT3D,
+                *tetrahedral as u8 as f32,
+                lut.dim as f32,
+                lut.values
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|v| [v[0], v[1], v[2], 0.0])
+                    .collect(),
+            ),
+            // flags: the curve's number, doubled, plus 1 for its inverse; its ends, then its constants four to a texel
+            Op::Curve {
+                curve,
+                inverse,
+                ends,
+            } => op(
+                kind::CURVE,
+                (curve.id() * 2 + *inverse as u32) as f32,
+                0.0,
+                std::iter::once([ends[0], ends[1], 0.0, 0.0])
+                    .chain(
+                        curve
+                            .constants()
+                            .chunks(4)
+                            .map(|c| std::array::from_fn(|i| c.get(i).copied().unwrap_or(0.0))),
+                    )
+                    .collect(),
+            ),
+            Op::GamutComp13(g) => op(
+                kind::GAMUT_COMP_13,
+                g.inverse as u8 as f32,
+                g.power,
+                vec![
+                    v3(g.threshold),
+                    v3(g.scale),
+                    v3(g.limit_offset),
+                    v3(g.limit_tail),
+                ],
+            ),
+            Op::Surround(s) => op(
+                kind::SURROUND,
+                0.0,
+                s.exponent,
+                vec![[s.min_luminance, 0.0, 0.0, 0.0]],
+            ),
+            Op::Aces2Output(o) => op(kind::ACES2_OUTPUT, o.inverse as u8 as f32, 0.0, o.encode()),
+        }
+    }
+}
+
+/// A 1D table's channels as one texel an entry.
+fn rows(luts: &[Vec<f32>; 3]) -> Vec<[f32; 4]> {
+    (0..luts[0].len())
+        .map(|i| [luts[0][i], luts[1][i], luts[2][i], 0.0])
+        .collect()
 }
 
 /// Errors from building an op carry no place; the caller says which space and transform.

@@ -82,6 +82,10 @@ try {
   const drawn = await stage.evaluate(async () => {
     const w = window as unknown as { renderFrameIndex: (n: number) => Promise<unknown> };
     const samples: FrameSample[] = [];
+    // the engine's page draws the poster into its canvas and names the elements each frame drew: a shape counts once
+    // any of the frames drew it, as the stage's elements count once they hold a path
+    const engine = (window as unknown as { MOGA: { drawn?: () => Promise<string[]> } }).MOGA.drawn;
+    const seen = new Set<string>();
     for (const n of [0, 30, 60, 90, 120, 150, 180, 210, 240, 270]) {
       const t = performance.now();
       await w.renderFrameIndex(n);
@@ -89,11 +93,12 @@ try {
       await new Promise(requestAnimationFrame);
       const end = performance.now();
       samples.push({ frame: n, drawMs: drawn - t, nextFrameMs: end - drawn, totalMs: end - t });
+      if (engine) for (const id of await engine()) seen.add(id);
     }
     return {
       samples,
       nodes: document.getElementsByTagName('*').length,
-      drawn: [...document.querySelectorAll('m3e-shape')].filter((e) => e.querySelector('path')).length,
+      drawn: engine ? seen.size : [...document.querySelectorAll('m3e-shape')].filter((e) => e.querySelector('path')).length,
     };
   });
   frameSamples = drawn.samples;

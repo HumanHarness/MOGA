@@ -1,6 +1,7 @@
 // node:fs in the browser (DP9): a synchronous in-memory file system, so the operations run unchanged. Every write is
 // noted, and store.ts mirrors the project's files to the origin private file system (OPFS) after each operation.
 import { Volume, createFsFromVolume } from 'memfs';
+import './buffer-utf8.ts';
 import { routeReads } from './handles.ts';
 
 export const vol = new Volume();
@@ -27,6 +28,8 @@ const wrap = <K extends keyof typeof fs>(name: K, paths: (args: unknown[]) => un
 };
 wrap('writeFileSync', (a) => [a[0]]);
 wrap('appendFileSync', (a) => [a[0]]);
+// a commit history takes back is cut off the log by name (ops/history.ts write)
+wrap('truncateSync', (a) => [a[0]]);
 wrap('copyFileSync', (a) => [a[1]]);
 wrap('cpSync', (a) => [a[1]]);
 wrap('renameSync', (a) => [a[0], a[1]]);

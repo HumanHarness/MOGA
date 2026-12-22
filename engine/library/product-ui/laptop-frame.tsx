@@ -7,6 +7,8 @@
 // converter reads from the file (`valued`, `implied` in engine/convert.ts). The lid turns about its hinge in its own
 // perspective (the stage's is the whole box's, so the swing differs a little while it opens); its glare keeps the
 // open lid's angle. Shadows are black at the opacity that darkens in linear light as the stage's sRGB blend does.
+// prettier-ignore
+export const meta = {"preview":{"duration":6}};
 export const params = {
   src: { type: 'string', default: '', group: 'Screen' },
   srcW: { type: 'number', default: 1, min: 1, group: 'Screen' },

@@ -95,6 +95,8 @@ export function checkFileType(rel: string, media = false): void {
 /** The kinds of thing a bundle carries, and where each lives in a project. */
 export const BUNDLE_KINDS = ['component', 'skill', 'rule', 'lut', 'token', 'media', 'composition'] as const;
 export type BundleKind = (typeof BUNDLE_KINDS)[number];
+/** What the Hub lists one by one: a bundle's kinds, and a layer package's layer (docs/decisions/hub.md#shared-layers). */
+export const ITEM_KINDS = [...BUNDLE_KINDS, 'layer'] as const;
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const RULE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** A colour look's name: its file is media/luts/<name>.cube. */
@@ -239,6 +241,8 @@ export type SourceManifest = {
   engine: string;
   /** Its components, each the file <name>.tsx at the package's top. */
   components: string[];
+  /** A layer's video and sound kept outside the zip by the Hub, as a bundle's media are. */
+  remote?: Remote;
   /** What the Marketplace finds it by (tags.ts). Outside the hash. */
   tags?: string[];
   /** Each file by its path in the package's folder, with the sha256 of its bytes. */
@@ -372,7 +376,9 @@ export function readAny(bytes: Uint8Array): {
     entries = unzipSync(bytes, {
       filter: (f) => {
         // a bundle's or a project's video and sound have a budget of their own; everything else, the package's
-        const media = [BUNDLE_PREFIX, PROJECT_PREFIX, MEDIA_PACKAGE_PREFIX].some((x) => f.name.startsWith(`${x}media/`)) && MEDIA_TYPES.includes(extOf(f.name));
+        const media =
+          [BUNDLE_PREFIX, PROJECT_PREFIX, MEDIA_PACKAGE_PREFIX, SOURCE_PREFIX].some((x) => f.name.startsWith(`${x}media/`)) &&
+          MEDIA_TYPES.includes(extOf(f.name));
         if (media) declaredMedia += f.originalSize;
         else declared += f.originalSize;
         count++;
@@ -432,7 +438,7 @@ export function readAny(bytes: Uint8Array): {
   const remote: Remote = {};
   for (const rel of Object.keys(m.files)) {
     if (files[rel]) continue;
-    const r = m.kind !== 'component' && m.kind !== 'source' ? m.remote?.[rel] : undefined;
+    const r = m.kind !== 'component' ? m.remote?.[rel] : undefined;
     if (!r) throw new Error(`the package lists ${rel} but does not hold it`);
     checkFileType(rel, rel.startsWith('media/'));
     if (!rel.startsWith('media/') || !Number.isSafeInteger(r.size) || r.size <= 0 || !Array.isArray(r.chunks))
@@ -501,7 +507,7 @@ export function zipPackage(
  * its zip, comes back as it was. */
 export function splitMedia(bytes: Uint8Array): { bytes: Uint8Array; media: Record<string, Uint8Array> } {
   const { manifest: m, files, previews, remote } = readAny(bytes);
-  if (m.kind === 'component' || m.kind === 'source') return { bytes, media: {} };
+  if (m.kind === 'component') return { bytes, media: {} };
   const media = Object.fromEntries(Object.entries(files).filter(([rel]) => rel.startsWith('media/') && MEDIA_TYPES.includes(extOf(rel))));
   if (!Object.keys(media).length) return { bytes, media };
   const kept = Object.fromEntries(Object.entries(files).filter(([rel]) => !media[rel]));
@@ -512,7 +518,7 @@ export function splitMedia(bytes: Uint8Array): { bytes: Uint8Array; media: Recor
 /** A bundle or project package whose remote media were fetched, whole again: each piece and each file checked against its hash. */
 export function joinMedia(bytes: Uint8Array, pieces: (rel: string, i: number, hash: string) => Uint8Array): Uint8Array {
   const { manifest: m, files, previews, remote } = readAny(bytes);
-  if (m.kind === 'component' || m.kind === 'source' || !Object.keys(remote).length) return bytes;
+  if (m.kind === 'component' || !Object.keys(remote).length) return bytes;
   const all = { ...files };
   for (const [rel, r] of Object.entries(remote)) {
     const parts = r.chunks.map((h, i) => {
@@ -540,7 +546,9 @@ function checkSource(m: SourceManifest, files: Record<string, Uint8Array>, remot
       throw new Error(`invalid component name ${JSON.stringify(c)}: lowercase letters, digits and hyphens`);
     if (!files[`${c}.tsx`]) throw new Error(`the package lists the component ${c} but holds no ${c}.tsx`);
   }
-  if (Object.keys(remote).length) throw new Error('a source package holds its files itself');
+  // A layer's video and sound sit under media/, kept apart on the Hub as a bundle's are.
+  for (const rel of Object.keys(remote))
+    if (!files[rel] && !MEDIA_TYPES.includes(extOf(rel))) throw new Error(`${rel}: only video and sound are kept outside a source package`);
 }
 
 function checkProject(m: ProjectManifest, files: Record<string, Uint8Array>): void {
@@ -555,7 +563,9 @@ function checkProject(m: ProjectManifest, files: Record<string, Uint8Array>): vo
   if (new Set(m.compositions).size !== m.compositions.length) throw new Error('the project package lists a composition twice');
   for (const c of m.compositions) {
     if (typeof c !== 'string' || !COMPOSITION_NAME.test(c)) throw new Error(`invalid composition name ${JSON.stringify(c)}`);
-    if (!(`compositions/${c}.json` in m.files)) throw new Error(`the project package lists composition ${c} but has no compositions/${c}.json`);
+    // a composition is a document (.json) or TSX (.tsx, docs/decisions/tsx-format.md)
+    if (!(`compositions/${c}.json` in m.files) && !(`compositions/${c}.tsx` in m.files))
+      throw new Error(`the project package lists composition ${c} but has no compositions/${c}.json or .tsx`);
   }
   for (const rel of Object.keys(m.files)) if (!projectPathKept(rel)) throw new Error(`a project package never holds ${rel}`);
 }
@@ -617,7 +627,7 @@ function checkBundle(m: ItemsManifest, files: Record<string, Uint8Array>, remote
 
 /** One thing a package holds, as the Hub lists it on its own: a bundle's item, or a component package's component. */
 export type PackageItem = {
-  kind: BundleKind;
+  kind: BundleKind | 'layer';
   name: string;
   title: string;
   description: string;
@@ -634,14 +644,40 @@ export type PackageItem = {
   /** a media item's previews the Hub keeps beside the package: a sound to hear (audio), a video's frames (sprite) */
   audio?: true;
   sprite?: true;
+  /** a layer: how long it plays and at what frame rate (its meta.preview) */
+  layer?: { duration: number; fps: number };
 };
+
+/** A source package's component as the Hub lists it: a layer, with its length and frame rate (its meta.preview, which
+ * pack_layer writes as JSON) and its package's title when it is the package's one layer. */
+function layerItem(m: SourceManifest, name: string, file: Uint8Array | undefined): PackageItem {
+  const src = file ? new TextDecoder().decode(file) : '';
+  let preview: { duration?: unknown; fps?: unknown } = {};
+  try {
+    preview = JSON.parse(/^export const meta = (\{.*\});$/m.exec(src)?.[1] ?? '{}').preview ?? {};
+  } catch {
+    // written as more than JSON: the engine's defaults
+  }
+  const duration = typeof preview.duration === 'number' && preview.duration > 0 && preview.duration <= 86400 ? preview.duration : 2;
+  const fps = typeof preview.fps === 'number' && preview.fps >= 1 && preview.fps <= 240 ? preview.fps : 30;
+  const one = m.components.length === 1;
+  // one of a pack's: the first sentence of the comment its file opens with, as the engine's library writes them
+  const said = (/^(?:\/\/[^\n]*\n)+/.exec(src)?.[0] ?? '')
+    .replace(/^\/\/\s?/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^<[\w-]+>(?: \([^)]*\))?:\s*/, '');
+  const words = /^.*?[.!?。](?=\s|$)/.exec(said)?.[0] ?? said;
+  return { kind: 'layer', name, title: one ? m.title : name, description: one ? m.description : words.slice(0, 500), layer: { duration, fps } };
+}
 
 /** What a package holds, item by item, with the title and description each gives itself: a component's schema.json,
  * a skill's SKILL.md front matter, a rule's reason, a token's $description. Read from the checked files, no disk. */
 export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): PackageItem[] {
   // a project is listed whole, never item by item; a source package by its components (their file names)
   if (m.kind === 'project') return [];
-  if (m.kind === 'source') return m.components.map((c) => ({ kind: 'component', name: c, title: c, description: '' }));
+  // a source package's components are layers: a layer package's one, or an official pack's each (its own clock)
+  if (m.kind === 'source') return m.components.map((c) => layerItem(m, c, files[`${c}.tsx`]));
   const text = (rel: string) => (files[rel] ? new TextDecoder().decode(files[rel]) : '');
   const json = (rel: string): Record<string, unknown> => {
     try {

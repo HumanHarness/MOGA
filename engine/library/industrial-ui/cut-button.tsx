@@ -3,6 +3,8 @@
 // A pointer glides in and presses it at `pressAt`: the accent wipes across it from the left, the card dips, and its
 // result line decodes in. A caption under both. Fills its box (`boxW` × `boxH`, about 640 × 300 reads well; the
 // converter passes it and the palette's colours). Colours that change at the press are two copies crossing over.
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
   stateLabel: { type: 'string', default: 'STATUS', group: 'Text' },
   stateTitle: { type: 'string', default: '状态', group: 'Text' },

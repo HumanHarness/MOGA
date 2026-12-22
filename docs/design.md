@@ -19,10 +19,16 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form.
   - `core/core.ts`
   - `core/rate.ts`
+  - `core/clip-stills.ts`
   - `core/compiled-layers.ts`
   - `core/layer-switches.ts`
   - `core/placement.ts`
   - `core/sound-track.ts`
+  - `core/sound-formats.ts`
+  - `core/sound-effect.ts`
+  - `core/voice-presets.ts`
+  - `core/sound-presets.ts`
+  - `core/sound-clip.ts`
   - `core/pointer-path.ts`
   - `core/performance-keys.ts`
   - `core/bake-key.ts`
@@ -78,15 +84,19 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/camera-metadata.ts`
   - `ops/speech/`
   - `core/transcript.ts`
+  - `ops/transcripts.ts`
   - `ops/browse-media.ts`
   - `ops/kept-files.ts`
   - `ops/footage-cache.ts`
+  - `ops/peaks.ts`
   - `ops/disk-budget.ts`
   - `ops/proxy.ts`
   - `ops/proxy-work.ts`
   - `ops/proxy-variants.ts`
   - `ops/proxy-settings.ts`
   - `ops/sound-conform.ts`
+  - `ops/sound-decode.ts`
+  - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
   - `ops/codebases.ts`
   - `ops/sites.ts`
@@ -111,6 +121,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/history.ts`
   - `ops/history.ts`
   - `ops/history-recovery.ts`
+  - `ops/history-flush.ts`
+  - `ops/history-files.ts`
+  - `ops/history-lock.ts`
+  - `ops/history-aside.ts`
+  - `core/atomic-temp.ts`
   - `ops/branch-migrate.ts`
   - `ops/branch-packages.ts`
   - `ops/write-signal.ts`
@@ -130,6 +145,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/project-info.ts`
   - `ops/memory.ts`
   - `ops/trash.ts`
+  - `ops/reveal.ts`
   - `ops/write-atomic.ts`
   - `ops/disk-guard.ts`
   - `ops/exchange.ts`
@@ -145,6 +161,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/project-package.ts`
   - `core/project-colour.ts`
   - `ops/project-working.ts`
+  - `ops/colour-config.ts`
+  - `ops/format-full.ts`
+  - `ops/input-look.ts`
+  - `ops/tsx-files.ts`
+  - `ops/tsx-imports.ts`
+  - `ops/tsx-format-reader.ts`
+  - `ops/format-load.ts`
   - `ops/package-format.ts`
   - `ops/hub.ts`
   - `ops/user-agent.ts`
@@ -155,22 +178,31 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/branch-file.ts`
   - `core/source-package-file.ts`
   - `core/sync-patch.ts`
+  - `core/json-tables.ts`
+  - `core/sync-ask.ts`
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`
   - `core/node-edits.ts`
+  - `core/effect-presets.ts`
   - `core/presets.ts`
   - `core/tsx-attr.ts`
   - `core/tsx-edits.ts`
   - `core/tsx-values.ts`
+  - `core/camera-focus.ts`
+  - `core/camera-follow.ts`
   - `core/tsx-inputs.ts`
+  - `core/keyframe-domain.ts`
   - `core/number-precision.ts`
   - `core/tsx-dependencies.ts`
   - `core/tsx-time.ts`
+  - `core/tsx-split.ts`
   - `core/tsx-clip-edit.ts`
   - `core/tsx-tracks.ts`
+  - `core/captions.ts`
   - `core/tsx-cut.ts`
   - `core/quiet.ts`
+  - `core/duck.ts`
   - `core/tsx-retime.ts`
   - `core/tsx-migrate.ts`
   - `core/tsx-speed.ts`
@@ -200,6 +232,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/device.ts`
   - `ops/hub-session.ts`
   - `ops/download.ts`
+  - `ops/chunk-fetch.ts`
   - `ops/media-later.ts`
   - `ops/seal.ts`
   - `ops/media-away.ts`
@@ -228,6 +261,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/stage.html`
   - `runtime/runtime.ts`
   - `runtime/stage-load.ts`
+  - `runtime/stage-engine-wasm.ts`
+  - `runtime/stage-fonts.ts`
+  - `ops/engine-download.ts`
   - `runtime/batch.ts`
   - `runtime/props.ts`
   - `runtime/fonts-load.ts`
@@ -272,11 +308,15 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/preview-boxes.ts`
   - `core/preview-document.ts`
   - `core/transform-gesture.ts`
+  - `core/axis-handles.ts`
+  - `core/axis-rings.ts`
+  - `core/viewpoint.ts`
   - `core/pen.ts`
   - `core/pen-edit.ts`
   - `core/camera-moves.ts`
   - `core/parent-space.ts`
   - `core/layer-depth.ts`
+  - `core/tsx-properties.ts`
   - `core/scale-lock.ts`
   - `runtime/reference.ts`
   - `runtime/quiet-menu.ts`
@@ -285,8 +325,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/pick-under.ts`
   - `core/tsx-text.ts`
   - `core/place-link.ts`
+  - `core/home-link.ts`
   - `core/element-colors.ts`
   - `ops/stage-server.ts`
+  - `ops/local-guard.ts`
+  - `ops/ports.ts`
   - `ops/preview-rgba.ts`
   - `ops/frame-decode.ts`
   - `ops/stage-query.ts`
@@ -312,24 +355,33 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-history.ts`
   - `ops/engine-preview.ts`
   - `ops/tsx-compile.ts`
-  - `ops/colour-config.ts`
   - `ops/project-colour.ts`
+  - `ops/colour-views.ts`
   - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
   - `ops/proxy-jobs.ts`
+  - `ops/speech-job.ts`
+  - `ops/waveform.ts`
+  - `ops/denoise-job.ts`
   - `ops/proxy-service.ts`
   - `ops/render-outputs.ts`
   - `ops/encode.ts`
   - `ops/sound-mix.ts`
+  - `ops/sound-export.ts`
+  - `ops/loudness.ts`
+  - `core/loudness-rpc.ts`
   - `ops/sound-tracks.ts`
   - `ops/frame-grab.ts`
   - `ops/engine-baked.ts`
   - `ops/page-frames.ts`
   - `ops/cache-store.ts`
   - `ops/covers.ts`
+  - `ops/clip-stills.ts`
   - `ops/engine-session.ts`
   - `ops/parts.ts`
   - `ops/engine-page.ts`
+  - `ops/memory-ledger.ts`
+  - `ops/cores.ts`
   - `ops/memory-lease.ts`
   - `ops/chromium.ts`
   - `ops/presentation-deck.ts`
@@ -382,7 +434,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-rules.ts`
   - `ops/open-chats.ts`
   - `ops/market-source.ts`
+  - `ops/market-examples.ts`
   - `core/operation-rpc.ts`
+  - `core/unconfirmed.ts`
   - `core/library-rpc.ts`
   - `core/curve-preset-rpc.ts`
   - `core/performance-rpc.ts`
@@ -393,6 +447,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/project-colour-rpc.ts`
   - `core/render-rpc.ts`
   - `core/proxy-rpc.ts`
+  - `core/transcript-rpc.ts`
+  - `core/waveform-rpc.ts`
   - `core/account-rpc.ts`
   - `core/beta-rpc.ts`
   - `core/cloud-rpc.ts`
@@ -407,6 +463,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/diagnostics-rpc.ts`
   - `core/composition-rpc.ts`
   - `core/edit-rpc.ts`
+  - `core/tour-rpc.ts`
   - `core/frame-rpc.ts`
   - `core/chat-rpc.ts`
   - `core/chat-turn-rpc.ts`
@@ -421,6 +478,19 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tool-sources.ts`
   - `core/tool-console.ts`
   - `core/settings-rpc.ts`
+  - `core/extension-manifest.ts`
+  - `core/extension-rpc.ts`
+  - `core/panel-sdk.ts`
+  - `core/panel-jsx.ts`
+  - `core/panel-guest.ts`
+  - `core/panel-view.ts`
+  - `core/panel-binding.ts`
+  - `core/panel-take.ts`
+  - `core/panel-rpc.ts`
+  - `ops/panel/`
+  - `ops/extensions.ts`
+  - `ops/extension-access.ts`
+  - `ops/extension-lease.ts`
   - `core/note-rpc.ts`
   - `core/example-rpc.ts`
   - `core/change-rpc.ts`
@@ -445,6 +515,10 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `server/`
   - **FR6.3** Let people and agents create controls whose edits stay within the chosen project, selection and permission.
     DP6.3 Tool panels: an isolated evaluator returns only a validated control description. The host owns input and checks the panel revision and selection before a single edit.
+  - **FR6.4** Let a person choose what each extension may do in each project, and take it back at any time.
+    DP6.4 Extension access: a manifest asks for operations from a short list and the person's answer is kept per extension and project on this computer. The registry checks it before a call does anything, again under the project lock before a write, and for every operation that call runs.
+  - **FR6.5** Let an extension draw a control and turn a person's gesture into motion, without its code reaching the computer, the project or MOGA's own process.
+    DP6.5 Panel runtime: each open panel runs in its own process with no rights, inside an interpreter with a memory and time limit. It answers a description and numbers. The host checks them, keeps the recorded take, and writes one edit on the attributes the person bound.
   - **FR6.1** Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.
     DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review.
   - **FR6.2** Let several people or agents change the same project independently from one recorded starting point and revisit any earlier result.
@@ -467,6 +541,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/space-personal.ts`
   - `hub/people.ts`
   - `hub/space-audit.ts`
+  - `hub/space-orgs.ts`
   - `hub/legacy.ts`
   - `hub/ledger.ts`
   - `hub/billing.ts`
@@ -497,6 +572,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sync-kinds.ts`
   - `ops/sync-source-kinds.ts`
   - `ops/cloud-parallel.ts`
+  - `ops/cloud-files.ts`
+  - `ops/cloud-fetch.ts`
   - `ops/cloud-renders.ts`
   - `ops/cloud-share.ts`
   - `ops/media-state.ts`
@@ -505,22 +582,31 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP17 Live sync: one room per project that orders every change, the copy on each device that keeps its own changes on top of the room's, who is on the project now, the Hub's signed-in MCP server through which an agent with no MOGA of its own reaches a cloud project, and the edge entry that routes every request to the Hub.
   - `hub/room.ts`
   - `hub/room-access.ts`
+  - `hub/room-sockets.ts`
   - `hub/room-asks.ts`
+  - `hub/room-store.ts`
   - `hub/oauth.ts`
   - `hub/mcp-projects.ts`
   - `hub/engine.ts`
   - `hub/room-apply.ts`
   - `hub/room-check.ts`
   - `hub/room-keep.ts`
+  - `hub/room-kept.ts`
+  - `hub/room-store.ts`
   - `hub/edge.ts`
   - `hub/local.ts`
   - `hub/worker.ts`
   - `ops/live-sync.ts`
   - `ops/live-copy.ts`
   - `ops/live-asks.ts`
+  - `ops/live-fence.ts`
+  - `ops/live-review.ts`
+  - `ops/live-owner.ts`
+  - `ops/live-session.ts`
+  - `ops/live-dropped.ts`
+  - `ops/ask-words.ts`
   - `ops/live-tsx.ts`
   - `ops/tsx-parse.ts`
-  - `ops/format-load.ts`
   - `ops/tsx-exchange.ts`
   - `ops/tsx-meta.ts`
   - `core/tsx-meta.ts`
@@ -530,18 +616,27 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/tsx-definitions.ts`
   - `ops/tsx-presets.ts`
   - `ops/live-link.ts`
+  - `ops/live-report.ts`
+  - `ops/live-upload.ts`
   - `ops/live-answer.ts`
   - `ops/live-files.ts`
+  - `ops/live-sealed.ts`
+  - `ops/live-unread.ts`
   - `ops/live-stamps.ts`
   - `ops/live-options.ts`
   - `ops/live-over.ts`
   - `ops/live-undo.ts`
   - `ops/live-keep.ts`
+  - `ops/live-keep-error.ts`
   - `ops/live-turn.ts`
+  - `ops/live-rejoin.ts`
+  - `ops/live-steps.ts`
+  - `ops/live-lazy.ts`
   - `ops/presence.ts`
   - `ops/presence-live.ts`
   - `ops/project-link.ts`
   - `ops/cloud-sync.ts`
+  - `ops/sync-state.ts`
 - **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.
   DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach; and the same registry in the Hub's Worker, on an in-memory copy of a cloud project's files, for the signed-in MCP server.
   - `web/`

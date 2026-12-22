@@ -103,7 +103,17 @@ export type Task = {
 
 /** A guide: the onboarding, or one panel's (its id is the panel's). `enter` sets up what the demos need (rows to show
  * that are never saved) and `leave` takes it away again, however the guide ends. */
-export type Guide = { id: string; title: string; tasks: Task[]; panel?: boolean; enter?: () => void; leave?: () => void };
+export type Guide = {
+  id: string;
+  title: string;
+  tasks: Task[];
+  panel?: boolean;
+  /** Written by an agent on the spot (agent-tour.ts): it starts on its first step with no card before it, opens no panel
+   * of its own (each step names its own) and is not the onboarding, so it does not count as having seen that. */
+  tour?: boolean;
+  enter?: () => void;
+  leave?: () => void;
+};
 const GUIDES = new Map<string, Guide>();
 /** Adds a guide (a panel's, from features/panel-guides.ts). */
 export const registerGuide = (g: Guide) => void GUIDES.set(g.id, g);

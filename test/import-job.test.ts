@@ -19,3 +19,10 @@ test('a job goes forward only, and an ended one stays ended', () => {
   );
   assert.ok(over('done') && over('cancelled') && !over('failed'), 'a failure waits on its retry');
 });
+
+test('the operation can finish between progress samples, even during a pause or retry', () => {
+  for (const state of ['queued', 'retrying'] as const) {
+    assert.equal(moveJob('fast.mp4', state, 'done'), 'done');
+    assert.throws(() => moveJob('fast.mp4', 'done', state));
+  }
+});

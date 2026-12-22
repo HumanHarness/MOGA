@@ -10,7 +10,8 @@
 //            downloading  on its way: received of size bytes (downloads, keyed later:<path>; or live sync fetching it)
 //            failed       its last download failed (error); still listed, so fetch_media tries again
 //            elsewhere    only on the device that added it, which said why on its entry (only): the space was full
-//                         (over-quota) or it is kept off the cloud (kept) (sync.md#media-quota)
+//                         (over-quota), it is kept off the cloud (kept) (sync.md#media-quota), or it waits for that
+//                         device to hold the project's key (locked, sync.md#e2ee)
 //            missing      named by an element, not in the project and not coming, and nothing knows of its bytes
 //            the phase is the pair of two tables (media-machine.ts): the cloud copy and this device's
 //   preview  plays        the preview draws it now
@@ -50,10 +51,10 @@ export function mediaStates(dir: string, paths?: Iterable<string>): MediaState[]
     const away = live.away?.[rel];
     const entry = entryAt(dir, rel);
     const said = entry?.upload;
-    const why: CloudState | null = said ? (said.state === 'kept' ? 'local' : 'over-quota') : null;
-    const only = said
-      ? { from: said.device, why: (said.state === 'kept' ? 'kept' : 'over-quota') as Elsewhere, ...(said.need ? { need: said.need } : {}) }
-      : undefined;
+    // a file waiting for the key goes up by itself once it is there, as a paused upload does once back online
+    const why: CloudState | null = said ? (said.state === 'kept' ? 'local' : said.state === 'locked' ? 'paused' : 'over-quota') : null;
+    const as: Elsewhere = said?.state === 'kept' || said?.state === 'locked' ? said.state : 'over-quota';
+    const only = said ? { from: said.device, why: as, ...(said.need ? { need: said.need } : {}) } : undefined;
     // the pair (media-machine.ts): the cloud copy as this copy knows it, and this device's
     let cloud: CloudState | null;
     let device: DeviceState;
@@ -72,7 +73,7 @@ export function mediaStates(dir: string, paths?: Iterable<string>): MediaState[]
     } else {
       // the newest download of it says how it goes (a list keeps the running ones first, then the ended ones)
       const d = downloads.find((x) => x.url === laterKey(rel));
-      const running = d && (d.status === 'downloading' || d.status === 'retrying' || d.status === 'checking');
+      const running = d && (d.status === 'queued' || d.status === 'downloading' || d.status === 'retrying' || d.status === 'checking');
       [cloud, device, size] = ['in-cloud', running ? 'downloading' : d?.status === 'failed' ? 'failed' : 'none', coming.size];
       if (running) received = Math.min(d!.received, coming.size);
       if (d?.status === 'failed' && d.error) error = d.error;

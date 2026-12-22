@@ -1,8 +1,8 @@
 // A composition in TSX open in a tab, as one explicit state machine (docs/decisions/nodes.md TB7; formal/tsx-open models
 // it): what the tab column shows of the file (reading, ready, writing, failed) and why, and every edit of a layer's nodes
-// sent in order, each ending written or refused with why, never dropped. One request is in flight at a time (a read or
+// sent in order, each ending written or refused with why, never dropped. One request per file is in flight at a time (a read or
 // an edit): a read asked for meanwhile is owed and sent after it, so a file from before a write is never taken after it;
-// each request carries its number, and an answer to one no longer in flight (a closed tab's) is dropped. `revision` goes up only when the file's text changed, after it
+// each request carries its number, and a late answer after abandonment is dropped. `revision` goes up only when the file's text changed, after it
 // was written: the preview reloads on it (studio/features/tsx-open.ts gives it as tsxOpen). Pure: `step` answers the next
 // state and what to send; tsx-open.ts sends it.
 import type { RpcInput } from '../../core/operation-rpc.ts';
@@ -13,7 +13,7 @@ import type { TextConversion } from '../../core/text-convert.ts';
 
 /** One edit of one layer's nodes, or (layer null) of the notes and sections written straight in the composition, as
  * write_tsx_nodes takes it. */
-export type LayerEdit = { layer: string | null; edit: NodeEdit };
+export type LayerEdit = { layer: string | null; edit: NodeEdit; at?: Record<string, { x: number; y: number }> };
 /** One attribute of any element (a `<Layer>`'s parent or matte), as set_tsx_attr takes it: its source, or null to take
  * it away. */
 export type AttrEdit = {
@@ -45,7 +45,9 @@ export type TsxEdit =
   | { gesture: import('../../core/tool-panel.ts').Gesture }
   | { consoleTake: import('../../core/tool-console.ts').ConsoleEdit };
 
-export type TsxState = {
+export type TsxState = FileState & { draining?: FileState[] };
+type FileState = {
+  origin?: string;
   /** The file, compositions/….tsx, or null with no TSX tab in front. */
   path: string | null;
   /** closed: no file; reading: asked, no answer yet; ready: the tree is the file's; failed: the file could not be read
@@ -71,14 +73,20 @@ export type TsxState = {
   refused: string | null;
   /** The number of the last request sent. */
   asked: number;
+  /** The number of the last read sent: a change heard before it was sent is in what it answers. */
+  lastRead: number;
 };
 
 export type TsxEvent =
-  | { type: 'open'; path: string }
+  | { type: 'open'; path: string; origin?: string }
   | { type: 'close' }
-  /** The file may have changed (live sync, an agent, the history): read it again. */
-  | { type: 'reread' }
-  | { type: 'read'; n: number; tree: TsxTree; text: string; places?: GraphFile | null }
+  | { type: 'abandon'; path?: string; origin?: string }
+  | { type: 'rename'; path: string; from?: string; origin?: string }
+  /** The file may have changed (live sync, an agent, the history): read it again. `after`: the number of the last
+   * request sent when the change was heard; a read sent after that (lastRead above it) answers the file with the change,
+   * so none more is owed. Without it, read again whatever was sent. */
+  | { type: 'reread'; after?: number }
+  | { type: 'read'; n: number; origin?: string; tree: TsxTree; text: string; places?: GraphFile | null }
   | { type: 'unread'; n: number; why: string }
   | { type: 'edit'; edit: TsxEdit }
   | { type: 'written'; n: number; tree: TsxTree; text: string; places?: GraphFile | null }
@@ -102,6 +110,7 @@ export const CLOSED: TsxState = {
   owed: false,
   refused: null,
   asked: 0,
+  lastRead: 0,
 };
 
 /** What the tab column says the file is doing. */
@@ -125,20 +134,63 @@ function send(s: TsxState): [TsxState, TsxSend[]] {
   const n = s.asked + 1;
   const [e, ...rest] = s.queue;
   if (e && s.phase === 'ready') return [{ ...s, flight: { ...e, n }, queue: rest, asked: n }, [{ type: 'write', n, path: s.path, edit: e }]];
-  if (s.owed || s.phase === 'reading') return [{ ...s, flight: { n, read: true }, owed: false, asked: n }, [{ type: 'read', n, path: s.path }]];
+  if (s.owed || s.phase === 'reading') return [{ ...s, flight: { n, read: true }, owed: false, asked: n, lastRead: n }, [{ type: 'read', n, path: s.path }]];
   return [s, []];
 }
 
+export function abandoned(file: FileState, e: Extract<TsxEvent, { type: 'abandon' }>) {
+  return !e.path || (e.origin ? file.origin === e.origin : !file.origin && file.path === e.path);
+}
+
 export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
+  const { draining = [], ...front } = s;
+  const matches = (file: FileState, destination: { origin?: string }) => file.origin === destination.origin;
+  const background = draining.find((x) => ('n' in e ? x.flight?.n === e.n : e.type === 'rename' && x.path === e.from && matches(x, e)));
+  if (e.type === 'abandon') {
+    const keep = draining.filter((x) => !abandoned(x, e));
+    return [{ ...(abandoned(s, e) ? { ...CLOSED, asked: s.asked, lastRead: s.lastRead } : front), draining: keep }, []];
+  }
+  if (background) {
+    const [next, out] = fileStep({ ...background, asked: s.asked, owed: false }, e);
+    const keep = draining.filter((x) => x !== background);
+    if (shownPhase(next) === 'writing') keep.push(next);
+    return [{ ...front, asked: next.asked, draining: keep }, out];
+  }
+  if (e.type === 'rename' && e.from && (front.path !== e.from || !matches(front, e))) return [s, []];
+  // A library open can discover only on read that this file already has a save in flight.
+  if (e.type === 'read' && e.origin && front.flight?.read && e.n === front.flight.n && !front.origin) {
+    const back = draining.find((x) => x.origin === e.origin);
+    if (back) return [{ ...back, path: front.path, asked: s.asked, owed: true, draining: draining.filter((x) => x !== back) }, []];
+  }
+  if (e.type === 'close' || (e.type === 'open' && (e.path !== front.path || !matches(front, e)))) {
+    const back = e.type === 'open' ? draining.find((x) => x.path === e.path && matches(x, e)) : undefined;
+    const keep = draining.filter((x) => x !== back);
+    // Keep accepted edits alive until answered. A reopened tab rejoins the same flight.
+    if (shownPhase(front) === 'writing') keep.push({ ...front, owed: false });
+    if (back) return [{ ...back, asked: s.asked, owed: true, draining: keep }, []];
+    const [next, out] = fileStep({ ...CLOSED, asked: s.asked, lastRead: s.lastRead }, e);
+    return [{ ...next, draining: keep }, out];
+  }
+  return fileStep(s, e);
+}
+
+function fileStep(s: TsxState, e: Exclude<TsxEvent, { type: 'abandon' }>): [TsxState, TsxSend[]] {
   switch (e.type) {
     case 'open':
       if (s.path === e.path) return [s, []];
-      // another file: nothing of the one before is kept but the count, so its late answer is dropped
-      return send({ ...CLOSED, path: e.path, phase: 'reading', asked: s.asked });
+      return send({ ...CLOSED, path: e.path, origin: e.origin, phase: 'reading', asked: s.asked, lastRead: s.lastRead });
+    case 'rename':
+      // Discard a read of the old path. A write already sent still gets its answer,
+      // and the rest of the queue goes to the new path before the next read.
+      if (!s.path) return [s, []];
+      if (s.path === e.path) return [s, []];
+      return send({ ...s, path: e.path, flight: s.flight?.read ? null : s.flight, owed: true });
     case 'close':
-      return [{ ...CLOSED, asked: s.asked }, []];
+      return [{ ...CLOSED, asked: s.asked, lastRead: s.lastRead }, []];
     case 'reread':
       if (!s.path) return [s, []];
+      // a read sent since the change was heard has it already (a file just opened is read once, not twice)
+      if (e.after !== undefined && s.lastRead > e.after) return [s, []];
       return send({ ...s, owed: true });
     case 'read':
     case 'unread': {
@@ -146,7 +198,7 @@ export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
       const answered = { ...s, flight: null };
       return send(
         e.type === 'read'
-          ? took(answered, e.tree, e.text, e.places)
+          ? took({ ...answered, origin: s.origin ?? e.origin }, e.tree, e.text, e.places)
           : {
               ...answered,
               phase: 'failed',

@@ -2,13 +2,14 @@
 // (stripOf), its code values (codesOf), its sound as samples (samplesOf), and a stretch of its sound to hear (soundClip). On the desktop ffprobe
 // and ffmpeg read it; in a browser tab, web/src/media-read.ts reads it with the browser's own decoders (mediabunny,
 // WebCodecs) and answers the same, so nothing that uses a file's facts or pictures runs a program on the web.
+import type { Look } from './input-look.ts';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { count, emptyCounts, SAMPLE_FRAMES, SAMPLE_WIDTH, type CodeCounts } from '../core/log-hint.ts';
 import { footageFps } from '../core/rate.ts';
-import { ffmpeg, runFfmpeg, runFfmpegBytes } from './ffmpeg.ts';
+import { ffmpeg, runFfmpeg, runFfmpegBytes, streamFfmpeg } from './ffmpeg.ts';
 
 /** Whether files can be read here at all: false on a desktop without ffmpeg (a file that fails then is not known to be
  * unreadable, and is read again once ffmpeg is installed). */
@@ -152,8 +153,8 @@ export type StillOptions = {
   /** within a square this big, its own shape kept (never made bigger) */
   box?: number;
   format: 'png' | 'jpeg';
-  /** what the file was recorded in when its tags do not say (a colour interpretation's id, interpret_media) */
-  colour?: string;
+  /** what the file was recorded in when its tags do not say, as its stills are drawn (ops/input-look.ts lookOf) */
+  look?: Look;
 };
 
 /** Kr and Kb of the Y′CbCr matrices a file is tagged with (ffmpeg's names); an untagged one is BT.709's, as the engine
@@ -174,21 +175,24 @@ const filterPath = (p: string) =>
     .replace(/[\\':]/g, '\\$&')
     .replace(/[\\'[\],;]/g, '\\$&');
 
+/** Pictures, whose Y′CbCr (a JPEG's) their decoder reads by its own matrix, as the engine's does. */
+const STILL = /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|heic)$/i;
+
 /**
- * The filters that draw a frame of camera Log footage as the engine draws it in an sRGB frame, after `before` (a scale
- * or a crop):
- * its R′G′B′ made from its Y′CbCr as code values (Y′ code / 1023 whatever its range, chroma's span widened by as much,
- * as `Planes::codes` reads them), then the look the engine bakes for its interpretation (core/colour-luts, written and
- * checked by colour::camera's `cube`). A conversion by the file's range would expand a limited-range clip and cut off
- * what it records over white, which is where a Log curve keeps its highlights.
+ * The filters that draw a frame of a file the project says was recorded in a camera's Log or a colour configuration's
+ * space as the engine draws it in an sRGB frame, after `before` (a scale or a crop): for a camera's encoding, its R′G′B′
+ * made from its Y′CbCr as code values (Y′ code / 1023 whatever its range, chroma's span widened by as much, as
+ * `Planes::codes` reads them; a conversion by the file's range would expand a limited-range clip and cut off what it
+ * records over white, which is where a Log curve keeps its highlights), else as the file's range says; then the look
+ * the engine bakes for it (ops/input-look.ts: core/colour-luts, written and checked by colour::camera's `cube`, or
+ * moga_format's ocio::Input::cube).
  */
-export function logLook(file: string, colour: string, before: string): string {
+export function logLook(file: string, look: Look, before: string): string {
   const v = probeMedia(file).video;
-  // beside ops/ in the repository and in the npm package, whose dist/moga.js holds this module (REPO, ops/project.ts)
-  if (!/^[a-z0-9-]+$/.test(colour)) throw new Error(`no colour interpretation ${colour}`);
-  const lut = path.resolve(import.meta.dirname, '..', 'core', 'colour-luts', `${colour}.cube`);
-  if (!fs.existsSync(lut)) throw new Error(`no colour interpretation ${colour}`);
-  const ycbcr = !v?.format || !/^(rgb|bgr|gbr|argb|abgr|rgba|bgra|gray|ya|pal)/.test(v.format);
+  const lut = look.lut;
+  if (!fs.existsSync(lut)) throw new Error(`no look for ${look.key}`);
+  const yuv = !v?.format || !/^(rgb|bgr|gbr|argb|abgr|rgba|bgra|gray|ya|pal)/.test(v.format);
+  const ycbcr = look.camera && yuv;
   const matrix = v?.matrix && LUMA[v.matrix] ? v.matrix : 'bt709';
   const [kr, kb] = LUMA[matrix]!;
   const kg = 1 - kr - kb;
@@ -205,8 +209,14 @@ export function logLook(file: string, colour: string, before: string): string {
         ].join(':')
       : '';
   const srgb = 'maxval*if(lte(val/maxval,0.0031308),12.92*val/maxval,1.055*pow(val/maxval,1/2.4)-0.055)';
+  const relabel = ycbcr ? `setparams=range=pc:colorspace=${matrix}` : yuv && !STILL.test(file) ? `setparams=colorspace=${matrix}` : '';
   return [
-    ...(ycbcr ? [`setparams=range=pc:colorspace=${matrix}`] : []),
+    // a camera's codes read whole; a video by its own range, with the matrix the engine takes (BT.709 untagged); a
+    // picture as its decoder reads it. The decoded format is pinned ahead of the relabel: format negotiation may
+    // otherwise put the Y′CbCr-to-RGB conversion before it, where the range and matrix are still the file's; it does
+    // whenever -ss seeks (ffmpeg 6.1), which read a video's frame at a time expanded by its range, and an untagged one
+    // as BT.601
+    ...(relabel ? [...(v?.format ? [`format=${v.format}`] : []), relabel] : []),
     before,
     'format=gbrpf32le',
     ...(widen ? [widen] : []),
@@ -238,7 +248,7 @@ function fileOf(input: { file: string } | { bytes: Uint8Array }): string {
 /** One picture of a file (a picture's own, a video's frame at `at`), as a PNG or a JPEG. */
 export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o: StillOptions): Promise<Uint8Array> {
   // a video's frame rate, and how a camera Log file's samples are laid out
-  if ('file' in input && (o.at || o.colour)) await readAhead([input.file]);
+  if ('file' in input && (o.at || o.look)) await readAhead([input.file]);
   return ffmpegOut(
     [
       ...(o.at ? ['-ss', String(seekTo(input, o.at))] : []),
@@ -247,7 +257,7 @@ export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o
       '-frames:v',
       '1',
       '-vf',
-      o.colour ? logLook(fileOf(input), o.colour, scale(o)) : scale(o),
+      o.look ? logLook(fileOf(input), o.look, scale(o)) : scale(o),
       ...encoded(o.format),
     ],
     'bytes' in input ? input.bytes : undefined,
@@ -277,8 +287,8 @@ const encoded = (format: 'png' | 'jpeg') => [
 ];
 
 /** A video's `frames` frames side by side, each `width` wide, one from the middle of each equal stretch of it: a JPEG. */
-export async function stripOf(file: string, o: { frames: number; width: number; duration: number; colour?: string }): Promise<Uint8Array> {
-  if (o.colour) await readAhead([file]);
+export async function stripOf(file: string, o: { frames: number; width: number; duration: number; look?: Look }): Promise<Uint8Array> {
+  if (o.look) await readAhead([file]);
   const d = o.duration > 0 ? o.duration : 1;
   const tiles = `fps=${o.frames / d},scale=${o.width}:-2`;
   return ffmpegOut([
@@ -289,7 +299,7 @@ export async function stripOf(file: string, o: { frames: number; width: number; 
     '-q:v',
     '5',
     '-vf',
-    `${o.colour ? logLook(file, o.colour, tiles) : tiles},tile=${o.frames}x1`,
+    `${o.look ? logLook(file, o.look, tiles) : tiles},tile=${o.frames}x1`,
     '-f',
     'image2pipe',
     '-c:v',
@@ -305,6 +315,26 @@ export async function samplesOf(file: string, o: { rate: number; channels: numbe
   const b = await ffmpegOut([...seek, '-i', file, ...duration, '-vn', '-ac', String(o.channels), '-ar', String(o.rate), '-f', 's16le', '-']);
   // copied: the buffer Node gives may start at an odd byte
   return new Int16Array(b.slice().buffer, 0, Math.floor(b.length / 2));
+}
+
+/** The whole of a file's sound as samplesOf reads it, a stretch at a time as it is decoded: memory stays the same however
+ * long the file is (a six-hour recording is 690 MB of 16 kHz samples). The reader sets the pace; `signal` stops it. */
+export async function* sampleChunks(file: string, o: { rate: number; channels: number; signal?: AbortSignal }): AsyncGenerator<Int16Array> {
+  const args = ['-v', 'error', '-i', file, '-vn', '-ac', String(o.channels), '-ar', String(o.rate), '-f', 's16le', '-'];
+  let odd: number | undefined; // a sample split between two pipe reads: its first byte
+  let read = 0;
+  for await (const d of streamFfmpeg('ffmpeg', args, o.signal ? { signal: o.signal } : {})) {
+    const bytes = odd === undefined ? d : Buffer.concat([Buffer.of(odd), d]);
+    const n = bytes.length >> 1;
+    odd = bytes.length & 1 ? bytes[bytes.length - 1] : undefined;
+    if (!n) continue;
+    // copied: the buffer Node gives may start at an odd byte
+    const out = new Int16Array(n);
+    new Uint8Array(out.buffer).set(bytes.subarray(0, n * 2));
+    read += n;
+    yield out;
+  }
+  if (!read) throw new Error('ffmpeg: read nothing');
 }
 
 /** `seconds` of the file's sound from `from`, to hear: stereo AAC in an .m4a (Opus where AAC cannot be made). */

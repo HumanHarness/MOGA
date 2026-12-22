@@ -1,0 +1,183 @@
+// The devices of test/live-agent-handoff.test.ts and test/live-agent-attribution.test.ts: the home device, whose MOGA
+// process runs in a child (test/live-ask-home.ts) the test can kill and start again, the person's browser in this
+// process that sends the asks, and what the room keeps of them.
+import assert from 'node:assert/strict';
+import { fork, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { TestContext } from 'node:test';
+import { LiveSync, type Socket, type SyncStatus } from '../ops/live-copy.ts';
+import { killDuringSave } from './live-save-fault.ts';
+import { readCopy } from '../ops/live-owner.ts';
+import { memoryRoom, project, tick, write } from './live-room.ts';
+
+export type Room = ReturnType<typeof memoryRoom>;
+export const mac = { id: 'mac', name: 'Mac' };
+export const web = { id: 'web', name: 'Browser' };
+const CHILD = path.join(import.meta.dirname, 'live-ask-home.ts');
+
+export async function until(ok: () => boolean, why: string, rounds = 600) {
+  for (let i = 0; i < rounds; i++) {
+    if (ok()) return;
+    await tick();
+  }
+  assert.fail(why);
+}
+export function gate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => (resolve = r));
+  return { promise, resolve };
+}
+/** How often the request's tool ran, as the room has it. */
+export const runs = (room: Room, chat: string) => (room.saved.files[`compositions/${chat}.json`] as { runs: number } | undefined)?.runs ?? 0;
+export const waits = (room: Room, id: string) => room.core.asks['asks'].has(id) as boolean;
+export const askState = (room: Room, id: string) => (room.core.asks['asks'].get(id) as { state?: string } | undefined)?.state;
+
+export type Stage = { stage: string; chat: string; text: string; pid: number };
+
+/** The home device: its folder and kept state survive each process; `start` is the app starting again. */
+export function homeDevice(t: TestContext, room: Room, gates: string[], token = 'good') {
+  const dir = project({});
+  const state = path.join(dir, '..', path.basename(dir) + '.kept.json');
+  const stages: Stage[] = [];
+  let child: ChildProcess | null = null;
+  let offline = false;
+  const parked: (() => void)[] = [];
+  const live = new Map<string, Socket>();
+  let fenced: NonNullable<SyncStatus['fenced']> = [];
+  const device = {
+    dir,
+    stages,
+    state: '',
+    get fenced() {
+      return fenced;
+    },
+    start() {
+      fenced = [];
+      const me = fork(CHILD, [JSON.stringify({ dir, state, device: mac, gates })], { execArgv: process.execArgv, stdio: 'inherit' });
+      child = me;
+      me.on('message', (m: { t: string; id: string; text: string; state: string; fenced?: SyncStatus['fenced'] } & Stage) => {
+        if (child !== me) return;
+        if (m.t === 'stage')
+          stages.push({
+            stage: m.stage,
+            chat: m.chat,
+            text: m.text,
+            pid: m.pid,
+          });
+        if (m.t === 'state') {
+          device.state = m.state;
+          fenced = m.fenced ?? [];
+        }
+        if (m.t === 'connect') {
+          const wire = () => {
+            if (child !== me) return;
+            const s = room.connect(token);
+            live.set(m.id, s);
+            // a killed process stays `connected` until its exit is heard: what reaches it in between is lost, as on a network
+            const tell = (said: object) => me.connected && me.send(said, () => {});
+            s.onopen = () => tell({ t: 'open', id: m.id });
+            s.onmessage = (e) => tell({ t: 'msg', id: m.id, data: e.data });
+            s.onclose = () => {
+              live.delete(m.id);
+              tell({ t: 'close', id: m.id });
+            };
+          };
+          if (offline) parked.push(wire);
+          else wire();
+        }
+        if (m.t === 'send') live.get(m.id)?.send(m.text);
+        if (m.t === 'close') live.get(m.id)?.close();
+      });
+      me.on('exit', () => {
+        // the room sees the socket of a killed process close
+        for (const s of live.values()) s.close();
+      });
+      return device;
+    },
+    go: () => child?.send({ t: 'go' }),
+    /** The person edits a file on the home with a MOGA operation (history records it as theirs); merge: into the JSON
+     * there; by: a conversation's turn on the home wrote it with its own file tools. */
+    edit: (file: string, value: unknown, o: { merge?: boolean; by?: { chat: string; message: string } } = {}) => child?.send({ t: 'edit', file, value, ...o }),
+    /** The person on the home sends a message of their own to a chat there. */
+    say: (chat: string, text: string) => child?.send({ t: 'say', chat, text }),
+    /** SIGKILL: no done, no flush, no goodbye. */
+    async kill() {
+      const me = child!;
+      child = null;
+      device.state = '';
+      if (me.exitCode === null && me.signalCode === null) {
+        const exited = new Promise((r) => me.once('exit', r));
+        me.kill('SIGKILL');
+        await exited;
+      }
+      await tick();
+    },
+    /** The network drops: the process runs on, its sockets close and it cannot reach the room until `heal`. */
+    partition() {
+      offline = true;
+      for (const s of live.values()) s.close();
+    },
+    heal() {
+      offline = false;
+      for (const w of parked.splice(0)) w();
+    },
+    ran: (chat: string, stage = 'took') => stages.filter((s) => s.chat === chat && s.stage === stage).length,
+  };
+  t.after(async () => {
+    if (child) await device.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(state, { force: true });
+  });
+  return device;
+}
+
+/** A copy in this process: the person's browser that sends the asks. */
+export function sender(t: TestContext, room: Room, token = 'good', files: Record<string, unknown> = { 'moga.json': { name: 'asks' } }, device = web) {
+  const c = new LiveSync(project(files), 'agents', {
+    device,
+    gather: 0,
+    token: () => token,
+    connect: () => room.connect(token),
+  });
+  t.after(async () => {
+    c.stop();
+    await c.idle();
+    fs.rmSync(c.dir, { recursive: true, force: true });
+  });
+  return c.start();
+}
+export const shown = (c: LiveSync, chat: string) =>
+  c.asks.show({
+    id: chat,
+    messages: [] as {
+      id: string;
+      role: 'user' | 'agent';
+      text: string;
+      at: string;
+      status?: 'error' | 'running';
+    }[],
+  }).messages;
+
+/** The sender carries an ask it took back into a turn of its own (chat_send with an API engine, liveAsk): its tool runs here. */
+export function runHere(c: LiveSync, chat: string) {
+  const f = path.join(c.dir, 'compositions', `${chat}.json`);
+  const before = fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as { runs: number }).runs : 0;
+  write(c, `compositions/${chat}.json`, { runs: before + 1 });
+}
+
+// Run the native save fault against the actual record the child left,
+// then let its next process read only what survived that save.
+export function interruptSave(dir: string, marker: 'skew' | 'legacy' | 'gap') {
+  const file = dir + '.kept.json';
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(state.copy.active);
+  if (marker === 'legacy') delete state.copy.active.historyHead;
+  else if (marker === 'gap') state.copy.active.historyHead = 'missing';
+  else state.copy.active.since = '2099-01-01T00:00:00.000Z';
+  const target = path.join(dir, '.moga', 'room.copy.json');
+  fs.writeFileSync(target, JSON.stringify(state.copy));
+  killDuringSave(target);
+  state.copy = readCopy(target);
+  fs.writeFileSync(file, JSON.stringify(state));
+}

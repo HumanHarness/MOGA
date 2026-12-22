@@ -15,9 +15,10 @@ import path from 'node:path';
 import { build, preview } from 'vite';
 import { chromium, type Page } from 'playwright';
 import { ffmpeg } from '../ops/ffmpeg.ts';
+import { engineBinary } from '../ops/engine-render.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
-const gpu = process.env.MOGA_GPU ?? path.join(repo, 'engine/target/release/moga-gpu');
+const gpu = engineBinary();
 const fixture = path.join(repo, 'engine/fixture/source/media');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-engine-draw-'));
 // a second of a 440 Hz tone at 44.1 kHz (ffmpeg's sine is at 1/8), so the tab resamples it to the mixer's 48 kHz

@@ -41,10 +41,7 @@ export function PhoneFeedback() {
   };
 
   return (
-    <If
-      when={composition() && timeline()}
-      else={<Empty icon="message-square-plus" title={tr('phone.feedback_empty_title')} body={tr('phone.feedback_empty_body')} />}
-    >
+    <If when={composition() && timeline()} else={<Empty icon="feedback-pin" title={tr('phone.feedback_empty_title')} body={tr('phone.feedback_empty_body')} />}>
       <View class="flex-1" testID="phone-feedback">
         <Scroll class="flex-1" contentClass="gap-(--space-3) px-(--space-4) pt-(--space-3) pb-(--space-4)">
           <View class="min-h-8 flex-row items-center justify-between gap-(--space-2)">

@@ -12,7 +12,7 @@ import { bakedFile, serveBaked } from './serve-baked.ts';
 import { dataUrl, inlineMedia, mediaPaths } from './inline.ts';
 import { inlineCode } from './stage.ts';
 import fs, { written } from './node/fs.ts';
-import { ensureProject, unloadedProjects } from './store.ts';
+import { ensureProject, flush, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
@@ -88,6 +88,8 @@ class Res extends EventEmitter {
     this.flushHead();
     this.writableEnded = this.writableFinished = true;
     this.sink.end();
+    // Reads can refresh the signed-in profile. Queue incidental Home writes in request order too.
+    void flush(false);
     this.emit('finish');
     this.emit('close');
     return this;
@@ -134,6 +136,7 @@ export function server(o: { registry: typeof Registry; projectDir: string; conte
 function projectServer(o: { ctx: () => Context; registry: typeof Registry; projectDir: string }) {
   let handler: ReturnType<typeof createHandler> | null = null;
   const live = new Set<Res>();
+  let jobs: unknown;
   // live updates, as the desktop server's fs.watch sends them: a project JSON file changed, or an agent pointed the
   // Studio at something (out/show.json)
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -288,12 +291,14 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       res.write('retry: 1000\n\n');
       res.write(`data: ${JSON.stringify({ presence: participants(o.projectDir) })}\n\n`);
       live.add(res);
+      // how far a transcription has got: a tab's jobs tell it on the same stream as a server's (server/http.ts)
+      jobs ??= o.ctx().renderer.on('job', (job: unknown) => live.forEach((r) => r.write(`data: ${JSON.stringify({ job })}\n\n`)));
       return;
     }
     // a frame the engine preview baked (ops/engine-baked.ts), read from storage; its PUT and the stamp its key takes
     // are the handler's (server/http.ts)
     const baked = bakedFile(u, w.method, o.projectDir);
-    if (baked) return serveBaked(baked, res);
+    if (baked) return serveBaked(baked, res, w.method === 'HEAD');
     if (u.pathname === '/footage') {
       // a video layer's still for one frame, decoded here (media.ts)
       const src = (u.searchParams.get('src') ?? '').replace(/^\//, '');

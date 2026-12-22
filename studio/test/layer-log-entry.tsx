@@ -27,7 +27,12 @@ tsxState.of(editor).set({
         attrs: { width: '{640}', height: '{360}', duration: '{3}', fps: '{30}' },
         children: [
           { tag: 'Video', id: 'clip', attrs: { src: '"media/clip.mp4"' }, children: [] },
-          { tag: 'Image', id: 'still', attrs: { src: '"media/still.png"', logPreset: '"applelog"', logStrength: '{50}' }, children: [] },
+          {
+            tag: 'Image',
+            id: 'still',
+            attrs: { src: '"media/still.png"', logPreset: '"applelog"', logStrength: '{50}', cstTarget: '"logc3-awg3"' },
+            children: [],
+          },
         ],
       },
     ],

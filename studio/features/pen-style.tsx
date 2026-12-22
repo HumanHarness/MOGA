@@ -47,11 +47,10 @@ function value(attr: Attr) {
   if (!p) return penStyle()[attr];
   return tsxDraft(at(attr)) ?? p.tracks[attr].value;
 }
-function change(attr: Attr, v: string | number, end: boolean) {
+function change(attr: Attr, v: string | number, apply: typeof holdTsx) {
   if (!selected()) penStyle.update((s) => ({ ...s, [attr]: v }));
   else if (selected()!.tracks[attr].value === null) return;
-  else if (end) void setTsx(at(attr), v);
-  else holdTsx(at(attr), v);
+  else apply(at(attr), v);
 }
 const enabled = (attr: Paint) => (selected() ? selected()!.attrs[attr] !== undefined : attr === 'fill' ? penStyle().fillOn : penStyle().strokeOn);
 const color = (attr: Paint) => String(value(attr) ?? penStyle()[attr]);
@@ -121,8 +120,8 @@ function PaintRow(props: { attr: Paint }) {
             presets={[]}
             label={label(attr)}
             testID={'pen-' + attr + '-color'}
-            onMove={(c) => change(attr, c, false)}
-            onChange={(c) => change(attr, c, true)}
+            onMove={(c) => change(attr, c, holdTsx)}
+            onChange={(c) => change(attr, c, setTsx)}
           />
         </If>
         <If when={value(attr) === null}>
@@ -161,8 +160,8 @@ function PaintPanel() {
               decimals={2}
               label={tr('attr.stroke_width')}
               testID="pen-stroke-width"
-              onChange={(n) => change('strokeWidth', n, false)}
-              onEnd={(n) => change('strokeWidth', n, true)}
+              onChange={(n) => change('strokeWidth', n, holdTsx)}
+              onEnd={(n) => change('strokeWidth', n, setTsx)}
             />
             <Text class="text-(length:--type-label-small) text-muted-foreground">px</Text>
           </If>

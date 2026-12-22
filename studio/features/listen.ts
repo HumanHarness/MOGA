@@ -20,8 +20,15 @@ export function setListenVolume(v: number) {
 /** The sound in hand (playing, or paused at a place): its path, '' for none. */
 export const held = signal('');
 
-/** A sound by its key: a path under media/, or a preview's whole address (http…). */
-const urlOf = (key: string) => (/^https?:\/\//.test(key) ? key : fileUrl(key));
+/** Sounds shipped with the Studio (an effect card's test sound), played by their own address. */
+const shipped = new Set<string>();
+/** A sound by its key: a path under media/, a preview's whole address (http…) or a shipped sound's. */
+const urlOf = (key: string) => (/^https?:\/\//.test(key) || shipped.has(key) ? key : fileUrl(key));
+/** Plays a sound shipped with the Studio (its imported address), or pauses it when it is the one playing. */
+export function toggleShipped(url: string) {
+  shipped.add(url);
+  toggleSound(url);
+}
 /** What runs when the sound played by `playSound` reaches its end (not when it is paused or another starts). */
 let whenEnded: (() => void) | null = null;
 function load(path: string) {

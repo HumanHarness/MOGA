@@ -30,6 +30,7 @@
     "application": true,
     "homeDir": true,
     "process": {
+      "env": ["MOGA_TEST_SEED", "MOGA_TEST_STEPS"],
       "execute": ["tar", "/bin/zsh", "/bin/bash", "/usr/bin/swift", "powershell"]
     },
     "fs": {

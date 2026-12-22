@@ -77,7 +77,7 @@ export async function marketStage(name: string, item: string): Promise<MarketSta
 }
 
 type Package = Awaited<ReturnType<typeof info>>;
-type MakePreview = (p: Project, m: AnyManifest, name: string, theme: 'light' | 'dark') => Promise<void>;
+type MakePreview = (p: Project, m: AnyManifest, market: { tag: string; theme: 'light' | 'dark' }) => Promise<void>;
 type Preview = { p: Project; dir: string; composition: string };
 const pending = new Map<string, Promise<Preview>>();
 
@@ -98,7 +98,7 @@ async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make
   if (component && !SOURCE_COMPONENT.test(composition) && !TAG.test(composition)) throw new Error('invalid component name');
   const root = path.join(cacheRoot(), pkg.hash.slice(7, 23));
   // Source definitions share a pinned copy. Separate 0.x imports so conversions cannot overwrite a sibling's pages or package records.
-  const owner = pkg.kind === 'source' ? JSON.stringify([pkg.name, 'preview-timing']) : JSON.stringify([pkg.name, item]);
+  const owner = pkg.kind === 'source' ? JSON.stringify([pkg.name, 'preview-text-v1']) : JSON.stringify([pkg.name, item]);
   const dir = component ? path.join(root, 'tsx-' + theme, sha(owner).slice(0, 16)) : root;
   if (!fs.existsSync(path.join(dir, 'moga.json'))) {
     for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
@@ -112,6 +112,8 @@ async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make
     const bytes = await download(`${hubUrl()}/v1/blobs/${pkg.hash}?preview=1`, {
       label: `${pkg.name}@${pkg.version}`,
       key: `hub-preview-${pkg.hash.slice(7, 39)}`,
+      // on screen (the market's preview), behind what a person imports
+      priority: 'soon',
     });
     const { manifest } = readAny(bytes);
     if (manifest.hash !== pkg.hash || manifest.name !== pkg.name) throw new Error(`${pkg.name} came back as another version`);
@@ -121,7 +123,7 @@ async function prepare(pkg: Package, item: string, theme: 'light' | 'dark', make
     else throw new Error(`${pkg.name} has no item ${item}`);
     if (component) {
       if (!make) throw new Error('component preview requires a placement');
-      await make(p, manifest, composition, theme);
+      await make(p, manifest, { tag: composition, theme });
     }
   }
   prune(cacheRoot());

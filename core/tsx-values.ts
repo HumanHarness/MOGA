@@ -4,6 +4,8 @@
 // edited as source. Keyframes are worked out here at the playhead (straight between them) until the engine answers a
 // value at a time itself (engine.valueAt). Pure.
 
+import type { TsxEl } from './tsx-tree.ts';
+
 /** A keyframe as the file writes it: its time, its value, and the curve into it (a name such as `'out'` or a token,
  * or a cubic bezier's four numbers). */
 export type Stop = { at: number; value: number | string | boolean; ease?: string | number[] };
@@ -24,7 +26,7 @@ export type Value =
 const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(.*\)|hsla?\(.*\))$/i;
 
 /** A keyframe list written as a literal, or null when it is anything else. */
-export function stopsOf(src: string): Stop[] | null {
+export function literalKeys(src: string): { at: number; value: unknown }[] | null {
   const inner = src.replace(/^\{\s*/, '').replace(/\s*\}$/, '');
   if (!inner.startsWith('[')) return null;
   const json = inner.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[A-Za-z_]\w*(?=\s*:)/g, (m) =>
@@ -37,19 +39,24 @@ export function stopsOf(src: string): Stop[] | null {
   try {
     const v = JSON.parse(json) as unknown;
     if (!Array.isArray(v) || !v.length) return null;
-    const ok = v.every(
-      (s) =>
-        s &&
-        typeof s === 'object' &&
-        typeof (s as Stop).at === 'number' &&
-        (typeof (s as Stop).value === 'number' || typeof (s as Stop).value === 'string' || typeof (s as Stop).value === 'boolean') &&
-        isEase((s as Stop).ease) &&
-        Object.keys(s).every((k) => k === 'at' || k === 'value' || k === 'ease'),
-    );
-    return ok ? (v as Stop[]) : null;
+    return v.every((k) => k && typeof k === 'object' && typeof k.at === 'number' && 'value' in k) ? v : null;
   } catch {
     return null;
   }
+}
+
+/** The keyframes the value editor can write without dropping handles, spring parameters or vector coordinates. */
+export function stopsOf(src: string): Stop[] | null {
+  const keys = literalKeys(src);
+  if (!keys) return null;
+  return keys.every(
+    (s): s is Stop =>
+      (typeof s.value === 'number' || typeof s.value === 'string' || typeof s.value === 'boolean') &&
+      isEase('ease' in s ? s.ease : undefined) &&
+      Object.keys(s).every((k) => k === 'at' || k === 'value' || k === 'ease'),
+  )
+    ? keys
+    : null;
 }
 
 const textValue = (text: string): Value => (COLOR.test(text) ? { kind: 'color', color: text } : { kind: 'text', text });
@@ -78,18 +85,19 @@ export function layerRef(src: string | undefined): string | undefined {
 }
 
 const quoteStop = (s: string) => "'" + JSON.stringify(s).slice(1, -1).replace(/'/g, "\\'") + "'";
-const easeSource = (e: Stop['ease']) =>
-  e === undefined ? '' : Array.isArray(e) ? `, ease: [${e.map((n) => +n.toFixed(6)).join(', ')}]` : `, ease: '${e.replace(/'/g, "\\'")}'`;
+const easeSource = (e: Stop['ease'], number: (n: number) => number) =>
+  e === undefined ? '' : Array.isArray(e) ? `, ease: [${e.map(number).join(', ')}]` : `, ease: '${e.replace(/'/g, "\\'")}'`;
 
 /** A text as an attribute's source: "words" when JSX reads it as written, else {"…"} as a JavaScript string. A JSX
  * string has no escapes: it ends at the first quote, a backslash stays one, and a compiler reads &amp; as &. */
 export const textSource = (s: string) => (/["\\&\r\n]/.test(s) ? `{${JSON.stringify(s)}}` : `"${s}"`);
 
 /** A value of a kind written back as source text. */
-export function sourceOf(v: Value): string {
+export function sourceOf(v: Value, exact = false): string {
+  const number = (n: number) => (exact ? n : +n.toFixed(6));
   switch (v.kind) {
     case 'number':
-      return `{${+v.n.toFixed(6)}}`;
+      return `{${number(v.n)}}`;
     case 'switch':
       return `{${v.on}}`;
     case 'color':
@@ -100,7 +108,7 @@ export function sourceOf(v: Value): string {
       return `{[${v.stops
         .map(
           (s) =>
-            `{ at: ${s.at}, value: ${typeof s.value === 'number' ? +s.value.toFixed(6) : typeof s.value === 'boolean' ? s.value : quoteStop(s.value)}${easeSource(s.ease)} }`,
+            `{ at: ${s.at}, value: ${typeof s.value === 'number' ? number(s.value) : typeof s.value === 'boolean' ? s.value : quoteStop(s.value)}${easeSource(s.ease, number)} }`,
         )
         .join(', ')}]}`;
     case 'ref':
@@ -136,3 +144,21 @@ export function keyAt(stops: Stop[], t: number, value: Stop['value']): Stop[] {
 
 /** Whether a keyframe stands at t. */
 export const keyedAt = (stops: Stop[], t: number) => stops.some((s) => Math.abs(s.at - t) < SAME);
+
+/** The project media files a TSX tree's text values name (`media/…`, a leading slash dropped), whether or not they exist. */
+export function mediaNamed(els: TsxEl[]): string[] {
+  const out = new Set<string>();
+  const walk = (es: TsxEl[]) => {
+    for (const e of es) {
+      for (const src of Object.values(e.attrs)) {
+        const v = valueOf(src);
+        if (v.kind !== 'text' || v.text.includes('://') || v.text.includes('..')) continue;
+        const m = v.text.replace(/^\//, '');
+        if (m.startsWith('media/')) out.add(m);
+      }
+      walk(e.children);
+    }
+  };
+  walk(els);
+  return [...out];
+}
