@@ -52,7 +52,6 @@ use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::disk::{DiskSlot, Store};
 use moga_gpu::frame_cache::{FrameCache, Place, content_key, painted_whole};
 use moga_gpu::gpu::Renderer;
-use moga_gpu::outside::handed::{Handed, HandedRenderer};
 use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
 use moga_gpu::scene::Item;
@@ -365,12 +364,6 @@ impl Loader {
                                             last = if tuned { 0 } else { hash };
                                             untuned = (!tuned).then_some(base);
                                             named = files_named(&compiled.comp);
-                                            if moga_gpu::protocol::has_pages(&compiled.comp.nodes)
-                                                && let Some(files) = &mut named
-                                            {
-                                                // Include siblings read by local pages before looking up a place.
-                                                files.push("media".into());
-                                            }
                                             Fetched::Compiled(last, Box::new(compiled))
                                         }
                                         Err(message) => Fetched::Failed(message),
@@ -968,12 +961,6 @@ impl Stage {
     /// those of the film frames the edit did not change carried over, and the places it had when it last stood so (an
     /// undo, a solo turned off) included.
     fn edited(&mut self) {
-        if let Some(pages) = &mut self.pages {
-            pages.cancel();
-        }
-        if let Some(shown) = &self.shown {
-            *shown.session.handed.borrow_mut() = Handed::default();
-        }
         let Some(now) = self.shown.as_ref().and_then(|s| s.session.fingerprint()) else {
             return;
         };
@@ -1534,18 +1521,12 @@ impl GpuRenderer for Stage {
                 }
             },
             "t" => {
-                if let Some(pages) = &mut self.pages {
-                    pages.cancel();
-                }
                 self.requested_t = value.and_then(JsonValue::as_f64).unwrap_or(0.0);
                 self.playback.seek(self.requested_t);
                 self.last = None;
             }
             // a play asked while playing (Home, a layer's stretch played over): from `t` again, its clips cued again
             "plays" => {
-                if let Some(pages) = &mut self.pages {
-                    pages.cancel();
-                }
                 self.plays = value.and_then(JsonValue::as_f64).unwrap_or(0.0) as u64;
                 if !self.playback.playing() {
                     self.playback.seek(self.requested_t);
@@ -1556,9 +1537,6 @@ impl GpuRenderer for Stage {
             }
             "request" => self.request = value.and_then(JsonValue::as_i64),
             "view" => {
-                if let Some(pages) = &mut self.pages {
-                    pages.cancel();
-                }
                 self.placed = value.and_then(|v| serde_json::from_value::<Placed>(v.clone()).ok());
                 self.last = None;
             }
@@ -1566,9 +1544,6 @@ impl GpuRenderer for Stage {
                 self.cache_view = value.and_then(|v| serde_json::from_value(v.clone()).ok());
             }
             "viewpoint" => {
-                if let Some(pages) = &mut self.pages {
-                    pages.cancel();
-                }
                 let seen = value.and_then(|v| serde_json::from_value::<Seen>(v.clone()).ok());
                 if seen != self.seen {
                     self.seen_n = seen.map_or(0, |s| s.n);
@@ -1743,18 +1718,8 @@ impl GpuRenderer for Stage {
             )));
             self.attached = handed;
         }
-        let persistent = !self.compiled_tuned && self.here.is_none() && !self.stamp.is_empty();
-        if self.pages.is_none()
-            && !self.origin.is_empty()
-            && session
-                .comp
-                .as_ref()
-                .is_some_and(|c| moga_gpu::protocol::has_pages(&c.nodes))
-        {
-            self.pages = crate::pages::Pages::new(self.waker.clone());
-        }
         if let Some(pages) = &mut self.pages {
-            pages.take(self.playback.playing(), &mut events);
+            pages.take(&session.handed, &mut events);
         }
         // The ended event and playhead own the duration. The image at that
         // boundary is still the final frame, including on paused redraws.
@@ -1871,13 +1836,11 @@ impl GpuRenderer for Stage {
                 session.painter.draws_with(gpu);
                 session.painter.set_stamp(&self.stamp);
                 let (prims, _) = session.painter.paint(&drawn);
-                let complete = prims.outside.is_empty()
-                    || self.pages.as_mut().is_some_and(|pages| {
-                        let wanted = Handed::preview(&prims.outside);
-                        pages.install(&mut session.handed.borrow_mut(), film, &wanted, false)
-                            && persistent
-                    });
-                let whole = key.is_some() && painted_whole(&session.painter, &prims) && complete;
+                // a frame with no key is drawn and not kept, nor one with <Html> pages: they come later, from the page
+                // server, which keeps their frames itself
+                let whole = key.is_some()
+                    && painted_whole(&session.painter, &prims)
+                    && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
                 if self.playback.playing()
@@ -1895,49 +1858,14 @@ impl GpuRenderer for Stage {
                 Some(prims)
             }
         };
-        // Sample the next layout rather than adding one frame to a page's local clock.
-        if let Some(pages) = &mut self.pages
-            && pages.available()
-        {
-            let playing = self.playback.playing();
-            if playing
-                && film + 1 < ends
-                && !cache.holds_place(place_of(
-                    film + 1,
-                    (width, height),
-                    self.placed,
-                    self.seen_n,
-                ))
-                && let Ok(mut next) = session.frame_at(At {
-                    frame: film + 1,
-                    rate: *rate,
-                })
-            {
-                lay_out(&mut next, (width, height), self.placed);
-                let jobs = session.painter.layout_only(&next).outside;
-                pages.want(
-                    &self.origin,
-                    Handed::preview(&jobs),
-                    film + 1,
-                    true,
-                    false,
-                    persistent,
-                );
-            } else if !playing
-                && let Some(prims) = &prims
-                && !prims.outside.is_empty()
-            {
-                let wanted = session.handed.borrow_mut().take_wanted();
-                if wanted.iter().any(|w| w.owed) {
-                    pages.want(
-                        &self.origin,
-                        Handed::preview(&prims.outside),
-                        film,
-                        false,
-                        false,
-                        persistent,
-                    );
-                }
+        // the pages this frame wanted, asked of the page server; the frame is drawn again when they land
+        if prims.as_ref().is_some_and(|p| !p.outside.is_empty()) {
+            let wanted = session.handed.borrow_mut().take_wanted();
+            if self.pages.is_none() {
+                self.pages = crate::pages::Pages::new(self.waker.clone());
+            }
+            if let Some(pages) = &mut self.pages {
+                pages.want(&self.origin, wanted, film, self.playback.playing());
             }
         }
         // shown from the cache in real time: the clips still follow the clock (`Painter::follow_clips`)
@@ -2038,50 +1966,9 @@ impl GpuRenderer for Stage {
                 |c: &FrameCache, f: i64| c.holds_place(place_of(f, (width, height), placed, seen));
             let rested = *self.rested.get_or_insert(begun);
             // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back
-            let mut page_fill = None;
-            let due = rested + Duration::from_secs_f64(REST);
-            if persistent
-                && held(cache, film)
-                && let Some(pages) = &mut self.pages
-                && let Some(f) = pages.next(film, ends)
-            {
-                if begun < due {
-                    if let Some(ticker) = &self.ticker {
-                        ticker.at(due);
-                    }
-                } else {
-                    // One layout per turn; no queue of future captures in front of a live ask.
-                    if !held(cache, f)
-                        && let Ok(mut drawn) = session.frame_at(At {
-                            frame: f,
-                            rate: *rate,
-                        })
-                    {
-                        lay_out(&mut drawn, (width, height), placed);
-                        let jobs = session.painter.layout_only(&drawn).outside;
-                        if !jobs.is_empty() && jobs.iter().all(|j| crate::pages::local(&j.src)) {
-                            let wanted = Handed::preview(&jobs);
-                            let mut idle = Handed::default();
-                            if pages.install(&mut idle, f, &wanted, true) {
-                                page_fill = Some((f, idle));
-                            } else {
-                                pages.want(&self.origin, wanted, f, false, true, true);
-                            }
-                        }
-                    }
-                    if pages.available() {
-                        pages.advance();
-                        if let Some(waker) = &self.waker {
-                            waker.wake();
-                        }
-                    }
-                }
-            }
-            let next = page_fill.as_ref().map(|(f, _)| *f).or_else(|| {
-                held(cache, film)
-                    .then(|| self.heavy.to_fill(film, fps, ends, |f| held(cache, f)))
-                    .flatten()
-            });
+            let next = held(cache, film)
+                .then(|| self.heavy.to_fill(film, fps, ends, |f| held(cache, f)))
+                .flatten();
             if let Some(f) = next {
                 let due = rested + Duration::from_secs_f64(REST);
                 if begun < due {
@@ -2097,15 +1984,9 @@ impl GpuRenderer for Stage {
                     session.painter.set_stamp(&self.stamp);
                     let (prims, _) = session.painter.paint(&drawn);
                     let whole = painted_whole(&session.painter, &prims);
-                    // Idle pages have their own renderer, so their textures never replace the live ones.
-                    let outside = page_fill.map(|(_, idle)| {
-                        gpu.outside
-                            .replace(Box::new(HandedRenderer(std::rc::Rc::new(
-                                std::cell::RefCell::new(idle),
-                            ))))
-                    });
-                    let eligible = prims.outside.is_empty() || outside.is_some();
-                    let kept = eligible
+                    // a frame with <Html> pages is never kept (above), so none is filled: drawing one would ask its
+                    // pages of the renderer, in place of the frame shown's
+                    let kept = prims.outside.is_empty()
                         && cache.fill(
                             gpu,
                             place_of(f, (width, height), placed, seen),
@@ -2113,11 +1994,8 @@ impl GpuRenderer for Stage {
                             whole,
                             size,
                         );
-                    if let Some(live) = outside {
-                        gpu.outside = live;
-                    }
-                    if !eligible {
-                        self.fill_failures += 1;
+                    if !prims.outside.is_empty() {
+                        self.fill_failures = FILL_TRIES;
                     } else if kept {
                         self.fill_failures = 0;
                         if let Some(waker) = &self.waker {

@@ -1380,8 +1380,6 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         /// it, and kept by `--page-cache`; nothing is sent back, and the preview's own pages are left as they are
         #[serde(default)]
         bake: bool,
-        #[serde(default)]
-        sequence: Option<bool>,
     }
     struct Page {
         texture: wgpu::Texture,
@@ -1392,18 +1390,13 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     use moga_gpu::outside::cef::Cef;
     let base = project.to_owned();
-    let mut counts = None;
     let mut cef: Box<dyn OutsideRenderer> = match cache {
-        Some(dir) => {
-            let cached = moga_gpu::outside::cache::Cached::new(
-                move || Ok(Box::new(Cef::new(base)?)),
-                project,
-                dir,
-                budget,
-            )?;
-            counts = Some(cached.counts());
-            Box::new(cached)
-        }
+        Some(dir) => Box::new(moga_gpu::outside::cache::Cached::new(
+            move || Ok(Box::new(Cef::new(base)?)),
+            project,
+            dir,
+            budget,
+        )?),
         None => Box::new(Cef::new(base)?),
     };
     let mut held: std::collections::HashMap<String, Page> = Default::default();
@@ -1451,9 +1444,6 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                 &[],
             )?;
             continue;
-        }
-        if let Some(persistent) = ask.sequence {
-            cef.preview_cache(persistent);
         }
         held.retain(|k, _| ask.pages.iter().any(|w| &w.key == k));
         for w in &ask.pages {
@@ -1521,7 +1511,6 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             metas.push(serde_json::json!({
                 "key": w.key,
                 "frame": if got == Ok(Got::Fresh) { w.frame } else { -1 },
-                "version": cef.page_name(&page.texture).filter(|_| got == Ok(Got::Fresh)),
                 "width": page.texture.width(),
                 "height": page.texture.height(),
                 "offset": bytes.len(),
@@ -1533,7 +1522,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         cef.end_frame();
         put(
             &mut out,
-            &serde_json::json!({ "pages": metas, "errors": errors, "counts": counts.as_ref().map(|c|c.get()), "copy_ms": copy.as_secs_f64() * 1000.0 }),
+            &serde_json::json!({ "pages": metas, "errors": errors, "copy_ms": copy.as_secs_f64() * 1000.0 }),
             &bytes,
         )?;
     }

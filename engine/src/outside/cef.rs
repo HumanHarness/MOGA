@@ -778,7 +778,6 @@ struct Page {
     id: i32,
     /// the frame its clock was last sent to (-1 before it runs)
     at: i64,
-    input: Option<String>,
     /// the marker of the picture its texture holds (0: none yet)
     held: u32,
     /// Only a preview keeps its target between asks. A bake uses a disposable texture.
@@ -1033,7 +1032,6 @@ impl Cef {
                 id,
                 at: -1,
                 held: 0,
-                input: None,
                 preview_target: None,
                 begun: None,
                 used: self.frames,
@@ -1150,19 +1148,6 @@ impl OutsideRenderer for Cef {
         let start = Instant::now();
         let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
         let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
-        let input = super::frame_name(request, 0, request.mode == Mode::Export);
-        let key = (
-            request.src.to_string(),
-            request.css,
-            request.scale.to_bits(),
-        );
-        if self
-            .pages
-            .get(&key)
-            .is_some_and(|page| page.at == n && page.input.as_ref() != Some(&input))
-        {
-            self.invalidate_page(request.src);
-        }
         let key = self.open(request.src, request.css, request.scale)?;
         let page = self.pages.get_mut(&key).unwrap();
         page.used = self.frames;
@@ -1241,7 +1226,6 @@ impl OutsideRenderer for Cef {
                 0,
             );
         }
-        page.input = Some(input);
         page.at = n;
         let least = if preview { page.held + 1 } else { marker };
         PAGES.with_borrow_mut(|p| {
@@ -1397,19 +1381,6 @@ impl OutsideRenderer for Cef {
                 return;
             }
         }
-    }
-
-    fn invalidate_page(&mut self, src: &str) {
-        self.pages.retain(|(source, _, _), page| {
-            if source != src {
-                return true;
-            }
-            if let Some(host) = page.browser.host() {
-                host.close_browser(1);
-            }
-            PAGES.with_borrow_mut(|p| p.remove(&page.id));
-            false
-        });
     }
 
     fn reloads(&self) -> usize {

@@ -168,24 +168,16 @@ impl Handed {
     /// both. Pages not kept (an http(s) src, or a folder not hashed yet) are left out. Keys are as a drawing gives
     /// them (`src#n`); nothing is held or wanted by this.
     pub fn to_bake(&self, jobs: &[crate::OutsideJob]) -> Vec<Wanted> {
-        self.plan(jobs, true)
-    }
-
-    /// Native preview plans the actual local times, including trims and repeated placements.
-    /// The page server resolves the folder version before it can certify a reply.
-    pub fn preview(jobs: &[crate::OutsideJob]) -> Vec<Wanted> {
-        Self::default().plan(jobs, false)
-    }
-
-    fn plan(&self, jobs: &[crate::OutsideJob], export: bool) -> Vec<Wanted> {
         let mut seen: HashMap<&str, usize> = HashMap::new();
         let mut out = Vec::new();
         for job in jobs {
             let n = seen.entry(job.src.as_str()).or_insert(0);
             let key = format!("{}#{}", job.src, n);
             *n += 1;
-            let folder = self.folders.get(&job.src);
-            if export && (folder.is_none() || !super::kept(&job.src)) {
+            let Some(&folder) = self.folders.get(&job.src) else {
+                continue;
+            };
+            if !super::kept(&job.src) {
                 continue;
             }
             let request = super::Request {
@@ -196,13 +188,7 @@ impl Handed {
                 scale: job.scale,
                 params: &job.params,
                 duration: job.duration,
-                mode: if export {
-                    super::Mode::Export
-                } else {
-                    super::Mode::Preview {
-                        budget: std::time::Duration::ZERO,
-                    }
-                },
+                mode: super::Mode::Export,
             };
             out.push(Wanted {
                 key,
@@ -217,9 +203,7 @@ impl Handed {
                 params: job.params.clone(),
                 duration: job.duration,
                 state: super::page_state(&request),
-                names: folder
-                    .map(|f| vec![super::frame_name(&request, *f, true)])
-                    .unwrap_or_default(),
+                names: vec![super::frame_name(&request, folder, true)],
                 owed: true,
             });
         }
@@ -381,53 +365,4 @@ mod tests {
         }
         assert_eq!(px[11], 0);
     }
-}
-
-#[cfg(all(test, feature = "cef"))]
-#[test]
-fn native_preview_clock_survives_json_at_every_page_version() {
-    // These eight samples from a 30 fps page used to move by one ulp in --pages.
-    let mut changed = vec![];
-    for frame in [7, 28, 29, 32, 43, 47, 58, 59] {
-        let t = frame as f64 / 30.0;
-        let w = Wanted {
-            key: "media/pulse.html#0".into(),
-            src: "media/pulse.html".into(),
-            t,
-            frame,
-            fps: 30.0,
-            css: [120, 80],
-            scale: 1.0,
-            width: 120,
-            height: 80,
-            params: vec![],
-            duration: 2.0,
-            state: serde_json::Value::Null,
-            names: vec![],
-            owed: true,
-        };
-        let got: Wanted = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
-        let key = |w: &Wanted| {
-            super::frame_name(
-                &Request {
-                    src: &w.src,
-                    t: w.t,
-                    fps: w.fps,
-                    css: w.css,
-                    scale: w.scale,
-                    params: &w.params,
-                    duration: w.duration,
-                    mode: super::Mode::Preview {
-                        budget: std::time::Duration::ZERO,
-                    },
-                },
-                0x3d40e7e7fbc9a035e57ba342f4d5e956,
-                false,
-            )
-        };
-        if got.t.to_bits() != t.to_bits() || key(&got) != key(&w) {
-            changed.push((frame, t, got.t, key(&w), key(&got)));
-        }
-    }
-    assert!(changed.is_empty(), "{changed:?}");
 }

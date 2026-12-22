@@ -65,12 +65,10 @@ pub struct Cached {
     folders: HashMap<PathBuf, u128>,
     /// The page server asks twice in one frame, before and after pumping the browser.
     holds: HashMap<wgpu::Texture, String>,
-    preview_cache: Option<bool>,
-    revisions: HashMap<String, u128>,
     copies: Vec<Copy>,
     /// whether a frame since the last pump was asked of the renderer: a frame whose pages were all kept waits for none
     asked: bool,
-    writer: Option<(mpsc::SyncSender<Keep>, std::thread::JoinHandle<()>)>,
+    writer: Option<(mpsc::Sender<Keep>, std::thread::JoinHandle<()>)>,
     /// the device frames are drawn on: the copies back are waited for on it once a frame is done
     device: Option<wgpu::Device>,
     counts: std::rc::Rc<std::cell::Cell<Counts>>,
@@ -87,7 +85,7 @@ impl Cached {
     ) -> Result<Self, String> {
         let dir = dir.into();
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let (send, take) = mpsc::sync_channel::<Keep>(1);
+        let (send, take) = mpsc::channel::<Keep>();
         let at = dir.clone();
         let writer = std::thread::Builder::new()
             .name("moga page frames".into())
@@ -100,8 +98,6 @@ impl Cached {
             files: HashMap::new(),
             folders: HashMap::new(),
             holds: HashMap::new(),
-            preview_cache: None,
-            revisions: HashMap::new(),
             copies: vec![],
             asked: false,
             writer: Some((send, writer)),
@@ -196,14 +192,6 @@ impl Cached {
         }
         let folder = file.parent()?.to_path_buf();
         let files = self.folder_hash(&folder).ok()?;
-        if self
-            .revisions
-            .insert(request.src.to_owned(), files)
-            .is_some_and(|old| old != files)
-            && let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner)
-        {
-            inner.invalidate_page(request.src);
-        }
         Some(super::frame_name(request, files, export))
     }
 
@@ -306,14 +294,7 @@ impl Cached {
             }
             drop(data);
             if let Some((send, _)) = &self.writer {
-                let keep = (c.name, px, c.width);
-                if self.preview_cache.is_some() {
-                    if send.try_send(keep).is_err() {
-                        continue;
-                    }
-                } else {
-                    let _ = send.send(keep);
-                }
+                let _ = send.send((c.name, px, c.width));
             }
             self.count(|c| c.written += 1);
         }
@@ -332,12 +313,9 @@ impl OutsideRenderer for Cached {
         if self.device.is_none() {
             self.device = Some(device.clone());
         }
-        let native = !export && self.preview_cache.is_some();
-        let own = self
-            .names(request, export)
-            .filter(|_| !native || self.preview_cache == Some(true));
+        let own = self.names(request, export);
         if let Some(own) = &own {
-            let export_name = if export || native {
+            let export_name = if export {
                 None
             } else {
                 self.names(request, true)
@@ -375,14 +353,6 @@ impl OutsideRenderer for Cached {
         }
     }
 
-    fn preview_cache(&mut self, persistent: bool) {
-        self.preview_cache = Some(persistent);
-    }
-
-    fn page_name(&self, target: &wgpu::Texture) -> Option<&str> {
-        self.holds.get(target).map(String::as_str)
-    }
-
     fn end_frame(&mut self) {
         if let Some(device) = self.device.clone() {
             self.hand_copies(&device);
@@ -391,7 +361,6 @@ impl OutsideRenderer for Cached {
             inner.end_frame();
         }
         // A bake draws into a fresh texture. Keeping its key would keep the whole texture alive.
-        self.preview_cache = None;
         self.holds.clear();
         // a page's files may change before the next frame (the Studio edits them): found again then
         self.folders.clear();
