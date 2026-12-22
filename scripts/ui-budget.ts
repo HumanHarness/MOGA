@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { boxOf, heldDrag } from './ui-perf/model.ts';
 import { judge, machine, type Machine } from './ui-perf/machine.ts';
-import { openedInEngine } from './ui-perf/opened.ts';
+import { openedInTsx } from './ui-perf/opened.ts';
 import {
   REPO,
   UI_PERF,
@@ -112,9 +112,8 @@ try {
   const mem = () => s.sample();
 
   // the sample opens on the film its chapter cards are nested in, in TSX, drawn by the engine's page
-  const film = await openedInEngine({
+  const film = await openedInTsx({
     testIDs: () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid^="tab-"]')].map((e) => e.dataset.testid!)),
-    drawn: async () => !!(await s.stage()?.evaluate(() => !!(globalThis as { MOGA?: { drawn?: unknown } }).MOGA?.drawn)),
     why: () => conversionLog(s),
   });
   console.log(`opened on ${film}`);
