@@ -63,3 +63,42 @@ fn a_lone_shape_at_an_opacity_needs_no_layer() {
     });
     assert!(passes > 3, "{passes} passes");
 }
+
+/// Inside a still group (drawn once as a layer of its own and kept, #2235) a fading group of one shape is still drawn
+/// as that shape at that opacity: what follows the fading group is looked for in the still group's own items, not in
+/// the frame's.
+#[test]
+fn a_lone_shape_inside_a_still_group_needs_no_layer() {
+    let at = |i: usize| (20 + (i * 7) % 120, 20 + (i * 13) % 56);
+    let still = |inner: &dyn Fn(usize) -> String| {
+        let body: String = (0..40).map(inner).collect();
+        draw(1, move |_| format!(r##"<Group id="still">{body}</Group>"##))
+    };
+    let grouped = still(&|i| {
+        let (x, y) = at(i);
+        format!(
+            r##"<Group id="g{i}" x={{{x}}} y={{{y}}} opacity={{0.4}}><Rect id="s{i}" w={{30}} h={{20}} fill="#e05030" /></Group>"##
+        )
+    });
+    let own = still(&|i| {
+        let (x, y) = at(i);
+        format!(
+            r##"<Rect id="s{i}" x={{{x}}} y={{{y}}} w={{30}} h={{20}} fill="#e05030" opacity={{0.4}} />"##
+        )
+    });
+    // the frame and the still group's own layer
+    assert_eq!(
+        grouped.1, own.1,
+        "{} passes, {} without the groups",
+        grouped.1, own.1
+    );
+    assert!(grouped.1 <= 3, "{} passes", grouped.1);
+    let worst = grouped
+        .0
+        .iter()
+        .zip(&own.0)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    assert!(worst <= 1, "off by {worst}");
+}
