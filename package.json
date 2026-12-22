@@ -133,7 +133,7 @@
     "lucide-react": "^1.91.0",
     "mediabunny": "1.66.7",
     "memfs": "4.80.1",
-    "oxfmt": "^0.82.0",
+    "oxfmt": "^0.83.0",
     "oxlint": "^1.97.0",
     "path-browserify": "1.0.1",
     "typescript": "^7.0.2",
