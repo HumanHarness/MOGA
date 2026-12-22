@@ -17,6 +17,7 @@ import { inContent } from '../ui/zoom';
 import { PadHandle } from './control-surface';
 import { held } from './held-stage';
 import { heldInputs } from './held-tool';
+import { handDraft } from './hand-draft';
 import { eventQueue } from './panel-events';
 import { viewOnlyNow } from './read-only';
 import { tsxOpen } from './tsx-open';
@@ -146,11 +147,11 @@ function ExtensionPanel(props: { extension: string; panel: string }) {
   );
 }
 
-type Push = (e: PanelEvent) => void;
+type Push = (e: PanelEvent) => Promise<void>;
 
 /** Sends its event as it is mounted, and draws nothing. */
 function Tell(props: { event: PanelEvent; push: Push }) {
-  props.push(props.event);
+  void props.push(props.event);
   return <View />;
 }
 
@@ -300,12 +301,12 @@ type Kind<T extends PanelNode['type']> = Extract<PanelNode, { type: T }>;
 function PanelSlider(props: { read: () => Kind<'slider'>; push: Push }) {
   const n = () => props.read();
   const at = signal<number | null>(null);
+  const hand = handDraft(at.set);
   let from = 0;
   const move = (value: number) => {
-    const first = at() === null;
+    const first = hand.move(value);
     if (first) from = performance.now();
-    at.set(value);
-    props.push({ kind: 'input', control: n().id, first, value, ms: Math.round(performance.now() - from) });
+    void props.push({ kind: 'input', control: n().id, first, value, ms: Math.round(performance.now() - from) });
   };
   return (
     <View class="gap-(--space-1)">
@@ -320,8 +321,7 @@ function PanelSlider(props: { read: () => Kind<'slider'>; push: Push }) {
         onChange={move}
         onEnd={(v) => {
           move(v);
-          at.set(null);
-          props.push({ kind: 'end', control: n().id });
+          hand.release(props.push({ kind: 'end', control: n().id }));
         }}
         testID={'extension-slider-' + n().id}
       />
@@ -337,22 +337,30 @@ function PanelPad(props: { read: () => Kind<'pad'>; push: Push }) {
   const n = () => props.read();
   const width = signal(0);
   const height = signal(0);
-  /** Where the hand has it, until it lets go. */
+  /** Where the hand has it, until the panel has answered its letting go. */
   const at = signal<{ x: number; y: number } | null>(null);
+  const hand = handDraft(at.set);
+  const active = signal(false);
   let view: ViewRef | undefined;
   let press: { x: number; y: number; pageX: number; pageY: number; from: number } | null = null;
   let keys = 0;
   const unit = (v: number) => Math.min(1, Math.max(0, v));
   const sample = (x: number, y: number, ms: number, m: { shift: boolean; alt: boolean }, first: boolean) => {
-    at.set({ x: unit(x), y: unit(y) });
-    props.push({ kind: 'input', control: n().id, first, samples: [{ ms: Math.max(0, Math.round(ms)), x: unit(x), y: unit(y), shift: m.shift, alt: m.alt }] });
+    hand.move({ x: unit(x), y: unit(y) });
+    active.set(true);
+    void props.push({
+      kind: 'input',
+      control: n().id,
+      first,
+      samples: [{ ms: Math.max(0, Math.round(ms)), x: unit(x), y: unit(y), shift: m.shift, alt: m.alt }],
+    });
   };
   const over = (kind: 'end' | 'cancel') => {
-    if (!at()) return;
+    if (!hand.held()) return;
     press = null;
     keys = 0;
-    at.set(null);
-    props.push({ kind, control: n().id });
+    active.set(false);
+    hand.release(props.push({ kind, control: n().id }));
   };
   function grant(e: GestureResponderEvent) {
     if (!width() || !height()) return;
@@ -417,7 +425,7 @@ function PanelPad(props: { read: () => Kind<'pad'>; push: Push }) {
       onTouchCancel={() => over('cancel')}
       onResponderTerminate={() => over('cancel')}
     >
-      <PadHandle width={width()} height={height()} x={(at() ?? n()).x} y={(at() ?? n()).y} active={!!at()} />
+      <PadHandle width={width()} height={height()} x={(at() ?? n()).x} y={(at() ?? n()).y} active={active()} />
     </View>
   );
 }

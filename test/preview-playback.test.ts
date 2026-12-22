@@ -4,24 +4,27 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
+import { stageTune } from '../studio/features/stage-tune.ts';
 
 function bridge(file: string) {
   const source = readFileSync(new URL('../studio/features/' + file, import.meta.url), 'utf8');
   return transformSync(source, { loader: file.endsWith('tsx') ? 'tsx' : 'ts', format: 'cjs', jsxFactory: 'jsx' }).code;
 }
 const preview = bridge('preview-stage.ts');
+const stagePageCode = bridge('stage-page.ts');
 const feedbackCode = bridge('feedback.ts');
 const native = bridge('native-stage.tsx');
 const signal = <T>(value: T) => Object.assign(() => value, { set: (next: T) => (value = next) });
 type Ref = { postMessage(data: string): void };
 type Renderer = { onLoaded(data: object): void; onTime(data: { t: number; plays?: number }): void; onEnded(data?: { plays?: number }): void };
-type Command = { type: string; t?: number; seq?: number; playId?: number };
+type Command = { type: string; tune?: object | null; t?: number; seq?: number; playId?: number };
 
 function studio() {
   let ms = 100;
   const playing = signal(false);
   const playhead = signal(0);
   const composition = signal('cards');
+  const revision = signal(0);
   const span = signal<{ from: number; to: number } | null>(null);
   const effects: (() => void)[] = [];
   const sent: Command[] = [];
@@ -35,14 +38,14 @@ function studio() {
     signal,
     scopedComputed: identity,
     untracked: (f: () => unknown) => f(),
-    perScope: (f: () => unknown) => {
-      const value = f();
+    perScope: (f: (w: object) => unknown) => {
+      const value = f({ run: (g: () => void) => g() });
       return () => value;
     },
     scopeEffect: (f: () => void) => effects.push(f),
     geometryQueries: () => ({ reset: noop }),
     holdWhile: noop,
-    frameGate: noop,
+    stageTune,
     shown: noop,
     here: () => ({ run: (f: () => void) => f() }),
     bind: identity,
@@ -58,6 +61,8 @@ function studio() {
     playing,
     playhead,
     composition,
+    previewRevision: revision,
+    activeTab: noop,
     duration: () => 10,
     timeline: () => ({ fps: 30 }),
     layerSpan: span,
@@ -96,12 +101,16 @@ function studio() {
   }
   const feedback = run(feedbackCode) as { seek(t: number): void };
   Object.assign(imports, feedback, { workArea: noop });
+  const { stageLoads, loadRevision } = run(stagePageCode) as { stageLoads: unknown; loadRevision: unknown };
+  Object.assign(imports, { stageLoads, loadRevision });
   const p = run(preview) as {
     attachStage(ref: Ref): void;
     releaseStage(ref: Ref): void;
     onMessage(data: string, source?: Ref): void;
     load(): void;
     ready(): boolean;
+    tune(element: string, prop: string, value: unknown): void;
+    untune(written?: Promise<boolean>): Promise<void>;
   };
   const n = run(native) as { EngineView(props: object): Renderer };
   const mount = () =>
@@ -146,6 +155,7 @@ function studio() {
     playing,
     playhead,
     composition,
+    revision,
     span,
     ready,
     time,
@@ -683,4 +693,31 @@ test('native load already compiling when replaced keeps its own sequence', () =>
   s.renderer.onLoaded({ seq: second, fps: 30, duration: 10 });
   assert.deepEqual(s.last(), { type: 'play', t: 57 / 30 });
   s.close();
+});
+
+test('a written tune covers the old document until the load carrying the write is drawn', async () => {
+  for (const end of ['drawn', 'page gone', 'refused']) {
+    const s = studio();
+    s.p.tune('title', 'x', 40);
+    let write!: (ok: boolean) => void;
+    let settled = false;
+    const back = s.p.untune(new Promise<boolean>((done) => (write = done))).then(() => (settled = true));
+    // As a TSX write lands: the tree and its reload come first, then the write's promise.
+    if (end !== 'refused') {
+      s.revision.set(1);
+      s.p.load();
+    }
+    const count = s.sent.length;
+    write(end !== 'refused');
+    await new Promise((done) => setImmediate(done));
+    const untunes = () => s.sent.slice(count).filter((m) => m.type === 'tune' && m.tune === null).length;
+    if (end !== 'refused') {
+      assert.equal(untunes(), 0, 'the stage still draws the document from before the write');
+      assert.equal(settled, false);
+    }
+    if (end === 'drawn') s.ready();
+    else if (end === 'page gone') s.close();
+    await back;
+    assert.equal(untunes(), end === 'page gone' ? 0 : 1, end);
+  }
 });

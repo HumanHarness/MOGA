@@ -224,8 +224,18 @@ fn main() {
     }
 }
 
+/// The drawing pool and the window share already set aside by Node (ops/engine-render.ts).
+fn memory_budget(
+    args: &mut impl Iterator<Item = String>,
+) -> Result<Option<moga_gpu::memory::device::Device>, String> {
+    let usage = "--memory-budget <pool bytes> <window bytes>";
+    let mut bytes = || args.next().and_then(|v| v.parse().ok()).ok_or(usage);
+    Ok(moga_gpu::memory::device::Device::engine(bytes()?, bytes()?))
+}
+
 fn run() -> Result<(), String> {
     let mode = std::env::args().nth(1);
+    let mut _memory = None;
     if matches!(mode.as_deref(), Some("--serve" | "--pages" | "--mix"))
         && std::env::args().skip(2).any(|a| {
             matches!(
@@ -238,6 +248,9 @@ fn run() -> Result<(), String> {
     }
     if mode.as_deref() == Some("--serve") {
         let args: Vec<String> = std::env::args().skip(2).collect();
+        if let Some(i) = args.iter().position(|a| a == "--memory-budget") {
+            _memory = memory_budget(&mut args[i + 1..].iter().cloned())?;
+        }
         let media = match args.iter().position(|a| a == "--media") {
             Some(i) => Some(
                 args.get(i + 1)
@@ -303,6 +316,7 @@ fn run() -> Result<(), String> {
     let (mut page_cache, mut page_budget) = (None::<String>, PAGE_BUDGET);
     while let Some(a) = args.next() {
         match a.as_str() {
+            "--memory-budget" => _memory = memory_budget(&mut args)?,
             "--frames" => frames = Some(args.next().ok_or("--frames <file.jsonl>")?),
             "--source" => source = Some(args.next().ok_or("--source <file.tsx>")?),
             "--from" => from = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
@@ -413,6 +427,7 @@ fn run() -> Result<(), String> {
                 "{}",
                 serde_json::to_string_pretty(&s).map_err(|e| e.to_string())?
             );
+            drop(_memory);
             std::process::exit(if compiled.errors() > 0 { 2 } else { 0 });
         }
         if check
@@ -455,6 +470,7 @@ fn run() -> Result<(), String> {
                 serde_json::to_string_pretty(&compiled).map_err(|e| e.to_string())?
             );
             if compiled.errors() > 0 {
+                drop(_memory);
                 std::process::exit(2);
             }
             if check {
@@ -1227,7 +1243,10 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
             .map_err(|e| format!("request: {e}"))
             .and_then(|req| {
                 let load = matches!(req, Request::Load { .. });
-                let step = session.answer(req, (!bytes.is_empty()).then_some(&bytes[..]))?;
+                let mut step = session.answer(req, (!bytes.is_empty()).then_some(&bytes[..]))?;
+                if load && let Step::Done(v) = &mut step {
+                    v["memoryProtocol"] = 1.into();
+                }
                 if load && let Some(chars) = session.comp.as_ref().map(|c| c.chars()) {
                     for (f, added) in faces.iter().zip(added.iter_mut()) {
                         if !*added {

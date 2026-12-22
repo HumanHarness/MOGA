@@ -27,7 +27,7 @@ import { type Asked, type FileLadder } from '../core/clip-stills.ts';
 import { log } from '../core/log.ts';
 import { cacheFolder } from './cache-store.ts';
 import { noteHeld, stripBudget, within } from './disk-budget.ts';
-import { ffmpeg, runFfmpegBytes } from './ffmpeg.ts';
+import { withFfmpegBudget, ffmpeg, runFfmpegBytes } from './ffmpeg.ts';
 import { lookOf, type Look } from './input-look.ts';
 import { colourAt, fingerprint } from './media-ids.ts';
 import { logLook, probeMedia } from './media-read.ts';
@@ -199,7 +199,7 @@ export async function clipStills(
     try {
       // sched: later via jobs
       leave = await holdPlace({ gib: STILL_GIB, signal: stop.signal, class: 'later', giveBack: () => stop.abort(new Error('memory asked back')) });
-      const from = o.tab ? { file: f } : stillSource(dir, src, f);
+      const from = o.tab ? { file: f } : await withFfmpegBudget(async () => stillSource(dir, src, f));
       let made = 0;
       for (const a of missing) {
         if (stop.signal.aborted) break;
@@ -207,7 +207,9 @@ export async function clipStills(
         if (store.has(k)) continue;
         let p = making.get(k);
         if (!p) {
-          p = makeOne(from, a, w, height, look, (bytes) => store.put(k, bytes), stop.signal, o.tab, outDir).finally(() => making.delete(k));
+          p = withFfmpegBudget(() => makeOne(from, a, w, height, look, (bytes) => store.put(k, bytes), stop.signal, o.tab, outDir)).finally(() =>
+            making.delete(k),
+          );
           making.set(k, p);
         }
         await p.then(

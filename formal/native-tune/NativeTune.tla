@@ -2,10 +2,10 @@
 (***************************************************************************)
 (* A value tuned under the hand, as the desktop's native stage draws it.  *)
 (*                                                                         *)
-(* The Studio tunes a value while it is held (preview-stage.ts tune, the   *)
+(* The Studio tunes a value while it is held (stage-tune.ts tuneAll, the   *)
 (* held value of formal/held) and lets it go two ways: at once, with a     *)
-(* `tune` of nothing (untuneNow), or, once the write is in, silently: the  *)
-(* next load carries no tune (tuneForLoad). The native stage               *)
+(* `tune` of nothing (untune), or, once the write is in, silently: the    *)
+(* next load carries no tune (forLoad). The native stage                   *)
 (* (studio/ext/moga-native/src/stage.rs) sets a tune in place in what it   *)
 (* draws (`here`, tune_here), and sets it again in each load it draws, so  *)
 (* a tune taken while that load was compiled is not lost.                  *)
@@ -66,7 +66,7 @@ Write ==
     /\ doc' = over /\ ends' = TRUE
     /\ UNCHANGED <<over, pending, loaded, baked, here, tunes, atLoad, clock, steps>>
 
-(* The tune let go at once (Escape, untuneNow): a `tune` of nothing, which takes it off what is drawn: set in place,
+(* The tune let go at once (Escape, untune): a `tune` of nothing, which takes it off what is drawn: set in place,
    taken off there; on a load compiled with a tune, asked of the loader, which compiles the source without it (tune_here
    false; modelled as answered at once). *)
 Untune ==
@@ -82,7 +82,7 @@ Change ==
     /\ UNCHANGED <<over, ends, pending, loaded, baked, here, tunes, atLoad>>
 
 (* The Studio asks the stage to load the document (a newer ask replaces one not yet drawn). It carries the tune, or
-   none once its write is in, when the tune is let go with it (tuneForLoad). *)
+   none once its write is in, when the tune is let go with it (forLoad). *)
 Ask ==
     /\ (pending = <<>> => (loaded # doc \/ ends))
     /\ over' = (IF ends THEN None ELSE over) /\ ends' = FALSE
