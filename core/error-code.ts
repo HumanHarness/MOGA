@@ -11,6 +11,7 @@ export const ERROR_CODES = {
   'element/locked': ['id'],
   'element/on_locked_track': ['id', 'n'],
   'track/locked': ['n'],
+  'media/memory': [],
   'media/missing': ['name'],
   'asset/missing': ['name'],
   'asset/taken': ['name'],

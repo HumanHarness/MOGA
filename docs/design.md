@@ -98,6 +98,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sound-decode.ts`
   - `ops/denoise.ts`
   - `ops/ffmpeg.ts`
+  - `ops/power-throttling.ts`
   - `ops/codebases.ts`
   - `ops/sites.ts`
   - `ops/documents.ts`
@@ -143,7 +144,10 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/inbox.ts`
   - `ops/projects.ts`
   - `core/project-info.ts`
+  - `ops/home.ts`
   - `ops/memory.ts`
+  - `ops/memory-pool.ts`
+  - `ops/memory-ledger.ts`
   - `ops/trash.ts`
   - `ops/reveal.ts`
   - `ops/write-atomic.ts`
@@ -359,6 +363,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/colour-views.ts`
   - `ops/frame-keys.ts`
   - `ops/render-jobs.ts`
+  - `ops/render-encoder.ts`
   - `ops/proxy-jobs.ts`
   - `ops/speech-job.ts`
   - `ops/waveform.ts`
@@ -380,7 +385,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/engine-session.ts`
   - `ops/parts.ts`
   - `ops/engine-page.ts`
-  - `ops/memory-ledger.ts`
   - `ops/cores.ts`
   - `ops/memory-lease.ts`
   - `ops/chromium.ts`

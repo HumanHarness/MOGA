@@ -1,9 +1,152 @@
 // ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { holdsPlace, reservePlace, wantMemory } from './memory-ledger.ts';
+import { holdMemory } from './memory-pool.ts';
+import {
+  spawn,
+  spawnSync,
+  type ChildProcess,
+  type SpawnSyncOptions,
+  type SpawnSyncOptionsWithBufferEncoding,
+  type SpawnSyncOptionsWithStringEncoding,
+  type SpawnSyncReturns,
+} from 'node:child_process';
 import os from 'node:os';
-import { log } from '../core/log.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { neverThrottled } from './power-throttling.ts';
+
+// Proxy, waveform, clip still and speech jobs already budget their decoders.
+// Scope that ownership to the job, even when independent calls overlap.
+type Job = { active: boolean; busy: boolean; idle?: () => void };
+const covered = new AsyncLocalStorage<Job>();
+export async function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
+  if (covered.getStore()?.active) return run();
+  const job = { active: true, busy: false };
+  try {
+    return await covered.run(job, run);
+  } finally {
+    job.active = false;
+  }
+}
+
+// Planning estimates based on the waveform and proxy allowances.
+// sched: asked via memory
+const PROBE_MIB = Math.round(0.1 * 1024);
+const FFMPEG_MIB = 512;
+// sched: asked via memory
+export const FFMPEG_GIB = FFMPEG_MIB / 1024;
+const placeOf = (cmd: string) => (/ffprobe(\.exe)?$/i.test(cmd) ? 'ffprobe' : 'ffmpeg');
+/** The job's own place, room in the pool, or the device's one place past it (ops/memory-ledger.ts PLACES): a machine
+ * whose pool is smaller than one ffmpeg, or short of free memory, still encodes and reads, one at a time. */
+function tryReserve(cmd: string, background = false): (() => void) | undefined {
+  const job = covered.getStore();
+  if (job?.active && !job.busy) {
+    job.busy = true;
+    return () => {
+      job.busy = false;
+      if (!job.active) job.idle?.();
+    };
+  }
+  const place = placeOf(cmd);
+  const cost = place === 'ffprobe' ? PROBE_MIB : FFMPEG_MIB;
+  // refused both, the caller asks the other processes for as long as it waits (reserveSoon, reserveNow)
+  return holdMemory(cost / 1024, { ask: false }) ?? reservePlace(background ? 'background' : place, cost);
+}
+const refused = (cmd: string) => new FfmpegMemoryError(cmd, 'Not enough memory to start media work. Try again after another job finishes.');
+function reserve(cmd: string) {
+  const release = tryReserve(cmd);
+  if (!release) throw refused(cmd);
+  return release;
+}
+
+/** How often a run that waits for memory asks again. The spread keeps two processes from asking in step. */
+const askAgain = () => 50 + Math.random() * 100;
+/** Waits for memory at most `ms`, or until stopped. */
+async function reserveSoon(cmd: string, ms: number, signal?: AbortSignal, background = false): Promise<() => void> {
+  const until = Date.now() + ms;
+  const enough = wantMemory();
+  try {
+    for (;;) {
+      await sleep(Math.min(askAgain(), Math.max(1, until - Date.now())), undefined, { signal }).catch(() => signal?.throwIfAborted());
+      const release = tryReserve(cmd, background);
+      if (release) return release;
+      if (Date.now() >= until) throw refused(cmd);
+    }
+  } finally {
+    enough();
+  }
+}
+/** A synchronous call holds up this thread, so it waits only for other processes, and not for long. */
+const SYNC_WAIT_MS = 2000;
+function reserveNow(cmd: string) {
+  const until = Date.now() + SYNC_WAIT_MS;
+  let enough: (() => void) | undefined;
+  try {
+    for (;;) {
+      const release = tryReserve(cmd);
+      if (release) return release;
+      if (holdsPlace(placeOf(cmd)) || Date.now() >= until) throw refused(cmd);
+      enough ??= wantMemory();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, askAgain());
+    }
+  } finally {
+    enough?.();
+  }
+}
+
+/** One ffmpeg's memory for a job of several, one after another: an export keeps its encoder's until its sound is
+ * written, so a film that is drawn is never thrown away for want of memory at the last step. What runs in `run`
+ * uses it; given back while one still runs, it lasts until that one ends. */
+export type FfmpegJob = { run<T>(work: () => T): T; release(): void };
+export function holdFfmpeg(cmd: string): FfmpegJob {
+  return ffmpegJob(reserve(cmd));
+}
+/** holdFfmpeg, waiting for the memory. */
+export async function holdFfmpegSoon(cmd: string, signal?: AbortSignal): Promise<FfmpegJob> {
+  signal?.throwIfAborted();
+  return ffmpegJob(tryReserve(cmd) ?? (await reserveSoon(cmd, STALL_MS, signal)));
+}
+function ffmpegJob(free: () => void): FfmpegJob {
+  let held = true;
+  const job: Job = {
+    active: true,
+    busy: false,
+    idle() {
+      if (held) free();
+      held = false;
+    },
+  };
+  return {
+    run: (work) => covered.run(job, work),
+    release() {
+      job.active = false;
+      if (!job.busy) job.idle!();
+    },
+  };
+}
+
+export function startFfmpeg<T extends ChildProcess>(cmd: string, start: () => T, release = reserve(cmd)): T {
+  try {
+    const child = start();
+    child.once('close', release);
+    return child;
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+export function ffmpegSync(cmd: string, args: string[], options: SpawnSyncOptionsWithStringEncoding): SpawnSyncReturns<string>;
+export function ffmpegSync(cmd: string, args: string[], options?: SpawnSyncOptionsWithBufferEncoding): SpawnSyncReturns<Buffer<ArrayBuffer>>;
+export function ffmpegSync(cmd: string, args: string[], options?: SpawnSyncOptions): SpawnSyncReturns<string | Buffer> {
+  const release = reserveNow(cmd);
+  try {
+    return spawnSync(cmd, args, { windowsHide: true, ...options });
+  } finally {
+    release();
+  }
+}
 
 /** The command that installs ffmpeg (with ffprobe) on each system. */
 export const FFMPEG_INSTALL: Record<'darwin' | 'linux' | 'win32', string> = {
@@ -16,7 +159,7 @@ let found = false; // once found it stays; missing, it is looked for again on th
 
 /** The ffmpeg to run; missing from the PATH, an error that says how to install it. */
 export function ffmpeg(): string {
-  found ||= !spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).error;
+  found ||= !spawnSync('ffmpeg', ['-version'], { windowsHide: true, stdio: 'ignore' }).error;
   if (!found) throw new Error(FFMPEG_HINT);
   return 'ffmpeg';
 }
@@ -24,9 +167,9 @@ export function ffmpeg(): string {
 /** Whether ffmpeg and ffprobe are on the PATH, with ffmpeg's version, and the command that installs them here. */
 export function ffmpegStatus(): { ok: boolean; detail: string; install: string } {
   const install = FFMPEG_INSTALL[process.platform as keyof typeof FFMPEG_INSTALL] ?? FFMPEG_INSTALL.linux;
-  const v = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' });
+  const v = spawnSync('ffmpeg', ['-version'], { windowsHide: true, encoding: 'utf8' });
   if (v.error) return { ok: false, detail: 'ffmpeg is not on the PATH', install };
-  if (spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).error) return { ok: false, detail: 'ffprobe is not on the PATH', install };
+  if (spawnSync('ffprobe', ['-version'], { windowsHide: true, stdio: 'ignore' }).error) return { ok: false, detail: 'ffprobe is not on the PATH', install };
   found = true;
   return { ok: true, detail: v.stdout.split('\n')[0].replace(/ Copyright.*/, ''), install };
 }
@@ -51,6 +194,11 @@ export class FfmpegError extends Error {
   }
 }
 
+export class FfmpegMemoryError extends FfmpegError {
+  readonly code = 'media/memory';
+  readonly args = {};
+}
+
 /** Runs `cmd` (ffmpeg's path, or 'ffprobe') with `args`; its stdout once it ends well. Fails with what it said when it
  * ends badly, when it shows no progress for `stallMs`, or with the signal's reason when stopped (it is killed). ffmpeg
  * is asked for progress lines (`-progress pipe:2`), so a long encode that is moving is never taken for a stalled one. */
@@ -63,7 +211,9 @@ export function placeChildren(place: (pid: number) => void): void {
   placed = place;
 }
 
-let refused = false; // said once: each child would be refused alike
+/** Hears once why Windows or Node would not take a background run off the efficiency cores (ops/log-store.ts logs it). */
+export const throttled = { say: (_why: string) => {} };
+let throttleSaid = false; // each child would be refused alike
 /** Puts a background run below the Studio. On Windows that is below normal and on every core: its lowest class gets no
  * time at all on efficiency cores that other programs keep busy (#2396). */
 function lower(pid: number): void {
@@ -74,15 +224,17 @@ function lower(pid: number): void {
     // Priority changes may be denied, or the child has already exited.
   }
   const why = neverThrottled(pid);
-  if (why && !refused) {
-    refused = true;
-    log('warn', 'ffmpeg.throttled', { data: { why } });
+  if (why && !throttleSaid) {
+    throttleSaid = true;
+    throttled.say(why);
   }
 }
 
 type RunOptions = {
   signal?: AbortSignal;
   stallMs?: number;
+  /** how long it may wait for memory before it starts (`stallMs`) */
+  waitMs?: number;
   firstFrameMs?: number;
   progress?: (frame: number) => void;
   background?: boolean;
@@ -111,14 +263,19 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
   }
   o.signal?.throwIfAborted();
   const isProbe = /ffprobe(\.exe)?$/.test(cmd);
-  const p = spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], {
-    windowsHide: true,
-    stdio: [o.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
-  });
+  const release = tryReserve(cmd, o.background) ?? (await reserveSoon(cmd, o.waitMs ?? o.stallMs ?? STALL_MS, o.signal, o.background));
+  const p = startFfmpeg(
+    cmd,
+    () =>
+      spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], {
+        windowsHide: true,
+        stdio: [o.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      }),
+    release,
+  );
   live.add(p);
   // it may stop reading once it has what it needs (one picture): how it ends says whether that went well
   p.stdin?.on('error', () => {}).end(o.input);
-  if (p.pid) placed?.(p.pid);
   if (o.background && p.pid) lower(p.pid);
   const queue: Buffer[] = [];
   let queued = 0;
@@ -163,7 +320,13 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
       moved();
       lastFrame = Number(frame[1]);
       if (lastFrame > 0) clearTimeout(startup);
-      if (!why) o.progress?.(lastFrame);
+      if (!why) {
+        try {
+          o.progress?.(lastFrame);
+        } catch (error) {
+          end(error instanceof Error ? error : new Error(String(error)));
+        }
+      }
     } else if (time && Number(time[1]) > lastTime) {
       moved();
       lastTime = Number(time[1]);
@@ -189,6 +352,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
     poke();
   });
   try {
+    if (p.pid) placed?.(p.pid);
     for (;;) {
       const d = queue.shift();
       if (d) {

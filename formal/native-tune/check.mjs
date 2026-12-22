@@ -13,7 +13,7 @@ const URL_JAR = 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla
 const SHA = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
 
 /** What each config gives on the code as it is (studio/ext/moga-native/src/stage.rs: tune_here, load_tunes, the
- * load drawn; studio/features/preview-stage.ts: untuneNow, tuneForLoad). A temporal violation (Settles) reads "temporal
+ * load drawn; studio/features/stage-tune.ts: untune, forLoad). A temporal violation (Settles) reads "temporal
  * violated". */
 const EXPECT = process.env.ONLY
   ? { [process.env.ONLY]: 'pass' }

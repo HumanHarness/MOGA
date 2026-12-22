@@ -8279,6 +8279,13 @@
       "file": "studio/features/camera-pad.tsx"
     },
     {
+      "id": "pen-released",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Canvas",
+      "file": "studio/features/pen-tool.tsx"
+    },
+    {
       "id": "perf-bar",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
