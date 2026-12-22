@@ -421,6 +421,7 @@
         "ops/sheet.ts",
         "ops/engine-render.ts",
         "ops/engine-draw.ts",
+        "ops/engine-run.ts",
         "ops/tsx-target.ts",
         "ops/cef.ts",
         "ops/engine-history.ts",
