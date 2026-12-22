@@ -415,7 +415,10 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     cap is no longer what makes a turbulent spray slow, and drawing scales linearly (100,000 copies ~243 ms on
     lavapipe). An emitter keeps the newest 100,000 candidates and `rate` accepts up to 100,000 a second, so a
     one-second life can fill it. A cold seek still integrates every living flight from birth: ~1.3 s for 100,000
-    turbulent particles living 10 s on four cores.
+    turbulent particles living 10 s on four cores. Each copy's shapes are a row in one storage table of the GPU,
+    which holds 128 MiB on most devices (about 700,000 shapes, so 100,000 copies of a seven-shape picture): a
+    frame past it is not drawn and fails with a message saying so (`Renderer::refused_frame`), where the device
+    would have refused it.
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
