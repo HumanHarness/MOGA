@@ -29,3 +29,8 @@ the CEF integration test checks the directory after the server exits.
 `BrowserStart` covers the first cache miss, successful and failed browser
 starts, and disk hits after either outcome. `EagerBrowser` starts on a hit
 and `RetryBrowser` attempts to initialize CEF twice in one process.
+
+- `Sequence` models two contributing pages and media, one outstanding request,
+  interruption, resumption and close. `WrongEpoch` accepts an old reply and
+  `OnePage` accepts partial evidence. The model checks admission and cleanup.
+  It abstracts transport, actual pixels, memory sizes and rendering time.
