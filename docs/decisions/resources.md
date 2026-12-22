@@ -137,12 +137,16 @@ cache each time. A pool of 2 GiB or less (a 4 GB machine) leaves its quarter at 
 weigh most there, and a full cache beside them would pass the memory the machine has. An engine that has less than its
 least grant (128 MiB) asks the same way.
 
-Memory goes back in one order: the budget goes down, the frames and layers go, the GPU finishes with them, and only
-then is the marker removed. The account's own thread does it, every 100 ms while something is owed. It asks for a draw
-as well but waits for none, since the system draws no window that is minimised or covered. A preview that stopped
-filling for want of room looks once a second whether its budget grew, and goes on.
+Memory goes back in one order: the budget goes down, the frames and layers go, and the marker goes at least one read
+later. The GPU frees a texture only once it has finished with it. The window gives it that time, one or two reads of
+100 ms with a poll of the device in between, and does **not** check that it has: a GPU that takes longer still holds
+the memory when another process may take it. The account's own thread does all this while something is owed. It asks for
+a draw as well but waits for none, since the system draws no window that is minimised or covered. A callback that
+panics, as the poll of a lost device does, is called no more, and the account goes on. A preview that stopped filling
+for want of room, or found none for the frame it rests on, looks once a second whether its budget grew, and goes on.
 `formal/device-memory/Window.tla` checks that every job is served and that the cache then fills the pool; without the
-request no job is, and without waiting for the GPU the memory in use passes what is granted.
+request no job is. It returns a grant only once the GPU has finished, which the code assumes after that time; returned
+sooner, the memory in use passes what is granted.
 An unconnected process starts without shared permits. Older JSON reports without coverage count
 in full alongside markers. Old readers that ignore claims cannot provide mutual exclusion. Upgrade
 all participants together. A kept engine must acknowledge protocol 1 when loading a composition.

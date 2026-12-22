@@ -159,6 +159,16 @@ fn wanted(dir: &Path, own: u32) -> bool {
     })
 }
 
+/// What the last of the grants is to shrink to for `total` to come down to `target`, if what is `used` allows it. More
+/// may have been given back since the grants were looked at: when the ones before it are past `target` by themselves,
+/// it goes whole, at the next refresh.
+fn part_of_last(total: u64, last: u64, target: u64, used: u64) -> Option<u64> {
+    if total <= target || used > target {
+        return None;
+    }
+    target.checked_sub(total - last).filter(|part| *part > 0)
+}
+
 struct Claim {
     file: PathBuf,
     bytes: u64,
@@ -305,10 +315,9 @@ impl Grants {
         };
         // The last grant covers bytes still held, and more than it may: a smaller one stands in for it. That one is
         // there first, so the others count both for a moment and never neither.
-        if self.total > target && used(ledger) <= target {
-            let last = self.claims.last().unwrap();
-            let rest = self.total - last.bytes;
-            let smaller = publish(target - rest)?;
+        let last = self.claims.last().map_or(0, |c| c.bytes);
+        if let Some(part) = part_of_last(self.total, last, target, used(ledger)) {
+            let smaller = publish(part)?;
             *self.claims.last_mut().unwrap() = smaller;
             self.total = target;
             ledger.set_budget(target);
@@ -334,5 +343,29 @@ impl Grants {
             ledger.set_budget(self.total);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_grant_shrinks_only_to_what_it_covers() {
+        let mib = |n: u64| n * MIB;
+        // 4096 granted, the last of 256, down to 3900
+        assert_eq!(
+            part_of_last(mib(4096), mib(256), mib(3900), mib(3850)),
+            Some(mib(60))
+        );
+        // still used past it, or nothing to give back
+        assert_eq!(
+            part_of_last(mib(4096), mib(256), mib(3900), mib(3901)),
+            None
+        );
+        assert_eq!(part_of_last(mib(3900), mib(256), mib(3900), 0), None);
+        // the frames went between the look at the grants and this: the others alone are past the target
+        assert_eq!(part_of_last(mib(4096), mib(256), mib(2972), 0), None);
+        assert_eq!(part_of_last(mib(4096), mib(256), mib(3840), 0), None);
     }
 }

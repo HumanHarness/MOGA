@@ -134,7 +134,7 @@ static SHED: Mutex<Vec<Weak<Shed>>> = Mutex::new(Vec::new());
 
 /// Has `shed` called, from the account's thread, while this process owes some of its grant: a preview at rest or in a
 /// hidden window draws nothing, so its cache would never look, and a job elsewhere would wait on frames nobody is
-/// watching. It must not wait for a draw. It is called for as long as the caller keeps it.
+/// watching. It must not wait for a draw. It is called for as long as the caller keeps it, and no more once it panicked.
 pub fn on_over(shed: &Arc<Shed>) {
     let mut all = SHED.lock().unwrap_or_else(|e| e.into_inner());
     all.retain(|s| s.strong_count() > 0);
@@ -147,7 +147,12 @@ fn shed() {
         all.iter().filter_map(Weak::upgrade).collect()
     };
     for shed in all {
-        shed();
+        // Its device may be lost, and a poll of that panics. The account goes on without it: a view on a new device
+        // says so again.
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| shed())).is_err() {
+            let mut all = SHED.lock().unwrap_or_else(|e| e.into_inner());
+            all.retain(|s| s.as_ptr() as *const () != Arc::as_ptr(&shed) as *const ());
+        }
     }
 }
 
@@ -572,6 +577,56 @@ mod tests {
             grants.refresh(&ledger, &dir, pool, None);
         }
         assert_eq!(grants.total(), DEFAULT_BUDGET);
+    }
+
+    #[test]
+    fn a_callback_that_panics_is_called_once_and_the_account_goes_on() {
+        let home = temp();
+        let dir = home.join("memory");
+        let other = Other::new();
+        let ledger = Arc::new(Ledger::new(0));
+        let pool = 4096 * MIB;
+        let device = Device::start(ledger.clone(), &home, pool, "window");
+        let mut frames = Vec::new();
+        let calls = Arc::new(AtomicU64::new(0));
+        let good = Arc::new(AtomicU64::new(0));
+        let lost: Arc<Shed> = {
+            let calls = calls.clone();
+            Arc::new(move || {
+                calls.fetch_add(1, Ordering::Relaxed);
+                panic!("the device is lost");
+            })
+        };
+        let other_view: Arc<Shed> = {
+            let good = good.clone();
+            Arc::new(move || {
+                good.fetch_add(1, Ordering::Relaxed);
+            })
+        };
+        on_over(&lost);
+        on_over(&other_view);
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let wait = |what: &str, done: &mut dyn FnMut() -> bool| {
+            while !done() {
+                assert!(std::time::Instant::now() < deadline, "{what}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait("it never grew", &mut || {
+            fill(&ledger, &mut frames);
+            ledger.budget() == pool
+        });
+        std::fs::write(dir.join(format!("{}.want", other.0)), []).unwrap();
+        wait("the account stopped with the callback", &mut || {
+            good.load(Ordering::Relaxed) >= 3
+        });
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        frames.clear();
+        wait("nothing was given back", &mut || {
+            ledger.budget() <= pool - 1024 * MIB
+        });
+        drop(device);
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     /// What plays is not let go, so the grant that covers its last bytes cannot go whole.

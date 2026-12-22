@@ -2,6 +2,7 @@
 use super::*;
 use moga_gpu::memory::{Class, Ledger, device::Device};
 use nsh_gpu::GpuFrameParts;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -10,6 +11,7 @@ struct Rig {
     queue: wgpu::Queue,
     stage: Stage,
     size: u32,
+    woken: Arc<AtomicBool>,
 }
 
 impl Rig {
@@ -18,7 +20,13 @@ impl Rig {
         let (_, device, queue) =
             pollster::block_on(moga_gpu::gpu::device(&instance, None)).unwrap();
         let mut stage = Stage::new();
-        stage.prepare(&GpuContext::new(&device, &queue));
+        // the first draw is the host's
+        let woken = Arc::new(AtomicBool::new(true));
+        let waker = woken.clone();
+        stage.prepare(
+            &GpuContext::new(&device, &queue)
+                .with_waker(GpuWaker::new(move || waker.store(true, Ordering::SeqCst))),
+        );
         let mut session = Session::new(false);
         session.comp = format::compile(&format!(
             r##"export default <Composition id="film" width={{{size}}} height={{{size}}} fps={{30}} duration={{{seconds}}}><Rect id="r" w={{(t) => 8 + 8 * t}} h={{24}} fill="red"/></Composition>;"##
@@ -39,6 +47,24 @@ impl Rig {
             queue,
             stage,
             size,
+            woken,
+        }
+    }
+
+    /// Draws once if the view was woken, as the host does.
+    fn draw_if_woken(&mut self) {
+        if self.woken.swap(false, Ordering::SeqCst) {
+            self.draw();
+        }
+    }
+
+    /// Lets the host draw what it is woken for until `done`.
+    fn host(&mut self, what: &str, mut done: impl FnMut(&Stage) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !done(&self.stage) {
+            assert!(Instant::now() < deadline, "{what}");
+            self.draw_if_woken();
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 
@@ -131,6 +157,33 @@ fn a_preview_filled_up_goes_on_filling_once_its_budget_grows() {
     ledger.set_budget(moga_gpu::memory::DEFAULT_BUDGET);
 }
 
+/// Giving back lets the frame shown last go first, the one the preview rests on. Nothing but its waker draws it here.
+#[test]
+fn a_preview_that_gave_back_the_frame_it_rests_on_fills_again_by_itself() {
+    let _account = account();
+    const FRAME: u64 = 64 * 64 * 4;
+    let ledger = Ledger::shared();
+    let mut rig = Rig::new(64, 2);
+    ledger.set_budget(80 * FRAME);
+    rig.host("it never filled", |s| frames(s) >= 20);
+    assert!(!rig.stage.filled_up);
+    let rests_on = |s: &Stage| {
+        let place = place_of(0, (64, 64), s.placed, s.seen_n);
+        open(&s.shelf).frames.as_ref().unwrap().holds_place(place)
+    };
+    assert!(rests_on(&rig.stage));
+    // another process asks: what is past the budget goes, and the view is woken
+    ledger.set_budget(8 * FRAME);
+    rig.stage.shed.as_ref().unwrap()();
+    let quiet = Instant::now() + Duration::from_millis(1500);
+    rig.host("", |_| Instant::now() > quiet);
+    assert!(!rests_on(&rig.stage) && frames(&rig.stage) <= 7);
+    ledger.set_budget(80 * FRAME);
+    rig.host("it stopped filling for good", |s| frames(s) == 60);
+    assert!(rests_on(&rig.stage));
+    ledger.set_budget(moga_gpu::memory::DEFAULT_BUDGET);
+}
+
 #[test]
 #[cfg(unix)]
 fn a_preview_nobody_draws_gives_back_what_another_process_waits_for() {
@@ -179,8 +232,8 @@ fn a_preview_nobody_draws_gives_back_what_another_process_waits_for() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
-/// A 4K preview beside real processes: they ask for memory and are timed. Drawn as at
-/// rest, and not at all while `hidden` is there; until `stop` is.
+/// A 4K preview beside real processes: they ask for memory and are timed. Drawn when it
+/// is woken, and not at all while `hidden` is there; until `stop` is.
 /// `MOGA_HOME=<empty> POOL_GIB=4 cargo test --release --lib a_full_4k_preview -- --ignored --nocapture`
 #[test]
 #[ignore = "needs gigabytes of video memory and another process"]
@@ -192,9 +245,9 @@ fn a_full_4k_preview_beside_other_processes() {
     let account = Device::start(Ledger::shared(), &home, pool, "window");
     while !home.join("stop").exists() {
         if !home.join("hidden").exists() {
-            rig.draw();
+            rig.draw_if_woken();
         }
-        std::thread::sleep(Duration::from_millis(16));
+        std::thread::sleep(Duration::from_millis(2));
     }
     println!("{} frames at the end", frames(&rig.stage));
     drop(account);

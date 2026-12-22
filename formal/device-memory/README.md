@@ -53,4 +53,5 @@ free and keeps it so a while after the last request. Frames that go stay with th
 then is the grant returned; no step waits for a draw. One waiting process may die. Within checks that the grants fit
 the pool and that the GPU holds no more than is granted. Served checks that every job is served and the cache then
 fills the whole pool, under weak fairness, and strong fairness for a job's tries. Unheard removes the request and must
-fail Served. Early returns a grant without waiting for the GPU and must fail Within.
+fail Served. Early returns a grant without waiting for the GPU and must fail Within. The code does not observe that
+the GPU has finished: it waits one or two reads of the account (100 ms each) and takes that for it.

@@ -150,7 +150,7 @@ function admit() {
     if (proxy && (disk.get(dir) ?? Infinity) < (ahead.length + 1) * 256 * MIB) return 'disk';
     // A larger request may have failed this pass. Try this one's own claim before using the exception.
     const firstAsked = !proxy && !extra && !ahead.length;
-    if (!memoryFull || firstAsked) request.release = holdMemory(request.gib, extra ? { class: 'later', giveBack: () => askBack(request) } : {});
+    if (!memoryFull || firstAsked) request.release = holdMemory(request.gib, extra ? { class: 'later', giveBack: () => askBack(request), ask: false } : {});
     if (!request.release && firstAsked) request.release = reserveChild(Math.round(request.gib * 1024));
     if (!request.release) {
       memoryFull = true;

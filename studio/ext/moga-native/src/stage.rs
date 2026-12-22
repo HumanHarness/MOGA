@@ -1536,7 +1536,8 @@ impl GpuRenderer for Stage {
                 // the Studio's strip of kept frames follows
                 waker.wake();
             }
-            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing
+            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. On a
+            // lost device this panics (Vulkan): the account then calls it no more, and a new device prepares again
             let _ = device.poll(wgpu::PollType::Poll);
         });
         moga_gpu::memory::device::on_over(&shed);
@@ -1876,6 +1877,10 @@ impl GpuRenderer for Stage {
             self.disk
                 .attach(cache, || baked_store(&self.origin), &self.stamp);
         }
+        // read before anything is tried: what grows after it is seen by the ticker
+        let budget = moga_gpu::memory::Ledger::shared().budget();
+        // the frame drawn found no room to be kept
+        let mut refused = false;
         gpu.layer_shed().give_back();
         cache.give_way();
         cache.tend(gpu);
@@ -1917,6 +1922,7 @@ impl GpuRenderer for Stage {
                     && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
+                refused = whole && !cache.holds(key);
                 Some(prims)
             }
         };
@@ -2006,6 +2012,15 @@ impl GpuRenderer for Stage {
             self.filled_up = false;
             self.fill_failures = 0;
         }
+        if refused && !self.playback.playing() {
+            // giving back lets the frame shown last go first, which is this one: nothing is filled while it is not kept
+            wait_for_room(
+                &self.ticker,
+                budget,
+                &mut self.fill_failures,
+                &mut self.filled_up,
+            );
+        }
         if !resting {
             self.rested = None;
         }
@@ -2066,11 +2081,12 @@ impl GpuRenderer for Stage {
                         }
                     } else if whole {
                         // no room: the cache is full, until its budget grows
-                        self.fill_failures = FILL_TRIES;
-                        if let Some(ticker) = &self.ticker {
-                            ticker.grown(moga_gpu::memory::Ledger::shared().budget());
-                            self.filled_up = true;
-                        }
+                        wait_for_room(
+                            &self.ticker,
+                            budget,
+                            &mut self.fill_failures,
+                            &mut self.filled_up,
+                        );
                     } else {
                         // a clip or picture not there yet: tried again once it is
                         self.fill_failures += 1;
@@ -2150,6 +2166,15 @@ impl GpuRenderer for Stage {
         for (name, data) in events {
             frame.emit(name, data);
         }
+    }
+}
+
+/// The cache had no room for a frame at `budget`: resting, the preview stops filling until there is more.
+fn wait_for_room(ticker: &Option<Ticker>, budget: u64, failures: &mut u32, filled_up: &mut bool) {
+    *failures = FILL_TRIES;
+    if let Some(ticker) = ticker {
+        ticker.grown(budget);
+        *filled_up = true;
     }
 }
 

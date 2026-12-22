@@ -157,6 +157,22 @@ test('work kept only in case, and work with a place of its own, ask nothing of t
   await one;
 });
 
+test('one more reader of a transcription asks nothing of the preview while it waits', async (t) => {
+  const { granted } = await preview(t, 8192);
+  const stop = new AbortController();
+  const more = holdPlace({ gib: 1.1, class: 'extra', signal: stop.signal }).catch(() => undefined);
+  t.after(() => {
+    stop.abort();
+    return more;
+  });
+  // it looks again every second
+  for (let i = 0; i < 25; i++) {
+    await wait(100);
+    assert.deepEqual(names('.want'), []);
+  }
+  assert.equal(granted(), 8192);
+});
+
 const workerCode = `
 import { holdMemory, holdPagesSoon } from './ops/memory-lease.ts';
 import { ffmpeg, runFfmpeg } from './ops/ffmpeg.ts';
