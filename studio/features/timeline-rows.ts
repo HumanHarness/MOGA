@@ -56,31 +56,51 @@ function openElements(s: Picked, all = rows()?.rows ?? []): string[] {
 }
 
 // Store refreshes and in-place TSX writes can overlap. Both read the same panel and supersede its earlier requests.
-const reads = perScope(() => ({ order: latestRead(), picked: null as Picked }));
+const reads = perScope(() => ({ order: latestRead(), picked: null as Picked, moved: new Set<readonly string[]>() }));
 
 /** An edit drawn over the rows from where they had it was written: `land` stops drawing it in the same batch as the first
  * rows that have the write. Sooner the old place flashes, later it is drawn moved twice. `values`: the edit is in the
  * keyframes' values, which those rows then wait for; a moved clip's go with it (carried). */
 export const landWithRows = (land: () => void, w = here(), values = true) => reads(w).order.afterWrite(land, values);
 
-/** The keyframes of the clips that `next` has moved whole from where the rows shown have them, moved as far until their
- * values are read: times are from the clip's start. By how far, not to where: a group with no time of its own starts at
- * 0, its row where its first child does. A clip only trimmed keeps its keyframes where they are on the clock. */
-function carried(next: TimelineRows | null): Record<string, ElementParams> {
+/** This window moves the clips `ids`: until what this answers is called (the move landed, or was refused), rows that have
+ * one elsewhere have it moved, not trimmed (carried). */
+export function movesClips(ids: readonly string[], w = here()): () => void {
+  const { moved } = reads(w);
+  moved.add(ids);
+  return () => void moved.delete(ids);
+}
+
+/** The keyframes of the clips that `next` has moved from where the rows shown have them, moved as far until their values
+ * are read: times are from the clip's start. By how far, not to where: a group with no time of its own starts at 0, its
+ * row where its first child does. A clip moved here (`ids`), and what it holds, is known to be moved: with no duration
+ * written its end stays at the film's. Another's is taken as moved when its end went as far, else as trimmed, which
+ * leaves the keyframes where they are on the clock. */
+function carried(next: TimelineRows | null, ids: ReadonlySet<string>): Record<string, ElementParams> {
   const now = rows();
   if (!now || !next) return {};
-  const was = new Map(now.rows.flatMap((r) => r.clips).map((c) => [c.element, c]));
+  const clips = (all: TimelineRows) => all.rows.flatMap((r) => r.clips);
+  const was = new Map(clips(now).map((c) => [c.element, c]));
+  const has = new Set(clips(next).map((c) => c.element));
+  const holder = new Map(next.rows.map((r) => [r.id, r.layer?.group]));
+  const mine = (id: string | undefined): boolean => !!id && (ids.has(id) || mine(holder.get(id)));
+  const leaf = (id: string) => id.slice(id.lastIndexOf('/') + 1);
+  // on another track a clip is named by that track (`v1/card`, then `v2/card`)
+  const before = (id: string) => (was.has(id) ? id : [...ids].find((x) => x.includes('/') && !has.has(x) && leaf(x) === leaf(id)));
   const frames = (t: number) => Math.round(t * next.fps);
   const read = keyParams();
   const out: Record<string, ElementParams> = {};
-  for (const c of next.rows.flatMap((r) => r.clips)) {
-    const old = was.get(c.element);
-    const by = old ? c.start - old.start : 0;
-    if (!old || !frames(by) || frames(c.end - old.end) !== frames(by)) continue;
+  for (const c of clips(next)) {
+    const from = before(c.element);
+    const old = from === undefined ? undefined : was.get(from);
+    if (from === undefined || !old) continue;
+    const by = c.start - old.start;
+    const renamed = from !== c.element;
+    if (!renamed && (!frames(by) || (!mine(c.element) && frames(c.end - old.end) !== frames(by)))) continue;
     for (const id of [c.element, ...(c.nodes ?? []).map((n) => n.id)]) {
-      const p = read[id];
+      const p = read[from + id.slice(c.element.length)];
       // values read ahead of these rows have the move already
-      if (p && frames(p.start) !== frames(c.start)) out[id] = { ...p, start: p.start + by };
+      if (p && (renamed || frames(p.start) !== frames(c.start))) out[id] = { ...p, element: id, start: p.start + by };
     }
   }
   return out;
@@ -121,7 +141,7 @@ async function readRows(name: string, current: () => boolean, newest: () => bool
     w.run(() => {
       if (!current()) return false;
       batch(() => {
-        const values = { ...untracked(() => carried(r)), ...read };
+        const values = { ...untracked(() => carried(r, new Set([...own.moved].flat()))), ...read };
         rowsOf.set(name);
         rows.set(r);
         if (Object.keys(values).length) keyParams.set({ ...untracked(keyParams), ...values });

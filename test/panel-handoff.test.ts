@@ -225,7 +225,8 @@ test('rows that have the move before its write is answered show it once, with it
   assert.deepEqual(seen, ['3 3']);
 });
 
-const stay = { by: 0, track: null, dy: 0 };
+// the panel says more of a move than how far: put back, it still does (timeline-panel.tsx)
+const stay = { by: 0, track: null, dy: 0, insert: false, overwrite: true, ripple: false };
 for (const ok of [true, false])
   test(`a clip taken again and put back ends its first move's drawing when that write is ${ok ? 'answered' : 'refused'}`, async () => {
     await open(1);
@@ -245,6 +246,90 @@ for (const ok of [true, false])
     assert.equal(moveDraft(), null);
     assert.equal(clipAndKeys(), ok ? '3 3' : '1 1');
   });
+
+/** The card with no duration written, as a shape just drawn is: its row runs to the film's end wherever it starts. */
+const openEnded = (start: number) => {
+  const r = rowsAt(start);
+  r.rows[0]!.clips[0]!.end = r.duration;
+  return r;
+};
+for (const order of ['answer first', 'rows first', 'values refused'])
+  test(`a clip with no duration keeps its keyframes with it as its move lands (${order})`, async () => {
+    await open(1);
+    rows.set(openEnded(1));
+    holdMove(drag, { by: 2, track: null, dy: 0, insert: false, overwrite: false, ripple: false });
+    const seen = watch(clipAndKeys);
+    const done = dropMove(drag);
+    if (order === 'rows first') {
+      void refresh();
+      await answer('timeline_rows', openEnded(3));
+    }
+    await answer('move_elements', {});
+    await answer('timeline_rows', openEnded(3));
+    // a number typed before the values are read goes on the keyframe under the playhead
+    const a = keyAdapter('main', 'card', 'x', () => 4);
+    hand.hold(a as never, 9);
+    void hand.commit(a.key);
+    assert.equal(asked('set_param').input.t, 1);
+    if (order === 'values refused') await refuse('element_params');
+    assert.deepEqual(seen, ['3 3']);
+    while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(3));
+    loadSent();
+    await done;
+    assert.deepEqual(seen, ['3 3']);
+  });
+
+test('what a moved group holds takes its keyframes along, though it has no duration; what another trims does not', async () => {
+  await open(1);
+  const group = (at: number, version: string) => ({
+    ...rowsAt(1),
+    version,
+    rows: ['box', 'box/in', 'box/in/deep', 'far'].map((id) => ({
+      id,
+      layer: id === 'far' ? {} : { group: id.split('/').slice(0, -1).join('/') || undefined },
+      clips: [{ element: id, start: at, end: 10 }],
+    })),
+  });
+  rows.set(group(1, 'v1'));
+  keyParams.set(Object.fromEntries(['box', 'box/in', 'box/in/deep', 'far'].map((id) => [id, paramsAt(1)])));
+  holdMove({ ...drag, element: 'box' }, { by: 2, track: null, dy: 0 });
+  void dropMove({ ...drag, element: 'box' });
+  void refresh();
+  await answer('timeline_rows', group(3, 'v3'));
+  assert.deepEqual(
+    ['box', 'box/in', 'box/in/deep', 'far'].map((id) => keyParams()[id]!.start),
+    [3, 3, 3, 1],
+  );
+  await refuse('move_elements');
+  // the move is over: what others do with an open end again leaves the keyframes on the clock
+  void refresh();
+  await answer('timeline_rows', group(4, 'v4'));
+  assert.equal(keyParams().box!.start, 3);
+});
+
+test('a clip put on another track shows its keyframes there at once', async () => {
+  await open(1);
+  const tracks = (on: string, start: number) => ({
+    ...rowsAt(1),
+    layout: 'tracks',
+    version: on + start,
+    rows: ['v2', 'v1'].map((id) => ({
+      id,
+      clips: id === on ? [{ element: `${id}/card`, start, end: start + 1, nodes: [{ id: `${id}/card/in`, tag: 'Rect', keyed: true }] }] : [],
+    })),
+  });
+  rows.set(tracks('v1', 1));
+  // it was on that track before, somewhere else
+  keyParams.set({ 'v1/card': paramsAt(1), 'v1/card/in': paramsAt(1), 'v2/card': paramsAt(7) });
+  const d = { ...drag, element: 'v1/card', tracks: true };
+  holdMove(d, { by: 2, track: 'v2', dy: -24, insert: false, overwrite: true, ripple: false });
+  void dropMove(d);
+  await answer('move_elements', {});
+  loadSent();
+  await answer('timeline_rows', tracks('v2', 3));
+  assert.equal(moveDraft(), null);
+  assert.deepEqual([keyParams()['v2/card']?.start, keyParams()['v2/card/in']?.start], [3, 3]);
+});
 
 const other = (id: string) => ({ id, layer: {}, clips: [{ element: id, start: 0, end: 5 }] });
 test('a row added above by another leaves a released clip where it was dropped', async () => {

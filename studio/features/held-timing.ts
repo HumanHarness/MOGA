@@ -14,7 +14,7 @@ import { refresh, tell } from '../store';
 import { here, scoped, scopedComputed } from '../scope';
 import { held, picture, type Adapter, type Overrides } from './held-stage';
 import { errorWords } from './error-words';
-import { landWithRows, rows, rowsOf } from './timeline-rows';
+import { landWithRows, movesClips, rows, rowsOf } from './timeline-rows';
 
 /** A clip's edge being dragged: which clip and edge, where that edge was, and the version of the rows it was pressed on. */
 /** `ripple` (track compositions): what comes after moves with the edge (Ctrl/⌘ held, or the magnetic main track). */
@@ -181,10 +181,7 @@ export function moveHeld(d: MoveDrag): Adapter {
       const { by, track, insert, overwrite, newTrack, ripple } = move;
       const frames = frameOf(by, d.fps);
       const fresh = d.tracks && newTrack !== undefined;
-      if (!frames && !track && !fresh) {
-        landWithRows(() => over(move), w, false);
-        return Promise.resolve(true);
-      }
+      const moved = movesClips([d.element, ...(d.members ?? [])], w);
       return rpc(
         'move_elements',
         {
@@ -202,8 +199,9 @@ export function moveHeld(d: MoveDrag): Adapter {
         w,
       ).then(
         // `by` and `dy` are from where the rows had it: over rows that have the move they would move it again
-        () => (landWithRows(() => over(move), w, false), true),
+        () => (landWithRows(() => (moved(), over(move)), w, false), true),
         (e: unknown) => {
+          moved();
           over(move);
           w.run(() => tell(errorWords(e)));
           return false;
@@ -229,8 +227,10 @@ export function moveHeld(d: MoveDrag): Adapter {
   });
 }
 
-/** The clip moved under the hand: drawn, nothing written. */
-export const holdMove = (d: MoveDrag, to: MoveTo) => held().hold(moveHeld(d), to);
+/** The clip moved under the hand: drawn, nothing written. Back where the rows have it, it is not moved, whatever half or
+ * key says how it would land. */
+export const holdMove = (d: MoveDrag, to: MoveTo) =>
+  held().hold(moveHeld(d), !frameOf(to.by, d.fps) && !to.track && !(d.tracks && to.newTrack !== undefined) ? STAY : to);
 /** The clip let go: written once, when it moved a frame or more or onto another track. */
 export const dropMove = (d: MoveDrag) => held().commit(moveHeld(d).key);
 /** The drag given up: the clip stays. */

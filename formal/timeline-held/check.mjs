@@ -41,9 +41,11 @@ const EXPECT = process.env.ONLY
       FromAgain: 'Once violated',
       // keyframes follow once their values are read
       KeysAfter: 'KeysTogether violated',
+      // a move told by its end going as far: with no duration written the end stays, and the move is taken for a trim
+      MoveAsTrim: 'KeysTogether violated',
     };
 
-const HANDOVER = ['MoveHandover', 'EndOnChange', 'EndOnAnswer', 'KeepRefused', 'FromAgain', 'KeysAfter'];
+const HANDOVER = ['MoveHandover', 'EndOnChange', 'EndOnAnswer', 'KeepRefused', 'FromAgain', 'KeysAfter', 'MoveAsTrim'];
 /** The model of a config, where it is not TimelineHeld. */
 const MODEL = {
   MoveContent: 'MoveContent.tla',
@@ -88,7 +90,8 @@ for (const [cfg, want] of Object.entries(EXPECT)) {
   }
   const got = broken ? `${broken} violated` : 'pass';
   const ok = want === 'pass' ? passed : !!broken && want.includes(broken);
-  const states = /([\d,]+) distinct states found/.exec(out)?.[1];
+  // the last count: a slow run says how far it is on the way
+  const states = [...out.matchAll(/([\d,]+) distinct states found/g)].at(-1)?.[1];
   console.log(`${ok ? 'ok  ' : 'DIFF'} ${cfg.padEnd(12)} ${got.padEnd(32)} expected: ${want} (${states} states)`);
   if (!ok) {
     wrong++;

@@ -26,7 +26,8 @@ CONSTANTS
     EndsWith,      \* rows that end the offset: "place" (they have the clip elsewhere), "change" (any change), "answer" (none before the answer)
     EndOnRefuse,   \* TRUE: a refused write ends its offset whatever was held since; FALSE: only when nothing was
     KeepFrom,      \* TRUE: a clip given up goes on from where the rows had it when it was let go; FALSE: from where they have it now
-    CarryKeys      \* TRUE: the keyframes move with the rows; FALSE: once their values are read
+    CarryKeys      \* the keyframes move with the rows: "own" (as this window knows it moved the clip), "whole" (when the
+                   \* clip's end moved too, which else reads as a trim), "read" (never: once their values are read)
 
 By == 2
 VARIABLES
@@ -36,8 +37,9 @@ VARIABLES
     head, seen,       \* the version on the server, and of the rows shown
     sub,     \* the offset kept: whether it is, and the rows' start and version it is over
     since,   \* the clip was taken again after it was let go
-    others, grabs
-vars == <<write, hand, srv, rows, keys, head, seen, sub, since, others, grabs>>
+    others, grabs,
+    open     \* no duration is written: its end is the film's, wherever it starts
+vars == <<write, hand, srv, rows, keys, head, seen, sub, since, others, grabs, open>>
 
 Gone == [on |-> FALSE, from |-> 0, at |-> 0]
 Over == [on |-> TRUE, from |-> rows, at |-> seen]
@@ -45,39 +47,40 @@ Over == [on |-> TRUE, from |-> rows, at |-> seen]
 Init ==
     /\ write = "none" /\ hand = "up" /\ srv = 1 /\ rows = 1 /\ keys = 1 /\ head = 0 /\ seen = 0
     /\ sub = Gone /\ since = FALSE /\ others = Others /\ grabs = Grabs
+    /\ open \in BOOLEAN
 
 Press == write = "none" /\ hand = "up" /\ hand' = "first"
-         /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, since, others, grabs>>
+         /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, since, others, grabs, open>>
 Release == hand = "first" /\ hand' = "up" /\ write' = "sent" /\ sub' = Over
-           /\ UNCHANGED <<srv, rows, keys, head, seen, since, others, grabs>>
+           /\ UNCHANGED <<srv, rows, keys, head, seen, since, others, grabs, open>>
 Serve == /\ write = "sent"
          /\ \/ write' = "taken" /\ srv' = srv + By /\ head' = head + 1
             \/ write' = "denied" /\ UNCHANGED <<srv, head>>
-         /\ UNCHANGED <<hand, rows, keys, seen, sub, since, others, grabs>>
+         /\ UNCHANGED <<hand, rows, keys, seen, sub, since, others, grabs, open>>
 Answer == /\ \/ write = "taken" /\ write' = "ok" /\ UNCHANGED sub
              \/ write = "denied" /\ write' = "refused" /\ sub' = IF EndOnRefuse \/ ~since THEN Gone ELSE sub
-          /\ UNCHANGED <<hand, srv, rows, keys, head, seen, since, others, grabs>>
+          /\ UNCHANGED <<hand, srv, rows, keys, head, seen, since, others, grabs, open>>
 
 Again == /\ hand = "up" /\ write \in {"sent", "taken", "denied", "ok"} /\ sub.on /\ grabs > 0
          /\ hand' = "again" /\ since' = TRUE /\ grabs' = grabs - 1
-         /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, others>>
+         /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, others, open>>
 PutBack == hand = "again" /\ hand' = "up"
-           /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, since, others, grabs>>
+           /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, since, others, grabs, open>>
 \* The holder has the first move under the hand again; its own write settles it.
 Escape == /\ hand = "again" /\ hand' = "up"
           /\ sub' = IF sub.on /\ ~KeepFrom THEN Over ELSE sub
           /\ since' = FALSE
-          /\ UNCHANGED <<write, srv, rows, keys, head, seen, others, grabs>>
+          /\ UNCHANGED <<write, srv, rows, keys, head, seen, others, grabs, open>>
 
 \* The rows are read, whoever asked. The first read after the answer lands the move.
 Read == /\ rows' = srv /\ seen' = head
-        /\ keys' = IF CarryKeys THEN keys + srv - rows ELSE keys
+        /\ keys' = IF CarryKeys = "own" \/ (CarryKeys = "whole" /\ ~open) THEN keys + srv - rows ELSE keys
         /\ sub' = IF write = "ok" THEN Gone ELSE sub
-        /\ UNCHANGED <<write, hand, srv, head, since, others, grabs>>
+        /\ UNCHANGED <<write, hand, srv, head, since, others, grabs, open>>
 ReadKeys == keys' = rows
-            /\ UNCHANGED <<write, hand, srv, rows, head, seen, sub, since, others, grabs>>
+            /\ UNCHANGED <<write, hand, srv, rows, head, seen, sub, since, others, grabs, open>>
 Other == /\ others > 0 /\ others' = others - 1 /\ head' = head + 1
-         /\ UNCHANGED <<write, hand, srv, rows, keys, seen, sub, since, grabs>>
+         /\ UNCHANGED <<write, hand, srv, rows, keys, seen, sub, since, grabs, open>>
 
 Next == Press \/ Release \/ Serve \/ Answer \/ Again \/ PutBack \/ Escape \/ Read \/ ReadKeys \/ Other
 Spec == /\ Init /\ [][Next]_vars
