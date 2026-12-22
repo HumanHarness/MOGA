@@ -58,8 +58,17 @@ fn sibling_order_and_isolation_survive_batching() {
     let blue = |x| card(x, "#4050ff");
     let a = coral(92.25);
     let b = blue(143.5);
+    // each layer starts with an empty box, so a layer holding one card is still a layer to batch (a lone shape at
+    // an opacity is drawn at that opacity with no layer at all)
     let frame = |items: Value| {
-        serde_json::from_value(json!({"width":384,"height":256,"items":items})).unwrap()
+        let mut held = vec![];
+        for item in items.as_array().unwrap() {
+            held.push(item.clone());
+            if item["kind"] == "push" {
+                held.push(json!({"kind":"box","place":{"x":0,"y":0},"w":0,"h":0}));
+            }
+        }
+        serde_json::from_value(json!({"width":384,"height":256,"items":held})).unwrap()
     };
     let pair = |a, b| frame(json!([push, a, pop, push, b, pop]));
     let mut clipped = push.clone();
