@@ -6,6 +6,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { operationBody } from '../studio/operation-client.ts';
 import { createHandler, listen } from '../server/http.ts';
 import { AGENT_OPS, OUTSIDE_OPS } from '../agent/toolset.ts';
 import os from 'node:os';
@@ -363,7 +364,13 @@ test('CLI and HTTP save the same splice, and the operation stays outside the MCP
   const server = await listen(createHandler(c.project, { registry, ctx: c }));
   try {
     const port = (server.address() as { port: number }).port;
-    const response = await fetch(`http://127.0.0.1:${port}/api/ops/${name}`, { method: 'POST', body: JSON.stringify(input) });
+    const base = `http://127.0.0.1:${port}/api/ops`;
+    const read = await fetch(`${base}/read_tsx`, { method: 'POST', body: JSON.stringify({ path: input.path }) });
+    const opened = await read.json();
+    assert.ok(opened.ok, opened.error);
+    assert.match(opened.result.origin, /\S/);
+    const body = operationBody(name, { ...input, ifOrigin: opened.result.origin });
+    const response = await fetch(`${base}/${name}`, { method: 'POST', body: JSON.stringify(body) });
     assert.ok(response.ok, await response.text());
     for (const f of [input.path, 'compositions/layers.graph.json']) {
       assert.deepEqual(fs.readFileSync(path.join(cli, f)), fs.readFileSync(path.join(http, f)));

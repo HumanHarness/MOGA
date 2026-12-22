@@ -167,16 +167,20 @@ const stack = (...tabs: string[]): Stack => ({ t: 'stack', id: uid(), tabs });
 /** The conversation and the preview: every other panel is a switch on the rail away, and the history is the preview
  * header's (features/history-popover.tsx). */
 const SIMPLE = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW)] });
-/** The preview alone, for a person who makes the film from Claude Code or another MCP client and only watches it here.
- * The conversation and every other panel are a switch on the rail away. */
-const PREVIEW_ONLY = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack(PREVIEW)] });
+/** The conversation beside the preview over the timeline's tracks, for a person who edits by hand as editors do. */
+const PRO = (): Node => ({
+  t: 'split',
+  id: 'root',
+  axis: 'row',
+  kids: [stack('chat'), { t: 'split', id: uid(), axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }],
+});
 const DEFAULT = SIMPLE;
 
-/** Ways to lay the window out to start from, asked the first time a project opens, one for each way MOGA is driven:
- * talking to the built-in agent beside the preview, or the preview alone while Claude Code or another MCP client
- * makes the changes. Each is a place to start; panels can still be moved and opened after. The chat-only layout (仅对话)
- * gave way to the preview-only one: a layout saved as it is stays as it was. */
-export type Preset = 'simple' | 'preview';
+/** Ways to lay the window out to start from, asked the first time a project opens. Both keep the conversation (反馈,
+ * MOGA's own agent): beside the preview, or beside the preview over the timeline for editing by hand. Each is a place
+ * to start; panels can still be moved and opened after. The chat-only (仅对话) and preview-only (仅预览) layouts gave
+ * way to these: a layout saved from one stays as it was. */
+export type Preset = 'simple' | 'pro';
 const PRESET = (id: Preset, title: () => string, body: () => string, make: () => Node) => ({
   id,
   get title() {
@@ -195,10 +199,10 @@ export const PRESETS: { id: Preset; title: string; body: string; make: () => Nod
     SIMPLE,
   ),
   PRESET(
-    'preview',
-    () => tr('preset.preview'),
-    () => tr('preset.preview_body'),
-    PREVIEW_ONLY,
+    'pro',
+    () => tr('preset.pro'),
+    () => tr('preset.pro_body'),
+    PRO,
   ),
 ];
 

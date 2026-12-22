@@ -11,10 +11,11 @@ import { noteHand, notePress, PickToolbar } from './features/pick-toolbar';
 import { cleanup, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { ClosingHint, handleState } from './ui/collapse';
-import { Window } from 'nsh/desktop';
+import { Application, Window, isAvailable as desktop } from 'nsh/desktop';
+import { tellError } from './error-notice';
 import { InPanel } from './ui/spot';
 import { previewOriginal } from './features/hold-original';
-import { bind, focusScope, here, onScope, perScope, scoped, scopedComputed, scopeEffect, scopes, ScopeContext, settle, type Win } from './scope';
+import { bind, finishSaves, focusScope, here, onScope, perScope, scoped, scopedComputed, scopeEffect, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
 import { besideMark, follow, H_HANDLE, nearPoint, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
@@ -639,6 +640,19 @@ function FloatingPanel(props: { id: string; s: Win }) {
   );
 }
 
+function requestClose(s: Win | null) {
+  finishSaves(s, (result) => {
+    if (result === 'saved') {
+      if (!s) Application.quit();
+      else if (!s.closed) Window.get(s.win)?.close();
+      return;
+    }
+    if (!s) Application.cancelQuitRequest();
+    const show = s && !s.closed ? s : untracked(scopes)[0];
+    show?.run(() => tellError(result === 'timeout' ? tr('preview.save_wait') : tr('preview.save_failed')));
+  });
+}
+
 /** A project's window, and the windows of its panels popped out, which it owns. */
 function ProjectWindow(props: { s: Win }) {
   const s = props.s;
@@ -646,6 +660,8 @@ function ProjectWindow(props: { s: Win }) {
     <ScopeContext.Provider value={s}>
       <Window
         id={s.win}
+        closeOnPress={!desktop}
+        onClosePress={() => desktop && requestClose(s)}
         title={s.run(windowTitle)}
         defaultSize={{ width: 1440, height: 900 }}
         // the first window opens where the system puts it; a project's own where it was last
@@ -677,6 +693,10 @@ startPerf();
 const coming = scopedComputed(() => overall() !== undefined);
 scopeEffect(() => (coming() ? watch() : undefined));
 mount(() => {
+  if (desktop) {
+    Application.setQuitRequestOptions({ system: true });
+    cleanup(Application.on('quitRequest', () => requestClose(null)));
+  }
   installAppIcon();
   return <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>;
 });
