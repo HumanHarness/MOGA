@@ -9,6 +9,8 @@
 // `delay`. Each step pops in 0.1 s after the one before from `delay` seconds in, the flow starts once they have and
 // reaches a step every `every` seconds on an in-out glide; it holds 1.5 s at least (or `hold` seconds) and leaves so it
 // is gone at the element's end. An unlit label is at 0.82, as light in linear light as the stage's 0.62 in sRGB.
+// prettier-ignore
+export const meta = {"preview":{"duration":4}};
 export const params = {
   items: { type: 'list', default: ['Write', 'Render', 'Share'], group: 'Text' },
   details: { type: 'list', default: ['a sentence', 'in the cloud', 'one link'], group: 'Text' },

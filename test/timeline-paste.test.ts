@@ -107,3 +107,28 @@ test('paste_elements into a layer composition: from another composition, on top,
   await run('paste_elements', { composition: 'tc', from: 'lc', elements: ['p'], at: 16, track: 'v2' });
   assert.equal(el('tc', 'p').track, 'v2');
 });
+
+test('JSON layers paste from the version copied even after a cut, in stack order with local keyframes', async () => {
+  const composition = 'clipboard';
+  const elements = [clip('a', undefined, 1, 3, { anim: [{ prop: 'x', at: 0.5, dur: 1, from: 0, to: 10, ease: 'linear' }] }), clip('b', undefined, 2, 4)];
+  await run('put_composition', { name: composition, composition: { version: 2, meta, elements } });
+  const before = read(composition);
+  const { version } = await run('timeline_rows', { composition });
+  const ids = ['b', 'a'];
+  const cut = await run('delete_elements', { composition, elements: ids, cut: true });
+  assert.equal(cut.fromVersion, version);
+  assert.deepEqual(read(composition).elements, []);
+  await run('paste_elements', { composition, fromVersion: version, elements: ids, at: 5 });
+  assert.deepEqual(
+    read(composition).elements?.map((e) => [e.id, e.start, e.end]),
+    [
+      ['a', 5, 7],
+      ['b', 6, 8],
+    ],
+  );
+  assert.deepEqual(el(composition, 'a').anim, before.elements![0]!.anim);
+  await run('undo', {});
+  assert.deepEqual(read(composition).elements, []);
+  await run('undo', {});
+  assert.deepEqual(read(composition), before);
+});

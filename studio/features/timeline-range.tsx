@@ -12,7 +12,10 @@ import { dropWorkArea, moveEnd, moveStart, pickStretch, setSpan, workArea } from
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
 import { DRAG_PX } from './param-looks';
-import { playhead } from '../store';
+import { composition, playhead } from '../store';
+import { base } from '../api';
+import { cacheStrip } from './cache-state';
+import { spans } from './cache-strip';
 
 /** The range bar's height (px). */
 export const RANGE_BAR = 10;
@@ -42,6 +45,11 @@ const CURSOR: Record<Grip, (held: boolean) => Cursor> = {
 };
 
 export function RangeBar(props: Clock) {
+  const ranges = (tier: 'memory' | 'disk') => {
+    const cache = cacheStrip();
+    if (!cache || cache.project !== base() || cache.composition !== composition()) return [];
+    return spans(cache.value[tier], cache.value.fps, props.length(), props.x);
+  };
   const per = () => props.length() / Math.max(1, props.width());
   const frame = (t: number) => Math.round(Math.max(0, Math.min(props.length(), t)) * props.fps()) / props.fps();
   const held = signal(false);
@@ -100,6 +108,12 @@ export function RangeBar(props: Clock) {
       accessibilityLabel={tr('timeline.range_bar')}
       testID="timeline-range-bar"
     >
+      {ranges('memory').map((rect) => (
+        <View class="absolute top-0 h-1 bg-param-green" style={{ ...rect, pointerEvents: 'none' }} testID="timeline-cache-memory" />
+      ))}
+      {ranges('disk').map((rect) => (
+        <View class="absolute bottom-0 h-1 bg-param-blue" style={{ ...rect, pointerEvents: 'none' }} testID="timeline-cache-disk" />
+      ))}
       <If when={workArea()}>
         {(w) => (
           <View

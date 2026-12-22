@@ -50,7 +50,7 @@ function run(here, module, expect) {
       cwd: here,
       encoding: 'utf8',
     });
-    fs.rmSync(meta, { recursive: true, force: true });
+    fs.rmSync(meta, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     const out = `${r.stdout}${r.stderr}`;
     // a temporal property broken (a liveness one) reads "temporal violated"
     const broken =

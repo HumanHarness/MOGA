@@ -10,6 +10,7 @@ import {
   deleteNodes,
   editTop,
   linkNodes,
+  chainAfter,
   orderDrawn,
   renameNode,
   setDrawn,
@@ -18,6 +19,8 @@ import {
   type NodeEdit,
   type Written,
 } from '../core/node-edits.ts';
+import { idsIn } from '../core/tsx-tracks.ts';
+import { compLayers } from '../core/tsx-dependencies.ts';
 import { findElement, setAttr } from '../core/tsx-attr.ts';
 import { editTree, type TsxEdit } from '../core/tsx-edits.ts';
 import { editFrame, emptyFile, keepPlaces, placeNodes, type FrameEdit, type GraphFile } from '../core/node-places.ts';
@@ -87,12 +90,14 @@ export function readTsx(
 }
 
 /** The layer of this id anywhere in the tree, and a way to put a changed one in its place. */
-export function layerOf(tree: TsxTree, id: string): { layer: TsxEl; put: (l: TsxEl) => TsxTree } | null {
+export function layerOf(tree: TsxTree, id: string, allowText = false): { layer: TsxEl; put: (l: TsxEl) => TsxTree } | null {
+  // A Text nested in another drawing is a node, even when a Group holds it.
+  const text = allowText ? compLayers(tree).find((e) => e.tag === 'Text' && e.id === id) : undefined;
   const find = (els: TsxEl[], put: (els: TsxEl[]) => TsxTree): ReturnType<typeof layerOf> => {
     for (let i = 0; i < els.length; i++) {
       const e = els[i]!;
       const swap = (x: TsxEl) => put(els.map((y, j) => (j === i ? x : y)));
-      if (e.tag === 'Layer' && e.id === id) return { layer: e, put: swap };
+      if ((e.tag === 'Layer' && e.id === id) || e === text) return { layer: e, put: swap };
       const inner = find(e.children, (children) => swap({ ...e, children }));
       if (inner) return inner;
     }
@@ -107,12 +112,12 @@ function compositionOf(tree: TsxTree): { layer: TsxEl; put: (c: TsxEl) => TsxTre
   return i < 0 ? null : { layer: tree.root[i]!, put: (c) => ({ ...tree, root: tree.root.map((e, j) => (j === i ? c : e)) }) };
 }
 
-function apply(layer: TsxEl, e: NodeEdit): Written {
+function apply(layer: TsxEl, e: NodeEdit, tree: TsxTree): Written {
   switch (e.edit) {
     case 'value':
       return setValue(layer, e.node, e.attr, e.value);
     case 'add':
-      return addNode(layer, e.node, e.inputs ?? []);
+      return addNode(layer, e.node, e.inputs, layer.tag === 'Text' ? idsIn(tree) : undefined);
     case 'delete':
       return deleteNodes(layer, e.nodes);
     case 'rename':
@@ -122,7 +127,7 @@ function apply(layer: TsxEl, e: NodeEdit): Written {
     case 'unlink':
       return unlinkNodes(layer, e.from, e.to);
     case 'order':
-      return orderDrawn(layer, e.node, e.at);
+      return 'after' in e ? chainAfter(layer, e.node, e.after) : orderDrawn(layer, e.node, e.at);
     case 'drawn':
       return setDrawn(layer, e.node, e.drawn);
   }
@@ -146,15 +151,18 @@ export function writeTsxNodes(
   rel: string,
   layerId: string | null,
   e: NodeEdit,
+  at?: Record<string, { x: number; y: number }>,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const named = e.edit === 'rename' ? { [e.node]: e.to } : {};
   return writeLayer(
     dir,
     rel,
     layerId,
-    (layer) => (layerId === null ? editTop(layer, e) : apply(layer, e)),
+    (layer, tree) => (layerId === null ? editTop(layer, e) : apply(layer, e, tree)),
     layerId === null ? {} : { [layerId]: named },
     layerId === null ? named : {},
+    at,
+    e.edit === 'add',
   );
 }
 
@@ -166,25 +174,28 @@ export function writeLayer(
   dir: string,
   rel: string,
   layerId: string | null,
-  write: (layer: TsxEl) => Written,
+  write: (layer: TsxEl, tree: TsxTree) => Written,
   renamed: Record<string, Record<string, string>> = {},
   topRenamed: Record<string, string> = {},
+  at?: Record<string, { x: number; y: number }>,
+  allowText = false,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   // no layer: what is written straight in the composition, its notes and markers
-  const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId);
+  const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId, allowText);
   if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer> "${layerId}"`);
-  const w = write(found.layer);
+  const w = write(found.layer, tree);
   if (!w.ok) throw refused(w);
   const next = found.put(w.layer);
   const text = printTree(next);
   // read back before it is written: a tree the format cannot read is refused and the file left as it was
   const lines = tsxLines(text);
+  if (at && placesWhy) throw new Error(placesWhy);
+  const kept = places && keepPlaces(places, layersIn(next.root), renamed, undefined, topOf(next, topRenamed));
+  const placed = at ? placeNodes(kept ?? emptyFile(), w.layer, at) : kept;
   writeFileAtomic(path.join(dir, p), text);
-  if (!places) return { path: p, tree: next, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
-  const kept = keepPlaces(places, layersIn(next.root), renamed, undefined, topOf(next, topRenamed));
-  if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
-  return { path: p, tree: next, text, lines, places: kept };
+  if (placed && JSON.stringify(placed) !== JSON.stringify(places)) writePlaces(dir, p, placed);
+  return { path: p, tree: next, text, lines, places: placed, ...(placesWhy ? { placesWhy } : {}) };
 }
 
 // Validate the final pair, not the intermediate states of a multi-attribute mode switch.
@@ -207,14 +218,26 @@ export function writeTsxAttr(
   attr: string,
   value: string | null,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
+  return prepareTsxAttr(dir, rel, element, attr, value).write();
+}
+
+/** set_tsx_attr worked out and not yet written: the text it would write, checked by the caller first (a refusal leaves
+ * the file as it was). */
+export function prepareTsxAttr(dir: string, rel: string, element: string, attr: string, value: string | null) {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   const w = setAttr(tree, element, attr, value);
   if (!w.ok) throw refused(w);
   checkOrientation(w.tree, element, attr);
   const text = printTree(w.tree);
-  const lines = tsxLines(text);
-  writeFileAtomic(path.join(dir, p), text);
-  return { path: p, tree: w.tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
+  return {
+    path: p,
+    text,
+    write() {
+      const lines = tsxLines(text);
+      writeFileAtomic(path.join(dir, p), text);
+      return { path: p, tree: w.tree, text, lines, places, ...(placesWhy ? { placesWhy } : {}) };
+    },
+  };
 }
 
 type AttrSet = { element: string; attr: string; value: string | null };
@@ -235,7 +258,7 @@ export function prepareTsxAttrs(dir: string, rel: string, changes: (tree: TsxTre
   let now = tree;
   for (const x of sets) {
     const w = setAttr(now, x.element, x.attr, x.value);
-    if (!w.ok) throw new Error(`${x.element}.${x.attr}: ${w.why}`);
+    if (!w.ok) throw refused({ ...w, why: `${x.element}.${x.attr}: ${w.why}` });
     now = w.tree;
   }
   for (const x of sets) checkOrientation(now, x.element, x.attr);

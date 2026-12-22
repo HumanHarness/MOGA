@@ -4,6 +4,8 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 
 | Feature | Surfaces | Needs a model | File |
 | --- | --- | --- | --- |
+| Frames in memory and on disk | Studio, HTTP, CLI | no | [timeline-cache.md](timeline-cache.md) |
+| New composition, layer or track | CLI, HTTP, MCP (read), Studio, Web Studio | no | [new-composition.md](new-composition.md) |
 | Look at a composition: still, sheet, preview, render | CLI, HTTP, MCP, Studio | no | [look-and-render.md](look-and-render.md) |
 | HTML deck: browser slides that play an existing composition | CLI, Web Studio, browser playback | no | [presentation-deck.md](presentation-deck.md) |
 | Lint and project CI with golden frames | CLI, HTTP, MCP | no | [lint-and-ci.md](lint-and-ci.md) |
@@ -17,8 +19,12 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Kinetic type: headline effects, typewriter, decode, word swap, keyword captions (@moga/kinetic-type) | CLI, HTTP, MCP | no | [kinetic-type.md](kinetic-type.md) |
 | Eases between keyframes: speed curves, volume curves, code params | CLI, HTTP, MCP, Studio | no | [keyframe-curves.md](keyframe-curves.md) |
 | Inline controls and native tool panels | CLI, HTTP, MCP, Studio | no | [tool-panels.md](tool-panels.md) |
+| Extensions: installed from a folder, what each may do in a project, refused and taken back | CLI, HTTP | no | [extensions.md](extensions.md) |
 | Recorded input as editable keyframes | CLI, HTTP, MCP, Studio | yes | [performance-keys.md](performance-keys.md) |
 | Grading: adjustment elements (exposure, contrast, curve, LUT) | CLI, HTTP, MCP, Studio | no | [grading.md](grading.md) |
+| Loudness: measure a mix, normalize it to a preset with a true-peak ceiling, heard in the preview and exports | CLI, HTTP, MCP, Studio | no | [loudness.md](loudness.md) |
+| Sound effects: noise reduction, high-pass, EQ, compressor, gate, de-esser, de-hum, limiter, reverb inside a sound, keyable, heard alike in preview and render | CLI, HTTP, MCP | no | [sound-effects.md](sound-effects.md) |
+| Ducking: music lowered under speech (transcript or level), written as volume keys, again and off | CLI, HTTP, MCP | no | [ducking.md](ducking.md) |
 | Depth space: elements at a z, a camera with a lens (element "@camera"), focus pulls, shared nested compositions | CLI, HTTP, MCP, Studio | no | [depth-space.md](depth-space.md) |
 | Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |
 | Project packages: a whole project in the market (kind project), published, found and opened as a new project | CLI, HTTP, MCP | no | [project-packages.md](project-packages.md) |

@@ -22,12 +22,15 @@ export type ElementHit = {
   shows?: string;
   /** A group (an inline composition): its own colour label and icon, when it has them. */
   group?: { label?: string; icon?: string };
-  /** Its JSON Patch path in the composition (what edit_elements takes). */
+  /** Its JSON Patch path in the composition (what edit_elements takes); in a composition written in TSX, the ids from
+   * the composition down (`/teaser/intro/sub`). */
   path: string;
   /** The nested composition it is in, when it is in one. */
   in?: string;
   /** When it shows, in seconds on the composition's clock. */
   time?: string;
+  /** It sits on a track of a track composition: a clip, as the Studio calls it there (a layer elsewhere). */
+  clip?: true;
   /** Its words, when it has some. */
   text?: string;
   /** Where it matched: its own field (props.fill), or one it takes from its asset (asset ctaButton: props.tag). */

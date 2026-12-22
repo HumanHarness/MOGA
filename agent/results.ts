@@ -2,6 +2,7 @@
 // step of the turn, so it goes in as small as it can say the same thing: JSON without indentation, and a long answer
 // cut with a line on how to ask for less. An edit answers with the whole document it saved; the agent made that
 // change itself, so it gets what the edit found instead (lint, a reminder) and reads the document again if it must.
+import type { KeptResult } from './turn.ts';
 export const MAX_RESULT = 12_000;
 /** The file tools page by themselves (read's offset and limit, grep's hit cap): theirs go in up to this. */
 export const FILE_MAX = 30_000;
@@ -58,4 +59,17 @@ export function citeMade(said: string, answer: string): string {
     for (const id of m[2] ? (JSON.parse(m[2]) as unknown[]) : [m[1]]) if (typeof id === 'string' && !made.includes(id)) made.push(id);
   const id = made.length > 1 ? `${made[0]}..${made.at(-1)}` : made[0];
   return said.replace(THIS, id ? `<mention kind="commit" id="${id}"/>` : '').replace(/[ \t]+$/gm, '');
+}
+
+/** What of a call's answer a reply keeps with the call (turn.ts KeptResult): a comparison link's pinned versions, which
+ * its input may leave to the server (a composition's saved version, a branch's head), so the Studio reopens exactly
+ * those. Every other answer is the model's alone. */
+export function keptResult(name: string, ok: boolean, text: string): KeptResult | undefined {
+  if (!ok || name.replace(/^mcp__moga__/, '') !== 'link') return undefined;
+  try {
+    const compare = (JSON.parse(text) as { compare?: unknown }).compare;
+    return Array.isArray(compare) ? { compare } : undefined;
+  } catch {
+    return undefined;
+  }
 }

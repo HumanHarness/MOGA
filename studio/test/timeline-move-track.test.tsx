@@ -2,6 +2,7 @@
 // above (move_elements with track), at the same time, written once when let go; dragged down into the middle of the shot
 // under it, it covers nothing and stays; a shot dragged into the one before it stops against it (docs/decisions/
 // timeline.md#move); one undo puts each back. Pictures land in out/studio-nsh/timeline-move-track-*.png.
+// With the clip halves off (docs/decisions/timeline.md#halves): a drag on a clip's body as without them.
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks), whose `cut` it opens: nsh test --target web test/timeline-move-track.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -19,7 +20,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 1000,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.timeline.halves': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     await app.keyboard.press('mod+k');

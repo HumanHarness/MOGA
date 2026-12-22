@@ -10,6 +10,7 @@ import type { Project } from './project.ts';
 import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
 
 import { KINDS, type Kind } from '../core/library.ts';
+import { jsonText } from '../core/json-tables.ts';
 export { KINDS, type Kind };
 export type Item = { kind: Kind; name: string };
 type Store = {
@@ -25,14 +26,10 @@ const save = (p: Project, s: Store) => {
   fs.mkdirSync(path.dirname(file(p)), { recursive: true });
   s.folders = [...new Set(s.folders)].sort();
   if (s.tags) {
-    s.tags = Object.fromEntries(
-      Object.entries(s.tags)
-        .filter(([, v]) => v.length)
-        .sort(([a], [b]) => a.localeCompare(b)),
-    );
+    s.tags = Object.fromEntries(Object.entries(s.tags).filter(([, v]) => v.length));
     if (!Object.keys(s.tags).length) delete s.tags;
   }
-  fs.writeFileSync(file(p), JSON.stringify(s, null, 2) + '\n');
+  fs.writeFileSync(file(p), jsonText('library/folders.json', s));
 };
 export const keyOf = (i: Item) => `${i.kind}:${i.name}`;
 

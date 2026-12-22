@@ -6,6 +6,7 @@ const no = (what: string) => () => {
   throw new Error(`${what} is not available in the web version; use the MOGA desktop app or \`npx moga-studio\``);
 };
 export const spawn = no('running a program');
+export const fork = no('running a program');
 // ffprobe answers from what the tab read ahead (media.ts); no other program runs
 const run = no('running a program');
 export const spawnSync = (cmd: string, args: string[] = []) => (cmd === 'ffprobe' ? ffprobe(args) : run());
@@ -29,6 +30,7 @@ export const stripTypeScriptTypes = (s: string) => s;
 export const createRequire = () => no('loading a Node module');
 export default {
   spawn,
+  fork,
   spawnSync,
   execFileSync,
   execFile,

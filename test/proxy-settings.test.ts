@@ -6,6 +6,7 @@ import os from 'node:os';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { preferSoftwareProxy } from '../ops/proxy.ts';
 import { observe, resolved } from '../ops/proxy-settings.ts';
 import type { ProxyDemand, ProxySize } from '../ops/proxy-work.ts';
 
@@ -73,4 +74,17 @@ test('proxy preferences are local, browser capability is explicit and unlinked p
   await call('proxy_demand', { ...base, clips: [{ src: outside, at: 0 }] });
   assert.deepEqual(ctx.renderer.list(), []);
   assert.deepEqual(fs.readFileSync(path.join(dir, 'moga.json')), before);
+});
+
+test('only short Windows H.264 previews within the measured size use the software slot first', () => {
+  const hd = { format: 'h264', size: 720 } as const;
+  assert.ok(preferSoftwareProxy('win32', hd, 1920, 1080, 120));
+  assert.ok(preferSoftwareProxy('win32', { ...hd, size: 540 }, 1080, 1920, 96));
+  assert.ok(!preferSoftwareProxy('win32', hd, 1920, 1080, 121));
+  assert.ok(!preferSoftwareProxy('win32', hd, 1080, 1922, 120));
+  assert.ok(!preferSoftwareProxy('win32', hd, 1920, 1082, 120));
+  assert.ok(!preferSoftwareProxy('win32', { ...hd, size: 1080 }, 1920, 1080, 120));
+  assert.ok(!preferSoftwareProxy('win32', { ...hd, format: 'prores' }, 1920, 1080, 120));
+  assert.ok(!preferSoftwareProxy('linux', hd, 1920, 1080, 120));
+  assert.ok(!preferSoftwareProxy('darwin', hd, 1920, 1080, 120));
 });

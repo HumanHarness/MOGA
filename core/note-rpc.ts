@@ -99,6 +99,15 @@ export const noteInputs = {
       to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
     },
   },
+  edit_held_note: {
+    type: 'object',
+    required: ['id', 'text'],
+    properties: {
+      id: { type: 'string', description: 'The held note' },
+      text: { type: 'string', minLength: 1, description: 'Its words now' },
+      mentions: { type: 'array', items: { type: 'string' }, description: 'What its words point at now (as add_note mentions)' },
+    },
+  },
   list_feedback_tags: { type: 'object', properties: {} },
   list_notes: {
     type: 'object',
@@ -123,6 +132,15 @@ export const noteInputs = {
       text: { type: 'string', minLength: 1, description: 'What the note says' },
       element: { type: 'string', description: 'The element (or nested composition) the note is about' },
       elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
+      node: {
+        type: 'string',
+        description: "With element: one node of that layer's graph the note is about (its id in the layer), kept as a node target after the element's",
+      },
+      nodes: {
+        type: 'array',
+        items: { type: 'string' },
+        description: "With element: several nodes of that layer's graph the note is about together (their ids in the layer), as node does for one",
+      },
       track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
       keys: {
         type: 'array',
@@ -132,7 +150,7 @@ export const noteInputs = {
           properties: {
             element: { type: 'string' },
             value: { type: 'string', description: "The value keyed (element_params' name)" },
-            t: { type: 'number', minimum: 0, description: "The keyframe's time, seconds from the element's start" },
+            t: { type: 'number', description: "The keyframe's time, seconds from the element's start (may be negative or past end)" },
           },
         },
         description: 'Keyframes it is about, as move_keyframes names them: its time then follows them (docs/decisions/feedback.md §3)',

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commitOf, LiveSync, writes, type Agreed, type Socket } from '../ops/live-sync.ts';
+import { commitOf, LiveSync, restoreInto, writes, type Agreed, type Socket } from '../ops/live-sync.ts';
 import { LOOK_MS } from '../ops/live-stamps.ts';
 import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
@@ -357,17 +357,23 @@ test('an offline edit over a newer value another device set meanwhile wins, both
   const xs = (s: LiveSync) => read(s.dir, 'compositions/main.json').scenes[0].layers.map((l: { props: { x: number } }) => l.props.x);
   // the later change wins, as before: a is one's; b, which one did not touch, is two's
   for (const s of [one, two]) assert.deepEqual(xs(s), [50, 80]);
-  assert.deepEqual(one.status().over, { n: 1, by: ['Desk'], mine: false });
-  assert.deepEqual(two.status().over, { n: 1, by: ['Laptop'], mine: true });
+  assert.deepEqual(one.status().over, { n: 1, by: ['Desk'], mine: false, ids: ['3.0'] });
+  assert.deepEqual(two.status().over, { n: 1, by: ['Laptop'], mine: true, ids: ['3.0'] });
+  // the room keeps the replaced value (hub/room-kept.ts), named by both devices
+  assert.deepEqual(
+    two.status().kept?.map((k) => [k.path, k.by, k.replacedBy]),
+    [[['scenes', '#s1', 'layers', '#a', 'props', 'x'], 'Desk', 'Laptop']],
+  );
   // the device whose value it was puts it back: an edit there, which syncs like any other
-  const back = two.overBack();
-  assert.deepEqual(back, [{ file: 'compositions/main.json', path: ['scenes', '#s1', 'layers', '#a', 'props', 'x'], value: 70 }]);
-  const now = read(two.dir, 'compositions/main.json');
-  now.scenes[0].layers[0].props.x = 70;
-  write(two, 'compositions/main.json', now);
+  assert.deepEqual(restoreInto(two.dir, two).files, ['compositions/main.json']);
   await settle();
   for (const s of [one, two]) assert.deepEqual(xs(s), [70, 80]);
   assert.equal(two.status().over, undefined);
+  // and the value it replaced in turn, one's 50, is kept for one to put back
+  assert.deepEqual(
+    one.status().kept?.map((k) => [k.by, k.replacedBy]),
+    [['Laptop', 'Desk']],
+  );
   one.stop();
   two.stop();
 });
@@ -431,7 +437,7 @@ test("while a turn runs, the other copies show it: the person's message and the 
   write(one, 'chats/c1.json', at(2, '改好了'));
   await new Promise((r) => setTimeout(r, 1200));
   await settle();
-  const shown = two.show(read(two.dir, 'chats/c1.json'));
+  const shown = two.asks.show(read(two.dir, 'chats/c1.json'));
   assert.deepEqual(
     shown.messages.map((m: { id: string }) => m.id),
     ['u0', 'a0', 'u1', 'a1'],
@@ -521,7 +527,7 @@ test("a message to a chat from another device runs on the chat's home device, on
   browser.ask('c1', mac, { text: 'one' });
   browser.ask('c1', mac, { text: 'two' });
   await settle();
-  const shown = browser.show(c);
+  const shown = browser.asks.show(c);
   assert.deepEqual(
     shown.messages.map((m: { role: string; later?: string }) => [m.role, m.later]),
     [
@@ -542,7 +548,7 @@ test("a message to a chat from another device runs on the chat's home device, on
     read(browser.dir, 'chats/c1.json').messages.map((m: { text: string }) => m.text),
     ['one', 're: one', 'two', 're: two'],
   );
-  assert.equal(browser.show(read(browser.dir, 'chats/c1.json')).messages.length, 4, 'nothing waits any more');
+  assert.equal(browser.asks.show(read(browser.dir, 'chats/c1.json')).messages.length, 4, 'nothing waits any more');
   home.stop();
   browser.stop();
 });
@@ -559,7 +565,7 @@ test('with the home device offline, the person goes on here: what waited is take
   await settle();
   browser.ask('c9', mac, { text: 'make it blue' });
   await settle();
-  assert.deepEqual(browser.takeBack('c9'), ['make it blue']);
+  assert.deepEqual(browser.asks.takeBack('c9'), ['make it blue']);
   await settle();
   // the Mac comes back later: nothing is left for it to run
   const ran: string[] = [];
@@ -572,7 +578,7 @@ test('with the home device offline, the person goes on here: what waited is take
   }).start();
   await settle();
   assert.deepEqual(ran, []);
-  assert.equal(browser.show({ id: 'c9', messages: [] }).messages.length, 0);
+  assert.equal(browser.asks.show({ id: 'c9', messages: [] }).messages.length, 0);
   home.stop();
   browser.stop();
 });

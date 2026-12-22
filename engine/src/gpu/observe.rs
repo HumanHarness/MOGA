@@ -74,7 +74,13 @@ impl Observation {
         }
         for pass in passes {
             let slot = targets[pass.target].slot;
-            let work = slots.get_mut(&slot).unwrap();
+            // a cached layer drawn to keep has a texture of its own, outside the stack
+            let Some(work) = slots
+                .get_mut(&slot)
+                .filter(|_| targets[pass.target].cached.is_none())
+            else {
+                continue;
+            };
             let area = pixels(slot);
             self.store_pixels += area;
             if pass.clear.is_some() {

@@ -21,6 +21,8 @@
 //! the map instead, higher when faster, as tape is. Where the map holds still (a frame held, speed 0) it is silent.
 
 use craft_audio_dsp::stretch::Wsola;
+
+use crate::effects::{Chain, Effect};
 use serde::Deserialize;
 
 /// Samples a second, every sound's and the mix's.
@@ -66,6 +68,9 @@ pub struct Sound {
     pub map: Vec<(f64, f64)>,
     #[serde(default)]
     pub pitch: Pitch,
+    /// its own effects, in order, before its volume and fades (effects.rs)
+    #[serde(default)]
+    pub effects: Vec<Effect>,
 }
 
 impl From<&moga_format::sounds::Sound> for Sound {
@@ -87,6 +92,7 @@ impl From<&moga_format::sounds::Sound> for Sound {
             } else {
                 Pitch::Keep
             },
+            effects: s.effects.clone(),
         }
     }
 }
@@ -273,6 +279,9 @@ impl Stretch {
     }
 }
 
+/// A sound's k-th frame, read in order.
+type Frames<'a> = Box<dyn FnMut(i64) -> [f32; 2] + 'a>;
+
 /// The mix of `sounds` over the film's seconds [from, from + len): stereo samples at [`RATE`], interleaved. `samples`
 /// gives each sound's decoded samples (interleaved stereo at [`RATE`]), by its `src`; a sound with none fails the mix
 /// unless it is a video's own (a video with no sound track). None when no sound plays in the stretch.
@@ -297,47 +306,66 @@ pub fn mix<'a>(
         // the sound's own frames, and where in the mix its first one lands (frames from the stretch's start)
         let have = pcm.len() / CHANNELS;
         let start = ((s.at - from) * rate).round() as i64;
-        if !s.map.is_empty() {
+        let read = |i: i64| -> [f32; 2] {
+            if i < 0 || i as usize >= have {
+                return [0.0; 2];
+            }
+            let o = i as usize * CHANNELS;
+            [pcm[o], pcm[o + 1]]
+        };
+        // how long it lasts, frames, and its k-th frame before its effects, read in order
+        let (len, last, mut source): (f64, i64, Frames<'_>) = if !s.map.is_empty() {
             // along its map: as long as it lasts, its file read where the map says (silence past its end)
             let len = s.dur.unwrap_or_else(|| s.map.last().map_or(0.0, |p| p.0));
-            let last = (len * rate).round() as i64;
-            let mut read = |i: i64| -> [f32; 2] {
-                if i < 0 || i as usize >= have {
-                    return [0.0; 2];
-                }
-                let o = i as usize * CHANNELS;
-                [pcm[o], pcm[o + 1]]
-            };
             let mut stretch = Stretch::default();
-            for n in start.max(0)..(start + last).min(frames as i64) {
-                let k = n - start;
-                let t = k as f64 / rate;
-                let g = (s.level(t) * s.fade(t, len)) as f32;
-                let [l, r] = stretch.frame(s, k, &mut read);
-                let o = n as usize * CHANNELS;
-                out[o] += l * g;
-                out[o + 1] += r * g;
-                any = true;
-            }
+            let mut read = read;
+            (
+                len,
+                (len * rate).round() as i64,
+                Box::new(move |k| stretch.frame(s, k, &mut read)),
+            )
+        } else {
+            let first = (s.skip * rate).round() as i64;
+            let last = if dur.is_finite() {
+                ((dur * rate).round() as i64).min(have as i64 - first)
+            } else {
+                have as i64 - first
+            };
+            (dur, last, Box::new(move |k| read(first + k)))
+        };
+        // a room in its effects rings on past its last frame, at the gain the sound ended with
+        let ring = (crate::effects::ring(&s.effects) * rate).ceil() as i64;
+        let (begin, end) = (start.max(0), (start + last + ring).min(frames as i64));
+        if begin >= end {
             continue;
         }
-        let first = (s.skip * rate).round() as i64;
-        let last = if dur.is_finite() {
-            ((dur * rate).round() as i64).min(have as i64 - first)
-        } else {
-            have as i64 - first
-        };
-        let begin = start.max(0);
-        let end = (start + last).min(frames as i64);
+        // its effects, run from a little before the first frame heard here (`Chain::preroll`) and read ahead by their delay
+        let mut chain = Chain::new(&s.effects);
+        let delay = chain.delay() as i64;
+        let mut fed = 0;
+        if !chain.is_empty() {
+            fed = (begin - start - (chain.preroll() * rate) as i64).max(0);
+            chain.restart(fed);
+        }
         for n in begin..end {
-            // frames since the sound began, and the file's frame that is
+            // frames since the sound began
             let k = n - start;
-            let at = (first + k) as usize;
-            let t = k as f64 / rate;
-            let g = (s.level(t) * s.fade(t, dur)) as f32;
+            let x = if chain.is_empty() {
+                source(k)
+            } else {
+                let mut y = [0.0; 2];
+                while fed <= k + delay {
+                    let x = if fed < last { source(fed) } else { [0.0; 2] };
+                    y = chain.frame(x);
+                    fed += 1;
+                }
+                y
+            };
+            let t = k.min(last) as f64 / rate;
+            let g = (s.level(t) * s.fade(t, len)) as f32;
             let o = n as usize * CHANNELS;
-            out[o] += pcm[at * CHANNELS] * g;
-            out[o + 1] += pcm[at * CHANNELS + 1] * g;
+            out[o] += x[0] * g;
+            out[o + 1] += x[1] * g;
             any = true;
         }
     }
@@ -566,5 +594,129 @@ mod tests {
             .map(|(x, y)| (x - y).abs())
             .fold(0f32, f32::max);
         assert!(worst < 1e-6, "worst {worst}");
+    }
+
+    fn wave(f: f64, amp: f32, seconds: f64) -> Vec<f32> {
+        (0..(seconds * RATE as f64) as usize)
+            .flat_map(|i| {
+                let v =
+                    amp * (2.0 * std::f64::consts::PI * f * i as f64 / RATE as f64).sin() as f32;
+                [v, v]
+            })
+            .collect()
+    }
+
+    fn with(kind: &str, values: &[(&str, f64)]) -> Effect {
+        Effect {
+            kind: kind.into(),
+            values: values
+                .iter()
+                .map(|(k, v)| (k.to_string(), crate::effects::Level::Still(*v)))
+                .collect(),
+            choice: None,
+        }
+    }
+
+    fn peak(m: &[f32], from: f64, to: f64) -> f32 {
+        let r = RATE as f64;
+        m[(from * r) as usize * CHANNELS..(to * r) as usize * CHANNELS]
+            .iter()
+            .fold(0f32, |a, v| a.max(v.abs()))
+    }
+
+    #[test]
+    fn a_sound_is_heard_through_its_effects_before_its_volume() {
+        let pcm = wave(60.0, 0.5, 3.0);
+        let s = Sound {
+            src: "a".into(),
+            at: 1.0,
+            volume: Some(0.5),
+            effects: vec![with("highPass", &[("frequency", 500.0), ("slope", 24.0)])],
+            ..Default::default()
+        };
+        let m = mix(&[s], |_| Some(&pcm), 0.0, 4.0).unwrap().unwrap();
+        assert!(peak(&m, 2.0, 4.0) < 0.25 * 0.01, "{}", peak(&m, 2.0, 4.0));
+        assert_eq!(peak(&m, 0.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn a_window_of_a_sound_with_effects_sounds_as_the_whole_mix_does_there() {
+        // speech-like bursts through a gate and a compressor: state carries from one word to the next
+        let mut pcm = wave(300.0, 0.6, 6.0);
+        for (i, v) in pcm.iter_mut().enumerate() {
+            if (i / CHANNELS / 12_000) % 2 == 1 {
+                *v *= 0.01;
+            }
+        }
+        let s = Sound {
+            src: "a".into(),
+            effects: vec![
+                with("gate", &[("threshold", -30.0)]),
+                with("compressor", &[("threshold", -20.0)]),
+                // a large room: its tail from the words before is heard in the window, so it starts further back
+                with("reverb", &[("size", 90.0), ("mix", 30.0)]),
+            ],
+            ..Default::default()
+        };
+        let whole = mix(std::slice::from_ref(&s), |_| Some(&pcm), 0.0, 6.0)
+            .unwrap()
+            .unwrap();
+        let part = mix(std::slice::from_ref(&s), |_| Some(&pcm), 3.0, 1.0)
+            .unwrap()
+            .unwrap();
+        let o = 3 * RATE as usize * CHANNELS;
+        let worst = part
+            .iter()
+            .zip(&whole[o..])
+            .fold(0f32, |a, (p, w)| a.max((p - w).abs()));
+        assert!(worst < 1e-4, "{worst}");
+    }
+
+    #[test]
+    fn a_rooms_tail_rings_on_past_the_end_of_its_sound() {
+        let pcm = wave(440.0, 0.5, 1.0);
+        let s = Sound {
+            src: "a".into(),
+            effects: vec![with("reverb", &[("size", 80.0), ("mix", 50.0)])],
+            ..Default::default()
+        };
+        let m = mix(std::slice::from_ref(&s), |_| Some(&pcm), 0.0, 8.0)
+            .unwrap()
+            .unwrap();
+        // the file ends at 1 s; its room is still heard after, and has faded by the end of its ring
+        assert!(peak(&m, 1.05, 1.5) > 0.01, "{}", peak(&m, 1.05, 1.5));
+        let ring = crate::effects::ring(&s.effects);
+        assert!(ring > 1.0 && ring < 6.0, "{ring}");
+        assert!(peak(&m, 1.0 + ring - 0.1, 8.0) < 1e-3);
+        // with no room nothing is heard past its end
+        let dry = Sound {
+            effects: vec![],
+            ..s
+        };
+        let m = mix(&[dry], |_| Some(&pcm), 0.0, 2.0).unwrap().unwrap();
+        assert_eq!(peak(&m, 1.0, 2.0), 0.0);
+    }
+
+    #[test]
+    fn a_limiter_on_a_sound_holds_it_without_moving_it_later() {
+        let pcm = wave(997.0, 1.0, 2.0);
+        let s = Sound {
+            src: "a".into(),
+            effects: vec![with("limiter", &[("ceiling", -6.0)])],
+            ..Default::default()
+        };
+        let m = mix(&[s], |_| Some(&pcm), 0.0, 2.0).unwrap().unwrap();
+        assert!(peak(&m, 0.5, 2.0) <= 0.502);
+        // in step with its file: where the file crosses zero going up, so does the mix
+        let k = (RATE as usize / 997) * 50;
+        let at = (k..k + 100)
+            .find(|&i| pcm[i * CHANNELS] <= 0.0 && pcm[(i + 1) * CHANNELS] > 0.0)
+            .unwrap();
+        assert!(
+            m[at * CHANNELS] <= 0.01 && m[(at + 1) * CHANNELS] > 0.0,
+            "{} {}",
+            m[at * CHANNELS],
+            m[(at + 1) * CHANNELS]
+        );
     }
 }

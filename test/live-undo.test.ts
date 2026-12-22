@@ -41,6 +41,15 @@ test('undo and redo keep newer edits on both copies of a TSX composition', async
     };
     return {
       run,
+      graph() {
+        const graph = path.join(dir, 'compositions/layers.graph.json');
+        const tree = parseTsx(fs.readFileSync(path.join(dir, file), 'utf8'));
+        const title = tree.root[0]!.children.find((el) => el.id === 'title')!;
+        return {
+          inputs: title.children.map((el) => [el.id, el.attrs.in]),
+          nodes: fs.existsSync(graph) ? JSON.parse(fs.readFileSync(graph, 'utf8')).layers.title.nodes : null,
+        };
+      },
       edit: (attrs: Record<string, number>) =>
         run('set_tsx_attrs', {
           path: file,
@@ -75,4 +84,31 @@ test('undo and redo keep newer edits on both copies of a TSX composition', async
   both(120, 240, 20);
   await a.run('undo');
   both(120, 240, 30);
+
+  const before = a.graph();
+  const insert = async (id: string, x: number) => {
+    await a.run('write_tsx_nodes', {
+      path: file,
+      layer: 'title',
+      edit: { edit: 'add', node: { id, tag: 'Glow', attrs: { radius: '{8}' } }, inputs: ['title-draw'] },
+      at: { [id]: { x, y: 20 } },
+    });
+    const saved = a.graph();
+    assert.deepEqual(saved.nodes[id], { x, y: 20 });
+    assert.ok(saved.inputs.some(([node]) => node === id));
+    assert.deepEqual(b.graph(), saved);
+    return saved;
+  };
+  const first = await insert('first', 820);
+  const second = await insert('second', 570);
+  for (const [op, state] of [
+    ['undo', first],
+    ['redo', second],
+    ['undo', first],
+    ['undo', before],
+  ] as const) {
+    await a.run(op);
+    assert.deepEqual(a.graph(), state);
+    assert.deepEqual(b.graph(), state);
+  }
 });

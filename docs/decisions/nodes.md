@@ -68,9 +68,9 @@ timeline row is drawn dashed.
 | Generic      | `Layer`                      | vector        | 内容, 效果, 变换                    | every vector node, every effect |
 | Text         | `Text`                       | vector        | 文字, 效果, 变换                    | effects                         |
 | Image        | `Image`                      | pixel         | 效果, 变换 (source not keyed)       | effects                         |
-| Video        | `Video`                      | pixel         | 效果, 变换, 音频                    | effects                         |
+| Video        | `Video`                      | pixel         | 效果, 变换, 音频                    | effects; sound effects          |
 | Composition  | its import's tag (`<Intro>`) | pixel         | 效果, 变换, its own parameters      | effects                         |
-| Audio        | `Audio`                      | sound         | 音频                                | none in 1.0                     |
+| Audio        | `Audio`                      | sound         | 音频                                | sound effects, in order         |
 | Adjustment   | an image effect at the top   | none          | that effect's values, `to`          | none (it is the effect)         |
 | Web content  | `Html`                       | pixel         | 效果, 变换, its plugin's parameters | effects                         |
 | Null, Camera | `Null`, `Camera`             | none          | 变换 (a camera: its lens too)       | none                            |
@@ -113,6 +113,11 @@ only its type; `Path` is an outline with no paint, `Vector` paint that is still 
 | A shader file's instance    | 3     | `in`: Pixel, exactly 1                                                   | Pixel                             | its file's `params`                                                                                                                                                                                                                        |
 | `Output`                    | 6     | `in`: Pixel, exactly 1                                                   | the layer                         | the layer's transform, matte, blend                                                                                                                                                                                                        |
 
+A sound's effects (`Denoise`, `HighPass`, `LowPass`, `Eq`, `Compressor`, `Gate`, `DeEsser`, `DeHum`, `Limiter`, `Reverb`, `PitchShift`, `RingModulator`, `Echo`, `Distortion`) are written
+inside its `<Audio>` or `<Video>` and run on its samples in the order written, before its volume and fades; they take
+no wires. Each value is keyable unless its effect says otherwise (`list_sound_effects`; [media](media.md#sound-effects)).
+A `Denoise` works on the whole file before the others run, so it comes first ([media](media.md#denoise)).
+
 Every wire is written; nothing is implicit ([layers and nodes](tsx-expressions.md#layers-and-nodes)). A vector
 layer holds one `Draw` and one `Output`; a pixel layer with effects holds one `Output`; a layer with no nodes is its
 own picture. A layer's transform, track matte and blend (stages 4 to 6) are the layer's own values, shown on its
@@ -147,7 +152,7 @@ Studio does not know, or a file it cannot export fail the whole file. A **warnin
 | `unused`                 | a node that no node takes and Draw does not list: it is not drawn; an effect Output does not reach: it is not shown                                                     | warning                 | not drawn: add it to Draw, connect it, or delete it                    |
 | `value-kind`             | a value of the wrong kind, keyframes on a value without them                                                                                                            | error on that attribute | the kind it takes; the attribute uses its default                      |
 | `value-range`            | out of range (`count={-1}`)                                                                                                                                             | error on that attribute | the range                                                              |
-| `bad-shader`             | a `<Shader>`'s GLSL does not compile; one that reads `uIn` and takes no `in`                                                                                            | error                   | the compiler's message, at the line of `frag` it stops at              |
+| `bad-shader`             | a `<Shader>`'s or a `<Step>`'s GLSL does not compile; one that reads `uIn` and takes no `in`, or a step's picture no attribute names                                    | error                   | the compiler's message, at the line of `frag` it stops at              |
 | `shader-uniform-unset`   | a uniform the shader declares that no attribute gives                                                                                                                   | warning                 | it reads 0; give it a value                                            |
 | `shader-uniform-unknown` | an attribute `uName` the shader declares no uniform for                                                                                                                 | warning                 | it changes nothing; the nearest uniform's name                         |
 
@@ -423,6 +428,48 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     with keyframes, its refusals and the lint; `engine/fixture/source/shaders.tsx` (every preset, compiled with no
     finding and rendered).
 
+    Then filters drawn in steps (#2253, 2026-12-20): a glow or a good blur cannot be one shader, so a filter may hold
+    `<Step>`s, shaders drawn in order before it, each into a picture of its own:
+
+    ```tsx
+    <Shader id="bloom" linear reach={radius} uLight={ref('soft')} frag={`uniform sampler2D uIn; uniform sampler2D uLight; …`}>
+      <Step id="bright" resolution={0.5} uThreshold={threshold} frag={`uniform sampler2D uIn; …`} />
+      <Step id="soft" resolution={0.25} uFrom={ref('bright')} uRadius={radius} frag={`uniform sampler2D uFrom; uniform float uPx; …`} />
+    </Shader>
+    ```
+
+    - A step reads the layer's picture as `uIn`, and the picture of any step above it under the name its attribute
+      gives (`uFrom={ref('bright')}`, declared `uniform sampler2D uFrom;`). Named by the reader and not by the step, one
+      blur's source serves any picture. A step it is not below is `node-missing`, a picture no attribute names
+      `bad-shader`, a step nothing reads `unused`. At most 12 steps, each reading `uIn` and up to 4 more.
+    - A filter or step can also bind a project picture directly with `uNoise="media/noise.png"` and
+      `uniform sampler2D uNoise;`. Use a literal PNG, JPEG or WebP path under `media/`. Each counts toward
+      the same four pictures. Each side must fit the WebGPU baseline of 8192 pixels. Sampling returns the
+      premultiplied texture values with no colour conversion. The project package and a copied composition bring
+      the file even when only an imported shader names it.
+    - A step's picture holds half floats as they were written: not clamped, not encoded. `resolution` is its share of
+      the filter's size (0.05 to 1): a wide blur at a quarter costs a sixteenth of the pixels. Reading a much larger
+      picture skips pixels, so go down by halves. For a fixed picture give both `w={64} h={32}` instead of
+      `resolution`. Each side is a whole number from 1 to 2048, independent of preview scale. Fixed pictures share
+      4,194,304 pixels per filter (32 MiB of half floats before allocation rounding). Exceeding either limit is
+      `out-of-range` on the step.
+    - `reach` is how far the filter draws outside what its layer drew, in px of the layer, keyframed like any value;
+      without it a glow ends at the picture's edge.
+    - `linear` gives `uIn` as premultiplied linear light and takes the result as that, above 1 too, in place of sRGB
+      held to 0 to 1. Light added in sRGB turns dull and clips early.
+      For compatibility, a filter without steps, `linear` or a declaration of `uIn` keeps the original shader's
+      coordinates and clamped premultiplied output, with no sRGB decode.
+    - `uPx`, when declared, is how many of the pixels being drawn are one px of the layer, the step's `resolution`
+      counted in: a radius in px is `uRadius * uPx`, and looks the same whatever size the layer or the step is drawn at.
+    - A frame depends only on its time: step pictures are drawn anew for each frame and nothing is read from the frame
+      before (that is #2255). Filters of one frame share the textures, which go two frames after their last use.
+
+    `engine/library/shaders/bloom.tsx` is the first. At 1080p on an M2 Pro it adds 0.8 ms a frame with an 80 px radius,
+    where `<Blur>` of the same softness, at full size, adds 5.1 ms. A filter without steps draws the same bytes as
+    before. Filters can read picture files. A standalone `<Shader>` box still cannot contain steps. Checks:
+    `engine/tests/shader_steps.rs`, the format tests beside `stepped`, and `engine/fixture/source/bloom.tsx` native and in
+    the browser.
+
   Each adds its table rows, its lint tests, its catalogue entries and a fixture.
 
 **The panels: as the [mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23) draws them.**
@@ -446,9 +493,17 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 
   Then the tab: the library lists each composition in TSX (`browse`, a row with its `tsx` file), opened in a `tsx` tab.
   What the tab does with its file is one state machine, `studio/features/tsx-phase.ts`: reading, ready, writing or
-  failed (with why), said in the column at all times; one request in flight at a time, a read asked for meanwhile (the
-  project changed) owed until it is answered, edits made meanwhile sent in order, each written or refused with why
-  (shown until the next edit). `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
+  failed (with why), said in the column at all times; one request in flight per file, a read asked for meanwhile (the
+  project changed) owed until it is answered, unless a read sent since the change was heard already has it (so a file
+  just opened, while the project's own files settle, is read once and not twice), edits made meanwhile sent in order, each written or refused with why
+  (shown until the next edit). Closing a tab lets its accepted edits finish. Reopening joins the same queue.
+  Deleting the composition or leaving the project cancels unsent edits. The Studio saves the origin returned by
+  `info` with each TSX pin. It follows that origin across renames within this copy and supplies it as `ifOrigin`
+  on reads and edits. The operation checks it again under the write lock before changing the file. A new
+  composition at the old path therefore cannot inherit the old edits. Older pins without an origin can only
+  follow a missing path through history until their first refresh.
+
+  `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
   which goes up only when the text changed, after it was written. The column lists the layers, a layer's nodes with
   what each is (drawn, used, unused) and a node's values by kind (`core/tsx-values.ts`): a number with its
   ◇ (keyframes started at the playhead) or, keyed, its ◆ (a keyframe set there) and its value at the playhead (the engine's, `valuesAt`, asked for the playhead, the file's revision and the open nodes;

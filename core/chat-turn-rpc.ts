@@ -25,7 +25,7 @@ const where = {
 } as const;
 
 /** What a message @-mentions (chat_send, prompt_preview). */
-const REFS = {
+export const REFS = {
   type: 'array',
   items: {
     type: 'object',
@@ -37,11 +37,13 @@ const REFS = {
       composition: { type: 'string', description: 'For a note: the composition it is on' },
       label: { type: 'string' },
       focus: { type: 'boolean', description: 'The tab the person had open when writing' },
+      node: { type: 'string', description: "With kind layer: one node of the layer's graph (its id in the layer)" },
+      param: { type: 'string', description: 'With node: one of its values (its attribute)' },
     },
   },
 } as const;
 /** What a message quotes (chat_send, prompt_preview). */
-const QUOTES = {
+export const QUOTES = {
   type: 'array',
   items: {
     type: 'object',
@@ -56,6 +58,7 @@ const QUOTES = {
       to: timeFields.t,
       region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
       layers: { type: 'array', items: { type: 'string' } },
+      nodes: { type: 'array', items: { type: 'string' }, description: 'Nodes of those layers it is about, each layer/node' },
       track: { type: 'string' },
       keys: {
         type: 'array',
@@ -89,6 +92,16 @@ export const chatTurnInputs = {
         type: 'boolean',
         description:
           'While the agent is still answering: wait for a turn of its own once this one ends. Without it, the message steers the turn: the agent reads it before its next step and goes on with it.',
+      },
+      message: {
+        type: 'string',
+        description:
+          'The id the message keeps. A conversation that already answered a message with it (a finished reply) answers that reply and runs no turn (a request from another device delivered again); one left unanswered by a process that stopped runs again.',
+      },
+      confirm: {
+        type: 'string',
+        description:
+          'The id of an earlier message to this chat whose outcome is unknown (get_chat: state "unknown"): you have read the conversation and its commits, and it is to run again. Without it, chat_send to such a chat answers the error ask/unknown. With empty text only that message runs.',
       },
       stream: {
         type: 'boolean',

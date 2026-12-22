@@ -2,6 +2,7 @@
 // one frame at a time as the stage asks (footage), and look's still of a video (mediaStill). Reading a file's facts is
 // web/src/media-read.ts: before a request is handled, every picture, video and sound under media/ is read once (ready),
 // so what asks synchronously (a reference's length while listing; ffprobe's stand-in) is answered from that.
+import type { Look } from '../../ops/input-look.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
@@ -134,12 +135,10 @@ async function frameAt(f: string, c: Cursor, fps: number, n: number): Promise<Ui
 export async function mediaStill(
   f: string,
   out: string,
-  o: { colour?: string; t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {},
+  o: { look?: Look; t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {},
 ): Promise<string> {
   if (o.t === undefined) return f;
-  const jpg = o.colour
-    ? await stillOf({ file: f }, { at: o.t, width: 1920, format: 'jpeg', colour: o.colour })
-    : await footage(f, 1000, Math.round(o.t * 1000));
+  const jpg = o.look ? await stillOf({ file: f }, { at: o.t, width: 1920, format: 'jpeg', look: o.look }) : await footage(f, 1000, Math.round(o.t * 1000));
   let bytes: Uint8Array = jpg;
   const r = o.region;
   if (r) {

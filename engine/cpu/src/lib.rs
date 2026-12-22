@@ -1,0 +1,92 @@
+//! Work below the drawing thread, never on slower cores (docs in engine/src/media/cpu.rs, #1669, #1780, #1822): the
+//! calling thread lowered ([`lower`]), or a process started lowered ([`spawn`]). A crate of its own so the programs
+//! beside the engine (moga-denoise) run their work under the same rule without carrying the engine.
+
+/// Lowers the calling thread's scheduling priority below the drawing thread's, which stays at the default, and keeps
+/// it off the efficiency cores the system sends background work to.
+pub fn lower() {
+    #[cfg(windows)]
+    // SAFETY: the pseudo handle of the calling thread, always valid for it; the state is a live local of the size passed.
+    unsafe {
+        use windows::Win32::System::Threading::{
+            GetCurrentThread, SetThreadInformation, SetThreadPriority,
+            THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            THREAD_POWER_THROTTLING_STATE, THREAD_PRIORITY_BELOW_NORMAL, ThreadPowerThrottling,
+        };
+        let thread = GetCurrentThread();
+        let _ = SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
+        // the bit in the control mask and not in the state: the system never throttles this thread's speed
+        let state = THREAD_POWER_THROTTLING_STATE {
+            Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: 0,
+        };
+        let _ = SetThreadInformation(
+            thread,
+            ThreadPowerThrottling,
+            (&raw const state).cast(),
+            size_of::<THREAD_POWER_THROTTLING_STATE>() as u32,
+        );
+    }
+    #[cfg(target_os = "linux")]
+    // SAFETY: plain system calls on the calling thread's own id; on Linux a thread's nice value is its own.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, NICE);
+    }
+    #[cfg(target_vendor = "apple")]
+    // SAFETY: sets the calling thread's own quality of service.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
+    }
+}
+
+/// How far below the default a decoding thread or process runs on Linux and macOS (`nice`).
+#[cfg(unix)]
+const NICE: libc::c_int = 10;
+
+/// Starts `command` as a process below the drawing thread and, on Windows, never throttled to the efficiency cores: an
+/// ffmpeg decoding a clip, or encoding an export (moga-gpu's `encode::ffmpeg`).
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+pub fn spawn(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // BELOW_NORMAL_PRIORITY_CLASS
+        command.creation_flags(0x0000_4000);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: only setpriority, which is async-signal-safe, runs between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setpriority(libc::PRIO_PROCESS, 0, NICE);
+                Ok(())
+            });
+        }
+    }
+    let child = command.spawn()?;
+    #[cfg(windows)]
+    // SAFETY: the child's handle, open while `child` lives; the state is a live local of the size passed.
+    unsafe {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::{
+            PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
+        };
+        // its threads are libav's, out of reach of `lower`: the process as a whole opts out
+        let state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: 0,
+        };
+        let _ = SetProcessInformation(
+            HANDLE(child.as_raw_handle()),
+            ProcessPowerThrottling,
+            (&raw const state).cast(),
+            size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        );
+    }
+    Ok(child)
+}

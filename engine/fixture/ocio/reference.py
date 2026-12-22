@@ -66,6 +66,35 @@ tri, spread2 = convert(trilinear, TRILINEAR)
 for t in tri:
     t['defaultViewTransform'] = 'Film Look Trilinear'
 
+# displays and views (#2006): the working space through a view's looks, its view transform and its display's space,
+# as OpenColorIO's DisplayViewTransform runs them; the views with looks are added to a copy of the config in memory
+VIEWS = [
+    ('ACEScg', 'sRGB', 'Film'), ('Linear Rec.709', 'sRGB', 'Film (trilinear)'), ('Camera Log', 'sRGB', 'Film'),
+    ('ACEScg', 'sRGB', 'Raw'), ('ACEScg', 'sRGB', 'Film Warm'), ('ACEScg', 'sRGB', 'Film Cool'),
+]
+LOOK_VIEWS = (
+    '    - !<View> {name: Raw, colorspace: Raw}\n'
+    '    - !<View> {name: Film Warm, view_transform: Film Look, display_colorspace: sRGB Display, looks: +Warm}\n'
+    '    - !<View> {name: Film Cool, view_transform: Film Look, display_colorspace: sRGB Display, looks: -Warm}'
+)
+
+def views_config():
+    with open(os.path.join(FIXTURE, 'config.ocio')) as f:
+        text = f.read()
+    text = text.replace('    - !<View> {name: Raw, colorspace: Raw}', LOOK_VIEWS)
+    text = text.replace('active_views: [Film, Film (trilinear), Raw]', 'active_views: []')
+    c = ocio.Config.CreateFromStream(text)
+    c.setWorkingDir(FIXTURE)
+    return c
+
+def run_view(config, src, display, view):
+    t = ocio.DisplayViewTransform(src=src, display=display, view=view)
+    proc = config.getProcessor(t).getOptimizedCPUProcessor(ocio.BIT_DEPTH_F32, ocio.BIT_DEPTH_F32, ocio.OPTIMIZATION_NONE)
+    return [[v if math.isfinite(v) else str(v) for v in proc.applyRGB(list(s))] for s in SAMPLES]
+
+vc = views_config()
+views = [{'from': src, 'display': d, 'view': v, 'rgb': run_view(vc, src, d, v)} for src, d, v in VIEWS]
+
 def sha(path):
     with open(path, 'rb') as f:
         return hashlib.sha256(f.read()).hexdigest()
@@ -87,12 +116,13 @@ reference = {
     'files': dict(sorted(files.items())),
     'samples': SAMPLES,
     'conversions': conversions + tri,
+    'views': views,
 }
 # one line per conversion, so a change to one shows as one line in a diff
 lines = ['{']
 for i, (k, v) in enumerate(reference.items()):
     end = ',' if i < len(reference) - 1 else ''
-    if k == 'conversions':
+    if k in ('conversions', 'views'):
         rows = ',\n'.join('  ' + json.dumps(c) for c in v)
         lines.append(f'"{k}": [\n{rows}\n]{end}')
     else:

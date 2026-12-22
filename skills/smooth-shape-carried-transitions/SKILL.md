@@ -46,18 +46,19 @@ The depth guide says what a carried cut is. This guide is how to make a whole fi
 
 - **The road:** lay the shots out like a winding road in depth. Each shot has its own `x`, `y`, `z` and angle, and the next one is further down (lower `z`), not stacked on one axis. Vary where each flight goes (rise, sink, swing wide): the same "fly up" on every cut gets repetitive fast.
 - **Overlap:** the next shot starts coming in about 0.8 s before the carrier lands, so that the middle of a flight is never an empty frame.
-- **Follow:** the camera follows the carrier with a critically damped spring (about 2.4 Hz, damping 1), keyed every few frames. It lags a little and settles, and it never bobs past the carrier: an overshoot reads as the shape bouncing up and down on screen.
-- **Aim ahead:** aim the camera at the carrier's actual keys about 0.1 s ahead, because a spring always trails.
+- **Follow:** the camera follows the carrier natively: `<Camera follow={ref("carrier")} followSpring={{ bounce: 0, duration: 0.42 }} />` (about 2.4 Hz, no bounce), or `move_camera { composition, camera, follow: { on: "carrier", bounce: 0, duration: 0.42 } }`. The engine works the spring out at every frame, so it lags a little and settles and never bobs past the carrier (an overshoot reads as the shape bouncing up and down on screen). Never bake the path into keys every few frames: a camera keyed that densely makes the Studio play at a few frames a second and cannot be edited by hand; `move_camera { follow }` replaces a baked path and keeps it parked in the file.
+- **Offset:** while it follows, the camera's own `x`, `y`, `z` are its offset from the carrier (default `0, 0, lens`: centred at life size), keyframed like any value. Pass `offset` to `move_camera { follow }` to set it, and key a small offset to lead the carrier into a turn instead of aiming ahead by hand. `camera_rig { composition, cuts: true, at }` answers `follow.point` (where the spring has carried the carrier) and `follow.eye` at any moment.
+- **Hand over:** to follow the next shot's element after a landing, follow a `<Null>` whose `x`, `y`, `z` are live keys `positionOf("carrier").x` then `positionOf("next").x` (a key pair that eases from one to the other); the spring smooths the hand-over.
 - **Distance:** never let the camera come closer than about 0.85 of the lens distance, or a fast carrier is pushed out of the frame. `lint` checks this: `depth/subject-lost` flags any stretch where what the camera follows is off screen.
 - **Banking:** the camera banks into a turn (roll from the sideways speed, at most about 5°) and is level again when a shot rests.
 - **Fly-through:** the camera flies through the shot it leaves, and that brief whoosh of a blurred card is part of the look. `lint` notes each one for review (`depth/lens-sweep`). Confirm that it is a whoosh past the lens, not a shot that hides the carrier or the next shot. Fade a shot out once the carrier has left it, before the camera reaches it.
-- **At rest:** while a shot rests, the camera drifts (a slow push and a small sway, about 10 px), so that no frame is truly still. A logo or title sequence that must read may hold completely still.
+- **At rest:** while a shot rests, the camera drifts (a slow push and a small sway, about 10 px, keyed on its offset), so that no frame is truly still. A logo or title sequence that must read may hold completely still.
 - **Exaggeration:** keep it modest. Use offsets about half of the first instinct, and a zoom at rest of at most about 10%.
 - **Motion blur:** give the camera `motionBlur` (about 120°). A fast move then streaks the space along its direction, while what the camera follows stays sharp. Anything that moves fast gets directional motion blur, never a plain blur.
 
 ## 5. Focus
 
-- `focus: "@<carrier>"` follows the carrier during flights. Pull the focus to the next shot's `z` before the carrier leaves the plane, and to the outro's `z` before the film ends. Otherwise the shot the viewer must read goes soft.
+- `focusOn={ref("carrier")}` keeps the carrier in focus during flights; to pull, key `focusDistance` with live keys `depthOf("carrier")` then `depthOf("<next>")`. Pull the focus to the next shot's `z` before the carrier leaves the plane, and to the outro's `z` before the film ends. Otherwise the shot the viewer must read goes soft.
 - `lint` checks this: `depth/out-of-focus` flags any stretch where nothing on screen is in focus.
 
 ## 6. Check

@@ -90,6 +90,11 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
 - An input that takes several wires is one port with a count beside it, not one port per wire.
 - A port's colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square), so the type
   reads without colour too.
+- A port says in plain words what it is for when a hand rests on it (_added 2026-12-19_, VeReach: a person should not
+  need to understand nodes first). An input says what the step takes there (`in` what it works on, `of` what it
+  follows, `map` what drives its values) and of what kind (a shape, a position and direction, a picture, particles).
+  An output says what it gives and to drag a wire from it to the next step's `in`. Enforced by: `inWords` and
+  `outWords` in `studio/features/graph-ports.tsx`; `studio/test/graph-port-words.test.tsx`.
 - A node section's title is a chip above its area, on its own background colour so it reads well; the area itself has no
   coloured header. A long title is cut in the middle (`ring …spark`), and the chip keeps its size on screen as the
   graph zooms out, so node sections can be found from far away.
@@ -103,6 +108,10 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   picked boxes; N adds a note. Built (issue 1246): a box drawn on empty space picks what it touches, Shift adds and
   ⌘/Ctrl toggles a box pressed, Space held or the hand button pans, the picked boxes move together in one place_nodes,
   and an output's right-click menu lists each box and input that takes it.
+  An effect's box let go over a wire of the chain from Draw to Output goes into the chain there, after the picture the
+  wire comes from, as Blender and Nuke splice a node dropped on a wire: the wire lights up while it would take it, and
+  the move is one `write_tsx_nodes` `order` edit with `after` (`core/node-edits.ts` chainAfter), so a person reorders
+  effects without cutting and drawing wires.
 - Several layers (issue 1243, nodes.md TB13). In the composition's graph a box drawn on empty space picks the layers it
   touches, and Shift or ⌘/Ctrl on a layer adds it or takes it out (the same keys on a layer's row in the layer list);
   a press alone still opens a layer's graph. The composition's graph stays open on them, the picked boxes marked. The
@@ -121,8 +130,46 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
   puts it where the wire was let go; choosing an input writes the wire. Opened elsewhere, it lists every kind (one that
   takes others takes the node picked, or says what it needs) and the nodes in the graph, to go to. Words narrow it by
   kind, id, input and type; chips narrow it by the type a row gives out (Path, Vector, Pixel, Points) and by new or
-  already there. It replaces the add row. Effects are not listed yet: adding one means writing it into the chain between
-  Draw and Output, which `add` does not do.
+  already there. It replaces the add row. The effects a person adds most (`Blur`, `Glow`, `Shadow`, `Grade`) are listed
+  too, each with a line saying what it does (发光：让画面向外晕开光), found by those words as well as by its kind: the core writes
+  one into the chain between Draw and Output, after the picture picked (Draw or an effect) or at the chain's end, and what
+  took that picture takes it instead. `Displace` is left out until the search can ask for its map. Every kind listed
+  carries such a line (路径、变形、修剪、发射器…), and a kind that takes several (a Subtract, a Morph) takes the boxes
+  picked, so two shapes box-selected become one Subtract in one step. `Units` and `Instances` are left out: each names a
+  second node in `of`, which only a wire gives. A particle node added is never put in Draw's list: only an `Instances`
+  draws particles.
+- A layer's effects without the graph (VeReach, 2026-12-19). A layer's row in the tab column has a wand that opens the
+  palette on its 效果 chip: effects ready to add (`core/effect-presets.ts`: blurs, glows, shadows and colour looks, each
+  one of the four effects with its values set), searched by name, what it does and the effect's kind, as the node search
+  searches nodes. The palette's own search finds them too. Enter adds the one highlighted to the wand's layer, else to
+  each layer picked (tab column, timeline or graph); a layer that cannot take a picture effect (a picture, a video, a
+  generic layer missing Draw or Output) is skipped, and one notice says how many were added and which were not. Each add is
+  written as the node search writes it (`addKind`), at the end of the chain before Output; with one layer its row opens,
+  so its values open under the layer. Each card shows what its effect does: one sample picture drawn by the engine
+  (`scripts/effect-previews.ts`), its left half as it is and its right half with the effect, drawn again whenever a
+  preset's values change (the test fails until it is). A card is also dragged (2026-12-20): the palette steps aside as
+  the drag starts and the card goes on the layer it is let go on, its row in the tab column, its lane in the timeline or
+  what is drawn under the hand in the preview (the innermost element there that takes it); let go over nothing, or
+  Escape, and the palette is back. For that the palette is a layer of the window (an `Overlay`), not a dialog: a drag
+  stays in the root view it started in (nsh `core/drag.rs`) and a dialog is a root view of its own. nsh tells a source
+  nothing when a drag starts or ends, so the start is read from the destinations' `canDrop` and the end from the hand
+  leaving every destination, the palette's backdrop being one that fills the window (model-checked:
+  `formal/effect-drag`). A layer pressed in the row under the cards takes the highlighted one. Each place shows, while
+  the card is over it, what letting go does (VeReach, 2026-12-20): the row or the lane is filled in the primary colour
+  where the card goes and in the destructive one where it cannot, the preview outlines what is under the hand, and the
+  chip under the hand says 加到 badge, why it cannot (photo 不支持画面效果), or over nothing that letting go cancels.
+  A layer's graph takes a card too: let go on a wire of the chain from Draw to Output, it goes into the chain there in
+  one write, the wire lit with a + on it as a box held over a wire is; elsewhere on the graph, at the chain's end.
+  Enforced by: `studio/features/palette-effects.ts`, `studio/features/effect-aim.ts`,
+  `studio/features/effect-drop-cue.tsx`, `studio/features/graph-effect-drop.ts`,
+  `studio/features/palette-effect-targets.tsx`, `studio/features/preview-effect-drop.ts`;
+  `test/effect-presets.test.ts`; `studio/test/palette-effects.test.tsx`, `studio/test/graph-effect-drop.test.tsx`;
+  `formal/effect-drag`.
+- On a standalone `<Text>`, adding the first Blur, Glow, Shadow or Grade writes a `<Layer>` with the same id, timing,
+  switches and transform. It draws one editable Text node with the original words, styling and animator. Draw feeds
+  the effect and Output shows it. A second drop on the glyphs adds to the same chain. One undo restores the standalone
+  text. Removing the last effect leaves the layer and its drawing available for further edits. See
+  `formal/text-effects`, `test/text-effects-monkey.test.ts` and `studio/test/text-effects.test.tsx`.
 - A layer of 200 nodes (TB15's monkey, 2026-12-14). A layer's graph is made once per change and shared by every reader,
   and every node's state comes from one pass (`statesOf`), not a scan per node. Boxes and wire labels more than a view
   away are not made, like a map that loads only the tiles near the screen: 200 boxes were about 6,900 elements, now

@@ -10,6 +10,8 @@
 // `time` is `stamp` here (`renamed`). Its shadows are black, blended in linear light at the opacity that darkens as the
 // stage's sRGB blend does. It springs in over half a second (the stage's felt spring, bounce 0.25), sharpening as it
 // lands, and leaves over the last 0.4 s.
+// prettier-ignore
+export const meta = {"preview":{"duration":2.5}};
 export const params = {
   look: { type: 'string', default: 'banner', group: 'Look' },
   title: { type: 'string', default: 'Render finished', group: 'Text' },

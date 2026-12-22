@@ -2,6 +2,8 @@
 // another, a trace bar under the current one (`active`), each name under its chip. Fills its box (`boxW` × `boxH`)
 // from the top left. The converter passes the colours in `colours` and their names in `labels`, and each chip's
 // `side` and the `gap` between them as the stage works them out.
+// prettier-ignore
+export const meta = {"preview":{"duration":2}};
 export const params = {
   labels: { type: 'list', default: ['yellow', 'ice', 'amber', 'lime'], group: 'Swatches' },
   colours: { type: 'list', default: ['#FFFA00', '#7DE6FF', '#FFB31F', '#B8FF3D'], group: 'Swatches' },

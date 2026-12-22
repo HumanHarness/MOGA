@@ -8,7 +8,7 @@
 //
 // `--against ffmpeg` measures each frame against the ffmpeg backend's (turned into RGB as the engine turns it) rather
 // than ffmpeg's stills: what the backend decodes differently, without the ~30 dB the engine's chroma filter for NV12
-// costs against swscale's on these clips' sharp coloured edges. AVFoundation is exact on NV12 and 45 dB or more on the
+// costs against swscale's on these clips' sharp coloured edges. AVFoundation is exact on NV12 and 60 dB or more on the
 // others (docs/decisions/media.md, backlog 9).
 
 import { spawnSync } from 'node:child_process';

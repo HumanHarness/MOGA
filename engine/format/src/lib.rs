@@ -6,7 +6,9 @@
 //! `check` below, JSON in and out, and with `compile` also `compile` and `at`; scripts/format-wasm.ts builds both: the
 //! web's without `compile`, to stay small, and Node's with it).
 
+pub mod light;
 pub mod parse;
+pub mod sound_effects;
 pub mod tree;
 
 #[cfg(feature = "compile")]
@@ -259,6 +261,23 @@ mod web {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// A file recorded in `space` read into the working space `working`, with the look its stills are drawn with.
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    pub fn ocio_input(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        space: &str,
+        working: &str,
+        size: u32,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::input(&b, space, working, size as usize).map_err(|e| JsError::new(&e))
+    }
+
     #[cfg(feature = "ocio")]
     #[wasm_bindgen]
     #[allow(clippy::too_many_arguments)]
@@ -277,10 +296,50 @@ mod web {
         super::ocio::json::convert(&b, from, to, pixels, alpha).map_err(|e| JsError::new(&e))
     }
 
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    pub fn ocio_views(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        from: &str,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::views(&b, from).map_err(|e| JsError::new(&e))
+    }
+
+    #[cfg(feature = "ocio")]
+    #[wasm_bindgen]
+    #[allow(clippy::too_many_arguments)]
+    pub fn ocio_view_convert(
+        config: &str,
+        paths: Vec<String>,
+        lengths: Vec<u32>,
+        data: &[u8],
+        from: &str,
+        display: &str,
+        view: &str,
+        pixels: &[f32],
+        alpha: &str,
+    ) -> Result<String, JsError> {
+        let b = super::ocio::json::bundle(config, &paths, &lengths, data)
+            .map_err(|e| JsError::new(&e))?;
+        super::ocio::json::view_convert(&b, from, display, view, pixels, alpha)
+            .map_err(|e| JsError::new(&e))
+    }
+
     #[cfg(feature = "compile")]
     #[wasm_bindgen]
     pub fn node_attributes(tag: &str) -> String {
         super::format::node_attributes(tag)
+    }
+
+    /// The effects a sound may hold, each with its values' names, ranges, units and defaults.
+    #[wasm_bindgen]
+    pub fn sound_effects() -> String {
+        serde_json::to_string(super::sound_effects::KINDS).unwrap_or_default()
     }
 
     #[cfg(feature = "compile")]

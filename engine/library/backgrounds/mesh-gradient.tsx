@@ -6,6 +6,8 @@
 // attribute is named speed).
 // The pools' colours (c0 to c3) come from the converter, which reads the colours named, the tone and the theme;
 // vivid pools with no colours named cover more, and in the dark theme no pool is brighter than a dim glow.
+// prettier-ignore
+export const meta = {"preview":{"duration":6}};
 export const params = {
   c0: { type: 'color', default: '{md.sys.color.primary-container}', group: 'Look' },
   c1: { type: 'color', default: '{md.sys.color.tertiary-container}', group: 'Look' },

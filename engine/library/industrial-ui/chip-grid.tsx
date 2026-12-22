@@ -2,6 +2,8 @@
 // name, stepping in one after another; the current one (`active`, keyable: between two tiles it slides from one to
 // the next) fills with the accent and gets an ink bar. Fills its box (`boxW` × `boxH`, which the converter passes,
 // with `tiles`' rows as `numbers` and `labels`).
+// prettier-ignore
+export const meta = {"preview":{"duration":2.5}};
 export const params = {
   numbers: { type: 'list', default: ['No.021', 'No.022', 'No.023', 'No.024', 'No.025', 'No.026'], group: 'Text' },
   labels: { type: 'list', default: ['仓储', '布线', '巡检', '清单', '夜班', '替换'], group: 'Text' },

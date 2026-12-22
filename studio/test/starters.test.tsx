@@ -1,7 +1,8 @@
 // The empty conversation: with no model service set up it shows its title and nothing else (the composer asks for
 // one); with one, 试试案例 opens two starters (the Marketplace's hot packages as its own cards, and making a film from
 // one's own files)
-// and 查看演示教程 starts the tour. The rail's Marketplace switch opens the Hub's packages, hottest first.
+// 了解 MOGA 能做什么 puts a message in the composer asking the agent to say what MOGA does and show it with a tour, and
+// 查看演示教程 starts the tour. The rail's Marketplace switch opens the Hub's packages, hottest first.
 // Against `pnpm serve` (a model ready) on 8790; the no-model case wants a second `moga serve` with no model service,
 // on 8792 (`moga serve --port 8792` with no model service: no keys, no Claude Code or Codex on its PATH).
 import { expect, open, test } from 'nsh/test';
@@ -74,6 +75,18 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:starter-assets');
     await app.waitFor('id:composer-drop-zone', { timeout: 5000 });
     expect(app.texts().some((t) => t.includes('用这些素材做一支短片'))).toBe(true);
+  }, 60000);
+
+  test(`model ready: 了解 MOGA 能做什么 asks the agent for a tour (${colorScheme})`, async () => {
+    const app = await emptyChat(colorScheme);
+    await app.waitFor('id:starters-learn', { timeout: 10000 });
+    await app.wait(300);
+    await app.screenshot(out(`starters-learn-${colorScheme}`));
+    // the message is the person's to send: it waits in the composer, with the caret there
+    await app.press('id:starters-learn');
+    await app.waitUntil(() => (app.value('id:composer') ?? '').includes('画面引导'), { timeout: 5000 });
+    await app.wait(300);
+    await app.screenshot(out(`starters-learn-filled-${colorScheme}`));
   }, 60000);
 
   test(`the rail's Marketplace switch (${colorScheme})`, async () => {

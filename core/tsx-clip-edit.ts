@@ -3,9 +3,10 @@ import { toFrames } from './core.ts';
 import { findElement } from './tsx-attr.ts';
 import { editTree } from './tsx-edits.ts';
 import { valueOf } from './tsx-values.ts';
-import { refused } from './error-code.ts';
+import { coded, refused } from './error-code.ts';
 import type { TsxTree } from './tsx-tree.ts';
 import {
+  addTrack,
   clipOf,
   fpsOf,
   inOrder,
@@ -13,9 +14,11 @@ import {
   laneOf,
   lanes,
   moveClip,
+  moves,
   onTrack,
   overlapIn,
   shiftAfter,
+  trackId,
   trimClip,
   unlocked,
   type Clip,
@@ -23,7 +26,7 @@ import {
 } from './tsx-tracks.ts';
 
 type Time = string | number;
-type TrackInput = { row?: string; track?: string; insert?: boolean; overwrite?: boolean; to?: Time; by?: Time; ripple?: boolean };
+type TrackInput = { row?: string; track?: string; new_track?: number; insert?: boolean; overwrite?: boolean; to?: Time; by?: Time; ripple?: boolean };
 export const framesOf = (tree: TsxTree, t: Time) => Math.round(toFrames(t, fpsOf(tree)) + 1e-9);
 
 export function picked(tree: TsxTree, names: string[]): { clip: Clip; lane: Lane }[] {
@@ -38,8 +41,20 @@ export function picked(tree: TsxTree, names: string[]): { clip: Clip; lane: Lane
 export function checkedOrder(tree: TsxTree, why: string) {
   const sorted = inOrder(tree);
   const overlap = overlapIn(sorted);
-  if (overlap) throw new Error(`${overlap}: ${why}`);
+  if (overlap) throw coded('timeline/overlap', {}, `${overlap}: ${why}`);
   return sorted;
+}
+
+/** Where frame `at` of track `l`, as it was, is once `gone` has left its stretch and the tracks that sync closed it (as
+ * shiftAfter does): what starts at or after its end comes its length earlier, and what started before it stays, so a
+ * place inside or at the end of a clip that stays keeps its frame, a place in the closed stretch is where it began, and
+ * past its end on a track where nothing moves keeps its frame. */
+function closedAt(l: Lane, gone: Clip, at: number): number {
+  if (at <= gone.from) return at;
+  // past its end on a track where nothing comes after it, nothing moves
+  if (at >= gone.to && !l.clips.some((c) => c.id !== gone.id && c.from >= gone.to)) return at;
+  const kept = l.clips.filter((c) => c.id !== gone.id && c.from < gone.to && c.from < at).reduce((m, c) => Math.max(m, Math.min(c.to, at)), -Infinity);
+  return Math.max(at >= gone.to ? at - (gone.to - gone.from) : gone.from, kept);
 }
 
 export function planTrackMove(tree: TsxTree, i: TrackInput & { elements: string[]; by: number }) {
@@ -48,26 +63,54 @@ export function planTrackMove(tree: TsxTree, i: TrackInput & { elements: string[
   const how = i.overwrite ? 'overwrite' : i.insert ? 'insert' : null;
   const els = picked(tree, i.elements);
   if (how && els.length !== 1) throw new Error(`${how} moves one element at a time`);
-  const to = i.track === undefined ? null : laneOf(lanes(tree), i.track);
-  if (to) unlocked(to);
+  if (i.track !== undefined && i.new_track !== undefined) throw new Error('track or new_track, one of them');
   for (const { clip, lane } of els) {
     unlocked(lane, clip.id, 'the move');
-    if (clip.from + i.by < 0) throw new Error(`\`${clip.id}\` would start before the composition`);
+    if (clip.from + i.by < 0) throw coded('timeline/before_zero', { id: clip.id }, `\`${clip.id}\` would start before the composition`);
   }
-  for (const { clip } of els) {
-    tree = moveClip(tree, clip, i.by);
-    if (to) tree = onTrack(tree, clip, to.id);
+  // a new empty track at that place (counted from the bottom, as add_track's at) takes them, in the same change
+  let added: string | undefined;
+  if (i.new_track !== undefined) {
+    added = trackId(tree, 'v');
+    tree = addTrack(tree, i.new_track, added);
   }
+  const to = added !== undefined ? laneOf(lanes(tree), added) : i.track === undefined ? null : laneOf(lanes(tree), i.track);
+  if (to) unlocked(to);
   let removed: string[] = [];
   let changed: string[] = [];
+  // ripple: the clip closes the gap it leaves on its track (and on the tracks that sync), as a ripple delete would,
+  // worked out where everything is before it moves. On its own track with insert it is taken out and spliced back in
+  // (Avid's extract/splice-in). Either way `by` says where it lands among what was there before the gap closed, so on a
+  // track that closes the gap too (its own, or one that syncs) the place moves with what is there (closedAt); a track
+  // that does not sync stays where it was. On its own track without insert there is no gap to close
+  let by = i.by;
+  if (i.ripple) {
+    if (els.length !== 1) throw new Error('a ripple move moves one element at a time');
+    const { clip, lane } = els[0]!;
+    const leaves = !!to && to.id !== lane.id;
+    if (leaves || i.insert) {
+      const len = clip.to - clip.from;
+      const shifted = shiftAfter(tree, lane.id, clip.to, -len, new Set([clip.id]));
+      tree = shifted.tree;
+      changed = shifted.changed;
+      const target = leaves ? to! : lane;
+      if (moves(target, lane.id)) by = closedAt(target, clip, clip.from + i.by) - clip.from;
+    }
+  }
+  for (const { clip } of els) {
+    tree = moveClip(tree, clip, by);
+    if (to) tree = onTrack(tree, clip, to.id);
+  }
   if (how) {
     const me = els[0]!.clip;
     const l = land(tree, me.id, to?.id ?? me.track, how);
-    ({ tree, removed, changed } = l);
+    tree = l.tree;
+    removed = l.removed;
+    changed = [...changed, ...l.changed];
   }
   tree = checkedOrder(tree, 'move them less, onto a free stretch, or overwrite or insert');
   const ids = new Set(els.map((e) => e.clip.id));
-  return { tree, ids, changed, removed };
+  return { tree, ids, changed, removed, ...(added !== undefined ? { added } : {}) };
 }
 
 export function planTrackTrim(tree: TsxTree, i: TrackInput & { elements: string[]; edge: 'head' | 'tail' }) {
@@ -104,12 +147,13 @@ export function planSlip(tree: TsxTree, i: { elements: string[]; by: number }) {
   for (const name of i.elements) {
     const f = findElement(tree, name);
     if ('why' in f) throw refused(f);
-    if (f.el.tag !== 'Video' && f.el.tag !== 'Audio') throw new Error(`"${name}" plays no source: only a <Video> or an <Audio> slips`);
+    if (f.el.tag !== 'Video' && f.el.tag !== 'Audio')
+      throw coded('timeline/wrong_kind', { id: f.el.id }, `"${name}" plays no source: only a <Video> or an <Audio> slips`);
     const v = f.el.attrs.offset === undefined ? null : valueOf(f.el.attrs.offset);
     const now = v === null ? 0 : v.kind === 'number' ? v.n : null;
-    if (now === null) throw new Error(`"${name}"'s offset is not a number: change it in the file`);
+    if (now === null) throw coded('timeline/time_written', { id: f.el.id }, `"${name}"'s offset is not a number: change it in the file`);
     const next = Math.round((now + by) * 10000) / 10000;
-    if (next < 0) throw new Error(`"${name}" would show from before its source starts`);
+    if (next < 0) throw coded('timeline/source_bounds', { id: f.el.id }, `"${name}" would show from before its source starts`);
     const edit = editTree(tree, { edit: 'attr', element: f.path.join('/'), attr: 'offset', value: '{' + next + '}' });
     if (!edit.ok) throw refused(edit);
     tree = edit.tree;

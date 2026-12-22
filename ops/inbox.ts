@@ -22,6 +22,7 @@ import { Library, type Example } from './library.ts';
 import { matching } from './search-index.ts';
 import type { Project } from './project.ts';
 import { writeFileAtomic } from './write-atomic.ts';
+import { jsonText } from '../core/json-tables.ts';
 
 /** Who calls an operation, as its context says (ops/context.ts Context): where from, and for an agent its program and
  * the MOGA chat it answers. */
@@ -129,7 +130,7 @@ export function markRead(p: Project, me: Who, ids: string[], o: { unread?: boole
   }
   reads[key] = mine;
   fs.mkdirSync(path.dirname(readsFile(p)), { recursive: true });
-  writeFileAtomic(readsFile(p), JSON.stringify(reads, null, 2) + '\n');
+  writeFileAtomic(readsFile(p), jsonText('library/reads.json', reads));
   return ids.length;
 }
 

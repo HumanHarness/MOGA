@@ -4,8 +4,12 @@
 // a file the compiler takes with no error, in its canonical layout, where every clip is on a track and only tracks are
 // drawn straight in the composition (I4), no two clips of a track overlap and each track's clips are written in time
 // order (I5), ids are unique in the composition (I2), a ripple or an insert kept the order of what it moved and left the
-// other `sync={false}` tracks alone (I6), and nothing on a track that was locked changed (I7); undo puts back the file
-// before the step and redo the one after. Seeded, so a failing seed replays (SEED=7 runs that one alone); SEEDS=20
+// other `sync={false}` tracks alone (I6), a splice on a clip's own track (its lower half) kept the rest of the track in
+// order and holding as much, and nothing on a track that was locked changed (I7); undo puts back the file
+// before the step and redo the one after. Keyframes too (issue 2163): set at the playhead, dragged, copied, pasted,
+// eased and deleted on a picked clip's keyframe rows, before its start or past its end as well (as in After Effects:
+// they still shape the value it shows). A keyframe edit changes no clip's place, and keyframes travel with the clip a
+// move takes. Seeded, so a failing seed replays (SEED=7 runs that one alone); SEEDS=20
 // STEPS=80 for a longer run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,13 +18,16 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { checkpoint, head } from '../ops/history.ts';
 import { forgetMemos } from '../ops/memo.ts';
 import { parseTsx, printTsx } from '../ops/tsx-parse.ts';
 import { lanes, overlapIn, type Lane } from '../core/tsx-tracks.ts';
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
 import type { Lint } from '../core/chat-rpc.ts';
+import { valueOf } from '../core/tsx-values.ts';
 
-const SEEDS = Number(process.env.SEEDS ?? 4);
+// six: with fewer, a change to how one step lands can leave a kind of step untaken in every walk
+const SEEDS = Number(process.env.SEEDS ?? 6);
 const STEPS = Number(process.env.STEPS ?? 40);
 const ONLY = process.env.SEED === undefined ? null : Number(process.env.SEED);
 
@@ -29,10 +36,10 @@ const SOURCE = `export default (
     <Track id="main">
       <Video id="a" src="media/a.mp4" start={0} duration={4} offset={0} />
       <Video id="b" src="media/a.mp4" start={4} duration={4} offset={10} />
-      <Rect id="c" w={100} h={100} x={640} y={360} fill="#ffffff" start={8} duration={2} />
+      <Rect id="c" w={100} h={100} x={640} y={360} fill="#ffffff" opacity={[{ at: 0, value: 0 }, { at: 1, value: 1 }]} start={8} duration={2} />
     </Track>
     <Track id="titles" sync={false}>
-      <Text id="t1" text="Hi" x={640} y={360} size={48} start={5} duration={2} />
+      <Text id="t1" text="Hi" x={640} y={360} size={48} scale={[{ at: 0.5, value: 1 }, { at: 1.5, value: 1.2 }]} start={5} duration={2} />
     </Track>
     <Track id="music" locked={true}>
       <Audio id="m" src="media/m.mp3" start={0} duration={3} />
@@ -50,6 +57,15 @@ const random = (seed: number) => {
 };
 
 type Step = { op: string; input: Record<string, unknown> };
+const KEYS = new Set(['move_keyframes', 'paste_keyframes', 'delete_keyframes', 'ease_keyframes']);
+/** The values a clip has keyframes on, each with its stops (seconds from the clip's start). */
+function keysOf(el: TsxEl): { attr: string; at: number[] }[] {
+  return Object.entries(el.attrs).flatMap(([attr, src]) => {
+    const v = valueOf(src);
+    return v.kind === 'keys' ? [{ attr, at: v.stops.map((s) => s.at) }] : [];
+  });
+}
+const secs = (src: string | undefined) => Number(src?.replace(/[{}]/g, '') ?? 0) || 0;
 const RIPPLES = (s: Step) => !!(s.input.ripple || s.input.insert);
 
 /** A step picked from the file as it is: a timeline action of a track composition, naming what is there. */
@@ -62,9 +78,20 @@ function pickStep(r: () => number, tree: TsxTree): Step {
   const videos = tree.root[0]!.children.flatMap((t) => t.children.filter((c) => c.tag === 'Video').map((c) => c.id));
   const plays = tree.root[0]!.children.flatMap((t) => t.children.filter((c) => c.tag === 'Video' || c.tag === 'Audio'));
   const land = () => pick<Record<string, boolean>>([{}, { overwrite: true }, { insert: true }]);
+  // what a clip's halves send: the upper half overwrites, the lower half extracts and splices in, on its own track too
+  const halves = () =>
+    pick<Record<string, boolean>>([
+      { overwrite: true, ripple: true },
+      { insert: true, ripple: true },
+    ]);
+  const own = ls.find((l) => l.clips.some((c) => c.id === clip))?.id ?? track;
   const steps: (() => Step)[] = [
     () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 120 - 60), ...land() } }),
     () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 60 - 30), track, ...land() } }),
+    // twice: the walks are short, and a splice on its own track is the move that most needs walking
+    () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 240 - 120), ...pick([{}, { track: own }]), ...halves() } }),
+    () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 240 - 120), ...pick([{}, { track: own }]), ...halves() } }),
+    () => ({ op: 'move_elements', input: { elements: [clip], by: Math.round(r() * 240 - 120), track, ...halves() } }),
     () => ({ op: 'trim_elements', input: { elements: [clip], edge: pick(['head', 'tail']), by: Math.round(r() * 60 - 30) + 'f', ripple: r() < 0.6 } }),
     () => ({ op: 'split_element', input: { element: clip, at: +(r() * 12).toFixed(2) } }),
     () => ({ op: 'delete_elements', input: { elements: [clip], ripple: r() < 0.6 } }),
@@ -85,10 +112,21 @@ function pickStep(r: () => number, tree: TsxTree): Step {
     () => ({ op: 'move_track', input: { track, to: Math.floor(r() * ls.length) } }),
     () => ({ op: 'delete_track', input: { track } }),
     () => ({ op: 'close_gaps', input: { track, ...(r() < 0.5 ? { at: +(r() * 12).toFixed(2) } : {}) } }),
+    () => ({ op: 'insert_gap', input: { at: +(r() * 12).toFixed(2), length: pick([1, '1f', 0.5]), ...(r() < 0.5 ? { track } : {}) } }),
     () => ({ op: 'set_track', input: { tracks: [track], [pick(['off', 'solo', 'muted', 'locked', 'sync'])]: r() < 0.5 } }),
     () => ({ op: 'separate_audio', input: { elements: [videos.length ? pick(videos) : clip] } }),
     () => ({ op: 'slip_elements', input: { elements: [clip], by: Math.round(r() * 20 - 10) } }),
     () => ({ op: 'set_param', input: { element: clip, name: 'opacity', value: +r().toFixed(2) } }),
+    // keyframes on a clip's keyframe rows: set at the playhead (anywhere from a second before it starts to a second
+    // after it ends), dragged or copied by frames, pasted, eased and deleted
+    () => {
+      const one = clips.length ? pick(clips) : null;
+      const el = one ? tree.root[0]!.children.flatMap((t) => t.children).find((c) => c.id === one.id) : null;
+      const dur = secs(el?.attrs.duration) || 2;
+      const t = +(r() * (dur + 2) - 1).toFixed(2);
+      return { op: 'set_param', input: { element: one?.id ?? clip, name: pick(['opacity', 'scale', 'x']), t, value: +(r() * 2).toFixed(2) } };
+    },
+    ...[0, 1, 2, 3, 4].map(() => () => keyStep(r, tree, pick)),
     () => {
       // stretches of a clip's source from about where it plays, which may touch, overlap or run past it (issue 1865)
       const one = plays.length ? pick(plays) : null;
@@ -101,6 +139,35 @@ function pickStep(r: () => number, tree: TsxTree): Step {
     },
   ];
   return pick(steps)();
+}
+
+/** A keyframe edit on a keyed clip's keyframe, as the Studio sends it. */
+function keyStep(r: () => number, tree: TsxTree, pick: <T>(xs: T[]) => T): Step {
+  const keyed = tree.root[0]!.children.flatMap((t) => t.children).flatMap((el) => keysOf(el).map((k) => ({ el, ...k })));
+  if (!keyed.length) return { op: 'delete_keyframes', input: { keys: [{ element: 'c', value: 'opacity', t: 0 }] } };
+  const k = pick(keyed);
+  const at = pick(k.at);
+  const key = { element: k.el.id, value: k.attr, t: at };
+  const start = secs(k.el.attrs.start);
+  switch (pick(['move', 'move', 'copy', 'paste', 'ease', 'delete'])) {
+    case 'move':
+      // far enough, now and then, to go before the clip's start or past its end
+      return { op: 'move_keyframes', input: { keys: [key], by: Math.round(r() * 160 - 80) } };
+    case 'copy':
+      return { op: 'move_keyframes', input: { keys: [key], by: pick([-45, -12, 9, 40]), copy: true } };
+    case 'paste': {
+      const v = valueOf(k.el.attrs[k.attr]!);
+      const stop = v.kind === 'keys' ? v.stops.find((s) => s.at === at) : undefined;
+      return {
+        op: 'paste_keyframes',
+        input: { at: +(start + at + r() * 4 - 2).toFixed(2), keys: [{ element: k.el.id, value: k.attr, t: start + at, v: stop?.value ?? 1 }] },
+      };
+    }
+    case 'ease':
+      return { op: 'ease_keyframes', input: { keys: [key], ease: pick<string | number[]>(['linear', 'hold', [0.2, 0, 0, 1]]) } };
+    default:
+      return { op: 'delete_keyframes', input: { keys: [key] } };
+  }
 }
 
 const tracksOf = (t: TsxTree) => new Map(t.root[0]!.children.filter((c) => c.tag === 'Track').map((c) => [c.id, c]));
@@ -130,6 +197,51 @@ function invariants(tree: TsxTree, what: string) {
   }
 }
 
+/** How many keyframes sit before their clip's start or past its end. */
+const outside = (clips: Map<string, TsxEl>) =>
+  [...clips.values()].reduce((n, c) => {
+    const dur = secs(c.attrs.duration);
+    return n + keysOf(c).reduce((m, k) => m + k.at.filter((t) => t < -1e-6 || (dur > 0 && t > dur + 1e-6)).length, 0);
+  }, 0);
+const clipsOf = (t: TsxTree) => new Map(t.root[0]!.children.flatMap((x) => x.children).map((c) => [c.id, c]));
+/** What keyframe edits keep: they change no clip's place; a keyframe moved lands as many frames over, before its clip's
+ * start or past its end too; and keyframes travel with the clips a move takes. Whether a keyframe now sits outside its
+ * clip that did not before, for the walks to show they reach it. */
+function keysAcross(before: TsxTree, after: TsxTree, step: Step, what: string): boolean {
+  const was = clipsOf(before);
+  const now = clipsOf(after);
+  if (KEYS.has(step.op) || (step.op === 'set_param' && step.input.t !== undefined))
+    for (const [id, c] of now) {
+      const b = was.get(id);
+      assert.ok(b, `${what}: a keyframe edit made clip ${id}`);
+      for (const a of ['start', 'duration', 'offset']) assert.equal(c.attrs[a], b.attrs[a], `${what}: a keyframe edit moved clip ${id}'s ${a}`);
+    }
+  if (step.op === 'move_keyframes') {
+    const [k] = step.input.keys as { element: string; value: string; t: number }[];
+    const ats = keysOf(now.get(k!.element)!).find((x) => x.attr === k!.value)?.at ?? [];
+    const to = k!.t + (step.input.by as number) / 30;
+    assert.ok(
+      ats.some((t) => Math.abs(t - to) < 1e-3),
+      `${what}: the keyframe did not land at ${to.toFixed(3)} s (${ats.join(', ')})`,
+    );
+  }
+  if (step.op === 'move_elements' && !step.input.overwrite && !step.input.insert)
+    for (const id of step.input.elements as string[]) {
+      const b = was.get(id);
+      const c = now.get(id);
+      if (b && c) assert.deepEqual(keysOf(c), keysOf(b), `${what}: ${id}'s keyframes did not travel with it`);
+    }
+  return outside(now) > outside(was);
+}
+
+/** A move with insert and ripple that keeps its clip on its own track: an extract and a splice-in on one track. */
+function splicesHome(step: Step, ls: Lane[]): boolean {
+  if (step.op !== 'move_elements' || !step.input.insert || !step.input.ripple) return false;
+  const id = (step.input.elements as string[])[0];
+  const own = ls.find((l) => l.clips.some((c) => c.id === id))?.id;
+  return step.input.track === undefined || step.input.track === own;
+}
+
 /** I6 and I7 across one step taken. */
 function across(before: TsxTree, after: TsxTree, step: Step, what: string) {
   const was = tracksOf(before);
@@ -156,6 +268,17 @@ function across(before: TsxTree, after: TsxTree, step: Step, what: string) {
     const stayed = l.clips.filter((c) => then.clips.some((d) => d.id === c.id)).map((c) => c.id);
     const order = then.clips.filter((c) => stayed.includes(c.id)).map((c) => c.id);
     if (step.op !== 'move_elements') assert.deepEqual(order, stayed, `${what}: ${l.id}'s clips changed order (I6)`);
+    // a splice on the clip's own track (its lower half): the rest of the track keeps its order and what it fills
+    if (splicesHome(step, ls) && named.has(l.id) && then) {
+      const moved = new Set(step.input.elements as string[]);
+      assert.deepEqual(
+        order.filter((id) => !moved.has(id)),
+        stayed.filter((id) => !moved.has(id)),
+        `${what}: ${l.id}'s other clips changed order in a splice`,
+      );
+      const filled = (cs: Lane['clips']) => cs.reduce((n, c) => n + c.to - c.from, 0);
+      assert.equal(filled(then.clips), filled(l.clips), `${what}: a splice on ${l.id} changed how much it holds`);
+    }
   }
 }
 
@@ -169,10 +292,33 @@ async function walk(seed: number) {
   const read = () => fs.readFileSync(file, 'utf8');
   const ran: string[] = [];
   try {
+    // Change only the video source between press and release, preserving every clock.
+    // The same overwrite with a fresh base must work, so a blanket refusal cannot pass.
+    const target = seed % 2 ? 'a' : 'b';
+    const original = read();
+    const old = checkpoint(ctx.project);
+    const changed = parseTsx(original);
+    const video = changed.root[0]!.children[0]!.children.find((e) => e.id === target)!;
+    video.attrs.src = JSON.stringify(`media/other-${seed}.mp4`);
+    fs.writeFileSync(file, printTsx(changed));
+    const fresh = checkpoint(ctx.project);
+    const current = read();
+    const input = { composition: 'film', elements: ['b'], by: -1 - Math.floor(random(seed * 2354)() * 120), overwrite: true };
+    await assert.rejects(registry.run('move_elements', { ...input, base: old }, ctx), { code: 'timeline/changed' });
+    assert.equal(head(ctx.project)?.id, fresh);
+    assert.equal(read(), current);
+    await registry.run('move_elements', { ...input, base: fresh }, ctx);
+    assert.notEqual(read(), current);
+    ran.push(target === 'a' ? 'target-source' : 'moving-source');
+    await registry.run('undo', {}, ctx);
+    assert.equal(read(), current);
+    fs.writeFileSync(file, original);
+    checkpoint(ctx.project);
     for (let k = 0; k < STEPS; k++) {
       const before = read();
       const step = pickStep(r, parseTsx(before));
       const what = `seed ${seed} step ${k}: ${step.op} ${JSON.stringify(step.input)}`;
+      const base = step.op === 'move_elements' ? checkpoint(ctx.project) : undefined;
       let taken = true;
       try {
         await registry.run(step.op, { composition: 'film', ...step.input }, ctx);
@@ -185,6 +331,7 @@ async function walk(seed: number) {
         continue;
       }
       ran.push(step.op, ...['overwrite', 'insert', 'ripple', 'free'].filter((k) => step.input[k] === true && after !== before));
+      if (after !== before && splicesHome(step, lanes(parseTsx(before)))) ran.push('splice');
       assert.equal(printTsx(parseTsx(after)), after, `${what}: not in the canonical layout`);
       const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as Lint;
       assert.deepEqual(
@@ -194,7 +341,25 @@ async function walk(seed: number) {
       );
       invariants(parseTsx(after), what);
       across(parseTsx(before), parseTsx(after), step, what);
+      if (keysAcross(parseTsx(before), parseTsx(after), step, what) && KEYS.has(step.op)) ran.push('key-outside');
       if (after === before) continue;
+      // Duplicate delivery of a move whose source changed must leave the first write as the only undo step.
+      if (base) {
+        const id = (step.input.elements as string[])[0];
+        const clip = (s: string) =>
+          lanes(parseTsx(s))
+            .flatMap((l) => l.clips)
+            .find((c) => c.id === id);
+        const was = clip(before),
+          now = clip(after);
+        if (was && now && (was.from !== now.from || was.track !== now.track)) {
+          const version = head(ctx.project)?.id;
+          await assert.rejects(registry.run('move_elements', { composition: 'film', ...step.input, base }, ctx), { code: 'timeline/changed' }, what);
+          assert.equal(head(ctx.project)?.id, version, what);
+          assert.equal(read(), after, what);
+          ran.push('duplicate');
+        }
+      }
       await registry.run('undo', {}, ctx);
       assert.equal(read(), before, `${what}: undo did not put back the file before it`);
       await registry.run('redo', {}, ctx);
@@ -233,6 +398,15 @@ if (ONLY === null)
       'overwrite',
       'insert',
       'ripple',
+      'splice',
+      'move_keyframes',
+      'paste_keyframes',
+      'ease_keyframes',
+      'delete_keyframes',
+      'key-outside',
+      'duplicate',
+      'target-source',
+      'moving-source',
     ])
       assert.ok(seen.has(op), `no walk took a ${op}`);
   });

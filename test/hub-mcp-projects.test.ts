@@ -9,6 +9,11 @@ import http from 'node:http';
 import { d1, fakeWorkos, r2, rooms, serve } from '../hub/local.ts';
 import type { Env } from '../hub/base.ts';
 import { useEngine } from '../hub/engine.ts';
+import { createContext } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
+import { checkpoint } from '../ops/history.ts';
+import { syncedNow } from '../ops/sync-kinds.ts';
+import { parseFile } from '../core/sync-patch.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -279,6 +284,67 @@ test("an agent makes a cloud project and edits it with MOGA's own operations; ev
   assert.match((await tool(token, 'run', { project: made.project, op: 'render', input: {} })).content[0].text, /open_in_moga/);
   // someone else's project is none of theirs to change
   assert.equal((await tool(token, 'new_composition', { project: 'pjsomeoneelse00000000001', name: 'x' })).isError, true);
+});
+
+// #2043. Branch records sync live (.branches/records and objects, ops/sync-kinds.ts), so the Worker's copy of the room
+// lists the branches the person made on a computer, read-only, with nothing about who made them or where.
+test("search kind branch lists a cloud project's branches as a computer's MCP does", async () => {
+  const token = await signIn();
+  const local = path.join(tmp, 'branches');
+  fs.mkdirSync(path.join(local, 'compositions'), { recursive: true });
+  fs.writeFileSync(path.join(local, 'moga.json'), JSON.stringify({ name: 'Branches', format: '2.0' }));
+  fs.writeFileSync(
+    path.join(local, 'compositions/main.tsx'),
+    'export default (\n  <Composition id="main" width={640} height={360} fps={30} duration={2}>\n    <Rect id="bar" x={0} y={0} w={60} h={60} />\n  </Composition>\n);\n',
+  );
+  const ctx = createContext(local);
+  const at = checkpoint(ctx.project);
+  const cli = { ...ctx, surface: 'cli' as const };
+  const heads: Record<string, string> = {};
+  for (const [branch, x] of [
+    ['Warm', 40],
+    ['Cool', 80],
+  ] as const) {
+    await registry.run('fork_branch', { branch, base: at }, cli);
+    heads[branch] = (
+      (await registry.run('set_branch_attr', { branch, expected: at, path: 'compositions/main.tsx', element: 'bar', attr: 'x', value: `{${x}}` }, cli)) as {
+        head: string;
+      }
+    ).head;
+  }
+  const here = await registry.run('search', { kind: 'branch' }, { ...ctx, surface: 'mcp' });
+  await ctx.renderer.close();
+  // what the room holds: the files live sync carries, as it carries them
+  const files: Record<string, unknown> = {};
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const rel = path.relative(local, path.join(d, e.name)).split(path.sep).join('/');
+      if (e.isDirectory()) walk(path.join(d, e.name));
+      else if (syncedNow(rel)) files[rel] = parseFile(rel, fs.readFileSync(path.join(d, e.name), 'utf8'));
+    }
+  };
+  walk(local);
+  assert.ok(Object.keys(files).some((rel) => rel.startsWith('.branches/records/')));
+  const made = (await (
+    await fetch(`${base}/v1/projects`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: '{"name":"Branches"}',
+    })
+  ).json()) as { id: string };
+  held.set(made.id, { rev: 3, at: null, files });
+  const found = await tool(token, 'search', { project: made.id, kind: 'branch' });
+  assert.ok(!found.isError, found.content?.[0]?.text);
+  const want = ['Cool', 'Warm'].map((branch) => ({ kind: 'branch', branch, base: at, head: heads[branch], paths: ['compositions/main.tsx'] }));
+  assert.deepEqual(here, want);
+  assert.deepEqual(found.structuredContent.result, want);
+  assert.ok(!JSON.stringify(found).includes(local), 'no path of the computer that made them');
+  // a page, as anywhere
+  const page = await tool(token, 'search', { project: made.id, kind: 'branch', cursor: 0, limit: 1 });
+  assert.deepEqual(page.structuredContent.items, want.slice(0, 1));
+  assert.equal(page.structuredContent.nextCursor, 1);
+  // a read: the room is unchanged
+  assert.equal((await tool(token, 'open_project', { project: made.id })).structuredContent.rev, 3);
 });
 
 test('ChatGPT signs in for its own URL and only calls individually listed tools', async () => {
