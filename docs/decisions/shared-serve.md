@@ -139,9 +139,18 @@ Nothing checks this paragraph: it is a product behaviour, to be tested on the ap
 | (b) stays until the person signs out  | no start to wait for; a room is never left     | a process nobody asked for, holding a renderer's memory                                  |
 | (c) leaves with its last connection   | simplest                                       | an agent that makes a call a minute starts it every minute; a room is left between calls |
 
-**Recommended: (a)**, ten minutes with no connection, no job running, and nothing unsent to a room. Idle is
-decided by the serve alone; before it leaves it gives up the lock last, so a forwarder that connects in that
-moment either is served or finds no serve and starts one, never a serve that is leaving.
+**Settled 2026-12-22: (a)**, in two cases, both with no connection, no job running and nothing unsent to a room:
+
+- **The app quits and nothing else uses the serve: it leaves at once.** This is a person using the desktop app
+  alone: the app's quit is a message to the serve, the serve looks whether it is idle, and it is. Nothing is left
+  running after the app is closed.
+- **No app, only agents: it leaves ten minutes after it became idle.** The serve is nobody's child, so an agent's
+  connection closing ends nothing by itself; the wait is what keeps an agent that calls once a minute from paying
+  a start each time, and what ends a serve that an agent's program forgot.
+
+A serve that has left is started again by whoever next needs it, as above: the app when it opens, `moga mcp` at
+its next call. Idle is decided by the serve alone; before it leaves it gives up the lock last, so a forwarder that
+connects in that moment either is served or finds no serve and starts one, never a serve that is leaving.
 
 ## 4. When the serve is lost
 
@@ -196,9 +205,9 @@ open for it. The Studio's pages still need HTTP: the serve makes a secret at sta
 by the user alone), and a request must carry it. The desktop app hands it to its window; the address the Studio
 shows for an outside agent (`/p/<id>/mcp`) carries it too.
 
-That last point breaks addresses already pasted into an agent's settings. Options: (a) require the secret from the
-first release; (b) for one release accept the old address with a warning in every answer, then require it.
-**Recommended: (b).**
+That last point breaks addresses already pasted into an agent's settings. **Settled 2026-12-22: the secret is
+required from the first release**, and an address without it is refused with a message that says where the new one
+is. Nobody uses these addresses yet, so nothing is kept working for them.
 
 **Versions.** The desktop app and an `npx` copy are updated apart, so a forwarder may be older or newer than the
 serve it finds.
@@ -210,6 +219,8 @@ serve it finds.
 - **The protocol has a version** settled in the hello; fields a reader does not know are ignored and none is given
   a new meaning. No version in common: the forwarder is refused with both versions named, and [§4](#loss)'s choice
   decides what it does next.
+- **Nothing before the shared serve is carried over** (settled 2026-12-22): a serve of today's kind is not found,
+  not handed over and not spoken to. The rules below are between versions that both have the shared serve.
 - **A newer program does not stop a serve that others are using.** It asks for a handover: the serve takes no new
   job, finishes the calls it has, tells its sessions "restarting", and leaves; the newer program starts its own,
   and forwarders come back as after a loss. A serve with a job running (an export) hands over when the job ends,
@@ -385,7 +396,7 @@ If that is not the version before its own, the serve tells both sessions, in the
 Studio: "A's edit went over B's version X", with both versions to compare. Without it the serve can only state a
 fact: two writers on one file within the last minutes.
 
-**Keeping two agents apart**, of which a person picks the default ([§10](#decisions)):
+**Keeping two agents apart.** Two ways were weighed:
 
 |                        | (1) Edit through MOGA                                                                                                | (2) Each agent a copy, joined after                                                                   |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -395,10 +406,10 @@ fact: two writers on one file within the last minutes.
 | A person watching      | sees every change as it lands                                                                                        | sees one agent's copy at a time until they are joined                                                 |
 | Cost                   | none new                                                                                                             | a copy of the project's files for each agent, and a renderer for each copy                            |
 
-**Recommended**: one folder and (1) by default, direct writes allowed and watched as above. When a second agent
-session comes to a project where another agent session has written in the last minutes, both are told in their
-next answer and offered (2); it is not forced. Agents that will work on the same compositions for long are better
-started on (2) by whoever starts them.
+**Settled 2026-12-22: one folder, and nothing else.** Agents write the project's files directly, or through
+MOGA's operations, as coding agents write one repository: two that write one file do collide, and MOGA does not
+make copies to keep them apart. (2) is not built and not offered. What MOGA owes them is what is above: each
+change recorded with its author or as outside, and the two told when one went over the other's.
 
 ## 8. Long work beside other work
 
@@ -443,16 +454,16 @@ can be why it is running.
 
 <a id="decisions"></a>
 
-|         | Question                                                                                   | Options                                                                           | Recommended                                                              |
-| ------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| **S-A** | When does the shared serve leave? ([§3](#life))                                            | when idle some minutes · never · with its last connection                         | **when idle**, ten minutes                                               |
-| **S-B** | May `moga mcp` work alone when no serve can be had? ([§4](#loss))                          | never · whenever the serve is slow · only when none lives and none starts         | **only when none lives and none starts**, and said                       |
-| **S-C** | Addresses already given to agents, once a secret is needed ([§5](#door))                   | refuse at once · accept for one release with a warning                            | **one release with a warning**                                           |
-| **S-D** | A newer app finds an older serve with an export running ([§5](#door))                      | wait for the job · ask the person · stop the job                                  | **wait, and say so**                                                     |
-| **S-E** | A direct change with one agent session on the project ([§7.5](#watch))                     | outside unless it says `wrote` · that session, marked "probably"                  | **outside unless said**: the agreed rule is not to guess                 |
-| **S-F** | Two agents in one project by default ([§7.6](#bounds))                                     | one folder, through MOGA, direct writes watched · a copy each, joined after       | **one folder**, with the copy offered when a second agent starts writing |
-| **S-G** | Which program is the forwarder's channel: socket and pipe, or HTTP with the secret for all | a channel only the user can open · the one HTTP port                              | **the channel**: nothing listens that another user can reach             |
-| **S-H** | What closing the last window does ([§3](#tray))                                            | always quit · always to the tray · to the tray only while something is being done | **only while something is being done**, decided 2026-12-22               |
+|         | Question                                                                                   | Options                                                                           | Recommended                                                                                                               |
+| ------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **S-A** | When does the shared serve leave? ([§3](#life))                                            | when idle some minutes · never · with its last connection                         | **when idle**: at once when the app quits and nothing else uses it, else after ten minutes; settled 2026-12-22            |
+| **S-B** | May `moga mcp` work alone when no serve can be had? ([§4](#loss))                          | never · whenever the serve is slow · only when none lives and none starts         | **only when none lives and none starts**, and said                                                                        |
+| **S-C** | Addresses already given to agents, once a secret is needed ([§5](#door))                   | refuse at once · accept for one release with a warning                            | **refuse at once**, settled 2026-12-22: nobody uses them yet                                                              |
+| **S-D** | A newer app finds an older serve with an export running ([§5](#door))                      | wait for the job · ask the person · stop the job                                  | **wait, and say so**, between versions that both have the shared serve; nothing older is carried over, settled 2026-12-22 |
+| **S-E** | A direct change with one agent session on the project ([§7.5](#watch))                     | outside unless it says `wrote` · that session, marked "probably"                  | **outside unless said**, settled 2026-12-22: the rule is not to guess                                                     |
+| **S-F** | Two agents in one project by default ([§7.6](#bounds))                                     | one folder, through MOGA, direct writes watched · a copy each, joined after       | **one folder** and no copies at all, settled 2026-12-22: agents write the files as coding agents do                       |
+| **S-G** | Which program is the forwarder's channel: socket and pipe, or HTTP with the secret for all | a channel only the user can open · the one HTTP port                              | **the channel**, settled 2026-12-22: nothing listens that another user can reach                                          |
+| **S-H** | What closing the last window does ([§3](#tray))                                            | always quit · always to the tray · to the tray only while something is being done | **only while something is being done**, decided 2026-12-22                                                                |
 
 ## 11. Checking it
 

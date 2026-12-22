@@ -236,18 +236,23 @@ did. It is started the first time something asks, then **kept for as long as its
 warm for a minute (`WARM_MS`), one for each project's renderer and one more for each `moga mcp`. Three things
 still ask:
 
-| What asks                                                                                      | Settled                                                                                                                                                   |
-| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A website as a reference (`site`, `ops/sites.ts`, and its places in the Studio)                | **removed**, with all of its code: it was found to be of no use                                                                                           |
-| A target that is not a TSX composition: a project still in JSON                                | **out by 1.0**, or kept behind a setting that is off by default. A project in JSON is already converted when it is opened (`convertOnOpen`)               |
-| A component's page drawn for its picture (`componentPage`, `ops/registry/component-frames.ts`) | **not settled**: it is the one use left in a TSX project. Either CEF draws it, or the browser is started for it alone and let go when the picture is made |
+| What asks                                                                                      | Settled                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A website as a reference (`site`, `ops/sites.ts`, and its places in the Studio)                | **removed**, with all of its code: it was found to be of no use                                                                                                  |
+| A target that is not a TSX composition: a project still in JSON                                | **out by 1.0**, or kept behind a setting that is off by default. A project in JSON is already converted when it is opened (`convertOnOpen`)                      |
+| A component's page drawn for its picture (`componentPage`, `ops/registry/component-frames.ts`) | **CEF draws it**, settled 2026-12-22: the page is of the same kind as an `<Html>` layer's, and the page server makes its picture. Not yet tried ([§7](#unknown)) |
 
 What it saves: a browser that is not started holds nothing, so a TSX project that asks for none of the three has
 no Chromium process at all, and the download of a Chromium (`ops/chromium.ts`) is not needed on a device that
 never turns the setting on. How much memory that is **was not measured**.
 
-Until the third row is settled the rule is the weaker one: the browser is never started with a project, only by
-the call that needs it, and it is let go when that call's work is done instead of staying with the renderer.
+So a TSX project never has a second browser: CEF is the one that draws pages, for the preview, for an export and
+for a component's picture, and the headless Chromium is left to the setting for projects in JSON and goes with it
+at 1.0. The other way round, Chromium alone and no CEF, was weighed and is not taken: a page's frames reach the
+engine from CEF inside the engine's own process, and from the headless browser only as pictures encoded, passed
+through Node and decoded, one trip for each frame, which a preview cannot keep up with. Until the page server
+makes a component's picture the rule is the weaker one: the browser is never started with a project, only by the
+call that needs it, and it is let go when that call's work is done instead of staying with the renderer.
 
 ## 6. Where today differs
 
@@ -266,6 +271,8 @@ the call that needs it, and it is let go when that call's work is done instead o
 | 12   | a headless Chromium for each renderer, kept once started; `site`, JSON targets and component pages start it                  | [§5a](#browser): remove `site`; JSON behind a setting; then the component page |
 
 ## 7. What is not known
+
+<a id="unknown"></a>
 
 - Whether NSH runs every window in one process, and whether it can tell an app that a window is fully covered: its
   inside is not in this repository. Rule 5 does not depend on the second.
