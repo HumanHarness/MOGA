@@ -105,3 +105,10 @@ test('a text named on a locked track is refused, and nothing is written', async 
   await assert.rejects(p.run('apply_look', { from: 'c1', elements: ['c2', 'd1'] }), /d1.*locked/);
   assert.equal(p.read(), film);
 });
+
+test('the Studio names the composition by its file and the texts by their track', async () => {
+  const p = project();
+  const r = await p.run('apply_look', { composition: 'compositions/film.tsx', from: 'captions/c1', scope: 'tracks' });
+  assert.equal(r.changed, 3);
+  assert.equal(p.attrs('d1').font, p.attrs('c1').font);
+});
