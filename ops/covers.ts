@@ -26,7 +26,7 @@ import { thumbOf } from './thumb.ts';
 import { tsxTarget } from './tsx-target.ts';
 import type { Project, Target } from './project.ts';
 
-type Still = { frame: number; t: number; file: string; noGlyph?: string; unsupportedGlyphs?: string[] };
+type Still = { frame: number; t: number; file: string; noGlyph?: string; unsupportedGlyphs?: string[]; missing?: string[] };
 
 /** The widths a cover is shrunk to: a card's picture at twice its pixels (a library tile, a Home card). Anything else
  * is the whole cover. */
@@ -68,7 +68,7 @@ export async function covers(
   const whole = (name: string) => `${name}.png`;
   const sized = (name: string) => `${name}@${width}.webp`;
   const wanted = (name: string) => (width ? sized(name) : whole(name));
-  const result = frames.map((frame, i) => ({ frame, t: frame / fps, file: store.file(wanted(names[i]!)) }));
+  const result: Still[] = frames.map((frame, i) => ({ frame, t: frame / fps, file: store.file(wanted(names[i]!)) }));
   const missing = new Map<string, number>();
   frames.forEach((frame, i) => {
     const name = names[i]!;
@@ -81,12 +81,14 @@ export async function covers(
     const scratch = fs.mkdtempSync(path.join(tmp, 'covers-'));
     try {
       const drawn = await draw(scratch, [...missing.values()], width);
-      const names = [...missing.keys()];
+      const lacking = [...missing.keys()];
       for (const [i, s] of drawn.entries()) {
         const png = fs.readFileSync(s.file);
+        // said when it is drawn; a kept cover is only its picture
+        if (s.missing) for (const [n, r] of result.entries()) if (names[n] === lacking[i]) r.missing = s.missing;
         // drawn at the width asked (the engine shrinks on the GPU): kept only at it; drawn whole: kept whole too
-        if (width && pngWidth(png) <= width) await store.put(sized(names[i]!), Buffer.from(await thumbOf(png, width)));
-        else await store.put(whole(names[i]!), png);
+        if (width && pngWidth(png) <= width) await store.put(sized(lacking[i]!), Buffer.from(await thumbOf(png, width)));
+        else await store.put(whole(lacking[i]!), png);
       }
       wrote = true;
     } finally {

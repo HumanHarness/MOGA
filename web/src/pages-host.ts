@@ -22,7 +22,7 @@ export async function drawPagesHere(work: string, pages: PageWanted[], budget: n
   if (!drawsPages() && !transfersPages()) throw new Error(CANNOT_DRAW_PAGES);
   if (drawer?.work !== work) {
     drawer?.d.dispose();
-    drawer = { work, d: pageDrawer(pageUrl(base + PROJECT_FILES), shim, undefined, { three: threeFiles(location.href) }) };
+    drawer = { work, d: pageDrawer(pageUrl(base + PROJECT_FILES), shim, undefined, { three: threeFiles(location.href), fixed: true }) };
   }
   return drawer.d.draw(pages, budget);
 }

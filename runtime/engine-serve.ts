@@ -269,8 +269,12 @@ export async function serveEngine(
     failedSaid.add(src + '\n' + error);
     emit({ moga: 'unplayable', src, error, html: true, failed: true });
   };
+  /** Pages drawn without a file they name, until their files change: no frame showing one is kept, whole or its own,
+   * so the next opening of the document draws it and says so again. */
+  const lacking = new Set<string>();
   /** A page drawn without files it names: each said once for the document. */
   const pageWithout = (src: string, missing: string[] | undefined) => {
+    if (missing?.length) lacking.add(src);
     for (const file of missing ?? []) {
       const error = `${file} is not in the project: the page is drawn without it`;
       if (failedSaid.has(src + '\n' + error)) continue;
@@ -481,9 +485,14 @@ export async function serveEngine(
     return a;
   };
   // the preview's own bake (runtime/engine-bake.ts): what it cannot play in time is baked while it rests
+  const whole = kept && {
+    ...kept,
+    refuses: (src: string) => lacking.has(src) || kept.refuses(src),
+    same: async (pages: Record<string, string>) => !Object.keys(pages).some((src) => lacking.has(src)) && kept.same(pages),
+  };
   const bake =
     target && !opts.opfs && !opts.files
-      ? baker(ask, exactly, originBase(), opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : '', kept)
+      ? baker(ask, exactly, originBase(), opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : '', whole)
       : null;
   let restRate: Rate | null = null;
   /** A page shown here has other files now: nothing drawn from the old ones is shown or kept, and the frame on screen
@@ -492,6 +501,7 @@ export async function serveEngine(
     pageEpoch++;
     fromDisk = [];
     tries = 0;
+    lacking.clear();
     bake?.renew();
     pageBake?.forget();
     if (market || playingNow) return;
@@ -595,6 +605,7 @@ export async function serveEngine(
           restRate = null;
           market = req.market === true;
           failedSaid.clear();
+          lacking.clear();
         }
         lastAt = null;
         bake?.forget();

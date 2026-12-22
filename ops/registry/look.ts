@@ -96,7 +96,7 @@ export const REFERENCE_FRAME = rpcOperation('reference_frame', {
 export async function look(
   ctx: Context,
   i: In,
-): Promise<{ file: string; frames: { t: number; frame: number; changed?: number; unsupportedGlyphs?: string[] }[]; against?: string }> {
+): Promise<{ file: string; frames: { t: number; frame: number; changed?: number; unsupportedGlyphs?: string[]; missing?: string[] }[]; against?: string }> {
   if (i.component && (i.composition || i.asset || i.reference || i.media || i.example || i.element || i.lang)) throw new Error('give component alone');
   if (i.against !== undefined) return lookAgainst(ctx, i);
   // a list of times: those frames, in one sheet laid out to fit them
@@ -201,7 +201,7 @@ export async function look(
   const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
   return {
     file: rel(ctx, file),
-    frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame, ...(f.unsupportedGlyphs ? { unsupportedGlyphs: f.unsupportedGlyphs } : {}) })),
+    frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame, ...(f.unsupportedGlyphs ? { unsupportedGlyphs: f.unsupportedGlyphs } : {}), ...(f.missing ? { missing: f.missing } : {}) })),
   };
 }
 

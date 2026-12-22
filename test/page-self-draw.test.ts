@@ -175,6 +175,86 @@ test('a page that starts slowly is kept until it draws, and one that cannot load
   );
 });
 
+test('a page is drawn without a picture or a style sheet its project does not have, and says which, at every frame', async (t) => {
+  const { page, can } = await open(t, {
+    'pages/bare.html': `<!doctype html><link rel=stylesheet href="look/gone.css"><style>body{margin:0;background:blue url(gone-too.png)}</style><img src="../pics/gone.png" hidden>
+      <script>window.moga?.onFrame(async () => { if (moga.frame === 2 && !window.asked) { window.asked = true; await fetch('gone.json').catch(() => {}) } })</script>`,
+  });
+  if (!can) return t.skip('this browser draws no page');
+  const rows = await page.evaluate(async (shim) => {
+    const d = pageDrawer((s) => new URL('project/' + s, document.baseURI).href, shim);
+    const out: unknown[] = [];
+    for (const frame of [1, 1, 2, 3]) {
+      const r = await d.draw([{ key: 'a', src: 'pages/bare.html', t: 0, frame, fps: 30, css: [80, 80], scale: 1, width: 80, height: 80, owed: true }], 15_000);
+      for (const x of r.drawn) x.bitmap.close();
+      out.push([r.errors.map((e) => e.error), r.drawn.map((x) => [...(x.missing ?? [])].sort())]);
+    }
+    d.dispose();
+    return out;
+  }, shim);
+  const first = ['pages/gone-too.png', 'pages/look/gone.css', 'pics/gone.png'];
+  const then = ['pages/gone-too.png', 'pages/gone.json', 'pages/look/gone.css', 'pics/gone.png'];
+  assert.deepEqual(rows, [
+    [[], [first]],
+    [[], [first]],
+    [[], [then]],
+    [[], [then]],
+  ]);
+});
+
+test('an export shows one version of a page, though it leaves the film and comes back with its files edited', async (t) => {
+  const files: Record<string, string> = {};
+  const { page, s, can } = await open(t, files);
+  if (!can) return t.skip('this browser draws no page');
+  /** The page's three parts: its own colour, its style sheet's and its module's. */
+  const write = (colour: string) =>
+    Object.assign(files, {
+      'part.html': `<!doctype html><link rel=stylesheet href="part.css"><style>body{margin:0}i{position:absolute;top:0;width:40px;height:90px}</style>
+        <i style="left:0;background:${colour}"></i><i class=b></i><i class=c style="left:80px"></i>
+        <script type=module>import { colour } from './part.js'; window.seek = () => { document.querySelector('.c').style.background = colour }</script>`,
+      'part.css': `.b{left:40px;background:${colour}}`,
+      'part.js': `export const colour = '${colour}'`,
+      'other.html': '<!doctype html><style>body{background:lime}</style>',
+    });
+  const film = async (fixed: boolean) => {
+    write('red');
+    s.asked.length = 0;
+    await page.exposeFunction(`edit${fixed}`, () => write('blue'));
+    const rows = await page.evaluate(
+      async ({ shim, fixed }) => {
+        const drawer = () => pageDrawer((s) => new URL('project/' + s, document.baseURI).href, shim, undefined, { fixed });
+        const page = (key: string, src: string, frame: number) => ({ key, src, t: frame / 30, frame, fps: 30, css: [160, 90] as [number, number], scale: 1, width: 160, height: 90, owed: true });
+        const colours = async (d: ReturnType<typeof drawer>, ...wanted: ReturnType<typeof page>[]) => {
+          const r = await d.draw(wanted, 15_000);
+          if (r.errors.length) throw new Error(r.errors[0]!.error);
+          return r.drawn.map(({ bitmap }) => {
+            const g = new OffscreenCanvas(160, 90).getContext('2d')!;
+            g.drawImage(bitmap, 0, 0);
+            bitmap.close();
+            return [5, 45, 85].map((x) => (g.getImageData(x, 45, 1, 1).data[0]! > 127 ? 'red' : 'blue')).join(' ');
+          });
+        };
+        const d = drawer();
+        const out = [await colours(d, page('a', 'part.html', 0))];
+        // it leaves the film, its files change, and it comes back, with another layer of it
+        await colours(d, page('c', 'other.html', 1));
+        await (window as unknown as Record<string, () => Promise<void>>)[`edit${fixed}`]!();
+        out.push(await colours(d, page('a', 'part.html', 2), page('b', 'part.html', 2)));
+        d.dispose();
+        const next = drawer();
+        out.push(await colours(next, page('a', 'part.html', 0)));
+        next.dispose();
+        return out;
+      },
+      { shim, fixed },
+    );
+    return { rows, reads: s.asked.filter((u) => u.startsWith('/project/part.')).length };
+  };
+  const [red, blue] = ['red red red', 'blue blue blue'];
+  assert.deepEqual(await film(true), { rows: [[red], [red, red], [blue]], reads: 6 }, 'the next export is of the page as it is now');
+  assert.deepEqual((await film(false)).rows, [[red], [blue, blue], [blue]], 'the preview follows its files');
+});
+
 test('a page reaches its own files only', async (t) => {
   const other = await site({});
   t.after(() => other.close());

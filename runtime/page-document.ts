@@ -27,6 +27,8 @@ export type PageParts = {
   addresses: Record<string, number>;
   /** the addresses that are modules, for the page's import map */
   modules: string[];
+  /** pictures, style sheets and other files its markup and CSS name that the project does not have */
+  missing: string[];
 };
 
 /** One frame asked of a page. */

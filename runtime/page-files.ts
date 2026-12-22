@@ -216,7 +216,7 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
   const written = doc.querySelector('base[href]')?.getAttribute('href');
   const base = written ? new URL(written, at) : at;
   for (const b of doc.querySelectorAll('base, meta[http-equiv="refresh" i], meta[http-equiv="content-security-policy" i]')) b.remove();
-  const parts: PageParts = { html: '', token, files: [], addresses: {}, modules: [] };
+  const parts: PageParts = { html: '', token, files: [], addresses: {}, modules: [], missing: [] };
   const add = (type: string, body: Blob | string) => parts.files.push({ type, body }) - 1;
   const name = (i: number) => `${token}${i};`;
   const resolve = (raw: string, from: URL) => {
@@ -227,6 +227,11 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
     }
   };
 
+  /** A file the page is drawn without. */
+  const gone = (u: URL) => {
+    const name = decodeURIComponent(u.pathname.slice(1));
+    if (!parts.missing.includes(name)) parts.missing.push(name);
+  };
   /** The number of the file an address names, as it is; -1 for one the project does not have. */
   const plain = new Map<string, Promise<number>>();
   const whole = (u: URL): Promise<number> => {
@@ -237,7 +242,8 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
         key,
         (n = files.file(u).then((f) => {
           if (parts.addresses[key] !== undefined) return parts.addresses[key]!;
-          return (parts.addresses[key] = f ? add(f.type, f.blob) : -1);
+          // one only written out in a script is asked for if the script does load it, and named then
+          return f ? (parts.addresses[key] = add(f.type, f.blob)) : -1;
         })),
       );
     return n;
@@ -248,6 +254,10 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
     const u = resolve(raw, from);
     if (!u) return raw;
     const i = await whole(u);
+    if (i < 0) {
+      gone(u);
+      parts.addresses[address(u)] = -1;
+    }
     return i < 0 ? u.href : name(i) + u.hash;
   };
 
@@ -276,7 +286,10 @@ export async function readPage(html: string, at: URL, shim: string, files: Retur
     if (inside.includes(key)) return Promise.resolve('data:text/css,');
     // each place that names it has its own: two sheets that import each other never wait for each other
     return files.file(u).then(async (f) => {
-      if (!f) return u.href;
+      if (!f) {
+        gone(u);
+        return u.href;
+      }
       const i = add('text/css', await css(await f.blob.text(), f.url, [...inside, key]));
       parts.addresses[key] ??= i;
       return name(i);

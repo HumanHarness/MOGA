@@ -12,7 +12,7 @@ import { bakedStamp } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { pageFolder } from '../runtime/engine-page-frames.ts';
 import type { PageWanted } from '../runtime/engine-pages.ts';
-import { serveEngine } from '../runtime/engine-serve.ts';
+import { type PlayEvent, serveEngine } from '../runtime/engine-serve.ts';
 
 const wasm = 'export default function init(){};export const createEngine=()=>globalThis.testEngine(); export const pageShim=()=>""';
 registerHooks({
@@ -105,11 +105,14 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
   /** While set, the page's file holds this just as the page is read, and what it held before again after. */
   const swap = { to: '' };
   const seen: string[] = [];
+  /** Files the page is drawn without, and what the preview says of its pages. */
+  const without: string[] = [];
+  const said: PlayEvent[] = [];
   /** An export's page, open until the next export. */
   let open: { text: string } | null = null;
   const server = await serveEngine(
     film ? undefined : ({} as HTMLCanvasElement),
-    () => {},
+    (e) => void (e.moga === 'unplayable' && said.push(e)),
     { pages: 'canvas' },
     async (pages: PageWanted[]) => {
       if (film) {
@@ -130,7 +133,7 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
       seen.push(text);
       // slower than a frame: playing, every page comes late, which makes its second heavy
       if (pages[0]!.frame) await sleep(1);
-      return { drawn: pages.map(({ key, frame }) => ({ key, frame, folder: hash, bitmap: { text, width: 1, height: 1, close() {} } as Bitmap })), errors: [] };
+      return { drawn: pages.map(({ key, frame }) => ({ key, frame, folder: hash, bitmap: { text, width: 1, height: 1, close() {} } as Bitmap, ...(without.length ? { missing: [...without] } : {}) })), errors: [] };
     },
   );
   t.after(() => server.ask({ op: 'load' }));
@@ -148,8 +151,9 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
     return out;
   };
   const beside = (text: string) => fs.writeFileSync(path.join(path.dirname(file), 'beside.css'), text);
-  const hash = () => pageFolderHash(dir, src);
-  return { server, still, write, beside, hash, film: whole, baked, shown, seen, swap, loads: () => loads };
+  /** The folder as its frames are named by it: this browser's own (runtime/engine-page-frames.ts). */
+  const hash = () => pageFolder(src, 'http://localhost/', true);
+  return { server, still, write, beside, hash, film: whole, baked, shown, seen, swap, without, said, loads: () => loads };
 }
 
 for (const src of ['pages/card.html', 'packages/@you/cards/pages/card.html'])
@@ -244,3 +248,18 @@ for (const wait of [0, 30])
       assert.ok(under(now).length > 0 && under(now).every((text) => text === next));
       assert.equal(p.loads(), 2);
     });
+
+test('the preview says which file a page is drawn without, once until the project is loaded again, and keeps no such frame', async (t) => {
+  const p = await preview(t, 'pages/card.html', 10);
+  p.without.push('pages/gone.png');
+  for (const frame of [0, 1, 2]) await p.still(frame);
+  p.server.play(0, []);
+  await sleep(2000);
+  const names = () => p.said.map((e) => 'missing' in e && e.missing);
+  assert.deepEqual(names(), ['pages/gone.png']);
+  assert.equal(p.baked.size, 0, 'a frame drawn without a file is not kept');
+  await p.server.ask({ op: 'load' });
+  await p.still(3);
+  await sleep(600);
+  assert.deepEqual(names(), ['pages/gone.png', 'pages/gone.png']);
+});
