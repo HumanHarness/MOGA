@@ -244,3 +244,46 @@ fn a_composition_without_pages_bakes_none_and_lays_nothing_out() {
     let a = e.ask(json!({ "op": "pageBake", "at": at, "count": 10 }), None);
     assert_eq!(a, json!({ "pages": [], "unhashed": [], "none": true }));
 }
+
+#[test]
+fn a_page_edited_in_place_changes_the_key_and_owes_its_frame_again() {
+    let mut e = Engine::new();
+    let at = json!({ "frame": 0, "rate": { "num": 30, "den": 1 } });
+    let key = |e: &mut Engine| e.ask(json!({ "op": "key", "at": at, "stamp": "s" }), None);
+    // no key covers a page whose files the host has not hashed
+    assert_eq!(key(&mut e), json!({ "unhashed": ["page.html"] }));
+    let folder = |e: &mut Engine, hash: Value| {
+        e.ask(
+            json!({ "op": "pageFolders", "folders": { "page.html": hash } }),
+            None,
+        )
+    };
+    let (a, b) = ("a".repeat(32), "b".repeat(32));
+    folder(&mut e, json!(a));
+    let first = key(&mut e);
+    assert_eq!(first["pages"], json!({ "page.html": a }));
+
+    // its frame handed in is taken while its files stay, and not once they changed
+    let red = [255u8, 0, 0, 255].repeat(64 * 32);
+    e.draw(0);
+    e.ask(
+        json!({ "op": "outside", "key": "page.html#0", "frame": 0, "width": 64, "height": 32 }),
+        Some(&red),
+    );
+    folder(&mut e, json!(a));
+    let (pages, _) = e.draw(0);
+    assert_eq!(pages[0]["owed"], false);
+    assert_eq!(pages[0]["folder"], json!(a));
+    folder(&mut e, json!(b));
+    let (pages, _) = e.draw(0);
+    assert_eq!(pages[0]["owed"], true);
+    assert_eq!(pages[0]["folder"], json!(b));
+    let second = key(&mut e);
+    assert_ne!(first["key"], second["key"]);
+
+    // the old files back: the old key again; a page that is gone has none
+    folder(&mut e, json!(a));
+    assert_eq!(key(&mut e), first);
+    folder(&mut e, Value::Null);
+    assert_eq!(key(&mut e), json!({ "unhashed": ["page.html"] }));
+}

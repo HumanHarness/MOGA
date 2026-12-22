@@ -294,6 +294,37 @@ jobs:
           ARGS=(smoke --hub-url "$MOGA_UAT_HUB_URL" --web-url "$MOGA_UAT_WEB_URL" --sha "$TARGET_SHA")
           node scripts/uat-deploy.ts "${ARGS[@]}"
 
+      # A run that deploys nothing ends green: say so where the run is read, on its page and in its summary.
+      - name: Warn that nothing was deployed
+        if: env.DRY_RUN != 'true' && steps.gate.outputs.decision != 'deploy' && steps.gate.outputs.decision != 'rollback'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECISION: ${{ steps.gate.outputs.decision || steps.stale.outputs.decision }}
+          LIVE_SHA: ${{ steps.stale.outputs.live_sha }}
+        shell: node --unhandled-rejections=strict {0}
+        run: |
+          const { TARGET_SHA, DECISION, LIVE_SHA, GH_TOKEN, GITHUB_REPOSITORY, GITHUB_STEP_SUMMARY } = process.env;
+          async function head() {
+            const response = await fetch('https://api.github.com/repos/' + GITHUB_REPOSITORY + '/git/ref/heads/feature/wgpu', {
+              headers: { authorization: 'Bearer ' + GH_TOKEN },
+              signal: AbortSignal.timeout(15000),
+            });
+            if (!response.ok) throw new Error('GitHub returned ' + response.status);
+            return (await response.json()).object.sha;
+          }
+          async function why() {
+            if (DECISION === 'stale') return 'feature/wgpu is now at ' + (await head().catch(e => 'another commit (' + e.message + ')'));
+            if (DECISION === 'skip-stale') return 'UAT already runs the newer ' + LIVE_SHA;
+            if (DECISION === 'skip-duplicate') return 'UAT already runs this commit';
+            if (DECISION === 'unverified') return 'its push CI run, or its place on feature/wgpu, could not be verified';
+            return 'the decision was ' + (DECISION || 'missing');
+          }
+          why().then(reason => {
+            const said = 'Nothing deployed: ' + reason + '. ' + TARGET_SHA + ' was not deployed by this run.';
+            console.log('::warning title=Nothing deployed to UAT::' + said);
+            process.getBuiltinModule('fs').appendFileSync(GITHUB_STEP_SUMMARY, '> [!WARNING]\n> ' + said + '\n\n');
+          });
+
       - name: Write deployment summary
         if: always()
         env:
