@@ -1,6 +1,6 @@
+import { closeCache } from './features/cache-strip';
 import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
-import type { RichNodeJSON } from 'nsh/base';
 import { here, perScope, scoped, scopedComputed } from './scope';
 import { readTimeline, reviseProject } from './timeline-read';
 import { heardVersions } from './landed';
@@ -27,7 +27,6 @@ import {
   type Note,
   type Quote,
   type Ref,
-  type Region,
   type Skill,
   type Template,
   type Timeline,
@@ -36,8 +35,11 @@ import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { tabComposition } from './features/history-list';
+import { keyOf, views, type Selection, type Tab } from './features/tab-views';
+export type { ElementPick, Selection, Tab } from './features/tab-views';
 import { frontAfter } from './features/tabs-gone';
-import { tsxEvent, tsxFormat } from './features/tsx-open';
+import { editOrigin, readIdentity, tsxEvent, tsxFormat, tsxState } from './features/tsx-open';
+import { leaveFront } from './features/frame-owner';
 export { tsxOpen } from './features/tsx-open';
 import { loadRows } from './features/timeline-rows';
 import { keepMessages } from './features/chat-keep';
@@ -46,11 +48,13 @@ import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
 import { availableLocales, setLocale, t as tr } from 'nsh/i18n';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
-/** A time as a timestamp: m:ss.cc (0:04.97). */
+/** A time as a timestamp: m:ss.cc (0:04.97, or -0:00.50 before an element's start). */
 export const stamp = (t: number) => {
-  const cs = Math.round(Math.max(0, t) * 100);
-  const m = Math.floor(cs / 6000);
-  return `${m}:${String(Math.floor((cs % 6000) / 100)).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+  const cs = Math.round(t * 100);
+  const neg = cs < 0;
+  const a = Math.abs(cs);
+  const m = Math.floor(a / 6000);
+  return `${neg ? '-' : ''}${m}:${String(Math.floor((a % 6000) / 100)).padStart(2, '0')}.${String(a % 100).padStart(2, '0')}`;
 };
 /** How the preview's clock counts: a timestamp, or frames. Remembered. */
 export const timeUnit = signal<'time' | 'frame'>('time');
@@ -62,15 +66,6 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = scoped<Info | null>(null);
-export type Tab = {
-  /** tsx: a composition written in TSX, by its file (compositions/<name>.tsx), read and edited by its layers' nodes. */
-  kind: 'composition' | 'asset' | 'reference' | 'media' | 'doc' | 'market' | 'tsx';
-  /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
-  name: string;
-  /** Its compare mode: the change it shows before and after (features/review.tsx openCompare), until the compare bar's ✕. */
-  compare?: import('./api').CompareView;
-  market?: { kind: string; name: string; title: string }; // the market preview tab's Hub item (features/market-preview.tsx)
-};
 export const tabs = scoped<Tab[]>([]);
 export const active = scoped(0);
 /** The composition on screen ('' when the tab shows an asset), and the asset on screen alone ('' for a composition). */
@@ -147,24 +142,12 @@ export async function restoreTo(commit: string, before = false, message?: string
   });
 }
 export const error = scoped('');
-/** A short word on what just happened (撤回了…, 引用了…), shown for a moment at the bottom of the window as a snack
- * bar: above all when it happened in another panel than the one pressed. `action` offers one step on from it
- * (撤回, 去看看). */
-export type Notice = { text: string; action?: { label: string; run: () => void } };
-export const notice = scoped<Notice | null>(null);
 /** The palette (Ctrl/⌘+K) is open: one field to find and open an asset, a composition, a panel or a Settings page. */
 export const paletteOpen = scoped(false);
 /** A reference the palette's Shift+Enter puts into the message: the composer takes it at its caret when it had the
  * focus as the palette opened, else at the end, and keeps the focus for typing on. */
 export const citing = scoped<Ref | null>(null);
-const noticeTimer = perScope(() => ({ id: undefined as ReturnType<typeof setTimeout> | undefined }));
-export function tell(text: string, action?: Notice['action'], stay = false /* until pressed or replaced */) {
-  const s = here();
-  notice.set({ text, action });
-  clearTimeout(noticeTimer().id);
-  if (!stay) noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
-}
-export { tellError } from './error-notice';
+export { notice, tell, tellError, tellOnce, type Notice } from './error-notice';
 export const mode = computed<'light' | 'dark'>(() => (colorScheme() === 'dark' ? 'dark' : 'light'));
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with
@@ -197,9 +180,8 @@ export const appearance = signal<Appearance>('system');
 /** Which key sends a chat message: Enter (Shift+Enter starts a new line), or Ctrl/⌘+Enter (Enter starts one). */
 export type SendKey = 'enter' | 'mod-enter';
 export const sendKey = signal<SendKey>('enter');
-/** How a reply shows the work it did (its thoughts and tool calls): every call on its own row ('list', the default),
- * or calls that look and calls that change folded into a group each ('groups'). An older setting ('card', 'line')
- * reads as the default. */
+/** How a reply shows the work it did (its thoughts and tool calls): every call on its own row ('list', the default), or
+ * calls that look and calls that change folded into a group each ('groups'). An older setting ('card', 'line') too. */
 export type ReplySteps = 'list' | 'groups';
 export const replySteps = signal<ReplySteps>('list');
 void Storage.getItem('moga.settings').then((v) => {
@@ -287,6 +269,8 @@ export async function loadProject() {
 }
 /** Lets go of what this window showed of its project (tabs, conversation, library), to work on project `id` ('' none). */
 export function clearProject(id: string) {
+  closeCache(here());
+  tsxEvent({ type: 'abandon' });
   batch(() => {
     for (const s of [tabs, chats, versions, examples, itemNotes] as const) s.set([]);
     for (const s of [composition, asset, reference] as const) s.set('');
@@ -312,10 +296,13 @@ export async function switchProject(id: string) {
   await s.run(loadChats);
 }
 
-export async function refresh() {
+/** Reads what is open again. `after`: the number of the last request the open TSX tab had sent when the change was
+ * heard (tsx-phase.ts `reread`), so a read it sent since is not sent twice; `tsx: false`: nothing the tab reads
+ * changed, so it is not read again. */
+export async function refresh(opts: { after?: number; tsx?: false } = {}) {
   const s = here();
   // the file may have changed (live sync, an agent, undo): read again, after any edit in flight
-  if (activeTab()?.kind === 'tsx') tsxEvent({ type: 'reread' }, s);
+  if (activeTab()?.kind === 'tsx' && opts.tsx !== false) tsxEvent({ type: 'reread', ...(opts.after !== undefined ? { after: opts.after } : {}) }, s);
   // a sound plays on its own clock as a reference video does (ops/registry/clip-timeline.ts)
   const sound = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(mediaFile()) ? { media: mediaFile() } : null;
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : sound;
@@ -331,7 +318,7 @@ export async function refresh() {
     rpc('list_media', {}, s).catch(() => []),
     subject ? rpc('list_notes', subject, s).catch(() => []) : [],
     // the timeline panel's tracks and clips, with the version a trim dragged on them is written against
-    loadRows(timelineComposition(), read.current, s),
+    loadRows(timelineComposition(), read.current, s, s.run(selection)),
   ]);
   s.run(() => {
     if (!read.current()) return;
@@ -360,15 +347,18 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
   rpc('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
-// each tab keeps where its playhead was and what was selected in it
-const views = perScope(() => new Map<string, { playhead: number; selection: Selection | null }>());
 const poster = perScope(() => ({ name: '' }));
-const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
 /** The tab in front. */
 export const activeTab = scopedComputed(() => tabs()[active()] ?? null);
 /** The composition the timeline panel shows: the one on screen, or a composition in TSX by its file's path (the operations
  * take either: ops/registry/tsx-ops.ts), whose layers open into their nodes (docs/decisions/nodes.md TB9). */
 export const timelineComposition = scopedComputed(() => composition() || (activeTab()?.kind === 'tsx' ? activeTab()!.name : ''));
+// Capture at pointer down, before a held gesture can outlive a rename or replacement.
+export function moveTarget(composition: string) {
+  if (!composition.startsWith('compositions/') || !composition.endsWith('.tsx')) return { composition };
+  const ifOrigin = editOrigin(composition);
+  return ifOrigin ? { composition, ifOrigin } : null;
+}
 function keep() {
   const cur = tabs()[active()];
   if (cur) views().set(keyOf(cur), { playhead: playhead(), selection: selection() });
@@ -376,7 +366,9 @@ function keep() {
 function show(i: number) {
   const t = tabs()[i];
   if (!t) return;
+  leaveFront(); // what the frame holds is written where it began, before another comes to the front (frame-gesture.ts)
   const v = views().get(keyOf(t));
+  const asked = tsxState().asked;
   batch(() => {
     active.set(i);
     playing.set(false);
@@ -390,18 +382,30 @@ function show(i: number) {
     mediaFile.set(t.kind === 'media' ? t.name : '');
     docItem.set(t.kind === 'doc' ? t.name : '');
     // a composition in TSX is read as its tree (features/tsx-open.ts); any other tab closes the one open
-    tsxEvent(t.kind === 'tsx' ? { type: 'open', path: t.name } : { type: 'close' });
+    tsxEvent(t.kind === 'tsx' ? { type: 'open', path: t.name, origin: t.origin } : { type: 'close' });
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
   poster().name = !v && t.kind === 'composition' ? t.name : '';
-  void refresh();
+  // a TSX tab brought forward has just asked for its file (the open above): not asked again
+  void refresh({ after: asked });
 }
+readIdentity.blocked = () => activeTab()?.unverifiedSince !== undefined;
+readIdentity.unverified = (path, unverifiedSince) => {
+  const tab = activeTab();
+  if (tab?.kind === 'tsx' && tab.name === path && !tab.origin) tabs.update((list) => list.map((x) => (x === tab ? { ...x, unverifiedSince } : x)));
+};
+readIdentity.confirm = (path, origin) => {
+  const tab = activeTab();
+  if (tab?.kind === 'tsx' && tab.name === path && tab.origin !== origin) tabs.update((list) => list.map((x) => (x === tab ? { ...x, origin } : x)));
+};
+
 /** Opens a composition or an asset in a tab, or goes to its tab when it is open already. */
 export function openTab(t: Tab) {
   keep();
   const i = tabs().findIndex((x) => keyOf(x) === keyOf(t));
   if (i >= 0) return i === active() ? undefined : show(i);
+  if (t.kind === 'tsx' && !t.origin && t.unverifiedSince === undefined) t = { ...t, origin: info()?.tsxOrigins?.[t.name] };
   tabs.set([...tabs(), t]);
   show(tabs().length - 1);
 }
@@ -445,35 +449,11 @@ export function closeTabsWhere(gone: (t: Tab) => boolean) {
 export const closeOtherTabs = (i: number) => closeTabs((j) => j === i, i);
 /** Closes the tabs to the right of tab `i`. */
 export const closeTabsRight = (i: number) => closeTabs((j) => j <= i, i);
-export const openComposition = (name: string) => openTab({ kind: 'composition', name });
 
 // ---- time
 export const playhead = scoped(0);
 export const playing = scoped(false);
 
-// ---- what a person points at: a selection on the timeline, or a circled region of a frame
-export type Selection = {
-  label: string;
-  scene?: string;
-  track?: string;
-  layer?: string;
-  t?: number;
-  from?: number;
-  to?: number;
-  region?: Region;
-  /** The region as drawn from where the drag began (a box's corners, or the lasso), in composition pixels; `region`: its box. */
-  path?: [number, number][];
-  layers?: string[];
-  /** Where a picked component is drawn, in composition pixels: the outline on the preview (several: around them all). */
-  box?: Region;
-  /** Several components picked together (shift-click): where each is drawn. */
-  boxes?: Record<string, Region>;
-  /** The elements picked, each in its own scene: a shift-click or a brush on the timeline can take them from several
-   * tracks and scenes. The preview outlines each where it is drawn on the frame shown. */
-  picks?: ElementPick[];
-} & ({ scope: 'layer'; layer: string } | { scope: 'scene'; scene: string } | { scope: 'track'; track: string } | { scope: 'composition' | 'range' | 'frame' });
-/** One element on the timeline: a layer in a scene (the same layer name can be in several scenes). */
-export type ElementPick = { scene: string; layer: string };
 export const selection = scoped<Selection | null>(null);
 /** What feedback @-mentions (kind:id); quote false: it is not quoted in the composer. */
 export type Rating = { mentions?: string[]; quote?: false; held?: boolean }; // held: for the batch hand_feedback hands over
@@ -500,25 +480,6 @@ export const draftRefs = scoped<Ref[]>([]);
 export const prefill = scoped<string | null>(null);
 /** What a starter asks the person to bring (素材, 参考视频): the composer shows a place to drop or pick files for it. */
 export const asking = scoped<string | null>(null);
-/** The words being typed, by conversation (as Tobs keeps a draft per channel): the composer that goes (a panel switched
- * to and from) or the app that closes comes back to them, chips and all. A new conversation's are its project's. */
-const typed = signal<Record<string, RichNodeJSON>>({});
-const TYPED = 'moga.typed';
-void Storage.getItem(TYPED).then((v) => {
-  try {
-    if (v) typed.set({ ...JSON.parse(v), ...typed() });
-  } catch {}
-});
-export const typedKey = () => chat()?.id ?? `new:${projectId()}`;
-export const typedOf = (key: string) => typed()[key];
-let keeping: ReturnType<typeof setTimeout> | undefined;
-/** Keeps a conversation's words (none: forgets them), written to the disk a moment after the typing stops. */
-export function keepTyped(key: string, doc: RichNodeJSON | null) {
-  const { [key]: _, ...rest } = typed();
-  typed.set(doc ? { ...rest, [key]: doc } : rest);
-  clearTimeout(keeping);
-  keeping = setTimeout(() => void Storage.setItem(TYPED, JSON.stringify(typed())), 300);
-}
 /** The skill (/name) the next message asks for: picked with / or from the library. */
 export const draftSkill = scoped('');
 /** The list of sessions is showing instead of one conversation. */

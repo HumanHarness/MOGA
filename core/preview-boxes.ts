@@ -2,6 +2,7 @@
 // §7.19, TB35): where each is drawn and what is under a point. The WebView stage answers it today (runtime/box-frame.ts);
 // the wgpu engine answers the same (Comp::boxes, Comp::hit), so the Studio's box and its gestures do not change when
 // the preview does.
+import type { Depth } from './axis-handles.ts';
 
 /** A 2D affine map [a, b, c, d, e, f]: x' = a·x + c·y + e, y' = b·x + d·y + f (CSS's and canvas's order). */
 export type Mat = [number, number, number, number, number, number];
@@ -38,6 +39,9 @@ export type PreviewBox = {
   /** A split text's units as drawn at t (moved and scaled by their looks), in the text's unit order; the engine says
    * them, the DOM stage does not. */
   units?: Quad[];
+  /** How it is seen in depth, for the axis handles (core/axis-handles.ts, #2000): the engine says it for an element a
+   * camera, or its own 50 mm lens, sees in perspective; none when flat, fixed, a line in depth, a camera or a null. */
+  depth?: Depth;
 };
 
 /** What a preview renderer answers. Times are composition seconds; points are frame pixels. */
@@ -97,4 +101,22 @@ export function boundsOf(qs: readonly Quad[]): { x0: number; y0: number; x1: num
   const xs = qs.flatMap((q) => q.map((p) => p[0])),
     ys = qs.flatMap((q) => q.map((p) => p[1]));
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** Both engine stages use the bounds for picking and keep the exact corners and coordinate spaces for editing. */
+export function drawnBoxes(boxes: PreviewBox[]) {
+  return boxes
+    .filter((b) => b.drawn ?? b.visible)
+    .map((frame) => {
+      const { x0, y0, x1, y1 } = boundsOf([frame.quad]);
+      return { id: frame.id, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, frame, within: frame.within ?? [] };
+    });
+}
+
+/** Only followed elements send their full geometry to the Studio, in drawing order. */
+export function followedBoxes(boxes: ReturnType<typeof drawnBoxes>, follow: { scene: string; layer: string }[]) {
+  return boxes.flatMap(({ id, box, frame }) => {
+    const p = follow.find((f) => f.layer === id);
+    return p ? [{ scene: p.scene, layer: id, box, frame }] : [];
+  });
 }

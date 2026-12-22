@@ -10,6 +10,9 @@ import { Button } from '../ui/button';
 import { NumberField } from '../ui/scrub';
 import { editTsx, tsxFormat, tsxState } from './tsx-open';
 import { lensPx, optics, orientationEdit, type Facing } from './tsx-transform-3d';
+import { CameraFocus } from './camera-focus';
+import { handDraft } from './hand-draft';
+import { CameraFollow } from './camera-follow';
 
 export function showSection(next: Set<string>, id: string, attr: string) {
   if (!tsxState().tree?.root[0]?.children.some((c) => c.id === id && c.tag === 'Camera')) return;
@@ -39,7 +42,13 @@ function CameraGroup(props: Values & { lens: boolean }) {
   const key = (props.lens ? '@lens/' : '@transform/') + props.node.id;
   const expanded = () => props.opened().has(key) !== props.lens;
   const names = () =>
-    props.names.filter((n) => optics.has(n) === props.lens && !['parent', 'off', 'solo', 'locked', 'motionBlurOff', 'label', 'orient'].includes(n));
+    props.names.filter(
+      (n) =>
+        optics.has(n) === props.lens &&
+        !['parent', 'off', 'solo', 'locked', 'motionBlurOff', 'label', 'orient', 'focusOn', 'follow', 'followSpring'].includes(n) &&
+        // while it follows a layer the distance is the engine's (shown under 对焦目标); a row would read the lens and write a conflict
+        !(n === 'focusDistance' && props.node.attrs.focusOn !== undefined),
+    );
   return (
     <View>
       <View class="flex-row ml-(--space-4)">
@@ -52,8 +61,9 @@ function CameraGroup(props: Values & { lens: boolean }) {
         />
       </View>
       <If when={expanded()}>
-        <If when={!props.lens}>
+        <If when={!props.lens} else={<CameraFocus node={props.node} />}>
           <CameraOrientation node={props.node} />
+          <CameraFollow node={props.node} />
         </If>
         <Each of={names().map((name) => ({ name, src: props.sources[name]! }))} key={(x) => x.name + '=' + x.src}>
           {(x: () => { name: string; src: string }) => (
@@ -111,6 +121,7 @@ function LensUnits(props: { node: TsxEl; name: string; src: string }) {
   });
   const unit = (label: string, value: number, convert: (n: number) => number) => {
     const draft = signal<number | null>(null);
+    const hand = handDraft(draft.set);
     return (
       <View class="flex-row items-center gap-(--space-1)">
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{label}</Text>
@@ -122,12 +133,12 @@ function LensUnits(props: { node: TsxEl; name: string; src: string }) {
           step={0.01}
           decimals={numberPrecision(label === '°' ? 'angle' : 'lens').decimals}
           onChange={(n) => {
-            draft.set(n);
+            hand.move(n);
             if (n > 0) holdTsx(target(), convert(n));
           }}
           onEnd={(n) => {
-            draft.set(null);
-            if (n > 0) void setTsx(target(), convert(n));
+            hand.move(n);
+            hand.release(n > 0 ? setTsx(target(), convert(n)) : Promise.resolve());
           }}
           label={label}
           testID={`camera-${props.node.id}-${label}`}

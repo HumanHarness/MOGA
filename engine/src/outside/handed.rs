@@ -21,6 +21,17 @@ enum Pixels {
     Bitmap(web_sys::ImageBitmap),
 }
 
+// The engine owns a transferred frame until the page leaves or its next frame replaces it.
+// Keep it available for a new texture in the meantime.
+#[cfg(target_arch = "wasm32")]
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        if let Self::Bitmap(bitmap) = self {
+            bitmap.close();
+        }
+    }
+}
+
 /// A page's frame as handed in.
 struct Held {
     frame: i64,
@@ -212,6 +223,18 @@ pub fn premultiply(rgba: &mut [u8]) {
     }
 }
 
+/// Premultiplied RGBA back to straight, in place, as a 2D canvas takes it ([`premultiply`] undone).
+pub fn unpremultiply(rgba: &mut [u8]) {
+    for p in rgba.as_chunks_mut::<4>().0 {
+        let a = p[3] as u32;
+        if a > 0 && a < 255 {
+            for c in &mut p[..3] {
+                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+}
+
 /// [`Handed`] as the engine's outside renderer, shared with whoever hands frames in.
 pub struct HandedRenderer(pub Rc<RefCell<Handed>>);
 
@@ -324,5 +347,22 @@ impl OutsideRenderer for HandedRenderer {
         let keep: std::collections::HashSet<String> =
             h.wanted.iter().map(|w| w.key.clone()).collect();
         h.held.retain(|k, _| keep.contains(k));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{premultiply, unpremultiply};
+
+    #[test]
+    fn unpremultiplying_undoes_premultiplying() {
+        let straight = [200u8, 100, 0, 128, 10, 20, 30, 255, 99, 99, 99, 0];
+        let mut px = straight;
+        premultiply(&mut px);
+        unpremultiply(&mut px);
+        for (got, want) in px.iter().zip(straight).take(8) {
+            assert!(got.abs_diff(want) <= 1, "{px:?} from {straight:?}");
+        }
+        assert_eq!(px[11], 0);
     }
 }

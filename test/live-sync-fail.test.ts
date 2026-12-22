@@ -129,14 +129,14 @@ test("a hello whose answer was lost, said again: the answer still says the room 
     })
   )[0]!.msg as { last?: number };
   assert.equal(second.last, 0);
-  // and a late change 1 on the socket given up is still ignored
+  // and a late change 1 on the socket given up is still ignored, and said so (a copy waiting on it numbers past it)
   assert.deepEqual(
     await core.receive('copy-0002', who, {
       t: 'change',
       seq: 1,
       changes: [{ file: 'a.json', path: ['x'], value: 9 }],
     }),
-    [],
+    [{ to: 'copy-0002', msg: { t: 'ignored', seq: 1, fence: 1 } }],
   );
 });
 

@@ -5,7 +5,7 @@
 // they are answered here by MOGA directly.
 
 /** The paths MOGA answers on this origin (sw.ts forwards the same). */
-export const FORWARD = ['/api/', '/media/', '/sites/', '/fonts/', '/baked/', '/files/', '/library/', '/reference', '/footage', '/p/', '/project/'];
+export const FORWARD = ['/api/', '/media/', '/sites/', '/fonts/', '/baked/', '/files/', '/library/', '/reference', '/footage', '/sound', '/p/', '/project/'];
 
 type Ask = { method: string; url: string; headers: Record<string, string> };
 type To = { head(status: number, headers: Record<string, string>): void; chunk(b: Uint8Array): void; end(): void };

@@ -90,7 +90,8 @@ test('a scale that makes an odd size renders cut to even sizes (0.5 of 1350 is 6
   assert.deepEqual(probe(r.out), { w: 540, h: 674, frames: 5 });
 });
 
-test('an encoder that stops fails the render at once with what it said, not after a 120 s wait', async () => {
+const standIn = { skip: process.platform === 'win32' && 'the stand-in ffmpeg is a script with a #! line' };
+test('an encoder that stops fails the render at once with what it said, not after a 120 s wait', standIn, async () => {
   // Give the encoder a full-size frame immediately, even under load. The
   // deadline measures its refusal while the remaining frames are in flight.
   await run('render', { composition: 'teaser', from: 0, to: '1f', out: 'out/first-frame.mp4' });

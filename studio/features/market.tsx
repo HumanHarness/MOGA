@@ -8,7 +8,13 @@
 // favorites), so it works signed out. A card's cover or title opens it over the list: a package's page
 // (market-detail.tsx: its items, each to open in turn) or an item's (market-item-detail.tsx: playing, large). Its rail
 // switch opens it straight away, where the library's 在线 section is a scope switch away.
-import { cleanup, Scroll, signal, Text, View, type JSX } from 'nsh';
+import { batch, cleanup, Scroll, signal, Text, untracked, View, type JSX } from 'nsh';
+import { backMarket, marketRequests, routedItem, visitHome, type MarketRoute } from '../../core/home-link.ts';
+import { rpc } from '../api';
+import { ask } from '../query';
+import { here } from '../scope';
+import { tell } from '../store';
+import { homePage, marketRoute, restoreHome } from './home-nav';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -35,7 +41,9 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
   // what is typed, and what was searched for: Enter searches, and a field cleared goes back to every package
   const typed = signal('');
   const query = signal('');
-  const filter = signal<PackageFilter>('all');
+  const page = props.page ? homePage() : null;
+  const w = here();
+  const filter = signal<PackageFilter>(page ? marketRoute().get().filter : 'all');
   /** the order picked, or 我的收藏 (mine) */
   const sort = signal<HubSort | 'mine'>('hot');
   /** the order the list is in: signed out, 我的收藏 has nobody's to list, so 热门 (picked again on signing in) */
@@ -44,23 +52,106 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
   const tag = signal('');
   // the package whose page covers the list (which keeps its scroll underneath), and the item over that
   const open = signal<HubCard | null>(null);
-  const item = signal<HubItem | null>(null);
+  type Detail = { id: number; item: HubItem; retire?: () => void };
+  let activeDetail: Detail | undefined;
+  let serial = 0;
+  const details = signal<Detail[]>([]);
+  const release = (id: number) => details.set(untracked(details).filter((d) => d.id !== id));
+  const showItem = (next: HubItem | null) => {
+    const previous = activeDetail;
+    activeDetail = undefined;
+    if (previous?.retire) previous.retire();
+    else if (previous) release(previous.id);
+    if (!next) return;
+    activeDetail = { id: ++serial, item: next };
+    details.set([...untracked(details), activeDetail]);
+  };
   /** the list an item was opened from: its 导入 there marks it here too */
   const itemFrom = signal<ReturnType<typeof useItems> | null>(null);
   const favs = () => sorted() === 'mine';
   const order = (): HubSort => (favs() ? 'hot' : (sorted() as HubSort));
-  const o = useOnline({ q: query, sort: order, favs, kind: filter, tag, open, enter: props.enter });
+  const nextRequest = marketRequests();
+  const visit = (route: MarketRoute, replace = false) => {
+    if (!page) return;
+    visitHome(page, route, replace);
+    marketRoute(w).set(route);
+  };
+  const showPackage = (c: HubCard) => {
+    showItem(null);
+    open.set(c);
+    visit({ filter: filter(), pack: c.name });
+  };
+  const back = page
+    ? () => {
+        const before = page.location.href;
+        backMarket(page);
+        if (page.location.href !== before) restoreHome();
+      }
+    : undefined;
+  const o = useOnline({ q: query, sort: order, favs, kind: filter, tag, open: { set: showPackage }, enter: props.enter });
   const itemChip = () => isMediaFilter(filter()) || isItemFilter(filter());
   // one kind of item under its chip; under 全部, what a search finds of every kind after the packages
   const listed = (): ItemsFilter | null => (favs() ? null : itemChip() ? (filter() as ItemsFilter) : filter() === 'all' && query() ? 'any' : null);
-  const openItem = (from: ReturnType<typeof useItems> | null) => (i: HubItem) => (itemFrom.set(from), item.set(i));
+  const openItem = (from: ReturnType<typeof useItems> | null) => (i: HubItem) => {
+    itemFrom.set(from);
+    showItem(i);
+    visit({ filter: filter(), pack: i.package.name, item: { kind: i.kind, name: i.name } });
+  };
   const m = useItems({ q: query, filter: listed, sort: order, onOpen: (i) => openItem(m)(i) });
+  if (page) {
+    cleanup(() => {
+      nextRequest();
+    });
+    const unsubscribe = marketRoute(w).listen((route) => {
+      const active = nextRequest();
+      untracked(() => {
+        if (route.filter !== filter()) {
+          filter.set(route.filter);
+          tag.set('');
+        }
+        const { pack, item: target } = route;
+        const current = activeDetail?.item;
+        if (target && current && current.package.name === pack && current.kind === target.kind && current.name === target.name) return;
+        stopSound();
+        showItem(null);
+        itemFrom.set(null);
+        if (open()?.name !== pack) open.set(null);
+        if (!pack || (!target && open())) return;
+        const missing = (card?: HubCard) => {
+          tell(tr('market.empty'));
+          open.set(card ?? null);
+          visit({ filter: route.filter, ...(card ? { pack } : {}) }, true);
+        };
+        void ask(['hub_info', pack], () => rpc('hub_info', { name: pack }, w)).then(
+          (card) => {
+            if (!active() || w.closed) return;
+            w.run(() =>
+              batch(() => {
+                if (card.name !== pack) return missing();
+                if (!target) return open.set(card);
+                const match = routedItem(route, card);
+                if (!match) return missing(card);
+                const whole = card.kind === 'source' || card.kind === 'component';
+                showItem({ ...(whole ? { previews: card.previews } : {}), ...match, package: card, whole, ...(whole ? { imported: !!card.imported } : {}) });
+              }),
+            );
+          },
+          () => {
+            if (active() && !w.closed) w.run(() => missing());
+          },
+        );
+      });
+    });
+    cleanup(unsubscribe);
+  }
   const type = (v: string) => {
     typed.set(v);
     if (!v.trim() && query()) query.set('');
   };
   const pick = (f: PackageFilter) => {
+    open.set(null);
     filter.set(f);
+    visit({ filter: f });
     tag.set('');
     stopSound();
   };
@@ -176,11 +267,26 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
           o={o}
           open={open}
           onItem={openItem(null)}
+          onBack={back}
           onTag={(t) => (pick(filter() === 'project' || filter() === 'bundle' ? filter() : 'all'), tag.set(t))}
           page={props.page}
         />
       ) : null}
-      {item() ? <MarketItemDetail item={item} from={itemFrom() ?? undefined} onPackage={(c) => open.set(c)} page={props.page} /> : null}
+      <Each of={details()} key={(d) => d.id}>
+        {(entry) => (
+          <MarketItemDetail
+            item={entry().item}
+            from={itemFrom() ?? undefined}
+            onPackage={showPackage}
+            onBack={back ?? (() => showItem(null))}
+            register={(retire) => {
+              entry().retire = retire;
+            }}
+            onClose={() => release(entry().id)}
+            page={props.page}
+          />
+        )}
+      </Each>
     </View>
   );
 }

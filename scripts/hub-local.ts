@@ -1,5 +1,7 @@
-// MOGA Hub on this computer, with the example components (examples/components) published to it, previews and all.
-// node scripts/hub-local.ts [--port 8788] [--sign-in-as <name>] [--projects]; then run the Studio or `moga` with
+// MOGA Hub on this computer, with the example components (examples/components, 0.x: listed for MOGAs before 1.0) and
+// two official packs as shared layers (callouts, data-motion: the 图层 chip, docs/decisions/hub.md#shared-layers)
+// published to it, previews and all.
+// node scripts/hub-local.ts [--port 8788] [--sign-in-as <name>] [--projects] [--no-covers]; then run the Studio or `moga` with
 // MOGA_HUB_URL=http://127.0.0.1:8788 (MOGA_BETA_URL: where it checks invite passes). --sign-in-as answers sign-in without a browser, as that person. --projects also
 // publishes the official samples (@moga/sample, @moga/sample-en: scripts/sample-package.ts) and two example projects to
 // the Marketplace as MOGA's own project packages, covers and all.
@@ -11,6 +13,7 @@ import { createContext } from '../ops/context.ts';
 import { REPO } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { SAMPLES } from './sample-package.ts';
+import { PACKS, sourcePackage } from './official-package.ts';
 
 const at = process.argv.indexOf('--port');
 const port = at > 0 ? Number(process.argv[at + 1]) : 8788;
@@ -33,6 +36,11 @@ const ctx = createContext(dir);
 for (const tag of fs.readdirSync(path.join(dir, 'components')).sort()) {
   const r = (await registry.run('hub_publish', { tag, version: '1.0.0', name: `@moga/${tag}` }, ctx)) as { name: string; warnings?: string[] };
   console.log(`published ${r.name}${r.warnings?.length ? ` (${r.warnings.join('; ')})` : ''}`);
+}
+// shared layers: each component of an official pack in the engine's format is one (--no-covers: without drawing them)
+for (const id of ['callouts', 'data-motion']) {
+  const pack = PACKS[id]!;
+  await sourcePackage(pack, path.join(REPO, 'engine/library', pack.folder), '2.0.0', true, [], { covers: !process.argv.includes('--no-covers') });
 }
 if (process.argv.includes('--projects')) {
   // the official samples first (the start screen pins one), then other example projects

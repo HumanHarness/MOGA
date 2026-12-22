@@ -3,6 +3,7 @@
   Access-Control-Allow-Origin: *
 /engine/*
   Cache-Control: public, max-age=31536000, immutable
+  Access-Control-Allow-Origin: *
 /sw.js
   Cache-Control: no-cache
 /version.json

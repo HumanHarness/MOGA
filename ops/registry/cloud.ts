@@ -5,6 +5,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import * as cloud from '../cloud.ts';
 import { RENDER_ANYWHERE, RENDER_OPERATIONS } from './cloud-renders.ts';
 import * as sync from '../cloud-sync.ts';
+import { syncOverview } from '../sync-state.ts';
 import * as live from '../live-sync.ts';
 import { reportTo } from '../download.ts';
 import { ORG_OPERATIONS } from './orgs.ts';
@@ -27,6 +28,7 @@ export const ACCOUNT_ANYWHERE = [
   'e2ee_setup',
   'e2ee_unlock',
   'hub_plan',
+  'hub_org_ending',
   ...RENDER_ANYWHERE,
 ];
 
@@ -37,7 +39,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'For a TSX mapping give composition, element and attr. For 2–4 saved versions give only compare and optional t. Pin each version for replay in chat. A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): desktop opens it in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition, asset or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. The project is remembered as opened, so the app finds it.',
+      'For a TSX mapping give composition, element and attr. For 2–4 saved versions give only compare and optional t: it answers the versions it pinned (compare), which chat replays; files a chat turn wrote so far are saved first. A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): desktop opens it in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition, asset or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. The project is remembered as opened, so the app finds it.',
     input: {
       type: 'object',
       properties: {
@@ -73,7 +75,9 @@ export const CLOUD_OPERATIONS: Operation[] = [
         diff: diff ? (diff.length > 1 ? { from: diff[0]!, to: diff[1]! } : { to: diff[0]! }) : undefined,
         t: typeof i.t === 'number' ? i.t : undefined,
       };
-      return placeLinks(place, process.env.MOGA_WEB_URL || WEB_APP);
+      // a comparison answers the versions it pinned (a saved composition's, a branch's head) beside its links, so a
+      // conversation keeps them with the call and reopens exactly those (studio/features/call-touches.ts comparisonsOf)
+      return { ...placeLinks(place, process.env.MOGA_WEB_URL || WEB_APP), ...(compare ? { compare } : {}) };
     },
   },
   rpcOperation('cloud_save', {
@@ -102,9 +106,17 @@ export const CLOUD_OPERATIONS: Operation[] = [
   rpcOperation('cloud_sync_status', {
     fr: 'FR1',
     description:
-      "Whether auto sync is on for this computer (auto) and you are signed in (signedIn), this project's cloud project and the snapshot it last matched, and its last sync (last: state current, saved, pulled, conflict or error, at, theirs: the other computer's newer save when both changed, error), and whether a sync of it is running now (syncing). With auto on, MOGA saves each project it works on to the cloud when it changes and takes in another computer's saves when nothing changed here; when both changed it stops and records a conflict, settled by cloud_pull (opens the cloud's beside this one) or cloud_save force (keeps this one).",
+      "Whether auto sync is on for this computer (auto) and you are signed in (signedIn), this project's cloud project and the snapshot it last matched, and its last sync (last: state current, saved, pulled, conflict or error, at, theirs: the other computer's newer save when both changed, error), and whether a sync of it is running now (syncing). With auto on, MOGA saves each project it works on to the cloud when it changes and takes in another computer's saves when nothing changed here; when both changed it stops and records a conflict, settled by cloud_pull (opens the cloud's beside this one) or cloud_save force (keeps this one). In the web version only, local says what of the project is kept in the browser's storage: state stored (all of it), pending (writes still in progress), unsaved (storage, full, refused some writes, so they are only in this tab: files, this project's, relative to it; elsewhere, how many in other projects or the MOGA home) or memory (the tab could not open browser storage at its start and stores nothing this visit; why: the error's name); lost lists the projects the browser cleared, since the last visit or under the open tab, each {name, room?: its cloud project, which still has it; maybeOpen?: cleared while this tab was open, so another tab of this site may still have it open and save it again}.",
     run: (ctx) => sync.syncStatus(ctx.project.dir),
   }),
+  {
+    name: 'sync_state',
+    fr: 'FR1',
+    description:
+      "Whether this project's changes reached the cloud, for an agent to read before it says so (#2051): state, one word (local, signed-out, conflict, deleted, elsewhere, error, read-only, offline, paused, joining, moving, full, held, locked, unconfirmed, pending, review, synced); review: local paths to files whose writer could not be verified after an interrupted request, kept for the person to inspect before restoring; pending: files saved here and not sent yet; locked: media of an end-to-end encrypted project that waits, unsent, for this device to be unlocked (e2ee_unlock); unconfirmed: files of a change sent whose answer is not heard yet (checked with the room on reconnect, never sent twice); held: files not whole here, with why; moving: media going up or down; error: a code, or other; overwritten: values one device's edits replaced on another; dropped: edits that had no place left (another device deleted or moved what they changed; files copied under .moga/dropped/); undoSkipped: the latest 20 undos and redos since this copy started that did not take because another device had changed those values since (the same list on every read, not new each time), each {file, at?: the element's path of ids or a JSON path}, their values still in the version history; next: what the person can do, or that nothing is needed. Relative project paths only, no device names or error text. It only reads: every action it names is the person's.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => syncOverview(sync.syncStatus(ctx.project.dir)),
+  },
   rpcOperation('set_cloud_sync', {
     writes: true,
     idempotent: true,
@@ -127,8 +139,8 @@ export const CLOUD_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      "Put back the values overwritten when a copy came back online (docs/decisions/sync.md#offline): live_sync_status says over { n, by, mine } when edits made away overwrote newer values another device set meanwhile (mine: false), or another device's did that to this one's (mine: true). This writes those values back as an edit here, which syncs like any other. Answers the files written.",
-    run: (ctx) => live.restoreOverwritten(ctx.project.dir),
+      "Put back the values overwritten when a copy came back online or two copies changed one value at once (docs/decisions/sync.md#offline): live_sync_status says over { n, by, mine } when edits made away overwrote newer values another device set meanwhile (mine: false), or another device's did that to this one's (mine: true), and lists every value the room keeps to put back under kept (id, file, path, by, replacedBy), for 30 days, after a restart and on any device. With no id this puts back exactly what over counts, one way only (over.ids, and any it said that the room did not keep); id or ids puts back those. A keyframe curve brings back only its own stretches, keeping the other side's elsewhere. This writes them back as an edit here, which syncs like any other. Answers the files written.",
+    run: (ctx, i) => live.restoreOverwritten(ctx.project.dir, i.ids ?? i.id),
   }),
   rpcOperation('live_sync_seen', {
     writes: true,
@@ -142,14 +154,14 @@ export const CLOUD_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Start live sync asking the room again after it stopped: a project offline for 10 minutes stops reconnecting on its own (live_sync_status says paused), so a Hub that cannot be reached costs nothing. Answers the status.',
+      'After sync/copy_busy, close the other process syncing this copy and reconnect manually. Start live sync asking the room again after it stopped: a project offline for 10 minutes stops reconnecting on its own (live_sync_status says paused), so a Hub that cannot be reached costs nothing; and a copy the room turned away (state error, code sync/access_ended: the person was let go of the organization) asks again at once, for when the person was added back (it also asks again by itself, at most every 10 minutes). Edits made meanwhile stay here and sync once it is let in. Answers the status.',
     run: (ctx) => live.reconnectLiveSync(ctx.project.dir),
   }),
   {
     name: 'live_sync_status',
     fr: 'FR1',
     description:
-      "How this project's live sync is doing: off, or its room, state (connecting, live, offline, error) and revision; joining while this copy is still getting the project.",
+      "How this project's live sync is doing: off, or its room, state (connecting, live, offline, error) and revision; joining while this copy is still getting the project. dropped counts edits made here that had no place left (another device deleted or renamed what they changed, mostly while this one was offline), and aside names the files they were in, copied as they were here under .moga/dropped/<rev>/ (not synced); undoSkipped names the latest undos and redos the room skipped because another device had written those values since ({file, at?, rev}; not counted in dropped, nothing kept aside: the values are in the version history); over and kept say which values one device's edits replaced on another (live_sync_restore puts them back).",
     input: { type: 'object', properties: {} },
     run: (ctx) => live.liveSyncStatus(ctx.project.dir),
   },

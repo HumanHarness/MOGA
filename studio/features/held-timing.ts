@@ -1,19 +1,19 @@
 // A clip's edge held under the hand on the timeline panel (timeline-panel.tsx): the `edge` adapter of held-value.ts. While
-// it is dragged the panel, preview and playhead move (the playhead to the frame at that edge, so the stage shows where the
-// clip will start or end; the panel puts it back when let go); letting go writes one trim_elements, against the version
+// it is dragged the panel and preview show the trim. The playhead follows the edge only when enabled.
+// Letting go writes one trim_elements, against the version
 // the rows were read at, so a change made meanwhile elsewhere is refused and said, never written over. The rows keep the
 // dragged edge until they have read the trim back. Modelled in formal/timeline-held/TimelineHeld.tla.
 // A clip's body dragged moves it the same way (`move`): drawn over (and, in a track composition, onto the track under
-// the hand) while held, one move_elements when let go.
+// the hand, or a new track on the line between two) while held, one move_elements when let go.
 // Design: docs/decisions/timeline.md#held.
 import { untracked } from 'nsh';
 import { rpc } from '../api';
-import { playhead, refresh, tell } from '../store';
+import { edgePreview } from './timeline-edge-follow';
+import { refresh, tell } from '../store';
 import { here, scoped } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
-import { tuneAll, untune } from './preview-stage';
+import { held, picture, type Adapter, type Overrides } from './held-stage';
 import { errorWords } from './error-words';
+import { landWithRows } from './timeline-rows';
 
 /** A clip's edge being dragged: which clip and edge, where that edge was, and the version of the rows it was pressed on. */
 /** `ripple` (track compositions): what comes after moves with the edge (Ctrl/⌘ held, or the magnetic main track). */
@@ -27,19 +27,19 @@ const frameOf = (t: number, fps: number) => Math.round(t * fps + 1e-9);
 
 export function edgeHeld(d: EdgeDrag): Adapter {
   const w = here();
+  const preview = edgePreview(w);
   const show = (at: number | null) => w.run(() => edgeDraft.set(at === null ? null : { element: d.element, edge: d.edge, at }));
-  return {
+  return picture({
     key: `${d.edge}:${d.element}`,
-    frame: 'tuned',
     doc: () => d.at,
-    draw: (to) => {
+    draw: (to): Overrides => {
       show(Number(to));
       const by = frameOf(Number(to), d.fps) - frameOf(d.at, d.fps);
-      w.run(() => tuneAll(by ? { $timeline: { edit: 'trim', elements: [d.element], edge: d.edge, by, ripple: d.ripple } } : {}));
-      // the stage shows the frame at that edge: the first the clip will show, or its last
-      w.run(() => playhead.set(Math.max(0, d.edge === 'head' ? Number(to) : Number(to) - 1 / d.fps)));
+      preview.draw(d, Number(to));
+      return by ? { $timeline: { edit: 'trim', elements: [d.element], edge: d.edge, by, ripple: d.ripple } } : {};
     },
     write: (to) => {
+      preview.end(d);
       const by = frameOf(Number(to), d.fps) - frameOf(d.at, d.fps);
       if (!by) return Promise.resolve(true);
       return rpc(
@@ -62,20 +62,16 @@ export function edgeHeld(d: EdgeDrag): Adapter {
       );
     },
     // the rows keep the dragged edge until they have read the trim back
-    settle: async (written) => {
-      const drawn = w.run(() => untune(written));
-      if (await written.catch(() => false)) await w.run(refresh);
-      await drawn;
-    },
+    refresh,
     drop: (v) => {
       const now = w.run(() => untracked(edgeDraft));
       if (now?.element === d.element && now.edge === d.edge && now.at === v) show(null);
     },
     undraw: () => {
+      preview.end(d);
       show(null);
-      void w.run(() => untune());
     },
-  };
+  });
 }
 
 /** The edge moved under the hand to `to` (seconds on the composition's clock): drawn, nothing written. */
@@ -90,18 +86,47 @@ export const cancelEdge = (d: EdgeDrag) => held().cancel(edgeHeld(d).key);
  * stopped against its neighbours, so it covers nothing). */
 /** A clip being dragged: which clip (or a group layer's bar, its `members` moving with it), and the rows it was read
  * from. */
-export type MoveDrag = { composition: string; element: string; members?: string[]; start: number; fps: number; version: string | null; tracks: boolean };
+export type MoveDrag = {
+  composition: string;
+  ifOrigin?: string;
+  element: string;
+  members?: string[];
+  start: number;
+  fps: number;
+  version: string | null;
+  tracks: boolean;
+};
 
 /** Where a clip is held: `by` seconds along, and onto `track` (null: its own), drawn `dy` points down to that lane: in a
  * track composition a track, pushing what it lands on later (insert, Ctrl/⌘ held); in a layer composition the row of
  * that element, which it takes in draw order (move_elements row). */
-export type MoveTo = { by: number; track: string | null; dy: number; insert?: boolean };
+export type MoveTo = {
+  by: number;
+  track: string | null;
+  dy: number;
+  insert?: boolean;
+  /** It takes out what it lands on, trimming what it covers in part (the upper half of a clip, timeline-halves.ts). */
+  overwrite?: boolean;
+  /** A new track at this place (counted from the bottom) takes it, drawn as a line `line` points down the lanes. */
+  newTrack?: number;
+  line?: number;
+  /** It closes the gap it leaves (move_elements ripple): off the magnetic main track, or, with insert, taken out and
+   * spliced back in on its own track (the lower half of a clip, timeline-halves.ts). */
+  ripple?: boolean;
+};
 
 /** Where a clip is drawn while it is held or being written, from where the document has it; null: where it is. */
 export const moveDraft = scoped<({ element: string; members?: string[] } & MoveTo) | null>(null);
 
 const STAY: MoveTo = { by: 0, track: null, dy: 0 };
-const same = (a: MoveTo, b: MoveTo) => a.by === b.by && a.track === b.track && a.dy === b.dy && !!a.insert === !!b.insert;
+const same = (a: MoveTo, b: MoveTo) =>
+  a.by === b.by &&
+  a.track === b.track &&
+  a.dy === b.dy &&
+  !!a.insert === !!b.insert &&
+  !!a.overwrite === !!b.overwrite &&
+  a.newTrack === b.newTrack &&
+  !!a.ripple === !!b.ripple;
 
 /** The `move` adapter: the clip drawn that far over (and onto that track) while held, one move_elements by whole frames
  * when let go, the rows keeping it there until they have read the move back. The playhead stays where it is. */
@@ -109,67 +134,67 @@ export function moveHeld(d: MoveDrag): Adapter {
   const w = here();
   const show = (to: MoveTo | null) =>
     w.run(() => moveDraft.set(to === null ? null : { element: d.element, ...(d.members ? { members: d.members } : {}), ...to }));
-  return {
+  const drop = (v: unknown) => {
+    const now = w.run(() => untracked(moveDraft));
+    if (now?.element === d.element && same(now, v as MoveTo)) show(null);
+  };
+  return picture({
     key: `move:${d.element}`,
-    frame: 'tuned',
     doc: () => STAY,
-    draw: (to) => {
+    draw: (to): Overrides => {
       const move = to as MoveTo;
       show(move);
       const by = frameOf(move.by, d.fps);
-      w.run(() =>
-        tuneAll(
-          by || move.track
-            ? {
-                $timeline: {
-                  edit: 'move',
-                  elements: d.members ?? [d.element],
-                  by,
-                  ...(move.track ? (d.tracks ? { track: move.track } : { row: move.track }) : {}),
-                  insert: d.tracks && move.insert,
-                },
-              }
-            : {},
-        ),
-      );
+      return by || move.track || move.newTrack !== undefined
+        ? {
+            $timeline: {
+              edit: 'move',
+              elements: d.members ?? [d.element],
+              by,
+              ...(move.track ? (d.tracks ? { track: move.track } : { row: move.track }) : {}),
+              ...(d.tracks && move.newTrack !== undefined ? { new_track: move.newTrack } : {}),
+              insert: d.tracks && move.insert,
+              overwrite: d.tracks && move.overwrite,
+              ripple: d.tracks && move.ripple,
+            },
+          }
+        : {};
     },
     write: (to) => {
-      const { by, track, insert } = to as MoveTo;
+      const { by, track, insert, overwrite, newTrack, ripple } = to as MoveTo;
       const frames = frameOf(by, d.fps);
-      if (!frames && !track) return Promise.resolve(true);
+      const fresh = d.tracks && newTrack !== undefined;
+      if (!frames && !track && !fresh) return Promise.resolve(true);
       return rpc(
         'move_elements',
         {
           composition: d.composition,
+          ...(d.ifOrigin ? { ifOrigin: d.ifOrigin } : {}),
           elements: d.members ?? [d.element],
           by: frames,
           ...(track ? (d.tracks ? { track } : { row: track }) : {}),
+          ...(fresh ? { new_track: newTrack } : {}),
           ...(d.tracks && insert ? { insert: true } : {}),
+          ...(d.tracks && overwrite && !insert ? { overwrite: true } : {}),
+          ...(d.tracks && ripple && (track || fresh || insert) ? { ripple: true } : {}),
           ...(d.version ? { base: d.version } : {}),
         },
         w,
       ).then(
-        () => true,
+        // `by` and `dy` are from where the rows had it: over rows that have the move they would move it again
+        () => (landWithRows(() => drop(to), w), true),
         (e: unknown) => {
           w.run(() => tell(errorWords(e)));
           return false;
         },
       );
     },
-    settle: async (written) => {
-      const drawn = w.run(() => untune(written));
-      if (await written.catch(() => false)) await w.run(refresh);
-      await drawn;
-    },
-    drop: (v) => {
-      const now = w.run(() => untracked(moveDraft));
-      if (now?.element === d.element && same(now, v as MoveTo)) show(null);
-    },
+    refresh,
+    drop,
     undraw: () => {
       show(null);
-      void w.run(() => untune());
     },
-  };
+  });
 }
 
 /** The clip moved under the hand: drawn, nothing written. */
@@ -190,14 +215,13 @@ export const slipDraft = scoped<{ element: string; by: number } | null>(null);
 export function slipHeld(d: SlipDrag): Adapter {
   const w = here();
   const show = (by: number | null) => w.run(() => slipDraft.set(by === null ? null : { element: d.element, by }));
-  return {
+  return picture({
     key: `slip:${d.element}`,
-    frame: 'tuned',
     doc: () => 0,
-    draw: (v) => {
+    draw: (v): Overrides => {
       show(Number(v));
       const by = frameOf(Number(v), d.fps);
-      w.run(() => tuneAll(by ? { $timeline: { edit: 'slip', elements: [d.element], by } } : {}));
+      return by ? { $timeline: { edit: 'slip', elements: [d.element], by } } : {};
     },
     write: (by) => {
       const frames = frameOf(by as number, d.fps);
@@ -210,20 +234,15 @@ export function slipHeld(d: SlipDrag): Adapter {
         },
       );
     },
-    settle: async (written) => {
-      const drawn = w.run(() => untune(written));
-      if (await written.catch(() => false)) await w.run(refresh);
-      await drawn;
-    },
+    refresh,
     drop: (v) => {
       const now = w.run(() => untracked(slipDraft));
       if (now?.element === d.element && now.by === v) show(null);
     },
     undraw: () => {
       show(null);
-      void w.run(() => untune());
     },
-  };
+  });
 }
 
 /** The clip slipped under the hand: drawn, nothing written. */
@@ -232,45 +251,3 @@ export const holdSlip = (d: SlipDrag, by: number) => held().hold(slipHeld(d), by
 export const dropSlip = (d: SlipDrag) => held().commit(slipHeld(d).key);
 /** The slip given up. */
 export const cancelSlip = (d: SlipDrag) => held().cancel(slipHeld(d).key);
-
-/** A field whose preview changes the source of a frame, with the same handoff as a timeline drag. */
-export function heldField<T>(
-  key: string,
-  read: () => T,
-  show: (v: T | null) => void,
-  over: (v: T) => Record<string, Record<string, unknown>>,
-  save: (v: T) => Promise<boolean>,
-) {
-  const w = here();
-  const adapter = (): Adapter => {
-    const from = read();
-    return {
-      key,
-      frame: 'tuned',
-      doc: () => from,
-      draw: (v) =>
-        w.run(() => {
-          show(v as T);
-          tuneAll(over(v as T));
-        }),
-      write: (v) => w.run(() => save(v as T)),
-      settle: (written) => w.run(() => untune(written)),
-      drop: () => w.run(() => show(null)),
-      undraw: () =>
-        w.run(() => {
-          show(null);
-          void untune();
-        }),
-    };
-  };
-  const move = (v: T) => held().hold(adapter(), v);
-  return {
-    move,
-    commit: () => held().commit(key),
-    end: (v: T) => {
-      move(v);
-      return held().commit(key);
-    },
-    cancel: () => held().cancel(key),
-  };
-}

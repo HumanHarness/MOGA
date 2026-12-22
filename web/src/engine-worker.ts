@@ -3,7 +3,8 @@
 // browser storage a range at a time instead of being held in memory. The page (boot.ts) starts it and hands it each
 // request the service worker forwards, with the port its answer streams back on. What needs a document (a stage in an
 // iframe, sound decoded by Web Audio) the worker asks the page for (stage-remote.ts, export.ts).
-//   page → { moga: 'start', search, settings, app? }                     ← { moga: 'started', fresh, hubUrl } or { moga: 'failed', error }
+//   page → { moga: 'start', search, settings, app?, kept? }              ← { moga: 'started', fresh, hubUrl } or { moga: 'failed', error }
+//                                                                    ← { moga: 'local', unsaved, kept? } as either changes (local-copy.ts)
 //   page → { moga: 'request', method, url, headers, body? } + port    the answer streams on the port, as boot.ts did
 //   page → { moga: 'settings', settings }                            the Studio's settings changed (its language)
 //   page → { moga: 'log', entry }                                    a line the page logged
@@ -11,7 +12,7 @@
 import './worker-globals.ts';
 import { start, contextOf, registry } from './moga.ts';
 import { server } from './serve.ts';
-import { flush, PROJECT, resumeMirror } from './store.ts';
+import { local, PROJECT, resumeMirror } from './store.ts';
 import { log, setSource, type Entry } from '../../core/log.ts';
 import { startAnalytics } from '../../ops/analytics.ts';
 import { channel } from './rpc.ts';
@@ -22,9 +23,12 @@ import { setSettings } from './words.ts';
 
 const me = globalThis as unknown as DedicatedWorkerGlobalScope;
 type Ask = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
-type Start = { moga: 'start'; search: string; settings: string | null; app?: boolean };
+type Start = { moga: 'start'; search: string; settings: string | null; app?: boolean; kept?: string | null };
 
 setPage(channel(me));
+// whether a change is only in the tab, and the mark of what storage keeps: the page asks before the tab closes, and
+// keeps the mark (leave-guard.ts)
+local.onChange((h) => me.postMessage({ moga: 'local', ...h }));
 let handle: ReturnType<typeof server> | null = null;
 const early: MessageEvent[] = [];
 
@@ -46,7 +50,7 @@ me.addEventListener('message', (e: MessageEvent) => {
 async function boot(d: Start) {
   try {
     setSettings(d.settings);
-    const r = await start(() => {}, { search: d.search, app: d.app });
+    const r = await start(() => {}, { search: d.search, app: d.app, kept: d.kept });
     // the phone app's engine page (engine.ts) logs as the app, which sends its own analytics
     setSource(d.app ? 'app' : 'web');
     if (d.app) {
@@ -76,11 +80,7 @@ function answer(e: MessageEvent) {
     {
       head: (status, headers) => port.postMessage({ head: [status, headers] }),
       chunk: (b) => port.postMessage({ chunk: b }),
-      end: () => {
-        port.postMessage({ end: true });
-        // what the request wrote (a provider's key, a chat) is in browser storage before the next one
-        void flush();
-      },
+      end: () => port.postMessage({ end: true }),
     },
     closed.signal,
   );

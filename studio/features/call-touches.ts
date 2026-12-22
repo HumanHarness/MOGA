@@ -6,7 +6,8 @@
 // What it reads of a call and of the change list's units (api.ts ToolCall, Unit): kept here so the tests run it in Node.
 import type { ComparisonSource } from '../../core/history.ts';
 
-export type ToolCall = { name: string; input?: unknown; ok?: boolean };
+/** result: what of its answer the reply kept (agent/results.ts keptResult), a comparison link's pinned versions. */
+export type ToolCall = { name: string; input?: unknown; ok?: boolean; result?: unknown };
 export type Unit = { kind: string; composition?: string; layer?: string; status: 'added' | 'removed' | 'changed' };
 
 export type TouchKind = 'read' | 'added' | 'edited' | 'removed';
@@ -46,7 +47,7 @@ const ADDS = new Set(['add_code', 'add_sound', 'add_adjustment', 'nest_compositi
 /** Operations that may change elements they do not name (a whole composition written, a script run, an element added
  * without an id given): what changed in their composition that no other call of the reply names is theirs. */
 const WHOLE = new Set(
-  'put_composition patch_composition edit_elements new_composition add_code add_sound add_adjustment nest_composition paste_elements add_camera add_null move_camera look_at'.split(
+  'put_composition patch_composition edit_elements new_composition add_code add_sound add_captions add_adjustment nest_composition paste_elements add_camera add_null move_camera look_at'.split(
     ' ',
   ),
 );
@@ -57,8 +58,9 @@ const NAMING = new Set(['edit_elements', 'patch_composition']);
 export function callsOf(c: ToolCall): ToolCall[] {
   if (opName(c.name) !== 'run') return [c];
   const i = rec(c.input);
-  const list = Array.isArray(i.calls) ? i.calls : i.name ? [i] : [];
-  return list.map((x) => ({ name: str(rec(x).name), input: rec(x).input ?? {}, ok: rec(x).ok === false ? false : c.ok }));
+  if (Array.isArray(i.calls)) return i.calls.map((x) => ({ name: str(rec(x).name), input: rec(x).input ?? {}, ok: rec(x).ok === false ? false : c.ok }));
+  // one operation run by name: the answer is its own
+  return i.name ? [{ name: str(i.name), input: i.input ?? {}, ok: c.ok, ...(c.result === undefined ? {} : { result: c.result }) }] : [];
 }
 
 /** A chip replays a successful reference in this project, never the execution of the tool. */
@@ -87,14 +89,17 @@ export function placesOf(tools: ToolCall[]) {
   return out;
 }
 
-/** A reply keeps tool inputs, not their results. Only explicitly pinned sources can be reopened:
- * omitted versions and "now" would show different work later. A failed batch may have stopped early. */
+/** Only pinned sources can be reopened: omitted versions and "now" would show different work later. A reply keeps
+ * tool inputs and, of a comparison link, the versions its answer pinned (the input may leave them to the server: a
+ * saved composition's version, a branch's head), which are preferred. A failed batch may have stopped early. */
 export function comparisonsOf(tools: ToolCall[]) {
   const out: { compare: ComparisonSource[]; t?: number }[] = [];
   for (const c of tools.flatMap(callsOf)) {
     if (c.ok !== true || !['link', 'show_in_studio'].includes(opName(c.name))) continue;
     const input = rec(c.input);
-    const { compare, t } = input;
+    const { t } = input;
+    const answered = rec(c.result).compare;
+    const compare = Array.isArray(answered) ? answered : input.compare;
     if (['composition', 'asset', 'guide', 'element', 'task', 'auto'].some((key) => key in input)) continue;
     if (!Array.isArray(compare) || compare.length < 2 || compare.length > 4) continue;
     if (t !== undefined && (typeof t !== 'number' || !Number.isFinite(t) || t < 0)) continue;
@@ -224,7 +229,7 @@ export type Item = { kind: ItemKind; name: string; change: TouchKind; t?: number
 const MAKES = new Set(['new_composition']);
 const DROPS = new Set(['delete_composition']);
 const CHANGES = new Set(
-  'set_props set_motion set_keyframe set_param stagger_layers move_element edit_elements patch_composition put_composition set_format nest_composition add_code add_sound add_adjustment paste_elements set_label add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame'.split(
+  'set_props set_motion set_keyframe set_param stagger_layers move_element edit_elements patch_composition put_composition set_format nest_composition add_code add_sound add_captions add_adjustment paste_elements set_label add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame'.split(
     ' ',
   ),
 );

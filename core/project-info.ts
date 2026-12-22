@@ -30,6 +30,8 @@ export type ProjectEntry = {
 };
 
 export type ProjectInfo = {
+  historyHead?: string | null;
+  tsxOrigins?: Record<string, string>;
   /** This writable project still uses the older composition storage format. */
   needsCompositionFiles?: boolean;
   /** The composition the project opened on before nested definitions became separate files. */

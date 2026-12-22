@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { writes } from '../ops/live-sync.ts';
 import { exclusiveDir } from '../ops/history.ts';
 import { POLL_MS, WRITTEN } from '../ops/write-signal.ts';
@@ -20,9 +21,13 @@ test('a change made under the lock is heard at once in this process, and from an
   await exclusiveDir(dir, () => fs.writeFileSync(path.join(dir, 'moga.json'), '{}'));
   assert.equal(heard, 1);
   // another process (the CLI, an agent's MCP server): the stamp of history/written
-  const r = spawnSync(process.execPath, ['-e', `import('${path.resolve('ops/history.ts')}').then((h) => h.exclusiveDir(${JSON.stringify(dir)}, () => {}))`], {
-    encoding: 'utf8',
-  });
+  const r = spawnSync(
+    process.execPath,
+    ['-e', `import('${pathToFileURL(path.resolve('ops/history.ts'))}').then((h) => h.exclusiveDir(${JSON.stringify(dir)}, () => {}))`],
+    {
+      encoding: 'utf8',
+    },
+  );
   assert.equal(r.status, 0, r.stderr);
   assert.ok(fs.existsSync(path.join(dir, WRITTEN)));
   for (let k = 0; k < 20 && heard < 2; k++) await wait(POLL_MS / 2);

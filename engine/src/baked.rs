@@ -221,6 +221,28 @@ impl Decoder {
     }
 }
 
+/// The pixels of the frame read from the file named `name`, `size` bytes of them, its chunks decoded on several
+/// threads at once ([`crate::parallel::each`]).
+pub fn decode_bands(name: &str, bytes: &[u8], size: usize) -> Result<Vec<u8>, Miss> {
+    let frame = open(name, bytes, size)?;
+    let mut px = vec![0u8; size];
+    let mut rest: &mut [u8] = &mut px;
+    let mut parts = vec![];
+    let mut at = 0;
+    for k in 0..frame.chunks() {
+        let band = frame.band(k);
+        let (part, tail) = std::mem::take(&mut rest).split_at_mut(band.end - at);
+        rest = tail;
+        at = band.end;
+        parts.push(part);
+    }
+    let done = crate::parallel::each(parts.into_iter().enumerate().collect(), |(k, out)| {
+        Decoder::new().chunk(&frame, k, out, &mut Steps::default())
+    });
+    done.into_iter().collect::<Result<Vec<()>, Miss>>()?;
+    Ok(px)
+}
+
 /// How many chunks a frame of rows is written in: as many as a frame is decoded on (moga-baked, 8 threads).
 const CHUNKS: usize = 8;
 

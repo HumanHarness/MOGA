@@ -219,9 +219,11 @@ function mediaOf(files: Files) {
         ? `only on ${e.upload.device ?? 'another device'}: the space is full (${Math.ceil((e.upload.need ?? 0) / 1e6)} MB more needed)`
         : e.upload?.state === 'kept'
           ? `only on ${e.upload.device ?? 'another device'}: kept off the cloud`
-          : e.path && !e.path.startsWith('/')
-            ? 'on its way to the cloud from the device that added it'
-            : 'linked from a folder on one computer';
+          : e.upload?.state === 'locked'
+            ? `only on ${e.upload.device ?? 'another device'}: end-to-end encrypted, it goes up once that device holds the key`
+            : e.path && !e.path.startsWith('/')
+              ? 'on its way to the cloud from the device that added it'
+              : 'linked from a folder on one computer';
     const d = described[`media:${id}`];
     return {
       id,

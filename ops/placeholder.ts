@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { rgbaToThumbHash } from 'thumbhash';
+import type { Look } from './input-look.ts';
 import { readable, stillOf } from './media-read.ts';
 import { readPng } from './png-work.ts';
 
@@ -46,8 +47,8 @@ async function ofPng(b: Uint8Array): Promise<string> {
 }
 
 /** Any picture or video (a video: the frame at `at` seconds), shrunk to fit 100 × 100 as it is read. */
-async function ofStill(input: { file: string } | { bytes: Uint8Array }, at = 0, colour?: string): Promise<string> {
-  return ofPng(await stillOf(input, { at, box: MAX, format: 'png', colour }));
+async function ofStill(input: { file: string } | { bytes: Uint8Array }, at = 0, look?: Look): Promise<string> {
+  return ofPng(await stillOf(input, { at, box: MAX, format: 'png', look }));
 }
 
 /** The placeholder of a picture's bytes (PNG, JPEG, WebP, GIF…), or undefined when it cannot be read. */
@@ -61,9 +62,9 @@ export async function placeholderOf(bytes: Uint8Array): Promise<string | undefin
 
 /** The placeholder of a picture or video file (a video: a frame at `at` seconds; footage in camera Log drawn in its
  * colour interpretation), or undefined when unreadable. */
-export async function placeholderOfFile(file: string, at = 0, colour?: string): Promise<string | undefined> {
+export async function placeholderOfFile(file: string, at = 0, look?: Look): Promise<string | undefined> {
   try {
-    if (at <= 0 && !colour) {
+    if (at <= 0 && !look) {
       const head = Buffer.alloc(8);
       const fd = fs.openSync(file, 'r');
       try {
@@ -73,7 +74,7 @@ export async function placeholderOfFile(file: string, at = 0, colour?: string): 
       }
       if (isPng(head)) return await ofPng(fs.readFileSync(file));
     }
-    return await ofStill({ file }, at, colour);
+    return await ofStill({ file }, at, look);
   } catch {
     return undefined;
   }
@@ -85,13 +86,15 @@ export const isPlaceholder = (v: unknown): v is string => typeof v === 'string' 
 /** Placeholders being worked out: opening a project lists its library several times at once, and each would draw the same
  * file. */
 const making = new Map<string, Promise<string | undefined>>();
-function made(file: string, st: fs.Stats, at: number, colour?: string): Promise<string | undefined> {
-  const key = JSON.stringify([file, st.size, st.mtimeMs, at, colour]);
+function made(file: string, st: fs.Stats, at: number, look?: Look): Promise<string | undefined> {
+  const key = JSON.stringify([file, st.size, st.mtimeMs, at, look?.key]);
   let p = making.get(key);
-  if (!p) making.set(key, (p = placeholderOfFile(file, at, colour).finally(() => making.delete(key))));
+  if (!p) making.set(key, (p = placeholderOfFile(file, at, look).finally(() => making.delete(key))));
   return p;
 }
 
+/** colour: the look it was drawn in (Look.key: an interpretation's id, or a config's conversion), so one drawn before
+ * the file's interpretation or the project's config changed is drawn again */
 type Cached = { size: number; mtime: number; colour?: string; placeholder: string | null };
 
 /** The project's placeholders for its pictures and videos, kept under out/ by file and checked by size and time, so
@@ -108,19 +111,30 @@ export function placeholders(outDir: string) {
   };
   const table = stored();
   let added: Record<string, Cached> = {};
+  /** What is stored of the file, when it is still the same file drawn the same way. */
+  const kept = (file: string, st: fs.Stats, colour?: string): Cached | undefined => {
+    const had = table[file];
+    return had && had.size === st.size && had.mtime === Math.round(st.mtimeMs) && had.colour === colour ? had : undefined;
+  };
   return {
+    /** What is already worked out of the file (its placeholder null when it has none); never reads the file. */
+    known(file: string, colour?: string): Pick<Cached, 'placeholder'> | undefined {
+      const st = fs.statSync(file, { throwIfNoEntry: false });
+      return st ? kept(file, st, colour) : { placeholder: null };
+    },
     /** The placeholder of a file (a video's: the frame at `at` seconds), drawn in its colour interpretation when it has
      * one; undefined when it cannot be read. */
-    async get(file: string, at = 0, colour?: string): Promise<string | undefined> {
+    async get(file: string, at = 0, look?: Look): Promise<string | undefined> {
+      const colour = look?.key;
       let st: fs.Stats;
       try {
         st = fs.statSync(file);
       } catch {
         return undefined;
       }
-      const had = table[file];
-      if (had && had.size === st.size && had.mtime === Math.round(st.mtimeMs) && had.colour === colour) return had.placeholder ?? undefined;
-      const p = await made(file, st, at, colour);
+      const had = kept(file, st, colour);
+      if (had) return had.placeholder ?? undefined;
+      const p = await made(file, st, at, look);
       // an unreadable file is remembered as having none, unless nothing could read it (ffmpeg missing, installed later)
       if (p || readable()) {
         added[file] = table[file] = { size: st.size, mtime: Math.round(st.mtimeMs), ...(colour ? { colour } : {}), placeholder: p ?? null };
@@ -128,8 +142,8 @@ export function placeholders(outDir: string) {
       return p;
     },
     /** Only what is cached: never reads a file. */
-    peek(file: string, colour?: string): string | undefined {
-      return table[file]?.colour === colour ? (table[file]?.placeholder ?? undefined) : undefined;
+    peek(file: string, look?: Look): string | undefined {
+      return table[file]?.colour === look?.key ? (table[file]?.placeholder ?? undefined) : undefined;
     },
     save() {
       if (!Object.keys(added).length) return;

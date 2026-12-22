@@ -1,7 +1,7 @@
-// get_composition, new_composition, put_composition, set_format, import_item, delete_composition, delete_asset and
-// delete_reference over HTTP and the Studio's Hono client, the calls the format dialog, the library and the Studio's window
-// tests make: each reads or writes the project of the request URL, answers what it made, copied or deleted, and keeps its
-// refusals' words.
+// get_composition, new_composition, put_composition, separate_compositions, set_format, import_item, delete_composition,
+// delete_asset and delete_reference over HTTP and the Studio's Hono client, the calls the format dialog, the library, the
+// project's opening and the Studio's window tests make: each reads or writes the project of the request URL, answers what
+// it made, copied or deleted, and keeps its refusals' words.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -65,6 +65,13 @@ test('the format dialog and the library make, read, resize, copy in and delete t
       [false, "invalid input for put_composition: composition must have required property 'elements', or must have required property 'scenes'"],
     );
 
+    // the inline compositions of the project in the URL become files of their own, once: a second call finds none
+    const separate = await (await requestOperation(scoped, 'separate_compositions', {})).json();
+    assert.ok(separate.ok && separate.result.created.length > 0);
+    assert.ok(separate.result.created.every((n) => other.project.list('compositions').includes(n)));
+    const repeated = await (await requestOperation(scoped, 'separate_compositions', {})).json();
+    assert.deepEqual(repeated.ok ? repeated.result.created : repeated.error, []);
+
     // its format changes in the same project; a frame rate past 120 is refused by the schema
     const squared = await (await requestOperation(scoped, 'set_format', { composition: 'fresh', format: 'square' })).json();
     assert.ok(squared.ok);
@@ -106,5 +113,39 @@ test('the format dialog and the library make, read, resize, copy in and delete t
   } finally {
     srv.close();
     await Promise.all([ctx.renderer.close(), other.renderer.close()]);
+  }
+});
+
+test('new_composition opens with the chosen timeline and a first empty track only for tracks', async (t) => {
+  const { createHandler, listen } = await import('../server/http.ts');
+  const ctx = createContext(tmpProject());
+  const srv = await listen(createHandler(ctx.project, { registry, ctx }));
+  t.after(async () => {
+    srv.close();
+    await ctx.renderer.close();
+  });
+  const address = srv.address();
+  assert.ok(address && typeof address === 'object');
+  const base = `http://127.0.0.1:${address.port}`;
+  for (const tsx of [false, true]) {
+    for (const timeline of [undefined, 'layers', 'tracks'] as const) {
+      const name = `${tsx ? 'tsx' : 'json'}-${timeline ?? 'default'}`;
+      const made = await (await requestOperation(base, 'new_composition', { name, tsx, timeline })).json();
+      assert.ok(made.ok, JSON.stringify(made));
+      const opened = await (await requestOperation(base, 'timeline_rows', { composition: name })).json();
+      assert.ok(opened.ok, JSON.stringify(opened));
+      assert.equal(opened.result.layout, timeline ?? 'layers');
+      assert.deepEqual(
+        opened.result.rows.map((r) => [r.id, r.clips]),
+        timeline === 'tracks' ? [['v1', []]] : [],
+      );
+      if (tsx) {
+        const source = fs.readFileSync(path.join(ctx.project.dir, 'compositions', name + '.tsx'), 'utf8');
+        if (timeline === 'tracks') {
+          assert.match(source, /timeline="tracks"/);
+          assert.match(source, /<Track id="v1" \/>/);
+        } else assert.doesNotMatch(source, /timeline=|<Track/);
+      }
+    }
   }
 });

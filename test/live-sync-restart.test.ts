@@ -7,8 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LiveSync, type Agreed, type CopyRecord, type Socket } from '../ops/live-sync.ts';
+import { LiveSync, type Agreed, type CopyRecord, type Socket, type SyncStatus } from '../ops/live-sync.ts';
 import { F, memoryRoom, project, settle, write } from './live-room.ts';
+import { addSink, type Entry } from '../core/log.ts';
 
 const start = { meta: { title: 'Launch' }, scenes: [{ id: 's1', layers: [] as unknown[] }] };
 type Comp = typeof start;
@@ -155,4 +156,121 @@ test('a kept record older than what the room applied from that id: the copy numb
   assert.equal(read(one).meta.title, 'Three', 'its next change lands, not fenced as an old number');
   one.stop();
   again.stop();
+});
+
+// What the status says of edits made while the copy was not running (#2051): which files changed is kept only in
+// memory, so a copy that starts again measures its files against what it agreed with the room. The edited file waits
+// (pending), the others do not, offline too; and online it never says synced before the room has the edit
+// (formal/sync/Status.tla Restart; StatusRestartBefore.cfg is the copy before, which took nothing measured as written).
+test('edited while it was not running and started again offline: the edit is pending, the rest not; online it is never synced before the room has it', async (t) => {
+  const room = memoryRoom();
+  const dir = project({ 'moga.json': { name: 'P' }, [F]: start });
+  let agreed: Agreed | null = null;
+  let online = true;
+  /** every status the copy said, and whether the room had the edit then */
+  const seen: { s: SyncStatus; has: boolean }[] = [];
+  const offline = (): Socket => {
+    const s: Socket = { send: () => {}, close: () => {}, onopen: null, onmessage: null, onclose: null, onerror: null };
+    setTimeout(() => s.onclose?.(), 0);
+    return s;
+  };
+  const runs: LiveSync[] = [];
+  t.after(() => runs.forEach((r) => r.stop()));
+  const run = () => {
+    const sync = new LiveSync(dir, 'restart-offline', {
+      token: () => 'good',
+      connect: () => (online ? room.connect('good') : offline()),
+      gather: 0,
+      agreed: structuredClone(agreed),
+      onAgreed: (a) => (agreed = structuredClone(a)),
+      onState: (s) => seen.push({ s: structuredClone(s), has: applications(room, 'Away') > 0 }),
+    });
+    runs.push(sync);
+    return sync.start();
+  };
+  const first = run();
+  await idle(first);
+  assert.equal(first.status().state, 'live');
+  first.stop();
+  // edited while MOGA was closed, then started again with no network
+  fs.writeFileSync(path.join(dir, F), JSON.stringify({ ...start, meta: { title: 'Away' } }, null, 2) + '\n');
+  online = false;
+  const away = run();
+  await idle(away);
+  assert.equal(away.status().state, 'offline');
+  assert.deepEqual(away.status().pending, [F], 'the file edited while closed waits; moga.json, unchanged, does not');
+  away.stop();
+  // and again, online: every status it says before the room has the edit names it as waiting
+  online = true;
+  seen.length = 0;
+  const back = run();
+  await idle(back);
+  assert.equal(applications(room, 'Away'), 1);
+  assert.equal(back.status().pending, undefined);
+  assert.equal(back.status().unconfirmed, undefined);
+  const synced = seen.filter(({ s }) => s.state === 'live' && !s.pending && !s.unconfirmed);
+  assert.ok(synced.length, 'it says synced once the room has it');
+  assert.ok(
+    synced.every(({ has }) => has),
+    'never synced before the room has the edit',
+  );
+  assert.ok(
+    seen.some(({ s, has }) => !has && s.state === 'live' && s.pending?.includes(F)),
+    'joined, the edit is said waiting until sent',
+  );
+  back.stop();
+});
+
+// UAT (#2042): a copy force-quit and opened again took about 68 s to sync, its socket open and silent for 71 s. The
+// room had fenced numbers past the copy's own (hub/room.ts change: a number at or below the fence answered nothing),
+// so its next change waited ANSWER_MS for an answer that never came, then said hello again. Here the fence is raised by
+// a second process said to be the same copy (the app's earlier process still running, or a kept record behind the room).
+test('a fence past the copy’s own numbers: its next change is answered at once, not after ANSWER_MS', async () => {
+  const room = memoryRoom();
+  const { one, b, two } = await setup(room, 'restart-fence', true);
+  title(two, 'Zero');
+  await idle(one, two);
+  assert.ok(b.kept.copy, 'the copy keeps who it is');
+  // another process as the same copy: the same kept record, its own folder
+  const other = device(room, project({ 'moga.json': { name: 'empty' } }), 'restart-fence', true);
+  other.kept.copy = structuredClone(b.kept.copy);
+  const twin = other.run();
+  await idle(one, two, twin);
+  title(twin, 'One'); // raises the room's fence for this id past what `two` numbered
+  await idle(one, two, twin);
+  assert.equal(applications(room, 'One'), 1);
+  const steps: Entry[] = [];
+  const stop = addSink((e) => e.ev.startsWith('sync.') && steps.push(e));
+  title(two, 'Two');
+  await idle(one, two, twin);
+  stop();
+  assert.equal(applications(room, 'Two'), 1, 'answered and sent again under a number past the fence, well before ANSWER_MS');
+  // the step log says where the time went: the change, the room ignoring its number, the change again and its answer
+  const said = steps.filter((e) => e.data?.room === 'restart-fence').map((e) => e.ev);
+  assert.deepEqual(said.slice(0, 4), ['sync.change', 'sync.ignored', 'sync.change', 'sync.answered']);
+  assert.equal(read(one).meta.title, 'Two');
+  one.stop();
+  two.stop();
+  twin.stop();
+});
+
+test('a failed copy save stops the send and reconnect retries the pending edit', async (t) => {
+  const room = memoryRoom();
+  let full = true;
+  const c = new LiveSync(project({ [F]: start }), 'failed-save', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    keep: async () => {
+      if (full) throw Error('disk full');
+    },
+  }).start();
+  t.after(() => c.stop());
+  await idle(c);
+  assert.equal(c.state, 'error');
+  assert.equal(room.saved.files[F], undefined);
+  full = false;
+  c.rejoin();
+  await idle(c);
+  assert.partialDeepStrictEqual(room.saved.files[F], start);
 });

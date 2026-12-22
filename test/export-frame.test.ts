@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
-import { REPO, tmpProject } from './helpers.ts';
+import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { durationSeconds, framesSeconds, rateOf } from '../core/rate.ts';
 import { engineStills } from '../ops/engine-draw.ts';
+import { engineBinary } from '../ops/engine-render.ts';
 
-const real = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
+const real = engineBinary();
 const skip = !fs.existsSync(real) && 'moga-gpu is not built';
 
 const cover = `export default (
@@ -145,4 +146,38 @@ test('a JSON composition one frame long at 23.976 fps exports as a transparent P
   const solid = (await registry.run('export_frame', { composition: 'poster' }, ctx)) as { out: string; alpha: boolean };
   assert.equal(solid.alpha, false);
   await ctx.renderer.close();
+});
+
+test('a keyed Blur on text softens the exported glyphs and undo restores the original layer', { skip }, async () => {
+  const source = `export default (<Composition id="cover" width={480} height={270} fps={30} duration={2}>
+    <Text id="title" x={240} y={135} rotate={8} scale={1.1} size={64} color="#ffffff" text="Sunrise" />
+  </Composition>);`;
+  const { dir, ctx } = project(source);
+  const file = 'compositions/cover.tsx';
+  const frame = async (t: number) => {
+    const out = 'out/title.png';
+    await registry.run('export_frame', { composition: 'cover', t, transparent: true, out }, ctx);
+    return PNG.sync.read(fs.readFileSync(path.join(dir, out))).data;
+  };
+  try {
+    const sharp = await frame(0);
+    await registry.run(
+      'write_tsx_nodes',
+      {
+        path: file,
+        layer: 'title',
+        edit: { edit: 'add', node: { id: 'soft', tag: 'Blur', attrs: { radius: '{[{at:0,value:0},{at:1,value:10}]}' } } },
+      },
+      ctx,
+    );
+    assert.deepEqual(await frame(0), sharp, 'the layer keeps its transform and text at zero radius');
+    const blurred = await frame(1);
+    const translucent = (pixels: Buffer) => pixels.filter((a, i) => i % 4 === 3 && a > 0 && a < 255).length;
+    assert.ok(translucent(blurred) > translucent(sharp), 'blur spreads the glyph edges');
+    await registry.run('undo', {}, ctx);
+    assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), source);
+    assert.deepEqual(await frame(1), sharp);
+  } finally {
+    await ctx.renderer.close();
+  }
 });

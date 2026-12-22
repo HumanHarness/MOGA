@@ -39,10 +39,17 @@
 \* FALSE is the code before: it said the room's fence (Seen.seq), which the hello before raised to a number never
 \* applied, so a copy whose hello's answer was lost and that said hello again took its change as applied, and never
 \* sent it (two drops in a row, or a drop after "retry", breaks Kept).
+\* Twins = TRUE: the room's fence for a copy's id passes the copy's own numbers: another process said to be the same
+\* copy (the app's earlier process still running after it was force-quit and opened again, both reading one kept
+\* record), or a kept record behind the room (Twin). AnswerStale = TRUE is the code: the room answers a change numbered
+\* at or below the fence ("ignored", hub/room.ts) and says the fence in a hello's answer; the copy numbers past it and
+\* sends what is still changed (ops/live-copy.ts receive "ignored", live-keep.ts heard). FALSE is the code before: the
+\* room answered nothing, and the copy waited for the watchdog (ANSWER_MS, a minute: the 68 s of #2042). NoWait: no
+\* copy waits on an answer that will never come, the watchdog being the last resort for a room that fails silently.
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS Copies, Values, MaxEdits, MaxDrops, Interleave, Ids, MaxDevices, Limit, Away, Filter, Fail, MaxFails, Rollback,
-          Silent, Watchdog, SaysApplied, Quits, Keeps, Deaf, Rescan
+          Silent, Watchdog, SaysApplied, Quits, Keeps, Deaf, Rescan, Twins, AnswerStale
 
 VARIABLES
   files,    \* the room's value (RoomCore.files)
@@ -144,7 +151,11 @@ Take(c, q) ==
        /\ IF q = "up" THEN up' = [up EXCEPT ![c] = Tail(@)] /\ UNCHANGED late
                     ELSE late' = [late EXCEPT ![c] = Tail(@)] /\ UNCHANGED up
        /\ IF (Ids /\ m.seq <= last[c]) \/ (Filter /\ q = "up" /\ reader[c])
-            THEN UNCHANGED <<files, rev, log, last, down, took, once, clean, fails, fresh, dirty>>
+            THEN \* AnswerStale: a number at or below the fence, on the socket the copy waits on, is answered with the fence
+                 /\ down' = IF AnswerStale /\ Ids /\ m.seq <= last[c] /\ q = "up" /\ joined[c]
+                            THEN [down EXCEPT ![c] = Append(@, Msg("ignored", rev, files, c, m.seq, m.ep, last[c], 0))]
+                            ELSE down
+                 /\ UNCHANGED <<files, rev, log, last, took, once, clean, fails, fresh, dirty>>
             ELSE /\ files' = m.v
                  /\ rev' = rev + 1
                  /\ log' = Append(log, Applied(rev + 1, m.v, c, m.seq, m.ep))
@@ -180,10 +191,10 @@ Number(i) ==
                  once, edits, drops, fails, fresh, dirty>>
 
 \* an all-knowing copy's change on its way: the room applied it, or it is on the copy's socket still
-\* (or the room's "retry" for it is still on its way to the copy: until the copy hears it, it cannot know, as with a
-\* change on a socket that dropped)
+\* (or the room's "retry" or "ignored" for it is still on its way to the copy: until the copy hears it, it cannot know,
+\* as with a change on a socket that dropped)
 Alive(c, g) == g # 0 /\ (took[c] >= g \/ (\E i \in 1..Len(up[c]) : up[c][i].seq = g)
-                         \/ (\E j \in 1..Len(down[c]) : down[c][j].t = "retry" /\ down[c][j].seq = g))
+                         \/ (\E j \in 1..Len(down[c]) : down[c][j].t \in {"retry", "ignored"} /\ down[c][j].seq = g))
 \* ... and what it measures this copy's changes from: the room's files with that change
 IBase(c) == IF Alive(c, gwait[c]) THEN sent[c] ELSE shadow[c]
 
@@ -199,7 +210,16 @@ Hear(c) ==
      IN
        /\ down' = [down EXCEPT ![c] = Tail(@)]
        /\ CASE m.t = "applied" /\ m.rev <= crev[c] ->
-                 UNCHANGED <<live, shadow, crev, local, waiting, gwait, kept, fails, fresh, dirty>>
+                 UNCHANGED <<live, shadow, crev, local, waiting, gwait, kept, fails, fresh, dirty, seqn>>
+            [] m.t = "ignored" ->
+                 \* the room never applies that number: numbered past the fence (CopyKeep.heard), its change measured
+                 \* again and sent anew when it is the one on its way
+                 /\ seqn' = [seqn EXCEPT ![c] = Max(@, m.last)]
+                 /\ IF waiting[c] = m.seq
+                      THEN /\ waiting' = [waiting EXCEPT ![c] = 0] /\ gwait' = [gwait EXCEPT ![c] = 0]
+                           /\ dirty' = [dirty EXCEPT ![c] = TRUE]
+                      ELSE UNCHANGED <<waiting, gwait, dirty>>
+                 /\ UNCHANGED <<live, shadow, crev, local, kept, fails, fresh>>
             [] m.t = "applied" ->
                  \* the copy's own change answered: Ids names a copy by its id, before by its socket
                  LET own == IF Ids THEN m.by = c ELSE m.by = c /\ m.ep = ep[c]
@@ -209,7 +229,7 @@ Hear(c) ==
                      \* until the room answers that change, it stays on top of another copy's
                      pending == waiting[c] # 0 /\ ~answered
                      next == IF here /\ (local[c] # base \/ pending) THEN local[c] ELSE m.v
-                     mine == m.by = c /\ g # 0 /\ m.seq = g
+                     mine == m.by = c /\ g # 0 /\ m.seq = g /\ m.v = sent[c]
                      want == IF local[c] # IBase(c) THEN local[c] ELSE IF ~mine /\ Alive(c, g) THEN sent[c] ELSE m.v
                  IN /\ local' = [local EXCEPT ![c] = next]
                     /\ shadow' = [shadow EXCEPT ![c] = m.v] /\ crev' = [crev EXCEPT ![c] = m.rev]
@@ -219,7 +239,7 @@ Hear(c) ==
                     \* no longer changed here once it is as the room has it, unless changed again since the change on its
                     \* way (that change may yet land over it: the code before dropped it, and the edit was never sent)
                     /\ dirty' = [dirty EXCEPT ![c] = (d /\ next # m.v) \/ (here /\ local[c] # base)]
-                    /\ UNCHANGED live
+                    /\ UNCHANGED <<live, seqn>>
             [] m.t = "state" ->
                  \* Ids: the hello's answer says whether the room applied the change on its way (Link unsure)
                  LET base == IF Ids /\ waiting[c] # 0 /\ waiting[c] <= m.last THEN sent[c] ELSE shadow[c]
@@ -234,17 +254,20 @@ Hear(c) ==
                     \* a change on its way the room never applied is measured again from disk: its file is changed here
                     /\ dirty' = [dirty EXCEPT ![c] = d \/ (waiting[c] # 0 /\ ~(Ids /\ waiting[c] <= m.last))]
                     /\ live' = [live EXCEPT ![c] = TRUE]
+                    \* numbered on past the last applied (heard) and, AnswerStale, the fence the answer says (seq)
+                    /\ seqn' = [seqn EXCEPT ![c] = Max(@, Max(m.last, m.seq))]
             [] m.t = "catchup" ->
                  \* Ids: the change on its way, applied, is among the changes that follow, and answered there
                  /\ waiting' = [waiting EXCEPT ![c] = IF Ids /\ @ # 0 /\ @ <= m.last THEN @ ELSE 0]
                  /\ gwait' = [gwait EXCEPT ![c] = IF g # 0 /\ (m.took >= g \/ took[c] >= g) THEN g ELSE 0]
                  \* ... else measured again from disk: its file is changed here
                  /\ dirty' = [dirty EXCEPT ![c] = @ \/ (waiting[c] # 0 /\ ~(Ids /\ waiting[c] <= m.last))]
+                 /\ seqn' = [seqn EXCEPT ![c] = Max(@, Max(m.last, m.seq))]
                  /\ UNCHANGED <<live, shadow, crev, local, kept, fails, fresh>>
             [] m.t = "live" ->
                  /\ live' = [live EXCEPT ![c] = TRUE]
-                 /\ UNCHANGED <<shadow, crev, local, waiting, gwait, kept, fails, fresh, dirty>>
-  /\ UNCHANGED <<files, rev, log, last, waits, up, late, joined, ep, seqn, sent, took, once, reader, clean, edits, drops, fails, fresh>>
+                 /\ UNCHANGED <<shadow, crev, local, waiting, gwait, kept, fails, fresh, dirty, seqn>>
+  /\ UNCHANGED <<files, rev, log, last, waits, up, late, joined, ep, sent, took, once, reader, clean, edits, drops, fails, fresh>>
 
 \* the network drops a copy's socket: what the room sends it is lost; what it sent may still arrive (late)
 Drop(c) ==
@@ -272,9 +295,11 @@ Back(c) ==
   /\ ~joined[c]
   /\ joined' = [joined EXCEPT ![c] = TRUE] /\ ep' = [ep EXCEPT ![c] = @ + 1]
   /\ reader' = [reader EXCEPT ![c] = Room_full]
-  /\ LET said == IF SaysApplied THEN took[c] ELSE last[c] IN
-     \/ down' = [down EXCEPT ![c] = <<Msg("state", rev, files, c, 0, 0, said, took[c])>>]
-     \/ down' = [down EXCEPT ![c] = <<Msg("catchup", rev, files, c, 0, 0, said, took[c])>>
+  /\ LET said == IF SaysApplied THEN took[c] ELSE last[c]
+         \* AnswerStale: the answer says the fence (in seq) when past the hello's number
+         fence == IF AnswerStale /\ Ids /\ ~fresh[c] /\ last[c] > seqn[c] THEN last[c] ELSE 0 IN
+     \/ down' = [down EXCEPT ![c] = <<Msg("state", rev, files, c, fence, 0, said, took[c])>>]
+     \/ down' = [down EXCEPT ![c] = <<Msg("catchup", rev, files, c, fence, 0, said, took[c])>>
                                      \o SelectSeq(log, LAMBDA a : a.rev > crev[c])
                                      \o <<Msg("live", rev, files, c, 0, 0, 0, 0)>>]
   \* a copy restarted under a new id (Quits without Keeps) says hello with numbers the room never saw from it: the old
@@ -337,6 +362,7 @@ Hung(c) ==
   /\ joined[c] /\ waiting[c] # 0 /\ took[c] < waiting[c] /\ waits = <<>>
   /\ ~\E i \in 1..Len(up[c]) : up[c][i].seq = waiting[c]
   /\ ~\E i \in 1..Len(down[c]) : down[c][i].t \in {"retry", "state", "catchup"}
+                                   \/ (down[c][i].t = "ignored" /\ down[c][i].seq = waiting[c])
 
 \* Watchdog: the copy gave up waiting (ANSWER_MS) and closes its socket, to say hello again
 Timeout(c) ==
@@ -368,11 +394,36 @@ Quit(c) ==
   /\ dirty' = [dirty EXCEPT ![c] = TRUE]
   /\ UNCHANGED <<files, rev, log, last, waits, ep, local, seqn, sent, took, gwait, kept, once, clean, edits, fails>>
 
+\* Twins: another process as this copy says hello with a number past this one's (or a kept record behind the room):
+\* the room fences it, and this copy, which never heard that hello, numbers its next change at or below the fence
+Twin(c) ==
+  /\ Twins /\ Ids /\ drops < MaxDrops /\ joined[c]
+  /\ last' = [last EXCEPT ![c] = Max(@, seqn[c] + 1)] /\ drops' = drops + 1
+  /\ UNCHANGED <<files, rev, log, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent, took,
+                 gwait, kept, once, reader, clean, edits, fails, fresh, dirty>>
+
+\* Another process edits the same folder while a change is on the wire.
+\* With exclusive ownership (Twin, Keeps), Edit changes the shared disk;
+\* only the owner can Flush. Before ownership (TwinShared), a second
+\* process could already have sent different content under that same
+\* number. It wins the race, the real change is then ignored by Take.
+TwinEdit(c, v) ==
+  /\ Twins /\ waiting[c] # 0 /\ v # sent[c] /\ joined[c]
+  /\ IF Keeps THEN Edit(c, v)
+     ELSE /\ drops < MaxDrops /\ waiting[c] > last[c]
+          /\ files' = v /\ rev' = rev + 1 /\ drops' = drops + 1
+          /\ log' = Append(log, Applied(rev', v, c, waiting[c], ep[c]))
+          /\ down' = Broadcast(Applied(rev', v, c, waiting[c], ep[c]))
+          /\ last' = [last EXCEPT ![c] = waiting[c]]
+          /\ took' = [took EXCEPT ![c] = waiting[c]]
+          /\ UNCHANGED <<waits, up, late, joined, ep, live, shadow, crev, local, seqn, waiting, sent,
+                         gwait, kept, once, reader, clean, edits, fails, fresh, dirty>>
+
 Next ==
-  \/ \E c \in Copies, v \in Values : Edit(c, v)
+  \/ \E c \in Copies, v \in Values : Edit(c, v) \/ TwinEdit(c, v)
   \/ \E c \in Copies : Flush(c) \/ Take(c, "up") \/ Take(c, "late") \/ TakeMedia(c) \/ Hear(c) \/ Drop(c) \/ Back(c)
                     \/ Promote(c) \/ TakeFail(c, "up") \/ TakeFail(c, "late") \/ HearRetry(c) \/ Timeout(c)
-                    \/ Quit(c) \/ Look(c) \/ Settle(c)
+                    \/ Quit(c) \/ Look(c) \/ Settle(c) \/ Twin(c)
   \/ Restart
   \/ \E i \in 1..Len(waits) : Number(i)
 
@@ -403,6 +454,8 @@ DeviceLimit == Cardinality(Editors) <= MaxDevices
 ReadersChangeNothing == clean
 \* with no watchdog, a copy may wait for good on an answer that never comes (its edits then never leave it)
 Answered == Watchdog \/ \A c \in Copies : ~Hung(c)
+\* no copy waits on an answer only the watchdog ends, unless the room failed with no answer (Silent)
+NoWait == Silent \/ \A c \in Copies : ~Hung(c)
 \* what the room holds in memory is what its storage holds, whenever nothing waits on bytes()
 InStorage == waits = <<>> => files = Stored
 =============================================================================

@@ -1,14 +1,13 @@
 // Model-checks formal/opfs/OpfsMirror.tla with TLC, once per config, and compares each result with what the config is
 // expected to give (EXPECT below); formal/tlc.mjs runs it.
-import path from 'node:path';
 import { check } from '../tlc.mjs';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = import.meta.dirname;
 
 /** What each config gives on the code as it is at the sync commit (see .agents/skills/verify-opfs-mirror). */
 const EXPECT = {
   // the code: operations refuse a deleted project (moga.ts), the mirror removes a gone folder first (store.ts
-  // flushOnce), and boot gives the start project its moga.json again (store.ts boot): both rules hold
+  // mirrorPaths), and boot gives the start project its moga.json again (store.ts boot): both rules hold
   OpfsMirror: 'pass',
   // the code before those three (894f7cd): a write after the start project is deleted brings its folder back without
   // moga.json, and every start fails
@@ -23,6 +22,31 @@ const EXPECT = {
 
 check(here, 'OpfsMirror', EXPECT, [
   {
+    module: 'ProjectMirror',
+    expect: {
+      ProjectMirror: 'pass',
+      EmptyReceipt: 'BackgroundDurable violated',
+      SerialMirror: 'CanStart violated',
+      GlobalReceipt: 'Independent violated',
+      ExpiredReceipt: 'FreshWait violated',
+      EarlyUnlock: 'LockHeld violated',
+      Overtake: 'Latest violated',
+    },
+  },
+  {
+    module: 'Acknowledgement',
+    expect: { Acknowledgement: 'pass', EarlyReply: 'Durable violated', SilentWriter: 'Durable violated' },
+  },
+  {
+    module: 'LazyRead',
+    expect: {
+      LazyRead: 'pass',
+      LazyBefore: 'DeletedStaysGone violated',
+      LazyFileOnly: 'DeletedStaysGone violated',
+      LazyUnlocked: 'DeletedStaysGone violated',
+    },
+  },
+  {
     module: 'TabRecovery',
     expect: {
       TabRecovery: 'pass',
@@ -30,6 +54,55 @@ check(here, 'OpfsMirror', EXPECT, [
       MergeAccount: 'WholeSession violated',
       ReuseSocket: 'OnlyEditor violated',
       IgnoreReader: 'OnlyEditor violated',
+    },
+  },
+  {
+    // #2046: storage that refuses writes, is emptied under an open tab or between visits, or is full at the first start
+    module: 'StorageLoss',
+    expect: {
+      // the code (web/src/local-copy.ts): start in memory, say what is not stored, ask before closing, write again what
+      // storage lost, say at the next start what it cleared; an idle tab looks every few seconds and writes it back
+      StorageLoss: 'pass',
+      // before (abce463bb): an idle tab looks only on an edit, the foreground or another tab's word, so storage emptied
+      // under a tab that writes nothing is never written back while it stays open
+      StorageIdle: 'temporal violated',
+      // before (ec45ce24c): a tab closed with an edit not yet (or never) stored loses it and nothing said so
+      StorageSilent: 'NoSilentLoss violated',
+      // before: no room for the tab's folder at the first start, and the tab does not start
+      StorageNoStart: 'AlwaysStarts violated',
+      // before: storage emptied under the open tab is written again only file by file, as files change
+      StorageEvict: 'Recoverable violated',
+      // before: a write storage refused went to the console only
+      StorageQuiet: 'SaysUnsaved violated',
+    },
+  },
+  {
+    // #2046: storage emptied under two open tabs; one writes its memory back first
+    module: 'StorageTabs',
+    expect: {
+      // the code (web/src/storage-loss.ts): a generation in the mirror's own file, told to the other tabs, and a new
+      // one written over a third tab's fresh start
+      StorageTabs: 'pass',
+      // before: the mirror's own file being there is all a tab checks; the tab that holds a project the first did
+      // not finds it there and never writes that project back
+      StorageTabsExists: 'NoSilentLoss violated',
+      // a generation not told to the other tabs: one with nothing to write closes without looking
+      StorageTabsUntold: 'NoSilentLoss violated',
+      // before: a tab that writes its memory over a third tab's fresh start keeps that start generation and tells
+      // nobody; the other tab, with the same old generation, sees restarted too and writes its files over the first's
+      StorageTabsAdopt: 'NoOverwrite violated',
+      // storage full at both tabs' starts (no generation): the first to write one once storage has room writes a first
+      // generation and tells; the code takes it, and merges onto a repair one
+      StorageTabsFull: 'pass',
+      // before (b140cb82f): the other tab reads that first generation as a fresh start and writes its older copies
+      // over the first tab's edit
+      StorageTabsFullRestart: 'NoOverwrite violated',
+      // storage full at both starts, then emptied, and a third tab starts afresh on it: its start generation (written
+      // only by a start that read storage empty) is a fresh start to a tab with none, which writes its memory over it
+      StorageTabsFullFresh: 'pass',
+      // before (6aa2bcb54): that first generation was a start one too, so a tab with none took every start one, the
+      // third tab's fresh start with them, and never wrote back the project only it holds
+      StorageTabsFullStart: 'NoSilentLoss violated',
     },
   },
 ]);

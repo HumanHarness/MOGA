@@ -1,5 +1,5 @@
 import type { Region } from '../api';
-import { perScope, scoped } from '../scope';
+import { here, perScope, scoped } from '../scope';
 import { layoutDragging } from '../panels';
 
 export type HoveredElement = { layer: string; box: Region } | null;
@@ -33,21 +33,38 @@ export function clearHover(request?: number) {
   diffHovered.set(null);
 }
 
-/** Ask the stage about this canvas at most once per 50 ms. Re-entering can ask immediately. */
+/** Ask the stage about this canvas at most once per 50 ms. Re-entering can ask immediately. A move inside the 50 ms is
+ * not dropped but asked once the 50 ms are over, at the latest point: the pointer (or a card carried over the frame)
+ * that stops there is outlined for where it is, not for where it was a moment before. */
 export function canvasHover(pick: (x: number, y: number, seq: number) => void) {
   let request: number | undefined;
   let last = -Infinity;
+  let at: { x: number; y: number } | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // the late ask runs in this preview's scope, as a move does (bind)
+  const w = here();
+  const ask = () => {
+    timer = undefined;
+    const p = at;
+    if (!p) return;
+    const seq = beginHover();
+    if (seq === undefined) return;
+    at = null;
+    last = performance.now();
+    request = seq;
+    pick(p.x, p.y, seq);
+  };
   return {
     move(x: number, y: number) {
-      const now = performance.now();
-      if (now - last < 50) return;
-      const seq = beginHover();
-      if (seq === undefined) return;
-      last = now;
-      request = seq;
-      pick(x, y, seq);
+      at = { x, y };
+      const wait = 50 - (performance.now() - last);
+      if (wait <= 0) return ask();
+      timer ??= setTimeout(() => w.run(ask), wait);
     },
     leave() {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      at = null;
       if (request !== undefined) clearHover(request);
       request = undefined;
       last = -Infinity;

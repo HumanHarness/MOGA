@@ -209,6 +209,57 @@ project's `media/`, and a cloud project's bytes arrive through sync. The tab ask
 first project is made and shows `storage.estimate()` beside the space used, since a browser may clear an origin that is
 not persisted.
 
+**When storage refuses or loses the project** (_changed 2026-12-19_, #2046). The tab keeps its projects in memory and
+mirrors them, so a change can be only in the tab; the Studio says which of three states a project is in: only in this
+tab (未保存到本机 on the rail, above any word about the cloud; `cloud_sync_status` `local`, `web/src/local-copy.ts`),
+saved here but not uploaded (离线, whose line says it uploads once back online), or in the cloud (已同步). A first start
+with no room for the tab's folder in OPFS (or no OPFS) starts in memory and writes nothing that visit, rather than not
+starting, and never writes a fresh project over one it could not read. A write OPFS refuses is said at once (full
+storage) or once parked (any other error). While a change is pending, refused, or made in a tab in memory, the page asks
+before the tab closes (`web/src/leave-guard.ts`); a tab in memory asks only for a change made after its start, not for
+the start's own writes. OPFS emptied under the open tab is written again whole from memory at the next mirror with
+something to write, when the tab comes back to the foreground, or, in a tab that writes nothing, within about five
+seconds. A clear or an eviction tells the tab nothing, so an idle tab's mirror still looks every 5 s (`LOOK_EVERY` in
+`web/src/storage-loss.ts`: one read of a file of a few dozen bytes, never a walk of the folder); without it, an idle tab held
+the only copy until its next edit (`StorageLoss.tla` `WrittenBack`; `StorageIdle` is the code before, abce463bb). How a
+tab finds it emptied (`web/src/storage-loss.ts`): the mirror's own file
+`.moga-kept` holds a random generation, each tab keeps the one it read or wrote, and the file gone or holding another
+generation (another tab wrote its memory back first) is storage emptied; a tab that writes a new generation tells the
+other tabs, which look at once and ask before closing until they have (`formal/opfs/StorageTabs.tla`; a check that the
+file exists, the code before, misses the second tab: `StorageTabsExists`). A tab that writes its memory over another
+tab's fresh start on the emptied storage (a `start:` generation) writes a `repair:` generation of its own and tells:
+taking the start one, a second tab with the same old generation would also find a fresh start, with nothing agreed to
+merge from, and write its files over the first's (`StorageTabsAdopt`). A generation's prefix says who wrote it:
+`start:` only a start that read storage empty (a fresh start), `first:` a tab's first one over storage that lost
+nothing (its start's was refused with storage full, or its start found projects there but no generation), `repair:` a
+write-back. A tab whose generation was never written (storage full at its start) takes the start project's `moga.json`
+gone, which it read or wrote there, for storage emptied. Told of a `repair:` or a `start:` generation, it writes its
+memory back as a tab with one does (another tab may already have written that file back, or started afresh with a start
+project of its own), so it writes back the projects only it holds (`StorageTabsFullFresh`; the code before, which took
+every `start:` one, in `StorageTabsFullStart`). Told of a `first:` one, it takes it: nothing was emptied, and taken for
+a fresh start, its older copies would win over that tab's edits (`StorageTabsFull`; the code before in
+`StorageTabsFullRestart`). A `first:` generation is never written over, so a tab with a generation that finds one merges
+onto it as onto a `repair:` one (in the model no tab with a generation ever finds another's). A write-back's new
+generation that storage refuses stays owed: the next mirror writes a new one again rather than taking a `start:`
+generation it finds there. No released build wrote these generations (#2046 never reached `main`), so storage holds
+none with an older meaning. A project only in storage then (not opened in this tab) is lost and said, as maybe still open in another tab of
+this site, which writes it back (this tab cannot know which; the notice says so, and the project leaves the list of
+lost ones if one does). A media file whose bytes the tab read from storage is read again where another tab wrote it
+back, left in the cloud where its live-synced project's room has its very bytes (as the storage budget leaves one), and
+otherwise dropped from memory, so its media state says it is missing. A project another tab deleted leaves every tab's
+memory too, not only storage. Emptied between visits, the next
+start says which projects went and which the cloud still has, from the page's mark of the stored projects in
+localStorage (`moga.kept`, which Chromium's eviction of a site's storage leaves); it starts on a fresh project as on a
+first visit, never on a folder without `moga.json`. Checked in `formal/opfs/StorageLoss.tla` (`StorageLoss.cfg`; the
+code before in `StorageSilent`, `StorageNoStart`, `StorageEvict`, `StorageQuiet`), by `test/web-local-copy.test.ts`
+against a fake OPFS with a quota, and in Chromium with a real quota by `test/web-storage-full.test.ts`. Not covered:
+Safari (by hand), which of two tabs' edits of one value wins when one tab's write was refused and lands later, a tab
+started afresh on storage emptied under another open tab (its empty start project and project list lose to the other
+tab's files, which it writes over them), a tab with no generation on storage emptied and then started afresh by
+another tab (it cannot tell that start from a first generation written once storage had room, takes it, and never
+writes back the projects only it holds: `StorageTabsFullFresh`), and a dropped media file of a live-synced project whose bytes the cloud does
+not have (changed here and not uploaded yet): its removal reaches the room as any removal does.
+
 The engine worker reads what it draws straight from OPFS through its own synchronous handles, opened read-only
 (`createSyncAccessHandle({ mode: 'read-only' })`, so several workers and the kernel's mirror can hold one file), a range
 at a time; the kernel only tells it which files. This is the web side of the files seam (section 9).
@@ -444,7 +495,7 @@ draws it 79.2 dB from native (at most 1 off), and a family the project lacks fal
 a shipped colour emoji face.
 
 Row 15: what a file is and what it looks like are read by one module, `ops/media-read.ts`: its facts (`probeMedia`), a
-still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`) and a stretch to hear (`soundClip`).
+still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`, or `sampleChunks` a stretch at a time) and a stretch to hear (`soundClip`).
 The desktop's runs ffprobe and ffmpeg; the tab's (`web/src/media-read.ts`, swapped in by the web build) reads with
 mediabunny over WebCodecs and createImageBitmap, and answers facts from what it read ahead of each request, since
 listing references asks synchronously. Measuring media for the Marketplace (its waveform, cover, strip and sound

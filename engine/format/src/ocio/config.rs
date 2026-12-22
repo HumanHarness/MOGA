@@ -1,8 +1,9 @@
 //! A colour configuration's YAML read into what MOGA uses (docs/decisions/colour.md#ocio): its colour spaces with
 //! their transforms to and from a reference, roles, displays with their views, view transforms and looks. Read as
-//! OpenColorIO reads profile versions 1 and 2.0 to 2.5; what MOGA cannot evaluate is still read, kept as an
+//! OpenColorIO reads profile versions 1 and 2.0 to 2.6; what MOGA cannot evaluate is still read, kept as an
 //! unsupported transform with its tag, so the config can be inspected and the error says where it is.
 
+use super::fixed::Curve;
 use super::{Error, ErrorCode};
 use saphyr::{LoadableYamlNode, Yaml};
 
@@ -76,12 +77,34 @@ pub(crate) enum Transform {
         inverse: bool,
         data_bypass: bool,
     },
+    /// `BuiltinTransform`: one of OpenColorIO's built-in transforms, by its style ([`super::builtin`]).
+    Builtin {
+        style: String,
+        inverse: bool,
+    },
+    /// A curve or fixed function a built-in transform is made of; never read from a config.
+    Fixed {
+        function: Fixed,
+        inverse: bool,
+    },
     /// A transform MOGA reads but does not evaluate (its tag, and why when it is a known one used in a way MOGA
     /// does not support).
     Unsupported {
         tag: String,
         why: String,
     },
+}
+
+/// A curve or fixed function of a built-in transform ([`super::fixed`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Fixed {
+    Curve(Curve),
+    /// `FIXED_FUNCTION_ACES_GAMUT_COMP_13` with OpenColorIO's parameters
+    GamutComp13([f64; 7]),
+    /// `FIXED_FUNCTION_REC2100_SURROUND` with its gamma
+    Surround(f64),
+    /// `FIXED_FUNCTION_ACES_OUTPUT_TRANSFORM_20`: the peak luminance, then the limiting primaries' chromaticities
+    Aces2Output([f64; 9]),
 }
 
 /// Where a colour space's reference is.
@@ -444,10 +467,17 @@ pub(crate) fn transform(y: &Yaml) -> Result<Transform, Error> {
                 .unwrap_or(true),
         },
         "BuiltinTransform" => {
-            return unsupported(&format!(
-                "{} is one of OpenColorIO's built-in transforms, which MOGA does not have yet (the ACES 2.0 work brings them)",
-                get_text(m, "style").unwrap_or_default()
-            ));
+            let style = get_text(m, "style")
+                .ok_or_else(|| parse_error("BuiltinTransform needs style".into()))?;
+            if super::builtin::transforms(&style).is_none() {
+                return unsupported(&format!(
+                    "has style {style:?}, which is not among the built-in transforms MOGA has"
+                ));
+            }
+            Transform::Builtin {
+                style,
+                inverse: inverse(m)?,
+            }
         }
         "" => return Err(parse_error("a transform has an empty tag".into())),
         _ => return unsupported("is not among the transforms MOGA evaluates"),
@@ -528,10 +558,10 @@ pub(crate) fn parse(source: &str) -> Result<Parsed, Error> {
     let mut parts = version_text.split('.');
     let major: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
     let minor: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
-    if !(major == 1 || (major == 2 && minor <= 5)) {
+    if !(major == 1 || (major == 2 && minor <= 6)) {
         return Err(Error::new(
             ErrorCode::Version,
-            format!("ocio_profile_version {version_text}: MOGA reads versions 1 and 2.0 to 2.5"),
+            format!("ocio_profile_version {version_text}: MOGA reads versions 1 and 2.0 to 2.6"),
         ));
     }
     let mut p = Parsed {

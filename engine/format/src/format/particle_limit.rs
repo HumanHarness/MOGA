@@ -43,7 +43,7 @@ impl Births {
                 .max(0.0)
         };
         let want = (t.t.max(0.0) * STEPS).ceil() as usize + 1;
-        let mut table = emitter.memo.4.lock().unwrap_or_else(|e| e.into_inner());
+        let mut table = emitter.memo.5.lock().unwrap_or_else(|e| e.into_inner());
         if table.len() <= want {
             let grown = std::sync::Arc::make_mut(&mut table);
             if grown.is_empty() {

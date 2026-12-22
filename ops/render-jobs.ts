@@ -12,7 +12,7 @@ export class RenderError extends Data.TaggedError('RenderError')<{ message: stri
 export type Progress = (done: number, total: number) => void;
 
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
-export type JobStage = 'queued' | 'probing' | 'encoding' | 'validating';
+export type JobStage = 'queued' | 'probing' | 'encoding' | 'validating' | 'fetching' | 'transcribing';
 export type QueueReason = 'capacity' | 'memory' | 'cpu' | 'disk' | 'foreground' | 'software';
 export type JobProgress = (done: number, total: number, stage?: JobStage, reason?: QueueReason) => void;
 export type Job = {
@@ -20,6 +20,7 @@ export type Job = {
   kind: string;
   input: unknown;
   status: JobStatus;
+  saved?: false;
   done: number;
   total: number;
   stage?: JobStage;
@@ -119,11 +120,11 @@ export class JobRunner extends EventEmitter<{ job: [Job] }> {
   work<A>(
     kind: string,
     input: unknown,
-    run: (signal: AbortSignal, progress: JobProgress) => Promise<A>,
+    run: (signal: AbortSignal, progress: JobProgress, write: (run: () => void) => void) => Promise<A>,
     o: { shape?: (a: A) => unknown; end?: (status: JobStatus) => void } = {},
   ): Job {
     const message = (e: unknown) => new RenderError({ message: e instanceof Error ? e.message : String(e) });
-    return this.start(kind, input, (progress) => Effect.tryPromise({ try: (signal) => run(signal, progress), catch: message }), o);
+    return this.start(kind, input, (progress) => Effect.tryPromise({ try: (signal) => run(signal, progress, (fn) => fn()), catch: message }), o);
   }
   /** Windows asking for the same work follow one job, with the same id, events and cancellation. */
   follow(owner: JobRunner, id: string): Job {

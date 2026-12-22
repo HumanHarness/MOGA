@@ -4,7 +4,7 @@
 import type { Image, ToolCall, Tools, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 import { fromCompletion } from '../ops/usage.ts';
 import { LOAD, REPLY, RUN, staleTools, toolset } from './toolset.ts';
-import { citeMade, compactResult } from './results.ts';
+import { citeMade, compactResult, keptResult } from './results.ts';
 import { HANDOUTS } from './orchestrate.ts';
 import { endsWith, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 import { clearLimit, LimitError, noteLimit, readLimit } from './limits.ts';
@@ -69,6 +69,16 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     // the operations editing needs, the rest one line each until the model loads them (toolset.ts); a conversation
     // goes on with the same functions and every message it had, byte for byte, so the provider's cache covers them
     const set = toolset(await tools.list(), i.prompt, i.transcript?.tools, i.mode);
+    // names the toolset was not listed (the desktop MCP server lists only an agent's operations): the server says
+    // what each is, so a person's operation is named as theirs, as an outside client hears it
+    const explain = async (names: string[]) => {
+      const ask = set.unlisted?.(names) ?? [];
+      if (!ask.length) return set.load(names);
+      const r = await tools.call(LOAD, { names: ask }).catch(() => null);
+      if (!r?.ok) return set.load(names);
+      const rest = names.filter((n) => !ask.includes(n));
+      return [rest.length ? set.load(rest) : '', r.text].filter(Boolean).join('\n\n');
+    };
     // the lint of the last turn's changes that finished after it ended: its errors come before this message
     const earlier = deferred.get(i.conversation);
     deferred.delete(i.conversation);
@@ -197,7 +207,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
           const schemas =
             set.remoteLoad && names.every((n) => set.has(n))
               ? (await tools.call(LOAD, { names }).catch((e: Error) => ({ text: e.message }))).text
-              : set.load(names);
+              : await explain(names);
           messages.push({ role: 'tool', tool_call_id: tc.id, content: schemas || '(no names)' });
           if (typeof said === 'string' && said.trim()) replied.push(said.trim());
           continue;
@@ -213,12 +223,17 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
           name = rec(input).name;
           input = rec(input).input ?? {};
         }
-        const r: { ok: boolean; text: string; images?: Image[] } = set.has(name)
-          ? await tools.call(name, set.input(name, input)).catch((e: Error) => ({ ok: false, text: e.message }))
-          : { ok: false, text: set.load([name]) };
+        // a turn running another device's ask: its room says first that the ask still holds (turn.ts gate)
+        const barred = set.has(name) ? await i.gate?.(name) : null;
+        const r: { ok: boolean; text: string; images?: Image[] } = barred
+          ? { ok: false, text: barred }
+          : set.has(name)
+            ? await tools.call(name, set.input(name, input)).catch((e: Error) => ({ ok: false, text: e.message }))
+            : { ok: false, text: await explain([name]) };
         // a call through run with the wrong input learns the input from its answer, instead of a load_tools step
         if (viaRun && !r.ok && !set.remoteLoad && set.has(name)) r.text += `\n\n${set.load([name])}`;
-        const call = { name, input, ok: r.ok };
+        const kept = keptResult(name, r.ok, r.text);
+        const call = { name, input, ok: r.ok, ...(kept ? { result: kept } : {}) };
         calls.push(call);
         if (!r.ok || !(endsWith(name) || HANDOUTS.test(name))) final = false;
         if (r.ok && touch(touched, name, input, i.affected)) edited = true;

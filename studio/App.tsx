@@ -11,10 +11,11 @@ import { noteHand, notePress, PickToolbar } from './features/pick-toolbar';
 import { cleanup, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { ClosingHint, handleState } from './ui/collapse';
-import { Window } from 'nsh/desktop';
+import { Application, Window, isAvailable as desktop } from 'nsh/desktop';
+import { tellError } from './error-notice';
 import { InPanel } from './ui/spot';
 import { previewOriginal } from './features/hold-original';
-import { bind, focusScope, here, onScope, perScope, scoped, scopedComputed, scopeEffect, scopes, ScopeContext, settle, type Win } from './scope';
+import { bind, finishSaves, focusScope, here, onScope, perScope, scoped, scopedComputed, scopeEffect, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
 import { besideMark, follow, H_HANDLE, nearPoint, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
@@ -60,6 +61,7 @@ import { error, info, launching, loadChats, loadProject, uiLangTag } from './sto
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
 import { rpc, projectId, WEB } from './api';
+import { EdgeFollowKey, edgePreview } from './features/timeline-edge-follow';
 import { bindShortcuts } from './shortcuts';
 import { unzoom, Zoomed } from './ui/zoom';
 import { FormatDialog } from './features/format';
@@ -592,6 +594,11 @@ const windowTitle = () => {
   return aiWorking() ? `● ${tr('launcher.working')} · ${title}` : title;
 };
 
+function releasePreviews() {
+  edgePreview().blur();
+  previewOriginal(false);
+}
+
 /** A panel popped out of the layout: a window of its own that the project's window owns (above it, closed with it),
  * the panel filling it as it would a place. Closing the window puts the panel back where it was; the project's window
  * closing keeps it popped out for the next launch. */
@@ -611,12 +618,13 @@ function FloatingPanel(props: { id: string; s: Win }) {
       defaultSize={{ width: 480, height: 640 }}
       defaultPosition="parentCenter"
       restoreBounds
-      onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(() => previewOriginal(false)))}
+      onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(releasePreviews))}
       onOpenChange={(e) => {
         if (!e.open && e.reason !== 'parentClose') s.run(() => dockBack(props.id));
       }}
     >
       <Zoomed>
+        <EdgeFollowKey window={windowId(props.id, s)} />
         <View class="flex-1 bg-surface-container-highest p-(--panel-gap)" testID={`window-${props.id}`}>
           {!p ? null : p.chrome === false ? (
             p.render()
@@ -632,6 +640,19 @@ function FloatingPanel(props: { id: string; s: Win }) {
   );
 }
 
+function requestClose(s: Win | null) {
+  finishSaves(s, (result) => {
+    if (result === 'saved') {
+      if (!s) Application.quit();
+      else if (!s.closed) Window.get(s.win)?.close();
+      return;
+    }
+    if (!s) Application.cancelQuitRequest();
+    const show = s && !s.closed ? s : untracked(scopes)[0];
+    show?.run(() => tellError(result === 'timeout' ? tr('preview.save_wait') : tr('preview.save_failed')));
+  });
+}
+
 /** A project's window, and the windows of its panels popped out, which it owns. */
 function ProjectWindow(props: { s: Win }) {
   const s = props.s;
@@ -639,17 +660,20 @@ function ProjectWindow(props: { s: Win }) {
     <ScopeContext.Provider value={s}>
       <Window
         id={s.win}
+        closeOnPress={!desktop}
+        onClosePress={() => desktop && requestClose(s)}
         title={s.run(windowTitle)}
         defaultSize={{ width: 1440, height: 900 }}
         // the first window opens where the system puts it; a project's own where it was last
         restoreBounds={s.win !== 'main'}
-        onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(() => previewOriginal(false)))}
+        onFocusChange={(e) => (e.focused ? focusScope(s) : s.run(releasePreviews))}
         onOpenChange={(e) => !e.open && e.reason !== 'parentClose' && closed(s)}
       >
         {/* on the web the window is the browser tab: its title */}
         <Head title={s.run(windowTitle)} lang={uiLangTag()} />
         {/* Ctrl/⌘ + and − (the desktop): the whole window, zoomed */}
         <Zoomed>
+          <EdgeFollowKey window={s.win} />
           <App />
         </Zoomed>
       </Window>
@@ -669,6 +693,10 @@ startPerf();
 const coming = scopedComputed(() => overall() !== undefined);
 scopeEffect(() => (coming() ? watch() : undefined));
 mount(() => {
+  if (desktop) {
+    Application.setQuitRequestOptions({ system: true });
+    cleanup(Application.on('quitRequest', () => requestClose(null)));
+  }
   installAppIcon();
   return <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>;
 });

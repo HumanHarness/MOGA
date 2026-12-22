@@ -13,6 +13,7 @@ import { runFfmpegBytes } from '../ops/ffmpeg.ts';
 import { probeMedia, readAhead, stillOf } from '../ops/media-read.ts';
 import { partReader } from '../ops/parts.ts';
 import { placeholders } from '../ops/placeholder.ts';
+import { placeholdersLater, withPlaceholders } from '../ops/media-ids.ts';
 import { pngWidth, readPng, shrink, writePng } from '../ops/png-work.ts';
 import { readReferences } from '../ops/references.ts';
 import { REPO } from './helpers.ts';
@@ -187,4 +188,38 @@ test('a project read by several listings at once keeps what each of them worked 
   x.save();
   const later = placeholders(out);
   assert.deepEqual([later.peek(files[0]!), later.peek(files[1]!)], [p, q]);
+});
+
+test('a listing for the Studio does not wait for placeholders, and says once when they are in', async () => {
+  const dir = tmp();
+  const out = path.join(dir, 'out');
+  clip(dir, 'media/a.mp4');
+  fs.writeFileSync(path.join(dir, 'media/broken.mp4'), 'no video');
+  const rows = () => [
+    { kind: 'reference', name: 'media/a.mp4', duration: 2 },
+    { kind: 'reference', name: 'media/broken.mp4', duration: 2 },
+  ];
+  const told: string[] = [];
+  let heard = () => {};
+  const once = new Promise<void>((done) => (heard = done));
+  placeholdersLater.tell = (d) => (told.push(d), heard());
+  try {
+    const first = await Promise.all([withPlaceholders(rows(), dir, out), withPlaceholders(rows(), dir, out)]);
+    assert.deepEqual(
+      first.flat().map((r) => (r as { placeholder?: string }).placeholder),
+      [undefined, undefined, undefined, undefined],
+    );
+    await once;
+    const later = (await withPlaceholders(rows(), dir, out)) as { placeholder?: string }[];
+    assert.ok(later[0]!.placeholder);
+    // one that cannot be read is remembered, so listing again after being told asks for nothing more
+    assert.equal(later[1]!.placeholder, undefined);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(told, [dir]);
+  } finally {
+    delete placeholdersLater.tell;
+  }
+  // with nobody listening a listing waits for them
+  fs.rmSync(out, { recursive: true });
+  assert.ok(((await withPlaceholders(rows(), dir, out)) as { placeholder?: string }[])[0]!.placeholder);
 });

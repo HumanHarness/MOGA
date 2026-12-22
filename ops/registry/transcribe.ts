@@ -3,14 +3,17 @@
 // ops/registry/material.ts lists them.
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseTranscript, transcriptPath, TRANSCRIPT_VERSION, type Transcript } from '../../core/transcript.ts';
+import { transcriptPath, TRANSCRIPT_VERSION, type Transcript } from '../../core/transcript.ts';
+import type { TranscriptSummary } from '../../core/transcript-rpc.ts';
+import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { Context } from '../context.ts';
 import { exclusive } from '../history.ts';
 import { fingerprint, idOf, MEDIA_REF, mediaTable, pathOf } from '../media-ids.ts';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
+import type { Job, JobRunner } from '../render-jobs.ts';
 import { SPEECH_BYTES, SPEECH_MODEL, speechBytesMissing } from '../speech/files.ts';
-import { SPEECH_LANGUAGES, type SpeechLanguage } from '../speech/sense-voice.ts';
-import { transcribeFile } from '../speech/transcribe.ts';
+import { transcribe } from '../speech-job.ts';
+import { readTranscript } from '../transcripts.ts';
 import { asJob } from './render.ts';
 
 const SOUND = /\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|oga|opus|flac|aif|aiff)$/i;
@@ -28,13 +31,8 @@ function mediaFile(ctx: Context, media: string) {
   return { id, rel, file, hash: mediaTable(dir)[id]?.hash ?? fingerprint(file).hash };
 }
 
-const readTranscript = (dir: string, id: string): Transcript | null => {
-  const f = path.join(dir, transcriptPath(id));
-  return fs.existsSync(f) ? parseTranscript(JSON.parse(fs.readFileSync(f, 'utf8'))) : null;
-};
-
 /** What an answer says of a transcript: where it is and how much it holds, not its words. */
-const summary = (t: Transcript, current: boolean) => ({
+const summary = (t: Transcript, current: boolean): TranscriptSummary => ({
   media: `media:${t.media}`,
   file: transcriptPath(t.media),
   lang: t.lang,
@@ -42,98 +40,98 @@ const summary = (t: Transcript, current: boolean) => ({
   segments: t.segments.length,
   words: t.words.length,
   by: t.by,
-  ...(current ? {} : { stale: true }),
+  ...(current ? {} : { stale: true as const }),
 });
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
+/** The transcriptions going on in this process, by what they read: a file asked for twice (two windows, an agent and a
+ * person) is one job both follow. */
+const going = new Map<string, { owner: JobRunner; id: string }>();
+
 export const TRANSCRIPT_OPERATIONS: Operation[] = [
-  {
-    name: 'transcribe',
+  rpcOperation('transcribe', {
     fr: 'FR1',
     writes: true,
-    description: `Write down what is said in a video or sound under media/, word by word with each word's start and end in seconds of the file, by a speech model (${SPEECH_MODEL}: Chinese, English, Japanese, Korean, Cantonese) run on this computer: nothing is sent anywhere. The model is not part of MOGA: the first time, transcribe answers how much it would download (${Math.round(SPEECH_BYTES / 1e6)} MB) and fetches nothing; ask the person, then call it again with download: true, which fetches the model once and keeps it for later runs. Kept as transcripts/<id>.json in the project (synced like media), with the stretches of speech (segments: the gaps between them are silence); transcript reads it. A file transcribed already answers its transcript at once unless the file changed since or replace is true. Over MCP it is a job waited for at most 45 s, then handed back still running (jobs { job, wait: true }); background: true hands the job back at once. Chinese and Japanese words are single characters; times come from the model and are within about a tenth of a second.`,
-    input: {
-      type: 'object',
-      required: ['media'],
-      properties: {
-        media: { type: 'string', description: 'The file: "media:<id>" (search kind media) or its path under media/' },
-        lang: { enum: [...SPEECH_LANGUAGES], description: 'The language spoken (zh, en, ja, ko, yue), or auto (the default) to let the model tell' },
-        download: { type: 'boolean', description: 'Download the speech model if it is not on this device yet (once; transcribe says its size first)' },
-        replace: { type: 'boolean', description: 'Transcribe again even when a transcript of this file as it is now exists' },
-        background: { type: 'boolean', description: 'Hand back the job at once (follow it with jobs, stop it with cancel)' },
-      },
-    },
+    description: `Write down what is said in a video or sound under media/, word by word with each word's start and end in seconds of the file, by a speech model (${SPEECH_MODEL}: Chinese, English, Japanese, Korean, Cantonese) run on this computer: nothing is sent anywhere. The model is not part of MOGA: the first time on a device the job fetches it (${Math.round(SPEECH_BYTES / 1e6)} MB, once, kept for later runs; tell the person), with download: false it says how much is missing and fetches nothing. Kept as transcripts/<id>.json in the project (synced like media), with the stretches of speech (segments: the gaps between them are silence); transcript reads it. A file transcribed already answers its transcript at once unless the file changed since or replace is true. Several files can be asked for one after another with background: true: each is a job, and they take turns. A job says its stage: fetching (the model: done and total are bytes), queued (reason: what it waits for), transcribing (done is per cent). On the desktop a run that stopped before its end (cancelled, failed, MOGA quit) goes on from about where it stopped when the same file is transcribed again. Over MCP it is a job waited for at most 45 s, then handed back still running: call transcribe for the same file again to go on waiting for it (the same job, never a second one), or jobs { job, wait: true }; background: true hands the job back at once. Chinese and Japanese words are single characters; times come from the model and are within about a tenth of a second.`,
     positional: ['media'],
     run: async (ctx, i) => {
       const m = mediaFile(ctx, i.media);
       const had = readTranscript(ctx.project.dir, m.id);
       if (had && had.hash === m.hash && !i.replace) return summary(had, true);
-      const missing = await speechBytesMissing();
-      if (missing > 0 && !i.download)
+      const missing = i.download === false ? await speechBytesMissing() : 0;
+      if (missing > 0)
         throw new Error(
-          `Transcribing needs the speech model on this device first: ${Math.round(missing / 1e6)} MB to download once (${SPEECH_MODEL}). Ask the person, then call transcribe again with download: true.`,
+          `Transcribing needs the speech model on this device first: ${Math.round(missing / 1e6)} MB to download once (${SPEECH_MODEL}). Leave out download: false to fetch it.`,
         );
-      const fetching = missing > 0;
-      // one scale for the whole job: fetching the model (when it is not here yet), then the segments
-      const share = fetching ? 40 : 0;
-      const job = ctx.renderer.work(
-        'transcribe',
-        i,
-        async (signal, progress) => {
-          const t = await transcribeFile(m.file, {
-            ...(i.lang ? { lang: i.lang as SpeechLanguage } : {}),
-            signal,
-            progress: (step, done, total) => {
-              const f = total > 0 ? done / total : 0;
-              progress(Math.round(step === 'fetch' ? share * f : step === 'transcribe' ? share + (100 - share) * f : share), 100);
-            },
-          });
-          const out: Transcript = { version: TRANSCRIPT_VERSION, media: m.id, hash: m.hash, made: new Date().toISOString(), ...t };
-          await exclusive(ctx.project, () => {
-            const f = path.join(ctx.project.dir, transcriptPath(m.id));
-            fs.mkdirSync(path.dirname(f), { recursive: true });
-            fs.writeFileSync(f, JSON.stringify(out) + '\n');
-          });
-          return out;
-        },
-        { shape: (t: Transcript) => summary(t, true) },
-      );
+      const job = start(ctx, m, i);
       if (ctx.surface === 'cli') {
         const done = await ctx.renderer.wait(job.id);
         if (done.status === 'failed') throw new Error(done.error);
-        return done.status === 'done' ? done.result : done;
+        return done.status === 'done' ? (done.result as TranscriptSummary) : done;
       }
-      return i.background ? job : asJob(ctx, job);
+      return i.background ? job : asJob<TranscriptSummary>(ctx, job);
     },
-  },
-  {
-    name: 'transcript',
+  }),
+  rpcOperation('transcript', {
     fr: 'FR1',
     description:
       'What is said in a video or sound that transcribe has written down: its language, the stretches of speech (segments, the gaps between them silence) and the words, each [text, start, end] in seconds of the file. from and to keep the words and segments that overlap that stretch. stale: true when the file changed since it was transcribed (transcribe it again). Answers null when there is none yet.',
-    input: {
-      type: 'object',
-      required: ['media'],
-      properties: {
-        media: { type: 'string', description: 'The file: "media:<id>" or its path under media/' },
-        from: { type: 'number', minimum: 0, description: 'Seconds of the file to start at' },
-        to: { type: 'number', minimum: 0, description: 'Seconds of the file to end at' },
-      },
-    },
     positional: ['media'],
     run: (ctx, i) => {
       const m = mediaFile(ctx, i.media);
       const t = readTranscript(ctx.project.dir, m.id);
       if (!t) return null;
-      const from: number = i.from ?? 0;
-      const to: number = i.to ?? Infinity;
+      const from = i.from ?? 0;
+      const to = i.to ?? Infinity;
       const within = (s: { start: number; end: number }) => s.end >= from && s.start <= to;
       return {
         ...summary(t, t.hash === m.hash),
-        segments: t.segments.filter(within).map((s) => [r2(s.start), r2(s.end)]),
-        words: t.words.filter(within).map((w) => [w.text, r2(w.start), r2(w.end), ...(w.speaker ? [w.speaker] : [])]),
+        segments: t.segments.filter(within).map((s): [number, number] => [r2(s.start), r2(s.end)]),
+        words: t.words
+          .filter(within)
+          .map((w): [string, number, number] | [string, number, number, string] =>
+            w.speaker ? [w.text, r2(w.start), r2(w.end), w.speaker] : [w.text, r2(w.start), r2(w.end)],
+          ),
       };
     },
-  },
+  }),
 ];
+
+/** Transcribes a file as a job of this window, or follows the one that reads it already. */
+function start(ctx: Context, m: ReturnType<typeof mediaFile>, i: RpcInput<'transcribe'>): Job {
+  const dir = ctx.project.dir;
+  const key = [path.resolve(dir), m.id, m.hash, i.lang ?? 'auto'].join('\n');
+  const same = going.get(key);
+  if (same) return ctx.renderer.follow(same.owner, same.id);
+  const job = ctx.renderer.work(
+    'transcribe',
+    // the file by its id and by its path, whichever way it was named: what follows the job shows it beside the file
+    { media: `media:${m.id}`, src: m.rel, ...(i.lang ? { lang: i.lang } : {}), ...(i.replace ? { replace: true } : {}) },
+    async (signal, progress, write) => {
+      const t = await transcribe({
+        file: m.file,
+        hash: m.hash,
+        ...(i.lang ? { lang: i.lang } : {}),
+        signal,
+        queued: (why) => progress(0, 100, 'queued', why),
+        progress: (step, done, total) =>
+          step === 'fetch'
+            ? progress(done, total, 'fetching')
+            : progress(step === 'transcribe' && total > 0 ? Math.round((100 * done) / total) : 0, 100, 'transcribing'),
+      });
+      const out: Transcript = { version: TRANSCRIPT_VERSION, media: m.id, hash: m.hash, made: new Date().toISOString(), ...t };
+      await exclusive(ctx.project, () =>
+        write(() => {
+          const f = path.join(dir, transcriptPath(m.id));
+          fs.mkdirSync(path.dirname(f), { recursive: true });
+          fs.writeFileSync(f, JSON.stringify(out) + '\n');
+        }),
+      );
+      return out;
+    },
+    { shape: (t: Transcript) => summary(t, true), end: () => going.delete(key) },
+  );
+  going.set(key, { owner: ctx.renderer, id: job.id });
+  return job;
+}

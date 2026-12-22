@@ -20,6 +20,7 @@ export const TRACKED = [
   'feedback_shared',
   'preview_load_failed',
   'logs_exported',
+  'editor_chosen',
 ] as const;
 export type TrackedEvent = (typeof TRACKED)[number];
 

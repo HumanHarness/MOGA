@@ -20,6 +20,9 @@ pub(super) struct Target {
     pub batch: Option<[[u32; 2]; 4]>,
     pub area: [f32; 4],
     pub origin: [f32; 2],
+    /// a steady element's layer (`layer_cache`): laid down from the texture kept by its name, or drawn into a texture
+    /// of its own to keep, never one of the stack's
+    pub cached: Option<crate::layer_cache::CachedLayer>,
 }
 
 impl Target {
@@ -107,7 +110,15 @@ fn layout(targets: &mut [Target], budget_percent: u32) {
     };
     let mut buckets = HashMap::<_, HashSet<[u32; 2]>>::new();
     for t in &mut targets[1..] {
+        // a kept layer is where it was drawn, in its own texture
+        if t.cached.is_some_and(|h| h.reuse) {
+            continue;
+        }
         (t.origin, t.slot.size) = t.crop(frame);
+        // a layer to keep gets a texture of its own, cropped to it, shared with nothing
+        if t.cached.is_some() {
+            continue;
+        }
         // Preserve the original decision for every other layer. Dropping a bucket can
         // change the origin of a picture's derivatives or the texture size seen by a filter.
         if let Some(sizes) = t.batch {
@@ -137,6 +148,9 @@ fn layout(targets: &mut [Target], budget_percent: u32) {
         }
     }
     for t in &mut targets[1..] {
+        if t.cached.is_some() {
+            continue;
+        }
         if let Some(size) = shared.get(&class(t)) {
             t.slot.size = *size;
         }
@@ -150,7 +164,7 @@ fn layout(targets: &mut [Target], budget_percent: u32) {
     }
 }
 
-pub(super) struct Surface {
+pub(crate) struct Surface {
     pub view: wgpu::TextureView,
     pub read: wgpu::BindGroup,
     pub sampled: wgpu::BindGroup,
@@ -196,14 +210,36 @@ impl Renderer {
         }
     }
 
+    /// Lays the frame's targets out in textures: the stack's, kept layers', and a texture of its own for each steady
+    /// layer drawn to keep (answered by target), when the ledger has room for it; one with none is drawn in the stack
+    /// like any other layer and not kept.
     pub(super) fn layers_for(
         &mut self,
         targets: &mut [Target],
         passes: &[Pass],
         layers: &mut [LayerData],
-    ) -> Vec<f32> {
+    ) -> (Vec<f32>, HashMap<usize, Surface>) {
         layout(targets, self.layout_budget_percent);
-        let live: HashSet<_> = targets.iter().map(|t| t.slot).collect();
+        let mut fresh = HashMap::new();
+        let mut coming = 0;
+        for (i, t) in targets.iter_mut().enumerate() {
+            let Some(cached) = t.cached.filter(|h| !h.reuse) else {
+                continue;
+            };
+            let bytes = u64::from(t.slot.size[0]) * u64::from(t.slot.size[1]) * 8;
+            if cached.keep && self.layer_cache.room(coming + bytes, self.frame) {
+                coming += bytes;
+                fresh.insert(i, self.surface(t.slot.size));
+            } else {
+                t.cached = None;
+                self.layer_cache.stats.unkept += 1;
+            }
+        }
+        let live: HashSet<_> = targets
+            .iter()
+            .filter(|t| t.cached.is_none())
+            .map(|t| t.slot)
+            .collect();
         self.stack.retain(|slot, _| live.contains(slot));
         if let Some(o) = self.observation.as_deref_mut() {
             o.layers(targets, passes, &live, self.stack.len());
@@ -244,11 +280,15 @@ impl Renderer {
             v[..2].copy_from_slice(&t.slot.size.map(|n| n as f32));
             v[2..4].copy_from_slice(&t.origin);
             v[4..20].copy_from_slice(&self.output.uniform(&self.working));
+            // OutputColour.out.z: the display view's program start, plus 1 (shaders.wgsl present_colour)
+            if let Some(start) = self.view {
+                v[6] = (start + 1) as f32;
+            }
             v[20] = t.srgb();
             // View.working, after srgb at the next 16-byte boundary
             v[24..48].copy_from_slice(&self.working.uniform());
         }
-        views
+        (views, fresh)
     }
 }
 

@@ -14,7 +14,7 @@ import type { Compiled } from '../core/types.ts';
 import { ENCODE_DEFAULTS, type Encode } from './encode.ts';
 import type { Target } from './project.ts';
 import { cefEnv, cefFound } from './cef.ts';
-import { PAGE_FRAME_BUDGET } from './disk-budget.ts';
+import { PAGE_FRAME_BUDGET, within } from './disk-budget.ts';
 
 const ENGINE = path.resolve(import.meta.dirname, '../engine');
 /** The converter: engine/convert.ts in a checkout, dist/convert.js beside dist/moga.js in a package (the npm package
@@ -57,7 +57,7 @@ export const pageCacheArgs = (project: string) => [
   '--page-cache',
   path.join(project, 'out', 'baked', 'pages'),
   '--page-cache-budget',
-  String(PAGE_FRAME_BUDGET),
+  String(within(path.join(project, 'out'), 'pages', PAGE_FRAME_BUDGET)),
 ];
 
 /** Values the Studio tuned and has not written: element id → prop → value (runtime/props.ts `tune`). */

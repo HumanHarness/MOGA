@@ -15,6 +15,7 @@ import { attrSource, ok } from './tsx-elements.ts';
 import { keepLut } from './grade.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { coded, refused } from '../../core/error-code.ts';
+import { layerOnly } from '../../core/tsx-tracks.ts';
 
 type Sound = { src: string; at?: number; in?: number; dur?: number; volume?: number; fadeIn?: number; fadeOut?: number; id?: string };
 
@@ -66,6 +67,7 @@ const GRADE = ['exposure', 'contrast', 'saturation', 'temperature', 'tint', 'lut
 export function tsxAddAdjustment(ctx: Context, rel: string, i: Adjustment) {
   if (i.curve !== undefined) throw new Error('a <Grade> in TSX has no curve: use exposure, contrast and a LUT');
   let tree: TsxTree = readTsx(ctx.project.dir, rel).tree;
+  layerOnly(tree, 'an adjustment (grade)');
   const root = tree.root[0]!;
   const into = i.into === undefined ? { path: [root.id], el: root } : findElement(tree, i.into);
   if ('why' in into) throw refused(into);

@@ -70,12 +70,15 @@ const KEEP = [
   'onnxruntime-web',
 ];
 
-/** The CLI bundled with its packages but KEEP, for Node to load as one file; the converter (engine/convert.ts) the same
- * way beside it, as dist/convert.js. */
+/** The CLI bundled with its packages but KEEP, for Node to load as one file; the converter (engine/convert.ts) and the
+ * process a transcription runs in (ops/speech/process.ts) and an extension's panel (ops/panel/process.ts) the same way beside it, as
+ * dist/convert.js, dist/transcribe.js and dist/panel-guest.js. */
 async function bundleCli(outfile: string) {
   for (const [entry, out] of [
     ['cli/moga.ts', outfile],
     ['engine/convert.ts', path.join(path.dirname(outfile), 'convert.js')],
+    ['ops/speech/process.ts', path.join(path.dirname(outfile), 'transcribe.js')],
+    ['ops/panel/process.ts', path.join(path.dirname(outfile), 'panel-guest.js')],
   ])
     await bundle(path.join(ROOT, entry), out);
 }
@@ -175,6 +178,9 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   // libcef, and a build with CEF cannot start without it, so the app carries a build without (moga-gpu) and one with
   // (moga-gpu-cef).
   buildGpu(os, a, path.join(out, 'bin'), o.sign);
+  // moga-denoise, a <Denoise>'s speech models (engine/denoise, ops/denoise.ts): a program of its own, so moga-gpu is
+  // built twice without their runtime; DeepFilterNet3's files are fetched when it is first used, not carried
+  buildDenoise(os, a, path.join(out, 'bin'), o.sign);
   // and CEF itself, the build the engine was built against (issue #1338: carried, so a page never waits on a download
   // that a network can stop; it changes only with the engine, which comes with the app anyway)
   await carryCef(plat, a, path.join(out, 'cef'), o.sign);
@@ -229,6 +235,19 @@ export function buildGpu(os: string, arch: string, bin: string, sign?: string) {
     build(false, 'moga-gpu');
     build(true, 'moga-gpu-cef');
   }
+}
+
+/** moga-denoise for `os`/`arch` into `bin`. */
+export function buildDenoise(os: string, arch: string, bin: string, sign?: string) {
+  const exe = os === 'windows' ? '.exe' : '';
+  const triple = rustTarget(os, arch);
+  if (triple) run('rustup', ['target', 'add', triple], path.join(ROOT, 'engine'));
+  const args = ['build', '--release', '-p', 'moga-denoise', '--manifest-path', path.join(ROOT, 'engine', 'Cargo.toml')];
+  run('cargo', triple ? [...args, '--target', triple] : args);
+  const dest = path.join(bin, `moga-denoise${exe}`);
+  fs.copyFileSync(path.join(ROOT, 'engine', 'target', ...(triple ? [triple] : []), 'release', `moga-denoise${exe}`), dest);
+  fs.chmodSync(dest, 0o755);
+  if (os === 'macos' && sign) run('codesign', ['--force', '--options', 'runtime', '--timestamp', '--sign', sign, dest]);
 }
 
 /** CEF's runtime for plat/arch into `dir`, made smaller: libcef without its debug symbols (1.4 GB to 272 MB on Linux)

@@ -103,12 +103,13 @@ export async function capture(req: Request, browser: BrowserWorker): Promise<Res
 
 /**
  * The pages the Studio puts in frames or web views of its own: the stage (runtime/stage.html, in the Studio's sandboxed
- * web views and the tab's render frames) and the phone app's engine page. Cloudflare's Web Analytics adds its beacon to
+ * web views and the tab's render frames), the engine's stage (runtime/engine-stage.html, the web Studio's preview) and
+ * the phone app's engine page. Cloudflare's Web Analytics adds its beacon to
  * every HTML page it serves; in these it counted each frame as a visit and, from a sandboxed frame (origin null),
  * failed its report on CORS. `no-transform` tells Cloudflare to leave the page as it is; the Studio's own page keeps
  * the beacon.
  */
-export const UNMEASURED = /^\/(stage|engine)(\.html)?$/;
+export const UNMEASURED = /^\/(stage|engine-stage|engine)(\.html)?$/;
 export async function page(req: Request, assets: Env['ASSETS'], env?: Pick<Env, 'MOGA_ENV' | 'MOGA_DEPLOY_SHA'>): Promise<Response> {
   const res = await assets.fetch(req);
   // A file this version does not have. For some seconds after a deploy, the page and its scripts can be answered by

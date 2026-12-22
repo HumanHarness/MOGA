@@ -132,7 +132,7 @@ export type Relinked = { src: string; id: string; path: string; name: string; al
 
 export type MediaPhase = 'ready' | 'coming' | 'downloading' | 'failed' | 'elsewhere' | 'missing';
 /** Why a file's bytes are only on another device, as its entry says. */
-export type Elsewhere = 'over-quota' | 'kept' | 'paused';
+export type Elsewhere = 'over-quota' | 'kept' | 'paused' | 'locked';
 export type MediaPreview = 'plays' | 'waits' | 'none';
 export type MediaState = {
   path: string;
@@ -153,7 +153,8 @@ export type MediaState = {
   preview: MediaPreview;
 };
 
-export type DownloadStatus = 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
+/** queued: waiting for a connection (a more urgent download is open, download.ts priority); it keeps what it has. */
+export type DownloadStatus = 'queued' | 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
 export type Download = {
   id: string;
   url: string;
@@ -162,6 +163,8 @@ export type Download = {
   /** the project it is for (its folder), so a window shows only its own */
   project?: string;
   status: DownloadStatus;
+  /** Orders progress events and list snapshots of this download. */
+  revision?: number;
   received: number;
   /** null until the server says */
   total: number | null;
@@ -179,8 +182,9 @@ export type PendingMedia = Pick<MediaState, 'path' | 'kind' | 'size'>;
 export type FetchedMedia = Pick<MediaState, 'path' | 'kind'> & { name: string };
 
 /** id: what a message, a note or an element names it by (media:<id>), which holds when the file moves (list_media). */
-/** colour: what it was recorded in when its file does not say (a colour interpretation's id, interpret_media). */
-export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number; id?: string; colour?: string };
+/** colour: what it was recorded in when its file does not say (a colour interpretation's id or ocio:<space>,
+ * interpret_media). detected: the camera interpretation its metadata named when it came in, whatever is chosen since. */
+export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number; id?: string; colour?: string; detected?: string };
 
 export type Reference = {
   /** media/ref.mov for a video in the project, an absolute path for a linked one: what marks and compare name it by. */
@@ -193,8 +197,10 @@ export type Reference = {
   bytes: number;
   /** What a message or a note names it by (media:<id>), which holds when the file moves (list_references). */
   id?: string;
-  /** What it was recorded in when its file does not say: a colour interpretation's id (interpret_media). */
+  /** What it was recorded in when its file does not say: a colour interpretation's id or ocio:<space> (interpret_media). */
   colour?: string;
+  /** The camera interpretation its metadata named when it came in, whatever is chosen since. */
+  detected?: string;
 };
 
 export type Verdict = 'good' | 'bad';
@@ -332,6 +338,8 @@ export type LibraryRow = {
   inline?: { composition: string; parent: string; element: string; start: number };
   /** A media file live sync left in the cloud (the web version): listed, not on this device until played. */
   cloud?: true;
+  /** What is said in it has been written down (transcribe). */
+  transcript?: true;
   /** What kind of 素材 it is: code that moves (motion), or imported media. */
   media?: 'motion' | MediaKind | 'code' | 'web';
   /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */

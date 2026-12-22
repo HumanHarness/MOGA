@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deviceRoom, orgQuota, personPlan } from '../hub/plans.ts';
-import { SpaceCore } from '../hub/space.ts';
+import { planAsk, SpaceCore } from '../hub/space.ts';
 import { DatabaseSync } from 'node:sqlite';
-import { spaces } from '../hub/local.ts';
+import { d1, spaces } from '../hub/local.ts';
 import { seedSession } from '../hub/people.ts';
 import type { Env } from '../hub/worker.ts';
 
@@ -100,28 +100,38 @@ test('the room closes a crashed copy when another device asks to join, and makes
   const who = { id: 'u1', admin: false };
   const now = Date.now();
   const crashed = sock({ id: 'a', who, device: 'mac', joined: now - 600_000, seen: now - 300_000 });
-  const pc = sock({ id: 'b', who, device: 'pc', joined: now - 500_000, seen: now - 1000, checked: now - 120_000 });
+  const pc = sock({ id: 'b', who, device: 'pc', joined: now - 500_000, seen: now - 300_000, checked: now - 120_000 });
   const phone = sock({ id: 'c', who, device: 'phone', joined: now - 100_000, seen: now - 1000, checked: now - 120_000 });
-  const storage = { get: async () => undefined, list: async () => new Map(), put: async () => {}, delete: async () => 0 };
-  const room = new Room({ acceptWebSocket() {}, getWebSockets: () => [crashed, pc, phone], storage } as never, {} as never);
-  const r = room as unknown as { editing(): { device: string }[]; limit(): Promise<number | null>; webSocketMessage(ws: unknown, d: string): Promise<unknown> };
+  const sockets = [crashed, pc, phone];
+  const storage = { get: async (key: string) => (key === 'meta' ? LIVE : undefined), list: async () => new Map(), put: async () => {}, delete: async () => 0 };
+  const env = { DB: d1() } as Env;
+  env.SPACES = spaces(env) as never;
+  await planAsk(env, who.id, { trial: at(-30) });
+  const room = new Room(
+    {
+      acceptWebSocket() {},
+      getWebSockets: () => sockets,
+      storage,
+      getWebSocketAutoResponseTimestamp: (ws: Sock) => (ws === pc ? new Date(now - 1000) : null),
+    } as never,
+    env,
+  );
+  // The trial ended. A recent automatic ping keeps the PC's place even though its last message is old.
+  await room.webSocketMessage(phone, JSON.stringify({ t: 'resync' }));
   assert.deepEqual(
-    r.editing().map((x) => x.device),
+    sockets.filter((s) => s.att.who).map((s) => s.att.device),
     ['pc', 'phone'],
   );
   assert.equal(crashed.closed, 4408);
   assert.equal(crashed.att.who, null);
-
-  // the plan came down to one device: the next message from the device that joined last makes it a reader
-  r.limit = async () => 1;
-  await r.webSocketMessage(phone, JSON.stringify({ t: 'resync' }));
+  assert.equal(pc.closed, undefined);
   assert.ok(
     phone.sent.some((t) => JSON.parse(t).t === 'read' && JSON.parse(t).limit === 1),
     'told it only views',
   );
   assert.equal(phone.att.read, true);
   assert.notEqual(phone.att.who, null, 'it still hears the project');
-  await r.webSocketMessage(pc, JSON.stringify({ t: 'resync' }));
+  await room.webSocketMessage(pc, JSON.stringify({ t: 'resync' }));
   assert.ok(!pc.att.read, 'the first to join stays an editor');
   assert.ok(isDevicesFull(readOnly(1)), 'a reader says why the way a refused device did');
 });
