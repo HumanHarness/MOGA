@@ -10,6 +10,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { bakedStamp } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
+import { pageFolder } from '../runtime/engine-page-frames.ts';
 import type { PageWanted } from '../runtime/engine-pages.ts';
 import { serveEngine } from '../runtime/engine-serve.ts';
 
@@ -111,7 +112,7 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
       loads += pages.length;
       const kept = swap.to ? fs.readFileSync(file, 'utf8') : '';
       if (swap.to) write(swap.to);
-      const hash = await pageFolderHash(dir, src);
+      const hash = await pageFolder(src, 'http://localhost/', true);
       const text = fs.readFileSync(file, 'utf8');
       if (swap.to) write(kept);
       if (!draws && text === 'old') return { drawn: [], errors: pages.map(({ key }) => ({ key, error: 'page capture unsupported' })) };

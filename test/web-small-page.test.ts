@@ -178,7 +178,7 @@ test('an <Html> layer is in a still, a look and the project cover, and one that 
       for (let i = 0; i < d.length; i += 4) if (d[i]! > 200 && d[i + 1]! > 160 && d[i + 2]! < 90) n++;
       return n / (b.width * b.height);
     }, file);
-  const pictures = (r: { result?: unknown }) => [...new Set(JSON.stringify(r.result).match(/[^"]+\.(png|webp)/g) ?? [])];
+  const pictures = (r: { result?: unknown }) => [...new Set(JSON.stringify(r.result).match(/[^"]+\.(png|webp|jpg)/g) ?? [])];
   for (const [name, body] of [
     ['still', { composition: 'small', t: [0] }],
     ['look', { composition: 'small', t: [0] }],
