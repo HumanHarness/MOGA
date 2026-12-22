@@ -180,7 +180,7 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
           <Button label={tr('orgs.invite_people')} icon="plus" disabled={o().taken >= o().seats || !!fullFrom()} onPress={invite} testID="org-invite" />
         ) : me()?.role === 'owner' && o().billing?.earlier ? (
           <Button label={tr('orgs.earlier_open')} icon="receipt" onPress={() => props.go('billing')} testID="org-earlier" />
-        ) : me()?.role === 'owner' && (o().state === 'pending' || o().state === 'suspended') ? (
+        ) : me()?.role === 'owner' && ((o().state === 'pending' && !o().payment_review) || o().state === 'suspended') ? (
           <Button
             label={tr(o().state === 'pending' ? 'orgs.finish_buying' : 'orgs.pay_again')}
             icon="credit-card"

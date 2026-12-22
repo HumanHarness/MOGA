@@ -1,12 +1,13 @@
 // An organization that stopped because a charge failed, in Settings › 方案与账单 of the real Studio, against a Hub whose
 // WorkOS and Waffo are stand-ins on this computer. Its owner cancels the old subscription (refused once, then waiting
-// for the provider, then over) and pays again; stopped once more, they change the card and it opens by itself.
-// node test/hub-pay-serve.ts <home> prints the Hub and the control; serve with MOGA_HOME=<home> MOGA_HUB_URL=<hub>, then
-// MOGA_SERVER=<serve> CONTROL=<control> nsh test --target web test/org-earlier.test.tsx
+// for the provider, then over) and pays again; stopped once more, they change the card and it opens by itself. Last, one
+// whose first payment came and opened nothing yet sells nothing more.
+// node test/hub-pay-serve.ts <home> 8791 prints the Hub (the engine reads no environment, so the ports are fixed); serve
+// on 8790 with MOGA_HOME=<home> MOGA_HUB_URL=<hub>, then nsh test --target web test/org-earlier.test.tsx
 import { expect, open, test } from 'nsh/test';
 
-const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
-const waffo = (step: string) => fetch(`${process.env.CONTROL}/${step}`, { method: 'POST' }).then((r) => r.json());
+const SERVER = 'http://127.0.0.1:8790';
+const KEYS = { up: 'f2', down: 'f3', over: 'f4', lost: 'f6', paid: 'f7', recover: 'f8', again: 'f9', held: 'f10', opened: 'f11' };
 
 for (const [ui, colorScheme] of [
   ['zh-CN', 'light'],
@@ -15,8 +16,7 @@ for (const [ui, colorScheme] of [
   ['en', 'dark'],
 ] as const)
   test(`a stopped organization is canceled and paid again, or its card changed, ${ui} ${colorScheme}`, async () => {
-    await waffo('up');
-    const app = await open('../App.tsx', {
+    const app = await open('./org-earlier-entry.tsx', {
       locale: ui,
       width: 1280,
       height: 900,
@@ -29,6 +29,13 @@ for (const [ui, colorScheme] of [
         'moga.launcher': 'off',
       },
     });
+    /** Has the stand-in provider do a step (org-earlier-entry.tsx). */
+    const waffo = async (step: keyof typeof KEYS): Promise<{ outcome?: string }> => {
+      const before = app.storage()['test.waffo'];
+      await app.keyboard.press(KEYS[step]);
+      await app.waitUntil(() => app.storage()['test.waffo'] !== before, { timeout: 10000 });
+      return JSON.parse(app.storage()['test.waffo']!) as { outcome?: string };
+    };
     const shot = async (name: string) => {
       await app.wait(600);
       await app.screenshot(`../out/org-earlier/${name}-${ui}-${colorScheme}.png`);
@@ -38,6 +45,7 @@ for (const [ui, colorScheme] of [
       await app.press('id:settings-nav-billing');
     };
     await app.waitFor('id:rail-settings', { timeout: 60000 });
+    await waffo('up');
     await app.press('id:rail-settings');
     await app.waitFor('id:settings-screen');
     await billing();
@@ -83,6 +91,14 @@ for (const [ui, colorScheme] of [
     await billing();
     await app.waitFor('id:org-change-seats', { timeout: 10000 });
     await shot('6-new-card');
+
+    // a first payment that came and opened nothing yet: it says so, and sells nothing
+    await waffo('held');
+    await billing();
+    await app.waitFor('id:org-state-pending', { timeout: 10000 });
+    for (const id of ['org-pay', 'org-change-seats', 'team-pay']) expect(app.shows(`id:${id}`)).toBe(false);
+    await shot('7-first-payment-held');
+    await waffo('opened');
     // for the next language and scheme
     await waffo('again');
   }, 240000);

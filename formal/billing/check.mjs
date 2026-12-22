@@ -69,8 +69,14 @@ const money = {
   MoneyOlder: 'Opens violated',
   // the end of an order known only to D1: a delivery cut off before it brings the order back
   MoneyEnded: 'Ends violated',
-  // before: an organization with news of a payment was deleted as unpaid
+  // before: looking at an unpaid organization deleted it, whatever was on its way
   MoneyUnpaid: 'Safe violated',
+  // before: a payment that opened it while its owner deleted it was lost with it
+  MoneyGoing: 'Clear violated',
+  // before: a second subscription went on charging for an organization that is gone
+  MoneyStray: 'Clear violated',
+  // before: with no payments set up it was deleted, and its subscription went on charging
+  MoneyUnset: 'Clear violated',
   // before: a failed charge told once the organization stopped was kept as a canceled subscription
   MoneyLapsed: 'Sold violated',
   // before: a stopped organization was sold again while its old subscription may still charge

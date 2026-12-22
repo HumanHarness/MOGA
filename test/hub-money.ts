@@ -4,6 +4,7 @@
 // formal/billing/Money.tla checks the same rules on a model.
 import { orgStateOf } from '../hub/org-life.ts';
 import type { OrgProfile } from '../hub/org-pay.ts';
+import { recoverOrgs } from '../hub/org-recovery.ts';
 import { orgAsk } from '../hub/space.ts';
 import { asked, deliver, env, orgs, person, refusing, standing, unreadable, url } from './hub-pay.ts';
 
@@ -212,6 +213,8 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
 
     const check = async () => {
       const p = await profile();
+      // whatever was or may be charged, only its owner makes it go
+      if (!gone && !orgs.has(id)) throw new Broken('deleted', `gone at WorkOS, and nobody deleted it: ${JSON.stringify(p)}`);
       if (orgStateOf(p, iso(time)) === 'deleted') return p;
       const works = usable(p);
       const mine = pays.filter((q) => q.order.id === p.sub?.orderId && q.given);
@@ -239,23 +242,87 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
       return p;
     };
 
-    /** Its owner looks at their organizations, which deletes one never paid for. */
+    let gone = false; // its owner deleted it
+    /** Its owner looks at their organizations, which changes nothing, however long one was not paid for. */
     const look = async () => {
-      const was = orgStateOf(await profile(), iso(time));
-      const heard = news.some((e) => e.pay && e.heard);
-      if (was === 'pending' && heard) count('owner looks at an unpaid organization with a payment');
-      await client('/v1/me/orgs');
+      const was = await profile();
+      if (orgStateOf(was, iso(time)) === 'pending') count(`owner looks at an unpaid organization${pays.length ? ' with a payment' : ''}`);
+      const r = await client('/v1/me/orgs');
       log.push(`${iso(time)} owner looks`);
-      if (orgs.has(id) || was === 'deleted') return;
-      if (heard) throw new Broken('deleted', 'deleted as unpaid after news of a payment');
-      count('deleted unpaid');
+      if (!gone && !r.body.orgs?.some((o: { id: string }) => o.id === id)) throw new Broken('deleted', 'its owner cannot see it');
+      if (JSON.stringify(await profile()) !== JSON.stringify(was)) throw new Broken('deleted', 'looking changed it');
+    };
+    /** Asks the Hub for something that may cancel orders, and has the provider's follow. */
+    const canceling = async <T>(ask: () => Promise<T>): Promise<T> => {
+      for (const q of orders) standing.orders.set(q.id, WAFFO[q.status]);
+      const r = await ask();
+      for (const q of orders)
+        if (standing.orders.get(q.id) === 'canceling' && (q.status === 'live' || q.status === 'failing'))
+          q.status = q.status === 'live' ? 'canceling' : 'stopping';
+      return r;
+    };
+    /** Deleted, so nothing the Hub heard of by then (but `not`) goes on charging. */
+    const stray = (not?: News) => {
+      const left = orders.find((q) => (q.status === 'live' || q.status === 'failing') && news.some((e) => e.data.orderId === q.id && e.heard && e !== not));
+      if (left) throw new Broken('stray', `deleted, and ${left.id} goes on charging`);
+    };
+    /** Its owner deletes it, while a payment for it comes (`crossing`), while Waffo is down, or payments are not set up on
+     * the Hub (`unset`), or with WorkOS down at its
+     * end (`half`). */
+    const remove = async (down: false | number, crossing: News | undefined, half: boolean, unset: boolean) => {
+      standing.down = down;
+      const mode = env.WAFFO_TEST_MODE;
+      const was = JSON.stringify(await profile());
+      if (unset) env.WAFFO_TEST_MODE = undefined;
+      const real = globalThis.fetch;
+      let crossed = false;
+      let stopped = false;
+      globalThis.fetch = (async (...a: Parameters<typeof fetch>) => {
+        if (crossing && !crossed && String(a[0]).includes('/user_management/invitations')) {
+          crossed = true;
+          await send(crossing, 'whole', false);
+        }
+        if (half && String(a[0]).endsWith(`/organizations/${id}`)) {
+          stopped = true;
+          throw new Error('WorkOS down');
+        }
+        return real(...a);
+      }) as typeof fetch;
+      const r = await canceling(() => client(`/v1/orgs/${id}`, { method: 'DELETE' })).finally(() => {
+        globalThis.fetch = real;
+        standing.down = false;
+        env.WAFFO_TEST_MODE = mode;
+      });
+      const how = `${unset ? ', payments not set up' : ''}${down ? `, provider down (${down})` : ''}${crossed ? ', a payment comes meanwhile' : ''}${stopped ? ', WorkOS down' : ''}`;
+      count(`owner deletes${how}: ${r.status}`);
+      log.push(`${iso(time)} owner deletes${how}: ${r.status}`);
+      if (r.status !== 200) {
+        if (unset && JSON.stringify(await profile()) !== was) throw new Broken('hidden', 'refused with payments not set up, and it changed');
+        // Waffo ends the order a change of seats replaced without a word, so the Hub may think it still charges
+        const told = (q: Order) => q.status === 'ended' && news.some((e) => e.type === 'subscription.canceled' && e.data.orderId === q.id && e.answered);
+        const known = orders.filter((q) => q.checkout.kind !== 'prepaid' && news.some((e) => e.data.orderId === q.id && (e.heard || e.answered)));
+        if (unset && known.every(told)) throw new Broken('hidden', 'refused with payments not set up, and every order is known to be over');
+        if (orgStateOf(await profile(), iso(time)) === 'deleted') throw new Broken('hidden', `refused (${r.status}), and deleted for its owner`);
+        return;
+      }
+      gone = true;
+      if (orgs.has(id) !== stopped) throw new Broken('hidden', `deleted, and WorkOS ${stopped ? 'let it go' : 'still has it'}`);
+      stray(crossed ? crossing : undefined);
+    };
+    /** The Hub's daily task goes on with what stopped half way. */
+    const daily = async () => {
+      at((time += 2 * DAY));
+      await canceling(() => recoverOrgs(env));
+      log.push(`${iso(time)} the daily task`);
+      if (!gone) return;
+      if (orgs.has(id)) throw new Broken('hidden', 'deleted, and WorkOS has it for good');
     };
 
     for (const [op, a, b, c] of list) {
       const pick = <T>(from: T[], r = a): T | undefined => from[Math.floor(r * from.length)];
       const p = await profile();
       const state = orgStateOf(p, iso(time));
-      if (state === 'deleted' && !(op >= 0.08 && op < 0.36) && op < 0.64) continue;
+      if (state === 'deleted' && !(op >= 0.08 && op < 0.36) && !(op >= 0.54 && op < 0.59) && op < 0.64) continue;
       const waiting = news.filter((e) => !e.answered && !e.lost);
       const did = (what: string, how = '') => {
         count(what);
@@ -272,6 +339,10 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
         const earlier = orderOf(p);
         if (r.status === 201 && fresh && earlier && mayCharge(earlier))
           throw new Broken('twice', `sold again while ${earlier.id} is ${earlier.status} and may charge`);
+        const ended = (e: News) => news.some((q) => q.type === 'subscription.canceled' && q.heard && q.data.orderId === e.data.orderId);
+        const arrived = state === 'pending' && news.find((e) => e.pay && e.heard && !ended(e));
+        if (r.status === 201 && arrived) throw new Broken('twice', `sold again after ${arrived.type} of ${arrived.data.orderId} reached MOGA`);
+        if (arrived) count('nothing sold after a first payment that opened nothing');
         if (r.status !== 201) {
           did(`checkout refused (${state}): ${r.status}`);
           continue;
@@ -409,7 +480,15 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
         at((time = Math.max(time, to)));
         did('time passes');
       } else if (op < 0.59) {
-        await look();
+        if (state === 'deleted' && orgs.has(id) && a < 0.5) {
+          await daily();
+          stray();
+          count('a deletion goes on by itself');
+        } else if (a < 0.88 || state === 'deleted') await look();
+        else {
+          const unset = (c * 10) % 1 < 0.3;
+          await remove(b < 0.1 ? 503 : b < 0.2 && 502, c < 0.6 && !unset ? pick(waiting, b) : undefined, b > 0.6, unset);
+        }
       } else if (op < 0.64) {
         // news that a subscription is over never comes
         const gone = pick(waiting.filter((q) => q.type === 'subscription.canceled'));
@@ -454,6 +533,11 @@ export async function walk(list: readonly Step[], seen: Seen = {}, log: string[]
       if (!q.given && !q.over && status !== 'review' && !(q.kind === 'change' && q.seats < q.checkout.base))
         throw new Broken('lost', `${q.checkout.ext} is ${status}`);
       if (q.given && status === 'pending') throw new Broken('told', `${q.checkout.ext} was given and D1 says ${status}`);
+    }
+    if (gone && orgs.has(id)) {
+      await daily();
+      stray();
+      count('a deletion goes on by itself at the end');
     }
     // a stopped organization always has a way back: its owner cancels what may charge, asks again, and pays
     if (orgStateOf(await profile(), iso(time)) === 'suspended') {

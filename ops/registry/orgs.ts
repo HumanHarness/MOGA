@@ -34,7 +34,7 @@ export const ORG_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Make an organization on MOGA Hub, with you as its owner. It starts pending: nobody can use it until its seats are paid for (at least 1, yours). With pay, the answer carries the checkout that opens it (checkout.checkout_url); without, pay later with hub_org_checkout. Unpaid for 7 days it is deleted. One person owns at most 3, one of them unpaid at a time. Answers it as hub_org does.',
+      'Make an organization on MOGA Hub, with you as its owner. It starts pending: nobody can use it until its seats are paid for (at least 1, yours). With pay, the answer carries the checkout that opens it (checkout.checkout_url); without, pay later with hub_org_checkout. Unpaid it stays until its owner deletes it (hub_org_delete). One person owns at most 3, one of them unpaid at a time; one unpaid for 7 days counts no more. Answers it as hub_org does.',
     positional: ['name'],
     run: (_ctx, i) => orgs.createOrg(i.name, buy(i)),
   }),

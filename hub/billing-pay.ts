@@ -14,7 +14,7 @@ import { renews } from './org-pay.ts';
 import { whoIs } from './who.ts';
 import { liveBillingRoute } from './billing-live.ts';
 import { dodoBillingRoute } from './billing-dodo.ts';
-import { orgStateOf } from './org-life.ts';
+import { orgStateOf, type OrgState } from './org-life.ts';
 import {
   CANCEL_PATH,
   PERSONAL_OFFERS,
@@ -257,6 +257,16 @@ async function testPortal(req: Request, env: Env): Promise<Response> {
 /** What an organization's owner may buy for it now (orgs.ts, org-life.ts): its seats, by subscription or prepaid. */
 export type OrgBuy = { pay?: unknown; interval?: unknown; months?: unknown; seats?: unknown } & CheckoutBody;
 
+/** Whether a payment for the organization came and waits for a person, or for the next delivery when it never opened. */
+export async function paymentHeld(env: Env, id: string, state: OrgState): Promise<boolean> {
+  const { results } = await env.DB.prepare(
+    "SELECT status FROM billing_test_checkouts WHERE org_id = ? AND (status = 'review' OR (status = 'pending' AND order_id IS NOT NULL))",
+  )
+    .bind(id)
+    .all<{ status: string }>();
+  return results.some((r) => r.status === 'review' || state === 'pending');
+}
+
 /** Opens the checkout that pays for an organization's seats, as its state allows (org-life.ts):
  *   unpaid or suspended   nothing while its earlier subscription may still charge (renews); else
  *                         a subscription { pay: 'subscription', interval, seats } or a prepaid period { pay: 'prepaid',
@@ -291,6 +301,11 @@ export async function openOrgCheckout(env: Env, who: Who, org: { id: string; pro
         sub?.stopping
           ? 'its earlier subscription is being canceled; pay again once the payment provider says it is over. To ask it now, cancel again (hub_org_cancel)'
           : 'its earlier subscription may still charge: cancel it first (hub_org_cancel), then pay again; or change its card in the payment portal (hub_test_portal), and it opens again once a charge goes through',
+      );
+    if (state === 'pending' && (await paymentHeld(env, org.id, state)))
+      return fail(
+        409,
+        'a payment for it reached MOGA and has not opened it yet: wait a few minutes, then contact MOGA with your order number. Do not pay again',
       );
     const n = seats ?? least;
     if (body.pay === 'prepaid' || body.months !== undefined) {

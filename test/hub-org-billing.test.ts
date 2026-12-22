@@ -109,14 +109,17 @@ test('an organization opens once its subscription is paid, follows its events, a
   assert.equal(lastSession().priceSnapshot.amount, prorateUsd(24, v.billing.period_end).toFixed(2));
 });
 
-test('a person owns at most three organizations; one left unpaid goes after 7 days', async () => {
+test('a person owns at most three organizations; one left unpaid stands in the way for 7 days', async () => {
   const bo = await person('user_bo');
   const pending = (await bo('/v1/orgs', { body: { name: 'One' } })).body.id as string;
   assert.equal((await bo('/v1/orgs', { body: { name: 'Two' } })).status, 409, 'one unpaid at a time');
-  // left unpaid for a week: gone, at WorkOS too
+  // left unpaid for a week: it stays, and another may be made beside it
   await orgAsk(env, pending, { op: 'org', set: { created: '2020-01-01T00:00:00.000Z' } });
-  assert.deepEqual((await bo('/v1/me/orgs')).body.orgs, []);
-  assert.equal(orgs.has(pending), false);
+  assert.deepEqual(
+    (await bo('/v1/me/orgs')).body.orgs.map((o: { id: string }) => o.id),
+    [pending],
+  );
+  assert.equal(orgs.has(pending), true);
   for (const name of ['A', 'B', 'C']) {
     const o = (await bo('/v1/orgs', { body: { name } })).body.id as string;
     await fetch(`${url}/v1/admin/plans/${o}`, {

@@ -35,8 +35,8 @@ export const PRODUCTS = {
 export const asked: { path: string; body: Record<string, any> }[] = [];
 /** How Waffo's subscriptions stand, by order (active when it says nothing), as its documentation has them: one is
  * canceled once, a second time is refused with its status, and the query answers the status it has now. `down`: Waffo
- * cancels nothing and answers no query. */
-export const standing = { orders: new Map<string, string>(), down: false };
+ * cancels nothing and answers no query, with this status if it is one. */
+export const standing = { orders: new Map<string, string>(), down: false as boolean | number };
 let seq = 0;
 const waffo = http.createServer(async (req, res) => {
   let raw = '';
@@ -53,13 +53,13 @@ const waffo = http.createServer(async (req, res) => {
     res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ errors: [{ message }] }));
   if (u.pathname.endsWith('/cancel-order')) {
     const was = standing.orders.get(body.orderId);
-    if (standing.down) return refuse(502, 'Failed to cancel subscription');
+    if (standing.down) return refuse(Number(standing.down) > 1 ? Number(standing.down) : 502, 'Failed to cancel subscription');
     if (was && was !== 'active' && was !== 'past_due') return refuse(400, `Subscription cannot be canceled, current status: ${was}`);
     standing.orders.set(body.orderId, 'canceling');
     return send({ orderId: body.orderId, status: 'canceling' });
   }
   if (u.pathname === '/v1/graphql') {
-    if (standing.down) return refuse(500, 'Internal server error');
+    if (standing.down) return refuse(Number(standing.down) > 1 ? Number(standing.down) : 500, 'Internal server error');
     const status = standing.orders.get(body.variables.id);
     return send({ subscriptionOrder: status ? { status } : null });
   }

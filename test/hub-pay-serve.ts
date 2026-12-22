@@ -1,13 +1,14 @@
 // A Hub on this computer that takes payments, with stand-ins for WorkOS and Waffo (test/hub-pay.ts), for driving the
 // Studio, the CLI or an agent through a failed charge: nothing here reaches a real payment.
-//   node test/hub-pay-serve.ts <MOGA_HOME to sign in>     prints the Hub's address (MOGA_HUB_URL) and the control's
+//   node test/hub-pay-serve.ts <MOGA_HOME to sign in> [control port]     prints the Hub's address (MOGA_HUB_URL) and the control's
 // The person signed in owns one organization, stopped because its charge failed. POST <control>/<step> does what Waffo
 // would: over (the old subscription ends, and MOGA is told), lost (it ends, and MOGA is not told), recover (the new card
 // is charged), paid (the checkout opened last is paid), down and up (Waffo answers nothing, then again), again (the
-// organization stops once more).
+// organization stops once more), held (as if never opened, its first payment here and not applied) and opened (it is).
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { orgAsk } from '../hub/space.ts';
 import { env, inMonths, owner, standing, tokenOf, url } from './hub-pay.ts';
 
 const dir = process.argv[2];
@@ -30,6 +31,9 @@ fs.mkdirSync(dir, { recursive: true });
 const id = `user_${NAME}`;
 fs.writeFileSync(path.join(dir, 'hub.json'), JSON.stringify({ hub: url, token: tokenOf(id), user: { id, name: NAME } }));
 
+let was: Awaited<ReturnType<typeof o.org>> | null = null;
+const checkoutIs = (status: string) => env.DB.prepare('UPDATE billing_test_checkouts SET status = ? WHERE external_id = ?').bind(status, checkout).run();
+
 const does: Record<string, (() => unknown) | undefined> = {
   over: () => (standing.orders.set(`${NAME}_${order}`, 'canceled'), news('subscription.canceled')),
   lost: () => void standing.orders.set(`${NAME}_${order}`, 'canceled'),
@@ -44,12 +48,21 @@ const does: Record<string, (() => unknown) | undefined> = {
   down: () => void (standing.down = true),
   up: () => void (standing.down = false),
   again: stop,
+  held: async () => {
+    was = await o.org();
+    await checkoutIs('pending');
+    await orgAsk(env, o.id, { op: 'org', set: { state: 'pending', plan: null, sub: null } });
+  },
+  opened: async () => {
+    await checkoutIs('active');
+    await orgAsk(env, o.id, { op: 'org', set: was! });
+  },
 };
 const control = http.createServer(async (req, res) => {
   const step = does[(req.url ?? '').slice(1)];
   const answer = step ? { outcome: (await step()) ?? 'done' } : { error: `one of ${Object.keys(does).join(', ')}` };
   res.writeHead(step ? 200 : 404, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }).end(JSON.stringify(answer));
 });
-control.listen(0, '127.0.0.1', () =>
+control.listen(Number(process.argv[3] ?? 0), '127.0.0.1', () =>
   console.log(JSON.stringify({ hub: url, control: `http://127.0.0.1:${(control.address() as { port: number }).port}`, org: o.id })),
 );

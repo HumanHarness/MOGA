@@ -50,7 +50,7 @@ export type Org = {
     earlier?: 'may_charge' | 'canceling';
     scheduled?: { since: string; seats: number }[];
   } | null;
-  /** pending: when it is deleted unless paid for; past_due: when it is suspended unless the charge goes through */
+  /** pending: when it stops counting as the one unpaid organization its owner may have; past_due: when it is suspended unless the charge goes through */
   payment_review?: boolean;
   expires?: string;
   suspends?: string;

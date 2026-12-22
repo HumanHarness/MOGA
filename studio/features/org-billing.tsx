@@ -33,7 +33,7 @@ export function OrgStateNote(props: { o: OrgPay; mine?: boolean }) {
     o().payment_review
       ? tr('orgs.payment_review')
       : o().state === 'pending'
-        ? tr('orgs.pending_note', { date: dateOf(o().expires) })
+        ? tr('orgs.pending_note')
         : o().state === 'canceling'
           ? tr('orgs.state_canceling', { date: dateOf(o().billing?.period_end) })
           : o().state === 'past_due'
@@ -139,7 +139,7 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
           {cancel(tr(b()!.earlier === 'canceling' ? 'orgs.earlier_check' : 'orgs.earlier_cancel'), 'tonal')}
           {b()!.earlier === 'canceling' ? null : card()}
         </View>
-      ) : fresh() ? (
+      ) : o().state === 'pending' && o().payment_review ? null : fresh() ? (
         <View class="flex-row">
           <Button
             label={tr(o().state === 'pending' ? 'orgs.finish_buying' : 'orgs.pay_again')}

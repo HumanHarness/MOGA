@@ -10,8 +10,8 @@
 // it pays for; its quota is its seats' storage, pooled, unless MOGA sets another.
 //
 // Lifecycle (org-life.ts, docs/decisions/hub.md#lifecycle): a new organization is pending, usable by nobody, until its
-// owner pays for its seats (at least 1, theirs), by a subscription that renews or a period paid once; unpaid for
-// PENDING_DAYS it is deleted. What it may do in each state is org-life.ts's allowed(state, role, act). A person owns
+// owner pays for its seats (at least 1, theirs), by a subscription that renews or a period paid once; unpaid it
+// stays until its owner deletes it, and counts no more after PENDING_DAYS. What it may do in each state is org-life.ts's allowed(state, role, act). A person owns
 // at most MAX_OWNED organizations, at most MAX_PENDING of them unpaid; their own plan or trial never pays for one.
 //
 //   GET    /v1/me/orgs                                   the organizations you belong to                  (signed in)
@@ -38,25 +38,15 @@
 import { profileOf } from './people.ts';
 import { emailKey, fail, governs, json, now, type Env, type Role, type Who } from './base.ts';
 import { renews } from './org-pay.ts';
-import { billingRoute, cancelOrder, cancelOrg, openOrgCheckout, type OrgBuy } from './billing-pay.ts';
+import { billingRoute, cancelOrg, openOrgCheckout, paymentHeld, type OrgBuy } from './billing-pay.ts';
 import { listAsk, orgAsk, spaceUsed, type Member, type OrgProfile } from './space.ts';
 import type { Ending } from './space-orgs.ts';
 import { may, whoIs } from './who.ts';
 import { audit } from './audit.ts';
 import { ORG_PLANS, orgPlanFault, orgQuota, planOf, planRoute, type OrgPlanName } from './plans.ts';
 import { beginOrg, finishOrg, identifyOrg } from './org-recovery.ts';
-import {
-  endMemberships,
-  memberLeft,
-  refreshOrgs,
-  workos,
-  workosEvents,
-  workosGone,
-  workosList,
-  pendingInvitations,
-  type Invitation,
-  WorkosError,
-} from './workos.ts';
+import { deleteOrg } from './org-delete.ts';
+import { endMemberships, memberLeft, refreshOrgs, workos, workosEvents, workosList, pendingInvitations, type Invitation, WorkosError } from './workos.ts';
 import { GRACE_DAYS, MAX_OWNED, MAX_PENDING, PENDING_DAYS, allowed, expired, moveOrg, orgStateOf, type OrgAct } from './org-life.ts';
 
 export const ORG_ID = /^org_[A-Za-z0-9]+$/;
@@ -178,8 +168,8 @@ async function personOf(env: Env, owner: string): Promise<string | null> {
 }
 
 /** MOGA gives someone an organization (docs/decisions/hub.md#org-gift): made with them its owner and working at once,
- * with no payment, until `until` or for good. Opened last, so one that fails part way is an unpaid organization, deleted
- * after PENDING_DAYS like any other. MOGA decides this one, so how many they own already does not refuse it; one of the
+ * with no payment, until `until` or for good. Opened last, so one that fails part way is an unpaid organization like
+ * any other. MOGA decides this one, so how many they own already does not refuse it; one of the
  * same name does, since that is a second try of a gift that went through. */
 async function give(env: Env, who: Who, req: Request, u: URL): Promise<Response> {
   const b = (await req.json().catch(() => ({}))) as { owner?: string; name?: string; seats?: number; plan?: string; until?: string | null };
@@ -241,31 +231,22 @@ async function create(env: Env, who: Who, req: Request, u: URL): Promise<Respons
   return json({ ...(await view(env, org.id, u)), checkout, ...(note ? { note } : {}) }, 201, 'no-store');
 }
 
-async function paymentReview(env: Env, id: string) {
-  return !!(await env.DB.prepare("SELECT 1 FROM billing_test_checkouts WHERE org_id = ? AND status = 'review' LIMIT 1").bind(id).first());
-}
-
-/** Whether verified news of a payment for it ever came, even if it could not be applied (WorkOS was down for as long as
- * Waffo retried): a checkout gets its order from the first one. Such an organization is never deleted as unpaid. */
+/** Whether verified news of an order for it ever came, applied or not, ended since or not: a checkout gets its order from
+ * the first one. Such an organization still counts as one its owner has. */
 async function paymentSeen(env: Env, id: string) {
-  return !!(await env.DB.prepare(
-    "SELECT 1 FROM billing_test_checkouts WHERE org_id = ? AND (status = 'review' OR (status = 'pending' AND order_id IS NOT NULL)) LIMIT 1",
-  )
+  return !!(await env.DB.prepare("SELECT 1 FROM billing_test_checkouts WHERE org_id = ? AND (status = 'review' OR order_id IS NOT NULL) LIMIT 1")
     .bind(id)
     .first());
 }
 
+/** A person's organizations. Looking deletes none: one never paid for stays until its owner deletes it, since a payment
+ * for it may be anywhere on its way (docs/decisions/hub.md#lifecycle). */
 async function mine(env: Env, who: Who): Promise<Response> {
   const orgs = await refreshOrgs(env, who.id);
   const out = [];
   for (const [id, role] of Object.entries(orgs)) {
     const v = await orgAsk(env, id, { op: 'org' });
     if (!v.org) continue;
-    if (expired(v.org) && !(await paymentSeen(env, id))) {
-      // unpaid for PENDING_DAYS: deleted as its owner would (it owns nothing and has nobody else)
-      if (v.org.owner === who.id) await teardown(env, who, id, 'expired').catch(() => undefined);
-      continue;
-    }
     const state = orgStateOf(v.org);
     if (state === 'deleted') continue;
     out.push({
@@ -418,47 +399,14 @@ async function removeMember(env: Env, who: Who, id: string, user: string, u: URL
   return json(after, 200, 'no-store');
 }
 
-/** Deletes an organization once it owns nothing. Every step may have been done by an earlier try that failed later
- * (E-C280: WorkOS had deleted it, and the Hub never marked it deleted), so each is safe to repeat: a subscription that
- * still renews is canceled first (nothing is charged again; no refund), open invitations are taken back, every
- * member's WorkOS membership and the organization at WorkOS go (a 404 is gone already), its people let go of it, and
- * an empty owner marks it deleted, so a WorkOS membership left behind does not bring it back. */
+/** Deletes an organization once it owns nothing (org-delete.ts). */
 async function remove(env: Env, who: Who, id: string): Promise<Response> {
   // its cloud projects are in its space's list (space-projects.ts), its packages in D1
   const listed = (await listAsk(env, id, { op: 'projects' })).count;
   const pkgs = await env.DB.prepare(`SELECT count(*) AS n FROM packages WHERE owner = ?`).bind(id).first<{ n: number }>();
   const owns = { n: listed + Number(pkgs?.n ?? 0) };
   if (owns.n) return fail(409, `it still owns ${owns.n} projects and packages; delete or move them first`);
-  const gone = await teardown(env, who, id, 'deleted');
-  return gone instanceof Response ? gone : json({ id, deleted: true }, 200, 'no-store');
-}
-
-async function teardown(env: Env, who: Who, id: string, why: 'deleted' | 'expired'): Promise<Response | null> {
-  const v = await orgAsk(env, id, { op: 'org' });
-  const sub = v.org?.sub ?? null;
-  if (sub?.orderId && renews(sub)) {
-    const r = await cancelOrder(env, sub.orderId);
-    if (!r.ok && r.status !== 503) return fail(502, `its subscription could not be canceled (${r.message}); try again`);
-  }
-  const members = v.members ?? [];
-  // what can be read of them: the organization goes at WorkOS below, and its invitations with it
-  const invitations = await pendingInvitations(env, id).then(
-    (r) => r.list,
-    () => [] as Invitation[],
-  );
-  for (const i of invitations) await workos(env, `/user_management/invitations/${encodeURIComponent(i.id)}/revoke`, { method: 'POST' }).catch(() => undefined);
-  for (const m of members) if (m.membership) await workosGone(env, `/user_management/organization_memberships/${m.membership}`);
-  await workosGone(env, `/organizations/${id}`);
-  for (const m of members) await orgAsk(env, id, { op: 'member', user: m.user, role: null, deleting: true });
-  await orgAsk(env, id, { op: 'org', set: { owner: '', state: 'deleted', deleted: now() } });
-  for (const m of members) if (m.user !== who.id) await refreshOrgs(env, m.user).catch(() => undefined);
-  await refreshOrgs(env, who.id).catch(() => undefined);
-  await audit(env, who, why === 'expired' ? 'org_expire' : 'org_delete', id, {
-    name: v.org?.name ?? null,
-    members: members.length,
-    invitations: invitations.length,
-  });
-  return null;
+  return deleteOrg(env, who, id);
 }
 
 /** GET and POST /v1/admin/orgs/<id>/ending { membership, act: retry | clear } (MOGA): the memberships removals from
@@ -544,7 +492,7 @@ export async function orgRoute(req: Request, env: Env, u: URL): Promise<Response
   if (!part) {
     if (req.method === 'GET') {
       const org = await view(env, id, u);
-      const review = org.owner === who.id && (await paymentReview(env, id));
+      const review = org.owner === who.id && (await paymentHeld(env, id, org.state));
       return json(review ? { ...org, payment_review: true } : org, 200, 'no-store');
     }
     if (req.method === 'PATCH') {

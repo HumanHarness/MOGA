@@ -1,4 +1,5 @@
 import type { Env } from './base.ts';
+import { DELETING, finishDelete } from './org-delete.ts';
 import { auditAsk, orgAsk } from './space.ts';
 import { workos, WorkosError } from './workos.ts';
 
@@ -51,7 +52,8 @@ export async function recoverOrgs(env: Env, now = Date.now()) {
         if (!row) return false;
         token = row.token;
         controller.signal.throwIfAborted();
-        await recoverOne(env, now, token, row.missing_since, controller.signal);
+        if (token.startsWith(DELETING)) await finishDelete(env, token);
+        else await recoverOne(env, now, token, row.missing_since, controller.signal);
         return true;
       };
       if (!(await Promise.race([attempt(), timeout]))) break;

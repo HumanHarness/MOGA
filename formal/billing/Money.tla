@@ -22,7 +22,7 @@ Init == /\ clock = 0 /\ t = 1 /\ kind \in Kinds
         /\ chg = [c \in Changes |-> 0] /\ base = [c \in Changes |-> 0]
         /\ news = {} /\ answered = {} /\ heard = {} /\ lost = {} /\ given = {} /\ moved = FALSE /\ stuck = FALSE /\ noise = FALSE
         \* the space: due, its last charge failed; til, how far each order was given; rec, receipts of changes and one-time orders; held, those a person looks at
-        /\ h = [st |-> "pending", cur |-> 0, end |-> 0, gift |-> "no", ren |-> FALSE, due |-> FALSE, at |-> 0, sold |-> 0,
+        /\ h = [st |-> "pending", going |-> FALSE, by |-> "nobody", cur |-> 0, end |-> 0, gift |-> "no", ren |-> FALSE, due |-> FALSE, at |-> 0, sold |-> 0,
                 seats |-> 0, got |-> {}, rec |-> {}, held |-> {}, dead |-> {},
                 til |-> [o \in Orders |-> 0]]
         \* D1: checkouts under review, those with news applied, orders canceled
@@ -87,9 +87,23 @@ Set(s) == /\ h' = s
 Give == /\ State(h,clock) \in {"pending","suspended"} /\ ~(F("refuse") /\ h.ren)
         /\ Set([h EXCEPT !.st = "active", !.gift = "on"])
 GiftEnds == h.gift = "on" /\ Set([h EXCEPT !.gift = "over"])
-\* its owner looks a week after making it
-Look == /\ State(h,clock) = "pending" /\ d.review = {} /\ ~(F("seen") /\ heard # {})
-        /\ Set([h EXCEPT !.st = "deleted"])
+\* Before, its owner's look a week after making it deleted it as unpaid. Now looking deletes nothing (kept).
+Look == /\ ~F("kept") /\ State(h,clock) = "pending" /\ d.review = {} /\ Set([h EXCEPT !.st = "deleted", !.by = "look"])
+\* D1 knows the order: news of it came.
+Known(o) == o \in {m.o : m \in heard}
+\* Its owner deletes it. It is marked deleted first (mark), and what may still charge is canceled: every order D1 knows
+\* (all), before only the one it has.
+Cancels(o) == Charges(o) /\ (IF F("all") THEN Known(o) ELSE o = h.cur /\ h.ren)
+Remove == /\ h.st # "deleted" /\ ~h.going
+          /\ h' = IF F("mark") THEN [h EXCEPT !.st = "deleted", !.by = "owner"] ELSE [h EXCEPT !.going = TRUE]
+          /\ prov' = [o \in Orders |-> IF Cancels(o) THEN "stopping" ELSE prov[o]]
+          /\ UNCHANGED <<clock,t,pend,kind,origin,chg,base,news,answered,heard,lost,d,given,moved,stuck,noise>>
+\* The same on a Hub with no payments set up, which can cancel nothing: only when every order D1 knows is known to be over
+\* (unset), before whatever still charged.
+RemoveUnset == /\ h.st # "deleted" /\ ~h.going
+               /\ F("unset") => \A o \in Orders : (Known(o) /\ kind[o] = "sub") => o \in d.dead
+               /\ Set([h EXCEPT !.st = "deleted", !.by = "owner"])
+Gone == h.going /\ Set([h EXCEPT !.st = "deleted", !.going = FALSE, !.by = "owner"])
 
 ------------------------------------------------------------------------
 \* One delivery. The space answers from its own record, then D1 is told.
@@ -136,9 +150,11 @@ After(m) ==
 Gives(s,m) == \/ m.k = "change" /\ m.n \in s.got
               \/ m.k \in {"open","renew","recover"} /\ s.cur = m.o /\ s.gift = "no" /\ State(s,clock) = "active" /\ s.end >= m.n
 NeedsWorkOS(m) == Paying(m.k) /\ (m.k = "change" \/ kind[m.o] = "once") /\ Key(m) \notin h.rec \cup h.held
+\* D1 named the order, and its space, or WorkOS, could not be asked.
+Unheard(m) == Paying(m.k) /\ Key(m) \notin h.rec \cup h.held
 Deliver(m,how) ==
   /\ m \in news \ lost
-  /\ how = "down" => NeedsWorkOS(m)
+  /\ how = "down" => Unheard(m)
   /\ heard' = IF Paying(m.k) THEN heard \cup {m} ELSE heard
   /\ LET s == IF how = "down" THEN h ELSE After(m)
          was == Key(m) \in h.held
@@ -161,7 +177,7 @@ Deliver(m,how) ==
 Lose(m) == /\ m \in heard \ (answered \cup lost) /\ NeedsWorkOS(m) /\ lost = {} /\ lost' = lost \cup {m}
            /\ UNCHANGED <<clock,t,prov,pend,kind,origin,chg,base,news,answered,heard,h,d,given,moved,stuck,noise>>
 
-Next == \/ Open \/ Ask \/ Tick \/ Give \/ GiftEnds \/ Look
+Next == \/ Open \/ Ask \/ Tick \/ Give \/ GiftEnds \/ Look \/ Remove \/ RemoveUnset \/ Gone
         \/ \E o \in Orders : Pay(o) \/ Renew(o) \/ Fail(o) \/ End(o) \/ Vanish(o)
         \/ \E c \in Changes : OpenChange(c) \/ PayChange(c)
         \/ \E m \in news : Lose(m) \/ \E how \in {"whole","cut","down"} : Deliver(m,how)
@@ -183,8 +199,10 @@ Quiet == ~noise
 Alone == h.gift = "on" => (h.cur = 0 \/ ~Charges(h.cur))
 \* 4. The end paid for never moves back.
 Kept == [][h'.cur = h.cur => h'.end >= h.end]_vars
-\* 5. One with news of a payment is not deleted as unpaid.
-Safe == [][(h.st # "deleted" /\ h'.st = "deleted") => heard = {}]_vars
+\* 5. Only its owner deletes it, paid for or not: a payment may always be on its way. Nothing D1 knows of goes on
+\* charging for one that is gone.
+Safe == h.by # "look"
+Clear == [][(h.st # "deleted" /\ h'.st = "deleted") => \A o \in Orders : ~(Known(o) /\ prov'[o] \in {"live","failing"})]_vars
 \* 6. The seats paid for and given are there, and nothing works unpaid.
 Seats == (Works(h) /\ h.gift = "no") => h.seats >= 1 /\ \A c \in h.got : chg[c] = h.cur => h.seats >= base[c]+c
 Free == (Works(h) /\ h.gift = "no") => \E m \in given : m.o = h.cur /\ m.k # "change" /\ m.n >= h.end

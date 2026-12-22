@@ -126,3 +126,18 @@ test('its owner deletes it while the old subscription is being canceled', async 
   await o.cancel();
   assert.equal((await o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' })).status, 200);
 });
+
+test('after a plan MOGA gave runs out, nothing is sold and nothing given while the subscription before it may charge', async () => {
+  const o = await stopped('after');
+  // given before the Hub refused it, until yesterday
+  await orgAsk(env, o.id, { op: 'org', set: { state: 'active', plan: 'team', seats: 4, gift: { until: inMonths(-1) } } });
+  assert.deepEqual([await o.state(), await o.earlier()], ['suspended', 'may_charge']);
+  for (const body of [{ pay: 'subscription' }, { pay: 'prepaid', months: 1 }]) assert.equal((await o.pay(body)).status, 409);
+  assert.equal((await o.grant()).status, 409);
+  // and none of it left a checkout to pay
+  const open = await env.DB.prepare('SELECT COUNT(*) AS n FROM billing_test_checkouts WHERE org_id = ?').bind(o.id).first<{ n: number }>();
+  assert.equal(open!.n, 1);
+  await o.cancel();
+  assert.equal(await o.send('subscription.canceled', 'sub', o.first, 5), 'applied');
+  assert.equal((await o.pay()).status, 201);
+});

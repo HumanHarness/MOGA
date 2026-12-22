@@ -571,7 +571,8 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
   if (byExternal && byOrder && byExternal.external_id !== byOrder.external_id && !(byExternal.kind === 'change' && byExternal.origin_order_id === orderId))
     return fail(403, 'order binding conflict');
   let binding = byExternal ?? byOrder;
-  // a plan change keeps the order it changes; its event may name that order's first checkout, so find the change
+  // a plan change may keep the order it changes (Waffo's documentation has it open a new one): its event may then name
+  // that order's first checkout, so find the change
   if (lifecycle === 'subscription.plan_changed' && binding && binding.kind !== 'change') {
     binding = await env.DB.prepare(
       `SELECT * FROM billing_test_checkouts WHERE kind = 'change' AND (origin_order_id = ? OR order_id = ?) AND status = 'pending' ORDER BY created_at DESC LIMIT 1`,
@@ -627,7 +628,7 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
   const canceledAt = normalizeTimestamp(data.canceledAt);
   const periodNumber = typeof data.periodNumber === 'number' && Number.isInteger(data.periodNumber) && data.periodNumber >= 0 ? data.periodNumber : null;
 
-  // Bind Waffo's orderId to our server-side checkout record on first verified delivery (a change keeps its origin's).
+  // Bind Waffo's orderId to our server-side checkout record on first verified delivery (a change told under its origin's order keeps that one).
   if (!binding.order_id && !(kind === 'change' && binding.origin_order_id === orderId)) {
     await env.DB.prepare(`UPDATE billing_test_checkouts SET order_id = ?, updated_at = ? WHERE external_id = ? AND order_id IS NULL`)
       .bind(orderId, now(), binding.external_id)

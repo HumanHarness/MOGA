@@ -3,8 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { orgStateOf } from '../hub/org-life.ts';
+import { recoverOrgs } from '../hub/org-recovery.ts';
 import { orgAsk } from '../hub/space.ts';
-import { env, inMonths, invitations, orgs, owner, refusing, unreadable } from './hub-pay.ts';
+import { asked, deliver, env, inMonths, invitations, orgs, owner, PRODUCTS, refusing, standing, unreadable } from './hub-pay.ts';
 
 for (const newerFirst of [true, false])
   test(`two paid seat changes opened together: the one not given waits for review, newer first ${newerFirst}`, async () => {
@@ -126,11 +127,6 @@ test('a paid organization whose seats could not be counted is not deleted as unp
   await o.client('/v1/me/orgs');
   assert.ok(orgs.has(o.id));
   assert.equal(orgStateOf(await o.org()), 'pending');
-  // one nobody paid for goes, as before
-  const unpaid = await owner('unpaid', 'prepaid');
-  await orgAsk(env, unpaid.id, { op: 'org', set: { created: inMonths(-1) } });
-  await unpaid.client('/v1/me/orgs');
-  assert.equal(orgs.has(unpaid.id), false);
   assert.equal(invitations.length, 0);
 });
 
@@ -180,4 +176,438 @@ test('a first payment D1 did not hear of, whose order a seat change then replace
   assert.deepEqual([(await o.org()).sub!.orderId, await o.status(o.first)], ['told_two', 'pending']);
   assert.equal(await activate(), 'duplicate');
   assert.deepEqual([await o.status(o.first), (await o.org()).seats, await o.flagged()], ['active', 3, false]);
+});
+
+/** A month later its owner looks at their organizations, and after that buys another. */
+async function monthLater(o: Awaited<ReturnType<typeof owner>>) {
+  await orgAsk(env, o.id, { op: 'org', set: { created: inMonths(-1) } });
+  const mine = (await o.client('/v1/me/orgs')).body.orgs as { id: string }[];
+  const another = await o.client('/v1/orgs', { body: { name: 'another' } });
+  return { kept: orgs.has(o.id), listed: mine.some((x) => x.id === o.id), another: another.status };
+}
+
+test('a first payment under review is not deleted as unpaid, however often its owner looks', async () => {
+  const o = await owner('reviewed');
+  assert.equal(await o.send('subscription.canceled', 'sub', o.first, 1), 'stale');
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'review');
+  for (let i = 0; i < 2; i++) assert.deepEqual(await monthLater(o), { kept: true, listed: true, another: 409 });
+  assert.deepEqual([orgStateOf(await o.org()), await o.flagged()], ['pending', true]);
+});
+
+test('a payment its space could not take, whose subscription ended later, is not deleted as unpaid', async () => {
+  const o = await owner('spaceless');
+  const spaces = env.SPACES;
+  const down = { fetch: () => Promise.reject(new Error('space down')) };
+  env.SPACES = { ...spaces!, get: (id: never) => (String(id) === String(spaces!.idFromName(o.id)) ? down : spaces!.get(id)) } as unknown as typeof spaces;
+  try {
+    assert.ok(Number(await o.send('subscription.activated', 'sub', o.first, 0, 1)) >= 500);
+  } finally {
+    env.SPACES = spaces;
+  }
+  const row = await env.DB.prepare('SELECT order_id, status FROM billing_test_checkouts WHERE external_id = ?').bind(o.first).first();
+  assert.deepEqual({ ...row }, { order_id: 'spaceless_sub', status: 'pending' });
+  assert.equal(await o.send('subscription.canceled', 'sub', o.first, 1), 'stale');
+  assert.deepEqual(await monthLater(o), { kept: true, listed: true, another: 409 });
+});
+
+/** Runs `then` once, just before a request to WorkOS whose address has `at`, or an ask to a space whose text has it. */
+async function justBefore(at: string, then: () => Promise<unknown>, during: () => Promise<unknown>) {
+  const { fetch: real } = globalThis;
+  const spaces = env.SPACES!;
+  let done = false;
+  const first = async (what: string) => {
+    if (done || !what.includes(at)) return;
+    done = true;
+    await then();
+  };
+  globalThis.fetch = (async (...a: Parameters<typeof fetch>) => (await first(String(a[0])), real(...a))) as typeof fetch;
+  env.SPACES = {
+    ...spaces,
+    idFromName: (name: string) => spaces.idFromName(name),
+    get: (id: never) => ({ fetch: async (r: Request) => (await first(await r.clone().text()), spaces.get(id).fetch(r)) }),
+  } as unknown as typeof spaces;
+  try {
+    await during();
+  } finally {
+    globalThis.fetch = real;
+    env.SPACES = spaces;
+  }
+  assert.ok(done, `the Hub asked for ${at}`);
+}
+const MARKS = '"change":{"state":"deleted"';
+
+test('looking at an unpaid organization never deletes it, and a payment opens it a year later', async () => {
+  const o = await owner('years');
+  await orgAsk(env, o.id, { op: 'org', set: { created: inMonths(-12) } });
+  const before = JSON.stringify(await o.org());
+  for (let i = 0; i < 2; i++) {
+    const mine = (await o.client('/v1/me/orgs')).body.orgs as { id: string; state: string }[];
+    assert.deepEqual(
+      mine.filter((x) => x.id === o.id).map((x) => x.state),
+      ['pending'],
+    );
+  }
+  // it stands in the way of nothing, the same name again included
+  assert.equal((await o.client('/v1/orgs', { body: { name: 'years' } })).status, 201);
+  assert.deepEqual([JSON.stringify(await o.org()), orgs.has(o.id)], [before, true]);
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'applied');
+  assert.equal(orgStateOf(await o.org()), 'active');
+});
+
+test('an unpaid organization goes when its owner deletes it', async () => {
+  const o = await owner('unwanted');
+  await orgAsk(env, o.id, { op: 'org', set: { created: inMonths(-1) } });
+  assert.equal((await o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' })).status, 200);
+  assert.deepEqual([orgs.has(o.id), (await o.client('/v1/me/orgs')).body.orgs], [false, []]);
+  // its checkout was still open, and is paid
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'review');
+  assert.equal(await o.status(o.first), 'review');
+});
+
+test('a payment that comes just before its owner deletes the organization stops the deletion', async () => {
+  const o = await owner('first');
+  await justBefore(
+    MARKS,
+    () => o.send('subscription.activated', 'sub', o.first, 0, 1),
+    async () => assert.equal((await o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' })).status, 409),
+  );
+  assert.deepEqual([orgStateOf(await o.org()), orgs.has(o.id)], ['active', true]);
+});
+
+test('a payment that comes while its owner deletes the organization waits for review', async () => {
+  const o = await owner('crossed');
+  let said: unknown;
+  await justBefore(
+    '/user_management/invitations',
+    async () => (said = await o.send('subscription.activated', 'sub', o.first, 0, 1)),
+    () => o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' }),
+  );
+  assert.deepEqual([said, await o.status(o.first), orgStateOf(await o.org()), orgs.has(o.id)], ['review', 'review', 'deleted', false]);
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'review');
+});
+
+test('deleting an organization cancels every subscription that may still charge for it, or does not delete it', async () => {
+  const o = await owner('pair');
+  const second = await o.checkout();
+  assert.equal(await o.send('subscription.activated', 'one', o.first, 1, 1), 'applied');
+  assert.equal(await o.send('subscription.activated', 'two', second, 0, 1), 'review');
+  const remove = () => o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' });
+  const canceled = () => asked.filter((a) => a.path.endsWith('/cancel-order') && a.body.orderId.startsWith('pair_')).map((a) => a.body.orderId);
+  standing.down = true;
+  try {
+    assert.equal((await remove()).status, 502);
+  } finally {
+    standing.down = false;
+  }
+  assert.deepEqual([orgStateOf(await o.org()), orgs.has(o.id)], ['active', true]);
+  asked.length = 0;
+  assert.equal((await remove()).status, 200);
+  assert.deepEqual(canceled().sort(), ['pair_one', 'pair_two']);
+  assert.equal(orgs.has(o.id), false);
+});
+
+const deletions = async (id: string) =>
+  (await env.DB.prepare('SELECT count(*) AS n FROM org_creates WHERE token = ?').bind(`delete:${id}`).first<{ n: number }>())!.n;
+const tomorrow = () => recoverOrgs(env, Date.now() + 2 * 86_400_000);
+
+for (const [at, what] of [
+  ['/organization_memberships/om_', 'a membership'],
+  ['/organizations/org_', 'the organization'],
+] as const)
+  test(`a deletion WorkOS stopped at ${what} stays deleted, and goes on by itself the next day`, async () => {
+    const o = await owner(`halfway${at.length}`);
+    assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'applied');
+    const stopped = (during: () => Promise<unknown>) => justBefore(at, () => Promise.reject(new Error('WorkOS down')), during);
+    await stopped(async () => assert.equal((await o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' })).status, 200));
+    assert.deepEqual([orgStateOf(await o.org()), orgs.has(o.id), await deletions(o.id)], ['deleted', true, 1]);
+    // its owner sees it no more, so nothing they do can finish it
+    assert.deepEqual((await o.client('/v1/me/orgs')).body.orgs, []);
+    await recoverOrgs(env, Date.now() + 3600_000);
+    assert.equal(orgs.has(o.id), true, 'not before a day');
+    // and fails again
+    await stopped(tomorrow);
+    assert.deepEqual([orgs.has(o.id), await deletions(o.id)], [true, 1]);
+    await recoverOrgs(env, Date.now() + 4 * 86_400_000);
+    assert.deepEqual([orgs.has(o.id), await deletions(o.id), (await o.org()).owner], [false, 0, '']);
+  });
+
+test('a deletion that goes on the next day first cancels a subscription paid for meanwhile', async () => {
+  const o = await owner('meanwhile');
+  await justBefore(
+    '/organizations/org_',
+    () => Promise.reject(new Error('WorkOS down')),
+    () => o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' }),
+  );
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'review');
+  asked.length = 0;
+  standing.down = true;
+  try {
+    await tomorrow();
+  } finally {
+    standing.down = false;
+  }
+  assert.deepEqual([orgs.has(o.id), await deletions(o.id)], [true, 1]);
+  await recoverOrgs(env, Date.now() + 4 * 86_400_000);
+  assert.ok(asked.some((a) => a.path.endsWith('/cancel-order') && a.body.orderId === 'meanwhile_sub'));
+  assert.deepEqual([orgs.has(o.id), await deletions(o.id), await o.status(o.first)], [false, 0, 'review']);
+});
+
+test('a deletion that stopped before it marked the organization leaves it to its owner', async () => {
+  const o = await owner('unmarked');
+  await justBefore(
+    MARKS,
+    () => Promise.reject(new Error('space down')),
+    async () => assert.ok((await o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' })).status >= 500),
+  );
+  assert.equal(await deletions(o.id), 1);
+  await tomorrow();
+  assert.deepEqual([orgStateOf(await o.org()), orgs.has(o.id), await deletions(o.id)], ['pending', true, 0]);
+});
+
+test('an organization is not deleted while Waffo answers 503', async () => {
+  const o = await owner('busy');
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'applied');
+  const before = { ...(await o.org()) };
+  standing.down = 503;
+  try {
+    assert.equal((await o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' })).status, 502);
+  } finally {
+    standing.down = false;
+  }
+  assert.deepEqual({ ...(await o.org()), deleted: undefined }, { ...before, deleted: undefined });
+  assert.deepEqual([orgs.has(o.id), await deletions(o.id)], [true, 0]);
+});
+
+type Owner = Awaited<ReturnType<typeof owner>>;
+/** While payments are not set up on the Hub, as far as `missing` says. */
+async function unset<T>(missing: 'WAFFO_TEST_MODE' | 'WAFFO_TEST_PRIVATE_KEY', during: () => Promise<T>): Promise<T> {
+  const was = env[missing];
+  env[missing] = undefined;
+  try {
+    return await during();
+  } finally {
+    env[missing] = was;
+  }
+}
+const CHARGING: [string, (o: Owner) => Promise<unknown>][] = [
+  ['works', (o) => o.send('subscription.activated', 'sub', o.first, 0, 1)],
+  [
+    'failed a charge',
+    async (o) => {
+      await o.send('subscription.activated', 'sub', o.first, 0, 1);
+      await o.send('subscription.past_due', 'sub', o.first, 1);
+    },
+  ],
+  ['reached D1 and not its space', (o) => refusing('status', () => o.send('subscription.past_due', 'sub', o.first, 0))],
+  [
+    'was canceled and taken back, under review',
+    async (o) => {
+      const second = await o.checkout();
+      await o.send('subscription.activated', 'one', o.first, 1, 1);
+      await o.send('subscription.activated', 'sub', second, 0, 1);
+      await o.send('subscription.canceled', 'one', o.first, 2);
+      await o.send('subscription.canceling', 'sub', second, 3);
+      await o.send('subscription.uncanceled', 'sub', second, 4);
+    },
+  ],
+];
+for (const [i, [what, pay]] of CHARGING.entries())
+  for (const missing of ['WAFFO_TEST_MODE', 'WAFFO_TEST_PRIVATE_KEY'] as const)
+    test(`with payments not set up (${missing}), an organization whose subscription ${what} is not deleted, and nothing changes`, async () => {
+      const o = await owner(`unset${i}${missing === 'WAFFO_TEST_MODE' ? 'a' : 'b'}`);
+      await pay(o);
+      const all = async () => [
+        JSON.stringify(await orgAsk(env, o.id, { op: 'org' })),
+        (await env.DB.prepare('SELECT * FROM billing_test_checkouts WHERE org_id = ?').bind(o.id).all()).results,
+        orgs.has(o.id),
+        await deletions(o.id),
+      ];
+      const before = await all();
+      const remove = () => o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' });
+      const r = await unset(missing, remove);
+      assert.equal(r.status, 409);
+      assert.match(r.body.error, /not deleted.*may still charge.*cannot reach the payment provider/);
+      assert.doesNotMatch(r.body.error, /WAFFO|config|set up/i);
+      assert.deepEqual(await all(), before);
+      assert.equal((await remove()).status, 200, 'and once they are set up it is');
+      assert.ok(asked.some((a) => a.path.endsWith('/cancel-order') && a.body.orderId.startsWith(`unset${i}`)));
+    });
+
+const OVER: [string, 'subscription' | 'prepaid', (o: Owner) => Promise<unknown>][] = [
+  ['nothing paid', 'subscription', async () => {}],
+  ['a prepaid period', 'prepaid', (o) => o.send('order.completed', 'sub', o.first, 0)],
+  [
+    'a subscription that ended',
+    'subscription',
+    async (o) => {
+      await o.send('subscription.activated', 'sub', o.first, 0, 1);
+      await o.send('subscription.canceled', 'sub', o.first, 1);
+    },
+  ],
+  [
+    'a canceled subscription, until its period ends',
+    'subscription',
+    async (o) => {
+      await o.send('subscription.activated', 'sub', o.first, 0, 1);
+      await o.send('subscription.canceling', 'sub', o.first, 1);
+    },
+  ],
+  [
+    'a first payment under review whose subscription ended',
+    'subscription',
+    async (o) => {
+      await o.send('subscription.canceled', 'sub', o.first, 1);
+      assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'review');
+    },
+  ],
+  [
+    'a second subscription under review, canceled',
+    'subscription',
+    async (o) => {
+      const second = await o.checkout();
+      await o.send('subscription.activated', 'one', o.first, 1, 1);
+      assert.equal(await o.send('subscription.activated', 'two', second, 0, 1), 'review');
+      await o.send('subscription.canceled', 'one', o.first, 2);
+      await o.send('subscription.canceling', 'two', second, 3);
+    },
+  ],
+];
+for (const [i, [what, pay, does]] of OVER.entries())
+  test(`with payments not set up, an organization with ${what} is deleted`, async () => {
+    const o = await owner(`over${i}`, pay);
+    await does(o);
+    const r = await unset('WAFFO_TEST_MODE', () => o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' }));
+    assert.deepEqual([r.status, orgs.has(o.id), orgStateOf(await o.org()), await deletions(o.id)], [200, false, 'deleted', 0], r.body.error);
+  });
+
+test('a deletion that goes on the next day waits for payments to be set up when one was paid meanwhile', async () => {
+  const o = await owner('unsetlater');
+  await justBefore(
+    '/organizations/org_',
+    () => Promise.reject(new Error('WorkOS down')),
+    () => o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' }),
+  );
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'review');
+  await unset('WAFFO_TEST_MODE', tomorrow);
+  assert.deepEqual([orgs.has(o.id), await deletions(o.id)], [true, 1]);
+  await recoverOrgs(env, Date.now() + 4 * 86_400_000);
+  assert.deepEqual([orgs.has(o.id), await deletions(o.id)], [false, 0]);
+});
+
+test('news of an order that comes while its cancellation fails does not keep the organization marked deleted', async () => {
+  const o = await owner('noisy');
+  const second = await o.checkout();
+  assert.equal(await o.send('subscription.activated', 'one', o.first, 1, 1), 'applied');
+  assert.equal(await o.send('subscription.activated', 'two', second, 0, 1), 'review');
+  await justBefore(
+    '/cancel-order',
+    async () => {
+      await orgAsk(env, o.id, { op: 'org', set: { name: 'renamed meanwhile' } });
+      standing.down = true;
+    },
+    async () => assert.equal((await o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' })).status, 502),
+  ).finally(() => (standing.down = false));
+  assert.deepEqual([orgStateOf(await o.org()), (await o.org()).name, await deletions(o.id)], ['active', 'renamed meanwhile', 0]);
+});
+
+test('an end D1 never heard of keeps a late first payment from opening an unpaid organization', async () => {
+  const o = await owner('unopened');
+  assert.ok(Number(await refusing('status', () => o.send('subscription.canceled', 'sub', o.first, 1))) >= 500);
+  assert.equal(await o.status(o.first), 'pending');
+  for (const again of ['', 'again']) assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1, again), 'review');
+  assert.deepEqual([orgStateOf(await o.org()), await o.flagged()], ['pending', true]);
+});
+
+test('deleting an organization cancels the order a change of seats opened, under review too', async () => {
+  const o = await owner('moved');
+  assert.equal(await o.send('subscription.activated', 'one', o.first, 0, 1), 'applied');
+  const three = await o.checkout({ seats: 3 });
+  const five = await o.checkout({ seats: 5 });
+  assert.equal(await o.send('subscription.plan_changed', 'one', five, 2), 'applied');
+  assert.equal(await o.send('subscription.plan_changed', 'two', three, 1), 'review');
+  asked.length = 0;
+  assert.equal((await o.client(`/v1/orgs/${o.id}`, { method: 'DELETE' })).status, 200);
+  assert.deepEqual(
+    asked
+      .filter((a) => a.path.endsWith('/cancel-order'))
+      .map((a) => a.body.orderId)
+      .sort(),
+    ['moved_one', 'moved_two'],
+  );
+});
+
+test('paid on the last page after the seventh day, before MOGA heard of it: looking keeps it, and the news opens it', async () => {
+  const o = await owner('late');
+  assert.deepEqual(await monthLater(o), { kept: true, listed: true, another: 201 });
+  assert.equal(await o.send('subscription.activated', 'sub', o.first, 0, 1), 'applied');
+  assert.deepEqual([orgStateOf(await o.org()), orgs.has(o.id)], ['active', true]);
+});
+
+test('a payment that comes while its owner looks opens the organization, which is kept', async () => {
+  for (const [at, name] of [
+    ['/user_management/organization_memberships', 'looked'],
+    ['"op":"org"', 'looking'],
+  ] as const) {
+    const o = await owner(name);
+    await orgAsk(env, o.id, { op: 'org', set: { created: inMonths(-1) } });
+    let said: unknown;
+    await justBefore(
+      at,
+      async () => (said = await o.send('subscription.activated', 'sub', o.first, 0, 1)),
+      () => o.client('/v1/me/orgs'),
+    );
+    assert.deepEqual([said, orgStateOf(await o.org()), orgs.has(o.id)], ['applied', 'active', true], name);
+  }
+});
+
+/** News of a first payment the Hub refuses before it binds the order: what it was refused for, and what puts it right. */
+const REFUSALS: { name: string; status: number; wrong?: Record<string, unknown>; set?: Partial<typeof env> }[] = [
+  { name: 'product', status: 403, set: { WAFFO_TEST_PRODUCTS: JSON.stringify({ ...PRODUCTS, team_monthly: 'PROD_fxOther' }) } },
+  { name: 'payer', status: 403, set: { WAFFO_TEST_ALLOW_USERS: 'somebody_else' } },
+  { name: 'currency', status: 403, wrong: { currency: 'EUR' } },
+  { name: 'interval', status: 403, wrong: { billingPeriod: 'yearly' } },
+  { name: 'undated', status: 400, wrong: { currentPeriodEnd: undefined } },
+];
+for (const { name, status, wrong, set } of REFUSALS)
+  test(`a payment refused for its ${name} before its order is known does not cost the organization, and opens it once put right`, async () => {
+    const o = await owner(`refused${name}`);
+    const pay = (more: Record<string, unknown> = {}) =>
+      deliver(
+        'subscription.activated',
+        { orderId: `refused${name}`, orderMerchantExternalId: o.first, currentPeriodEnd: inMonths(1), ...more },
+        `refused:${name}`,
+      );
+    const was = Object.fromEntries(Object.keys(set ?? {}).map((k) => [k, env[k as keyof typeof env]]));
+    Object.assign(env, set);
+    try {
+      assert.equal((await pay(wrong)).status, status);
+      const row = await env.DB.prepare('SELECT order_id FROM billing_test_checkouts WHERE external_id = ?').bind(o.first).first<{ order_id: string | null }>();
+      assert.equal(row!.order_id, null, 'nothing in D1 says it was paid');
+      await orgAsk(env, o.id, { op: 'org', set: { created: inMonths(-1) } });
+      for (let i = 0; i < 2; i++) assert.equal((await o.client('/v1/me/orgs')).body.orgs.length, 1);
+    } finally {
+      Object.assign(env, was);
+    }
+    assert.equal(orgs.has(o.id), true);
+    assert.equal((await pay()).body.outcome, 'applied');
+    assert.equal(orgStateOf(await o.org()), 'active');
+  });
+
+test('a first payment that reached MOGA and opened nothing yet sells nothing more, and its owner is told', async () => {
+  const o = await owner('arrived', 'prepaid');
+  unreadable.invitations = true;
+  try {
+    assert.equal(await o.send('order.completed', 'once', o.first, 0), 503);
+  } finally {
+    unreadable.invitations = false;
+  }
+  assert.equal(await o.flagged(), true);
+  for (const body of [{ pay: 'subscription' }, { pay: 'prepaid', months: 1 }]) {
+    const r = await o.client(`/v1/orgs/${o.id}/checkout`, { body });
+    assert.equal(r.status, 409);
+    assert.match(r.body.error, /payment.*reached MOGA.*Do not pay again/);
+  }
+  // the next delivery opens it, and there is nothing to be told any more
+  assert.equal(await o.send('order.completed', 'once', o.first, 0), 'applied');
+  assert.deepEqual([orgStateOf(await o.org()), await o.flagged()], ['active', false]);
 });
