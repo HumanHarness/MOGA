@@ -8,6 +8,7 @@ import { here, scopedComputed } from '../scope';
 import { tell } from '../store';
 import type { ComboItem } from '../ui/combo';
 import { errorWords } from './error-words';
+import { latestRead } from './latest-read';
 
 /** A design token as list_tokens gives it: its value in the scheme and theme asked for, light and dark, whether the
  * project sets it and how many places use it. */
@@ -29,18 +30,18 @@ const lists = scopedComputed(() => {
 function compositionTokens(composition: string, forget: () => void) {
   const w = here();
   const tokens = signal<Token[] | null>(null);
-  let latest = 0;
-  const reload = () => {
-    const request = ++latest;
-    void rpc('list_tokens', composition ? { composition } : {}, w).then(
-      (all) => {
-        if (latest === request) tokens.set(all);
-      },
-      () => {
-        if (latest === request && !untracked(tokens)) forget();
-      },
+  const order = latestRead();
+  const reload = () =>
+    order.read((newest) =>
+      rpc('list_tokens', composition ? { composition } : {}, w).then(
+        (all) => {
+          if (newest()) tokens.set(all);
+        },
+        () => {
+          if (newest() && !untracked(tokens)) forget();
+        },
+      ),
     );
-  };
   return { tokens, reload };
 }
 
@@ -51,14 +52,14 @@ export function tokenList(composition = '') {
   if (!entry) {
     entry = compositionTokens(composition, () => cache.delete(composition));
     cache.set(composition, entry);
-    entry.reload();
+    void entry.reload();
   }
   return entry.tokens();
 }
 
-/** The tokens changed in this window's project: read each cached composition again. */
-export function reloadTokens() {
-  for (const entry of lists().values()) entry.reload();
+/** The tokens changed in this window's project: read each cached composition again. Resolves once the lists show them. */
+export function reloadTokens(): Promise<unknown> {
+  return Promise.all([...lists().values()].map((entry) => entry.reload()));
 }
 
 /** A colour role in words: its own when the Studio has one, else made of its parts (tertiary-fixed-dim → 第三色 固定 暗). */

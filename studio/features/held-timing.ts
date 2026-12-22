@@ -13,6 +13,7 @@ import { refresh, tell } from '../store';
 import { here, scoped } from '../scope';
 import { held, picture, type Adapter, type Overrides } from './held-stage';
 import { errorWords } from './error-words';
+import { landWithRows } from './timeline-rows';
 
 /** A clip's edge being dragged: which clip and edge, where that edge was, and the version of the rows it was pressed on. */
 /** `ripple` (track compositions): what comes after moves with the edge (Ctrl/⌘ held, or the magnetic main track). */
@@ -133,6 +134,10 @@ export function moveHeld(d: MoveDrag): Adapter {
   const w = here();
   const show = (to: MoveTo | null) =>
     w.run(() => moveDraft.set(to === null ? null : { element: d.element, ...(d.members ? { members: d.members } : {}), ...to }));
+  const drop = (v: unknown) => {
+    const now = w.run(() => untracked(moveDraft));
+    if (now?.element === d.element && same(now, v as MoveTo)) show(null);
+  };
   return picture({
     key: `move:${d.element}`,
     doc: () => STAY,
@@ -176,7 +181,8 @@ export function moveHeld(d: MoveDrag): Adapter {
         },
         w,
       ).then(
-        () => true,
+        // `by` and `dy` are from where the rows had it: over rows that have the move they would move it again
+        () => (landWithRows(() => drop(to), w), true),
         (e: unknown) => {
           w.run(() => tell(errorWords(e)));
           return false;
@@ -184,10 +190,7 @@ export function moveHeld(d: MoveDrag): Adapter {
       );
     },
     refresh,
-    drop: (v) => {
-      const now = w.run(() => untracked(moveDraft));
-      if (now?.element === d.element && same(now, v as MoveTo)) show(null);
-    },
+    drop,
     undraw: () => {
       show(null);
     },

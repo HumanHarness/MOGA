@@ -15,12 +15,14 @@ import { here, scoped, scopedComputed } from '../scope';
 import { playhead, selection, timelineComposition } from '../store';
 import type { Point } from '../ui/spot';
 import { DRAG_SLOP } from './double-press';
-import { cancelPath, dropPath, holdPath, type AxisKey, type MotionPath, type PathDrag } from './held-path';
+import { cancelPath, dropPath, holdPath, movedKeys, type AxisKey, type MotionPath, type PathDrag } from './held-path';
 import { picksOf } from './feedback';
 import { valueAt } from './held-key';
-import { params } from './params';
+import { params, paramsSync } from './params';
+import { seqOf } from './params-sync';
 import { paramsVersion } from '../timeline-read';
 import type { ElementParams } from '../../core/params.ts';
+import type { NowStop } from './param-now';
 import { followed } from './stage-follow';
 import { rows } from './timeline-rows';
 
@@ -59,12 +61,28 @@ function valuesOf(c: string, id: string): ElementParams | null {
   return r?.p.element === id ? r.p : null;
 }
 
+/** A square let go: its x and y as written, by prop. The stage draws them already; the values are read again only after
+ * the write, often once the stage has settled, and the path would go back to the old ones until then. `settled` is the
+ * version the stage settled at (paramsVersion): a later one has its own values to show. */
+type Written = { composition: string; id: string; values: Record<string, { value: number; stops: NowStop[] }>; settled: string | null };
+const written = scoped<Written | null>(null);
+function writtenOn(c: string | null, id: string): Written['values'] | null {
+  const w = written();
+  if (!w || w.composition !== c || w.id !== id) return null;
+  if (w.settled === null) return w.values;
+  if (w.settled !== paramsVersion()) return null;
+  const current = params()?.element === id ? seqOf(paramsSync()) === undefined : read()?.key === JSON.stringify([c, id, paramsVersion()]);
+  return current ? null : w.values;
+}
+
 /** The path of the picked element, or none (not one element, no keyframes on x or y, not flat on the frame). */
 function pathNow(): MotionPath | null {
   const box = pickedBox();
   const c = timelineComposition();
-  const p = box && c ? valuesOf(c, box.id) : null;
-  if (!p || !box || !box.flat || box.id !== p.element) return null;
+  const values = box && c ? valuesOf(c, box.id) : null;
+  if (!values || !box || !box.flat || box.id !== values.element) return null;
+  const own = writtenOn(c, values.element);
+  const p: ElementParams = own ? { ...values, params: values.params.map((q) => (own[q.prop] ? { ...q, ...own[q.prop] } : q) as typeof q) } : values;
   const px = p.params.find((q) => q.name === 'x');
   const py = p.params.find((q) => q.name === 'y');
   const xs = px?.stops ?? [];
@@ -108,6 +126,12 @@ export const motionPath = scopedComputed(pathNow);
 
 type Drag = { path: MotionPath; key: number; from: Pt; by: Pt; moved: boolean; held: PathDrag | null };
 const dragging = scoped<Drag | null>(null);
+/** The path drawn. While a square is dragged it is the one pressed, bent by the drag: worked out anew, it would also
+ * follow the element's box, which the stage moves along with the tuned keyframe. */
+export const pathShown = scopedComputed(() => {
+  const d = dragging();
+  return d?.moved ? d.path : motionPath();
+});
 
 /** A press on the frame (k: screen points per frame pixel; the transform box asks first, transform-box.tsx): whether a
  * keyframe's square takes it. */
@@ -136,28 +160,38 @@ export function pathMove(e: Point, k: number): boolean {
   if (!d.moved && Math.hypot(by[0], by[1]) * k < DRAG_SLOP) return true;
   dragging.set({ ...d, moved: true });
   // held (held-path.ts): the path bends and the stage draws the element along it, nothing written
-  if (d.held) holdPath(d.held, by, show);
-  else show(by);
+  if (d.held) holdPath(d.held, by, show(d.held));
+  else show(null)(by);
   return true;
 }
 
-/** The square drawn moved by `by` while it is dragged. */
-function show(by: Pt) {
+/** The square of this drag drawn moved by `by`: an earlier drag settling leaves the one under the hand alone. */
+const show = (held: PathDrag | null) => (by: Pt) => {
   const d = untracked(dragging);
-  if (d) dragging.set({ ...d, by });
-}
+  if (d?.held === held) dragging.set({ ...d!, by });
+};
 
 export function pathCancel() {
   const d = untracked(dragging);
   dragging.set(null);
-  if (d?.moved && d.held) void cancelPath(d.held, show);
+  if (d?.moved && d.held) void cancelPath(d.held, show(d.held));
 }
 
 /** Let go: the keyframe's new place written once (held-path.ts). Whether the press was the path's. */
 export function pathRelease(): boolean {
   const d = untracked(dragging);
   if (!d) return false;
-  if (d.moved && d.held) void dropPath(d.held, show);
+  if (d.moved && d.held) {
+    const w = here();
+    const mine: Written = {
+      composition: d.held.composition,
+      id: d.path.id,
+      values: Object.fromEntries(movedKeys(d.held, d.by).map(({ axis, value, stops }) => [axis.prop, { value, stops }])),
+      settled: null,
+    };
+    written.set(mine);
+    void dropPath(d.held, show(d.held)).then(() => w.run(() => untracked(written) === mine && written.set({ ...mine, settled: paramsVersion() })));
+  }
   dragging.set(null);
   return true;
 }
@@ -168,10 +202,10 @@ export function MotionPathView(props: { width: number; area?: { x: number; y: nu
   const k = () => props.width / (previewFormat()?.width ?? 1920);
   // each keyframe's square also as a view, named for tests (the frame's press finds it: pathPress)
   // (not moved while dragged: a view drawn anew would lose the pointer; the canvas draws the square where it goes)
-  const squares = () => (motionPath()?.keys ?? []).map((key, i) => ({ i, x: key.at[0] * k(), y: key.at[1] * k() }));
+  const squares = () => (pathShown()?.keys ?? []).map((key, i) => ({ i, x: key.at[0] * k(), y: key.at[1] * k() }));
   // nothing mounted without a path: a canvas over the whole frame costs every frame drawn
   return (
-    <If when={motionPath()}>
+    <If when={pathShown()}>
       {squares().map((q) => (
         <View
           class="absolute"
@@ -191,7 +225,7 @@ export function MotionPathView(props: { width: number; area?: { x: number; y: nu
         accessibilityLabel={tr('preview.motion_path')}
         draw={(cx, size) => {
           cx.clearRect(0, 0, size.width, size.height);
-          const path = motionPath();
+          const path = pathShown();
           if (!path) return;
           cx.save();
           cx.translate(-(props.area?.x ?? 0), -(props.area?.y ?? 0));

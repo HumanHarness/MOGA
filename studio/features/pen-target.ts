@@ -48,11 +48,15 @@ export function penClock(tree: TsxTree, { root, layer, node }: NonNullable<Retur
   return { fps, at, offset: span.start };
 }
 
-export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: PreviewBox, tokens: () => Tokens = () => ({})) {
+/** An outline's source not in the tree yet, by its layer ('' for a path that is one itself) and node. */
+export type WrittenPath = { layer: string; node: string; src: string };
+
+export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: PreviewBox, tokens: () => Tokens = () => ({}), written?: WrittenPath | null) {
   const path = pickedPath(tree, pick);
   if (!path || (box && !box.flat)) return null;
   const { layer, node } = path;
-  const src = node.attrs.d;
+  const owner = node === layer ? '' : layer.id;
+  const src = written?.layer === owner && written.node === node.id ? written.src : node.attrs.d;
   if (!src) return null;
   const clock = penClock(tree, path, time);
   if (!clock) return null;
@@ -108,7 +112,7 @@ export function penTarget(tree: TsxTree, pick: TsxPick, time: number, box?: Prev
     const result = keyEdit(base, { t: at, value: d }, fps, offset);
     return 'src' in result ? result.src : src;
   };
-  return { contour, matrix, inverse, keyed, src, at, layer: node === layer ? '' : layer.id, node: node.id, source, reshape };
+  return { contour, matrix, inverse, keyed, src, at, layer: owner, node: node.id, source, reshape };
 }
 
 export type PenTarget = NonNullable<ReturnType<typeof penTarget>>;

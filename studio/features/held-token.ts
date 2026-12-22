@@ -33,9 +33,11 @@ export function tokenHeld(t: Token): Adapter {
       const d = v as TokenValue;
       // a colour is sent light and dark together, so setting a kit colour keeps its dark one
       return rpc('put_token', { ref: t.ref, value: d.value, ...(t.type === 'color' && d.dark !== undefined ? { dark: d.dark } : {}) }, w)
-        .then(() => w.run(() => (reloadTokens(), true)))
+        .then(() => true)
         .catch(() => false);
     },
+    // the list keeps the value until it has read it back
+    refresh: reloadTokens,
     drop: (v) => {
       if (untracked(draft)[t.ref] === v) forget();
     },

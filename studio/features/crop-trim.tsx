@@ -9,7 +9,7 @@ import { Hint, IconButton } from '../ui/button';
 import { PRECISE, scrubCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { composition, playhead, refresh, selection, timeline } from '../store';
-import { here, scoped } from '../scope';
+import { here, perScope, scoped } from '../scope';
 import { heldField } from './held-stage';
 import { picksOf } from './feedback';
 import { layerFocus } from './layer-focus';
@@ -44,6 +44,10 @@ const pickedNested = () => {
   return { element: part.layer, nested: track.composition, start: part.start, end: part.end };
 };
 
+/** The newest read of the pick: a crop or trim just written is held until it is in, or the rectangle and the stretch
+ * would show the old ones in between. */
+const reading = perScope(() => ({ last: Promise.resolve() }));
+
 /** Reads the picked composition element again (its props, and the composition it shows), after every refresh. The pick
  * is followed by what names it (`key`), not by the whole selection: the selection changes on every move while the
  * feedback toolbar's start or end chip is dragged, and each change asked for two timelines (41 of each in one drag). */
@@ -61,7 +65,10 @@ function load(w: ReturnType<typeof here>, key: () => string) {
     });
     return;
   }
-  void Promise.all([rpc('timeline', { composition: name, element: p.element, t: +t.toFixed(3) }, w), rpc('timeline', { composition: p.nested }, w)])
+  reading(w).last = Promise.all([
+    rpc('timeline', { composition: name, element: p.element, t: +t.toFixed(3) }, w),
+    rpc('timeline', { composition: p.nested }, w),
+  ])
     .then(([el, n]) =>
       w.run(() => {
         if (untracked(composition) !== name || !('at' in el) || !('element' in el.element)) return;
@@ -259,6 +266,7 @@ export async function saveCrop(c: Nested, drawn: Region, crop: Crop) {
     if (s?.layer === c.element) selection.set({ ...s, box: { x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y } });
   });
   await w.run(refresh);
+  await reading(w).last;
 }
 
 /** The least a trimmed element keeps (s). */
@@ -384,4 +392,5 @@ export async function saveTrim(c: Nested, start: number, end: number) {
   const w = here();
   await rpc('edit_elements', { composition: c.composition, elements: [entry] }, w);
   await w.run(refresh);
+  await reading(w).last;
 }
