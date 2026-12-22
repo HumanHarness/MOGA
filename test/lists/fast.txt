@@ -175,6 +175,7 @@ test/frame-gesture.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
 test/frame-rpc.test.ts
+test/frame-supply-monkey.test.ts
 test/geometry-queries.test.ts
 test/gpu-ax-cases.test.ts
 test/gpu-ax.test.ts
