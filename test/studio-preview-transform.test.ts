@@ -265,7 +265,7 @@ test('touch one corner with the marquee, then move, stretch, turn and undo in th
   await changed('height', wider.width);
   await cardPixel(wider.x + wider.width / 2 + 20, wider.y - 30, true);
   await release();
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await changed('height', wider.height);
   await cardPixel(wider.x + wider.width / 2 + 20, wider.y - 30, false);
 
