@@ -232,6 +232,8 @@ impl Forces {
             }
         }
         cuts.push(particles.len());
+        // sched: now via cores (the frame waits on these: they are its drawing's own work, at its priority, and
+        // end with the frame; #2103 moves them onto the turns every worker kind shares)
         std::thread::scope(|scope| {
             let (mut rest, mut launches, mut from, mut at) = (particles, launches, from, 0);
             let mut handles = Vec::with_capacity(cuts.len());
@@ -363,6 +365,7 @@ fn threads() -> usize {
     if cfg!(target_arch = "wasm32") {
         1
     } else {
+        // sched: now via cores (as many as the computer has, for the frame's own flights above)
         std::thread::available_parallelism().map_or(1, |n| n.get())
     }
 }
