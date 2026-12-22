@@ -85,25 +85,80 @@ sweep counts its own, and each counts again from the disk as it sweeps.
 ## 5. One memory budget for the device
 
 <a id="device"></a>
-_Accepted for MOGA's Node processes and the Studio's native process (#2102); the engine's children are to come._
+_Accepted for MOGA's Node processes and the Studio's native process (#2102). TSX draws and kept engines also report their holdings._
 
 The budget in `ops/memory.ts` is the device's, but each process kept a pool of all of it: the Studio's server, each
 agent's MCP server and the command line each counted on the whole. Each process now says what it holds in the MOGA
 home, one file a process (`<home>/memory/<pid>.json`: `pid`, `mib`, `what`, `at`; `ops/memory-ledger.ts`), written
 whole whenever what it holds changes and removed as it exits, and its pool is the budget less what the other live
-processes hold (read at most once a second). A file whose process is gone is removed by whoever reads it next; one not
-written for six hours counts for nothing. A job's first page is still always granted, so a full device slows work
-down rather than stopping it.
+processes hold (display and core counts cache this for one second). A file whose process is gone is removed by whoever reads it next; display
+and core counts omit reports older than six hours. One emergency first page per shared account keeps work moving when the pool is full.
+An immutable claim with prefix `f-` holds its full estimate, 973 MiB for a Chromium page or
+1280 MiB for a stage. At most one such grant is live across all processes and isolates. Every
+additional page needs ordinary room. Losing contenders withdraw before retry. A video reserves
+its encoder and pages in the same synchronous attempt before starting the child. On refusal it
+returns the encoder reservation. Standalone pages hold their grant until close and only ordinary
+pages may stay warm. A render worker uses its existing grant. Effect callers retry at most 50
+times at 100 ms intervals, interruptibly. A synchronous page request gets `media/memory` immediately. These limits cover cooperating drawing
+pages. They do not cap native first frames, the separate proxy fallback or process RSS.
 
-Any process may write a holding in that format. The Studio's native process, the window the preview plays in, says
+Node borrowers and the native account publish an immutable `<pid>.<MiB>.<nonce>.claim` before
+validating an increase. Node uses UUIDs. A nonce starting with `e-` identifies an engine grant and
+`a-` a window grant. The window reserve applies once across the sum of all windows. A validator
+reads the directory twice. A set that changed, or a report that went as it was read, is read again at once, up to
+eight times, with the claim still published: other processes coming and going is ordinary traffic. A set that never
+settles or an unreadable live report refuses growth and leaves what is granted alone. Two contenders
+can both withdraw. After release the next request can retry. The native worker polls off the drawing
+thread, lowers its local allowance before unlinking and returns idle increments. A drawing thread
+only updates local atomics. Existing work can outlive a cap reduction.
+
+JSON reports name the exact files they cover. Read each marker once, then add any firm usage
+beyond matching markers, including at least the reported `uncovered` portion. A forced charge
+keeps its uncovered bytes until drop, even if a later grant could pay for it. A prepaid child
+uses its caller's permit. A forced first page reports its cost and cannot launch extra pages.
+The first page, a required frame, and emergency work can still exceed admission. This is a bound
+on cooperating grants at one fixed cap and one local home, not a bound on RSS.
+
+A dead process's markers are reclaimed on the next scan. A stale timestamp alone never frees a
+live owner's grant. An inaccessible PID or a reused PID can conservatively keep room unavailable.
+A native worker that cannot read the directory itself (an I/O error, not a changing one) can retain at most 64 MiB of
+its existing allowance and cannot grow. A Node process that cannot write the MOGA home (a read-only or full disk)
+counts by itself, against what it can still read of the others, and holds the places past the pool by itself: refusing
+every media step there would report a full memory that is not full, and MOGA ran on such homes before there was an
+account. The cost is that the other processes do not see what it holds.
+
+<a id="window-grant"></a>
+**The window's grant.** While nobody waits the window's frame cache may take the whole pool, in grants of at most
+256 MiB, since one goes back whole. A grant counts in full until its marker goes, even where the frames in it are kept
+for later, so a process refused room says that it waits: it writes `<pid>.want`, which the window looks for every
+250 ms. The window then leaves 2 GiB unclaimed, or a quarter of a smaller budget: an encoder and three pages, or a few
+engines. The room stays 10 seconds after the last request, so work that comes in a row does not empty and fill the
+cache each time. A pool of 2 GiB or less (a 4 GB machine) leaves its quarter at all times: the places past the pool
+weigh most there, and a full cache beside them would pass the memory the machine has. An engine that has less than its
+least grant (128 MiB) asks the same way.
+
+Memory goes back in one order: the budget goes down, the frames and layers go, and the marker goes at least one read
+later. The GPU frees a texture only once it has finished with it. The window gives it that time, one or two reads of
+100 ms with a poll of the device in between, and does **not** check that it has: a GPU that takes longer still holds
+the memory when another process may take it. The account's own thread does all this while something is owed. It asks for
+a draw as well but waits for none, since the system draws no window that is minimised or covered. A callback that
+panics, as the poll of a lost device does, is called no more, and the account goes on. A preview that stopped filling
+for want of room, or found none for the frame it rests on, looks once a second whether its budget grew, and goes on.
+`formal/device-memory/Window.tla` checks that every job is served and that the cache then fills the pool; without the
+request no job is. It returns a grant only once the GPU has finished, which the code assumes after that time; returned
+sooner, the memory in use passes what is granted.
+An unconnected process starts without shared permits. Older JSON reports without coverage count
+in full alongside markers. Old readers that ignore claims cannot provide mutual exclusion. Upgrade
+all participants together. A kept engine must acknowledge protocol 1 when loading a composition.
+
+Any process may write a holding in the JSON format. The Studio's native process, the window the preview plays in, says
 what the engine's ledger holds (`engine/src/memory/device.rs`; the preview's frames and the extensions' views beside
 them) as `"what": "window"`, and sizes that ledger to the budget less what the others hold. The Studio hands it the
 budget (`memory` on the preview, from the server's `memory` operation) only when its server runs on the same computer.
 Two fields keep the classes across processes:
 
 - `later`: what a holding keeps for later work (the engine's `Later` and `Upkeep` classes), which it gives back when
-  asked. A pool counts only the rest of another process's holding, so a job a person started never waits on a frame
-  cache filling for later. Once that job holds the memory, the window's budget shrinks and its later holders shed:
+  asked. Reports discount this portion. A grant remains reserved until its marker goes away. Once that job holds the memory, the window's budget shrinks and its later holders shed:
   giving back across processes happens through the budgets, with no message between them.
 - the window: every Node pool already keeps `UI_GIB` of the budget for the Studio's window, so it counts what the
   window holds only past that (`countedMiB`).
@@ -117,9 +172,45 @@ Work beside drawing borrows with `holdMemory(gib, { class, giveBack })` (`ops/me
 hold a borrowing, holdings of a lower class that said how to give back are asked to (`giveBack`, once each, the lowest
 class and the largest first); the borrowing is refused this time and tries again later. A `now` borrowing, what a
 person's hand waits on (an extension panel opening), is granted from a small reserve past the pool (`NOW_RESERVE_GIB`,
-0.25 GiB) rather than refused. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
-speech process): their memory is its holding in the device ledger, so no child writes one of its own. Another process
-is never asked to give back directly: it sees the budget it has left shrink, and its lower classes shed (§5, `later`).
+0.25 GiB) rather than refused. A renderer's pages
+kept for the next still are such a holding (`keepForLater`), and are closed when a job in the process finds no room. A
+job that waits writes `<pid>.want` beside the claims until it stops waiting, and any other refused borrowing writes it
+for three seconds, so what retries by itself is heard too. Upkeep asks for nothing. It grants nothing: a process with
+kept pages looks for one every quarter second and closes them, and the window leaves room (above). Pages and the
+encoder of a Chromium export ask before their number is settled, for at most 1.5 seconds, or a full cache would leave
+the export one page. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
+speech process). The Node entry reports budget reservations. Resident memory can differ.
+FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent claims
+512 MiB for FFmpeg or 102 MiB for ffprobe through holdMemory before starting the child.
+
+<a id="media-place"></a>
+When the pool has no room, the device has one place for an FFmpeg and one for an ffprobe past it (`reservePlace`,
+claims whose nonce starts with `d-` and `c-`), as it has one emergency page. A 4 GB machine's pool is smaller than one
+FFmpeg, and a device short of free memory grants nothing, yet both encoded before. The ffprobe has its own, so facts
+are still read beside a long encode. Background runs share one more place (`b-`), whichever of the two they are: the
+system may leave them without a core for minutes, and what a person asked for never waits on them. The most this takes
+past the budget is 614 MiB, and 512 more while a background run has its place; with the emergency page (973 MiB) the
+worst is about 2.05 GiB. An asynchronous FFmpeg waits for room or a place up to its stall limit, 60 seconds by
+default, and can be stopped meanwhile. Pages and a Chromium export wait about five seconds. A synchronous call holds up its thread, so it waits at
+most two seconds and not at all for a place its own process holds. After that it is refused before spawn with a
+retryable `media/memory`, which is never kept as a fact about the file. An export keeps its encoder's reservation until
+its sound is written (`holdFfmpeg`), and one whose sound is written by a separate FFmpeg takes that memory before it
+draws, so a drawn film is never thrown away at the last step. A synchronous return or throw, a failed start or the child's close
+returns the claim. An error event alone can mean a failed kill, so it does not release the claim. Version checks do no media work. Proxy, clip still, waveform and speech jobs
+already include their decoders in the job reservation. The speech process and each extra reader use
+their existing places, including the parent’s reservation for the idle process between files.
+One prepaid decoder can run at a time per job scope. Nested calls share that place and overlapping
+decoders need separate claims. After the queue's other checks, an asked holdPlace request can proceed
+on refusal only when it is neither a proxy nor an extra reader and no non-later job is running locally.
+Later requests have their own admission path. This fallback reports its estimate through reserveChild,
+reducing local and peer room once without claiming a permit. It can exceed the device budget.
+
+TSX draws and kept sessions run
+`moga-gpu --memory-budget <pool bytes> <window bytes>`. The parent leaves the window share out of the pool
+and books no memory for these draws. When the pool changes, the next request replaces an idle engine.
+The engine reports its own charges as `engine` and deducts the other
+processes’ firm holdings as Node does, keeping its existing read-ahead ceiling. The native ledgers
+are never asked to give back directly: each sees the budget it has left shrink, and its lower classes shed (§5, `later`).
 
 ### Cores by share
 
@@ -142,9 +233,7 @@ threads free whichever starts first.
 <a id="plan"></a>
 _Planned; each is a sub-issue of #2100._
 
-- **The native process and the engine's children in the device budget** (#2102, after #2091): the Studio's native
-  process writes its preview's holding (§5) from the engine's ledger, which spends by class; the frame caches (#2094,
-  #2095) are born in it; `moga-gpu` and the other children are handed their share on the command line.
+- **Other children in the device budget** (#2102). Check native FFmpeg launches separately from Node. Check the Studio, an export and two MCP servers together.
 - **Cores by priority** (#2103). The engine's `Turns` becomes the turns every worker kind takes (decoding, particles
   #2085, encoding, CPU colour conversion), and `ops/proxy-jobs.ts` the queue every heavy Node job joins (audio
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.

@@ -82,7 +82,6 @@ import { componentFiles, componentsDir, checkTag, readProjectComponents, compone
 import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
 import { listMedia, mediaKind, probeReference, readReferences, referenceFile } from './references.ts';
-import { spawnSync } from 'node:child_process';
 import { reveal } from './reveal.ts';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
@@ -116,7 +115,7 @@ import { libraryHits, rank, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
-import { ffmpeg } from './ffmpeg.ts';
+import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
@@ -508,7 +507,7 @@ function keepClip(ctx: Context, e: Example) {
     fs.mkdirSync(path.dirname(clip), { recursive: true });
     let strip: string | undefined;
     if (e.scope === 'reference') {
-      const p = spawnSync(ffmpeg(), [
+      const p = ffmpegSync(ffmpeg(), [
         '-v',
         'error',
         '-y',

@@ -10,10 +10,6 @@ that someone who was not there can build from it. Each requirement leads to a de
 hold, a model that checks the rule and a monkey that walks it ([the table](#trace)); where one of those is missing
 it says so.
 
-The models (`formal/frame-supply`), the monkey (`test/frame-supply-monkey.test.ts`) and `pnpm verify:frame-supply`
-named below are on the branch `docs/resource-pipeline-audit` and follow in a pull request of their own; the runs
-reported in §8 were made there.
-
 ## 1. Axiomatic design
 
 <a id="axioms"></a>
@@ -28,13 +24,13 @@ and approve") and C1–C4. Two needs behind this document follow from it:
 
 Constraints, besides C1 (no display, no GPU needed) and C2 (the same input gives the same frames):
 
-|     | Constraint                                                                                   | Follows from                                           |
-| --- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| RC1 | The device is shared with programs MOGA does not own; a budget is a share, never the machine | `ops/memory.ts` (cap, or half)                         |
-| RC2 | Several MOGA processes run at once and any of them may die without a word                    | native window, `moga-gpu`, the page process, Node jobs |
-| RC3 | No process must be kept alive for the others to work                                         | no daemon to install or restart                        |
-| RC4 | The web trial has no process of its own, one tab's storage, and a quota it does not set      | FR9                                                    |
-| RC5 | A cache is never the only copy of anything                                                   | a person's work outlives every cache                   |
+|     | Constraint                                                                                                                | Follows from                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| RC1 | The device is shared with programs MOGA does not own; a budget is a share, never the machine                              | `ops/memory.ts` (cap, or half)                                                    |
+| RC2 | Several MOGA processes run at once and any of them may die without a word                                                 | native window, `moga-gpu`, the page process, Node jobs                            |
+| RC3 | Nobody installs, starts or looks after a process; when one that others share is lost they go on working and bring it back | no service to install; the broker of [§2.3a](#broker) starts and leaves by itself |
+| RC4 | The web trial has no process of its own, one tab's storage, and a quota it does not set                                   | FR9                                                                               |
+| RC5 | A cache is never the only copy of anything                                                                                | a person's work outlives every cache                                              |
 
 ### 1.2 Where it sits among the existing FRs
 
@@ -61,33 +57,39 @@ move there is one line when this is accepted.
 
 ### 1.3 FR18 decomposed
 
-|        | Requirement                                                            | Design parameter                                                                    | Process variable (where it is, or will be)                                                                     |
-| ------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| FR18.1 | Know how much of each resource this device can lend.                   | DP18.1 **Budgets**: one figure per account, from the device and a person's setting. | `ops/memory.ts`, `ops/cores.ts` `keptCores`, `ops/disk-budget.ts` `cacheTotal`; video memory: [D2](#decisions) |
-| FR18.2 | Rank all work by how soon a person needs its result.                   | DP18.2 **Priority classes**: `now`, `ahead`, `asked`, `later`, `upkeep`.            | `resources.md#classes`; the `// sched:` notes                                                                  |
-| FR18.3 | Lend no more than there is, across everything running.                 | DP18.3 **The ledger**: say, read, then hold.                                        | `<home>/memory/<pid>.json`; PR #2358's claims                                                                  |
-| FR18.4 | Give room to more pressing work when it asks.                          | DP18.4 **Giving back**: `later` and `upkeep` yield; a tick while idle.              | `give_way`, `askBack`; the idle tick is new                                                                    |
-| FR18.5 | Get back what a part that died was holding.                            | DP18.5 **The sweep**: a dead holder's entry is dropped by whoever reads it.         | `ops/memory-ledger.ts`; `sweepFolder` for `*.part`                                                             |
-| FR18.6 | Keep what is stored for reuse within a total a person can see and set. | DP18.6 **One disk total** with a keep order and a floor.                            | `ops/disk-budget.ts`; across projects: #2380                                                                   |
-| FR18.7 | Tell a person when work is slowed or refused for want of room.         | DP18.7 **Pressure, said**: an error with a reason and the cache bar.                | `media/memory` (PR #2358), cache bar                                                                           |
+|        | Requirement                                                                 | Design parameter                                                                                                                               | Process variable (where it is, or will be)                                                                          |
+| ------ | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| FR18.1 | Know how much of each resource this device can lend.                        | DP18.1 **Budgets**: one figure per account, from the device and a person's setting.                                                            | `ops/memory.ts`, `ops/cores.ts` `keptCores`, `ops/disk-budget.ts` `cacheTotal`; video memory: [§2.6](#video-memory) |
+| FR18.2 | Rank all work by how soon a person needs its result.                        | DP18.2 **Priority classes**: `now`, `ahead`, `asked`, `later`, `upkeep`.                                                                       | `resources.md#classes`; the `// sched:` notes                                                                       |
+| FR18.3 | Lend no more than there is, across everything running.                      | DP18.3 **The ledger**: one broker lends ([§2.3a](#broker)); say, read, then hold in files until then.                                          | the broker (new, #2102); `<home>/memory/<pid>.json`; PR #2358's claims                                              |
+| FR18.4 | Give room to more pressing work when it asks.                               | DP18.4 **Giving back**: `later` and `upkeep` yield; a tick while idle.                                                                         | `give_way`, `askBack`; the idle tick is new                                                                         |
+| FR18.5 | Get back what a part that died was holding.                                 | DP18.5 **The sweep**: a closed connection returns a holding; a dead holder's file is dropped by whoever reads it.                              | the broker; `ops/memory-ledger.ts`; `sweepFolder` for `*.part`                                                      |
+| FR18.6 | Keep what is stored for reuse within a total a person can see and set.      | DP18.6 **One disk total** with a keep order and a floor.                                                                                       | `ops/disk-budget.ts`; across projects: #2380                                                                        |
+| FR18.7 | Tell a person when work is slowed or refused for want of room.              | DP18.7 **Pressure, said**: an error with a reason and the cache bar.                                                                           | `media/memory` (PR #2358), cache bar                                                                                |
+| FR18.8 | Give a person the project they are looking at before the ones they are not. | DP18.8 **Window state**: what a stage may hold follows whether its window is shown, has the focus, is minimised or is gone ([§2.7](#windows)). | the stage and the app's ledger (new); `studio/windows.ts`                                                           |
 
 Design matrix (X: the requirement needs that parameter):
 
-|        | DP18.1 | DP18.2 | DP18.3 | DP18.4 | DP18.5 | DP18.6 | DP18.7 |
-| ------ | :----: | :----: | :----: | :----: | :----: | :----: | :----: |
-| FR18.1 |   X    |        |        |        |        |        |        |
-| FR18.2 |        |   X    |        |        |        |        |        |
-| FR18.3 |   X    |   X    |   X    |        |        |        |        |
-| FR18.4 |        |   X    |   X    |   X    |        |        |        |
-| FR18.5 |        |        |   X    |        |   X    |        |        |
-| FR18.6 |   X    |   X    |        |        |   X    |   X    |        |
-| FR18.7 |        |        |   X    |   X    |        |   X    |   X    |
+|        | DP18.1 | DP18.2 | DP18.3 | DP18.4 | DP18.5 | DP18.6 | DP18.7 | DP18.8 |
+| ------ | :----: | :----: | :----: | :----: | :----: | :----: | :----: | :----: |
+| FR18.1 |   X    |        |        |        |        |        |        |        |
+| FR18.2 |        |   X    |        |        |        |        |        |        |
+| FR18.3 |   X    |   X    |   X    |        |        |        |        |        |
+| FR18.4 |        |   X    |   X    |   X    |        |        |        |        |
+| FR18.5 |        |        |   X    |        |   X    |        |        |        |
+| FR18.6 |   X    |   X    |        |        |   X    |   X    |        |        |
+| FR18.7 |        |        |   X    |   X    |        |   X    |   X    |        |
+| FR18.8 |        |   X    |        |   X    |        |        |        |   X    |
 
 Lower-triangular: **decoupled**. Build in this order; a budget or a class can change without touching the ledger's
 protocol. Today it is **coupled** in one place: the size of what `later` may hold is worked out separately in the
 frame cache, the layer cache and the Node pool ("used minus what is below `later`" is written three times, the
 seven-eighths limit twice), so changing the rule of FR18.4 means changing three budgets. Resolved by DP18.4 owning
 that sum and the caches asking it.
+
+The broker changes no row of the matrix: it is DP18.3 and DP18.5 done by one process where files did them, and
+DP18.4's ask to give back sent where it was read. DP18.1, DP18.2, DP18.6 and DP18.7 do not know which of the two
+is in use, which is what lets PR #2358 land first and the broker replace the files behind it.
 
 ### 1.4 The frame supply decomposed
 
@@ -150,21 +152,23 @@ lower class from waiting for ever is not ageing but the two reserves of §2.3.
 
 ### 2.2 One row per resource
 
-| Resource             | Who keeps the account                                                                                       | Budget comes from                                        | Lent in                | Preempts                                                                         | Across processes                                                | After a crash                                   |
-| -------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
-| **Memory**           | each process's ledger (`engine/src/memory.rs`, `ops/memory-lease.ts`) under the device's (`<home>/memory/`) | the cap a person set, or half the machine, less `UI_GIB` | MiB, by class          | `later`, `upkeep` give back on ask and on the idle tick                          | say, read, hold (§2.3)                                          | entry of a dead pid dropped by any reader       |
-| **Video memory**     | the process that owns the device ([D2](#decisions))                                                         | what the system reports for this process                 | MiB, by class          | whole frames, then layers                                                        | the system arbitrates; each process stays inside its own figure | the system frees it                             |
-| **Cores**            | `ops/cores.ts`                                                                                              | `keptCores`: all but what the window keeps               | whole cores, `shareOf` | background threads are lowered (`cpu.rs`), not stopped                           | a `cores` figure in the same entry as memory                    | with the entry                                  |
-| **Hardware decoder** | `places` in the engine                                                                                      | 2 (`PLACES`), fewer if the adapter says so               | a place                | `now` takes a place from `ahead`; software decode is the way down                | per process today; the window keeps one                         | the system frees it                             |
-| **Decode turns**     | `Turns`                                                                                                     | one decoder at a time per file                           | a turn, by `Due`       | urge before ask; a waiter can be cancelled                                       | none needed                                                     | none needed                                     |
-| **Cache disk**       | `ops/disk-budget.ts` + `ops/cache-store.ts`                                                                 | 15 % of the disk, 8–80 GiB, a floor of 256 MiB free      | bytes, per cache share | prune in `KEEP_ORDER`, never what was used in five minutes                       | one total for the device (#2380); a permit per folder           | `*.part` older than the in-use time swept       |
-| **Browser storage**  | the tab (RC4)                                                                                               | `estimate()`, and whether `persist()` was granted        | bytes                  | caches first, synced media next, never what is not yet synced ([D4](#decisions)) | one tab owns a project's mirror (`formal/opfs`)                 | a file not whole fails its check and is dropped |
+| Resource             | Who keeps the account                                                                                                                                        | Budget comes from                                        | Lent in                | Preempts                                                                         | Across processes                                                              | After a crash                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| **Memory**           | each process's ledger (`engine/src/memory.rs`, `ops/memory-lease.ts`) under the device's: the broker ([§2.3a](#broker)); until it is built, `<home>/memory/` | the cap a person set, or half the machine, less `UI_GIB` | MiB, by class          | `later`, `upkeep` give back on ask and on the idle tick                          | ask and be lent (§2.3a); say, read, hold (§2.3) until then and with no broker | a closed connection returns it; entry of a dead pid dropped by any reader |
+| **Video memory**     | the process that owns the device ([§2.6](#video-memory))                                                                                                     | what the system reports for this process                 | MiB, by class          | whole frames, then layers                                                        | the system arbitrates; each process stays inside its own figure               | the system frees it                                                       |
+| **Cores**            | `ops/cores.ts`                                                                                                                                               | `keptCores`: all but what the window keeps               | whole cores, `shareOf` | background threads are lowered (`cpu.rs`), not stopped                           | a `cores` figure in the same entry as memory                                  | with the entry                                                            |
+| **Hardware decoder** | `places` in the engine                                                                                                                                       | 2 (`PLACES`), fewer if the adapter says so               | a place                | `now` takes a place from `ahead`; software decode is the way down                | per process today; the window keeps one                                       | the system frees it                                                       |
+| **Decode turns**     | `Turns`                                                                                                                                                      | one decoder at a time per file                           | a turn, by `Due`       | urge before ask; a waiter can be cancelled                                       | none needed                                                                   | none needed                                                               |
+| **Cache disk**       | `ops/disk-budget.ts` + `ops/cache-store.ts`                                                                                                                  | 15 % of the disk, 8–80 GiB, a floor of 256 MiB free      | bytes, per cache share | prune in `KEEP_ORDER`, never what was used in five minutes                       | one total for the device (#2380); a permit per folder                         | `*.part` older than the in-use time swept                                 |
+| **Browser storage**  | the tab (RC4)                                                                                                                                                | `estimate()`, and whether `persist()` was granted        | bytes                  | caches first, synced media next, never what is not yet synced ([D4](#decisions)) | one tab owns a project's mirror (`formal/opfs`)                               | a file not whole fails its check and is dropped                           |
 
 ### 2.3 The memory account's protocol
 
 <a id="account"></a>
 
-Model: `formal/frame-supply/Lending.tla`. A process that wants memory:
+This is the account kept in files: what is built, what PR #2358 makes sound, and what stays under the broker of
+[§2.3a](#broker) for processes that cannot reach one or do not know it. Model: `formal/frame-supply/Lending.tla`. A
+process that wants memory:
 
 1. **Reads** what the others say they hold.
 2. **Says** what it is about to hold (its entry), but only if it read since it last settled, and not while one as
@@ -218,7 +222,107 @@ roles, `moga-play`, the page process, each Node job.
 
 How this stands beside PR #2358's `formal/device-memory` (not merged): its models cover claims that cannot be
 changed and the one emergency page; `Lending` adds the classes, giving back, the dead holder and the liveness.
-When #2358 lands, `ReadThenTake` and `UnsaidFirst` duplicate its negatives and can go; the rest stays.
+Against its head `e75f37753`: `ReadThenTake` is its `Race`, `UnsaidFirst` overlaps its `PerCall`, and `NoGiveBack`
+overlaps its `Unheard` (in `Window`, added since). When #2358 lands those three go; the classes, the `now` reserve,
+the dead holder and that two jobs of one class settle stay.
+
+### 2.3a The broker
+
+<a id="broker"></a>
+
+D1, decided 2026-12-22: **in the long run one broker process keeps the device's memory account**; the file per
+process of §2.3 (PR #2358) is the way there and stays as the record a broker is rebuilt from. Model:
+`formal/frame-supply/Broker.tla`.
+
+**What it is.** A role of the `moga` program (Node) that the desktop app and an `npx` copy both carry, not a
+program of its own, and not a system service: nobody installs it, starts it or restarts it (RC3). It **only lends**: it draws nothing, decodes nothing,
+opens no project. It keeps memory first; cores, decoder places and the disk sweep of §2.5 rule 6 (its "one sweeper
+at a time") move to it later, each as its own step, and nothing in the protocol below is about memory alone.
+
+**One at a time.** A broker holds a lock the system itself releases when the process ends (an exclusive lock on
+`<home>/broker.lock`; on Windows the first instance of a named pipe does the same), and only the holder listens: a
+socket in the MOGA home, a named pipe on Windows. A process that cannot connect starts a broker; of two started at
+once, one takes the lock and the other leaves at once (`TwoBrokers`). Each broker has a **term**, one more than the
+last, kept in the lock file and written under the lock; every message carries it.
+
+**Who may speak.** Only the same user: the socket sits in the MOGA home with the home's rights, the pipe's rights
+name the user alone. Nothing leaves the device, and nothing in a message is a path or a command.
+
+**What is said.** Lines of JSON, one message a line.
+
+| Message     | From   | Carries                                                                                                                                                 | Answer                                                                                     |
+| ----------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `hello`     | client | the versions it speaks (lowest, highest), pid, when it started, its role, **the least it can run on, the most it will use, what it holds now by class** | the version chosen, the term, the budget; or `refused` with the versions the broker speaks |
+| `ask`       | client | class, MiB, an id                                                                                                                                       | `lent` (MiB, id, term), or `wait`, or `refused` with a reason (FR18.7)                     |
+| `give back` | broker | MiB, the class it is wanted for                                                                                                                         | `gave` (MiB) once it is freed                                                              |
+| `back`      | client | MiB, class: returned unasked                                                                                                                            | none                                                                                       |
+| `holds`     | client | what it holds by class and what it measures of itself, on a change and at least every few seconds                                                       | none                                                                                       |
+| `bye`       | either | nothing: leaving in order                                                                                                                               | none                                                                                       |
+
+These are the fields Adobe's members register ([practice](#practice-memory)): least, most, now, priority. The
+priority is the class of §2.1, per holding, not one figure per program.
+
+**Rules**, each a switch of the model:
+
+1. **Asked back is lent again only once given** (`LendBeforeGiven`). `give back` takes nothing off the book; `gave`
+   does. A client that does not answer within the time a draw may take is treated as rule 5 treats the lost.
+2. **A new broker lends nothing until it has heard** (`LendUnheard`): it reads `<home>/memory/` for who exists,
+   waits for each of them to say `hello` with what it holds, and for those that do not within a short time counts
+   what their file says while it is fresh (§2.3's table decides "gone"). Clients **say what they hold, they do not
+   ask for it again**: a broker that died took no memory with it, and an export in progress goes on untouched.
+3. **An answer is taken only on the connection it was sent on** (`LateGrant`): a `lent` from a broker that died,
+   or from a connection since closed and made again to the same broker, is dropped, and the broker counts for a
+   client that says `hello` what the `hello` says, not what it had lent on the old connection. A broker that finds
+   a higher term in the lock file leaves.
+4. **With no broker, a small allowance** (`AloneTakesAll`): a process that cannot reach one keeps what it was lent,
+   takes no more than a small fixed amount beyond its least (the figure of #2102's first text), says so in its
+   file, and goes on trying to connect or start one. It never waits on the broker to draw a frame a person is
+   looking at: the `now` reserve of §2.3 is each process's own and is asked of nobody.
+5. **A closed connection whose process is gone returns what it held at once** (`NoHangup`), and the system says
+   "gone" by §2.3's table. **One whose process still lives is counted by its file** until it says `hello` again: a
+   connection can close without a death, and room lent out from under a living holder is lent twice (the monkey's
+   `counted`).
+6. **Each process still measures itself and listens to the system** (§2.4, F9). The broker is told what a client
+   measures (`holds`) and lends against the larger of said and measured; it is not the backstop, the process is.
+
+**Leaving.** A broker with no client for some minutes leaves; to a client this is a broker that died, and the next
+process that needs one starts one.
+
+**Versions.** The desktop app and an `npx` copy are updated apart, so the broker a process finds may be older or
+newer than itself. `hello` settles one version both speak; within a version, fields unknown to a reader are
+ignored and none is ever given a new meaning. If no version is shared the client is `refused`, behaves as rule 4
+says, and tells a person once which copy is the older. A newer program never replaces a running older broker: it
+would cut off the others; the older one leaves when idle.
+
+**With processes that only know the files** (the way there). While any released version still keeps the account
+in files:
+
+- every process writes its file as PR #2358 has it, whether or not it reached a broker;
+- the broker reads the files and counts a process that never said `hello` by its file, as rules 2 and 5;
+- a process that knows no broker reads the files and sees everyone, the broker's clients included.
+
+So the two ways see the same holdings and differ only in who decides; the bound of §2.3 holds across both at the
+cost of the slower, file-read answer for the old ones. The files stop being read for lending when no supported
+version lacks the broker; they stay as what rule 2 reads.
+
+**What of PR #2358 stays, and what goes.**
+
+| Part of PR #2358                                              | Under the broker                                                                                      |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| an entry per process in `<home>/memory/`, with the claim      | **stays**: the record for rule 2 and for old versions; no longer how room is decided                  |
+| say, read, hold; the claim that cannot be changed             | **replaced** by `ask` and `lent` for processes that reach a broker; stays for rule 4 and old versions |
+| the emergency page, counted                                   | **stays** as rule 4's allowance and §2.3's ration                                                     |
+| one counting rule for Node and Rust (`mib − later`, `UI_GIB`) | **stays**, now applied in one place                                                                   |
+| dropping a dead process's entry by its number                 | **stays** for files; for clients, replaced by rule 5                                                  |
+| `media/memory` refusals with a reason                         | **stays** (FR18.7); the reason now comes with `refused`                                               |
+| `formal/device-memory`                                        | **stays** as the model of the files; `Broker.tla` is beside it                                        |
+
+PR #2358 goes on as it is. File coordination gets nothing beyond what that pull request needs.
+
+**Not the shared `moga serve`.** Local agents sharing one `moga serve` (#2410) is another design,
+[shared-serve.md](./shared-serve.md): that one runs operations, renders and the sync; this one runs none of them.
+They are two processes so that the account outlives a `moga serve` that dies. `moga serve` is a client here like
+any other, and so are the processes it starts.
 
 ### 2.4 Pressure
 
@@ -283,13 +387,118 @@ names who does it.
 | The system's own rules           | none apply                                                                         | not backed up; the place a person and the system expect to be purgeable |
 | Move a project to another device | the cache comes along (if the engine version matches)                              | made again                                                              |
 
-**Recommended: the one folder**, reached in two steps: first a list of the projects' cache folders in the MOGA home
-with one sweeper over them (no file moves; closes #2380), then the move. A person may place the folder on another
-volume. The web keeps what it has (one origin's storage, D4).
+**Decided 2026-12-22: the one folder, for all of MOGA on the device, in a place a person can choose.** By default
+it is the system's cache place for the user (`%LOCALAPPDATA%`, `~/Library/Caches`, `$XDG_CACHE_HOME`), not the MOGA
+home, which holds what must not be lost. What follows from a person choosing the place:
+
+- **One setting for the device**, kept in the MOGA home and read by every process, never per project. The total and
+  the room kept free (rules 1 and 2) are worked out on the volume the folder is on.
+- **Changing it** starts an empty folder there; the old one is emptied as `upkeep`, not copied (every entry can be
+  made again, RC5), and a process still running goes on reading the old one until it is restarted.
+- **A place that is gone or cannot be written** (a drive unplugged, rights taken away) is said once (FR18.7) and the
+  default place is used until it is back; nothing is kept in a project instead.
+- **A place that syncs or is on the network** (a cloud folder, a share) is refused when it is chosen, where MOGA
+  can tell, with the reason: last use is kept in a file's modified time (rule 3) and a write must be whole or absent (rule 9), and such
+  places promise neither.
+- **Names are by content**, with the project nowhere in them, so the same frame in two projects is kept once. What a
+  project holds (rule 8) is told from a small list each project keeps of the names it used; Empty for one project
+  removes what only that list names.
+
+It is reached in two steps: first a list of the projects' cache folders in the MOGA home with one sweeper over them
+(no file moves; closes #2380), then the move. The web keeps what it has (one origin's storage, D4).
 
 On the web: `estimate()` is the budget; caches are best-effort data and are the first to go; persistence is asked
 for when a person saves work not yet synced, inside their gesture, not at load ([practice](#practice-disk)); every
 write catches the quota error and treats it as "refused", never as "unsaved" for a cache (F12).
+
+### 2.6 Video memory
+
+<a id="video-memory"></a>
+
+D2. **Each process keeps its own account of video memory against the figure the system gives that process**, and
+no account spans processes: the system already arbitrates there, and a second arbiter would fight it. A process
+sheds (whole frames, then layers) when it nears the figure, halves its own limit on an out-of-memory error and grows
+it back slowly.
+
+**Where video memory is the system's memory**, a texture is memory like any other and nothing else knows it: the
+memory account would lend the same bytes again to a decoder or a job. So:
+
+1. **Telling.** At start a process asks its adapter. Shared: Metal's `hasUnifiedMemory` (every Apple silicon Mac;
+   not an Intel Mac with its own graphics card); Direct3D 12's `UMA`; elsewhere the adapter's kind as wgpu gives it
+   (`IntegratedGpu`, `Cpu`). **Cannot tell (`Other`, a virtual adapter) is read as shared**: counting a texture that
+   was not memory costs some cache room; not counting one that was is an account lent twice.
+2. **One holding, said once.** On a shared device a texture is a **memory** holding, in its class, said to the
+   memory account ([§2.3a](#broker), §2.3) by the process that owns it, and it is not also a video memory holding.
+   The system's figure for the process stays as a **second limit on the same holdings**, not a second account: the
+   process sheds when either is near.
+3. **Not counted twice by measuring.** What a process measures of itself (§2.4, F9) may or may not include its
+   textures, by system. The broker lends against the larger of said and measured, never their sum; a process on a
+   system whose measure leaves textures out adds them before it says what it measures. Which systems do is to be
+   measured on each, not assumed (a step-7 task).
+4. **A surface two processes refer to** (an `IOSurface` a decoder or the page process made and another draws
+   from) **is the holding of the process that made it**; the other says nothing for it. The system keeps it alive
+   while either refers to it, so when the maker dies and the other still draws from it, the other says it from
+   then on: a holding is never left with no one saying it while its bytes are in use.
+5. **No figure from the system.** On a shared device nothing more is needed: the memory account is the limit. On
+   one with its own video memory, a fixed share of what the adapter reported at start, halved on an out-of-memory
+   error as above; with no size either, the small fixed figure of [§5](#platforms).
+
+On a device with its own video memory nothing of this reaches the broker: only what the same frames hold in
+system memory does (a copy read back, a decode buffer), as now.
+
+### 2.7 Several projects open
+
+<a id="windows"></a>
+
+Settled 2026-12-22. MOGA opens several projects at once, each in a window of its own, all in **one app process**
+with one device, one decode pool and one ledger (`studio/windows.ts`; a stage per view). That stays: the frames a
+stage decodes go straight to its drawing, which across processes would be a copy. What was missing is a rule for
+which window is served first; today every stage asks the ledger as if it were alone. Model:
+`formal/frame-supply/Windows.tla`.
+
+**No share per project.** A window's class follows its state, and the classes of [§2.1](#classes) do the rest:
+
+| The window                              | The frame it shows | Frames ahead of its playhead | What else it kept                    |
+| --------------------------------------- | ------------------ | ---------------------------- | ------------------------------------ |
+| shown and playing                       | `now`              | `ahead`                      | `later`                              |
+| shown, not playing                      | `now`              | `later`                      | `later`                              |
+| minimised to the taskbar or the Dock    | `later`            | none read                    | `later`: kept until someone needs it |
+| gone: closed, or unloaded into the tray | nothing            | nothing                      | nothing                              |
+
+1. **A shown window always has the frame it shows** (`ShownKept`). It is never taken, by another window or by a
+   job, so no open project goes black. `NoFloor` is a focus that may take it.
+2. **Among shown windows the one with the focus comes first.** Two projects playing side by side are both `now`
+   and `ahead`; when there is not room for both, the focused one takes what the other read ahead, and the other
+   plays on with less ahead or a lower quality ([§3.5](#quality)), not both badly (`FocusServed`; `EqualShare` is
+   no such right, and the window being watched then gets nothing ahead). The hardware decoder's places go the same
+   way: the focused playing window has one, the others decode in software.
+3. **A window covered by another is not a state.** It is shown. Whether a window is fully covered is not told
+   reliably on every system, and a picture found stopped when the window comes forward costs more than the memory
+   saved.
+4. **Minimised**: it draws nothing and reads nothing ahead (`MinReadsNothing`); **its sound plays on**, because
+   minimising is not a command to stop (a person listens to a voice-over or a track while reading the script
+   elsewhere); a setting "pause when in the background", off by default, is for those who want it to. What it had
+   read is **kept until someone needs it**, not thrown away (`KeptUntilNeeded`; `ThrowOnMinimise` is the other
+   way, and coming back then waits to read it all again, which people report as a fault in other editors,
+   [§11.2](#practice-frames)). Brought back, it shows its frame at once.
+5. **Gone** (the window closed, or the app in the tray with its interface unloaded,
+   [shared-serve.md](./shared-serve.md#tray)): the stage, its decoders, everything it held and its video memory
+   are given back (`GoneHoldsNothing`; `KeepOnUnload`). When no window is left the app's device is released too.
+   The project's files and state are in the serve and on disk, not in the app, so nothing is lost.
+6. **A state changes, the class changes at once.** Losing the focus, being minimised or closed re-ranks what the
+   stage holds in that step; nothing waits for a timer.
+
+**Two levels.** Inside the app the ledger divides among stages by the table, with no message to anyone. To the
+rest of the device the app asks the broker ([§2.3a](#broker)) for the sum by class, as any process does; an export
+is `asked`. So what a minimised window kept goes before an export is refused, and a window being watched gives
+nothing to an export.
+
+**What one process costs.** A lost device or a crash takes every open window with it; each stage builds itself
+again and no project data is lost. And the system shows one figure for all projects, so **every holding carries
+its project**, and the cache bar says what each open project holds, as [§2.5](#disk-total) rule 8 does for disk.
+
+**A window made smaller** is none of these: the preview decodes and draws for the pixels it shows
+([§3.5](#quality)), so it holds less in the same class.
 
 ## 3. A frame, end to end
 
@@ -369,6 +578,10 @@ while a person's hand is down and while an export runs unless the ledger has roo
 | Whole frames | the composed frame                        | the window, then the fill; a second that played late is done first |
 
 "Played late" counts any part that was late, decode included, with one rule on web and native (F16).
+
+A bake has no class of its own. Frames about to be played (inside the playhead window, §3.2) are baked as
+`ahead`; the rest of a composition is `later`. Which it is follows from where the playhead is, and changes when
+the playhead moves; it never changes because a bake waited (D7).
 
 ### 3.4 Export
 
@@ -470,6 +683,59 @@ leaves exactness to the effect; EffectCraft keeps a hand-written list of effects
 the list is complete, and takes a plug-in's word that it is exact, with no check. A check by sampling is more than
 either does.
 
+### 3.7 Fewer copies where memory is shared
+
+<a id="copies"></a>
+
+An optimisation, proposed 2026-12-22, **for Apple silicon only and only where measuring says so**. It changes no
+requirement and waits on nothing above; other systems keep the paths they have.
+
+On Apple silicon the processor and the graphics processor read the same memory, so a picture one of them made need
+not be copied for the other. Much of MOGA already works so (read in source at `f145a7b79`, not measured here):
+video decode (`engine/src/media/apple.rs`, `engine/src/apple_surface.rs`), hardware encode
+(`engine/src/encode/apple.rs`) and CEF's painting inside its own process (`engine/src/outside/cef.rs:418-441`), all
+through `IOSurface`s wrapped as textures. Three paths still copy:
+
+|     | Path today                                                                                                                                                                                                                   | What could go                                                                     | What is known                                                                                                                                                                                                             |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **A page in the native preview**: the page process reads pixels back, sends them over HTTP through `moga serve` (`server/pages.ts`, `POST /api/pages`), the preview uploads them (`studio/ext/moga-native/src/pages.rs:207`) | the read-back, the HTTP carry and the upload: the two processes share the surface | no figure for this path. Beside it: HTTP alone carries 84–90 4K frames a second (11 ms a frame), an upload is 3.8 ms                                                                                                      |
+| 2   | **Reading a kept frame**: decoded into memory, then `write_texture` (`engine/src/outside/cache.rs:211`, `engine/src/frame_cache.rs:233`)                                                                                     | the upload: decode into memory the graphics processor reads                       | 4K: decode 36 ms (checksum 6.7, zstd 28.4, restoring rows 1.0), upload 3.8 ms. Metal alone: copy 2.77 ms, a buffer used in place then blitted 0.85 ms. **At most about 3 ms of 42**: the decode is the cost, not the copy |
+| 3   | **Writing a kept frame**: read back from the graphics processor, then compressed (`engine/src/outside/cache.rs` `keep`, `engine/src/frame_cache/disk.rs:309`)                                                                | the read-back                                                                     | no figure. It is `later` work off a person's path: the gain would be bakes done sooner, nothing a person waits on                                                                                                         |
+
+Figures: `bench/live-or-bake/README.md` (Apple M2 Pro, earlier commits; not run again here).
+
+**Shared memory is not a copy saved by itself.** What each candidate must answer before it is built:
+
+- **Layout.** A texture's rows are padded to the device's alignment and a surface has its own bytes per row; kept
+  frames are tight RGBA with straight alpha and CEF's surfaces are BGRA. A path with no copy keeps the conversion
+  on the graphics processor, and it must give **the same bytes** as today's (below).
+- **What wgpu opens.** Wrapping an `IOSurface` as a texture goes under wgpu to Metal, as `cef.rs` and
+  `apple_surface.rs` already do; a buffer used in place (`newBufferWithBytesNoCopy`) needs page-aligned memory and
+  is not in wgpu's own interface either. Both tie the code to one backend and are kept behind the Apple modules.
+- **Who may write when.** Memory the graphics processor is still reading must not be written: a surface is handed
+  over, used and handed back (its use count), never reused by the maker on a timer. A pool with a returned message,
+  not a guess.
+- **Across processes** (candidate 1). A surface crosses as a Mach port, which HTTP and Node cannot carry: the page
+  process and the preview need a channel of their own, and `moga serve` then only introduces them. This is most of
+  the work of candidate 1.
+- **The account.** A shared surface is its maker's holding (§2.6 rule 4), so candidate 1 moves a preview's page
+  frames from the preview's account to the page process's; the page-frame store's limit moves with them.
+
+**The bar.** A candidate is built only if, measured first:
+
+1. **Same pixels**: every frame of the mixed fixture (#2378), read back, is byte for byte what today's path gives,
+   with alpha, at odd sizes and at each preview resolution. Not close: equal. A candidate that cannot be made equal
+   is dropped, because the names of kept frames (§3.1) promise the picture, not the path.
+2. **Worth it**: on the reference Mac (M2 Pro, the bench's), the frame's whole path, from asked to shown, is
+   shorter by **at least 2 ms at the 95th percentile for a 4K frame, or a tenth**, whichever is more, over two runs
+   each way started under the same load; and peak memory does not rise.
+3. **Measured where it is paid**: the path's own steps timed apart (read-back, carry, upload, draw), so that a gain
+   is traced to the copy and not to something else that changed.
+
+By the figures there are, 2 does not reach the bar unless the decode gets much faster first, 3 has nothing to say it
+does, and **1 is the one to measure first**: it may drop three steps at once, and its cost today is the least
+known. None is planned until its measurement is in; this section is a list of what to measure, not of work agreed.
+
 ## 4. What happens when
 
 | A person…                                        | Classes at work                       | What gives way                                                                          | What they see                                                                            |
@@ -509,18 +775,19 @@ of an exact frame (C2).
 
 <a id="decisions"></a>
 
-|        | Question                                     | Options                                                                                                                                                                                                                                     | Recommended                                                                                                                                                                                                                                                                                                  |
-| ------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **D1** | Who keeps the device's memory account?       | (a) a file per process, read by all (built; PR #2358 makes it race-free) · (b) one broker process that every member registers with (Adobe's memory balancer) · (c) no account, only the system's pressure signals (Chromium)                | **(a), carrying (b)'s fields and with (c) as the backstop.** No product documents (a): it is (b) without the process, chosen for RC3. [Practice](#practice-memory).                                                                                                                                          |
-| **D2** | Video memory (#2104)                         | (a) no account, estimates at admission · (b) an account per process against the figure the system gives that process, halved on an out-of-memory error and grown back slowly · (c) one account across processes                             | **(b)**. Every platform gives a figure per process that moves and tells the app to watch it and shed ([practice](#practice-gpu)); (c) needs every driver to report alike, which they do not.                                                                                                                 |
-| **D3** | Which frames with a page are kept (#2385)    | (a) none (today, native) · (b) every local page by default; not a page on the web, not one seen loading from the network or starting real-time work, not one the `html/unexact` check failed · (c) only pages that declare themselves exact | **(b)**, direction agreed 2026-12-22. The rule is [§3.6](#pages).                                                                                                                                                                                                                                            |
-| **D4** | What browser storage gives up first          | (a) today: synced media first, caches never · (b) caches first, then synced media, never what is not synced; ask to persist and show the answer                                                                                             | **(b)**. RC5.                                                                                                                                                                                                                                                                                                |
-| **D5** | Disk total across projects (#2380)           | (a) per project only · (b) one total for all of MOGA on a device and **no figure per project**, least recently used first whatever the project                                                                                              | **(b)**, agreed 2026-12-22: the total is for the device, a project has no budget of its own, and room is kept free rather than filled to the line, with the floor of D5b as recommended (5 % of the volume, 2–10 GiB). The design is [§2.5](#disk-total); still open inside it: where the caches live (D5a). |
-| **D6** | May an export read frames that were kept?    | (a) never: an export draws every frame · (b) by a switch a person turns on, off by default: an export reads frames kept under an export's own name, checked (Premiere's "Use Previews") · (c) always, when the name matches                 | **(a) for what the engine draws, (b) later if exports that change little prove slow; a page's frames under an export's name are read, as a picture sequence** ([§3.4](#frames)), agreed 2026-12-22. Quality is in every name either way ([§3.5](#quality)).                                                  |
-| **D7** | Should waiting work age into a higher class? | (a) no; the reserve and the ration keep it moving · (b) yes                                                                                                                                                                                 | **(a)**. Ageing lets a bake overtake a scrub; the model shows (a) is enough for `asked`. `later` may wait for ever by design.                                                                                                                                                                                |
+|        | Question                                                   | Options                                                                                                                                                                                                                                     | Recommended                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **D1** | Who keeps the device's memory account?                     | (a) a file per process, read by all (built; PR #2358 makes it race-free) · (b) one broker process that every member registers with (Adobe's memory balancer) · (c) no account, only the system's pressure signals (Chromium)                | **(b) in the long run, with (a) as the way there and (c) as the backstop**, decided 2026-12-22. PR #2358 goes on unchanged; file coordination grows no further than it needs. The design is [§2.3a](#broker). [Practice](#practice-memory).                                                                                                                                                                                                                                     |
+| **D2** | Video memory (#2104)                                       | (a) no account, estimates at admission · (b) an account per process against the figure the system gives that process, halved on an out-of-memory error and grown back slowly · (c) one account across processes                             | **(b), and where video memory is the system's memory it is also said to the memory account, once**, agreed 2026-12-22 (a person confirmed the shared-memory rule that (b) was proposed with). Every platform gives a figure per process that moves and tells the app to watch it and shed ([practice](#practice-gpu)); (c) needs every driver to report alike, which they do not. The rule is [§2.6](#video-memory); #2104's "one account per device" is to be rewritten to it. |
+| **D3** | Which frames with a page are kept (#2385)                  | (a) none (today, native) · (b) every local page by default; not a page on the web, not one seen loading from the network or starting real-time work, not one the `html/unexact` check failed · (c) only pages that declare themselves exact | **(b)**, direction agreed 2026-12-22. The rule is [§3.6](#pages).                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **D4** | What browser storage gives up first                        | (a) today: synced media first, caches never · (b) caches first, then synced media, never what is not synced; ask to persist and show the answer                                                                                             | **(b)**, decided 2026-12-22: caches first, then media that is synced, never what is not synced, and nothing that is in use, whichever kind; persistence is asked for and a person is told the answer. RC5.                                                                                                                                                                                                                                                                      |
+| **D5** | Disk total across projects (#2380)                         | (a) per project only · (b) one total for all of MOGA on a device and **no figure per project**, least recently used first whatever the project                                                                                              | **(b)**, agreed 2026-12-22: the total is for the device, a project has no budget of its own, and room is kept free rather than filled to the line, with the floor of D5b as recommended (5 % of the volume, 2–10 GiB). The design is [§2.5](#disk-total); and D5a, decided the same day: one folder for the device, in a place a person can choose.                                                                                                                             |
+| **D6** | May an export read frames that were kept?                  | (a) never: an export draws every frame · (b) by a switch a person turns on, off by default: an export reads frames kept under an export's own name, checked (Premiere's "Use Previews") · (c) always, when the name matches                 | **(a) for what the engine draws, (b) later if exports that change little prove slow; a page's frames under an export's name are read, as a picture sequence** ([§3.4](#frames)), agreed 2026-12-22. Quality is in every name either way ([§3.5](#quality)).                                                                                                                                                                                                                     |
+| **D7** | Should waiting work age into a higher class?               | (a) no; the reserve and the ration keep it moving · (b) yes                                                                                                                                                                                 | **(a)**, decided 2026-12-22. Nothing rises by waiting: ageing lets a bake overtake a scrub, and the model shows (a) is enough for `asked`. A bake of what is about to be played is `ahead` from the start, by what it is for, not by how long it waited ([§3.3](#frames)). `later` may wait for ever by design.                                                                                                                                                                 |
+| **D8** | Two projects playing in two windows, and not room for both | (a) the focused window first, the other with less ahead or a lower quality · (b) equal shares                                                                                                                                               | **(a)**, decided 2026-12-22 ([§2.7](#windows)). Equal shares can leave both stuttering.                                                                                                                                                                                                                                                                                                                                                                                         |
+| **D9** | A window not being looked at                               | covered: (a) a state of its own · (b) the same as shown. Minimised: (a) plays on, sound only, nothing drawn or read ahead, what it read kept until needed · (b) paused · (c) its cache dropped                                              | **covered (b), minimised (a)**, decided 2026-12-22, with a setting to pause in the background, off by default. Closed or in the tray: everything given back ([§2.7](#windows), [shared-serve.md](./shared-serve.md#tray)).                                                                                                                                                                                                                                                      |
 
-D1–D7 are open until a person settles them; "direction agreed" records what was said on the audit, not a final
-decision, and this document stays proposed. Why each recommendation is what it is, against what others do, is
+Each row says what a person settled and when. The document stays proposed until it is reviewed as a whole. Why each recommendation is what it is, against what others do, is
 [§11](#practice).
 
 ## 7. Acceptance
@@ -559,17 +826,18 @@ a target to confirm at first measurement, not a result.
 | `formal/ledger`                                                                                                           | the Hub's chunk ledger                             | memory (the name misleads)                                           |
 | PR #2386 `FrameWindow`, `PausedRead`; PR #2358 `DeviceMemory`, `Shared`, `Pages`                                          | the window; claims                                 | not merged; see §2.3 and §3.2                                        |
 
-Nobody modelled: the memory files across processes with classes, a dead holder, pages and whole frames and the disk
+Nobody modelled: a broker; the memory files across processes with classes, a dead holder, pages and whole frames and the disk
 together across an edit, an export beside a preview. `formal/frame-supply` is those, and only those; it repeats no
 existing model's detail (one frame, one page, the store as one cell).
 
 Still not modelled, anywhere: the disk total across caches and projects (FR18.6), more than one hardware decoder
 place, cores, the layer cache's rank inside `later`, two processes writing one cache folder, video memory.
 
-### 8.2 The three models
+### 8.2 The five models
 
 Run: `pnpm verify:frame-supply` (`node formal/frame-supply/check.mjs`), TLC from `tla2tools` 1.7.4, Java 21,
-`-Xmx1g`, two workers' worth of cores, 2026-12-22, Windows 11. All nineteen configurations gave what was expected.
+`-Xmx1g`, two workers' worth of cores, 2026-12-22, Windows 11: exit 0, all thirty-two configurations gave what was
+expected, in one whole run.
 
 **`FrameSupply`**: one frame with one page, `MaxGen = 2` (two edits), one crash, one damaged file, one lost write.
 Safety `TypeOK`, `ShownHonest`, `CacheSound`, `DiskSound`, `ExportExact`; the step property `AckIsReal`; liveness
@@ -611,6 +879,47 @@ composition's size, an export's), three changes of resolution. Safety only: `Typ
 | `Unkeyed`     | `Keyed`    | `ExportSharp` violated | 10     |
 | `StandInKept` | `Marked`   | `KeptSound` violated   | 11     |
 | `BothWays`    | `OneWay`   | `ExportSharp` violated | 10     |
+
+**`Broker`** ([§2.3a](#broker)): two clients (frames for `later` that would fill the budget of 3; a job a person
+asks for at any moment, needing 2), an allowance of 1 with no broker, one broker death, one client death, so two
+terms. Safety `TypeOK`, `OneBroker`, `NoOverLend` (held ≤ budget + what was taken of the allowance), `BookCovers` (a
+broker never counts a connected client for less than it holds); liveness `Served` (the job is served, or its
+process died) under weak fairness of starting, connecting, lending, asking back, giving and noticing a death.
+
+| Configuration     | Switch off   | Result                     | States |
+| ----------------- | ------------ | -------------------------- | ------ |
+| `Broker`          | none         | no error                   | 19,079 |
+| `TwoBrokers`      | `OneLock`    | `OneBroker` violated       | 7      |
+| `LendUnheard`     | `Rebuild`    | `NoOverLend` violated      | 9,739  |
+| `LateGrant`       | `Fenced`     | `BookCovers` violated      | 1,288  |
+| `LendBeforeGiven` | `YieldFirst` | `BookCovers` violated      | 686    |
+| `AloneTakesAll`   | `Offline`    | `NoOverLend` violated      | 9,624  |
+| `NoHangup`        | `Hangup`     | temporal property violated | 16,731 |
+
+**`Windows`** ([§2.7](#windows)): two windows in one app, a budget of 3 (a frame is one unit), each window shown,
+minimised or gone, playing or not, one focus. Safety `TypeOK`, `NoOver`, `FocusShown`, `ShownKept`,
+`GoneHoldsNothing`; on every step `KeptUntilNeeded` (what was read ahead is taken only from a window that goes or
+when nothing is free) and `MinReadsNothing`; liveness `FocusServed` (the focused window, playing, gets a frame
+ahead) under weak fairness of reading ahead.
+
+| Configuration     | Switch off | Result                      | States |
+| ----------------- | ---------- | --------------------------- | ------ |
+| `Windows`         | none       | no error                    | 137    |
+| `NoFloor`         | `Floor`    | `ShownKept` violated        | 52     |
+| `EqualShare`      | `Focus`    | temporal property violated  | 137    |
+| `KeepOnUnload`    | `Release`  | `GoneHoldsNothing` violated | 5      |
+| `ThrowOnMinimise` | `Lazy`     | `KeptUntilNeeded` violated  | 22     |
+| `ReadsMinimised`  | `Quiet`    | `MinReadsNothing` violated  | 20     |
+
+It is small on purpose: the other processes are `Lending` and `Broker`; sound, sizes, a third window and the
+decoder's places are not in it.
+
+The first version of this model passed `NoHangup`: the job always connected before the frames were lent, was
+served first and was done before anything could die holding the budget. The job now arrives at any moment
+(`Wake`), and the control bites. `Broker` leaves out: time (the wait of rule 2 is "every living client said
+hello"; counting by file after the wait is in the monkey), a connection that closes with both ends alive, versions,
+a process started in a dead one's place (all four are in the monkey), more than one unit a message, and what the
+old processes do with the files meanwhile (`Lending` is that).
 
 What the figures do and do not say:
 
@@ -680,6 +989,42 @@ do not have that case (one write, no budget on it).
 **What it does not say**: anything about the product. The machine is the design. Its use for the product is as the
 reference the real-stage monkey below compares against.
 
+**The broker's monkey.** `test/broker-monkey.test.ts` over `test/monkey/broker.ts`, in the fast list; replay
+`SEED=2401 STEPS=400 node scripts/tests.ts fast test/broker-monkey.test.ts`. A second reference machine, of
+[§2.3a](#broker) alone: four clients (frames for `later` that would fill a budget of 4, two jobs a person asked
+for, a newer program's frames), brokers that speak versions 1–2, 1 only or 2 only and clients likewise, the files
+each process writes, and answers on their way. Twelve steps, each mapped to `Broker.tla`'s action or marked as one
+the model lacks: `start`, `race` (two started in one step), `leave` (a crash, or leaving when idle), `connect`,
+`grace` (the wait is over; the silent are counted by file), `ask`, `recv`, `give`, `back`, `cut` (the connection
+closes, both ends alive), `die`, `again` (a new process in the dead one's place). Rules after every step:
+`OneBroker`, `NoOverLend`, `BookCovers`, `Spoken` (a connection speaks a version both ends have), `DeadHolding`
+(no broker counts a process that is gone). Eight guards, each turned off in turn as above: `oneLock`, `rebuild`,
+`fenced`, `yieldFirst`, `offline`, `hangup`, `counted`, `versions`.
+
+Run (2026-12-22, Node 26.14, Windows 11): 10 tests pass with the default seed and seeds 1, 5, 42, 999, 31337,
+123456, and with `SEED=7 STEPS=20000`. Shortest walks for a guard off: `oneLock`: `race`; `versions`:
+`start, connect`; `hangup`: `race, grace, die`; `fenced`: `start, connect, grace, ask, leave, start, connect, recv`
+(the answer of a dead broker arrives after the client said hello to the next); `offline`: eight `ask`s with no
+broker. It has no liveness rule: that a job is served is `Served` in the model.
+
+**What writing it changed in the design**: rule 3 first fenced an answer by the broker's term, and rule 5 first
+read every closed connection as a death. A connection cut and made again to the same broker breaks the first (the
+old answer has the right term), and room lent out from under a client that was only cut off breaks the second;
+both rules are now as written, by connection and by whether the process lives.
+
+**The windows' monkey.** `test/windows-monkey.test.ts` over `test/monkey/windows.ts`, in the fast list; replay
+`SEED=2401 STEPS=400 node scripts/tests.ts fast test/windows-monkey.test.ts`. A third reference machine, of
+[§2.7](#windows): three windows and a budget of 4, so that a frame is taken from one of two others. Six steps, each
+an action of `Windows.tla` (`show`, `minimise`, `unload`, `point`, `toggle`, `fill`); the rules of the model
+after every step, and `FocusServed` at the end of the walk. Five guards, each turned off in turn: `floor`,
+`focus`, `release`, `lazy`, `quiet`.
+
+Run (2026-12-22, Node 26.14, Windows 11): 7 tests pass with the default seed and seeds 1, 5, 42, 999, 31337,
+123456, and with `SEED=7 STEPS=20000`. Shortest walks for a guard off: `release`: `show, unload`; `lazy`:
+`show, toggle, fill, minimise`; `quiet`: `show, minimise, toggle, fill`; `floor`:
+`show, show, toggle, show, point, fill` (three windows fill the room, and the focused one takes a frame another
+shows).
+
 ### 8.4 The monkey on the real stage: specification, **not run**
 
 Needs CEF, a GPU and a window (native) or a browser (web); nothing of it was built or run here, by the task's
@@ -705,24 +1050,25 @@ bounds.
 
 <a id="trace"></a>
 
-| Requirement                 | Parameter | Rule                                     | Model                                                                           | Monkey                                                               | Gap                                                                                              |
-| --------------------------- | --------- | ---------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| FR18.1 budgets              | DP18.1    | every account has one figure             | —                                                                               | `short` sets it                                                      | **no model**; video memory figure undecided (D2)                                                 |
-| FR18.2 classes              | DP18.2    | strict between classes                   | `Lending` ranks                                                                 | `LaterGivesWay`                                                      | `ahead` and `upkeep` are not in the model (three classes of five)                                |
-| FR18.3 never over-lent      | DP18.3    | `NoOverLend`, `Told`                     | `Lending`; `ReadThenTake`, `UnsaidFirst`                                        | `Told`; guard `said`                                                 | bound is on what is said, not measured (F9)                                                      |
-| FR18.4 giving back          | DP18.4    | `AskedSettled`, `NowServed`              | `Lending`; `NoGiveBack`, `NoCourtesy`                                           | `LaterGivesWay`; guard `giveBack`                                    | the idle tick's timing is a measurement (A7)                                                     |
-| FR18.5 after a death        | DP18.5    | `DeadForgotten`, `IdleClean`             | `Lending`; `NoSweep`                                                            | `DeadHolding`; guard `sweep`                                         | half-written files: monkey only (`atomic`)                                                       |
-| FR18.6 disk total           | DP18.6    | total ≤ budget; in-use spared            | —                                                                               | `Bounded` (one disk, six frames)                                     | **no model**, no cross-project design yet (#2380)                                                |
-| FR18.7 pressure said        | DP18.7    | a refusal carries a reason               | —                                                                               | —                                                                    | **nothing checks it**; a product test when built                                                 |
-| FR2.1 the frame first       | DP2.1     | `NowServed`; `Settles`                   | `Lending`, `FrameSupply`                                                        | `Settles`                                                            | no wait on the drawing thread (F17) is checked by nothing                                        |
-| FR2.2 never an old picture  | DP2.2     | `ShownHonest`                            | `FrameSupply`; `UntaggedPage`, `DroppedQuietly`                                 | `ShownHonest`, `Settles`; guards `tagged`, `reask`                   | —                                                                                                |
-| FR2.3 reuse                 | DP2.3     | `CacheSound`                             | `FrameSupply`; `PartKept`, `KeyAtEnd`                                           | `CacheSound`; guards `whole`, `keyAtStart`; undo finds the old frame | layer cache not modelled                                                                         |
-| FR2.4 ready ahead           | DP2.4     | the window                               | PR #2386 `FrameWindow`, `PausedRead` (not merged)                               | `play`, `tick`, `read` walk it; no rule of its own                   | **no rule here** that the window is filled; A1, A8 measure it                                    |
-| FR2.5 baking                | DP2.5     | `CacheSound` across an edit              | `FrameSupply` `Bake*`; `formal/bake-cache`                                      | `bake`, `baked`, `stop`                                              | that a bake eventually finishes is promised to nobody (`later`)                                  |
-| FR2.6 across close and open | DP2.6     | `DiskSound`, `AckIsReal`                 | `FrameSupply`; `AnyAnswer`, `Unchecked`, `InPlace`; `formal/frame-disk`         | `DiskSound`, `AckIsReal`; guards `receipt`, `verify`, `atomic`       | —                                                                                                |
-| FR4.3 exact footage         | DP4.3     | `ExportExact`, `ExportSharp`             | `FrameSupply`; `PreviewFrame`; `Quality`; `BothWays`, `Unkeyed`; `formal/media` | `ExportExact`; guards `exportOwn`, `quality`                         | —                                                                                                |
-| FR2.3 at the picked quality | DP2.3     | `ShownSharp`, `KeptSound`                | `Quality`; `Unkeyed`, `StandInKept`                                             | `ShownSharp`; guard `quality`; `res`                                 | motion blur level and proxy use are in neither: quality is one value there                       |
-| FR2.3 pages kept            | DP2.3     | a page's frames are the same drawn twice | —                                                                               | —                                                                    | **no model, no monkey**: the sampled `html/unexact` check of §3.6 is the check, and is not built |
+| Requirement                 | Parameter | Rule                                                                                 | Model                                                                                                         | Monkey                                                                                                       | Gap                                                                                                 |
+| --------------------------- | --------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| FR18.1 budgets              | DP18.1    | every account has one figure                                                         | —                                                                                                             | `short` sets it                                                                                              | **no model**; the video memory figure is the system's ([§2.6](#video-memory))                       |
+| FR18.2 classes              | DP18.2    | strict between classes                                                               | `Lending` ranks                                                                                               | `LaterGivesWay`                                                                                              | `ahead` and `upkeep` are not in the model (three classes of five)                                   |
+| FR18.3 never over-lent      | DP18.3    | `NoOverLend`, `Told`; `OneBroker`, `BookCovers`, `Spoken`                            | `Lending`; `ReadThenTake`, `UnsaidFirst`; `Broker`; `TwoBrokers`, `LendUnheard`, `LateGrant`, `AloneTakesAll` | `Told`; guard `said`; broker monkey: guards `oneLock`, `rebuild`, `fenced`, `offline`, `counted`, `versions` | bound is on what is said, not measured (F9); old and new processes side by side is in neither       |
+| FR18.4 giving back          | DP18.4    | `AskedSettled`, `NowServed`; `Served`                                                | `Lending`; `NoGiveBack`, `NoCourtesy`; `Broker`; `LendBeforeGiven`                                            | `LaterGivesWay`; guard `giveBack`; broker monkey: guard `yieldFirst`                                         | the idle tick's timing is a measurement (A7)                                                        |
+| FR18.5 after a death        | DP18.5    | `DeadForgotten`, `IdleClean`; `Served`                                               | `Lending`; `NoSweep`; `Broker`; `NoHangup`                                                                    | `DeadHolding`; guard `sweep`; broker monkey: guard `hangup`                                                  | half-written files: monkey only (`atomic`)                                                          |
+| FR18.6 disk total           | DP18.6    | total ≤ budget; in-use spared                                                        | —                                                                                                             | `Bounded` (one disk, six frames)                                                                             | **no model**, no cross-project design yet (#2380)                                                   |
+| FR18.7 pressure said        | DP18.7    | a refusal carries a reason                                                           | —                                                                                                             | —                                                                                                            | **nothing checks it**; a product test when built                                                    |
+| FR18.8 the window looked at | DP18.8    | `ShownKept`, `FocusServed`, `GoneHoldsNothing`, `KeptUntilNeeded`, `MinReadsNothing` | `Windows`; `NoFloor`, `EqualShare`, `KeepOnUnload`, `ThrowOnMinimise`, `ReadsMinimised`                       | guards `floor`, `focus`, `release`, `lazy`, `quiet`                                                          | sound while minimised, the decoder's places, a holding carrying its project: **checked by nothing** |
+| FR2.1 the frame first       | DP2.1     | `NowServed`; `Settles`                                                               | `Lending`, `FrameSupply`                                                                                      | `Settles`                                                                                                    | no wait on the drawing thread (F17) is checked by nothing                                           |
+| FR2.2 never an old picture  | DP2.2     | `ShownHonest`                                                                        | `FrameSupply`; `UntaggedPage`, `DroppedQuietly`                                                               | `ShownHonest`, `Settles`; guards `tagged`, `reask`                                                           | —                                                                                                   |
+| FR2.3 reuse                 | DP2.3     | `CacheSound`                                                                         | `FrameSupply`; `PartKept`, `KeyAtEnd`                                                                         | `CacheSound`; guards `whole`, `keyAtStart`; undo finds the old frame                                         | layer cache not modelled                                                                            |
+| FR2.4 ready ahead           | DP2.4     | the window                                                                           | PR #2386 `FrameWindow`, `PausedRead` (not merged)                                                             | `play`, `tick`, `read` walk it; no rule of its own                                                           | **no rule here** that the window is filled; A1, A8 measure it                                       |
+| FR2.5 baking                | DP2.5     | `CacheSound` across an edit                                                          | `FrameSupply` `Bake*`; `formal/bake-cache`                                                                    | `bake`, `baked`, `stop`                                                                                      | that a bake eventually finishes is promised to nobody (`later`)                                     |
+| FR2.6 across close and open | DP2.6     | `DiskSound`, `AckIsReal`                                                             | `FrameSupply`; `AnyAnswer`, `Unchecked`, `InPlace`; `formal/frame-disk`                                       | `DiskSound`, `AckIsReal`; guards `receipt`, `verify`, `atomic`                                               | —                                                                                                   |
+| FR4.3 exact footage         | DP4.3     | `ExportExact`, `ExportSharp`                                                         | `FrameSupply`; `PreviewFrame`; `Quality`; `BothWays`, `Unkeyed`; `formal/media`                               | `ExportExact`; guards `exportOwn`, `quality`                                                                 | —                                                                                                   |
+| FR2.3 at the picked quality | DP2.3     | `ShownSharp`, `KeptSound`                                                            | `Quality`; `Unkeyed`, `StandInKept`                                                                           | `ShownSharp`; guard `quality`; `res`                                                                         | motion blur level and proxy use are in neither: quality is one value there                          |
+| FR2.3 pages kept            | DP2.3     | a page's frames are the same drawn twice                                             | —                                                                                                             | —                                                                                                            | **no model, no monkey**: the sampled `html/unexact` check of §3.6 is the check, and is not built    |
 
 ## 10. Getting there
 
@@ -736,8 +1082,10 @@ rest stands on it; nothing here changes its scope.
 | 2    | **Whole**: frames with pages kept and filled when exact (native), pages kept by default under the rule of §3.6; the web baker refuses a frame not exact and keeps the key from the start                                                                               | F1, F4, F6, F24         | #2385, #2378 (A1–A3)                                                |
 | 2a   | **Quality**: who drew a frame in the whole frame's name; the picked resolution reaching the engine, with stand-ins                                                                                                                                                     | F15, F23                | #2385                                                               |
 | 3    | **Receipt** on the web: the relay carries method and body; a write counts on a receipt                                                                                                                                                                                 | F3, F19                 | #2378                                                               |
-| 4    | **Members and counting**: every process has an entry, one counting rule, removal on exit, "cannot tell" is not alive                                                                                                                                                   | F5                      | #2102                                                               |
+| 4    | **Members and counting**: every process has an entry, one counting rule, removal on exit, "gone" decided by what the system answers and "cannot tell" counted while fresh (§2.3)                                                                                       | F5                      | #2102                                                               |
+| 4a   | **The broker** ([§2.3a](#broker)), after step 4 and after this design is reviewed: memory first, the files kept beside it; then cores, decoder places and the disk sweep, each its own step                                                                            | D1                      | #2102 (its first text was a broker; to be rewritten to this)        |
 | 5    | **Giving back**: the idle tick and the system's signal; the unsaid holdings charged or bounded; bakes through the background queue with a class, paused for an export                                                                                                  | F8, F9, F13             | #2379 (A5–A9)                                                       |
+| 5a   | **Windows** ([§2.7](#windows)): a stage's class from its window's state; the floor of one shown frame; the focus first; a minimised window kept and quiet; a closed one given back; holdings carry their project                                                       | —                       | —                                                                   |
 | 6    | **Disk**: one pruner and one total for all of MOGA (§2.5: first a list of the projects' cache folders, then one folder), last use kept on a hit, the floor raised, half-written files swept, the page renderer's version in a page frame's name; browser storage order | F11, F12, F14           | #2380, #2105 (done for one project)                                 |
 | 7    | **Video memory and decoders**: per D2; places on macOS, admission for libav and NVDEC; cores in the entry                                                                                                                                                              | F10, F18                | #2104, #2389 (capture by capability sits beside this, not under it) |
 | 8    | **The record**: FR18, FR2.1–2.6, FR4.3 into `design/axioms.json`, files moved, `resources.md` and the documents of F21 brought up to date; `Layers` named in the classes                                                                                               | F21                     | #2100, #2091, #2094                                                 |
@@ -841,6 +1189,19 @@ Sources: [After Effects compute cache](https://ae-plugins.docsforadobe.dev/effec
 EffectCraft `crates/ui-egui/src/frames.rs` (193–241, 419–450, 2384–2480), `crates/effects/src/lib.rs` (1352–1417) ·
 FilmCraft `crates/ui-egui/src/frames.rs` (60–78, 549–573, 1531–1566), `crates/render/src/preview.rs`.
 
+**A window not being looked at.** No maker's manual was found that says what a minimised editor does with its
+preview; what is documented is about work in the background. Final Cut Pro renders in the background only after
+the person has been idle for a set time
+([Playback settings](https://support.apple.com/guide/final-cut-pro/ver717f3ca3/mac)); After Effects hands a render
+to Media Encoder or `aerender`, another process, so that work goes on
+([Adobe](https://helpx.adobe.com/after-effects/using/automated-rendering-network-rendering.html)). From users, not
+from the maker: Premiere Pro by default pauses Media Encoder's queue while it plays
+([forum](https://community.adobe.com/questions-506/media-encoder-pauses-itself-when-premiere-pro-is-playing-macos-998390)),
+and it frees memory when the person switches away, so that coming back waits some seconds, **reported as a bug**
+([forum](https://community.adobe.com/bug-reports-728/bug-premier-pro-clears-ram-when-i-press-alt-tab-and-playback-is-paused-1330361)).
+What [§2.7](#windows) takes from this: an export is its own process; who is in front comes first by a stated rule;
+and what was read is not thrown away on leaving, only made takeable.
+
 ### 11.3 Video memory
 
 <a id="practice-gpu"></a>
@@ -872,10 +1233,14 @@ Three ways are in use, and D1 is a choice among them:
 | **Pressure only**         | Chromium                                                                                                                                                                               | no account; each part frees what is cheap on "moderate" and everything on "critical"                                                                     |
 | **A fixed share per app** | Resolve (75 % of memory), Nuke (a percentage), After Effects' "reserved for other applications", EffectCraft (80 % of memory less 6 GB kept for others, halved when the system is low) | one process, one figure                                                                                                                                  |
 
-**A file per process, read by all, has no documented precedent.** It is the broker without the process: what a
-member writes should be what Adobe's members register (least, most, now, priority), which is one field more than
-today's entry (the least it can run on). And whichever is chosen, the backstop both open editors and Chromium use
-belongs in it: **a process also measures itself** (EffectCraft reads its own footprint every 250 ms and trims at
+**A file per process, read by all, has no documented precedent.** It is the broker without the process, and D1
+takes the broker for the long run ([§2.3a](#broker)): one place for the rule (today Node and Rust count
+differently, F5), an ask to give back that is sent and not waited to be read, and one process that can later keep
+cores, decoder places and the disk sweep. The evidence is thin all the same: of the products surveyed only Adobe's
+documents a broker, so it is chosen because MOGA is many processes, not because everyone does it. What a member
+writes in its file meanwhile should be what Adobe's members register (least, most, now, priority), which is one
+field more than today's entry (the least it can run on), so the file's fields are the `hello`'s. And the backstop
+both open editors and Chromium use belongs in it either way: **a process also measures itself** (EffectCraft reads its own footprint every 250 ms and trims at
 95 %), which is the one thing that catches what is in no account (F9), and listens to the system (§5).
 
 Sources: [After Effects memory and storage](https://helpx.adobe.com/after-effects/using/memory-storage1.html) ·
