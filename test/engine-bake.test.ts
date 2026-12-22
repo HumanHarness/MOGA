@@ -287,3 +287,92 @@ test('a GET-like 200 carrying previous bytes cannot acknowledge a write', async 
   assert.equal(await b.show({ frame: 0, rate }), false);
   b.forget();
 });
+
+/** A preview whose bake is stopped inside `hold` (a keep, or the read of a frame kept before) while the document
+ * changes, and then goes on. What the engine draws is the picture's first byte. */
+async function changedDuring(hold: 'PUT' | 'GET', kept = new Map<string, Uint8Array>()) {
+  const w = world(kept);
+  const real = globalThis.fetch;
+  let go!: () => void, reached!: () => void;
+  const gate = new Promise<void>((r) => (go = r));
+  const there = new Promise<void>((r) => (reached = r));
+  let first = true;
+  globalThis.fetch = async (u, init) => {
+    const res = await real(u, init);
+    if (first && String(u).includes('/baked/engine/') && (init?.method ?? 'GET') === hold && res.ok) {
+      first = false;
+      reached();
+      await gate;
+    }
+    return res;
+  };
+  w.b.played(0, rate, 9, true);
+  w.b.rest(0, rate);
+  await there;
+  w.b.forget();
+  go();
+  await sleep(50);
+  return w;
+}
+
+test('a frame kept as the document changed is never shown for the new one (F6)', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+  });
+  const { b, files, shown } = await changedDuring('PUT');
+  // the old picture stays under its own key, taken before it was drawn; the new document has baked nothing yet
+  assert.deepEqual([...files.keys()], [`${'0'.repeat(32)}.rgba.z`]);
+  assert.equal(await b.show({ frame: 0, rate }), false);
+  assert.deepEqual(shown, []);
+  b.forget();
+});
+
+test('a frame found kept as the document changed is never shown for the new one (F6)', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+  });
+  const { b, shown } = await changedDuring('GET', new Map([[`${'0'.repeat(32)}.rgba.z`, new Uint8Array([7, 0])]]));
+  assert.equal(await b.show({ frame: 0, rate }), false);
+  assert.deepEqual(shown, []);
+  b.forget();
+});
+
+test('a frame read back or packed as the document changed is not kept (F6)', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+  });
+  for (const during of ['pixels', 'encode'] as const) {
+    const { files } = world();
+    let puts = 0;
+    const real = globalThis.fetch;
+    globalThis.fetch = (u, init) => {
+      if (init?.method === 'PUT') puts++;
+      return real(u, init);
+    };
+    let changed = false;
+    const change = () => {
+      changed = true;
+      b.forget();
+    };
+    const b = baker(
+      async (q, bytes) => {
+        if (q.op === 'meta') return { answer: { width: 2, height: 1 } };
+        if (q.op === 'key') return { answer: { key: 'a'.repeat(32) } };
+        if (q.op === 'encode' && during === 'encode') change();
+        return { answer: {}, bytes };
+      },
+      async () => {
+        if (during === 'pixels') change();
+        return { answer: { width: 2, height: 1, pages: [] }, bytes: new Uint8Array(8) };
+      },
+      'http://stage/',
+    );
+    b.played(0, rate, 9, true);
+    b.rest(0, rate);
+    await sleep(700);
+    assert.deepEqual([changed, puts, files.size], [true, 0, 0], during);
+  }
+});
