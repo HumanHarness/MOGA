@@ -1491,14 +1491,14 @@ impl Renderer {
                         // separable: across into scratch, then down back into its own. A wide one runs on a small
                         // copy (blur_scale): averaged down, blurred across and down there, and drawn back between
                         // its texels, so it costs about the same at any radius.
-                        let mut step = |kind, to, streak: [f32; 4], k: u32| {
+                        let mut step = |kind, to, streak: [f32; 4], k: u32, bounds: [f32; 4]| {
                             passes.push(Pass {
                                 target: to,
                                 clear: Some([0.0; 4]),
                                 draws: vec![(kind, layers.len() as u32..layers.len() as u32 + 1)],
                             });
                             layers.push(LayerData {
-                                bounds: region,
+                                bounds,
                                 streak,
                                 // the scale of the texture it reads
                                 gradient: [k as f32, 0.0, 0.0, 0.0],
@@ -1507,8 +1507,8 @@ impl Renderer {
                         };
                         if scale == 1 {
                             let (n, at) = blur_taps(o.blur);
-                            step(Kind::Blur(target), scratch, [at, 0.0, o.blur, n], 1);
-                            step(Kind::Blur(scratch), target, [0.0, at, o.blur, n], 1);
+                            step(Kind::Blur(target), scratch, [at, 0.0, o.blur, n], 1, region);
+                            step(Kind::Blur(scratch), target, [0.0, at, o.blur, n], 1, region);
                         } else {
                             let (a, b) = (targets.len(), targets.len() + 1);
                             let area = Target {
@@ -1521,10 +1521,14 @@ impl Renderer {
                             // k²/12) and drawing back between texels (a tent, k²/6) have done their share
                             let sigma = (o.blur * o.blur / (scale * scale) as f32 - 0.25).sqrt();
                             let (n, at) = blur_taps(sigma);
-                            step(Kind::Shrink(target), a, [0.0; 4], 1);
-                            step(Kind::Blur(a), b, [at, 0.0, sigma, n], scale);
-                            step(Kind::Blur(b), a, [0.0, at, sigma, n], scale);
-                            step(Kind::Grow(a), target, [0.0; 4], scale);
+                            // a small texel stands for k × k px: one whose centre is past the region's edge (its side
+                            // not a multiple of k) still holds what the region shows, so the passes that fill the
+                            // small textures reach a texel past it; the textures' own size clips the rest
+                            let small = inflate(region, scale as f32, scale as f32);
+                            step(Kind::Shrink(target), a, [0.0; 4], 1, small);
+                            step(Kind::Blur(a), b, [at, 0.0, sigma, n], scale, small);
+                            step(Kind::Blur(b), a, [0.0, at, sigma, n], scale, small);
+                            step(Kind::Grow(a), target, [0.0; 4], scale, region);
                         }
                     }
                     let parent = open.last().map_or(root, |p| p.target);

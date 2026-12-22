@@ -87,3 +87,66 @@ fn a_wide_blur_is_the_gaussian_it_names() {
         );
     }
 }
+
+/// A colour far wider than the frame, blurred wide: every pixel keeps the colour, the last rows and columns too. The
+/// small copy's last texel stands partly past the frame when its side is not a multiple of the scale; drawn only
+/// within the layer's own bounds it was never filled, and the blur spread its emptiness over the bottom and right.
+#[test]
+fn a_wide_blur_keeps_an_even_colour_to_the_frames_edges() {
+    for (w, h, radius) in [(1920, 1080, 80), (1080, 1350, 150)] {
+        let src = format!(
+            r##"export default (
+  <Composition id="c" width={{{w}}} height={{{h}}} fps={{30}} duration={{1}} background="#000">
+    <Layer id="l">
+      <Rect id="fill" x={{{x}}} y={{{y}}} w={{{fw}}} h={{{fh}}} fill="#3080c0" />
+      <Draw id="draw" in={{[ref("fill")]}} />
+      <Blur id="b" in={{ref("draw")}} radius={{{radius}}} />
+      <Output id="out" in={{ref("b")}} />
+    </Layer>
+  </Composition>
+);"##,
+            x = w / 2,
+            y = h / 2,
+            fw = w * 4,
+            fh = h * 4,
+        );
+        let out = compile(&src);
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let (_, device, queue) = pollster::block_on(gpu::device(&instance, None)).unwrap();
+        let mut gpu = Renderer::new(device, queue);
+        let mut painter = Painter::new(false);
+        let rgba = pollster::block_on(protocol::read(
+            &mut painter,
+            &mut gpu,
+            &out.comp.unwrap().frame(0.),
+            None,
+        ))
+        .unwrap()
+        .2;
+        let want = [0x30u8, 0x80, 0xc0];
+        let worst = rgba
+            .chunks(4)
+            .enumerate()
+            .map(|(i, p)| {
+                (
+                    want.iter()
+                        .zip(p)
+                        .map(|(a, b)| a.abs_diff(*b))
+                        .max()
+                        .unwrap(),
+                    i,
+                )
+            })
+            .max()
+            .unwrap();
+        assert!(
+            worst.0 <= 1,
+            "{w}×{h} at σ {radius}: off by {} at ({}, {})",
+            worst.0,
+            worst.1 % w,
+            worst.1 / w
+        );
+    }
+}
