@@ -3303,6 +3303,24 @@ impl PartialEq for Program {
 }
 
 impl Program {
+    /// Whether it reads nothing but the time (and its own keys and eases): its value at a time is the same wherever it
+    /// is read, in every copy of a `<Repeat>`, every unit of a split text, and whatever is laid out around it.
+    pub(crate) fn reads_only_time(&self) -> bool {
+        !(self.uses_arg || self.uses_i || self.uses_u || self.reads_layout)
+            && !self.code.iter().any(|i| {
+                matches!(
+                    i,
+                    Inst::I
+                        | Inst::U
+                        | Inst::Units
+                        | Inst::UnitInfo(_)
+                        | Inst::Size(..)
+                        | Inst::Measure(..)
+                        | Inst::Span(..)
+                )
+            })
+    }
+
     pub fn new(e: &Expr) -> Program {
         struct Tables {
             keys: Vec<Arc<Vec<Key>>>,

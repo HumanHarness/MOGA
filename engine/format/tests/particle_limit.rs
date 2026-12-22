@@ -188,3 +188,46 @@ fn a_constant_keyed_rate_matches_a_fixed_one() {
         assert!((a - b).abs() < 1e-9, "{a} {b}");
     }
 }
+
+/// A film of one `<Repeat>` of `count` layers, each emitting at `rate`: how many dots it draws at each of `times`, asked
+/// in that order.
+fn dots(rate: &str, count: usize, times: &[f64]) -> Vec<usize> {
+    let out = compile(&format!(
+        r##"export default (
+          <Composition id="r" width={{640}} height={{360}} fps={{30}} duration={{6}}>
+            <Repeat id="rep" count={{{count}}} gap={{0}}>
+              <Layer id="f">
+                <Emitter id="e" rate={{{rate}}} life={{10}} seed={{7}} speed={{100}} angle={{-30}} />
+                <Rect id="dot" w={{2}} h={{2}} fill="#fff" />
+                <Instances id="copies" in={{ref("e")}} of={{ref("dot")}} />
+                <Draw id="draw" in={{[ref("copies")]}} />
+                <Output id="out" in={{ref("draw")}} />
+              </Layer>
+            </Repeat>
+          </Composition>
+        );"##
+    ));
+    assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+    let comp = out.comp.unwrap();
+    times
+        .iter()
+        .map(|&t| {
+            let text = serde_json::to_string(&comp.frame(t).items).unwrap();
+            text.matches(r#""kind":"box""#).count()
+        })
+        .collect()
+}
+
+/// Each copy of a `<Repeat>` whose emitter's rate reads its `i` is born at its own rate, whichever time is drawn first:
+/// a table of births kept on the element was the first copy's (or the limit check's, at i = 0) in every copy.
+#[test]
+fn each_copy_of_a_repeat_is_born_at_its_own_rate() {
+    let rate = "(t, i) => 10 + i * 40";
+    let alone = |r: &str| dots(r, 1, &[2.0, 4.0]);
+    let (first, second) = (alone("(t) => 10"), alone("(t) => 50"));
+    let want = vec![first[0] + second[0], first[1] + second[1]];
+    assert!(first[0] > 0 && second[0] > first[0], "{first:?} {second:?}");
+    assert_eq!(dots(rate, 2, &[2.0, 4.0]), want);
+    // asked late first, then early: the same
+    assert_eq!(dots(rate, 2, &[4.0, 2.0]), vec![want[1], want[0]]);
+}

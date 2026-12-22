@@ -43,9 +43,18 @@ impl Births {
                 .max(0.0)
         };
         let want = (t.t.max(0.0) * STEPS).ceil() as usize + 1;
-        let mut table = emitter.memo.5.lock().unwrap_or_else(|e| e.into_inner());
+        // a rate that reads more than the time (a copy's `i`, a unit, a parameter, a laid-out size or place) has a
+        // table of its own wherever it is read: one kept on the element would be the first copy's (or the limit
+        // check's, read at `i` = 0) in every other, and would hold whatever was laid out when it grew
+        let shared = match emitter.prop("rate") {
+            Some(Param::Expr(p)) => p.reads_only_time(),
+            _ => true,
+        };
+        let mut own = std::sync::Arc::new(Vec::new());
+        let mut kept = shared.then(|| emitter.memo.5.lock().unwrap_or_else(|e| e.into_inner()));
+        let table = kept.as_deref_mut().unwrap_or(&mut own);
         if table.len() <= want {
-            let grown = std::sync::Arc::make_mut(&mut table);
+            let grown = std::sync::Arc::make_mut(table);
             if grown.is_empty() {
                 grown.push(0.0);
             }
