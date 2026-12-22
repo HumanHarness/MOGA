@@ -611,3 +611,129 @@ test('a first payment that reached MOGA and opened nothing yet sells nothing mor
   assert.equal(await o.send('order.completed', 'once', o.first, 0), 'applied');
   assert.deepEqual([orgStateOf(await o.org()), await o.flagged()], ['active', false]);
 });
+
+/** A first payment its space kept while D1 could not write that, so its checkout still says pending. */
+async function cutOff(name: string) {
+  const o = await owner(name);
+  assert.ok(Number(await refusing('status', () => o.send('subscription.activated', 'sub', o.first, 0, 1))) >= 500);
+  assert.deepEqual([await o.status(o.first), orgStateOf(await o.org())], ['pending', 'active']);
+  return { ...o, again: (id = 'again') => o.send('subscription.activated', 'sub', o.first, 0, 1, id) };
+}
+
+test('a first payment D1 did not hear of is told once redelivered under another id, with a second one under review', async () => {
+  const o = await owner('retold2');
+  const second = await o.checkout();
+  assert.ok(Number(await refusing('status', () => o.send('subscription.activated', 'one', o.first, 0, 1))) >= 500);
+  assert.equal(await o.status(o.first), 'pending');
+  const before = JSON.stringify(await o.org());
+  assert.equal(await o.send('subscription.activated', 'one', o.first, 0, 1, 'again'), 'stale');
+  assert.equal(await o.status(o.first), 'active');
+  assert.equal(await o.send('subscription.activated', 'two', second, 0, 1), 'review');
+  assert.equal(await o.send('subscription.activated', 'one', o.first, 0, 1, 'more'), 'stale');
+  assert.deepEqual([await o.status(o.first), await o.status(second), JSON.stringify(await o.org())], ['active', 'review', before]);
+});
+
+test('told late, it does not take back a cancellation D1 heard', async () => {
+  for (const [type, status] of [
+    ['subscription.canceling', 'canceling'],
+    ['subscription.canceled', 'canceled'],
+    ['subscription.past_due', 'past_due'],
+  ] as const) {
+    const o = await cutOff(`latex${status.replace('_', '')}`);
+    assert.equal(await o.send(type, 'sub', o.first, 1), 'applied');
+    assert.equal(await o.status(o.first), status);
+    assert.equal(await o.again(), 'stale');
+    assert.equal(await o.status(o.first), status);
+  }
+});
+
+test('told late, D1 gets the cancellation only the space heard, not the payment before it', async () => {
+  for (const [type, status] of [
+    ['subscription.canceling', 'canceling'],
+    ['subscription.canceled', 'canceled'],
+  ] as const) {
+    const o = await cutOff(`latey${status}`);
+    assert.ok(Number(await refusing('status', () => o.send(type, 'sub', o.first, 1))) >= 500);
+    assert.equal(await o.status(o.first), 'pending');
+    assert.equal(await o.again(), 'stale');
+    assert.equal(await o.status(o.first), status);
+  }
+});
+
+test('told late, an order that ended before another took its place is canceled in D1, and the other is left alone', async () => {
+  const o = await cutOff('latereplaced');
+  assert.ok(Number(await refusing('status', () => o.send('subscription.canceled', 'sub', o.first, 1))) >= 500);
+  const second = await o.checkout();
+  assert.equal(await o.send('subscription.activated', 'two', second, 2, 2), 'applied');
+  assert.equal(await o.again(), 'stale');
+  assert.deepEqual([await o.status(o.first), await o.status(second), (await o.org()).sub!.orderId], ['canceled', 'active', 'latereplaced_two']);
+});
+
+test('told late, it changes nothing after a newer renewal', async () => {
+  const o = await cutOff('laterenewed');
+  assert.equal(await o.send('subscription.renewed', 'sub', o.first, 1, 2), 'applied');
+  const row = () => env.DB.prepare('SELECT * FROM billing_test_checkouts WHERE external_id = ?').bind(o.first).first();
+  const before = [JSON.stringify(await row()), JSON.stringify(await o.org())];
+  assert.equal(await o.again(), 'stale');
+  assert.deepEqual([JSON.stringify(await row()), JSON.stringify(await o.org())], before);
+});
+
+test('a cancellation written while the late news is read is not taken back', async () => {
+  const o = await cutOff('laterace');
+  let said: unknown;
+  await justBefore(
+    '"dedupKey"',
+    async () => {
+      // D1 hears of the end between the late news reading the checkout and writing it
+      said = await o.send('subscription.canceled', 'sub', o.first, 1);
+    },
+    () => o.again(),
+  );
+  assert.deepEqual([said, await o.status(o.first), orgStateOf(await o.org())], ['applied', 'canceled', 'suspended']);
+});
+
+test('told late, news of a refund stays as it was recorded, and the checkout says what the organization has', async () => {
+  const o = await cutOff('laterefund');
+  const refund = await deliver('refund.succeeded', { orderId: 'laterefund_sub', orderMerchantExternalId: o.first }, 'laterefund:refund');
+  assert.deepEqual([refund.status, refund.body.ignored], [200, true]);
+  const kept = () => env.DB.prepare("SELECT * FROM billing_test_events WHERE event_id = 'laterefund:refund'").first();
+  const before = [JSON.stringify(await kept()), JSON.stringify(await o.org())];
+  assert.equal(await o.again(), 'stale');
+  assert.deepEqual([JSON.stringify(await kept()), JSON.stringify(await o.org())], before);
+  assert.equal(await o.status(o.first), (await o.org()).sub!.status);
+});
+
+test('late news that does not fit the checkout writes nothing', async () => {
+  const o = await cutOff('latewrong');
+  const other = await cutOff('lateother');
+  const good = { orderId: 'latewrong_sub', orderMerchantExternalId: o.first, currentPeriodEnd: inMonths(1) };
+  const rows = async () =>
+    JSON.stringify(
+      (await env.DB.prepare('SELECT * FROM billing_test_checkouts WHERE org_id IN (?, ?) ORDER BY external_id').bind(o.id, other.id).all()).results,
+    );
+  const before = [await rows(), JSON.stringify(await o.org()), JSON.stringify(await other.org())];
+  for (const [i, wrong] of [
+    { orderId: 'lateother_sub' }, // another organization's order
+    { orderMerchantExternalId: other.first }, // another organization's checkout
+    { orderId: 'latewrong_unknown' },
+    { orderMetadata: { moga_org_id: other.id } },
+    { currency: 'EUR' },
+    { billingPeriod: 'yearly' },
+  ].entries())
+    assert.equal((await deliver('subscription.activated', { ...good, ...wrong }, `latewrong:${i}`)).status, 403, JSON.stringify(wrong));
+  assert.deepEqual([await rows(), JSON.stringify(await o.org()), JSON.stringify(await other.org())], before);
+  // a longer period than was given is money to look at, never that payment told again
+  assert.equal(
+    (await deliver('subscription.activated', { ...good, currentPeriodEnd: inMonths(3) }, 'latewrong:longer', new Date(0).toISOString())).body.outcome,
+    'review',
+  );
+  assert.equal(await o.status(o.first), 'review');
+});
+
+test('news of no payment that comes first does not have D1 say the checkout was paid', async () => {
+  for (const type of ['subscription.canceling', 'subscription.past_due', 'subscription.uncanceled']) {
+    const o = await owner(`latenone${type.length}`);
+    assert.equal(await o.send(type, 'sub', o.first, 0), 'stale');
+    assert.deepEqual([await o.status(o.first), orgStateOf(await o.org())], ['pending', 'pending']);
+  }
+});

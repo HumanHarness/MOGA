@@ -118,6 +118,8 @@ export type Answer = Partial<ListAnswer> &
     billingOutcome?: BillingOutcome;
     /** a repeat: whether its order was given something */
     billingGiven?: boolean;
+    /** the order was heard to have ended, whatever came since */
+    billingEnded?: boolean;
     /** a link's chunks the Hub lacks (or is deleting): nothing was kept */
     missing?: string[];
   };
@@ -268,7 +270,8 @@ export class SpaceCore {
         (had?.sub?.orderId === ev.orderId && had.sub.eventAt ? had.sub.periodEnd : null);
       // looked at before the event's own id: a delivery cut off before D1 heard of it says the same again
       if (payment && seen('review:' + payment)) return { ...this.org(), billingOutcome: 'review' as const };
-      if (ev.settled || (receipt ? seen(receipt) : seen(ev.dedupKey))) return { ...this.org(), billingOutcome: 'duplicate' as const, billingGiven: !!until };
+      if (ev.settled || (receipt ? seen(receipt) : seen(ev.dedupKey)))
+        return { ...this.org(), billingOutcome: 'duplicate' as const, billingGiven: !!until, billingEnded: seen(ended) };
       if (receipt && seen('review:' + receipt)) return { ...this.org(), billingOutcome: 'review' as const };
       if (receipt && ev.occupancy && (this.records.revision() !== ev.occupancy.revision || this.records.inviting()))
         return { ...this.org(), billingOutcome: 'retry' as const };
@@ -294,7 +297,7 @@ export class SpaceCore {
         }
         record(receipt);
       }
-      if (next === 'stale') return { ...this.org(), billingOutcome: 'stale' as const };
+      if (next === 'stale') return { ...this.org(), billingOutcome: 'stale' as const, billingGiven: given, billingEnded: seen(ended) };
       if (payment && next.sub?.periodEnd)
         this.sql.all('INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET at = excluded.at', upto, next.sub.periodEnd);
       this.setMeta('org', JSON.stringify(next));

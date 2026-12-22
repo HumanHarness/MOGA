@@ -4,7 +4,7 @@
 //                                    binding and mapped product, then apply the event atomically in the space it pays
 //                                    for: a person's subscription or prepaid period, or an organization's seats.
 //                                    Never mutates live/production plans.
-import { soldNow, type Sold } from './billing-sold.ts';
+import { recordEvent, soldNow, type Sold } from './billing-sold.ts';
 import { profileOf } from './people.ts';
 import { createHash, randomBytes, sign, verify } from 'node:crypto';
 import { fail, json, now, type Env } from './base.ts';
@@ -492,28 +492,6 @@ type WebhookEnvelope = {
   data?: Record<string, unknown>;
 };
 
-async function recordEvent(
-  env: Env,
-  ev: {
-    mode: string;
-    storeId: string;
-    eventType: string;
-    eventId: string;
-    orderId: string | null;
-    externalId: string | null;
-    userId: string | null;
-    eventAt: string;
-    outcome: string;
-  },
-) {
-  await env.DB.prepare(
-    `INSERT INTO billing_test_events (mode, store_id, event_type, event_id, order_id, external_id, user_id, event_at, received_at, outcome)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (mode, store_id, event_type, event_id) DO NOTHING`,
-  )
-    .bind(ev.mode, ev.storeId, ev.eventType, ev.eventId, ev.orderId, ev.externalId, ev.userId, ev.eventAt, now(), ev.outcome)
-    .run();
-}
-
 export async function receiveTestWebhook(req: Request, env: Env): Promise<Response> {
   if (req.method !== 'POST') return fail(405, 'method not allowed');
   const cfg = webhookConfig(env);
@@ -660,6 +638,7 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
   let outcome: string;
   let rowStatus: string;
   let result: Record<string, unknown>;
+  let late = false;
   let paying = false; // whether this order pays for the organization now
   if (binding.org_id) {
     let occupancy;
@@ -708,7 +687,13 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
     if (outcome === 'retry') return fail(503, 'Invitations changed. Retry the payment notification.');
     const o = ans.org;
     rowStatus = lifecycle === 'subscription.canceled' ? 'canceled' : ONCE.has(kind) ? 'paid' : (o?.sub?.status ?? binding.status);
+    // an end the space heard and D1 did not is newer than what this event says
+    if (kind === 'subscription' && ans.billingEnded) rowStatus = 'canceled';
     if (outcome === 'review') rowStatus = 'review';
+    // told again under another id, what was given and D1 never heard of
+    late = kind === 'subscription' && outcome === 'stale' && binding.status === 'pending' && !!ans.billingGiven;
+    // another order pays now, and how that one stands is not this one's
+    if (late && !ans.billingEnded && o?.sub?.orderId !== orderId) rowStatus = 'active';
     // or did, before a change moved it to another order
     paying = kind === 'subscription' && (o?.sub?.orderId === orderId || (binding.status === 'pending' && !!ans.billingGiven));
     result = { org: binding.org_id, state: o ? orgStateOf(o) : null, seats: o?.sub?.seats ?? null, until: o?.sub?.periodEnd ?? null };
@@ -761,6 +746,16 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
       env.DB.prepare(
         `UPDATE billing_test_checkouts SET status = CASE WHEN status = 'review' THEN status ELSE ? END, updated_at = ? WHERE external_id = ?`,
       ).bind(rowStatus, now(), binding.external_id),
+    );
+  // only while nothing newer was written since the checkout was read
+  else if (late)
+    writes.push(
+      env.DB.prepare(`UPDATE billing_test_checkouts SET status = ?, updated_at = ? WHERE external_id = ? AND order_id = ? AND status = 'pending'`).bind(
+        rowStatus,
+        now(),
+        binding.external_id,
+        orderId,
+      ),
     );
   const sell = (s: Sold) =>
     env.DB.prepare(
