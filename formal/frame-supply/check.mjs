@@ -1,0 +1,73 @@
+// Model-checks formal/frame-supply with TLC, once per config, and compares each result with what the config is expected
+// to give (formal/tlc.mjs runs it). docs/decisions/frame-supply.md is the design; test/frame-supply-monkey.test.ts walks
+// the same actions at random.
+// - FrameSupply.tla: one frame from its parts to the screen, the caches and an export, across edits. It stands for
+//   studio/ext/moga-native/src/pages.rs, studio/ext/moga-native/src/stage.rs, engine/src/outside/handed.rs,
+//   engine/src/outside/cache.rs, engine/src/frame_cache.rs, engine/src/frame_cache/disk.rs, runtime/engine-serve.ts,
+//   runtime/engine-bake.ts, runtime/engine-stage.ts, runtime/app-fetch.ts, ops/engine-baked.ts and
+//   web/src/serve-baked.ts.
+// - Lending.tla: the device's memory account across processes. It stands for ops/memory-lease.ts, ops/memory-ledger.ts,
+//   ops/proxy-jobs.ts and engine/src/memory/device.rs.
+// - Quality.tla: one frame kept at a preview's resolutions and an export's. It stands for engine/src/outside/mod.rs
+//   frame_name, engine/src/frame_cache/disk.rs name, engine/src/outside/handed.rs and studio/features/preview-quality.ts.
+// TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { check } from '../tlc.mjs';
+
+// fileURLToPath, so the folder is also right on Windows (a URL's pathname there starts /C:/)
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+const FRAMES = {
+  // the design
+  FrameSupply: 'pass',
+  // a page's answer matched by page and frame number alone (pages.rs today): an answer asked before an edit is taken
+  // for the frame after it, shown as exact and kept
+  UntaggedPage: 'ShownHonest or CacheSound violated',
+  // an answer for another generation dropped without waking the view: the page is never asked for again
+  DroppedQuietly: 'temporal',
+  // a frame kept with its page late (engine-bake.ts today, which bakes what exactly() gives back)
+  PartKept: 'CacheSound violated',
+  // a bake kept against the frame asked for when it ends (engine-bake.ts after its PUT): an old frame under a new key
+  KeyAtEnd: 'CacheSound violated',
+  // a write counted on any answer that is not an error (a PUT carried as a GET finds the old file and is answered 200)
+  AnyAnswer: 'AckIsReal violated',
+  // a file read back without checking it: a damaged one is shown
+  Unchecked: 'CacheSound or ShownHonest violated',
+  // written in place and read unchecked: a process killed mid-write leaves half a frame that is then shown
+  InPlace: 'CacheSound or ShownHonest violated',
+  // an export taking what the preview kept: a frame of another generation, or one never drawn for an export
+  PreviewFrame: 'ExportExact violated',
+};
+
+const LENDING = {
+  // the design
+  Lending: 'pass',
+  // read, then take from one's own pool (memory-lease.ts today): two processes that start together both take
+  ReadThenTake: 'NoOverLend violated',
+  // a job's first page granted and not counted (leasePages, proxy-jobs.ts admit today)
+  UnsaidFirst: 'Told or NoOverLend violated',
+  // a dead process's file dropped by nobody (device.rs never drops another's; no Node process running)
+  NoSweep: 'temporal',
+  // work for later never gives back: a job a person asked for waits on it for good
+  NoGiveBack: 'temporal',
+  // a process announces again without reading: two jobs retreat and announce in turn, and neither is settled
+  NoCourtesy: 'temporal',
+};
+
+const QUALITY = {
+  // the design
+  Quality: 'pass',
+  // a frame's name without its quality (disk.rs name today has the size and nothing about who drew it): a preview at
+  // one resolution finds another's, and an export a preview's
+  Unkeyed: 'ShownSharp or ExportSharp violated',
+  // a lower resolution standing in is called exact and kept as the sharp one
+  StandInKept: 'ShownSharp or KeptSound violated',
+  // an export reading whatever is kept for the frame
+  BothWays: 'ExportSharp violated',
+};
+
+check(here, 'FrameSupply', FRAMES, [
+  { module: 'Lending', expect: LENDING },
+  { module: 'Quality', expect: QUALITY },
+]);
