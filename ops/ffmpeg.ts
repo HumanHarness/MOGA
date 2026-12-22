@@ -2,6 +2,8 @@
 // with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import os from 'node:os';
+import { log } from '../core/log.ts';
+import { neverThrottled } from './power-throttling.ts';
 
 /** The command that installs ffmpeg (with ffprobe) on each system. */
 export const FFMPEG_INSTALL: Record<'darwin' | 'linux' | 'win32', string> = {
@@ -61,6 +63,23 @@ export function placeChildren(place: (pid: number) => void): void {
   placed = place;
 }
 
+let refused = false; // said once: each child would be refused alike
+/** Puts a background run below the Studio. On Windows that is below normal and on every core: its lowest class gets no
+ * time at all on efficiency cores that other programs keep busy (#2396). */
+function lower(pid: number): void {
+  const { PRIORITY_LOW, PRIORITY_BELOW_NORMAL } = os.constants.priority;
+  try {
+    os.setPriority(pid, process.platform === 'win32' ? PRIORITY_BELOW_NORMAL : PRIORITY_LOW);
+  } catch {
+    // Priority changes may be denied, or the child has already exited.
+  }
+  const why = neverThrottled(pid);
+  if (why && !refused) {
+    refused = true;
+    log('warn', 'ffmpeg.throttled', { data: { why } });
+  }
+}
+
 type RunOptions = {
   signal?: AbortSignal;
   stallMs?: number;
@@ -100,13 +119,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
   // it may stop reading once it has what it needs (one picture): how it ends says whether that went well
   p.stdin?.on('error', () => {}).end(o.input);
   if (p.pid) placed?.(p.pid);
-  if (o.background && p.pid) {
-    try {
-      os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW);
-    } catch {
-      // Priority changes may be denied, or the child has already exited.
-    }
-  }
+  if (o.background && p.pid) lower(p.pid);
   const queue: Buffer[] = [];
   let queued = 0;
   let err = '';
