@@ -19,7 +19,7 @@ use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
 /// A frame to keep: its name, its pixels, and its width.
-type Keep = (String, Vec<u8>, u32, Option<crate::memory::Charge>);
+type Keep = (String, Vec<u8>, u32);
 
 pub(crate) const SUFFIX: &str = ".rgba.z";
 /// Past its budget the folder drops to this share of it, so a long run does not drop a frame for every one it keeps.
@@ -32,7 +32,7 @@ pub struct Counts {
     pub kept: usize,
     /// asked of the renderer
     pub drawn: usize,
-    /// submitted to the writer (not a durable-write acknowledgement)
+    /// drawn and written to disk
     pub written: usize,
 }
 
@@ -42,7 +42,6 @@ struct Copy {
     width: u32,
     height: u32,
     buffer: wgpu::Buffer,
-    charge: Option<crate::memory::Charge>,
 }
 
 /// A file of a page's folder, hashed: again only when its size or time changes.
@@ -50,7 +49,6 @@ struct Seen {
     len: u64,
     modified: Option<SystemTime>,
     hash: u128,
-    dynamic: bool,
 }
 
 type Renderer = Result<Box<dyn OutsideRenderer>, String>;
@@ -163,22 +161,12 @@ impl Cached {
             if !same {
                 let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 let hash = xxhash_rust::xxh3::xxh3_128(&bytes);
-                let dynamic = path
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
-                    && std::str::from_utf8(&bytes).map_or(true, |html| {
-                        moga_format::html_page::page_issues(html)
-                            .iter()
-                            .any(|issue| matches!(issue.code, "html/clock" | "html/network"))
-                    });
                 self.files.insert(
                     path.clone(),
                     Seen {
                         len: meta.len(),
                         modified,
                         hash,
-                        dynamic,
                     },
                 );
             }
@@ -216,12 +204,6 @@ impl Cached {
         {
             inner.invalidate_page(request.src);
         }
-        if self.preview_cache.is_some() && !export {
-            if self.files.get(&file).is_none_or(|seen| seen.dynamic) {
-                return None;
-            }
-            return Some(super::preview_name(request, files));
-        }
         Some(super::frame_name(request, files, export))
     }
 
@@ -230,17 +212,10 @@ impl Cached {
         let (w, h) = (target.width(), target.height());
         let file = format!("{name}{SUFFIX}");
         let path = self.dir.join(&file);
-        let size = (w * h * 4) as usize;
-        let Ok(meta) = std::fs::metadata(&path) else {
-            return false;
-        };
-        if meta.len() > (size + size / 100 + 1024) as u64 {
-            let _ = std::fs::remove_file(&path);
-            return false;
-        }
         let Ok(bytes) = std::fs::read(&path) else {
             return false;
         };
+        let size = (w * h * 4) as usize;
         let Ok(px) = crate::baked::decode_bands(&file, &bytes, size) else {
             let _ = std::fs::remove_file(&path);
             return false;
@@ -276,19 +251,6 @@ impl Cached {
     ) {
         let (width, height) = (target.width(), target.height());
         let padded = (width * 4).div_ceil(256) * 256;
-        // The native preview is best effort. Charge the padded map, CPU pixels and
-        // encoded output until the writer finishes, including the queued copy.
-        let charge = if self.preview_cache.is_some() {
-            let ledger = crate::memory::Ledger::shared();
-            let bytes = u64::from(padded) * u64::from(height) * 3;
-            let class = crate::memory::Class::Later;
-            if !ledger.room_for(class, bytes) {
-                return;
-            }
-            Some(ledger.charge(class, bytes))
-        } else {
-            None
-        };
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("moga-gpu page frame kept"),
             size: (padded * height) as u64,
@@ -319,7 +281,6 @@ impl Cached {
             width,
             height,
             buffer,
-            charge,
         });
     }
 
@@ -345,7 +306,7 @@ impl Cached {
             }
             drop(data);
             if let Some((send, _)) = &self.writer {
-                let keep = (c.name, px, c.width, c.charge);
+                let keep = (c.name, px, c.width);
                 if self.preview_cache.is_some() {
                     if send.try_send(keep).is_err() {
                         continue;
@@ -396,10 +357,9 @@ impl OutsideRenderer for Cached {
         self.asked = true;
         let inner = self.inner.as_mut().map_err(|error| error.clone())?;
         let got = inner.frame(device, queue, request, target)?;
-        let versioned = !native || inner.versioned(request);
         if got == Got::Fresh {
             self.count(|c| c.drawn += 1);
-            if let Some(own) = own.filter(|_| versioned) {
+            if let Some(own) = own {
                 self.holds.insert(target.clone(), own.clone());
                 self.keep(device, queue, own, target);
             }
@@ -462,7 +422,7 @@ impl Drop for Cached {
 /// then the folder brought within `budget`.
 fn write_frames(dir: &Path, budget: u64, take: mpsc::Receiver<Keep>) {
     let mut bytes = folder_bytes(dir);
-    while let Ok((name, px, width, _charge)) = take.recv() {
+    while let Ok((name, px, width)) = take.recv() {
         let file = format!("{name}{SUFFIX}");
         let path = dir.join(&file);
         if path.exists() {
@@ -571,8 +531,6 @@ mod tests {
 
     fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture) -> Vec<u8> {
         let mut c = Cached {
-            preview_cache: None,
-            revisions: HashMap::new(),
             inner: LazyCell::new(Box::new(|| unreachable!())),
             base: PathBuf::new(),
             dir: PathBuf::new(),
@@ -806,46 +764,9 @@ mod tests {
         assert_eq!(asked, vec![2]);
         assert_eq!(run(&[(2.0 / 30.0, preview)]).0, Vec::<i64>::new());
         assert_eq!(run(&[(2.0 / 30.0, Mode::Export)]).0, vec![2]);
-        // Even with both legacy keys present, an exact preview needs its own
-        // clock identity. A transient draw must neither read nor replace it.
-        let native = |persistent| {
-            let calls = Rc::new(RefCell::new(Vec::new()));
-            let mut cache = Cached::new(
-                move || Ok(Box::new(Flat(calls))),
-                &project,
-                project.join("out/baked/pages"),
-                1 << 30,
-            )
-            .unwrap();
-            cache.preview_cache(persistent);
-            let target = texture(&device, 40, 20);
-            assert_eq!(
-                cache.frame(&device, &queue, &request(2.0 / 30.0, preview), &target),
-                Ok(Got::Fresh)
-            );
-            let name = cache.page_name(&target).map(str::to_owned);
-            cache.end_frame();
-            cache.finish_writes();
-            (cache.counts().get(), name)
-        };
-        let (first, exact) = native(true);
-        assert_eq!((first.drawn, first.written, first.kept), (1, 1, 0));
-        let exact = exact.unwrap();
-        assert_eq!(native(true).0.kept, 1);
-        let (live, name) = native(false);
-        assert_eq!((live.drawn, live.written, live.kept, name), (1, 0, 0, None));
-        let path = project
-            .join("out/baked/pages")
-            .join(format!("{exact}{SUFFIX}"));
-        std::fs::write(&path, b"truncated").unwrap();
-        assert_eq!(native(true).0.drawn, 1);
-        assert_eq!(native(true).0.kept, 1);
         // the page's css edited: its frames are drawn again
         std::fs::write(project.join("pages/box/box.css"), "p{color:blue}").unwrap();
         assert_eq!(run(&[(0.0, Mode::Export)]).0, vec![0]);
-        assert_ne!(native(true).1.as_deref(), Some(exact.as_str()));
-        std::fs::write(project.join("pages/box/box.css"), "p{color:red}").unwrap();
-        assert_eq!(native(true).0.kept, 1);
         let _ = std::fs::remove_dir_all(&project);
     }
 

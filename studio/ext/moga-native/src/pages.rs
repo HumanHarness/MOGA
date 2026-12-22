@@ -88,9 +88,6 @@ fn same(requested: &[Wanted], wanted: &[Wanted]) -> bool {
     requested.len() == wanted.len()
         && requested.iter().zip(wanted).all(|(a, b)| {
             a.key == b.key
-                && a.src == b.src
-                && a.duration == b.duration
-                && a.params == b.params
                 && a.frame == b.frame
                 && a.t == b.t
                 && a.fps == b.fps
@@ -109,89 +106,11 @@ fn exact(p: &Page, w: &Wanted) -> bool {
         && (p.width, p.height) == (w.width, w.height)
 }
 
-fn local(src: &str) -> bool {
-    !src.is_empty()
+pub(crate) fn local(src: &str) -> bool {
+    (src.starts_with("media/") || src.starts_with("sites/"))
         && !src.starts_with('/')
         && !src.contains([':', '?', '#', '\\'])
         && !src.split('/').any(|part| part == "..")
-}
-
-/// A cheap exclusion test for the common case. A nested clock, trim or
-/// expression still goes through the engine's real layout for each sample.
-#[derive(Default)]
-pub(crate) struct Plan {
-    ranges: Vec<std::ops::Range<i64>>,
-    sources: Vec<String>,
-}
-
-impl Plan {
-    pub(crate) fn new(comp: &moga_gpu::format::Comp) -> Self {
-        use moga_gpu::format::{Kind, Node, Param, Value};
-        fn visit(nodes: &[Node], plan: &mut Plan, nested: bool, fps: f64, end: i64) {
-            for n in nodes {
-                if n.kind == Kind::Html {
-                    if let Some(Param::Fixed(Value::Str(src))) = n.props.get("src")
-                        && local(src)
-                    {
-                        plan.sources.push(src.clone());
-                    }
-                    let span = match (nested, n.props.get("start"), n.props.get("duration")) {
-                        (
-                            false,
-                            Some(Param::Fixed(Value::Num(start))),
-                            Some(Param::Fixed(Value::Num(duration))),
-                        ) => {
-                            ((start * fps).floor() as i64).saturating_sub(1)
-                                ..(((start + duration) * fps).ceil() as i64).saturating_add(1)
-                        }
-                        _ => 0..end,
-                    };
-                    plan.ranges.push(span);
-                }
-                visit(&n.children, plan, true, fps, end);
-            }
-        }
-        let mut plan = Self::default();
-        visit(&comp.nodes, &mut plan, false, comp.fps, comp.frames());
-        plan.sources.sort();
-        plan.sources.dedup();
-        plan
-    }
-
-    pub(crate) fn empty(&self) -> bool {
-        self.ranges.is_empty()
-    }
-    pub(crate) fn includes(&self, film: i64) -> bool {
-        self.ranges.iter().any(|r| r.contains(&film))
-    }
-    pub(crate) fn sources(&self) -> &[String] {
-        &self.sources
-    }
-    pub(crate) fn eligible(&self, jobs: &[moga_gpu::OutsideJob]) -> bool {
-        !jobs.is_empty()
-            && jobs
-                .iter()
-                .all(|j| self.sources.binary_search(&j.src).is_ok())
-    }
-
-    fn offset(&self, start: i64, at: i64, end: i64) -> Option<i64> {
-        // Offset into [start, end), then [0, start). Skip gaps without waking the view.
-        self.ranges
-            .iter()
-            .flat_map(|r| {
-                let a = r.start.max(0).min(end);
-                let b = r.end.max(0).min(end);
-                [
-                    (a.max(start) - start)..(b - start),
-                    (end - start + a)..(end - start + b.min(start)),
-                ]
-            })
-            .filter_map(|r| {
-                let next = r.start.max(at);
-                (next < r.end).then_some(next)
-            })
-            .min()
-    }
 }
 
 /// The pages asked of the page server, a thread of its own asking.
@@ -200,12 +119,9 @@ pub(crate) struct Pages {
     answers: Receiver<(Demand, Answer)>,
     /// an ask is out
     busy: bool,
-    wake: Option<GpuWaker>,
-    waiting: Option<std::sync::Arc<moga_gpu::memory::RoomWake>>,
     generation: u64,
     ready: Option<Delivery>,
     held: Option<Demand>,
-    folders: HashMap<String, u128>,
     cursor: Option<(i64, i64)>,
     attempts: u32,
     /// why the page server failed, once it has: nothing more is asked of it
@@ -220,13 +136,31 @@ impl Pages {
     pub(crate) fn new(waker: Option<GpuWaker>) -> Option<Self> {
         let (asks, asked) = channel::<(String, Demand, u64)>();
         let (answer, answers) = channel();
-        let wake = waker.clone();
         // sched: exempt one thread that only waits on the page server's answers (its drawing is that process's, one
         // ask at a time), as the loader thread waits on the server's sources
         std::thread::Builder::new()
             .name("moga-stage pages".into())
             .spawn(move || {
-                while let Ok((origin, wanted, budget)) = asked.recv() {
+                let mut generation = None;
+                let mut folders = HashMap::new();
+                while let Ok((origin, mut wanted, budget)) = asked.recv() {
+                    if generation != Some(wanted.generation) {
+                        folders.clear();
+                        generation = Some(wanted.generation);
+                    }
+                    if wanted.persistent {
+                        for page in &mut wanted.wanted {
+                            if !local(&page.src) {
+                                continue;
+                            }
+                            let hash = folders
+                                .entry(page.src.clone())
+                                .or_insert_with(|| folder(&origin, &page.src));
+                            if let Some(folder) = *hash {
+                                page.names = vec![preview_name(page, folder)];
+                            }
+                        }
+                    }
                     let got = ask(&origin, &wanted, budget);
                     if matches!(got, Answer::Waiting) {
                         std::thread::sleep(Duration::from_secs(1));
@@ -244,12 +178,9 @@ impl Pages {
             asks,
             answers,
             busy: false,
-            wake,
-            waiting: None,
             generation: 0,
             ready: None,
             held: None,
-            folders: Default::default(),
             cursor: None,
             attempts: 0,
             failed: None,
@@ -258,7 +189,7 @@ impl Pages {
         })
     }
 
-    /// Collect the latest delivery for layout validation. Report pages that could not be drawn
+    /// Hands in the page frames that came since the last frame drawn, and says each page that could not be drawn
     /// (`unplayable`, as the engine page says it: studio/features/stage-page.ts `unplayable`).
     pub(crate) fn take(
         &mut self,
@@ -285,12 +216,7 @@ impl Pages {
                         let delivery = Delivery { demand, pages };
                         if delivery.demand.idle && !delivery.complete() {
                             self.attempts += 1;
-                            if self.attempts >= STILL_TRIES
-                                || delivery
-                                    .pages
-                                    .iter()
-                                    .any(|p| p.frame >= 0 && p.version.is_none())
-                            {
+                            if self.attempts >= STILL_TRIES {
                                 self.advance();
                             }
                         } else {
@@ -307,11 +233,7 @@ impl Pages {
                 Answer::Waiting => {}
                 Answer::Failed(error) => {
                     self.say(String::new(), error.clone(), events);
-                    if demand.idle {
-                        self.advance();
-                    } else {
-                        self.failed = Some(error);
-                    }
+                    self.failed = Some(error);
                 }
             }
         }
@@ -362,7 +284,7 @@ impl Pages {
     pub(crate) fn want(
         &mut self,
         origin: &str,
-        mut wanted: Vec<Wanted>,
+        wanted: Vec<Wanted>,
         film: i64,
         playing: bool,
         idle: bool,
@@ -378,6 +300,7 @@ impl Pages {
             if self.still.1 >= STILL_TRIES {
                 return;
             }
+            self.still.1 += 1;
         }
         let ledger = Ledger::shared();
         let class = if idle { Class::Later } else { Class::Now };
@@ -386,31 +309,8 @@ impl Pages {
         }) else {
             return;
         };
-        if bytes == 0 || bytes > ledger.budget() {
+        if bytes == 0 || !ledger.room_for(class, bytes) {
             return;
-        }
-        // A live request supersedes an idle reservation, including its wake.
-        self.waiting = None;
-        if !ledger.room_for(class, bytes) {
-            if !playing && let Some(wake) = self.wake.clone() {
-                self.waiting = Some(ledger.wake_for(class, bytes, move || wake.wake()));
-            }
-            return;
-        }
-        let persistent = persistent
-            && wanted.iter_mut().all(|w| {
-                if let Some(hash) = self.folders.get(&w.src) {
-                    w.names = vec![preview_name(w, *hash)];
-                    true
-                } else {
-                    false
-                }
-            });
-        if idle && !persistent {
-            return;
-        }
-        if !idle && !playing {
-            self.still.1 += 1;
         }
         let demand = Demand {
             generation: self.generation,
@@ -428,17 +328,12 @@ impl Pages {
         self.busy = self.asks.send((origin.to_owned(), demand, budget)).is_ok();
     }
 
-    pub(crate) fn idle_ready(&self) -> bool {
-        self.available() && self.waiting.as_ref().is_none_or(|w| w.ready())
-    }
-
-    pub(crate) fn next(&mut self, plan: &Plan, film: i64, ends: i64) -> Option<i64> {
-        if ends <= 0 || !self.idle_ready() {
+    pub(crate) fn next(&mut self, film: i64, ends: i64) -> Option<i64> {
+        if ends <= 0 || !self.available() {
             return None;
         }
-        let (start, n) = self.cursor.get_or_insert((film, 0));
-        *n = plan.offset(*start, *n, ends)?;
-        Some((*start + *n) % ends)
+        let (start, n) = *self.cursor.get_or_insert((film, 0));
+        (n < ends).then(|| (start + n) % ends)
     }
 
     pub(crate) fn advance(&mut self) {
@@ -448,14 +343,7 @@ impl Pages {
         self.attempts = 0;
     }
 
-    /// Use precisely the versions that were included in the whole-frame key.
-    pub(crate) fn bind(&mut self, folders: &HashMap<String, u128>) {
-        self.cancel();
-        self.folders.clone_from(folders);
-    }
-
     pub(crate) fn cancel(&mut self) {
-        self.waiting = None;
         self.generation = self.generation.wrapping_add(1);
         self.ready = None;
         self.held = None;
@@ -491,12 +379,9 @@ impl Pages {
     }
 }
 
-pub(crate) fn folder(origin: &str, src: &str) -> Option<u128> {
+fn folder(origin: &str, src: &str) -> Option<u128> {
     let hash = ureq::get(format!("{origin}/api/page-folder"))
         .query("src", src)
-        .config()
-        .timeout_global(Some(moga_gpu::outside::PROMISE_LIMIT))
-        .build()
         .call()
         .ok()?
         .body_mut()
@@ -506,22 +391,30 @@ pub(crate) fn folder(origin: &str, src: &str) -> Option<u128> {
 }
 
 fn preview_name(w: &Wanted, folder: u128) -> String {
-    moga_gpu::outside::preview_name(&w.preview_request(), folder)
+    use moga_gpu::outside::{Mode, Request, frame_name};
+    frame_name(
+        &Request {
+            src: &w.src,
+            t: w.t,
+            fps: w.fps,
+            css: w.css,
+            scale: w.scale,
+            params: &w.params,
+            duration: w.duration,
+            mode: Mode::Preview {
+                budget: Duration::ZERO,
+            },
+        },
+        folder,
+        false,
+    )
 }
 
 /// The page server's frames for `wanted` (server/pages.ts): `[u32 LE n][n bytes JSON][u32 LE m][m bytes RGBA]`, the
 /// JSON naming where in the bytes each page's frame is.
 fn ask(origin: &str, demand: &Demand, budget: u64) -> Answer {
-    let body = json!({
-        "pages": demand.wanted,
-        "decimals": demand.wanted.iter().map(Wanted::decimals).collect::<Vec<_>>(),
-        "budget": budget, "sequence": demand.persistent,
-        "generation": demand.generation, "film": demand.film, "idle": demand.idle
-    });
+    let body = json!({ "pages": demand.wanted, "budget": budget, "sequence": demand.persistent });
     let bytes = match ureq::post(format!("{origin}/api/pages"))
-        .config()
-        .timeout_global(Some(moga_gpu::outside::PROMISE_LIMIT))
-        .build()
         .send_json(body)
         .and_then(|mut r| {
             r.body_mut()
@@ -720,43 +613,6 @@ mod tests {
     }
 
     #[test]
-    fn an_interrupted_pair_is_discarded_before_the_next_pair_can_be_installed() {
-        let ledger = std::sync::Arc::new(Ledger::new(1024));
-        let mut pages = Pages::new(None).unwrap();
-        let (tx, rx) = channel();
-        pages.answers = rx;
-        pages.generation = 3;
-        let mut handed = Handed::default();
-        for (seek, playing, accept) in [
-            (true, false, false),
-            (false, true, false),
-            (false, false, true),
-        ] {
-            let mut delivery = demand_pair(&ledger);
-            delivery.demand.generation = pages.generation;
-            delivery.demand.idle = true;
-            let wanted = delivery.demand.wanted.clone();
-            pages.busy = true;
-            if seek {
-                pages.cancel();
-            }
-            tx.send((
-                delivery.demand,
-                Answer::Drawn {
-                    pages: delivery.pages,
-                    errors: vec![],
-                },
-            ))
-            .unwrap();
-            pages.take(playing, &mut Vec::new());
-            assert!(pages.available());
-            assert_eq!(pages.ready.is_some(), accept);
-            assert_eq!(pages.install(&mut handed, 90, &wanted, true), accept);
-            assert_eq!(ledger.used(), 0);
-        }
-    }
-
-    #[test]
     fn every_page_needs_its_own_time_version_and_generation() {
         let ledger = std::sync::Arc::new(Ledger::new(1024));
         let mut seed = 2385u64;
@@ -800,74 +656,19 @@ mod tests {
     fn seek_replaces_idle_work_and_close_releases_the_delivery() {
         let ledger = std::sync::Arc::new(Ledger::new(1024));
         let mut pages = Pages::new(None).unwrap();
-        let plan = Plan {
-            ranges: std::iter::once(0..4).collect(),
-            sources: vec![],
-        };
-        assert_eq!(pages.next(&plan, 2, 4), Some(2));
+        assert_eq!(pages.next(2, 4), Some(2));
         for f in [3, 0, 1] {
             pages.advance();
-            assert_eq!(pages.next(&plan, 2, 4), Some(f));
+            assert_eq!(pages.next(2, 4), Some(f));
         }
         pages.advance();
-        assert_eq!(pages.next(&plan, 2, 4), None);
+        assert_eq!(pages.next(2, 4), None);
         pages.ready = Some(demand_pair(&ledger));
         pages.cancel();
-        assert_eq!(pages.next(&plan, 0, 4), Some(0));
+        assert_eq!(pages.next(0, 4), Some(0));
         assert_eq!(ledger.used(), 0);
         pages.ready = Some(demand_pair(&ledger));
         drop(pages);
-        assert_eq!(ledger.used(), 0);
-    }
-    #[test]
-    fn a_short_page_does_not_schedule_the_entire_film() {
-        let src = r#"export default <Composition id="film" width={640} height={360} fps={30} duration={60}>
-        <Html id="title" src="pages/title.html" w={100} h={80} start={29} duration={2}/>
-        <Html id="copy" src="pages/title.html" w={100} h={80} start={29} duration={2}/>
-        </Composition>;"#;
-        let comp = moga_gpu::format::compile(src).comp.unwrap();
-        let plan = Plan::new(&comp);
-        assert_eq!(plan.sources(), ["pages/title.html"]);
-        let mut pages = Pages::new(None).unwrap();
-        let mut visited = vec![];
-        while let Some(f) = pages.next(&plan, 900, 1800) {
-            visited.push(f);
-            pages.advance();
-        }
-        assert_eq!(visited[0], 900);
-        visited.sort_unstable();
-        assert_eq!(visited, (869..931).collect::<Vec<_>>());
-        for remote in [
-            "https://example.invalid/a.html",
-            "//example.invalid",
-            "../a.html",
-            "data:text/html,",
-            "media/a.html?x=1",
-        ] {
-            assert!(!local(remote));
-        }
-    }
-
-    #[test]
-    fn pressure_wakes_once_and_a_seek_retires_the_waiter() {
-        let ledger = std::sync::Arc::new(Ledger::new(16));
-        let mut pages = Pages::new(None).unwrap();
-        for cancel in [false, true, false] {
-            let busy = ledger.charge(Class::Now, 16);
-            let (tx, rx) = channel();
-            pages.waiting = Some(ledger.wake_for(Class::Later, 8, move || {
-                let _ = tx.send(());
-            }));
-            assert!(!pages.idle_ready());
-            if cancel {
-                pages.cancel();
-            }
-            drop(busy);
-            assert_eq!(rx.try_recv().is_ok(), !cancel);
-            assert!(pages.idle_ready());
-            drop(ledger.charge(Class::Now, 8));
-            assert!(rx.try_recv().is_err());
-        }
         assert_eq!(ledger.used(), 0);
     }
 }

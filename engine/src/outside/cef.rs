@@ -663,16 +663,10 @@ wrap_load_handler! {
 }
 
 wrap_resource_request_handler! {
-    struct Fetches { folder: String, outside: std::sync::Arc<std::sync::atomic::AtomicBool>, }
+    struct Fetches { _x: (), }
     impl ResourceRequestHandler {
         // every load goes ahead: the trait's default answer is RV_CANCEL (0), which would cancel the page itself
         fn on_before_resource_load(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut cef::Request>, _callback: Option<&mut Callback>) -> ReturnValue {
-            if let Some(request)=_request {
-                let url=CefString::from(&request.url()).to_string();
-                if !url.starts_with(&self.folder) && !url.starts_with("data:") && !url.starts_with("blob:") {
-                    self.outside.store(true,std::sync::atomic::Ordering::Release);
-                }
-            }
             ReturnValue::CONTINUE
         }
         // A file a page asks for (a module, a picture, a stylesheet, a fetch) that does not come is a failure of the
@@ -785,7 +779,6 @@ struct Page {
     /// the frame its clock was last sent to (-1 before it runs)
     at: i64,
     input: Option<String>,
-    outside: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// the marker of the picture its texture holds (0: none yet)
     held: u32,
     /// Only a preview keeps its target between asks. A bake uses a disposable texture.
@@ -998,15 +991,11 @@ impl Cef {
             background_color: 0,
             ..Default::default()
         };
-        let outside = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let folder = url
-            .rsplit_once('/')
-            .map_or(String::new(), |(base, _)| format!("{base}/"));
         let mut client = PageClient::new(
             Paints::new(()),
             Loads::new(()),
             Says::new(()),
-            Requests::new(Fetches::new(folder, outside.clone())),
+            Requests::new(Fetches::new(())),
         );
         // the page's size must be known before CEF first asks for it: held under a placeholder id until the
         // browser has one
@@ -1045,7 +1034,6 @@ impl Cef {
                 at: -1,
                 held: 0,
                 input: None,
-                outside,
                 preview_target: None,
                 begun: None,
                 used: self.frames,
@@ -1162,11 +1150,7 @@ impl OutsideRenderer for Cef {
         let start = Instant::now();
         let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
         let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
-        let input = if request.mode == Mode::Export {
-            super::frame_name(request, 0, true)
-        } else {
-            super::preview_name(request, 0)
-        };
+        let input = super::frame_name(request, 0, request.mode == Mode::Export);
         let key = (
             request.src.to_string(),
             request.css,
@@ -1413,12 +1397,6 @@ impl OutsideRenderer for Cef {
                 return;
             }
         }
-    }
-
-    fn versioned(&self, request: &Request) -> bool {
-        self.pages
-            .get(&(request.src.to_owned(), request.css, request.scale.to_bits()))
-            .is_some_and(|page| !page.outside.load(std::sync::atomic::Ordering::Acquire))
     }
 
     fn invalidate_page(&mut self, src: &str) {

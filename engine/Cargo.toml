@@ -18,7 +18,8 @@ crate-type = ["rlib", "cdylib"]
 # the outside renderer (src/outside/cef.rs): an offscreen Chromium (CEF) draws <Html> pages, on macOS and Linux.
 # Needs CEF on disk: CEF_PATH names a cef-rs layout (see engine/README.md); on macOS cmake + ninja build its wrapper.
 # On Linux a CEF_PATH that does not exist yet is downloaded there, and CEF's runtime files are copied next to the binaries.
-cef = ["dep:cef"]
+# Preserve the page clock across JSON. One ulp changes the versioned preview name.
+cef = ["dep:cef", "serde_json/float_roundtrip"]
 # video decoded in process by the system's FFmpeg libraries (src/media/libav.rs): one decoder a clip kept open, hardware
 # decoding through VA-API or CUDA. Needs libavcodec, libavformat, libavutil and libswscale with their headers (Debian
 # and Ubuntu: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev) and clang. Without it the ffmpeg process.
