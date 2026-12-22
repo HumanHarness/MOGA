@@ -1,6 +1,6 @@
-import { ShapeOverlay, cancelShape, shapePress, shapeMove, shapeRelease } from './shape-tool';
+import { ShapeOverlay, cancelShape, moveShape, paintDraft, shapePress, shapeMove, shapeRelease } from './shape-tool';
 import { Canvas, token } from 'nsh';
-import { anchor, defaultPen, inLayer, pathAttrs, segments, type Anchor, type XY } from '../../core/pen.ts';
+import { anchor, defaultPen, inLayer, pathAttrs, segments, type Anchor, type PenStyle, type XY } from '../../core/pen.ts';
 import { freeId } from '../../core/tsx-tree.ts';
 import { idsIn, isTrackTree } from '../../core/tsx-tracks.ts';
 import { valueOf } from '../../core/tsx-values.ts';
@@ -10,17 +10,22 @@ import { composition, playhead, selection } from '../store';
 import type { Point } from '../ui/spot';
 import { DRAG_SLOP } from './double-press';
 import { tsxShown } from './stage-page';
-import { editTsx, tsxOpen } from './tsx-open';
+import { addedIds, editTsx, tsxOpen } from './tsx-open';
 import { pickTool, cameraTool } from './preview-pick';
 import { followed } from './stage-follow';
 import { colorOf } from './choices';
 import { cancelEdit, deleteAnchors, editMove, editPress, editRelease, editView } from './pen-gesture';
 
-type Draft = { file: string; start: number; layer: string | null; points: Anchor[]; held: boolean; closed?: boolean };
+type Draft = { file: string; start: number; layer: string | null; points: Anchor[]; held: boolean; closed?: boolean; style?: PenStyle };
 const path = overlay<Draft>('pen', addPath);
 const draft = path.draft;
 export const penStyle = scoped(defaultPen);
 export const drawingPath = () => !!current();
+export function moveDrawing(from: string, to: string) {
+  const d = draft();
+  if (d?.file === from) path.hold({ ...d, file: to });
+  moveShape(from, to);
+}
 export function resetPen() {
   cancelShape();
   cancelEdit();
@@ -83,7 +88,7 @@ export function finishPen(closed = false) {
   cancelEdit();
   if (d.points.length < 2) path.cancel();
   else {
-    path.hold({ ...d, closed });
+    path.hold({ ...d, closed, style: penStyle() });
     void path.commit();
   }
   return true;
@@ -107,16 +112,36 @@ async function addPath(d: Draft) {
   const local =
     picked && box?.flat ? inLayer(d.points, box.matrix, [box.anchorX, box.anchorY]) : !box && translated ? inLayer(d.points, [1, 0, 0, 1, x, y], [0, 0]) : null;
   const layer = local ? picked : null;
-  const id = freeId('path', idsIn(tree));
-  const attrs: Record<string, string> = pathAttrs(local ?? d.points, !!d.closed, penStyle());
+  const id = freeId('path', new Set([...idsIn(tree), ...addedIds()]));
+  const attrs: Record<string, string> = pathAttrs(local ?? d.points, !!d.closed, d.style);
   if (!layer) attrs.start = '{' + d.start + '}';
   return editTsx({ layer: layer?.id ?? null, edit: { edit: 'add', node: { tag: 'Path', id, attrs } } });
 }
 
 export function PenOverlay(props: { k: number; ax: number; ay: number }) {
   const view = () => (current() ? null : editView());
+  const released = () => path.released().filter((d) => d.file === tsxShown() && playhead() >= d.start);
   return (
     <>
+      {/* shown whatever tool is on: the path is finished, and only waits for the stage to draw it */}
+      <If when={released().length > 0}>
+        <Canvas
+          class="absolute inset-0"
+          style={{ pointerEvents: 'none' }}
+          testID="pen-released"
+          draw={(cx, size) => {
+            cx.clearRect(0, 0, size.width, size.height);
+            for (const d of released()) {
+              const screen = ([x, y]: XY): XY => [x * props.k - props.ax, y * props.k - props.ay];
+              cx.beginPath();
+              cx.moveTo(...screen(d.points[0]!.point));
+              for (const [, b, c, e] of segments(d.points, !!d.closed)) cx.bezierCurveTo(...screen(b), ...screen(c), ...screen(e));
+              if (d.closed) cx.closePath();
+              paintDraft(cx, d.style ?? defaultPen, !!d.closed, props.k);
+            }
+          }}
+        />
+      </If>
       <ShapeOverlay k={props.k} ax={props.ax} ay={props.ay} />
       <If when={active() && !!(current() || view())}>
         <Canvas

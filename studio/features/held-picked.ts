@@ -4,7 +4,7 @@
 // is refused and said, never written over. Delete (the delete shortcut) writes one delete_keyframes, an ease from the
 // pick toolbar one ease_keyframes.
 // Design: docs/decisions/timeline.md#keyframe-rows, §6 held gestures.
-import { untracked } from 'nsh';
+import { batch, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
 import { playhead, refresh, tell, timelineComposition } from '../store';
@@ -13,7 +13,7 @@ import { held, picture, type Adapter } from './held-stage';
 import { keyId, keyOf, keysInput, pastedKeys, pickedAfter, type CopiedKey } from './key-pick';
 import { sampler } from './param-now';
 import { keyPicked } from './key-picked';
-import { keyParams, rows } from './timeline-rows';
+import { keyParams, landWithRows, rows } from './timeline-rows';
 import { errorWords } from './error-words';
 
 export { keyPicked } from './key-picked';
@@ -34,6 +34,15 @@ export function pickedHeld(d: PickedDrag): Adapter {
     w.run(() => {
       keyShift.set(by);
       keyCopying.set(!!d.copy && by !== 0);
+    });
+  // The keyframes are where they were moved to: picked there, and no longer drawn over. Both at once, with the rows that
+  // have them, or they would show where they were.
+  const land = (by: number) =>
+    w.run(() => {
+      if (untracked(keyShift) !== by) return;
+      show(0);
+      const now = untracked(keyPicked);
+      if (now.size === d.picked.size && [...now].every((id) => d.picked.has(id))) keyPicked.set(pickedAfter(d.picked, by));
     });
   // the stage draws the keyframes moved (Comp::tune's keyframes named as they were, moved `to`): each picked keyframe's
   // prop and moment as its element's values have them.
@@ -83,23 +92,13 @@ export function pickedHeld(d: PickedDrag): Adapter {
       const base = d.version ? { base: d.version } : {};
       const copy = d.copy ? { copy: true } : {};
       return rpc('move_keyframes', { composition: d.composition, keys: keysInput(d.picked, d.fps), by: n, ...copy, ...base }, w).then(
-        () =>
-          w.run(() => {
-            // Destination ids already include the displacement. Never apply it to the copies again.
-            if (untracked(keyPicked) === d.picked) {
-              show(0);
-              keyPicked.set(pickedAfter(d.picked, n));
-            }
-            return true;
-          }),
+        () => (landWithRows(() => batch(() => land(n)), w), true),
         (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
     },
     // The stage keeps the preview until the written document has loaded.
     refresh,
-    drop: (v) => {
-      if (w.run(() => untracked(keyShift)) === v) show(0);
-    },
+    drop: (v) => batch(() => land(Number(v))),
     undraw: () => {
       show(0);
     },

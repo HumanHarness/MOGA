@@ -9,7 +9,7 @@ import { t as tr } from 'nsh/i18n';
 import type { TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here, scoped } from '../scope';
-import { refresh, selection, tell, timelineComposition } from '../store';
+import { refresh, selection, tell, timelineComposition, moveTarget } from '../store';
 import { IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
@@ -204,10 +204,11 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
     x0 = inContent(e).pageX;
     moving = false;
     const locked = b().members.some((m) => m.layer?.locked);
+    const target = r && !locked ? moveTarget(timelineComposition()) : null;
     drag =
-      r && !locked
+      r && target
         ? {
-            composition: timelineComposition(),
+            ...target,
             element: b().id,
             members: b().members.map((m) => m.id),
             start: from(),

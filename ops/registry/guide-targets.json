@@ -8279,6 +8279,13 @@
       "file": "studio/features/camera-pad.tsx"
     },
     {
+      "id": "pen-released",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "Canvas",
+      "file": "studio/features/pen-tool.tsx"
+    },
+    {
       "id": "perf-bar",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
@@ -8997,7 +9004,7 @@
       "id": "preset-shot-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Image",
+      "kind": "View",
       "file": "studio/features/setup.tsx"
     },
     {
@@ -10679,10 +10686,17 @@
       "file": "studio/features/setup.tsx"
     },
     {
-      "id": "setup-editor",
+      "id": "setup-editor-*",
       "panel": null,
       "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
-      "kind": "Segmented",
+      "kind": "Press",
+      "file": "studio/features/setup.tsx"
+    },
+    {
+      "id": "setup-editor-bar",
+      "panel": null,
+      "panels": ["chat", "exports", "graph", "library", "market", "preview", "timeline"],
+      "kind": "View",
       "file": "studio/features/setup.tsx"
     },
     {
@@ -15409,6 +15423,12 @@
       "id": "pin-name-*-*",
       "panel": "preview",
       "kind": "Text",
+      "file": "studio/features/tab-column.tsx"
+    },
+    {
+      "id": "pin-scroll",
+      "panel": "preview",
+      "kind": "Scroll",
       "file": "studio/features/tab-column.tsx"
     },
     {

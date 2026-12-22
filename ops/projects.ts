@@ -3,7 +3,7 @@
 // A project stays where it is on disk; the list only remembers it. Its id is fixed by its folder, so links to it hold.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
+import { home } from './home.ts';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import { forgetMemos } from './memo.ts';
@@ -14,7 +14,7 @@ import type { CoverChoice, ProjectEntry } from '../core/project-info.ts';
 import { FORMAT } from '../core/tsx-migrate.ts';
 export type { ProjectEntry } from '../core/project-info.ts';
 
-export const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
+export { home };
 const file = () => path.join(home(), 'projects.json');
 export const idOf = (dir: string) => 'p' + crypto.createHash('sha1').update(path.resolve(dir)).digest('hex').slice(0, 10);
 

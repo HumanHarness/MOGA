@@ -97,6 +97,7 @@ test('the stage and holder are private even through aliases, namespaces, re-expo
     "import * as stage from './preview-stage'; stage.tuneAll({})",
     "export {untune as done} from './preview-stage.ts'",
     "export * from './preview-stage'",
+    "import {stageTune} from './stage-tune'",
     "const stage = await import('./preview-stage')",
     "import { holder as make } from './held-value'; make()",
     "import { mappingDraft as draft } from './held-mapping'; draft.set(next)",
@@ -257,4 +258,43 @@ test('the move handler cannot choose a write dynamically or pass a handwritten w
   const file = 'studio/features/size.tsx';
   assert.match(check({ [file]: 'const a=<View onPointerMove={v=>rpc(action,v)}/>;' }).join(' '), /dynamic operation/);
   assert.match(check({ [file]: "import {held} from './held-stage';const h=held(); h.hold({doc,draw,write},v);" }, true).join(' '), /picture/);
+});
+
+/** Rules on the order the overlay and the stage show an edit. */
+const order = (files: Record<string, string>) =>
+  checkHeldWrites(
+    Object.entries(files).map(([rel, text]) => ({ rel, text })),
+    MUTATING,
+  )
+    .filter((f) => f.rule === 'held/late' || f.rule === 'held/handoff')
+    .map((f) => `${f.rule} ${f.file}:${f.line}`);
+
+test('a gesture may not wait for a timer before it holds its value', () => {
+  const late = [
+    '<View onMouseMove={v => requestAnimationFrame(() => holdWidth(v))}/>',
+    '<View onResponderMove={v => window.setTimeout(() => later(v), 0)}/>',
+    '<View onWheel={deferred}/>',
+    '<Slider onChange={v => setTimeout(() => holdWidth(v), 16)} onEnd={finish}/>',
+  ];
+  for (const control of late) {
+    const c = `import {holdWidth, finish} from './size';\nconst later = v => holdWidth(v);\nconst deferred = v => requestAnimationFrame(() => later(v));\nconst a = ${control};`;
+    assert.deepEqual(order({ 'studio/features/size.ts': size, 'studio/features/c.tsx': c }), ['held/late studio/features/c.tsx:4'], control);
+  }
+  const fine =
+    "import {holdWidth, finish} from './size'; const a = <View onMouseMove={v => { holdWidth(v); setTimeout(() => tip.set(true), 400); }} onMouseUp={finish}/>;";
+  assert.deepEqual(order({ 'studio/features/size.ts': size, 'studio/features/c.tsx': fine }), []);
+  const wheel =
+    "import {holdWidth, finish} from './size'; const rest = () => { holdWidth(2); finish(); }; const a = <View onWheel={v => { holdWidth(v); setTimeout(rest, 300); }}/>;";
+  assert.deepEqual(order({ 'studio/features/size.ts': size, 'studio/features/c.tsx': wheel }), [], 'a wheel at rest ends its gesture');
+});
+
+test('an adapter may not put off its own drawing', () => {
+  const file = "import {picture} from './held-stage';\npicture({draw: v => { requestAnimationFrame(() => row.set(v)); return {a:{x:v}}; }});";
+  assert.deepEqual(order({ 'studio/features/held-x.ts': file }), ['held/late studio/features/held-x.ts:2']);
+});
+
+test('a finished drawing must stay until the stage takes over', () => {
+  const file = "import {overlay} from './held-stage'; const path = overlay('pen', save); const view = () => path.draft();";
+  assert.deepEqual(order({ 'studio/features/pen-tool.tsx': file }), ['held/handoff studio/features/pen-tool.tsx:1']);
+  assert.deepEqual(order({ 'studio/features/pen-tool.tsx': file + 'const rest = () => path.released();' }), []);
 });

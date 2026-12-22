@@ -7,6 +7,7 @@
 // web-tabs.test.ts (MOGA_WEB_DIST reuses one). Safari is not covered here: its steps are in the #2046 report.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { op, openText } from './web-composition.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,11 +46,6 @@ after(async () => {
 });
 
 const started = (page: Page, timeout = 60_000) => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout });
-const op = (page: Page, name: string, input: object) =>
-  page.evaluate(
-    async ([n, i]) => (await fetch(`/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
-    [name, input] as const,
-  ) as Promise<{ ok: boolean; applied?: boolean; result: any; error?: string }>;
 const TABS = 'compositions/tabs.tsx';
 const SOURCE = `export default (
   <Composition id="tabs" width={1920} height={1080} fps={30} duration={2}>
@@ -58,7 +54,7 @@ const SOURCE = `export default (
   </Composition>
 );
 `;
-const say = (page: Page, element: string, text: string) => op(page, 'set_tsx_attr', { path: TABS, element, attr: 'text', value: JSON.stringify(text) });
+const say = async (page: Page, element: string, text: string) => (await openText(page, TABS)).say(element, text);
 const source = async (page: Page) => (await op(page, 'read_tsx', { path: TABS })).result?.text as string | undefined;
 /** The composition as browser storage has it, read under the mirror's lock; null when it is not there. */
 const stored = (page: Page, rel = `project/${TABS}`) =>

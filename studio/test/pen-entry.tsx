@@ -20,6 +20,7 @@ tabs.of(editor).set([{ kind: 'tsx', name: path }]);
 tsxState.of(editor).set({
   ...CLOSED,
   phase: 'ready',
+  origin: 'pen',
   path,
   tree: {
     $tsx: 1,

@@ -8,7 +8,7 @@ type Input = Extract<PanelEvent, { kind: 'input' }>;
 const FULL = 512;
 
 export function eventQueue(send: (e: PanelEvent) => Promise<unknown>) {
-  const waiting: PanelEvent[] = [];
+  const waiting: { e: PanelEvent; answered: Promise<void>; done: () => void }[] = [];
   let busy = false;
   let over = false;
   const joins = (a: PanelEvent | undefined, b: PanelEvent): a is Input =>
@@ -16,27 +16,38 @@ export function eventQueue(send: (e: PanelEvent) => Promise<unknown>) {
   async function drain() {
     if (busy) return;
     busy = true;
-    for (let e = waiting.shift(); e && !over; e = waiting.shift()) await send(e).catch(() => {});
+    for (let w = waiting.shift(); w && !over; w = waiting.shift()) {
+      await send(w.e).catch(() => {});
+      w.done();
+    }
     busy = false;
   }
   return {
-    push(e: PanelEvent) {
-      if (over) return;
-      const last = waiting.at(-1);
+    /** Resolves once the panel has answered it (or failed to). */
+    push(e: PanelEvent): Promise<void> {
+      if (over) return Promise.resolve();
+      const last = waiting.at(-1)?.e;
+      const add = () => {
+        let done = () => {};
+        const answered = new Promise<void>((resolve) => (done = resolve));
+        waiting.push({ e, answered, done });
+      };
       if (joins(last, e)) {
         const next = e as Input;
         // a slider's first value starts its take: only a pad's samples can be joined to it
         if (last.samples && next.samples) last.samples.push(...next.samples);
-        else if (last.first) waiting.push(e);
+        else if (last.first) add();
         else Object.assign(last, { value: next.value, ms: next.ms });
       } else if (e.kind === 'playhead' && last?.kind === 'playhead') last.t = e.t;
-      else waiting.push(e);
+      else add();
+      const { answered } = waiting.at(-1)!;
       // not in the call: a panel is told what it opens with while it is being drawn
       void Promise.resolve().then(drain);
+      return answered;
     },
     stop() {
       over = true;
-      waiting.length = 0;
+      for (const w of waiting.splice(0)) w.done();
     },
   };
 }

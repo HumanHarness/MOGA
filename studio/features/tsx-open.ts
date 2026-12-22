@@ -5,11 +5,13 @@
 // (it goes up only after the file was written).
 import type { FrameEdit, GraphFile } from '../../core/node-places.ts';
 import { formatOf, type TsxLines, type TsxTree } from '../../core/tsx-tree.ts';
+import { tellError } from '../error-notice';
+import { t as tr } from 'nsh/i18n';
 import { op, rpc } from '../api';
-import { here, perScope, scoped, scopedComputed, type Win } from '../scope';
+import { here, perScope, retainForSave, scoped, scopedComputed, type Win } from '../scope';
 import { flashFor } from './tsx-code';
 import { loadRows } from './timeline-rows';
-import { CLOSED, step, type TsxEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
+import { abandoned, CLOSED, step, type TsxEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
 
 export const tsxState = scoped<TsxState>(CLOSED);
 
@@ -18,6 +20,12 @@ export const tsxOpen = scopedComputed((): { path: string; tree: TsxTree; revisio
   const s = tsxState();
   return s.path && s.tree ? { path: s.path, tree: s.tree, revision: s.revision } : null;
 });
+
+/** Ids of nodes being added whose write has not come back, so the tree lacks them. */
+export function addedIds(): string[] {
+  const { flight, queue } = tsxState();
+  return [flight, ...queue].flatMap((e) => (e && 'edit' in e && e.edit.edit === 'add' ? [e.edit.node.id] : []));
+}
 
 /** The composition in TSX's own format (core/tsx-tree.ts `formatOf`): what the play bar runs over while no timeline is
  * read for it. */
@@ -44,28 +52,52 @@ export function whenTsxReady(path: string, run: () => void) {
   waiting(here()).onRead = run;
 }
 
-const waiting = perScope(() => ({ onRead: undefined as (() => void) | undefined, edits: [] as ((written: boolean) => void)[] }));
+const waiting = perScope(() => ({
+  failures: new Map<string, string>(),
+  onRead: undefined as (() => void) | undefined,
+  edits: new Map<string, ((written: boolean) => void)[]>(),
+}));
 
 /** One event into the machine, and what it answers sent. */
 export function tsxEvent(e: TsxEvent, s: Win = here()) {
   s.run(() => {
     const before = tsxState();
     const [after, out] = step(before, e);
-    tsxState.set(after);
-    if (after.revision !== before.revision) {
-      flash(before, after);
-      // A write already returned the new tree. Refresh just the timeline, without waiting for a file notification.
-      if (e.type === 'written' && after.path) void loadRows(after.path, () => tsxState().path === after.path, s);
-    }
     const w = waiting(s);
-    const answers = (n: number, written: boolean) => w.edits.splice(0, n).forEach((f) => f(written));
-    if (e.type === 'edit' && before.phase !== 'ready') w.edits.pop()?.(false);
-    if ((e.type === 'written' || e.type === 'refused') && before.flight && !before.flight.read && before.flight.n === e.n) answers(1, e.type === 'written');
-    // a file that could not be read refuses the edits still to send; another file opened drops the edits of this one
-    if (e.type === 'unread' && after.phase === 'failed') answers(w.edits.length, false);
-    if (before.path !== after.path) answers(w.edits.length, false);
+    const files = [before, ...(before.draining ?? [])];
+    if (e.type === 'edit' && before.origin && before.phase === 'ready') w.failures.delete(before.origin);
+    if (e.type === 'abandon') {
+      if (!e.path) w.failures.clear();
+      else if (e.origin) w.failures.delete(e.origin);
+      for (const file of files) {
+        const id = file.origin;
+        if (id && abandoned(file, e)) {
+          w.edits.get(id)?.forEach((done) => done(false));
+          w.edits.delete(id);
+        }
+      }
+    }
+    if (e.type === 'written' || e.type === 'refused' || e.type === 'unread') {
+      const owner = files.find((x) => x.flight?.n === e.n);
+      const id = owner?.origin;
+      const edits = id && w.edits.get(id);
+      if (id && edits) {
+        if (e.type !== 'written') w.failures.set(id, e.why);
+        edits.splice(0, e.type === 'unread' ? edits.length : 1).forEach((done) => done(e.type === 'written'));
+        if (!edits.length) w.edits.delete(id);
+      }
+    }
+    const failure = after.origin && w.failures.get(after.origin);
+    tsxState.set(failure && !after.refused ? { ...after, refused: failure } : after);
+    if (!s.closed && after.revision !== before.revision) {
+      flash(before, after);
+      if (e.type === 'written' && after.path) {
+        void loadRows(after.path, () => !s.closed && tsxState().path === after.path && tsxState().origin === after.origin, s);
+      }
+    }
+    if (before.path !== after.path && e.type !== 'rename') tsxLines.set(null);
     if (before.path !== after.path || after.phase === 'failed') w.onRead = undefined;
-    if (after.tree && w.onRead) {
+    if (!s.closed && after.tree && w.onRead) {
       const run = w.onRead;
       w.onRead = undefined;
       run();
@@ -83,24 +115,82 @@ function flash(before: TsxState, after: TsxState) {
   setTimeout(() => s.run(() => tsxFlash()?.revision === revision && tsxFlash.set(null)), FLASH_MS);
 }
 
+// A listing or pin can constrain a read, but only the file's own reply can authorize edits.
+export const readIdentity: {
+  markPins?: (path: string, since: string | null) => void;
+  unverified?: (path: string, since: string | null) => void;
+  blocked?: () => boolean;
+  confirm?: (path: string, origin: string) => void;
+} = {};
+const unavailable = () => tr('error.tsx_identity') || 'Cannot confirm the composition. Update Studio and the Host, then reopen it.';
+
+export function editOrigin(path: string, s: Win = here()) {
+  const state = tsxState.of(s)();
+  if (state.path === path && state.phase === 'ready' && state.origin) return state.origin;
+  s.run(() => tellError(unavailable()));
+  return undefined;
+}
+
 function send(o: TsxSend, s: Win) {
-  const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
+  const state = tsxState.of(s)();
+  const origin = [state, ...(state.draining ?? [])].find((x) => x.flight?.n === o.n)?.origin;
+  const guard = origin ? { ifOrigin: origin } : {};
+  const why = (err: unknown) => {
+    const code = err instanceof Error && 'code' in err ? err.code : undefined;
+    const message = code === 'timeline/changed' ? tr('error.timeline_changed') : code === 'tsx/identity' ? unavailable() : undefined;
+    if (message && !s.closed) s.run(() => tellError(message, err));
+    return message || (err instanceof Error ? err.message : String(err));
+  };
   if (o.type === 'read')
-    void op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { path: o.path }, s).then(
-      (r) => (
-        s.run(() => tsxLines.set({ text: r.text, lines: r.lines })),
-        tsxEvent({ type: 'read', n: o.n, tree: r.tree, text: r.text, places: r.places ?? null }, s)
-      ),
+    void op<{ origin?: string; tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { ...guard, path: o.path }, s).then(
+      (r) =>
+        s.run(() => {
+          if (tsxState().flight?.n !== o.n) return;
+          const confirmed = r.origin;
+          if (readIdentity.blocked?.() || typeof confirmed !== 'string' || !confirmed.trim() || (origin !== undefined && origin !== confirmed)) {
+            const message = unavailable();
+            if (!s.closed) {
+              tellError(message);
+              if (!origin && !readIdentity.blocked?.()) {
+                // A legacy listing can reuse a name without ever showing it missing.
+                // Remember where to start following removals, never as authority to edit.
+                readIdentity.unverified?.(o.path, null);
+                readIdentity.markPins?.(o.path, null);
+                void rpc('history', { limit: 1 }, s).then(
+                  (page) => {
+                    if (!s.closed)
+                      s.run(() => {
+                        if (tsxState().lastRead !== o.n) return;
+                        readIdentity.unverified?.(o.path, page[0]?.id ?? '');
+                        readIdentity.markPins?.(o.path, page[0]?.id ?? '');
+                      });
+                  },
+                  () => {},
+                );
+              }
+            }
+            return tsxEvent({ type: 'unread', n: o.n, why: message }, s);
+          }
+          tsxLines.set({ text: r.text, lines: r.lines });
+          readIdentity.confirm?.(o.path, confirmed);
+          tsxEvent({ type: 'read', n: o.n, origin: confirmed, tree: r.tree, text: r.text, places: r.places ?? null }, s);
+        }),
       (err) => tsxEvent({ type: 'unread', n: o.n, why: why(err) }, s),
     );
   else {
+    if (!origin) return tsxEvent({ type: 'refused', n: o.n, why: unavailable() }, s);
     const written =
       'parent' in o.edit
-        ? op('set_parent', { composition: o.path.slice('compositions/'.length, -4), ...o.edit.parent }, s).then(() =>
-            op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { path: o.path }, s),
+        ? op('set_parent', { ...guard, composition: o.path.slice('compositions/'.length, -4), ...o.edit.parent }, s).then(() =>
+            op<{ origin?: string; tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>('read_tsx', { ...guard, path: o.path }, s).then(
+              (r) => {
+                if (r.origin !== origin) throw Object.assign(new Error(unavailable()), { code: 'tsx/identity' });
+                return r;
+              },
+            ),
           )
         : 'take' in o.edit
-          ? rpc('apply_take', { path: o.path, ...o.edit }, s)
+          ? rpc('apply_take', { ...guard, path: o.path, ...o.edit }, s)
           : op<{ tree: TsxTree; text: string; lines: TsxLines[]; places?: GraphFile | null }>(
               'link' in o.edit
                 ? 'link_value'
@@ -120,27 +210,29 @@ function send(o: TsxSend, s: Win) {
                               ? 'set_tsx_attr'
                               : 'write_tsx_nodes',
               'link' in o.edit
-                ? { composition: o.path.slice('compositions/'.length, -4), ...o.edit.link }
+                ? { ...guard, composition: o.path.slice('compositions/'.length, -4), ...o.edit.link }
                 : 'bake' in o.edit
-                  ? { path: o.path, ...o.edit.bake }
+                  ? { ...guard, path: o.path, ...o.edit.bake }
                   : 'bakeExpression' in o.edit
-                    ? { path: o.path, ...o.edit.bakeExpression }
+                    ? { ...guard, path: o.path, ...o.edit.bakeExpression }
                     : 'convert' in o.edit
-                      ? { path: o.path, ...o.edit.convert }
+                      ? { ...guard, path: o.path, ...o.edit.convert }
                       : 'consoleTake' in o.edit
-                        ? { path: o.path, ...o.edit.consoleTake }
+                        ? { ...guard, path: o.path, ...o.edit.consoleTake }
                         : 'gesture' in o.edit
-                          ? { path: o.path, ...o.edit.gesture }
+                          ? { ...guard, path: o.path, ...o.edit.gesture }
                           : 'sets' in o.edit
-                            ? { path: o.path, sets: o.edit.sets }
+                            ? { ...guard, path: o.path, sets: o.edit.sets }
                             : 'set' in o.edit
-                              ? { path: o.path, ...o.edit.set }
-                              : { path: o.path, ...o.edit },
+                              ? { ...guard, path: o.path, ...o.edit.set }
+                              : { ...guard, path: o.path, ...o.edit },
               s,
             );
     void written.then(
       (r) => (
-        s.run(() => tsxLines.set({ text: r.text, lines: r.lines })),
+        s.run(() => {
+          if (tsxState().flight?.n === o.n) tsxLines.set({ text: r.text, lines: r.lines });
+        }),
         tsxEvent({ type: 'written', n: o.n, tree: r.tree, text: r.text, places: r.places }, s)
       ),
       (err) => tsxEvent({ type: 'refused', n: o.n, why: why(err) }, s),
@@ -152,10 +244,32 @@ function send(o: TsxSend, s: Win) {
  * in front: true once it is written, false once refused (the tab column says why). A slider let go hands this to the
  * preview's untune, so the stage keeps the tuned value until it loads the written one. */
 export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
-  return new Promise((done) => {
-    waiting(s).edits.push(done);
+  if (s.closed) return Promise.resolve(false);
+  const release = retainForSave(s);
+  return new Promise<boolean>((done) => {
+    const state = tsxState.of(s)();
+    if (!state.path || state.phase !== 'ready') done(false);
+    else if (!state.origin) {
+      s.run(() => tellError(unavailable()));
+      return done(false);
+    } else {
+      const edits = waiting(s).edits;
+      const id = state.origin;
+      const queue = edits.get(id) ?? [];
+      queue.push(done);
+      edits.set(id, queue);
+    }
     tsxEvent({ type: 'edit', edit }, s);
-  });
+  }).then(
+    (written) => {
+      release(written);
+      return written;
+    },
+    (error) => {
+      release(false);
+      throw error;
+    },
+  );
 }
 
 /** Boxes put where they were let go, and a frame drawn, moved, resized, renamed or deleted, in the graph view of the
@@ -166,11 +280,12 @@ export function placeTsx(
   change: { at?: Record<string, { x: number; y: number }>; frame?: FrameEdit | FrameEdit[] },
   s: Win = here(),
 ): Promise<boolean> {
-  const path = s.run(() => tsxState().path);
-  if (!path) return Promise.resolve(false);
-  return op<{ path: string; places: GraphFile }>('place_nodes', { path, layer, ...change }, s).then(
+  const { path } = s.run(tsxState);
+  const origin = path && editOrigin(path, s);
+  if (!path || !origin) return Promise.resolve(false);
+  return op<{ path: string; places: GraphFile }>('place_nodes', { path, layer, ...change, ifOrigin: origin }, s).then(
     (r) => {
-      tsxEvent({ type: 'placed', path: r.path, places: r.places }, s);
+      if (!s.closed && tsxState.of(s)().origin === origin) tsxEvent({ type: 'placed', path: r.path, places: r.places }, s);
       return true;
     },
     () => false,

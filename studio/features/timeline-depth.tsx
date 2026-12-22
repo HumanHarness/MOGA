@@ -6,6 +6,7 @@ import { t as tr } from 'nsh/i18n';
 import { View } from 'nsh';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { isTsxPath } from '../../core/tsx-tree.ts';
+import { editOrigin } from './tsx-open';
 import { op } from '../api';
 import { here } from '../scope';
 import { playhead, refresh, tell, timelineComposition } from '../store';
@@ -31,11 +32,18 @@ export function DepthSwitches(props: { row: TimelineRow; hidden?: boolean }) {
   const r = props.row;
   const w = here();
   const opener = menuOpener();
-  const write = (name: string, input: Record<string, unknown>) =>
-    op(name, input, w).then(
+  const write = (name: string, input: Record<string, unknown>) => {
+    if (name !== 'edit_elements') {
+      const c = composition();
+      const ifOrigin = editOrigin(isTsxPath(c) ? c : `compositions/${c}.tsx`, w);
+      if (!ifOrigin) return;
+      input = { ...input, ifOrigin };
+    }
+    return op(name, input, w).then(
       () => w.run(refresh),
       (e: unknown) => w.run(() => tell(errorWords(e))),
     );
+  };
   const composition = () => timelineComposition() ?? '';
   const flip = () => {
     const c = composition();

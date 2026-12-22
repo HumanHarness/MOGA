@@ -13,6 +13,7 @@ import { paramWrites, previewRevision } from '../timeline-read';
 import { asset, chat, composition, follow, info, loadVersions, openTab, refresh, reviseProject, tabs, tell, timeline, versions } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { usesStageComponent } from './preview-stage';
+import { restoredPins } from './pins';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
@@ -218,6 +219,10 @@ async function showTarget(s: Show) {
 
 /** Listens for as long as the window is on this server and project; reconnects when the stream drops. */
 export function followProject() {
+  // Storage may deliver pins after the event stream has already reconnected.
+  restoredPins().check = () => {
+    kept().pruned = prune();
+  };
   effect(() => {
     const w = here();
     const url = `${base()}/api/events`;

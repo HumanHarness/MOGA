@@ -36,6 +36,7 @@ test/camera-follow.test.ts
 test/camera-pad.test.ts
 test/camera-tools-monkey.test.ts
 test/camera-view.test.ts
+test/canvas-overlays.test.ts
 test/captions.test.ts
 test/carry-over.test.ts
 test/cef-download.test.ts
@@ -293,8 +294,11 @@ test/media-input-space.test.ts
 test/media-later.test.ts
 test/media-machine.test.ts
 test/media-packages.test.ts
+test/media-place.test.ts
 test/media-state.test.ts
+test/media-want.test.ts
 test/memo.test.ts
+test/memory-borrow.test.ts
 test/memory-lease.test.ts
 test/memory-ledger.test.ts
 test/memory.test.ts
@@ -307,6 +311,7 @@ test/monkey-sync.test.ts
 test/monkey-ways.test.ts
 test/monkey.test.ts
 test/motion-components.test.ts
+test/motion-path-release.test.ts
 test/near.test.ts
 test/node-edits.test.ts
 test/node-look.test.ts
@@ -329,10 +334,12 @@ test/page-bake.test.ts
 test/page-frames.test.ts
 test/pages-relay.test.ts
 test/panel-events.test.ts
+test/panel-handoff.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
 test/path.test.ts
+test/pen-release.test.ts
 test/pen.test.ts
 test/perf-lint.test.ts
 test/performance-keys.test.ts
@@ -368,6 +375,7 @@ test/project-now.test.ts
 test/project-open-rpc.test.ts
 test/project-packages.test.ts
 test/project-settings-rpc.test.ts
+test/project-tabs-monkey.test.ts
 test/projects.test.ts
 test/provider-setup.test.ts
 test/providers.test.ts
@@ -423,6 +431,7 @@ test/speech.test.ts
 test/stage-fonts.test.ts
 test/stage-html.test.ts
 test/stage-look.test.ts
+test/stage-tune.test.ts
 test/state-tables.test.ts
 test/studio-base64.test.ts
 test/studio-log.test.ts
@@ -491,6 +500,7 @@ test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
 test/tsx-migrate.test.ts
 test/tsx-move-base.test.ts
+test/tsx-move-origin.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts
@@ -506,6 +516,7 @@ test/tsx-review.test.ts
 test/tsx-speed.test.ts
 test/tsx-steps.test.ts
 test/tsx-sync-monkey.test.ts
+test/tsx-tab-title.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts
 test/tsx-track-ops.test.ts

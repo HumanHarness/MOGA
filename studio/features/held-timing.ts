@@ -10,10 +10,10 @@ import { untracked } from 'nsh';
 import { rpc } from '../api';
 import { edgePreview } from './timeline-edge-follow';
 import { refresh, tell } from '../store';
-import { here, scoped, scopedComputed, scopedLinked } from '../scope';
-import { rows, rowsOf } from './timeline-rows';
+import { here, scoped, scopedComputed } from '../scope';
 import { held, picture, type Adapter, type Overrides } from './held-stage';
 import { errorWords } from './error-words';
+import { landWithRows, rows, rowsOf } from './timeline-rows';
 
 /** A clip's edge being dragged: which clip and edge, where that edge was, and the version of the rows it was pressed on. */
 /** `ripple` (track compositions): what comes after moves with the edge (Ctrl/⌘ held, or the magnetic main track). */
@@ -86,7 +86,16 @@ export const cancelEdge = (d: EdgeDrag) => held().cancel(edgeHeld(d).key);
  * stopped against its neighbours, so it covers nothing). */
 /** A clip being dragged: which clip (or a group layer's bar, its `members` moving with it), and the rows it was read
  * from. */
-export type MoveDrag = { composition: string; element: string; members?: string[]; start: number; fps: number; version: string | null; tracks: boolean };
+export type MoveDrag = {
+  composition: string;
+  ifOrigin?: string;
+  element: string;
+  members?: string[];
+  start: number;
+  fps: number;
+  version: string | null;
+  tracks: boolean;
+};
 
 /** Where a clip is held: `by` seconds along, and onto `track` (null: its own), drawn `dy` points down to that lane: in a
  * track composition a track, pushing what it lands on later (insert, Ctrl/⌘ held); in a layer composition the row of
@@ -107,12 +116,21 @@ export type MoveTo = {
 };
 
 type MoveDraft = { element: string; members?: string[] } & MoveTo;
-// Only a released move waits for new rows. Applying its offset to the new positions moves the clip twice
-// while the stage is still loading. That load and a previous write coming back must leave a new drag alone.
+/** Where the rows have what `m` moves. */
+const placeOf = (m: MoveDraft) => {
+  const moved = [m.element, ...(m.members ?? [])];
+  const at = rows()?.rows.flatMap((r, i) => r.clips.filter((c) => moved.includes(c.element)).map((c) => [i, r.id, c.element, c.start]));
+  return JSON.stringify([rowsOf(), at]);
+};
+// A released move is drawn from where the rows had it (`from`), so rows that have it elsewhere end it, even before the
+// write is answered. Rows that changed something else leave it, as does a new drag, which nothing but its own end clears.
 const dragging = scoped<MoveDraft | null>(null);
-const moveBase = scopedComputed(() => JSON.stringify([rowsOf(), rows()?.version]));
-const submitted = scopedLinked<MoveDraft | null>(() => (moveBase(), null));
-export const moveDraft = scopedComputed(() => dragging() ?? submitted());
+const submitted = scoped<{ draft: MoveDraft; from: string } | null>(null);
+/** Where a clip is drawn while it is held or being written, from where the rows have it; null: where it is. */
+export const moveDraft = scopedComputed(() => {
+  const s = submitted();
+  return dragging() ?? (s && placeOf(s.draft) === s.from ? s.draft : null);
+});
 
 const STAY: MoveTo = { by: 0, track: null, dy: 0 };
 
@@ -121,10 +139,11 @@ const STAY: MoveTo = { by: 0, track: null, dy: 0 };
 export function moveHeld(d: MoveDrag): Adapter {
   const w = here();
   let shown: MoveDraft | undefined;
-  const clear = () => {
-    if (untracked(submitted) === shown) submitted.set(null);
-    if (untracked(dragging) === shown) dragging.set(null);
-  };
+  const clear = () =>
+    w.run(() => {
+      if (untracked(submitted)?.draft === shown) submitted.set(null);
+      if (untracked(dragging) === shown) dragging.set(null);
+    });
   return picture({
     key: `move:${d.element}`,
     doc: () => STAY,
@@ -158,6 +177,7 @@ export function moveHeld(d: MoveDrag): Adapter {
         'move_elements',
         {
           composition: d.composition,
+          ...(d.ifOrigin ? { ifOrigin: d.ifOrigin } : {}),
           elements: d.members ?? [d.element],
           by: frames,
           ...(track ? (d.tracks ? { track } : { row: track }) : {}),
@@ -169,7 +189,8 @@ export function moveHeld(d: MoveDrag): Adapter {
         },
         w,
       ).then(
-        () => true,
+        // `by` and `dy` are from where the rows had it: over rows that have the move they would move it again
+        () => (landWithRows(clear, w), true),
         (e: unknown) => {
           w.run(() => tell(errorWords(e)));
           return false;
@@ -178,7 +199,8 @@ export function moveHeld(d: MoveDrag): Adapter {
     },
     onSubmit: () => {
       if (shown && untracked(dragging) === shown) {
-        submitted.set(shown);
+        const draft = shown;
+        submitted.set({ draft, from: untracked(() => placeOf(draft)) });
         dragging.set(null);
       }
     },

@@ -33,7 +33,7 @@ for (const tag of ['Rect', 'Ellipse', 'Polygon', 'Star']) {
     await app.keyboard.press('f10');
     await app.wait(200);
     expect(writes().length).toBe(1);
-    const { layer, edit } = JSON.parse(writes()[0]!.body!);
+    const { layer, edit } = JSON.parse(writes()[0]!.body!).tsxEdit;
     expect(layer).toBe(null);
     const saved = editTop({ tag: 'Composition', id: 'pen', attrs: {}, children: [] }, edit);
     if (!saved.ok) throw new Error(saved.why);
@@ -47,13 +47,13 @@ for (const tag of ['Rect', 'Ellipse', 'Polygon', 'Star']) {
     expect(attrs.strokeWidth).toBe('{4}');
     expect(!!attrs.fill && !!attrs.stroke).toBe(true);
     if (tag === 'Ellipse') {
-      expect(attrs.x).toBe('{130}');
-      expect(attrs.y).toBe('{80}');
+      expect(drawn.attrs.x).toBe('{130}');
+      expect(drawn.attrs.y).toBe('{80}');
       expect(attrs.w).toBe('{80}');
       expect(attrs.h).toBe('{80}');
     } else if (tag === 'Rect') {
-      expect(attrs.x).toBe('{280}');
-      expect(attrs.y).toBe('{135}');
+      expect(drawn.attrs.x).toBe('{280}');
+      expect(drawn.attrs.y).toBe('{135}');
       expect(attrs.w).toBe('{40}');
       expect(attrs.h).toBe('{50}');
     } else {
@@ -73,7 +73,7 @@ test('selected rectangle can key its fill', async () => {
   await app.wait(200);
   const writes = app.requests().filter((r) => r.url.endsWith('/set_tsx_attr'));
   expect(writes.length).toBe(1);
-  expect(JSON.parse(writes[0]!.body!).element).toBe('pen/box');
+  expect(JSON.parse(writes[0]!.body!).tsxEdit.element).toBe('pen/box');
 });
 
 test('compact shape menu draws a stroke-only ellipse by dragging', async () => {
@@ -97,7 +97,7 @@ test('compact shape menu draws a stroke-only ellipse by dragging', async () => {
   await app.wait(200);
   const writes = app.requests().filter((r) => r.url.endsWith('/write_tsx_nodes'));
   expect(writes.length).toBe(1);
-  const { tag, attrs } = JSON.parse(writes[0]!.body!).edit.node;
+  const { tag, attrs } = JSON.parse(writes[0]!.body!).tsxEdit.edit.node;
   expect(tag).toBe('Ellipse');
   expect(!attrs.fill && !!attrs.stroke).toBe(true);
   expect(attrs.w).toBe('{84}');

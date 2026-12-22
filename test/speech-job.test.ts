@@ -10,6 +10,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setImmediate as tick } from 'node:timers/promises';
 import { build } from 'esbuild';
+import { heldCores } from '../ops/cores.ts';
 import { holdMemory, poolState } from '../ops/memory-lease.ts';
 import { setMemoryCap } from '../ops/memory.ts';
 import { proxyDemand, queueProxy } from '../ops/proxy-jobs.ts';
@@ -110,7 +111,15 @@ test('a transcription takes one of the two places, so one proxy runs beside it a
 test('with the memory cap too small for the model, a transcription with nothing else running goes on', async (t) => {
   setMemoryCap(2);
   t.after(() => setMemoryCap(0));
-  await transcribe({ file: 'a', signal: signal(), program: program('small', ANSWER) });
+  let held = 0;
+  await transcribe({
+    file: 'a',
+    signal: signal(),
+    program: program('small', "process.send({ step: 'find', done: 0, total: 1 });" + ANSWER),
+    progress: () => (held = poolState().held),
+  });
+  assert.equal(held, 1.1);
+  assert.equal(heldCores(), 0);
   assert.equal(poolState().held, 0);
 });
 
@@ -128,6 +137,13 @@ test('cancelling while queued starts no process and leaves the queue', async () 
   proxyDemand(tmp, { window: 'speech', busy: false, playing: false, late: false, clips: [] });
   await transcribe({ file: 'a', signal: signal(), program: program('next', ANSWER) });
   assert.equal(fs.existsSync(marker), false);
+  await until(() => poolState().held === 0);
+});
+
+test('a synchronous fork failure returns the speech place, its memory and its threads', async () => {
+  await assert.rejects(transcribe({ file: 'a', signal: signal(), program: 'bad\0path' }), { code: 'ERR_INVALID_ARG_VALUE' });
+  assert.equal(heldCores(), 0);
+  assert.equal(poolState().held, 0);
 });
 
 test('a process that fails or dies fails the transcription with what it said', async () => {
