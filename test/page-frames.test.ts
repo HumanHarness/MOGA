@@ -129,4 +129,11 @@ test('a kept page frame is handed in from its file, a missing one is asked for o
   assert.deepEqual(await p.fromKept([page(3, ['d'.repeat(32)])]), []);
   assert.equal(fetched.filter((f) => f.includes('d'.repeat(32))).length, 1);
   assert.equal(fetched.filter((f) => f === '/api/page-folder').length, 1);
+  const web = pageFrames(ask, 'http://stage/', true);
+  const isolated = page(1, ['a'.repeat(32), 'd'.repeat(32)]);
+  assert.deepEqual(await web.fromKept([isolated]), []);
+  assert.equal(fetched.filter((f) => f.includes('a'.repeat(32))).length, 1);
+  web.forget();
+  await web.fromKept([isolated]);
+  assert.equal(fetched.filter((f) => f.includes('d'.repeat(32))).length, 3);
 });
