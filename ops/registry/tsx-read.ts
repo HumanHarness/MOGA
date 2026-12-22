@@ -23,7 +23,7 @@ import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.t
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
 import { numberOf, windowOf } from '../../core/tsx-time.ts';
 import { isTrackTree, lanes, switchOf } from '../../core/tsx-tracks.ts';
-import { probeMedia, readAhead } from '../media-read.ts';
+import { probeMedia, readAhead, UnreadableMedia } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
 import { canSwitchDepth, inDepth, depthInfo, visibleTransform } from '../../core/layer-depth.ts';
 import {
@@ -546,7 +546,7 @@ const HEARD = new Set(['Audio', 'Video']);
 /** A video file's length in seconds, read once per change of the file; undefined when it cannot be read here (no
  * ffprobe on the desktop, not read yet in a browser tab), so its clip is drawn without its held stretch. */
 const lengths = new Map<string, { mtime: number; d: number | undefined }>();
-function fileLength(file: string): number | undefined {
+export function fileLength(file: string): number | undefined {
   let mtime: number;
   try {
     mtime = fs.statSync(file).mtimeMs;
@@ -558,8 +558,9 @@ function fileLength(file: string): number | undefined {
   let d: number | undefined;
   try {
     d = probeMedia(file).duration;
-  } catch {
-    d = undefined;
+  } catch (e) {
+    // no memory, or no ffprobe, for now: asked again next time
+    if (!(e instanceof UnreadableMedia)) return undefined;
   }
   lengths.set(file, { mtime, d });
   return d;

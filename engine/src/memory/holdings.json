@@ -1,0 +1,16 @@
+[
+  { "pool": 512, "left": 512, "all": [] },
+  { "pool": 0, "left": 0, "all": [{ "pid": 1, "what": "window", "mib": 50, "at": 1 }] },
+  {
+    "pool": 512,
+    "left": 210,
+    "all": [
+      { "pid": 1, "what": "window", "mib": 1200, "later": 100, "at": 1 },
+      { "pid": 2, "what": "window", "mib": 500, "at": 1 },
+      { "pid": 3, "what": "node", "mib": 100, "at": 1 },
+      { "pid": 4, "what": "engine", "mib": 188, "later": 50, "at": 1 }
+    ]
+  },
+  { "pool": 32, "left": 0, "all": [{ "pid": 1, "what": "engine", "mib": 33, "at": 1 }] },
+  { "pool": 64, "left": 64, "all": [{ "pid": 1, "what": "engine", "mib": 80, "later": 80, "at": 1 }] }
+]
