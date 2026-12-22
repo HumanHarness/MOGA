@@ -1466,42 +1466,6 @@ fn cache_window(film: i64, end: i64, fps: f64, view: Option<[f64; 2]>) -> std::o
     from..end.min(from + 256)
 }
 
-/// How many layouts one draw may find without a page while it looks for the next to ask for: more than the one frame
-/// the playhead moves, so a page inside a longer scene is still found ahead of time.
-// sched: exempt a count of layouts, not a resource held here
-const BARE_LAYOUTS: usize = 4;
-
-/// Asks for the pages of the next film frame that lacks them, laid out as it will be drawn.
-fn ask_ahead(
-    pages: &mut crate::pages::Pages,
-    session: &mut Session,
-    plan: &crate::pages::Plan,
-    origin: &str,
-    (rate, ends, view, placed): (RateIn, i64, (u32, u32), Option<Placed>),
-    persistent: bool,
-    kept: impl Fn(i64) -> bool,
-) {
-    if !pages.available() {
-        return;
-    }
-    for _ in 0..BARE_LAYOUTS {
-        let Some(f) = pages.upcoming(plan, ends, persistent, &kept) else {
-            return;
-        };
-        let Ok(mut next) = session.frame_at(At { frame: f, rate }) else {
-            return;
-        };
-        lay_out(&mut next, view, placed);
-        let jobs = session.painter.layout_only(&next).outside;
-        if !jobs.is_empty() {
-            let persistent = persistent && plan.eligible(&jobs);
-            pages.want(origin, Handed::preview(&jobs), f, true, false, persistent);
-            return;
-        }
-        pages.bare(f);
-    }
-}
-
 fn image_frame(t: f64, fps: f64, frames: Option<i64>) -> i64 {
     let frame = (t * fps + 1e-6).floor() as i64;
     frames.map_or(frame, |count| frame.min((count - 1).max(0)))
@@ -1836,31 +1800,6 @@ impl GpuRenderer for Stage {
             frame: film,
             rate: *rate,
         };
-        let view = (width, height);
-        let (placed, seen) = (self.placed, self.seen_n);
-        if let Some(pages) = &mut self.pages {
-            let more = pages.follow(film, self.playback.playing());
-            if pages.arrived(film) {
-                self.last = None;
-            }
-            // at once, not at the next film frame: how pages catch up after a jump or a slow answer
-            if more {
-                let kept = |f: i64| {
-                    self.cache
-                        .as_ref()
-                        .is_some_and(|c| c.holds_place(place_of(f, view, placed, seen)))
-                };
-                ask_ahead(
-                    pages,
-                    session,
-                    &self.page_plan,
-                    &self.origin,
-                    (*rate, ends, view, placed),
-                    persistent,
-                    kept,
-                );
-            }
-        }
         if self.playback.playing() {
             // a display frame in the film frame shown: kept on screen, nothing drawn or presented; drawn again
             // only where NSH cannot keep one
@@ -1995,18 +1934,32 @@ impl GpuRenderer for Stage {
             && pages.available()
         {
             let playing = self.playback.playing();
-            if playing {
-                let kept = |f: i64| cache.holds_place(place_of(f, view, placed, seen));
-                ask_ahead(
-                    pages,
-                    session,
-                    &self.page_plan,
+            if playing
+                && film + 1 < ends
+                && self.page_plan.includes(film + 1)
+                && !cache.holds_place(place_of(
+                    film + 1,
+                    (width, height),
+                    self.placed,
+                    self.seen_n,
+                ))
+                && let Ok(mut next) = session.frame_at(At {
+                    frame: film + 1,
+                    rate: *rate,
+                })
+            {
+                lay_out(&mut next, (width, height), self.placed);
+                let jobs = session.painter.layout_only(&next).outside;
+                pages.want(
                     &self.origin,
-                    (*rate, ends, view, placed),
-                    persistent,
-                    kept,
+                    Handed::preview(&jobs),
+                    film + 1,
+                    true,
+                    false,
+                    persistent && self.page_plan.eligible(&jobs),
                 );
-            } else if let Some(prims) = &prims
+            } else if !playing
+                && let Some(prims) = &prims
                 && !prims.outside.is_empty()
             {
                 let wanted = session.handed.borrow_mut().take_wanted();

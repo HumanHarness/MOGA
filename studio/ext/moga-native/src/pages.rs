@@ -6,10 +6,9 @@
 //!
 //! Never waited for, as on the web: a frame is drawn with the page frames that have come, and drawn again when the
 //! ones it lacked land. One ask is out at a time, on a thread of its own, so the render thread never blocks on the
-//! server; playing, the pages are asked for ahead of the playhead ([`AHEAD`]), the first film frame lacking them
-//! first, so a page is loaded and drawn before its first frame is due.
+//! server; playing, the pages are asked for the next film frame, so they land in time to be shown with it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
@@ -28,11 +27,6 @@ const RESTING_BUDGET: u64 = 120;
 /// How many times a still frame asks again for pages that have not given its frame yet (a page still loading): then
 /// it shows what came, as the web's engine page does.
 const STILL_TRIES: u32 = 100;
-
-/// How many film frames past the playhead pages are asked for, playing. A page's first answer takes the browser's
-/// start and the page's load (650 ms on a Mac mini, 20 frames at 30 fps), so they start well before it is shown.
-// sched: ahead via ledger
-const AHEAD: i64 = 256;
 
 /// One page frame as the page server drew it: RGBA, straight alpha.
 struct Page {
@@ -75,14 +69,6 @@ impl Delivery {
     fn matches(&self, generation: u64, film: i64, wanted: &[Wanted]) -> bool {
         let d = &self.demand;
         generation == d.generation && film == d.film && same(&d.wanted, wanted)
-    }
-
-    /// every page came at its frame, whether or not a version says it may be kept
-    fn whole(&self) -> bool {
-        self.demand
-            .wanted
-            .iter()
-            .all(|w| self.pages.iter().any(|p| exact(p, w)))
     }
 
     fn complete(&self) -> bool {
@@ -217,17 +203,6 @@ pub(crate) struct Pages {
     wake: Option<GpuWaker>,
     waiting: Option<std::sync::Arc<moga_gpu::memory::RoomWake>>,
     generation: u64,
-    /// whole answers for film frames past the playhead, each holding its charge until it is shown or dropped
-    ahead: BTreeMap<i64, Delivery>,
-    /// film frames past the playhead whose layout has no page
-    bare: HashSet<i64>,
-    playhead: i64,
-    /// the playhead jumped to the frame it is at: that frame was never asked for ahead
-    landed: bool,
-    /// answers in a row that lacked a page
-    lacking: u32,
-    /// the page server names no version for a page (it reads the network or the clock): none is asked for early
-    live: bool,
     ready: Option<Delivery>,
     held: Option<Demand>,
     folders: HashMap<String, u128>,
@@ -272,12 +247,6 @@ impl Pages {
             wake,
             waiting: None,
             generation: 0,
-            ahead: BTreeMap::new(),
-            bare: HashSet::new(),
-            playhead: i64::MAX,
-            landed: true,
-            lacking: 0,
-            live: false,
             ready: None,
             held: None,
             folders: Default::default(),
@@ -348,98 +317,6 @@ impl Pages {
         }
     }
 
-    /// Moves to the film frame due now: what is behind it is dropped, and what came for it is made ready. True when
-    /// an answer came that leaves another to ask for at once: the next frame, or the same one from a page that is
-    /// still loading or drawing (it goes on only while it is asked, `Cef::pump`, for the ask's whole budget).
-    pub(crate) fn follow(&mut self, film: i64, playing: bool) -> bool {
-        // a film played round again starts over without a seek
-        if !playing || film < self.playhead {
-            self.ahead.clear();
-            self.bare.clear();
-            self.landed = true;
-        } else if film > self.playhead {
-            self.landed = false;
-        }
-        self.playhead = film;
-        if !playing {
-            return false;
-        }
-        self.ahead.retain(|&f, _| f >= film);
-        self.bare.retain(|&f| f >= film);
-        let mut more = false;
-        if let Some(answer) = self.ready.take()
-            && !answer.demand.idle
-        {
-            let target = answer.demand.film;
-            if answer.whole() {
-                self.lacking = 0;
-                self.live |= !answer.complete();
-                more = !self.live;
-            } else {
-                self.lacking = self.lacking.saturating_add(1);
-                more = self.lacking < STILL_TRIES;
-            }
-            if target > film && answer.complete() {
-                self.ahead.insert(target, answer);
-            } else if target >= film {
-                self.ready = Some(answer);
-            }
-        }
-        // the clips come first: the farthest pages give their room back, asked for again once there is some. The
-        // next frame's stays, as it is what the person is about to see.
-        let ledger = Ledger::shared();
-        while self
-            .ahead
-            .last_key_value()
-            .is_some_and(|(&f, _)| f > film + 1)
-            && !ledger.room_beside(Class::Ahead, 0)
-        {
-            self.ahead.pop_last();
-        }
-        if let Some(answer) = self.ahead.remove(&film) {
-            self.ready = Some(answer);
-        }
-        more
-    }
-
-    /// The next film frame to ask pages for, playing: the first within [`AHEAD`] that has neither its pages nor a
-    /// kept picture (`kept`). Pages no version names stay one frame ahead, as nothing says they are still right.
-    pub(crate) fn upcoming(
-        &mut self,
-        plan: &Plan,
-        ends: i64,
-        persistent: bool,
-        kept: impl Fn(i64) -> bool,
-    ) -> Option<i64> {
-        let film = self.playhead;
-        let from = if self.landed { film } else { film + 1 };
-        let window = if persistent && !self.live && !plan.sources.is_empty() {
-            AHEAD
-        } else {
-            1
-        };
-        (from..ends.min(film + 1 + window))
-            .find(|&f| plan.includes(f) && !self.bare.contains(&f) && !self.has(f) && !kept(f))
-    }
-
-    fn has(&self, film: i64) -> bool {
-        let shown = self.held.as_ref().is_some_and(|d| d.film == film);
-        let came = |r: &Delivery| r.demand.film == film && r.whole();
-        shown || self.ahead.contains_key(&film) || self.ready.as_ref().is_some_and(came)
-    }
-
-    /// Pages came for the film frame shown, which was drawn without them.
-    pub(crate) fn arrived(&self, film: i64) -> bool {
-        self.ready.as_ref().is_some_and(|r| {
-            !r.demand.idle && r.demand.film == film && r.pages.iter().any(|p| p.frame >= 0)
-        })
-    }
-
-    /// The layout of film frame `film` has no page.
-    pub(crate) fn bare(&mut self, film: i64) {
-        self.bare.insert(film);
-    }
-
     /// Bind a delivery to the actual layout before the renderer can upload any pixels.
     pub(crate) fn install(
         &mut self,
@@ -503,14 +380,7 @@ impl Pages {
             }
         }
         let ledger = Ledger::shared();
-        let ahead = playing && film > self.playhead + 1;
-        let class = if idle {
-            Class::Later
-        } else if ahead {
-            Class::Ahead
-        } else {
-            Class::Now
-        };
+        let class = if idle { Class::Later } else { Class::Now };
         let Some(bytes) = wanted.iter().try_fold(0u64, |sum, w| {
             sum.checked_add((w.width as u64 * w.height as u64).checked_mul(8)?)
         }) else {
@@ -518,15 +388,6 @@ impl Pages {
         };
         if bytes == 0 || bytes > ledger.budget() {
             return;
-        }
-        if ahead {
-            let used: u64 = self.ahead.values().map(|r| r.demand._charge.bytes()).sum();
-            if !persistent
-                || !ledger.room_beside(class, bytes)
-                || used.saturating_add(bytes) > ledger.budget() / moga_gpu::frame_cache::HEADROOM
-            {
-                return;
-            }
         }
         // A live request supersedes an idle reservation, including its wake.
         self.waiting = None;
@@ -596,12 +457,6 @@ impl Pages {
     pub(crate) fn cancel(&mut self) {
         self.waiting = None;
         self.generation = self.generation.wrapping_add(1);
-        self.ahead.clear();
-        self.bare.clear();
-        self.playhead = i64::MAX;
-        self.landed = true;
-        self.lacking = 0;
-        self.live = false;
         self.ready = None;
         self.held = None;
         self.cursor = None;
@@ -899,130 +754,6 @@ mod tests {
             assert_eq!(pages.install(&mut handed, 90, &wanted, true), accept);
             assert_eq!(ledger.used(), 0);
         }
-    }
-
-    /// The pages of one run answered in order, as the page server would.
-    fn answered(pages: &mut Pages, ledger: &std::sync::Arc<Ledger>, film: i64, now: i64) -> bool {
-        let mut r = demand_pair(ledger);
-        r.demand.film = film;
-        r.demand.generation = pages.generation;
-        pages.ready = Some(r);
-        pages.follow(now, true)
-    }
-
-    fn run_of(range: std::ops::Range<i64>) -> Plan {
-        Plan {
-            ranges: std::iter::once(range).collect(),
-            sources: vec!["media/a.html".into()],
-        }
-    }
-
-    #[test]
-    fn pages_are_ready_before_their_first_frame_and_dropped_on_a_seek() {
-        let ledger = std::sync::Arc::new(Ledger::new(1024));
-        let mut pages = Pages::new(None).unwrap();
-        let plan = run_of(90..95);
-        pages.follow(2, true);
-        assert_eq!(pages.upcoming(&plan, 100, false, |_| false), None);
-        for n in 90..95 {
-            assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(n));
-            assert!(answered(&mut pages, &ledger, n, n - 88));
-        }
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), None);
-        let layout = demand_pair(&ledger).demand.wanted;
-        for n in 90..93 {
-            pages.follow(n, true);
-            assert!(pages.arrived(n));
-            assert!(pages.install(&mut Handed::default(), n, &layout, false));
-        }
-        assert_eq!(pages.ahead.len(), 2);
-        pages.cancel();
-        assert!(!pages.arrived(93));
-        assert_eq!(ledger.used(), 0);
-        // a jump into the run asks for the frame it lands on, while it is shown
-        pages.follow(91, true);
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(91));
-        pages.follow(92, true);
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(93));
-        pages.cancel();
-        pages.follow(91, true);
-        assert!(answered(&mut pages, &ledger, 91, 91));
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(92));
-    }
-
-    #[test]
-    fn a_page_a_picture_behind_is_asked_again_for_the_same_frame() {
-        let ledger = std::sync::Arc::new(Ledger::new(1024));
-        let mut pages = Pages::new(None).unwrap();
-        let plan = run_of(90..95);
-        pages.follow(85, true);
-        for n in 0..STILL_TRIES + 2 {
-            assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(90));
-            let mut r = demand_pair(&ledger);
-            r.demand.film = 90;
-            r.pages[1].frame = -1;
-            r.pages[1].version = None;
-            pages.ready = Some(r);
-            // a page that never comes is asked once a film frame, not as fast as it answers
-            assert_eq!(pages.follow(85, true), n + 1 < STILL_TRIES);
-        }
-        assert!(answered(&mut pages, &ledger, 90, 85));
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(91));
-    }
-
-    #[test]
-    fn no_page_frame_is_passed_over() {
-        let ledger = std::sync::Arc::new(Ledger::new(1024));
-        let mut pages = Pages::new(None).unwrap();
-        let plan = run_of(90..95);
-        pages.follow(80, true);
-        for n in [90, 91, 92] {
-            answered(&mut pages, &ledger, n, 80);
-        }
-        // the ledger took one back while the next was drawn
-        pages.ahead.pop_last();
-        answered(&mut pages, &ledger, 93, 80);
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(92));
-        // a kept picture given up again needs its page after all
-        assert_eq!(pages.upcoming(&plan, 100, true, |f| f == 92), Some(94));
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(92));
-        // a layout with no page is not asked for twice
-        pages.bare(92);
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(94));
-        // played round again without a seek
-        pages.follow(94, true);
-        pages.follow(0, true);
-        assert_eq!(ledger.used(), 0);
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(90));
-    }
-
-    #[test]
-    fn pages_with_no_version_are_kept_for_the_very_next_frame() {
-        let ledger = std::sync::Arc::new(Ledger::new(1024));
-        let mut pages = Pages::new(None).unwrap();
-        let plan = Plan {
-            sources: vec![],
-            ..run_of(90..95)
-        };
-        pages.follow(88, true);
-        pages.follow(89, true);
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), Some(90));
-        let mut r = demand_pair(&ledger);
-        r.demand.film = 90;
-        r.demand.persistent = false;
-        let layout = r.demand.wanted.clone();
-        pages.generation = r.demand.generation;
-        pages.ready = Some(r);
-        // whole, but nothing says it may be kept: no other is asked for until the playhead moves
-        assert!(!pages.follow(89, true));
-        assert!(pages.live);
-        assert_eq!(pages.upcoming(&plan, 100, true, |_| false), None);
-        pages.follow(90, true);
-        assert!(pages.arrived(90));
-        let mut handed = Handed::default();
-        assert!(!pages.install(&mut handed, 90, &layout, false));
-        assert!(pages.ready.is_none());
-        assert_eq!(ledger.used(), 0);
     }
 
     #[test]
