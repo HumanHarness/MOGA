@@ -369,6 +369,7 @@ test/project-now.test.ts
 test/project-open-rpc.test.ts
 test/project-packages.test.ts
 test/project-settings-rpc.test.ts
+test/project-tabs-monkey.test.ts
 test/projects.test.ts
 test/provider-setup.test.ts
 test/providers.test.ts
@@ -491,6 +492,7 @@ test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
 test/tsx-migrate.test.ts
 test/tsx-move-base.test.ts
+test/tsx-move-origin.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts
@@ -506,6 +508,7 @@ test/tsx-review.test.ts
 test/tsx-speed.test.ts
 test/tsx-steps.test.ts
 test/tsx-sync-monkey.test.ts
+test/tsx-tab-title.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts
 test/tsx-track-ops.test.ts

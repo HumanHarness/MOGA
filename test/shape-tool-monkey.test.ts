@@ -11,7 +11,8 @@ import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { tsxBoxesAt } from '../ops/tsx-compile.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { shapeEdit, type ShapeDraft } from '../studio/features/shape-gesture.ts';
+import { operationBody } from '../studio/operation-client.ts';
+import { renamedShape, shapeEdit, type ShapeDraft } from '../studio/features/shape-gesture.ts';
 import { tmpProject } from './helpers.ts';
 import { pick } from './monkey/catalogue.ts';
 import { random } from './monkey/project.ts';
@@ -63,12 +64,12 @@ test(`preview shapes and undo, seed ${seed}`, async (t) => {
       const before = fs.readFileSync(abs, 'utf8');
       switch (action) {
         case 'draw':
-          draft = { file, tag: selected, start: 1, x: 110, y: 55, bounds: { x: 130, y: 80, w: 40, h: 50 } };
+          draft = { file, origin: 'shapes', tag: selected, start: 1, x: 110, y: 55, bounds: { x: 130, y: 80, w: 40, h: 50 } };
           break;
         case 'cancel':
         case 'commit': {
           if (action === 'cancel') draft = null;
-          const write = shapeEdit(draft, file, read(), defaultPen);
+          const write = shapeEdit(draft, file, 'shapes', read(), defaultPen);
           draft = null;
           if (write) await registry.run('write_tsx_nodes', { path: file, ...write }, ctx);
           if (action === 'commit') {
@@ -116,4 +117,33 @@ test(`preview shapes and undo, seed ${seed}`, async (t) => {
   } catch (cause) {
     throw new Error(`SEED=${seed} STEPS=${steps} after ${trace.join(' ')}`, { cause });
   }
+});
+
+test('a drag follows the renamed composition and never writes to the file reusing its path', async (t) => {
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  const http = { ...ctx, surface: 'http' as const };
+  const file = 'compositions/shapes.tsx';
+  const moved = 'compositions/intro.tsx';
+  const source = (name: string) => fs.readFileSync(path.join(dir, name), 'utf8');
+  const identity = async (path: string) => {
+    const read = await registry.run('read_tsx', { path }, http);
+    assert.ok(read && typeof read === 'object' && 'origin' in read && typeof read.origin === 'string');
+    return read.origin;
+  };
+  await registry.run('new_composition', { name: 'shapes', tsx: true }, ctx);
+  const origin = await identity(file);
+  const pressed: ShapeDraft = { file, origin, tag: 'Ellipse', start: 0, x: 10, y: 10, bounds: { x: 30, y: 30, w: 40, h: 40 } };
+  await registry.run('rename', { kind: 'composition', from: 'shapes', to: 'intro' }, ctx);
+  await registry.run('new_composition', { name: 'shapes', tsx: true }, ctx);
+  const replacement = source(file);
+  const tree = parseTsx(source(moved));
+  assert.equal(shapeEdit(pressed, file, await identity(file), parseTsx(replacement), defaultPen), null);
+  assert.equal(shapeEdit(renamedShape(null, file, moved), moved, origin, tree, defaultPen), null);
+  const edit = shapeEdit(renamedShape(pressed, file, moved), moved, await identity(moved), tree, defaultPen);
+  assert.ok(edit);
+  await registry.run('write_tsx_nodes', operationBody('write_tsx_nodes', { path: moved, ifOrigin: origin, ...edit }), http);
+  assert.match(source(moved), /<Ellipse\b/);
+  assert.equal(source(file), replacement);
 });

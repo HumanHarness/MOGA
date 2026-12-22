@@ -5,6 +5,7 @@ import type { MirrorTab as Tab } from '../web/test/mirror-api.ts';
 // tab's mirror wrote its older copy over the first's edit. Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { op, openText } from './web-composition.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -54,11 +55,6 @@ after(async () => {
 });
 
 const started = (page: Page) => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 60_000 });
-const op = (page: Page, name: string, input: object) =>
-  page.evaluate(
-    async ([n, i]) => (await fetch(`/api/ops/${n}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(i) })).json(),
-    [name, input] as const,
-  ) as Promise<{ ok: boolean; applied?: boolean; result: any; error?: string }>;
 // the composition both tabs edit, in TSX, with a text each tab changes
 const TABS = 'compositions/tabs.tsx';
 const SOURCE = `export default (
@@ -70,7 +66,7 @@ const SOURCE = `export default (
 );
 `;
 /** A tab sets the text of one of the composition's texts. */
-const say = (page: Page, element: string, text: string) => op(page, 'set_tsx_attr', { path: TABS, element, attr: 'text', value: JSON.stringify(text) });
+const say = async (page: Page, element: string, text: string) => (await openText(page, TABS)).say(element, text);
 /** The composition's source as a tab has it. */
 const source = async (page: Page) => (await op(page, 'read_tsx', { path: TABS })).result?.text as string | undefined;
 
@@ -142,9 +138,11 @@ test('two tabs: each hears the other, and edits made at once in both survive a r
   // b read the project from storage after a's mirror (every second)
   await a.waitForTimeout(1500);
   // b has the project in memory
-  assert.ok(await source(b));
+  const { say: sayA } = await openText(a, TABS);
+  const { text, say: sayB } = await openText(b, TABS);
+  assert.ok(text);
   // a's edit reaches b without a reload
-  assert.ok((await say(a, 'heard', 'from a')).ok, 'a writes');
+  assert.ok((await sayA('heard', 'from a')).ok, 'a writes');
   // Poll the resolved operation result. A promise itself is truthy to waitForFunction.
   async function received(check: () => Promise<boolean>, message: string) {
     const until = Date.now() + 10_000;
@@ -161,7 +159,7 @@ test('two tabs: each hears the other, and edits made at once in both survive a r
     return result.some((c: { id: string; tree?: unknown }) => c.id === named.result.id && !('tree' in c));
   }, 'b received the snapshot');
   // both at once, before either mirror runs: different elements of one composition
-  const [ra, rb] = await Promise.all([say(a, 'one', 'a'), say(b, 'two', 'b')]);
+  const [ra, rb] = await Promise.all([sayA('one', 'a'), sayB('two', 'b')]);
   assert.ok(ra.ok && rb.ok, JSON.stringify([ra, rb]));
   await a.waitForTimeout(4000);
   for (const p of [a, b]) {
@@ -479,4 +477,24 @@ test('two tabs add, edit, rename and delete files across repeated closes', { ski
     await page.close();
     assert.equal(context.pages().length, 0);
   }
+});
+
+test('an edit needs the identity read from the tab and cannot follow a reused path', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(base);
+  await started(page);
+  const create = () => op(page, 'put_composition', { name: 'tabs', tsx: SOURCE });
+  assert.ok((await create()).ok);
+  const original = await openText(page, TABS);
+  const missing = await op(page, 'set_tsx_attr', { path: TABS, element: 'one', attr: 'text', value: '"unguarded"' });
+  assert.equal(missing.code, 'tsx/identity');
+  assert.equal(await source(page), original.text);
+  assert.ok((await op(page, 'delete_composition', { name: 'tabs' })).ok);
+  assert.ok((await create()).ok);
+  const replacement = await openText(page, TABS);
+  assert.equal((await original.say('one', 'stale')).code, 'timeline/changed');
+  assert.equal(await source(page), replacement.text);
+  assert.ok((await replacement.say('one', 'current')).ok);
+  assert.match((await source(page))!, /current/);
 });
