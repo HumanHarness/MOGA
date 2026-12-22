@@ -458,9 +458,10 @@ jobs:
       # see the Studio's code
       - name: nsh check (Studio)
         working-directory: studio
-        # it checks moga-native too, whose font and sound crates need fontconfig and ALSA (Wayland is opened at run time)
+        # it checks moga-native too, whose font and sound crates need fontconfig and ALSA (Wayland is opened at run time);
+        # its stage tests below draw on lavapipe
         run: |
-          sh ../scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config
+          sh ../scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev libasound2-dev pkg-config
           nsh check
       - name: Test native stage playback and cleanup
         run: cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage::tests -- --test-threads=1

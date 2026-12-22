@@ -303,26 +303,29 @@ impl FrameCache {
         self.reuse_cost.is_some_and(|reuse| cost < reuse)
     }
 
-    /// Give a resident frame skipped under backpressure one more turn per idle tick.
+    /// Gives a resident frame whose write was put off one more turn, and answers whether to come back at the next idle
+    /// tick. False with writes still put off: the cache wakes the host ([`FrameCache::pause_reads`]) once one can go.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn maintain(&mut self, gpu: &Renderer) -> bool {
         let Some(d) = &mut self.disk else {
             return false;
         };
         d.settle();
-        if let Some(key) = d.retry.iter().next().copied() {
-            if let Some(k) = self.kept.get(&key) {
-                if disk::Disk::write_bytes(k.texture.width(), k.texture.height())
-                    > self.ledger.budget()
-                {
-                    return false;
-                }
-                d.keep(gpu, key, &k.texture);
-            } else {
-                d.retry.remove(&key);
-            }
+        if d.write_waits() {
+            return false;
         }
-        !d.retry.is_empty() && !d.wakes_for_reads()
+        while let Some(key) = d.retry.iter().next().copied() {
+            let Some(k) = self.kept.get(&key) else {
+                d.retry.remove(&key);
+                continue;
+            };
+            d.keep(gpu, key, &k.texture);
+            if d.retry.contains(&key) && d.rest(k.texture.width(), k.texture.height()) {
+                return false;
+            }
+            break;
+        }
+        !d.retry.is_empty()
     }
 
     #[cfg(not(target_arch = "wasm32"))]

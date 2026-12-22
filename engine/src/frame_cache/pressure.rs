@@ -419,7 +419,6 @@ fn a_loop_preserves_its_start_instead_of_reading_the_entire_film_again() {
 }
 
 #[test]
-#[ignore = "needs a GPU adapter"]
 fn retiring_a_blocked_read_releases_every_grant_without_upload() {
     use std::sync::{Mutex, mpsc};
     use std::time::{Duration, Instant};
@@ -851,4 +850,270 @@ fn an_already_verified_cheap_draw_needs_no_second_texture_or_write() {
     assert!(!c.holds_place(place));
     assert_eq!(c.stats().disk.readbacks, 0);
     assert_eq!(c.stats().disk.uploaded, 0);
+}
+
+/// A paused host draws only when `maintain` asks for another turn or the cache wakes it. Returns the turns it took.
+fn rest(cache: &mut FrameCache, gpu: &Renderer, woken: &std::sync::mpsc::Receiver<()>) -> usize {
+    use std::time::Duration;
+    let mut turns = 0;
+    while turns < 100 {
+        turns += 1;
+        cache.tend(gpu);
+        if !cache.maintain(gpu) && woken.recv_timeout(Duration::from_millis(300)).is_err() {
+            break;
+        }
+    }
+    turns
+}
+
+#[test]
+fn a_paused_view_short_of_memory_rests_until_a_deferred_write_fits() {
+    use std::sync::mpsc::channel;
+    // the room comes back as a charge given back, or as a larger budget
+    for grow in [false, true] {
+        let store = Arc::new(TestStore::default());
+        let mut cache = with_disk(&store);
+        let ledger = cache.ledger.clone();
+        let full = ledger.budget();
+        let mut gpu = renderer();
+        let mut painter = crate::Painter::new(false);
+        let (tx, woken) = channel();
+        cache.pause_reads(Some(7), move || {
+            let _ = tx.send(());
+        });
+        cache.playhead(0, 0);
+        // the frame fits, the copy that would write it does not
+        let tight = 2 * disk::Disk::write_bytes(16, 8);
+        let mut block = Some(ledger.charge(Class::Now, tight - tight / HEADROOM - 512));
+        ledger.set_budget(tight);
+        at_place(
+            &mut cache,
+            &mut gpu,
+            &mut painter,
+            &frame("#ff0000", None),
+            SEVEN,
+        );
+        assert!(cache.holds_place(SEVEN));
+        assert_eq!(cache.stats().disk.deferred, 1);
+        let turns = rest(&mut cache, &gpu, &woken);
+        assert!(turns <= 2, "{turns} draws at rest with nothing to do");
+        assert_eq!(cache.stats().disk.written, 0);
+        if grow {
+            ledger.set_budget(full);
+        } else {
+            block.take();
+        }
+        let turns = rest(&mut cache, &gpu, &woken);
+        assert!(turns <= 4, "{turns} draws to write one frame");
+        while cache.stats().disk.pending_writes > 0 {
+            assert!(cache.disk.as_mut().unwrap().wait_for_write());
+        }
+        assert_eq!(cache.stats().disk.written, 1);
+        assert_eq!(cache.stats().disk.deferred, 0);
+        drop(cache);
+        drop(block);
+        assert_eq!(ledger.used(), 0);
+    }
+}
+
+#[test]
+fn a_full_write_queue_wakes_a_paused_view_when_a_write_ends() {
+    use std::sync::{Mutex, mpsc::channel};
+    use std::time::Duration;
+    struct Held(Mutex<std::sync::mpsc::Receiver<()>>, TestStore);
+    impl disk::Store for Held {
+        fn get(&self, name: &str) -> Option<Vec<u8>> {
+            self.1.get(name)
+        }
+        fn put(&self, name: &str, bytes: &[u8]) -> bool {
+            let _ = self.0.lock().unwrap().recv_timeout(Duration::from_secs(5));
+            self.1.put(name, bytes)
+        }
+    }
+    let (go, held) = channel();
+    let store = Arc::new(Held(Mutex::new(held), TestStore::default()));
+    let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+    cache.keep_on_disk(store.clone(), "a");
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let (tx, woken) = channel();
+    cache.pause_reads(Some(7), move || {
+        let _ = tx.send(());
+    });
+    cache.playhead(0, 15);
+    let red = frame("#ff0000", None);
+    for film in 0..disk::IN_FLIGHT as i64 + 2 {
+        let place = Place {
+            at: film as u64,
+            film,
+        };
+        at_place(&mut cache, &mut gpu, &mut painter, &red, place);
+    }
+    assert_eq!(cache.stats().disk.deferred, 2);
+    let turns = rest(&mut cache, &gpu, &woken);
+    assert!(
+        turns <= 2,
+        "{turns} draws while every write waits on the store"
+    );
+    for _ in 0..disk::IN_FLIGHT + 2 {
+        go.send(()).unwrap();
+    }
+    let turns = rest(&mut cache, &gpu, &woken);
+    assert!(turns < 12, "{turns} draws for two writes");
+    assert_eq!(cache.stats().disk.deferred, 0);
+    while cache.stats().disk.pending_writes > 0 {
+        assert!(cache.disk.as_mut().unwrap().wait_for_write());
+    }
+    assert_eq!(store.1.0.lock().unwrap().len(), disk::IN_FLIGHT + 2);
+}
+
+/// Seeks, plays, pauses, edits, a changing budget and a slow store in a fixed random order. Every picture is the one of
+/// its film frame and edit; at rest the view stops drawing, short of memory or not, and with room again every write
+/// put off is made.
+#[test]
+fn rest_and_pressure_seed_2386() {
+    use std::sync::{Mutex, mpsc::channel};
+    use std::time::Duration;
+    #[derive(Default)]
+    struct Slow(TestStore, Mutex<u32>);
+    impl disk::Store for Slow {
+        fn get(&self, name: &str) -> Option<Vec<u8>> {
+            self.0.get(name)
+        }
+        fn put(&self, name: &str, bytes: &[u8]) -> bool {
+            let n = {
+                let mut n = self.1.lock().unwrap();
+                *n += 1;
+                *n
+            };
+            // every fifth write is slow and every seventh fails
+            if n % 5 == 0 {
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            n % 7 != 0 && self.0.put(name, bytes)
+        }
+    }
+    const FILM: i64 = 40;
+    let mut seed = 2386u32;
+    let mut random = |n: u32| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 16) % n
+    };
+    let store = Arc::new(Slow::default());
+    let ledger = Arc::new(Ledger::new(1 << 16));
+    let mut cache = FrameCache::new(ledger.clone());
+    cache.keep_on_disk(store, "a");
+    cache.verify_writes();
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let size = (16, 8, gpu.target(16, 8).format());
+    let (tx, woken) = channel();
+    let (mut film, mut playing, mut edit, mut block) = (0i64, false, 0u32, None);
+    let place = |film: i64| Place {
+        at: film as u64,
+        film,
+    };
+    let mut seen = [false; 8];
+    let mut expected = HashMap::new();
+    // as the stage's `PausedRead`: a wake does not ask again for what the pause asked for
+    let mut asked = None;
+    for step in 0..400 {
+        let op = random(8) as usize;
+        seen[op] = true;
+        match op {
+            0 => film = i64::from(random(FILM as u32)),
+            1 => playing = true,
+            2 => playing = false,
+            3 => {
+                edit = random(4);
+                cache.set_edit(u128::from(edit), |_| true);
+            }
+            4 => ledger.set_budget(u64::from(random(24)) * 1024),
+            5 => ledger.set_budget(1 << 16),
+            6 => {
+                drop(block.take());
+                block = Some(ledger.charge(Class::Now, u64::from(random(60)) * 1024));
+            }
+            _ => block = None,
+        }
+        let mut turn = |cache: &mut FrameCache, film: i64, playing: bool| {
+            let tx = tx.clone();
+            let paused = (!playing).then(|| cache.place_key(place(film)));
+            cache.pause_reads(paused, move || {
+                let _ = tx.send(());
+            });
+            cache.playhead(film, (film + 15).min(FILM - 1));
+            cache.give_way();
+            cache.tend(&gpu);
+            let colour = format!("#{:02x}{:02x}80", film * 6, edit * 60);
+            let picture = frame(&colour, None);
+            let want = expected
+                .entry((film, edit))
+                .or_insert_with(|| {
+                    let mut plain = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+                    at_place(&mut plain, &mut gpu, &mut painter, &picture, place(film)).1
+                })
+                .clone();
+            let (hit, px) = at_place(cache, &mut gpu, &mut painter, &picture, place(film));
+            assert_eq!(
+                px, want,
+                "seed 2386 step {step} op {op} film {film} hit {hit}"
+            );
+            if paused.is_none() || paused != asked {
+                for f in film..(film + 15).min(FILM) {
+                    cache.want(place(f), size);
+                }
+            }
+            asked = paused;
+            !playing && cache.maintain(&gpu)
+        };
+        if playing {
+            turn(&mut cache, film, true);
+            film = (film + 1) % FILM;
+            continue;
+        }
+        let mut turns = 0;
+        loop {
+            turns += 1;
+            assert!(turns < 200, "seed 2386 step {step} op {op}: never rests");
+            while woken.try_recv().is_ok() {}
+            if !turn(&mut cache, film, false)
+                && woken.recv_timeout(Duration::from_millis(40)).is_err()
+            {
+                break;
+            }
+        }
+        if block.is_none() && ledger.budget() == 1 << 16 {
+            let d = cache.stats().disk;
+            assert_eq!(d.deferred, 0, "seed 2386 step {step} op {op}: {d:?}");
+        }
+    }
+    assert!(seen.into_iter().all(|op| op));
+    drop(cache);
+    drop(block);
+    assert_eq!(ledger.used(), 0);
+}
+
+/// Without a stamp nothing says which files a frame shows: it is neither written nor read, and a store in use is let go.
+#[test]
+fn a_frame_with_no_stamp_never_reaches_the_disk() {
+    let store = Arc::new(TestStore::default());
+    let slot = Arc::new(disk::DiskSlot::default());
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let red = frame("#ff0000", None);
+    let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+    slot.attach(&mut cache, || store.clone(), "");
+    at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+    assert!(cache.disk.is_none());
+    cache.clear();
+    slot.attach(&mut cache, || store.clone(), "a");
+    at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+    assert!(cache.disk.as_mut().unwrap().wait_for_write());
+    // the server stopped answering: what is drawn from here on is not known to be of any files
+    cache.clear();
+    slot.attach(&mut cache, || store.clone(), "");
+    at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
+    drop(cache);
+    assert_eq!(store.0.lock().unwrap().len(), 1);
 }

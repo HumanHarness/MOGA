@@ -327,7 +327,7 @@ With a disk store (#2385), the playhead and its upcoming half second stay in mem
 can replace a resident outside that window. Prefer a frame without a deferred write, then one just passed so the next loop can reuse the earlier frames. A pending write
 owns its copy independently of the resident. A deferred write owns no pixels and goes away with its resident.
 If the store stays slower than playback for longer than the window can absorb, some frames will need another pass.
-The stage keeps excluding Html frames. Exports never consult this cache.
+The stage does not keep frames that show an Html page. Exports never consult this cache.
 
 The reader queues up to 16 names including up to three charged reads. A jump outside the window, edit or stamp
 change retires old requests. An upload checks the current window again. Read grants cover the file and decoded
@@ -341,6 +341,11 @@ without holding any read bytes. Registering a one-shot wake rechecks admission, 
 during registration. A charge or set-aside released, or a budget increase, wakes the view once enough space
 returns. The reader also wakes it after posting a result. A new paused place, resume, edit, stamp change or
 close retires the wait. The host needs no periodic timer for reads.
+
+A write put off waits the same way: for the room its copy needs, or for the writer to finish one when all three are
+on their way. Asking again at every idle tick instead drew a paused view short of memory about 30 times a second for
+as long as the shortage lasted. Room that comes back and is gone again by the draw wakes the view at most eight times
+for one place; the write then waits for the next seek, edit or play.
 
 On a fresh process a simple draw gives the first estimate for nearby unknown keys. Probe the next frame
 before filling the queue. Compare read, decode and upload against the draw measured after taking in reads.

@@ -2207,8 +2207,105 @@ mod tests {
         peer.join().unwrap().unwrap();
     }
 
+    /// Rests a paused `size` view for `time` with room for its frame but not for the copy that writes it, drawing
+    /// only when the view is woken, by its own ticker too. Answers the draws, and the writes once the room is back.
+    fn rest_short_of_memory(size: (u32, u32), time: Duration) -> (usize, u64) {
+        use moga_gpu::memory::{Class, Ledger};
+        #[derive(Default)]
+        struct Empty;
+        impl Store for Empty {
+            fn get(&self, _: &str) -> Option<Vec<u8>> {
+                None
+            }
+            fn put(&self, _: &str, _: &[u8]) -> bool {
+                true
+            }
+        }
+        let (_, device, queue) =
+            pollster::block_on(moga_gpu::gpu::device(&wgpu::Instance::default(), None)).unwrap();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let gpu =
+            pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)).unwrap();
+        let raw = u64::from(size.0) * u64::from(size.1) * 4;
+        // a read takes three frames' room, a write five and more
+        let ledger = Arc::new(Ledger::new(raw * 16));
+        let (tx, rx) = channel();
+        let mut stage = Stage::new();
+        stage.mute = true;
+        stage.prepare(
+            &GpuContext::new(&device, &queue).with_waker(GpuWaker::new(move || {
+                let _ = tx.send(());
+            })),
+        );
+        let mut session = Session::new(false);
+        session.comp = format::compile(&format!(
+            r##"export default <Composition id="film" width={{{}}} height={{{}}} fps={{30}} duration={{1}}><Rect id="a" w={{8}} h={{4}} fill="#ffffff"/></Composition>;"##,
+            size.0, size.1
+        ))
+        .comp;
+        assert!(session.comp.is_some());
+        stage.shown = Some(Loaded {
+            session,
+            rate: RateIn { num: 30, den: 1 },
+            tracks: true,
+        });
+        stage.cache = Some(FrameCache::new(ledger.clone()));
+        stage.edited();
+        let cache = stage.cache.as_mut().unwrap();
+        cache.keep_on_disk(Arc::new(Empty), "short");
+        let view = gpu.target(size.0, size.1).create_view(&Default::default());
+        stage.gpu = Some((format, gpu));
+        let until = |stage: &mut Stage, end: Instant| {
+            let mut draws = 0;
+            loop {
+                let mut encoder = device.create_command_encoder(&Default::default());
+                let mut events = vec![];
+                stage.render(&mut GpuFrame::new(nsh_gpu::GpuFrameParts::new(
+                    &device,
+                    &queue,
+                    &view,
+                    format,
+                    size,
+                    1.,
+                    Duration::ZERO,
+                    &mut encoder,
+                    &mut events,
+                )));
+                queue.submit([encoder.finish()]);
+                assert!(!events.iter().any(|e| e.name.as_ref() == "error"));
+                draws += 1;
+                // the display draws a woken view once a frame
+                std::thread::sleep(Duration::from_millis(16));
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() || rx.recv_timeout(left).is_err() {
+                    return draws;
+                }
+                while rx.try_recv().is_ok() {}
+            }
+        };
+        let block = ledger.charge(Class::Now, raw * 12);
+        let draws = until(&mut stage, Instant::now() + time);
+        let stats = stage.cache.as_ref().unwrap().stats();
+        assert_eq!((stats.frames, stats.disk.written), (1, 0), "{stats:?}");
+        assert_eq!(stats.disk.deferred, 1, "{stats:?}");
+        drop(block);
+        until(&mut stage, Instant::now() + Duration::from_secs(2));
+        let stats = stage.cache.as_ref().unwrap().stats().disk;
+        assert_eq!(stats.deferred, 0);
+        drop(stage);
+        assert_eq!(ledger.used(), 0);
+        (draws, stats.written)
+    }
+
     #[test]
-    #[ignore = "needs a GPU adapter"]
+    fn a_paused_view_short_of_memory_rests() {
+        let (draws, written) = rest_short_of_memory((64, 32), Duration::from_secs(2));
+        // a few to take in the reads that missed, then none: one a tick would be about 60
+        assert!(draws < 24, "{draws} draws in two seconds");
+        assert_eq!(written, 1);
+    }
+
+    #[test]
     fn paused_read_resumes_after_pressure_without_another_request() {
         use moga_gpu::memory::{Class, Ledger};
         struct Saved;
