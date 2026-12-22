@@ -1,7 +1,8 @@
 // A project still in JSON is converted to TSX in the web version when it opens, as moga serve converts it
 // (ops/registry/convert-project.ts convertOnOpen; web/src/moga.ts contextOf). The tab's build is opened in Chromium with
 // a stand-in Studio: it writes a composition in JSON, the page loads again from what the tab kept, and the first
-// operation finds the composition in TSX, its JSON kept aside.
+// operation finds the composition in TSX, its JSON kept aside. The Studio asks for its list of projects first, which
+// reads none of the project's files: the conversion waits until they are there (issue #2413).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,14 +33,14 @@ const doc = {
     },
   ],
 };
-// the first load writes the composition in JSON; the next one only asks
+// the first load writes the composition in JSON; the next one only asks, the list of projects before the project
 fs.writeFileSync(
   path.join(app, 'nsh-start.0123456789abcdef.js'),
   `document.body.insertAdjacentHTML('beforeend', '<div class="nsh-root"></div>');
 const op = async (name, input) => (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
 globalThis.op = op;
 globalThis.standIn = localStorage.getItem('wrote')
-  ? op('read_tsx', {})
+  ? op('list_projects', {}).then(() => op('read_tsx', {}))
   : op('put_composition', { name: 'in-json', composition: ${JSON.stringify(doc)} }).then((r) => (localStorage.setItem('wrote', '1'), r));
 `,
 );
