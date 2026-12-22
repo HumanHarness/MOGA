@@ -1600,33 +1600,9 @@ fn shared_values(
 ) -> HashMap<String, Result<(u32, u32), &'static str>> {
     let mut out = HashMap::new();
     for st in &program.body {
-        let Statement::VariableDeclaration(v) = st else {
-            continue;
-        };
-        if v.kind != VariableDeclarationKind::Const {
-            continue;
-        }
-        for d in &v.declarations {
-            let (BindingPattern::BindingIdentifier(b), Some(init)) = (&d.id, &d.init) else {
-                continue;
-            };
-            if matches!(
-                unparen(init),
-                Expression::ArrayExpression(_)
-                    | Expression::ObjectExpression(_)
-                    | Expression::NumericLiteral(_)
-                    | Expression::StringLiteral(_)
-                    | Expression::UnaryExpression(_)
-            ) {
-                let span = init.span();
-                let value = if v.declarations.len() > 1 {
-                    Err("is declared with other names in one `const`")
-                } else if d.type_annotation.is_some() {
-                    Err("is declared with a type")
-                } else {
-                    Ok((span.start, span.end))
-                };
-                out.insert(b.name.to_string(), value);
+        if let Statement::VariableDeclaration(v) = st {
+            for (name, at) in crate::parse::shared_form(v, &program.comments) {
+                out.insert(name.to_string(), at.map(|s| (s.start, s.end)));
             }
         }
     }

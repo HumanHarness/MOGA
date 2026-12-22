@@ -3,63 +3,34 @@
 // docs/decisions/tsx-expressions.md). Every element naming one shares one definition, so what edits a value edits the
 // const, and what carries an element out of its file (a split's second part keeps the name, a packed or pasted layer
 // does not) writes the value out first. Pure.
-import type { TsxEl, TsxTop, TsxTree } from './tsx-tree.ts';
+import { canonValue, type TsxEl, type TsxTop, type TsxTree } from './tsx-tree.ts';
 
-/** `const name = ` opening a statement: one plain name, no type, not exported. */
-const HEAD = /^const\s+([A-Za-z_$][\w$]*)\s*=\s*/;
-/** What the engine takes as a written value: an array, an object, a number, a signed value or a string
- * (engine/format/src/format.rs `shared_values`). */
+/** What the engine takes as a written value (an array, an object, a number, a signed value or a string): an
+ * attribute's new value goes into the const only when it is one. */
 const WRITTEN = /^(\[|\{|-|\.?\d|"|')/;
 
-/** Where the value of `const name = value` ends in `src`, from `at`: the first `,` or `;` outside brackets, strings and
- * comments, or the end. Which of the two ended it says whether another name is declared after it. */
-function valueEnd(src: string, at: number): { end: number; more: boolean } {
-  let depth = 0;
-  for (let i = at; i < src.length; i++) {
-    const c = src[i]!;
-    if (c === '"' || c === "'" || c === '`') {
-      for (i++; i < src.length && src[i] !== c; i++) if (src[i] === '\\') i++;
-    } else if (c === '/' && src[i + 1] === '/') {
-      if (depth === 0) return { end: i, more: false };
-      while (i < src.length && src[i] !== '\n') i++;
-    } else if (c === '/' && src[i + 1] === '*') {
-      i = src.indexOf('*/', i + 2);
-      if (i < 0) break;
-      i++;
-    } else if ('([{'.includes(c)) depth++;
-    else if (')]}'.includes(c)) depth--;
-    else if (depth === 0 && (c === ',' || c === ';')) return { end: i, more: c === ',' };
-  }
-  return { end: src.length, more: false };
-}
-
-/** A statement's shared value, when it is one: `const name = value;` declaring that name alone. Several names in one
- * `const`, or a type on the name, are not shared values: the engine refuses an attribute that names them, with why. */
-function declared(src: string): { name: string; start: number; end: number } | undefined {
-  const m = HEAD.exec(src);
-  if (!m) return undefined;
-  const start = m[0].length;
-  const { end, more } = valueEnd(src, start);
-  const value = src.slice(start, end).trim();
-  if (more || !WRITTEN.test(value)) return undefined;
-  return { name: m[1]!, start, end: start + src.slice(start, end).trimEnd().length };
-}
-
-/** The file's shared values by name: the statement each is written in, and its value's source. */
-export function sharedValues(tree: Pick<TsxTree, 'tops'>): Map<string, { top: TsxTop; value: string }> {
-  const out = new Map<string, { top: TsxTop; value: string }>();
+/** The file's shared values by name, as the engine reads them (the reader marks each `const` it takes, `TsxTop.shared`):
+ * the statement each is written in, its value's canonical source, or why an attribute naming it is refused. Nothing is
+ * read from the statement's text here, so the editor and the engine cannot disagree on a form. */
+export function sharedValues(tree: Pick<TsxTree, 'tops'>): Map<string, { top: TsxTop; value: string } | { top: TsxTop; why: string }> {
+  const out = new Map<string, { top: TsxTop; value: string } | { top: TsxTop; why: string }>();
   for (const top of tree.tops) {
-    const d = declared(top.src);
-    if (d) out.set(d.name, { top, value: top.src.slice(d.start, d.end) });
+    const s = top.shared;
+    if (s?.value !== undefined && s.at) out.set(s.name, { top, value: s.value });
+    else if (s?.why !== undefined) out.set(s.name, { top, why: s.why });
   }
   return out;
 }
 
 /** The name an attribute's source gives, when it is only a name (`{fade}`). */
-export const nameIn = (src: string | undefined): string | undefined => (src === undefined ? undefined : /^\{\s*([A-Za-z_$][\w$]*)\s*\}$/.exec(src)?.[1]);
+export const nameIn = (src: string | undefined): string | undefined =>
+  src === undefined ? undefined : /^\{\s*([\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*)\s*\}$/u.exec(src)?.[1];
 
 /** The shared value an attribute names, if it names one. */
-export function sharedOf(tree: Pick<TsxTree, 'tops'>, src: string | undefined): { name: string; top: TsxTop; value: string } | undefined {
+export function sharedOf(
+  tree: Pick<TsxTree, 'tops'>,
+  src: string | undefined,
+): { name: string; top: TsxTop; value: string } | { name: string; top: TsxTop; why: string } | undefined {
   const name = nameIn(src);
   const v = name === undefined ? undefined : sharedValues(tree).get(name);
   return v && name !== undefined ? { name, ...v } : undefined;
@@ -68,7 +39,7 @@ export function sharedOf(tree: Pick<TsxTree, 'tops'>, src: string | undefined): 
 /** An attribute's source with a shared value read where it is written (`{fade}` → `{[{ at: 0, value: 0 }, …]}`). */
 export function resolvedSource(tree: Pick<TsxTree, 'tops'>, src: string | undefined): string | undefined {
   const s = sharedOf(tree, src);
-  return s ? `{${s.value}}` : src;
+  return s && 'value' in s ? `{${s.value}}` : src;
 }
 
 /** The element and everything in it with each shared value it names written out in place: for a copy that leaves the
@@ -81,7 +52,7 @@ export function inlineShared(tree: Pick<TsxTree, 'tops'>, el: TsxEl): TsxEl {
     for (const [k, src] of Object.entries(e.attrs)) {
       const name = nameIn(src);
       const v = name === undefined ? undefined : shared.get(name);
-      if (v) attrs = { ...attrs, [k]: `{${v.value}}` };
+      if (v && 'value' in v) attrs = { ...attrs, [k]: `{${v.value}}` };
     }
     const children = e.children.map(walk);
     return attrs === e.attrs && children.every((c, i) => c === e.children[i]) ? e : { ...e, attrs, children };
@@ -93,8 +64,14 @@ export function inlineShared(tree: Pick<TsxTree, 'tops'>, el: TsxEl): TsxEl {
  * the value's characters change, the rest of the statement (a comment after it) stays. */
 export function withShared(tree: TsxTree, name: string, value: string): TsxTree {
   const tops = tree.tops.map((t) => {
-    const d = declared(t.src);
-    return d?.name === name ? { ...t, src: t.src.slice(0, d.start) + value + t.src.slice(d.end) } : t;
+    const s = t.shared;
+    if (s?.name !== name || !s.at) return t;
+    const [start, end] = s.at;
+    return {
+      ...t,
+      src: t.src.slice(0, start) + value + t.src.slice(end),
+      shared: { ...s, at: [start, start + value.length] as [number, number], value: canonValue(value) },
+    };
   });
   return { ...tree, tops };
 }

@@ -10,7 +10,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
 use crate::time::Rate;
-use crate::tree::{Attrs, El, Top, Tree, canon_value, free_id, some};
+use crate::tree::{Attrs, El, Shared, Top, Tree, canon_value, free_id, some};
 
 /// Why a file is not the format: a code (`syntax`, `unknown-element`, `bad-id`, `unsupported-syntax`,
 /// `unsupported-child`, `duplicate-id`, `no-export`, `duplicate-import`), what is wrong, and where.
@@ -302,6 +302,54 @@ impl Reader<'_> {
             tail: some(tail),
         })
     }
+}
+
+/// The shared values a top-level `const` declares (docs/decisions/tsx-expressions.md): each name given a written value
+/// (an array, an object, a number, a negative number or a string, in brackets or not), with its value's span, or why an
+/// attribute naming it is refused. The engine reads them here, and the tree carries them to the editor, so the two
+/// agree on every form.
+pub(crate) fn shared_form<'a>(
+    v: &VariableDeclaration<'a>,
+    comments: &[oxc_ast::Comment],
+) -> Vec<(&'a str, Result<Span, &'static str>)> {
+    if v.kind != VariableDeclarationKind::Const {
+        return vec![];
+    }
+    let mut out = vec![];
+    for d in &v.declarations {
+        let (BindingPattern::BindingIdentifier(b), Some(init)) = (&d.id, &d.init) else {
+            continue;
+        };
+        let written = match unparen(init) {
+            Expression::ArrayExpression(_)
+            | Expression::ObjectExpression(_)
+            | Expression::NumericLiteral(_)
+            | Expression::StringLiteral(_) => true,
+            // a negative number; `+1` or `!x` is a computed value, which an attribute refuses
+            Expression::UnaryExpression(u) => {
+                u.operator == UnaryOperator::UnaryNegation
+                    && matches!(u.argument, Expression::NumericLiteral(_))
+            }
+            _ => false,
+        };
+        if written {
+            let value = if v.declarations.len() > 1 {
+                Err("is declared with other names in one `const`")
+            } else if d.type_annotation.is_some() {
+                Err("is declared with a type")
+            } else if comments
+                .iter()
+                .any(|c| c.span.start >= init.span().start && c.span.end <= init.span().end)
+            {
+                // an editor writes the value back in its canonical form, which a comment in it would not survive
+                Err("has a comment in its value (put it above the `const`)")
+            } else {
+                Ok(init.span())
+            };
+            out.push((b.name.as_str(), value));
+        }
+    }
+    out
 }
 
 fn unparen<'b, 'a>(mut e: &'b Expression<'a>) -> &'b Expression<'a> {
@@ -606,10 +654,32 @@ pub(crate) fn read(text: &str, focused: &[u32]) -> Result<(Tree, Vec<Mark>), Tsx
             ));
         }
         r.inside(span.end);
+        let whole = r.src(span);
+        let src = whole.trim();
+        let skipped = (whole.len() - whole.trim_start().len()) as u32;
+        // where the shared value sits in `src`, as JavaScript counts (UTF-16 units)
+        let units = |at: u32| {
+            src[..(at - span.start - skipped) as usize]
+                .encode_utf16()
+                .count() as u32
+        };
+        let shared = match st {
+            Statement::VariableDeclaration(v) => shared_form(v, &parsed.program.comments)
+                .into_iter()
+                .next()
+                .map(|(name, at)| Shared {
+                    name: name.to_string(),
+                    at: at.as_ref().ok().map(|s| [units(s.start), units(s.end)]),
+                    value: at.as_ref().ok().map(|s| canon_value(r.src(*s), false)),
+                    why: at.err().map(str::to_owned),
+                }),
+            _ => None,
+        };
         tops.push(Top {
             id,
-            src: r.src(span).trim().to_string(),
+            src: src.to_string(),
             lead: some(lead),
+            shared,
         });
     }
     let mut end = trailing;

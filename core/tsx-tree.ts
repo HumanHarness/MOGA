@@ -19,7 +19,11 @@ export type TsxEl = {
   tail?: string[];
 };
 /** A statement other than the default export (an import, `export const params`, `export const meta`), by key. */
-export type TsxTop = { id: string; src: string; lead?: string[] };
+/** A top-level statement. `shared`, set by the reader (engine/format `parse::shared_form`), is the shared value a
+ * `const` declares: its name, its value's place in `src` (UTF-16, [start, end)) and canonical source, or why an
+ * attribute naming it is refused. */
+export type TsxTop = { id: string; src: string; lead?: string[]; shared?: TsxShared };
+export type TsxShared = { name: string; at?: [number, number]; value?: string; why?: string };
 /** Which lines of a file write one element of its tree (from 1, both ends written on): its path of ids from the root,
  * its tag, UTF-8 byte span [start, end), and each attribute's lines by name, `id` too (ops/tsx-parse.ts tsxLines; the Studio's code panel). */
 export type TsxLines = {

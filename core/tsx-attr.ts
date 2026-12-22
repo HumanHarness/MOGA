@@ -57,6 +57,7 @@ export function setAttr(tree: TsxTree, element: string, attr: string, src: strin
   // this element's own
   const shared = value === undefined ? undefined : sharedOf(tree, at.el.attrs[attr]);
   const written = value === undefined ? undefined : writtenValue(value);
+  if (shared && 'why' in shared) return refuse(`\`${shared.name}\` ${shared.why}, so it is not shared: write it as one \`const ${shared.name} = …;\``);
   if (shared && written !== undefined) return { ok: true, tree: withShared(tree, shared.name, written) };
   const change = (e: TsxEl): TsxEl => {
     const attrs = { ...e.attrs };

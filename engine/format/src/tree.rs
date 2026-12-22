@@ -81,6 +81,24 @@ pub struct Top {
     pub src: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<Vec<String>>,
+    /// the shared value this statement declares, as the engine reads it (`parse::shared_form`); written by the reader,
+    /// never printed
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<Shared>,
+}
+
+/// A top-level `const` an attribute can name as a shared value: its name, and where its value is in the statement's
+/// `src` (UTF-16 units, as JavaScript slices it), or why an attribute naming it is refused.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Shared {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[u32; 2]>,
+    /// the value in its canonical form, as an attribute holding it is written (`canon_value`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// A whole file. form: how the default export holds its element, as a value (a composition) or as what a function

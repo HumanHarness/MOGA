@@ -104,9 +104,12 @@ The subset only parses, it never runs, so every element and wire is found static
   so every element naming it shares one definition and a key edited on any of them is written back into the const,
   in the preview and when saved (`core/tsx-shared.ts`; `setAttr` writes a new written value into the const, a formula
   or a removal stays the element's own). A part that leaves the definition owns the keys: a split's second part, a
-  packed layer, a copy pasted into another file, a head trim, a held frame and a new speed write them out first. Only
-  a `const` declaring that one name, without a type, is shared; another form named by an attribute is refused
-  (`shared-form`), as an editor could not write it back without touching the rest of the statement. A local name (a parameter, a component's
+  packed layer, a saved preset, a copy pasted into another file (which takes none of the source's shared consts), a
+  head trim, a held frame and a new speed write them out first. Only a `const` declaring that one name, without a type
+  and with no comment inside its value, is shared; another form named by an attribute is refused (`shared-form`), as
+  an editor could not write it back without touching the rest of the statement. The reader decides which statements
+  these are (engine/format `parse::shared_form`, `TsxTop.shared`) and the editor takes them from it, so the two cannot
+  read a form differently. A local name (a parameter, a component's
   `const`, a `map`'s index) hides the file's const of the same name, and lint fixes a shared value once (decided
   December 2026, #2035).
 - No spread attributes, computed element names or `cond && <X />`: an element shown or not says so with `when={…}`
