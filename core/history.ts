@@ -30,6 +30,10 @@ export type Commit = {
   synced?: boolean;
   /** Paths a peer superseded even though restoring its value left the local bytes unchanged. */
   superseded?: { file: string; path: string[]; order?: true }[];
+  /** Files changed outside MOGA whose content here does not parse: kept as a version, never drawn or synced. */
+  broken?: string[];
+  /** Changed outside MOGA while no `moga serve` was running. */
+  down?: true;
 };
 
 export type ListedCommit = Omit<Commit, 'tree'>;

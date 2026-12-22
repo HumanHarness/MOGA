@@ -626,6 +626,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-sealed.ts`
   - `ops/live-unread.ts`
   - `ops/live-stamps.ts`
+  - `ops/project-watch.ts`
   - `ops/live-options.ts`
   - `ops/live-over.ts`
   - `ops/live-undo.ts`

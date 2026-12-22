@@ -93,7 +93,7 @@ function putObject(p: Pick<Project, 'dir'>, h: string, b: Buffer): boolean {
   }
 }
 
-const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
+export const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 function treeNow(p: Project) {
   const tree: Record<string, string> = {};
   const bodies = new Map<string, Buffer>();
@@ -102,6 +102,16 @@ function treeNow(p: Project) {
     const h = hash(b);
     tree[f] = h;
     bodies.set(h, b);
+  }
+  return { tree, bodies };
+}
+
+function treeWith(was: Record<string, string>, files: Map<string, Buffer | null>) {
+  const tree = { ...was };
+  const bodies = new Map<string, Buffer>();
+  for (const [f, b] of files) {
+    if (!b) delete tree[f];
+    else bodies.set((tree[f] = hash(b)), b);
   }
   return { tree, bodies };
 }
@@ -164,9 +174,13 @@ export function record(
     device?: Device;
     synced?: boolean;
     superseded?: Commit['superseded'];
+    broken?: string[];
+    down?: true;
   },
   base?: Record<string, string>,
   wrote?: Map<string, Wrote>,
+  /** Only these files, as they were just read (null: gone); any other stays as the last commit has it. */
+  only?: Map<string, Buffer | null>,
 ): Commit | null {
   let last = head(p);
   // the start's bodies were stored before the operation ran (around): their folder, history's that names it, and the
@@ -187,7 +201,7 @@ export function record(
       tree: base,
     });
   }
-  const { tree, bodies } = treeNow(p);
+  const { tree, bodies } = only ? treeWith(last?.tree ?? {}, only) : treeNow(p);
   const changes = diffTrees(last?.tree ?? {}, tree);
   if (!changes.length && !c.snapshot && !c.superseded?.length) return null;
   // a project copied without its history (an example) starts one here
@@ -540,7 +554,8 @@ function object(p: Project, h: string, file: string): unknown {
   const key = `${objFile(p, h)}:${file.endsWith('.json') ? (file.startsWith('compositions/') ? 'composition' : 'json') : 'text'}`;
   if (objects.has(key)) return objects.get(key);
   const text = fs.readFileSync(objFile(p, h), 'utf8');
-  const v = kept(file.endsWith('.json') ? current(file, JSON.parse(text)) : text);
+  // JSON that does not parse is its text, as live sync reads it (core/sync-patch.ts parseFile)
+  const v = kept(file.endsWith('.json') ? current(file, parseFile(file, text)) : text);
   if (objects.size > 4000) objects.clear();
   objects.set(key, v);
   return v;
@@ -560,9 +575,11 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
     if (to[f]) {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       // comments outlive versions: a composition goes back, its notes (threads, reviews, what is kept) stay as they are
-      if (f.startsWith('compositions/') && f.endsWith('.json') && now[f]) {
-        const doc = JSON.parse(fs.readFileSync(objFile(p, to[f]), 'utf8'));
-        const { notes } = JSON.parse(fs.readFileSync(abs, 'utf8'));
+      // (a side that does not parse, written so without MOGA, has none to keep and is put back as it was)
+      const both =
+        f.startsWith('compositions/') && f.endsWith('.json') && now[f] ? [objFile(p, to[f]), abs].map((x) => parseFile(f, fs.readFileSync(x, 'utf8'))) : [];
+      if (both.length && both.every((v) => v && typeof v === 'object')) {
+        const [doc, { notes }] = both as [object, { notes?: unknown }];
         fs.writeFileSync(abs, JSON.stringify({ ...doc, ...(notes ? { notes } : {}) }, null, 2) + '\n');
       } else fs.copyFileSync(objFile(p, to[f]), abs);
     } else fs.rmSync(abs, { force: true });
@@ -735,7 +752,8 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
   const read = (h: string | undefined, f: string) => {
     if (!h) return undefined;
     const text = fs.existsSync(objFile(p, h)) ? fs.readFileSync(objFile(p, h), 'utf8') : fs.readFileSync(path.join(p.dir, f), 'utf8');
-    return f.endsWith('.json') ? current(f, JSON.parse(text)) : isTsxPath(f) ? parseFile(f, text) : text;
+    // a version that does not parse is compared as its text
+    return f.endsWith('.json') ? current(f, parseFile(f, text)) : isTsxPath(f) ? parseFile(f, text) : text;
   };
   // a TSX composition that parses on both sides changes element by element (children by id, attributes by name)
   const fields = (path: string, before?: string | null, after?: string | null) => {

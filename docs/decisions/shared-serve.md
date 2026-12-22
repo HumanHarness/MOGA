@@ -39,7 +39,7 @@ reproduced**):
   "its" change that takes back the other's.
 - **S2 (P1)** With no Studio connected and the project not in a room, a file changed without MOGA is seen by
   nobody until the next operation; with a Studio connected off a Mac, a notice the system drops is a change the
-  preview never draws.
+  preview never draws. Closed by step 1 ([§12](#steps)).
 - **S3 (P2)** Any local process of any user can drive a running `moga serve` (no token).
 - **S4 (P2)** `spawnSync` in `ops/engine-render.ts` holds the server's one thread for the length of a conversion or
   a check; with several agents in one process that is every agent's and the Studio's wait.
@@ -334,6 +334,9 @@ files. Three things make it look:
    (`LOOK_MS`, `SPACE`, `LOOK_MAX_MS`, as live sync has it). This is the one that is true: `NotifyOnly` is the
    model without it, and a write the system did not tell of is then never seen.
 
+A look that finds a change is followed by another 150 ms later (five times the look's length if that is more),
+whichever of the three brought it, so what a timed look finds does not wait for the next timed one to settle.
+
 The preview's events, the history and live sync are **given** what the look found. None of them reads the folder
 itself (`SeparateReads`: a reader of its own shows or sends what the history does not have).
 
@@ -341,8 +344,10 @@ itself (`SeparateReads`: a reader of its own shows or sends what the history doe
 stamp only, never by content. At three seconds and a pause of thirty times its length, looking takes at most about
 3 % of one core however large the project (`live-stamps.ts`'s own bound). A project nobody has used for ten
 minutes is closed and not looked at; opening it again is [§7.3](#down). These intervals are today's for live sync,
-carried over, **not measured for a project open with no room**; the measure to take is the look's length on the
-largest project there is, before the interval is fixed.
+carried over. Measured 2026-12-22 on a made project of 20,000 media files and 300 compositions, on a four-core
+Linux container busy with the tests: a look takes 125 ms (median of 20, 174 ms at the most), so it is made every
+3.75 s; opening the project, with every file the history keeps read once, takes 0.5 s. Not measured on a Mac, on
+Windows or on a slow disk.
 
 ### 7.2 When a file counts as written
 
@@ -664,6 +669,19 @@ leaves the product working.
 | 6    | **Work beside**: no `spawnSync` on the serving thread, a turn per session, the widened test                                                                                                                                                            | S4; FR6.6.5                |
 | 6a   | **The tray** ([§3](#tray)): closing the last window while an export, an agent or a room needs the serve unloads the interface and keeps the work; after step 3                                                                                         | —                          |
 | 7    | **The record**: FR6.6, FR1.11, FR17.1 into `design/axioms.json`; `sync.md` brought up to date                                                                                                                                                          | —                          |
+
+**Step 1 as built** (2026-12-22, #2442): `ops/project-watch.ts`, used by `moga serve` for every project it has open
+(`keepWatching`), by `/api/events` and by live sync (`ops/live-sync.ts` `host.watch`). The browser tab has no
+program beside it that writes its files, and keeps its own. Three things of [§7](#watch) wait for step 2:
+
+- While a Studio chat's turn runs, or an outside agent is connected, what is written goes to the preview and the
+  room and is **not recorded** until that agent's next operation or the turn's end takes it, as before. Nobody can
+  name a write yet, and recording it as outside would take an agent's own edits (#1905) from its session. When the
+  agent has gone it is recorded as made outside.
+- A version that does not parse is told where it is a composition open in a tab (the tab says why, the preview
+  keeps its frame). For any other file, and for a git lock left behind, it is only in the log; the Studio's notice
+  and the sessions' answers come with the answers `wrote` needs.
+- A removal and a new file with the same content are in one commit, not yet shown as a rename.
 
 Steps 1 and 2 need no shared serve and are worth having by themselves: they are what "the server notices a direct
 edit" asks, for the serve there is today. Steps 3–5 are the sharing. A `moga mcp` of a version before step 5 goes
