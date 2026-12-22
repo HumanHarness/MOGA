@@ -4455,6 +4455,8 @@ pub async fn device(
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                     | wgpu::Features::TEXTURE_FORMAT_NV12),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            // the memory the default reserves ahead bought no measurable speed: a page server holds 190 MB less (#2403)
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         })
         .await
