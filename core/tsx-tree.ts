@@ -73,6 +73,20 @@ export type TsxTree = {
   end?: string[];
 };
 
+/** A tree as sync compares and sends it: what the file says, without what the reader works out from it (`TsxTop.shared`,
+ * a shared value's place and canonical text). A copy that does not work it out (an older MOGA) would drop it on every
+ * edit and another add it back, and editing a const would send its place and value besides its text. */
+export function synced(tree: TsxTree): TsxTree {
+  if (!tree.tops.some((t) => t.shared)) return tree;
+  return {
+    ...tree,
+    tops: tree.tops.map((t) => {
+      const { shared, ...rest } = t;
+      return shared ? rest : t;
+    }),
+  };
+}
+
 export const isTree = (v: unknown): v is TsxTree => typeof v === 'object' && v !== null && (v as { $tsx?: unknown }).$tsx === 1;
 /** Which files are read as trees (ops/sync-kinds.ts names them for live sync). */
 export const isTsxPath = (path: string) => /(^|\/)compositions\/.+\.tsx$/.test(path) && !inPackage(path);

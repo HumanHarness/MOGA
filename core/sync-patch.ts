@@ -11,7 +11,7 @@ import { curveSpan, mergeCurve, separate } from './keyframe-merge.ts';
 import { inPackage } from './source-package-file.ts';
 import { jsonText } from './json-tables.ts';
 import { branchHash } from './branch-file.ts';
-import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
+import { freeId, isTree, isTsxPath, printTree, synced, type TsxTree } from './tsx-tree.ts';
 import type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
 export type { Ask, AskState, Device, Landed, Lease, LeaseWhy } from './sync-ask.ts';
 
@@ -774,20 +774,6 @@ export const hasTsxParser = () => tsxParser !== null;
 /** Whether sync reads a file as JSON (parseFile): a `.json` file, not a package's or a branch's (text if it does not parse). */
 export function jsonDocument(path: string): boolean {
   return path.endsWith('.json') && !inPackage(path) && !branchHash(path.slice(path.lastIndexOf('/.branches/') + 1));
-}
-
-/** A tree as sync compares and sends it: what the file says, without what the reader works out from it (`TsxTop.shared`,
- * a shared value's place and canonical text). A copy that does not work it out (an older MOGA) would drop it on every
- * edit and another add it back, and editing a const would send its place and value besides its text. */
-function synced(tree: TsxTree): TsxTree {
-  if (!tree.tops.some((t) => t.shared)) return tree;
-  return {
-    ...tree,
-    tops: tree.tops.map((t) => {
-      const { shared, ...rest } = t;
-      return shared ? rest : t;
-    }),
-  };
 }
 
 export function parseFile(path: string, text: string): unknown {
