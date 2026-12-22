@@ -13,6 +13,7 @@ import { log, logError } from '../core/log.ts';
 import { fingerprint, onTakenIn } from './media-ids.ts';
 import { mediaTypeOf } from './media-meta.ts';
 import { addedToClip, usedClip } from './footage-cache.ts';
+import { withFfmpegBudget } from './ffmpeg.ts';
 import { holdPlace } from './proxy-jobs.ts';
 import { pyramidBytes, readPyramid, streamPyramid, VERSION, type Pyramid } from './peaks.ts';
 
@@ -126,7 +127,7 @@ async function make(folder: string, file: string, job: Making): Promise<Pyramid 
   try {
     let p: Pyramid;
     try {
-      p = await streamPyramid(file);
+      p = await withFfmpegBudget(() => streamPyramid(file));
     } catch (e) {
       // a video with no sound, or a sound ffmpeg cannot read: no waveform, and not asked again in this process
       silent.add(folder);

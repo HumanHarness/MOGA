@@ -1,14 +1,13 @@
 // Render jobs: a render, a preview or other long work (`work`) started for a long-lived server (MCP, HTTP) that the caller follows with jobs and
 // stops with cancel. cancel() interrupts the job; its scopes close every page and kill every encoder it opened.
 // Progress is emitted as 'job' events (the HTTP server streams them).
+import { errorCode } from '../core/error-code.ts';
 import { EventEmitter } from 'node:events';
 import { Effect, Data, Fiber, Exit, Cause } from 'effect';
 // a page past a job's first waits while the device is short of memory (ops/memory.ts)
 export { roomFor } from './memory.ts';
-// a job's pages come from the process's one memory pool, shared with any render beside it
-export { leasePages } from './memory-lease.ts';
 
-export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
+export class RenderError extends Data.TaggedError('RenderError')<{ message: string } & Pick<Job, 'code' | 'args'>> {}
 export type Progress = (done: number, total: number) => void;
 
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
@@ -16,6 +15,8 @@ export type JobStage = 'queued' | 'probing' | 'encoding' | 'validating' | 'fetch
 export type QueueReason = 'capacity' | 'memory' | 'cpu' | 'disk' | 'foreground' | 'software';
 export type JobProgress = (done: number, total: number, stage?: JobStage, reason?: QueueReason) => void;
 export type Job = {
+  code?: import('../core/error-code.ts').ErrorCode;
+  args?: Record<string, string>;
   id: string;
   kind: string;
   input: unknown;
@@ -97,10 +98,13 @@ export class JobRunner extends EventEmitter<{ job: [Job] }> {
         try {
           Object.assign(job, { status: 'done', result: o.shape ? o.shape(exit.value) : exit.value });
         } catch (error) {
-          Object.assign(job, { status: 'failed', error: error instanceof Error ? error.message : String(error) });
+          Object.assign(job, { status: 'failed', ...errorCode(error), error: error instanceof Error ? error.message : String(error) });
         }
       } else if (Cause.hasInterruptsOnly(exit.cause)) job.status = 'cancelled';
-      else Object.assign(job, { status: 'failed', error: String((Cause.squash(exit.cause) as Error)?.message ?? Cause.pretty(exit.cause)) });
+      else {
+        const error = Cause.squash(exit.cause);
+        Object.assign(job, { status: 'failed', ...errorCode(error), error: String((error as Error)?.message ?? Cause.pretty(exit.cause)) });
+      }
       job.finished = new Date().toISOString();
       delete running.fiber;
       delete job.reason;
@@ -123,7 +127,7 @@ export class JobRunner extends EventEmitter<{ job: [Job] }> {
     run: (signal: AbortSignal, progress: JobProgress, write: (run: () => void) => void) => Promise<A>,
     o: { shape?: (a: A) => unknown; end?: (status: JobStatus) => void } = {},
   ): Job {
-    const message = (e: unknown) => new RenderError({ message: e instanceof Error ? e.message : String(e) });
+    const message = (e: unknown) => new RenderError({ ...errorCode(e), message: e instanceof Error ? e.message : String(e) });
     return this.start(kind, input, (progress) => Effect.tryPromise({ try: (signal) => run(signal, progress, (fn) => fn()), catch: message }), o);
   }
   /** Windows asking for the same work follow one job, with the same id, events and cancellation. */
