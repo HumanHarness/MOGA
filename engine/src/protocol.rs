@@ -133,7 +133,7 @@ const PAGE_BAKE_MOST: u32 = 120;
 
 /// What a baked frame's key covers beyond the frame: raise it when the same frame would draw differently (a change
 /// to the renderer's output), so frames baked before are not shown for it.
-const KEY_VERSION: &str = "moga-baked-frame-1";
+const KEY_VERSION: &str = "moga-baked-frame-2";
 
 /// The key a baked copy of `frame` is kept under (`key`): everything it draws, the engine that draws it and the host's
 /// stamp for the project's files, which a frame names but does not hold (a clip, a picture, a page, a face).

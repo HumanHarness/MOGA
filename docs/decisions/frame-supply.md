@@ -549,6 +549,32 @@ Four rules cover every row, and each has a model switch and a monkey guard:
 4. **Checked**: a file read back is verified before use, and a bad one removed (`Unchecked`).
 5. **Named by quality**: who it was drawn for and at what size are in the name ([§3.5](#quality); `Unkeyed`).
 
+### 3.1a Which source: by what it costs
+
+<a id="source"></a>
+
+Direction settled 2026-12-23; the figures are to be measured. A frame is kept for one reason: getting it back
+costs less than drawing it. So the tier a frame comes from is **chosen by cost, not by a fixed order**:
+
+- **From memory when it is there**: nothing is cheaper.
+- **Else from disk only if reading it is expected to cost less than drawing it.** The engine knows how long each
+  frame took to draw, and how long a read with its check and upload has been taking on this device; both are kept
+  as running figures, and a frame whose draw is the smaller is drawn.
+- **A frame that is cheap to draw is not written to disk at all**: it would never be read, and writing it costs a
+  read-back, room in the disk total and a place in the queue that a heavy frame needs. It is kept in memory as any
+  other.
+
+"After a rest every frame is on disk" therefore becomes "every frame **worth keeping** is on disk": after a rest
+the frames drawn again to be written are the heavy ones only. Each source is exact by the rules of
+[§3.1](#frames) whichever is chosen, so this adds no property to the models: a wrong choice costs time, never a
+wrong frame. What it adds is two acceptance figures ([§7](#acceptance), A1 and A1a).
+
+Why: a 4K measurement of PR #2386's disk tier on a Mac (four rounds, wide spread, cause not yet found) put a
+replay of heavy frames at a median of 11–13 ms against about 25 ms before, with a higher 95th percentile, and more
+frames skipped on the first play and on a replay of light frames. That is one device and an unexplained spread:
+enough to drop the fixed order, **not enough to set the line** between light and heavy. Not known: whether the
+higher 95th percentile is the read itself or a read and a draw wanting the same thing (a decoder, an upload).
+
 ### 3.2 The window
 
 <a id="window"></a>
@@ -738,18 +764,18 @@ known. None is planned until its measurement is in; this section is a list of wh
 
 ## 4. What happens when
 
-| A person…                                        | Classes at work                       | What gives way                                                                          | What they see                                                                            |
-| ------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| **plays**                                        | draw `now`; window forward `ahead`    | bakes pause; `later` frames given back if `ahead` needs the room                        | frames from memory, else disk, else drawn; a late second is marked for baking            |
-| **scrubs**                                       | draw `now` only                       | everything else; waiters for frames left behind are cancelled                           | each frame exact or marked not final, never an older document                            |
-| **pauses**                                       | the frame `now`, then outward `later` | nothing                                                                                 | the cache bar fills outward from the playhead                                            |
-| **edits** (or undoes, switches, replaces, tunes) | generation rises; draw `now`          | bakes of the old generation stop; their answers are dropped                             | the new frame; after an undo the old frames are found again                              |
-| **exports beside a preview**                     | export `asked`, preview as above      | bakes stop; kept frames given back down to what `asked` needs; the window's depth falls | preview stays live, less far ahead; the export does not stall behind the preview's cache |
-| **opens a second window**                        | each window `now` inside the reserve  | both hold fewer frames                                                                  | both live                                                                                |
-| runs **short of memory**                         | §2.4                                  | `upkeep`, `later`, then depth                                                           | the cache bar empties; a job that cannot start says why (`media/memory`)                 |
-| runs **short of disk**                           | writes refused                        | caches pruned in keep order to the floor; then no more writes                           | frames stay in memory only; nothing counts as stored that was not                        |
-| **closes and opens again**                       | reads `later`, the playhead's `now`   | —                                                                                       | frames found on disk after their check; a damaged one is made again                      |
-| has a process **die**                            | —                                     | its entry and its half-written files are swept                                          | the others get the room back within seconds                                              |
+| A person…                                        | Classes at work                       | What gives way                                                                          | What they see                                                                                                            |
+| ------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **plays**                                        | draw `now`; window forward `ahead`    | bakes pause; `later` frames given back if `ahead` needs the room                        | frames from memory, else from disk or drawn, whichever costs less ([§3.1a](#source)); a late second is marked for baking |
+| **scrubs**                                       | draw `now` only                       | everything else; waiters for frames left behind are cancelled                           | each frame exact or marked not final, never an older document                                                            |
+| **pauses**                                       | the frame `now`, then outward `later` | nothing                                                                                 | the cache bar fills outward from the playhead                                                                            |
+| **edits** (or undoes, switches, replaces, tunes) | generation rises; draw `now`          | bakes of the old generation stop; their answers are dropped                             | the new frame; after an undo the old frames are found again                                                              |
+| **exports beside a preview**                     | export `asked`, preview as above      | bakes stop; kept frames given back down to what `asked` needs; the window's depth falls | preview stays live, less far ahead; the export does not stall behind the preview's cache                                 |
+| **opens a second window**                        | each window `now` inside the reserve  | both hold fewer frames                                                                  | both live                                                                                                                |
+| runs **short of memory**                         | §2.4                                  | `upkeep`, `later`, then depth                                                           | the cache bar empties; a job that cannot start says why (`media/memory`)                                                 |
+| runs **short of disk**                           | writes refused                        | caches pruned in keep order to the floor; then no more writes                           | frames stay in memory only; nothing counts as stored that was not                                                        |
+| **closes and opens again**                       | reads `later`, the playhead's `now`   | —                                                                                       | frames found on disk after their check; a damaged one is made again                                                      |
+| has a process **die**                            | —                                     | its entry and its half-written files are swept                                          | the others get the room back within seconds                                                                              |
 
 ## 5. Systems
 
@@ -792,23 +818,26 @@ Each row says what a person settled and when. The document stays proposed until 
 
 ## 7. Acceptance
 
+<a id="acceptance"></a>
+
 Figures to hold on the fixtures of #2378 (mixed: footage, a page, steady layers; 1800 frames) and the loads of
 #2379. Those marked † have no baseline yet (#2103 has BEAR-PC baselines for single mechanisms only); the figure is
 a target to confirm at first measurement, not a result.
 
-|     | Measure                                                                                         | Target                                                         |
-| --- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| A1  | Frames acknowledged on disk after one play-through and a rest, mixed fixture                    | 1800 / 1800 (PR #2386 reports 1740 / 1740 with pages excluded) |
-| A2  | Hits from disk after close and reopen                                                           | ≥ 1799 / 1800                                                  |
-| A3  | Writes of a frame that is not exact (`/baked/engine/`)                                          | 0, with the control: a page held back must produce 0           |
-| A4  | Frames shown as exact whose page is from another generation, over the real-stage monkey of §8.4 | 0                                                              |
-| A5  | Sum said in `<home>/memory/` at every sample, export beside preview beside a proxy job          | ≤ budget + reserve + one ration                                |
-| A6  | Time from a process's death to its entry gone                                                   | ≤ 5 s †                                                        |
-| A7  | Time for a paused window to give back after the budget falls                                    | ≤ 2 s †                                                        |
-| A8  | Scrub: time to the frame under the hand, p95, with a bake running                               | no worse than with none, within 10 % †                         |
-| A9  | Export beside a paused preview: frames per second against export alone                          | ≥ 90 % †                                                       |
-| A10 | Cache folders' total against the device total, after an hour of mixed use                       | never above; free disk never below the floor                   |
-| A11 | Web: a person's unsynced media removed for room                                                 | 0                                                              |
+|       | Measure                                                                                                           | Target                                                                                                                 |
+| ----- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| A1    | Frames **worth keeping** ([§3.1a](#source)) acknowledged on disk after one play-through and a rest, mixed fixture | all of them; with every frame counted as worth keeping, 1800 / 1800 (PR #2386 reports 1740 / 1740 with pages excluded) |
+| A1a † | A replay of frames that are cheap to draw, against the same frames with the disk tier off                         | no more frames skipped, and no higher 95th percentile; the line between cheap and heavy is set by this measurement     |
+| A2    | Hits from disk after close and reopen                                                                             | ≥ 1799 / 1800                                                                                                          |
+| A3    | Writes of a frame that is not exact (`/baked/engine/`)                                                            | 0, with the control: a page held back must produce 0                                                                   |
+| A4    | Frames shown as exact whose page is from another generation, over the real-stage monkey of §8.4                   | 0                                                                                                                      |
+| A5    | Sum said in `<home>/memory/` at every sample, export beside preview beside a proxy job                            | ≤ budget + reserve + one ration                                                                                        |
+| A6    | Time from a process's death to its entry gone                                                                     | ≤ 5 s †                                                                                                                |
+| A7    | Time for a paused window to give back after the budget falls                                                      | ≤ 2 s †                                                                                                                |
+| A8    | Scrub: time to the frame under the hand, p95, with a bake running                                                 | no worse than with none, within 10 % †                                                                                 |
+| A9    | Export beside a paused preview: frames per second against export alone                                            | ≥ 90 % †                                                                                                               |
+| A10   | Cache folders' total against the device total, after an hour of mixed use                                         | never above; free disk never below the floor                                                                           |
+| A11   | Web: a person's unsynced media removed for room                                                                   | 0                                                                                                                      |
 
 ## 8. Checking it
 

@@ -18,7 +18,7 @@ const packages = {
   'engine-compare': 'mesa-vulkan-drivers ffmpeg',
   formal: 'ffmpeg',
   cef: 'mesa-vulkan-drivers libfontconfig1-dev ffmpeg',
-  'ui-perf': 'libfontconfig1-dev libasound2-dev pkg-config',
+  'ui-perf': 'libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers',
 };
 
 test('CI checks out the signed installer before using it, preserving native and bake-cache guards', () => {
