@@ -13,7 +13,6 @@ export const REF_KINDS = [
   'skill',
   'token',
   'component',
-  'site',
   'codebase',
   'document',
 ] as const;

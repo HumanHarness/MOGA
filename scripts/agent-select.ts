@@ -31,7 +31,6 @@ const CASES: [string, string[]][] = [
   ['把英文翻译补上', ['ls', 'read', 'write', 'edit']],
   ['用一个模板做片头', ['search', 'ls', 'read']],
   ['根据我之前的好坏评价，总结出规则', ['distill', 'cases']],
-  ['参考 https://example.com 这个网站的风格', ['add_site']],
   ['对比一下这段和参考视频的节奏', ['compare']],
   ['把 teaser 嵌进 promo 这个合成里', ['read', 'edit', 'lookup']],
   ['把三张卡片依次出场，每张间隔 0.1 秒', ['read', 'edit']],

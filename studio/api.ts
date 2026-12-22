@@ -280,7 +280,6 @@ export type Media = RpcResults['list_media'][number];
 export type Reference = RpcResults['list_references'][number];
 /** A product codebase linked to the project (list_codebases). */
 export type Codebase = RpcResults['list_codebases'][number];
-export type Site = RpcResults['list_sites'][number];
 export type Template = RpcResults['list_templates'][number];
 import type { Message } from '../core/chat-rpc.ts';
 export type {

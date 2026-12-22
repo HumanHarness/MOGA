@@ -31,22 +31,17 @@ export async function linkCodebase() {
   if (!p) return;
   const at = here();
   try {
-    // a repository is cloned, a folder linked where it is; any other web address is a site to take the look from
+    // a repository is cloned, a folder linked where it is
     const repo =
       /^(ssh:\/\/|git@)/.test(p) ||
       /^https?:\/\/(www\.)?(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)\/[^/]+\/[^/]+/.test(p) ||
       /^https?:\/\/.+\.git\/?$/.test(p);
     // cloning runs git, which a tab cannot (agent/web-note.ts DESKTOP_ONLY_INPUTS)
     if (repo && WEB) throw new Error(tr('web.repo_desktop_only'));
-    if (/^https?:\/\//.test(p) && !repo) {
-      tell(tr('library.site_opening', { url: p }));
-      const w = await rpc('add_site', { url: p }, at);
-      at.run(() => tell(tr('library.site_added', { title: w.title || w.name, name: w.name })));
-    } else {
-      if (repo) tell(tr('library.cloning', { url: p }));
-      const c = await rpc('link_codebase', repo ? { url: p } : { path: p }, at);
-      at.run(() => tell(tr('library.codebase_linked', { name: c.name, n: c.files })));
-    }
+    if (/^https?:\/\//.test(p) && !repo) throw new Error(tr('library.not_a_repository', { url: p }));
+    if (repo) tell(tr('library.cloning', { url: p }));
+    const c = await rpc('link_codebase', repo ? { url: p } : { path: p }, at);
+    at.run(() => tell(tr('library.codebase_linked', { name: c.name, n: c.files })));
     at.run(() => {
       linking.set(false);
       codePath.set('');

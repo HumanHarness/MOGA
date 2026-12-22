@@ -5,7 +5,6 @@ import path from 'node:path';
 import { build, defineConfig, type Connect, type Plugin } from 'vite';
 import { relay } from './worker.ts';
 import { resolveWebHubUrl } from './src/hub-config.ts';
-import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 import { contentKey, moduleCode } from '../ops/components.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { parse as parseYaml } from 'yaml';
@@ -424,57 +423,11 @@ function studioPage(): Plugin {
 }
 
 // In dev and preview the relay runs the Worker's own code (worker.ts), so it is tested as it ships.
-async function captureDev(req: Connect.IncomingMessage, res: import('node:http').ServerResponse) {
-  const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(c as Buffer);
-  const { url } = JSON.parse(Buffer.concat(chunks).toString() || '{}') as {
-    url?: string;
-  };
-  const { chromium } = await import('playwright');
-  // behind a proxy (a cloud machine), the page goes through it as every other request here does
-  const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
-  const b = await chromium.launch(proxy ? { proxy: { server: proxy } } : {});
-  try {
-    const shots: Record<string, string> = {};
-    let title = '';
-    let style: unknown = null;
-    for (const theme of ['light', 'dark'] as const) {
-      const ctx = await b.newContext({
-        viewport: { width: 1440, height: 900 },
-        colorScheme: theme,
-        ignoreHTTPSErrors: !!proxy,
-      });
-      const p = await ctx.newPage();
-      await p.goto(String(url), { waitUntil: 'networkidle', timeout: 45_000 });
-      await p.waitForTimeout(800);
-      await p.evaluate(`(${hideConsent.toString()})()`);
-      shots[theme] = (await p.screenshot()).toString('base64');
-      if (theme === 'light') {
-        shots.full = (await p.screenshot({ fullPage: true })).toString('base64');
-        title = await p.title();
-        style = await p.evaluate(`(${readSiteStyle.toString()})()`);
-      }
-      await ctx.close();
-    }
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ url, title, style, shots }));
-  } catch (e) {
-    res.writeHead(502, { 'content-type': 'application/json' }).end(
-      JSON.stringify({
-        error: `could not open ${url}: ${(e as Error).message}`,
-      }),
-    );
-  } finally {
-    await b.close();
-  }
-}
-
 function relayDev(): Plugin {
   const mount = (app: Connect.Server) => {
     app.use(async (req, res, next) => {
       // dev serves the service worker from src/; it still controls the whole site
       if (req.url?.startsWith('/src/sw.ts')) res.setHeader('service-worker-allowed', '/');
-      // a site taken as a reference: Cloudflare's browsers in production (worker.ts), this machine's Chromium here
-      if (req.url === '/capture' && req.method === 'POST') return void captureDev(req, res);
       if (!req.url?.startsWith('/relay/')) return next();
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);

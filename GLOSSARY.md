@@ -88,7 +88,7 @@ An element that shows a still picture.
 _Avoid_: picture layer, bitmap
 
 **Code element**:
-An element drawn by a sandboxed page or a captured piece of a website. In 0.x this also included a project component drawn in the DOM.
+An element drawn by a sandboxed page or a piece of a website an older project captured. In 0.x this also included a project component drawn in the DOM.
 _Avoid_: component layer, html layer, kit component, effect
 
 **Outside renderer** (外部渲染器):

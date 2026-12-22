@@ -101,7 +101,6 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/codebases.ts`
   - `ops/sites.ts`
   - `ops/documents.ts`
-  - `ops/site-style.ts`
   - `core/library.ts`
   - `ops/organize.ts`
   - `ops/tags.ts`
@@ -244,7 +243,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
     DP1.2 Assets referenced by name from layers, and templates (clips, tracks, whole compositions) promoted from good examples and inserted at a time; a component packed into one file anyone imports into another project, copied in and pinned by its content hash.
   - **FR1.3** Share colours, shapes and motion feel with the product.
-    DP1.3 Design tokens, including spring tokens, and the project's own components (an element written for the project or imported as a package, M3 Expressive's among them, with its props schema); the product's own codebases, linked where they are, whose components and tokens the agent reads; and websites captured as pictures and the design values they use.
+    DP1.3 Design tokens, including spring tokens, and the project's own components (an element written for the project or imported as a package, M3 Expressive's among them, with its props schema); the product's own codebases, linked where they are, whose components and tokens the agent reads; and the design values and fonts of websites that older projects captured.
   - **FR1.4** Put every change on an exact frame.
     DP1.4 Whole-frame time base: seconds, frames or beats in the document, snapped to frame numbers when compiled.
   - **FR1.5** Show the same video in another language by translating only its words.

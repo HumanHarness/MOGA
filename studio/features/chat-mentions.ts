@@ -1,7 +1,7 @@
 // What @ in the composer can point at, and how a query ranks it: open tabs, feedback already given, assets, the
-// parts of what is on screen, templates, skills, and the product's codebases, sites, documents and lint rules. Split from chat.tsx.
+// parts of what is on screen, templates, skills, and the product's codebases, documents and lint rules. Split from chat.tsx.
 import { type IconName } from '../ui/icon';
-import { fileUrl, type Codebase, type Example, type Ref, type Site } from '../api';
+import { fileUrl, type Codebase, type Example, type Ref } from '../api';
 import { composition, info, tabs, playhead, examples, references, media, timeline, listedAsNote } from '../store';
 import { clock, span } from './draft';
 import { iconOf, localDetail, refOf, type Row } from './assets-library';
@@ -32,8 +32,6 @@ export type Option = {
 // the product's source: its codebases, and the files in them that match what is typed after @ (asked of the server,
 // which searches every file; the look comes first: tokens, components, styles)
 export const codebases = scoped<Codebase[]>([]);
-/** Websites kept for their look (list_sites). */
-export const sites = scoped<Site[]>([]);
 /** Items fetched across library folders when @ opens. */
 export const mentionRows = scoped<Row[]>([]);
 /** A file or folder of a codebase, as browse lists it for @. */
@@ -55,17 +53,6 @@ export function codeOptions(query: string): Option[] {
       search: c.path,
       ref: { kind: 'codebase' as const, id: c.name, label: c.name },
     }));
-  for (const w of sites())
-    if (words.every((x) => `${w.name} ${w.title} ${w.url} 网站 官网 site`.toLowerCase().includes(x)))
-      out.push({
-        key: 'site:' + w.name,
-        label: w.name,
-        detail: tr('chat.site_detail', { title: w.title || w.url }),
-        group: tr('chat.g.assets'),
-        icon: 'globe',
-        search: w.url,
-        ref: { kind: 'site', id: w.name, label: w.name },
-      });
   for (const f of codeHits()) {
     const at = f.name.slice(0, f.name.lastIndexOf('/'));
     out.push({

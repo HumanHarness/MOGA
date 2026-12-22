@@ -67,7 +67,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # ffprobe reads a linked video (the key monkey links a real one), and the encode tests need ffmpeg
       - run: sh scripts/ci-apt.sh --no-install-recommends ffmpeg
-      # the monkey keeps a web page's look (add_site), which opens it in Chromium: the headless shell, cached as below
+      # the noise monkey and the packs' baked components draw in Chromium: the headless shell, cached as below
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6

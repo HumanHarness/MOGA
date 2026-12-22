@@ -4,7 +4,7 @@
   // the same Cloudflare account as tobs.app (deepseekbot-site); trymoga.app is a zone on it
   "account_id": "332e72d480d7cb3e60ee671d3ca0cad0",
   "compatibility_date": "2026-10-01",
-  // the tab app is the assets; worker.ts relays providers a browser cannot call, captures sites, and sends www to the apex
+  // the tab app is the assets; worker.ts relays providers a browser cannot call and sends www to the apex
   "main": "worker.ts",
   "assets": {
     "directory": "./dist",
@@ -12,15 +12,11 @@
     "not_found_handling": "none",
     // only the paths worker.ts answers run it first: every other asset is served free, not as a billed Worker request
     // (cost/worker-first). A path with no asset still reaches the Worker after the assets miss.
-    "run_worker_first": ["/relay/*", "/capture", "/api/*", "/p/*", "/s/*", "/stage", "/stage.html", "/engine", "/engine.html"],
+    "run_worker_first": ["/relay/*", "/api/*", "/p/*", "/s/*", "/stage", "/stage.html", "/engine", "/engine.html"],
   },
   "preview_urls": true,
-  // websites taken as references are opened on Cloudflare's browsers (Browser Rendering, worker.ts capture)
-  "browser": { "binding": "BROWSER" },
   // each request the Worker runs for, counted by what it was for (worker.ts routeOf; scripts/infra-cost.ts --surfaces)
   "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "moga_web_usage" }],
-  // readSiteStyle is sent to the page as source: no name helpers in it
-  "keep_names": false,
   "routes": [
     // the Studio's own address; trymoga.app and www are the marketing site (HumanHarness/moga-site, its own Worker)
     { "pattern": "app.trymoga.app", "custom_domain": true },

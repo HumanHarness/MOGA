@@ -289,13 +289,12 @@ test('Hub and Web Workers add UAT noindex/SHA headers and browser org CORS witho
 
   // Web production response stays unchanged; UAT adds noindex and deploy SHA
   const assets = { fetch: async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html', 'cache-control': 'public, max-age=0' } }) };
-  const prodWeb = await webWorker.fetch(new Request('https://app.trymoga.app/'), { ASSETS: assets, BROWSER: {} as never });
+  const prodWeb = await webWorker.fetch(new Request('https://app.trymoga.app/'), { ASSETS: assets });
   assert.equal(prodWeb.headers.get('x-robots-tag'), null);
   assert.equal(prodWeb.headers.get('x-moga-deploy-sha'), null);
 
   const uatWeb = await webWorker.fetch(new Request(`${UAT_WEB_URL}/`), {
     ASSETS: assets,
-    BROWSER: {} as never,
     MOGA_ENV: 'uat',
     MOGA_DEPLOY_SHA: SHA_B,
   });

@@ -28,7 +28,6 @@ import { RULES } from '../core/lint.ts';
 import { elementIds } from '../core/core.ts';
 import { descriptionOf } from './descriptions.ts';
 import * as tokens from './tokens.ts';
-import { listSites } from './sites.ts';
 import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
@@ -187,11 +186,6 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
       if (!c) throw new Error(`no component "${id}"`);
       return one({ title: c.title || id, summary: brief(c.description) });
     }
-    case 'site': {
-      const w = listSites(p.dir).find((x) => x.name === id);
-      if (!w) throw new Error(`no site "${id}"`);
-      return one({ title: w.title || id, summary: w.url });
-    }
     case 'codebase': {
       const c = codebases(p.config).find((x) => x.name === id);
       if (!c) throw new Error(`no codebase "${id}"`);
@@ -327,10 +321,6 @@ export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detai
         if (def) return { from: def.from, tag: def.tag, params: def.params };
         const c = p.components()[b.id]!;
         return { title: c.title, description: c.description, properties: c.properties };
-      }
-      case 'site': {
-        const { sections: _s, parts: _p, ...w } = listSites(p.dir).find((x) => x.name === b.id)!;
-        return w;
       }
       case 'codebase':
         return summarize(codebases(p.config).find((x) => x.name === b.id)!);

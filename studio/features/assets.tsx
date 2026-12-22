@@ -510,8 +510,8 @@ function Picked(props: { onHeight: (height: number) => void }) {
   );
 }
 
-/** The other ways in, from 添加素材's arrow: photos (on a phone), files, a folder (a codebase, a Git repository or a
- * website) linked where it is, or what another project has. */
+/** The other ways in, from 添加素材's arrow: photos (on a phone), files, a folder (a codebase or a Git
+ * repository) linked where it is, or what another project has. */
 function addVia(v: string) {
   if (v === 'photos') return void importPickedPhotos();
   if (v === 'files') return void importPicked();
@@ -656,8 +656,8 @@ export function AssetsPane() {
               onChange={codePath.set}
               onSubmit={linkCodebase}
               autoFocus
-              label={tr('library.code_or_site')}
-              placeholder={tr('library.code_or_site_placeholder')}
+              label={tr('library.code_source')}
+              placeholder={tr('library.code_source_placeholder')}
               testID="codebase-path"
             />
           </View>

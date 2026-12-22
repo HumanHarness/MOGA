@@ -197,32 +197,33 @@ test('moga.json written by another process is what this one reads next', async (
 
 test("a slow change's slow part runs before it takes the lock; other changes go on meanwhile", async (t) => {
   const fs = await import('node:fs');
+  const http = await import('node:http');
   const path = await import('node:path');
   const ctx = createContext(tmpProject());
   const lock = path.join(ctx.project.dir, 'history', 'lock');
+  // a component package that takes a while to download; meanwhile a person's change lands
+  const from = createContext(tmpProject());
+  const source = path.join(from.project.dir, 'components', 'ex-tile');
+  fs.mkdirSync(source, { recursive: true });
+  fs.writeFileSync(path.join(source, 'component.js'), 'export default class extends HTMLElement { renderAt() {} }\n');
+  fs.writeFileSync(path.join(source, 'schema.json'), JSON.stringify({ title: 'Tile', properties: {} }));
+  const { file } = (await registry.run('pack_component', { tag: 'ex-tile', version: '1.0.0', preview: false }, from)) as { file: string };
   let other = '';
-  // a website that takes a while to open; meanwhile a person's change lands
-  ctx.renderer.site = async (url: string, dir: string) => {
-    assert.equal(fs.existsSync(lock), false, 'the lock is not held while the page opens');
-    await registry.run('put_composition', { name: 'meanwhile', composition: { meta: { fps: 30, width: 1920, height: 1080 }, elements: [] } }, ctx);
-    other = 'landed';
-    fs.mkdirSync(dir, { recursive: true });
-    const shot = path.join(dir, 'light.png');
-    fs.writeFileSync(shot, 'png');
-    return { url, title: 'Example', shots: { light: shot }, style: { description: '', colors: [], vars: {}, fonts: [], radii: [], headings: [], buttons: [] } };
-  };
-  const { createHandler, listen } = await import('../server/http.ts');
-  const { requestOperation } = await import('../studio/operation-client.ts');
-  const server = await listen(createHandler(ctx.project, { registry, ctx }));
-  t.after(() => server.close());
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const site = await (await requestOperation(base, 'add_site', { url: 'http://fixture.invalid', name: 'ex' })).json();
-  assert.ok(site.ok, JSON.stringify(site));
+  const web = http.createServer((_req, res) => {
+    void (async () => {
+      const held = fs.existsSync(lock);
+      await registry.run('put_composition', { name: 'meanwhile', composition: { meta: { fps: 30, width: 1920, height: 1080 }, elements: [] } }, ctx);
+      other = held ? 'the lock was held while the package downloaded' : 'landed';
+      res.end(fs.readFileSync(file));
+    })();
+  });
+  await new Promise<void>((ok) => web.listen(0, '127.0.0.1', ok));
+  t.after(() => web.close());
+  const url = `http://127.0.0.1:${(web.address() as { port: number }).port}/ex-tile.mogapkg`;
+  await registry.run('import_package', { url }, ctx);
   assert.equal(other, 'landed');
-  assert.equal(site.result.shots.light, 'sites/ex/light.png');
-  assert.deepEqual(await (await requestOperation(base, 'list_sites', {})).json(), { ok: true, result: [site.result] });
-  assert.ok(fs.existsSync(path.join(ctx.project.dir, 'sites', 'ex', 'light.png')));
-  assert.deepEqual(fs.readdirSync(path.join(ctx.project.dir, 'sites')), ['ex']);
+  assert.ok(fs.existsSync(path.join(ctx.project.dir, 'components', 'ex-tile', 'component.js')));
+  assert.ok(ctx.project.list('compositions').includes('meanwhile'));
 });
 
 test('dur outside a sequence is refused: start and end say when a shot plays there', async () => {

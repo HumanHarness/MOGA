@@ -1,4 +1,4 @@
-// Material a person brings for a film: websites taken for their look (add_site), documents to read (a PDF, a Word
+// Material a person brings for a film: documents to read (a PDF, a Word
 // file, notes: import_file takes them in, ops/documents.ts), read a stretch at a time and let go, and what is said in
 // footage and sound (transcribe, ./transcribe.ts). Part of the operation registry (DP6): ops/registry.ts lists these
 // in OPERATIONS at their place.
@@ -6,68 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { forget } from '../organize.ts';
-import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from '../sites.ts';
 import { READ_MAX, readDocument, removeDocument } from '../documents.ts';
 import { TRANSCRIPT_OPERATIONS } from './transcribe.ts';
 
 export const MATERIAL_OPERATIONS: Operation[] = [
-  rpcOperation('add_site', {
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      "Take a website as a reference for a promo's look, lighter than a codebase: open url, keep its first screen in light and dark and the whole page (sites/<name>/light.png, dark.png, full.png), and the design values it really uses: colours by how much of the screen they cover, the CSS custom properties on :root, fonts, corner radii, and the words of its headings and buttons. Adding the same name again captures it afresh. Then @ reaches it, and the agent builds in that style.",
-    mutates: true,
-    positional: ['url'],
-    // the page is opened and kept into a folder of its own beside the sites, then moved into place under the lock
-    prepare: async (ctx, i) => {
-      const url = checkSiteUrl(i.url);
-      const kept = listSites(ctx.project.dir);
-      const name =
-        i.name ??
-        kept.find((x) => x.url === url)?.name ??
-        siteName(
-          url,
-          kept.map((x) => x.name),
-        );
-      // under its own name (the parts it keeps point at /sites/<name>/…), in a folder listSites does not read
-      const box = path.join(sitesDir(ctx.project.dir), `.capturing-${process.pid}-${Date.now()}`);
-      try {
-        return { name, box, capture: await ctx.renderer.site(url, path.join(box, name)) };
-      } catch (e) {
-        fs.rmSync(box, { recursive: true, force: true });
-        throw e;
-      }
-    },
-    run: (ctx, _i, { name, box, capture }) => {
-      const from = path.join(box, name);
-      const dest = path.join(sitesDir(ctx.project.dir), name);
-      fs.rmSync(dest, { recursive: true, force: true });
-      fs.renameSync(from, dest);
-      fs.rmSync(box, { recursive: true, force: true });
-      // the pictures it names by path, where they are now
-      const moved = JSON.parse(JSON.stringify(capture).split(JSON.stringify(from).slice(1, -1)).join(JSON.stringify(dest).slice(1, -1)));
-      return saveSite(ctx.project.dir, name, moved);
-    },
-  }),
-  rpcOperation('list_sites', {
-    fr: 'FR1',
-    description: 'Websites kept as references (add_site): name, address, title, when captured, the pictures and the design values read from them.',
-    run: (ctx) => listSites(ctx.project.dir),
-  }),
-  {
-    name: 'delete_site',
-    destructive: true,
-    fr: 'FR1',
-    description: 'Stop using a website as a reference: its pictures and values under sites/<name>/ are removed.',
-    mutates: true,
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'Site name (search kind site)' } } },
-    positional: ['name'],
-    run: (ctx, i) => {
-      removeSite(ctx.project.dir, i.name);
-      forget(ctx.project, { kind: 'site', name: i.name });
-      return { deleted: i.name };
-    },
-  },
   {
     name: 'read_document',
     idempotent: true,
