@@ -101,8 +101,12 @@ The subset only parses, it never runs, so every element and wire is found static
 - `const` names, functions of one's own and `map` over written data (tiers 1 to 3) are inlined or unrolled when
   compiling; nothing else holds a value. A top-level `const` of a written value (keys, a `{ keys, loop }` object, a
   colour, a number) may be named by any attribute that takes it (`opacity={fade}`): it is read where it is written,
-  so every element naming it shares one definition and a key edited on any of them is written back into the const
-  (decided December 2026, #2035).
+  so every element naming it shares one definition and a key edited on any of them is written back into the const,
+  in the preview and when saved (`core/tsx-shared.ts`; `setAttr` writes a new written value into the const, a formula
+  or a removal stays the element's own). A part that leaves the definition owns the keys: a split's second part, a
+  packed layer and a copy pasted into another file write them out first. A local name (a parameter, a component's
+  `const`, a `map`'s index) hides the file's const of the same name, and lint fixes a shared value once (decided
+  December 2026, #2035).
 - No spread attributes, computed element names or `cond && <X />`: an element shown or not says so with `when={…}`
   (tier 1), so the switch is visible in the graph too.
 - An expression is pure: it reads `t`, `p`, parameters and references only.

@@ -1201,10 +1201,8 @@ impl Compiler<'_, '_> {
                     d.suggestion = Some(format!("write {what} before </Layer>"));
                     // one splice writes both; it is applied once
                     d.fix = fix.clone();
-                    if let Some(f) = fix.clone()
-                        && !self.fixes.contains(&f)
-                    {
-                        self.fixes.push(f);
+                    if let Some(f) = fix.clone() {
+                        self.fix(f);
                     }
                 }
                 self.out.diagnostics.push(d);
@@ -6616,7 +6614,7 @@ impl Compiler<'_, '_> {
                     text,
                 };
                 d.fix = Some(fix.clone());
-                self.fixes.push(fix);
+                self.fix(fix);
             }
             self.out.diagnostics.push(d);
         }
@@ -8051,9 +8049,14 @@ impl Compiler<'_, '_> {
                     );
                     None
                 }
-                Some(JSXAttributeValue::StringLiteral(s)) => {
-                    self.string(s.value.as_str().unwrap_or(""), s.span, spec, &el, &path)
-                }
+                Some(JSXAttributeValue::StringLiteral(s)) => self.string_at(
+                    s.value.as_str().unwrap_or(""),
+                    s.span,
+                    spec,
+                    &el,
+                    &path,
+                    true,
+                ),
                 Some(JSXAttributeValue::ExpressionContainer(c)) => {
                     match c.expression.as_expression() {
                         Some(x) => self.expr(unparen(x), spec, &el, &path),
@@ -8246,9 +8249,22 @@ impl Compiler<'_, '_> {
         }).ok()
     }
 
-    /// A string attribute: a string, a colour, a shape or an alignment, or a number written as a string (lint fixes
-    /// `"12px"` and `"12"` to `{12}`).
+    /// A string value inside an expression or a file's const: see `string_at`.
     fn string(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        self.string_at(v, span, spec, el, path, false)
+    }
+
+    /// A string attribute: a string, a colour, a shape or an alignment, or a number written as a string (lint fixes
+    /// `"12px"` and `"12"` to `{12}` written as an attribute, `12` inside an expression or a file's const).
+    fn string_at(
+        &mut self,
+        v: &str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+        attribute: bool,
+    ) -> Option<Param> {
         match spec.ty {
             // an element followed is a measure now (docs/decisions/camera.md, point 4a)
             Type::Number | Type::Motion if spec.name == "target" && v.trim().starts_with('@') => {
@@ -8287,7 +8303,11 @@ impl Compiler<'_, '_> {
                 }
                 match string_number(v) {
                     Some(n) => {
-                        let text = format!("{{{}}}", fmt_num(n));
+                        let text = if attribute {
+                            format!("{{{}}}", fmt_num(n))
+                        } else {
+                            fmt_num(n)
+                        };
                         let mut d = self.diag(
                             Severity::Warning,
                             "number-as-string",
@@ -8301,7 +8321,7 @@ impl Compiler<'_, '_> {
                             end: span.end,
                             text: text.clone(),
                         });
-                        self.fixes.push(d.fix.clone().unwrap());
+                        self.fix(d.fix.clone().unwrap());
                         self.out.diagnostics.push(d);
                         Some(self.fixed_number(n, span, spec, el, path))
                     }
@@ -8611,6 +8631,18 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// A fix lint applies, once per place: a value read by several elements (a layer's missing child, a file's
+    /// shared const) is found once by each, and two splices of one place would write it twice.
+    fn fix(&mut self, f: Splice) {
+        if !self
+            .fixes
+            .iter()
+            .any(|x| x.start < f.end.max(f.start + 1) && f.start < x.end.max(x.start + 1))
+        {
+            self.fixes.push(f);
+        }
+    }
+
     fn fixed_number(&mut self, n: f64, span: Span, spec: &Spec, el: &str, path: &str) -> Param {
         self.check_range(n, span, spec, el);
         self.record_literal(span, path.into());
@@ -8618,8 +8650,11 @@ impl Compiler<'_, '_> {
     }
 
     fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        // looked for inside out: a parameter or a local name (a component's `const`, a `map`'s index) of the same
+        // name hides the file's const
         if let Expression::Identifier(name) = x
             && !self.scope.iter().any(|d| d.name == name.name.as_str())
+            && !self.locals.iter().any(|(n, _)| n == name.name.as_str())
             && let Some(&(start, end)) = self.shared.get(name.name.as_str())
         {
             return self.shared_value(start, end, spec, el, path);
@@ -16631,6 +16666,65 @@ export default (
         assert!(function.diagnostics.iter().any(|d| d.code == "not-literal"));
         let exported = compile(&src.replace("const fade", "export const fade"));
         assert!(exported.diagnostics.iter().any(|d| d.code == "not-literal"));
+    }
+
+    /// Lint's fix of a number written as a string, in a const two elements name, is applied once, and written as a
+    /// number where it stands (no `{…}` inside an expression): the fixed file compiles without the warning.
+    #[test]
+    fn a_fix_of_a_shared_value_is_applied_once() {
+        let src = r##"const size = "64px";
+export default (
+  <Composition id="c" width={640} height={360} fps={30} duration={1}>
+    <Rect id="a" w={size} h={10} fill="#fff" />
+    <Rect id="b" w={size} h={10} fill="#fff" />
+    <Rect id="d" w={"32px"} h={10} fill="#fff" />
+  </Composition>
+);"##;
+        let fixed = compile(src).fixed.expect("a fix");
+        assert!(fixed.starts_with("const size = 64;"), "{fixed}");
+        assert!(fixed.contains("w={32}"), "{fixed}");
+        let again = compile(&fixed);
+        assert_eq!(again.errors(), 0, "{:?}", again.diagnostics);
+        assert!(again.fixed.is_none());
+        assert_eq!(
+            again.comp.unwrap().value_at("b", "w", 0.0),
+            Some(serde_json::json!(64.0))
+        );
+    }
+
+    /// A name of the component's own (its `const`) hides a file's const of the same name, as JavaScript looks names
+    /// up from the inside out: the attribute names the component's `k`, which is not a written value an attribute
+    /// may name, and says so, rather than reading the file's `k` silently.
+    #[test]
+    fn a_local_name_hides_a_files_const_of_the_same_name() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "dot.tsx",
+                r##"const k = [{ at: 0, value: 50 }, { at: 1, value: 90 }];
+export default function Dot() {
+  const k = 7;
+  return <Rect id="dot" w={10} h={10} fill="#fff" x={k} />;
+}"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Dot from "./dot.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Dot id="d" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert!(
+            out.diagnostics
+                .iter()
+                .any(|d| d.code == "not-literal" && d.param.as_deref() == Some("x")),
+            "{:#?}",
+            out.diagnostics
+        );
     }
 
     /// A composition holding one `<Layer>` whose body is `body`.

@@ -1,6 +1,7 @@
 import { INTERPRETATION_IDS } from './colour-interpretations.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 import { valueOf, type Value } from './tsx-values.ts';
+import { resolvedSource } from './tsx-shared.ts';
 
 import type { Input } from './tsx-tree.ts';
 export type { Definition, Definitions } from './tsx-tree.ts';
@@ -41,8 +42,11 @@ export function rigControls(el: TsxEl): Record<string, RigControl> {
   if (el.tag !== 'Null' || !el.attrs.controls) return {};
   return Object.fromEntries(Object.entries(literals<RigControl>(el.attrs.controls.slice(1, -1))).filter(([, d]) => d && controlTypes.includes(d.type)));
 }
+/** An element's attributes as an instance reads them: a shared value it names (core/tsx-shared.ts) read where it is
+ * written, a rig's controls and a composition's inputs at their defaults when unset. */
 export function instanceAttrs(el: TsxEl, tree?: TsxTree) {
   const attrs = { ...el.attrs };
+  if (tree) for (const [k, src] of Object.entries(attrs)) attrs[k] = resolvedSource(tree, src)!;
   if (el.tag === 'Null') {
     delete attrs.controls;
     for (const [key, d] of Object.entries(rigControls(el)))

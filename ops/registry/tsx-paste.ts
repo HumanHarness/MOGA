@@ -19,6 +19,7 @@ import { tsxOf } from './tsx-read.ts';
 import { copyVersion } from './timeline-paste.ts';
 import { show } from '../history.ts';
 import { parseTsx } from '../tsx-parse.ts';
+import { inlineShared, resolvedSource } from '../../core/tsx-shared.ts';
 import { fpsOf, nodeAttr } from './tsx-timeline.ts';
 import { refused } from '../../core/error-code.ts';
 import { freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, unlocked } from '../../core/tsx-tracks.ts';
@@ -60,6 +61,9 @@ export function tsxPasteElements(
     const stack = source.root[0]!.children;
     picked.sort((a, b) => stack.indexOf(a.el) - stack.indexOf(b.el));
   }
+  // a copy into another file (or from a past version) takes no file's statements by name: a shared value a copy names
+  // is written out in it, so it is not lost and never reads the target's const of the same name
+  if (fromRel !== rel || version) for (const p of picked) p.el = inlineShared(source, p.el);
   if (i.insert && picked.length !== 1) throw new Error('insert pastes one element at a time');
   const first = Math.min(...picked.map((p) => p.w.start));
   const last = Math.max(...picked.map((p) => p.w.end));
@@ -147,7 +151,7 @@ export function tsxPasteKeyframes(ctx: Context, rel: string, i: { keys: CopiedKe
   for (const l of lists.values()) {
     const f = findElement(tree, l.element);
     if ('why' in f) throw refused(f);
-    const src = f.el.attrs[l.attr];
+    const src = resolvedSource(tree, f.el.attrs[l.attr]);
     protectDriven(src, l.attr);
     const now = src === undefined ? null : valueOf(src);
     const kept = now?.kind === 'keys' ? now.stops.filter((s) => !l.stops.some((p) => Math.abs(p.at - s.at) < 1e-4)) : [];

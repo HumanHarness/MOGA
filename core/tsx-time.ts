@@ -12,6 +12,7 @@ import { checkKeyStops, keyDomain, shiftKeyStops } from './keyframe-domain.ts';
 import { findElement, setAttr, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { sourceOf, textSource, valueAt, valueOf, type Stop } from './tsx-values.ts';
 import { shiftSource, splitMotion } from './tsx-split.ts';
+import { inlineShared, resolvedSource } from './tsx-shared.ts';
 import type { Refusal } from './error-code.ts';
 
 /** One timeline edit. Times are seconds on the composition's clock; `by` is signed seconds. */
@@ -283,11 +284,18 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const layer = !isTrackTree(tree);
   const time = (n: number) => (layer ? `{${n}}` : clipTime(el, n));
   const nodes = layer && el.tag !== 'Group' && el.attrs.time === undefined;
-  const parts = layer ? splitMotion(el, cut, nodes) : ([el, { ...el, attrs: shiftKeys(el, -cut) }] as const);
+  // The second part plays from the cut, so it owns its keys: a file's shared value it names is written out in it first
+  // (the first part starts where the element did and keeps the name).
+  const own = inlineShared(tree, el);
+  const cutOf = (x: TsxEl) => (layer ? splitMotion(x, cut, nodes) : ([x, { ...x, attrs: shiftKeys(x, -cut) }] as const));
+  const parts = cutOf(el);
   if ('why' in parts) return refuse({ code: 'timeline/time_written', args: { id: el.id }, why: parts.why });
-  const [first, second] = parts;
+  const tailParts = own === el ? parts : cutOf(own);
+  if ('why' in tailParts) return refuse({ code: 'timeline/time_written', args: { id: el.id }, why: tailParts.why });
+  const [first] = parts;
+  const [, second] = tailParts;
   const head: TsxEl = { ...first, attrs: { ...first.attrs, duration: time(cut) } };
-  const tailAttrs = playedIn(el, second.attrs, cut);
+  const tailAttrs = playedIn(own, second.attrs, cut);
   if ('why' in tailAttrs) return refuse(tailAttrs as Refusal);
   tailAttrs.start = time(e.at - w.parentStart);
   if (el.attrs.duration !== undefined) tailAttrs.duration = time(end - e.at);
@@ -297,9 +305,9 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const retime = (child: TsxEl, attrs: Record<string, string>) => {
     for (const [name, src] of Object.entries(child.attrs)) if (valueOf(src).kind === 'source') failure ??= shiftSource(attrs, child.id, name, src, cut);
   };
-  const children = nodes ? second.children : shiftChildren(el, -cut, layer ? retime : undefined);
+  const children = nodes ? second.children : shiftChildren(own, -cut, layer ? retime : undefined);
   if (failure) return refuse({ code: 'timeline/time_written', args: { id: el.id }, why: failure.why });
-  const tail: TsxEl = { ...el, id, attrs: tailAttrs, children };
+  const tail: TsxEl = { ...own, id, attrs: tailAttrs, children };
   const place = (list: TsxEl[]) => list.flatMap((c) => (c.id === el.id ? [head, tail] : [c]));
   const root = parent.length ? swapAt(tree.root, parent, (p) => ({ ...p, children: place(p.children) })) : place(tree.root);
   return { ok: true, tree: { ...tree, root } };
@@ -308,7 +316,7 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
 function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritten {
   const f = findElement(tree, e.element);
   if ('why' in f) return refuse(f);
-  const src = f.el.attrs[e.attr];
+  const src = resolvedSource(tree, f.el.attrs[e.attr]);
   const v = src === undefined ? null : valueOf(src);
   if (!v || v.kind !== 'keys') return refuse({ code: 'key/missing', args: { attr: e.attr }, why: `\`${f.path.join('/')}\`'s ${e.attr} has no keyframes` });
   const discrete = isDiscrete(trackKind(tree, f.el, e.attr, src!) ?? '');
@@ -355,10 +363,8 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
       return refuse({ code: 'key/invalid_ease', args: {}, why: 'an ease is a name or [x1, y1, x2, y2]' });
     stops = v.stops.map((s) => (picked(s) ? { ...s, ease } : s));
   }
-  return {
-    ok: true,
-    tree: { ...tree, root: swapAt(tree.root, f.path, (x) => ({ ...x, attrs: { ...x.attrs, [e.attr]: canonValue(sourceOf({ ...v, stops })) } })) },
-  };
+  // through setAttr, so keys shared from a file's const are written into it
+  return setAttr(tree, f.path.join('/'), e.attr, canonValue(sourceOf({ ...v, stops })));
 }
 
 /** The tree with one timeline edit made, or why it cannot be. */
