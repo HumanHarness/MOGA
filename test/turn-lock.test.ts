@@ -1,7 +1,7 @@
 // A conversation turn records the project's history under the same lock a change takes. A turn starts with a
-// checkpoint and ends by settling what its agent changed with its own tools; both record whatever changed since the
-// last commit. Run unlocked beside an assignment's MCP server, which had written its change but not yet its commit,
-// they took that change as made outside MOGA or as this turn's own, and the change's own commit found nothing left to
+// checkpoint and ends with one; both record whatever changed since the last commit as made outside MOGA, and a write
+// the agent's own tools made is put to the turn's name. Run unlocked beside an assignment's MCP server, which had written its change but not yet its commit,
+// they took that change as made outside MOGA or as the turn's own, and the change's own commit found nothing left to
 // record: the assignment showed no changes (orchestrate.test.ts, read_assignment, now and then). Here the other process
 // is played by the lock directory held by hand, with its file written and its commit to come, so nothing is timing.
 import { test } from 'node:test';
@@ -11,6 +11,7 @@ import path from 'node:path';
 import { tmpProject } from './helpers.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
+import { nameChanges } from '../ops/history-names.ts';
 
 const agent = (chat: string) => ({ kind: 'agent' as const, surface: 'mcp' as const, by: { chat, message: `m-${chat}` } });
 
@@ -33,14 +34,14 @@ function halfWay() {
   return { p, finish };
 }
 
-test("a turn that ends while another process is half way through a change leaves that change to it, and records none of it as this turn's", async () => {
+test("a turn that names a file while another process is half way through a change leaves that change to it, and records none of it as this turn's", async () => {
   const { p, finish } = halfWay();
-  const settling = history.settleLocked(p, agent('cta'));
+  const naming = nameChanges(p, agent('cta'), ['compositions/teaser.json']);
   const theirs = finish();
-  const mine = await settling;
+  const mine = await naming;
   assert.ok(theirs, "the other process's change is recorded under its own author");
   assert.equal(theirs.author.by?.chat, 'url');
-  assert.equal(mine, null, 'the turn that ended had nothing of its own to record');
+  assert.deepEqual([mine.commits, mine.refused.length], [[], 1], 'the turn that names it is told it is another’s');
   assert.equal(history.commits(p).filter((c) => c.author.by?.chat === 'cta').length, 0);
 });
 

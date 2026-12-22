@@ -25,7 +25,7 @@ test('MCP lists exactly the allowed operations with their schemas and annotation
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((t) => t.name).sort(),
-      ['use_project', ...registry.operations.filter((o) => AGENT_OPS.has(o.name) || OUTSIDE_OPS.has(o.name)).map((o) => o.name)].sort(),
+      ['use_project', 'wrote', ...registry.operations.filter((o) => AGENT_OPS.has(o.name) || OUTSIDE_OPS.has(o.name)).map((o) => o.name)].sort(),
     );
     const hints = (name: string) => tools.find((t) => t.name === name)!.annotations;
     assert.deepEqual(hints('timeline'), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
@@ -54,6 +54,7 @@ test('MCP lists exactly the allowed operations with their schemas and annotation
     // what it changes in the file waits for review as one batch, named after the program that connected
     const teaser = path.join(dir, 'compositions/teaser.tsx');
     fs.writeFileSync(teaser, fs.readFileSync(teaser, 'utf8').replace('Tobs teaser', 'Tobs teaser!'));
+    await client.callTool({ name: 'wrote', arguments: { files: ['compositions/teaser.tsx'] } });
     const waiting = await client.callTool({ name: 'pending_changes', arguments: {} });
     const history = await client.callTool({ name: 'history', arguments: { pending: true } });
     assert.deepEqual(history.content, waiting.content);
@@ -76,7 +77,7 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()], env }));
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', ...MCP_CORE, 'load_tools', 'run'].sort());
+    assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', 'wrote', ...MCP_CORE, 'load_tools', 'run'].sort());
     // what MOGA's own agent reads before its first step comes with the server's instructions: the composition as an index
     assert.match(client.getInstructions()!, /<composition-now name="teaser"[\s\S]*\(front to back/);
     const text = (r: any) => (r.content as { text: string }[])[0].text;
@@ -271,18 +272,34 @@ test('an edit answers an outside agent with ok and what it needs next, never the
     const text = (r: Record<string, unknown>) => (r.content as { text: string }[])[0].text;
     // the project opens in TSX with the first call
     await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
-    // the agent edits the file with its own tools; its next call (lint) records that as its version and names it, so
-    // a reply can cite it (<mention kind="commit" id="…"/>)
+    // the agent edits the file with its own tools and says so: recorded as its version, and named, so a reply can cite
+    // it (<mention kind="commit" id="…"/>)
     const file = path.join(project, 'compositions/teaser.tsx');
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Tobs teaser', 'Tobs teaser!'));
-    const res = await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
-    const answer = JSON.parse(text(res));
-    assert.equal(answer.errors, 0);
+    const answer = JSON.parse(text(await client.callTool({ name: 'wrote', arguments: { files: [file], message: 'a livelier title' } })));
+    assert.deepEqual(answer.files, ['compositions/teaser.tsx']);
     const made = await client.callTool({ name: 'history', arguments: {} });
     const [last] = JSON.parse(text(made)) as { id: string; op: string; author: { client?: string } }[];
     assert.equal(answer.commit, last!.id);
     assert.equal(last!.op, 'files');
     assert.equal(last!.author.client, 'moga-test');
+    // what it does not name is nobody's known, though its call is the next one (it was taken for the caller's)
+    const taste = path.join(project, 'TASTE.md');
+    fs.appendFileSync(taste, '\n- By an editor.\n');
+    const cut = text(
+      await client.callTool({ name: 'run', arguments: { name: 'convert_path', input: { path: 'compositions/teaser.tsx', element: 'nothing' } } }),
+    );
+    assert.match(cut, /nothing/);
+    const [outside] = JSON.parse(text(await client.callTool({ name: 'history', arguments: {} }))) as { op: string; author: { kind: string } }[];
+    assert.deepEqual([outside!.op, outside!.author.kind], ['outside', 'person']);
+    // one that does not parse is said to each connection, once
+    const good = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, good.slice(0, 80));
+    const wrong = JSON.parse(text(await client.callTool({ name: 'wrote', arguments: { files: ['compositions/teaser.tsx'] } })));
+    assert.deepEqual(wrong.broken, ['compositions/teaser.tsx']);
+    assert.match(wrong.diagnostics, /does not compile/);
+    fs.writeFileSync(file, good);
+    assert.equal(JSON.parse(text(await client.callTool({ name: 'wrote', arguments: { files: ['compositions/teaser.tsx'] } }))).broken, undefined);
     // a file that does not compile: lint says what to fix
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('width={1920}', 'width={1921}'));
     const odd = JSON.parse(text(await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } })));

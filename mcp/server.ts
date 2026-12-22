@@ -1,4 +1,4 @@
-import { changedRules } from '../ops/tsx-rules.ts';
+import { changedRules, compileErrors } from '../ops/tsx-rules.ts';
 // MOGA MCP server: the core operations, with load_tools and run for the rest (MOGA_MCP_TOOLS=all lists one tool per operation),
 // same names, same JSON Schemas, plus use_project. Renders come back as images so a model can look at the frame it changed.
 // One server can work on any of the person's projects: it starts on the one it was given (--project, or the folder it
@@ -24,9 +24,9 @@ import { compositionNow, pickLists } from '../agent/composition-index.ts';
 import { compositionNames } from '../ops/tsx-list.ts';
 import { compactEdit } from './compact.ts';
 import { unreadCount } from '../ops/inbox.ts';
-import { commitsAfter, exclusive, head, settleLocked } from '../ops/history.ts';
+import { brokenNow, checkpointLocked, commitsAfter, exclusive, head } from '../ops/history.ts';
+import { nameChanges } from '../ops/history-names.ts';
 import type { Doc } from '../core/types.ts';
-import type { Author } from '../core/history.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -47,6 +47,21 @@ const USE_PROJECT = {
     type: 'object',
     required: ['project'],
     properties: { project: { type: 'string', description: 'An id from search kind project, or a folder.' } },
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+};
+
+const WROTE = {
+  name: 'wrote',
+  description:
+    "Say which of the project's files you just wrote with your own file tools, right after each edit: it is recorded as yours, for the person to review and undo, and answers what the compiler refuses in it. An edit nobody names is recorded as made outside MOGA. Name only files you wrote.",
+  inputSchema: {
+    type: 'object',
+    required: ['files'],
+    properties: {
+      files: { type: 'array', minItems: 1, items: { type: 'string' }, description: 'Paths in the project (compositions/main.tsx) or absolute ones' },
+      message: { type: 'string', description: 'What the edit does, in a few words, as the history shows it' },
+    },
   },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
@@ -91,6 +106,9 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   let ctx = start;
   // this connection: its commits form one batch to review, named after the program that connected
   const session = 's' + Math.random().toString(36).slice(2, 10);
+  const connected = new Date().toISOString();
+  /** Versions that do not parse this connection was told of, by content. */
+  const toldBroken = new Set<string>();
   const use = async (dir: string) => {
     if (ctx && path.resolve(dir) === ctx.project.dir) return ctx;
     // a project an outside agent opens is converted to TSX; a chat's own tool server leaves that to moga serve
@@ -114,7 +132,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     if (mode && !MODE_TOOLS.includes(name) && !camera.includes(name))
       throw new Error(`Unavailable in ${mode}: ${name}. Edit the composition's TSX for layer changes. Camera operations: ${camera.join(', ')}.`);
     if (fixedProject && (name === 'use_project' || SWITCHES.has(name))) throw new Error('This MCP address belongs to the open desktop project.');
-    if (name === 'use_project' && !by) return;
+    if ((name === 'use_project' || name === WROTE.name) && !by) return;
     if (!exposed(name) && (Object.hasOwn(OPS, name) || name === 'use_project')) throw new Error(notForAgents(name));
     if (!Object.hasOwn(OPS, name)) throw new Error(`unknown operation "${name}"`);
   };
@@ -159,6 +177,7 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: modeTools ?? [
       ...(by || fixedProject ? [] : [USE_PROJECT]),
+      ...(by ? [] : [WROTE]),
       ...offered.filter((o) => all || MCP_CORE.includes(o.name)).map(tool),
       ...(rest.length ? [LOADER, RUNNER] : []),
     ],
@@ -197,6 +216,46 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
     }
     return call(steps[0]!.name, steps[0]!.input, req.params._meta?.progressToken, extra, via);
   });
+  /** Who is connected here, as the history and the notes know it. */
+  const caller = () => {
+    const client = server.getClientVersion()?.name;
+    return { surface: 'mcp' as const, session, ...(client ? { client } : {}) };
+  };
+  /** What the rules and the compiler say of files just written, and the notes with news for this agent. */
+  const checked = async (on: Context, files: string[]) => {
+    const dir = on.project.dir;
+    const notes = async () => {
+      const refused = await Promise.all(files.map((f) => compileErrors(dir, f)));
+      const paths = files.filter((f, i) => !refused[i] && (f.endsWith('.tsx') || f === 'lint/rules.json'));
+      return [...refused, paths.length ? await changedRules(dir, paths) : ''].filter(Boolean).join('\n');
+    };
+    const diagnostics = await notes().catch((e: Error) => 'Check failed after saving: ' + e.message);
+    const inbox = unreadCount(on);
+    return { ...(diagnostics ? { diagnostics } : {}), ...(inbox ? { inbox } : {}) };
+  };
+  /** The files whose version now does not parse, said once to each connection: the preview keeps the one before. */
+  const broken = (on: Context | null) => {
+    if (!on?.project?.dir) return {};
+    const files = [...brokenNow(on.project)].filter(([f, h]) => !toldBroken.has(`${on.project.dir}:${f}:${h}`));
+    for (const [f, h] of files) toldBroken.add(`${on.project.dir}:${f}:${h}`);
+    return files.length ? { broken: files.map(([f]) => f) } : {};
+  };
+  const wrote = async (on: Context, args: Record<string, unknown>) => {
+    const { files, message } = args;
+    if (!Array.isArray(files) || !files.length || !files.every((f) => typeof f === 'string') || (message !== undefined && typeof message !== 'string'))
+      throw new Error('wrote takes files: a nonempty list of paths in the project, and message: what the edit does');
+    const dir = on.project.dir;
+    const paths = files.map((f) => path.relative(dir, path.resolve(dir, f)).split(path.sep).join('/'));
+    const r = await nameChanges(on.project, { kind: 'agent', ...caller() }, paths, { message, since: connected });
+    return {
+      ...(r.commits.length ? { commit: r.commits.at(-1) } : {}),
+      ...(r.commits.length > 1 ? { commits: r.commits } : {}),
+      files: r.files,
+      ...(r.refused.length ? { refused: r.refused } : {}),
+      ...(await checked({ ...on, ...caller() }, r.files)),
+      ...broken(on),
+    };
+  };
   /** One operation's answer as MCP sends it. via: called through run, so a wrong input answers with its schema. */
   const call = async (
     name: string,
@@ -255,22 +314,13 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
         };
       }
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
+      if (name === WROTE.name) return { content: [{ type: 'text', text: JSON.stringify(await wrote(ctx!, args)) }] };
       // the project operations read no project of their own
       // an edit answers with what changed (compactEdit): the composition as it was before it
       const edits = !!OPS[name]?.mutates && !!ctx;
       const named = edits ? (((args as Record<string, unknown>)?.composition ?? (args as Record<string, unknown>)?.name) as string | undefined) : undefined;
-      // an outside agent edits a composition with its own file tools: what it changed since its last call is its own
-      // commit, in its session's batch for review, before this call runs, and the answer names it so a reply can cite
-      // it. A MOGA conversation's turn settles its files at its end instead, except before it pins versions in a
-      // comparison: what it wrote so far is then the turn's commit (the turn's end finds nothing more to settle), so
-      // the directions it wrote in this turn are saved versions it can pin (issue #2043)
-      const client = server.getClientVersion()?.name;
-      const author: Author | null = !by
-        ? { kind: 'agent', surface: 'mcp', session, ...(client ? { client } : {}) }
-        : name === 'link' && (args as Record<string, unknown>)?.compare !== undefined
-          ? { kind: 'agent', surface: 'mcp', by }
-          : null;
-      const settled = author && ctx ? await settleLocked(ctx.project, author) : null;
+      // versions are pinned from the history: what was written by nobody named is recorded first (issue #2043)
+      if (name === 'link' && (args as Record<string, unknown>)?.compare !== undefined && ctx) await checkpointLocked(ctx.project);
       // read under the project's lock, as the change's own reads are: another process (an assignment's MCP server) may
       // be half way through writing it
       const project = edits ? ctx?.project : undefined;
@@ -282,32 +332,25 @@ export function createMcpServer(start: Context | null, options: { by?: Context['
       const was = project ? (head(project)?.id ?? null) : undefined;
       const called: Context = {
         ...(ctx ?? ({} as Context)),
-        surface: 'mcp',
-        session,
+        ...caller(),
         signal: extra.signal,
         ...progressOf(token, extra),
-        ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
       };
       const raw = await registry.run(name, args || {}, called);
       const writes = project && was !== undefined ? commitsAfter(project, was).filter((c) => c.author.session === session) : [];
       const made = writes.map((c) => c.id);
-      const result = edits
-        ? compactEdit(raw, named, before, settled ? [settled.id, ...made] : made)
-        : settled && raw && typeof raw === 'object' && !Array.isArray(raw)
-          ? { ...raw, commit: settled.id }
-          : raw;
-      // a person reviewing while the agent edits: each edit, and the first call after it changed a file, says how many
-      // notes have news for it (ops/inbox.ts)
-      if ((edits || settled) && result && typeof result === 'object' && !Array.isArray(result)) {
-        const paths = [...writes, ...(settled ? [settled] : [])]
-          .flatMap((c) => c.changes.map((x) => x.path))
-          .filter((f) => f.endsWith('.tsx') || f === 'lint/rules.json');
-        if (paths.length) {
-          const notes = await changedRules(called.project.dir, paths).catch((e: Error) => 'Check failed after saving: ' + e.message);
-          if (notes) (result as Record<string, unknown>).diagnostics = notes;
-        }
-        const n = unreadCount(called);
-        if (n) (result as Record<string, unknown>).inbox = n;
+      const result = edits ? compactEdit(raw, named, before, made) : raw;
+      if (result && typeof result === 'object' && !Array.isArray(result)) {
+        // a person reviewing while the agent edits: each edit says how many notes have news for it (ops/inbox.ts)
+        if (edits)
+          Object.assign(
+            result,
+            await checked(
+              called,
+              writes.flatMap((c) => c.changes.map((x) => x.path)),
+            ),
+          );
+        Object.assign(result, broken(ctx));
       }
       if (SWITCHES.has(name)) await use((result as { dir: string }).dir);
       // compact: an agent reads every answer again on each later step of its turn
@@ -409,7 +452,7 @@ export const guide = (guides = guideNames()) => `How to work with MOGA, in few c
 - Follow a sibling Path with motionPath={ref("route")} and motionProgress keyed from 0 to 1 by arc length. Omit position, x, y and parent on the moving element. TSX spring damping is a ratio c/(2√(km)), stiffness is k/m (m=1, k=400, c=40 gives damping 1). See skill:elements.
 - For shared TSX controls, write a <Null id="rig" controls={{"turn":{"type":"number","default":8,"min":-60,"max":60}}} /> before the elements it drives, and drive an attribute with an expression: yaw={t => prop("rig","turn")}, or several inputs: prop("rig","turn") + prop("rig","bias"). element_params shows what drives what. Use link to cite the edited attribute.
 - For TSX mappings, inspect element_params.drivers, then element_params with proposeMapping {attr, driver, driverAttr, curve}: its value is the attribute's new text and expected the text it replaces; write it into the file. Keep existing keys. Use link {composition, element, attr, t}, link {composition, diff} or link {compare, t} with 2–4 saved versions to return a desktop or web URL. Give explicit versions for chat replay.
-- A composition is a TSX file, compositions/<name>.tsx: change it with your own file tools, every change in one edit, the ids kept; a new file is a new composition (<Composition id width height fps duration background>, even width and height, fps 1 to 120). lint { composition } answers what the compiler refuses in it: call it after each write.
+- A composition is a TSX file, compositions/<name>.tsx: change it with your own file tools, every change in one edit, the ids kept; a new file is a new composition (<Composition id width height fps duration background>, even width and height, fps 1 to 120). After each write call wrote { files, message }: it records the edit as yours, so the person can review and undo it, and answers what the compiler refuses in it.
 - In TSX, write start, duration and keyframe or marker at in seconds (2.5) or whole frames ("75f" at 30 fps). Keyframes and a component's t count from the element's start. t is in seconds. x, y are pixels of the parent from its top-left corner (y down), placing the element's centre; rotate is clockwise degrees, opacity 0 to 1. Colours are sRGB (#hex) or tokens ({md.sys.color.primary}) resolved for the theme shown, light or dark. Each edit is one version in the history: the person can undo it in the Studio, and look { composition, t, against: "<its commit>^" } shows it before and after.
 - Two ways to build; mix them as the film needs:
   1. Elements: a composition is a TSX file (compositions/<name>.tsx): write it in one go with every element (Text, Rect, Image, a component, a group or an imported composition per shot), motion written as keyframes on the attributes. Each stays selectable and editable in the Studio. skill:elements has the shape of a composition and what each element takes.

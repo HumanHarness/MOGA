@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as history from '../ops/history.ts';
+import { nameChanges } from '../ops/history-names.ts';
 import { LOOK_MS, type Taken } from '../ops/live-stamps.ts';
 import { Project } from '../ops/project.ts';
 import { GIT_MAX_MS, GIT_QUIET_MS, ProjectWatch, SET_MS, SETTLE_MS, watchProject } from '../ops/project-watch.ts';
@@ -22,16 +23,15 @@ const HALF = 100;
 /** Whether a text is one of shot's, whole. */
 const whole = (text: string) => text.endsWith(');\n');
 
-type At = { claimed?: boolean };
 /** A project with one commit behind it, and a watch on it stepped by hand. */
-async function open(t: TestContext, o: At = {}, before?: (dir: string) => void) {
+async function open(t: TestContext, before?: (dir: string) => void) {
   const dir = tmpProject();
   const p = new Project(dir);
   fs.writeFileSync(path.join(dir, SHOT), shot('one'));
   history.checkpoint(p);
   before?.(dir);
   let now = 1_000_000;
-  const w = new ProjectWatch(dir, { now: () => now, follow: false, claimed: () => !!o.claimed });
+  const w = new ProjectWatch(dir, { now: () => now, follow: false });
   t.after(() => w.stop());
   const given: Taken[] = [];
   w.on({ taken: (x) => given.push(x) });
@@ -230,7 +230,7 @@ test("a program's temporary names are never recorded or given", async (t) => {
 });
 
 test('what was changed while nothing looked is found at the start, and says so', async (t) => {
-  const x = await open(t, {}, (dir) => fs.writeFileSync(path.join(dir, SHOT), shot('while down')));
+  const x = await open(t, (dir) => fs.writeFileSync(path.join(dir, SHOT), shot('while down')));
   await x.look(SETTLE_MS);
   const last = x.commits().at(-1)!;
   assert.deepEqual([last.op, last.down, x.text(last)], ['outside', true, shot('while down')]);
@@ -245,53 +245,20 @@ test('a project with no history starts one, so the first change without MOGA has
   assert.equal(history.commits(new Project(dir)).at(-1)!.op, 'start');
 });
 
-test('while an agent may still name what it wrote it is given and left to it, then recorded as made outside', async (t) => {
-  const at: At = { claimed: true };
-  const x = await open(t, at);
-  const n = x.commits().length;
-  x.write(SHOT, shot('by an agent'));
-  await x.look();
-  await x.look(SETTLE_MS);
-  assert.deepEqual([x.files(), x.commits().length], [[SHOT], n]);
-  // its next operation records it as its own (history.settle)
-  history.settle(x.p, { kind: 'agent', surface: 'mcp', session: 's1' });
-  at.claimed = false;
-  await x.look(LOOK_MS, true);
-  assert.deepEqual([x.commits().length, x.commits().at(-1)!.author.kind], [n + 1, 'agent']);
-  at.claimed = true;
-  x.write(SHOT, shot('by one that left'));
-  await x.look();
-  await x.look(SETTLE_MS);
-  at.claimed = false;
-  await x.look(LOOK_MS, true);
-  assert.deepEqual([x.commits().length, x.commits().at(-1)!.op], [n + 2, 'outside']);
-});
-
-test('an outside agent connected through a process of its own holds the record, with no Studio on the project', async (t) => {
-  const dir = tmpProject();
-  const p = new Project(dir);
-  fs.writeFileSync(path.join(dir, SHOT), shot('one'));
-  history.checkpoint(p);
-  let now = 1_000_000;
-  const w = new ProjectWatch(dir, { now: () => now, follow: false });
-  t.after(() => w.stop());
-  const look = async (ms: number) => {
-    now += ms;
-    w.look(true);
-    await w.idle();
-  };
-  const file = path.join(dir, 'out', 'presence', 'mcp-s1.json');
+test('an outside agent connected is named beside a change nobody said is theirs, never as its author', async (t) => {
+  const x = await open(t);
+  const file = path.join(x.dir, 'out', 'presence', 'mcp-s1.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const at = Date.now();
   fs.writeFileSync(file, JSON.stringify({ id: 'mcp-s1', kind: 'agent', name: 'Codex', client: 'codex', state: 'here', at, stateAt: at }));
-  const n = history.commits(p).length;
-  fs.writeFileSync(path.join(dir, SHOT), shot('by the agent'));
-  await look(0);
-  await look(LOOK_MS);
-  assert.equal(history.commits(p).length, n);
-  fs.rmSync(file);
-  await look(LOOK_MS);
-  assert.equal(history.commits(p).length, n + 1);
+  x.write(SHOT, shot('by somebody'));
+  await x.look();
+  await x.look(SETTLE_MS);
+  const last = x.commits().at(-1)!;
+  assert.deepEqual([last.op, last.author, last.beside], ['outside', { kind: 'person' }, [{ session: 's1', client: 'codex' }]]);
+  // it says so: the same version, now its own
+  await nameChanges(x.p, { kind: 'agent', surface: 'mcp', session: 's1' }, [SHOT]);
+  assert.deepEqual([x.commits().at(-1)!.id, x.commits().at(-1)!.author.session, x.commits().at(-1)!.beside], [last.id, 's1', undefined]);
 });
 
 test('a project whose folder goes away loses no file in its history', async (t) => {
@@ -355,7 +322,7 @@ test('any order of writes, looks, locks and restarts: what is given is in the hi
     let now = 1_000_000;
     const shown = new Map<string, string | null>(files.map((f) => [f, shot(f)]));
     const start = () => {
-      const w = new ProjectWatch(dir, { now: () => now, follow: false, claimed: () => false });
+      const w = new ProjectWatch(dir, { now: () => now, follow: false });
       // a serve that starts reads the project as it is
       for (const f of files) {
         const text = fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : null;

@@ -561,6 +561,16 @@ error.project_compile:
   de: 'Behebe zuerst die Fehler in „%{name}“'
   fr: 'Corrigez d’abord les erreurs dans « %{name} »'
   pt: 'Corrija primeiro os erros em “%{name}”'
+error.history_changed_meanwhile:
+  en: '%{file} changed while it was being edited. Try again.'
+  zh: '%{file} 在编辑过程中被改动了，请再试一次。'
+  zh-Hant: '%{file} 在編輯過程中被更動了，請再試一次。'
+  ja: '編集中に %{file} が変更されました。もう一度お試しください。'
+  ko: '편집하는 동안 %{file}이(가) 변경되었습니다. 다시 시도하세요.'
+  es: '%{file} cambió mientras se editaba. Inténtalo de nuevo.'
+  de: '%{file} wurde während der Bearbeitung geändert. Versuche es erneut.'
+  fr: '%{file} a changé pendant la modification. Réessayez.'
+  pt: '%{file} mudou enquanto era editado. Tente novamente.'
 error.history_nothing_to_undo:
   en: 'Nothing to undo'
   zh: '没有可撤销的操作'

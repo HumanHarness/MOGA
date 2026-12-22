@@ -11,12 +11,13 @@ import { ATOMIC_TEMP } from '../core/atomic-temp.ts';
 import { log, logError } from '../core/log.ts';
 import { jsonDocument, parseFile } from '../core/sync-patch.ts';
 import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
-import { checkpoint, exclusiveAfter, hash, head, record, tracked } from './history.ts';
+import { unreadable, unsound } from '../core/unsound.ts';
+import './tsx-parse.ts'; // reads compositions' TSX here (core/sync-patch.ts parseFile)
+import type { Commit } from '../core/history.ts';
+import { checkpoint, exclusiveAfter, hash, head, OUTSIDE, record, tracked } from './history.ts';
 import { keeps } from './history-files.ts';
 import { livePaths } from './live-files.ts';
 import { lookPause, type SharedLooks, type Stamps, type Taken } from './live-stamps.ts';
-import { unsound } from './live-tsx.ts';
-import { turns } from './live-sync.ts';
 import { observe, type Observation } from './memo.ts';
 import { localParticipants, readFiles } from './presence.ts';
 import { Project, viewOnly } from './project.ts';
@@ -62,32 +63,27 @@ export type WatchOptions = {
   now?: () => number;
   /** whether to look on its own (time, the system's notices, operations): tests step it by hand without */
   follow?: boolean;
-  /** who may still name what is written now as its own: then it is left for them to record */
-  claimed?: () => boolean;
 };
 
 /** Names a person's or a program's half-made file has, never a project's: nothing takes them. */
 const temporary = (rel: string) => ATOMIC_TEMP.test(rel) || rel.split('/').some((n) => /^\.(?!branches$)|^~|~$|\.(tmp|part|partial)$/i.test(n) || halfCopy(n));
 
-/** Until an agent can say which files it wrote (#1790), what is written while a conversation's turn runs or an outside
- * agent is connected is left for its next operation or its turn's end to record as its own (ops/history.ts settle). */
-const agentsHere = (dir: string) => {
+/** The outside agents connected to a project now: named beside a change nobody has said is theirs. */
+function agentsBeside(dir: string): Commit['beside'] {
   // an agent's own process says where it is in a file (ops/presence.ts), which only a Studio's stream has read otherwise
   readFiles(dir);
-  return turns.running(dir) || localParticipants(dir).some((p) => p.id.startsWith('mcp-') && !p.chat && p.client !== 'cli' && p.state !== 'away');
-};
+  const list = localParticipants(dir).filter((p) => p.id.startsWith('mcp-') && !p.chat && p.client !== 'cli' && p.state !== 'away');
+  return list.length ? list.map((p) => ({ session: p.id.slice('mcp-'.length), ...(p.client ? { client: p.client } : {}) })) : undefined;
+}
 
 export class ProjectWatch implements SharedLooks {
   readonly dir: string;
   private copies = 0;
   private readonly project: Project;
   private readonly now: () => number;
-  private readonly claimed: () => boolean;
   private readonly followers = new Set<Follower>();
   private seen = new Map<string, Observation>();
   private readonly waiting = new Map<string, Waiting>();
-  /** Given, and not recorded yet: an agent may still name it as its own. */
-  private readonly owed = new Set<string>();
   /** Files this process put in place whole since the last look. */
   private readonly whole = new Set<string>();
   private first = 0;
@@ -107,7 +103,6 @@ export class ProjectWatch implements SharedLooks {
     this.dir = path.resolve(dir);
     this.project = new Project(this.dir);
     this.now = o.now ?? Date.now;
-    this.claimed = o.claimed ?? (() => agentsHere(this.dir));
     this.seen = this.observed();
     this.compare();
     if (o.follow !== false) this.follow();
@@ -156,7 +151,6 @@ export class ProjectWatch implements SharedLooks {
           if (s.key === '-') was.delete(f);
           else was.set(f, s.key);
           this.waiting.delete(f);
-          this.owed.delete(f);
         }
         return files;
       },
@@ -188,7 +182,6 @@ export class ProjectWatch implements SharedLooks {
     this.known();
     if (this.waiting.size) this.settle(now, newer);
     else this.first = 0;
-    if (timed && !this.taking) this.settleOwed();
     this.whole.clear();
     this.again();
   }
@@ -243,11 +236,6 @@ export class ProjectWatch implements SharedLooks {
       this.first = this.last = now;
     }
   }
-  /** Whether a document on the disk does not parse. */
-  private unsound(f: string, body = isTsxPath(f) || jsonDocument(f) ? this.read(f) : null) {
-    const text = body?.toString('utf8');
-    return text !== undefined && !!unsound(f, parseFile(f, text), text);
-  }
   private hashNow(f: string): string | null {
     const b = this.read(f);
     return b && hash(b);
@@ -264,7 +252,7 @@ export class ProjectWatch implements SharedLooks {
   /** Gives at once what needs no settling: a content an operation has committed already, a conversation, or a file this
    * process put in place whole that the history does not keep. */
   private known() {
-    if (!this.waiting.size && !this.owed.size) return;
+    if (!this.waiting.size) return;
     const tree = head(this.project)?.tree ?? {};
     const files: string[] = [];
     const broken: string[] = [];
@@ -274,9 +262,9 @@ export class ProjectWatch implements SharedLooks {
         if (w.hash !== (tree[f] ?? null)) continue;
       } else if (!f.startsWith('chats/') && !this.whole.has(f)) continue;
       this.waiting.delete(f);
-      this.owed.delete(f);
       // an operation records what it finds changed before it, whole or not (ops/history.ts around)
-      (this.unsound(f) ? broken : files).push(f);
+      const body = isTsxPath(f) || jsonDocument(f) ? this.read(f) : null;
+      (body && unreadable(f, body) ? broken : files).push(f);
     }
     this.give({ files, broken });
   }
@@ -321,7 +309,6 @@ export class ProjectWatch implements SharedLooks {
   /** Under the project's lock: reads each file once, records what it is, and gives it. */
   private record(list: [string, Waiting][]) {
     const view = !!viewOnly(this.project.config.view);
-    const claimed = !view && this.claimed();
     const tree = head(this.project)?.tree ?? {};
     const only = new Map<string, Buffer | null>();
     const files: string[] = [];
@@ -354,48 +341,26 @@ export class ProjectWatch implements SharedLooks {
       }
       files.push(f);
       if (!kept) continue;
-      if (claimed) this.owed.add(f);
-      else {
-        only.set(f, body);
-        this.owed.delete(f);
-        if ((body ? hash(body) : null) !== (tree[f] ?? null)) down &&= !!w.down;
-      }
+      only.set(f, body);
+      if ((body ? hash(body) : null) !== (tree[f] ?? null)) down &&= !!w.down;
     }
-    if (only.size) this.commit(only, broken, down);
+    if (only.size) this.commit(only, down);
     for (const f of files) this.waiting.delete(f);
     this.give({ files: files.filter((f) => !broken.includes(f)), broken });
   }
-  private commit(only: Map<string, Buffer | null>, broken: string[], down = false) {
+  private commit(only: Map<string, Buffer | null>, down: boolean) {
+    const beside = agentsBeside(this.dir);
     record(
       this.project,
       {
-        author: { kind: 'person' },
-        op: 'outside',
-        message: '在 MOGA 之外改的',
-        ...(broken.some((f) => only.has(f)) ? { broken: broken.filter((f) => only.has(f)) } : {}),
+        ...OUTSIDE,
+        ...(beside && !down ? { beside } : {}),
         ...(down ? { down } : {}),
       },
       undefined,
       undefined,
       only,
     );
-  }
-
-  /** What was left for an agent to name, once none is here: recorded as made outside. */
-  private settleOwed() {
-    if (!this.owed.size || this.claimed()) return;
-    this.take(() => {
-      const only = new Map<string, Buffer | null>();
-      const broken: string[] = [];
-      for (const f of this.owed) {
-        if (this.waiting.has(f)) continue; // written again: recorded once that settles
-        const b = this.read(f);
-        if (this.unsound(f, b)) broken.push(f);
-        only.set(f, b);
-      }
-      this.commit(only, broken);
-      this.owed.clear();
-    });
   }
 
   private give(t: Taken) {
