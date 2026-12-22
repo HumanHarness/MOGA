@@ -19,38 +19,31 @@
 // The picture does not change: test/tsx-migrate.test.ts draws every case with the 1.0 rules (the engine before this
 // step, built by hand) and with 2.0's. What cannot be carried over is named in `notes`. Pure.
 
-import type { TsxEl, TsxTree } from "./tsx-tree.ts";
-import { freeId } from "./tsx-tree.ts";
-import { earlier } from "./tsx-retime.ts";
-import { valueOf } from "./tsx-values.ts";
+import type { TsxEl, TsxTree } from './tsx-tree.ts';
+import { freeId } from './tsx-tree.ts';
+import { earlier } from './tsx-retime.ts';
+import { valueOf } from './tsx-values.ts';
 
 /** The format a project is written in when moga.json says none (tsx-format.md#versions). */
-export const FIRST_FORMAT = "1.0";
+export const FIRST_FORMAT = '1.0';
 /** The format this MOGA writes. */
-export const FORMAT = "3.0";
+export const FORMAT = '3.0';
 
 /** The format a project's moga.json (or a source package's `engine`) says its files are written in. */
-export const formatOf = (said: unknown): string =>
-  typeof said === "string" ? said : FIRST_FORMAT;
+export const formatOf = (said: unknown): string => (typeof said === 'string' ? said : FIRST_FORMAT);
 
 /** Whether files of this format are moved to today's by this step: those of a major before 2. */
-export const before2 = (format: string): boolean =>
-  Number(format.split(".")[0]) < 2;
+export const before2 = (format: string): boolean => Number(format.split('.')[0]) < 2;
 
 /** Whether files of this format are moved by the 2.0 → 3.0 step ([`migrateTree3`]): those of a major before 3. */
-export const before3 = (format: string): boolean =>
-  Number(format.split(".")[0]) < 3;
+export const before3 = (format: string): boolean => Number(format.split('.')[0]) < 3;
 
 /** Whether files of this format are written in today's by [`migrateFrom`]: those of an earlier major. */
-export const behind = (format: string): boolean =>
-  format !== FORMAT && before3(format);
+export const behind = (format: string): boolean => format !== FORMAT && before3(format);
 
 /** A tree written in `format` brought to today's through each step after it, in order, and what could not be carried
  * over. */
-export function migrateFrom(
-  tree: TsxTree,
-  format: string,
-): { tree: TsxTree; notes: string[] } {
+export function migrateFrom(tree: TsxTree, format: string): { tree: TsxTree; notes: string[] } {
   const notes: string[] = [];
   if (before2(format)) {
     const m = migrateTree(tree);
@@ -84,21 +77,21 @@ export function repath(tree: TsxTree, ids: string[]): string[] {
 
 /** The engine's built-in elements (engine/format/src/format.rs `tag_kind`): any other tag is a placed component. */
 const BUILT_IN = new Set(
-  "Composition Rect Ellipse Polygon Star Path Morph Camera Null Audio Repeat Units Outline Trim Image Shader Step Video Html Union Intersect Subtract Xor Text Group Layer Row Column Grade Blur Glow Displace Emitter Solver Instances Shadow Draw Output Note Section Marker".split(
-    " ",
+  'Composition Rect Ellipse Polygon Star Path Morph Camera Null Audio Repeat Units Outline Trim Image Shader Step Video Html Union Intersect Subtract Xor Text Group Layer Row Column Grade Blur Glow Displace Emitter Solver Instances Shadow Draw Output Note Section Marker'.split(
+    ' ',
   ),
 );
 /** What had a time of its own in 1.0. */
-const TIMED_1 = new Set(["Group", "Layer", "Camera", "Null", "Video", "Audio"]);
+const TIMED_1 = new Set(['Group', 'Layer', 'Camera', 'Null', 'Video', 'Audio']);
 /** Never drawn: kept as they are. */
-const NOT_DRAWN = new Set(["Note", "Section", "Marker", "Draw", "Output"]);
+const NOT_DRAWN = new Set(['Note', 'Section', 'Marker', 'Draw', 'Output']);
 /** What a time is written with, not read on a clock. */
-const TIME = new Set(["start", "duration"]);
+const TIME = new Set(['start', 'duration']);
 /** A placed component's own attributes (a group's, tsx-format.md#refs); the rest are its parameters, read on its own
  * clock already. */
 const INSTANCE_OWN = new Set(
-  "x y position rotate rotateX rotateY scale scaleX scaleY scaleZ opacity z fixed threeD front when motionBlur motionBlurOff blur parent off solo muted locked label start duration speed offset blend mask time fps w h clip perspective originZ".split(
-    " ",
+  'x y position rotate rotateX rotateY scale scaleX scaleY scaleZ opacity z fixed threeD front when motionBlur motionBlurOff blur parent off solo muted locked label start duration speed offset blend mask time fps w h clip perspective originZ'.split(
+    ' ',
   ),
 );
 
@@ -112,7 +105,7 @@ function numberOf(el: TsxEl, attr: string): number | undefined | null {
   const src = el.attrs[attr];
   if (src === undefined) return undefined;
   const v = valueOf(src);
-  return v.kind === "number" ? v.n : null;
+  return v.kind === 'number' ? v.n : null;
 }
 
 /** Where what is being read stands: a time τ on the new clock of its container is `τ − k` on the old one; and the
@@ -122,27 +115,19 @@ const OPEN: Frame = { k: 0, lo: -Infinity, hi: Infinity };
 
 /** A group that only places its children in time: its time can be given to them. */
 function givesTime(el: TsxEl): boolean {
-  if (el.tag !== "Group") return false;
+  if (el.tag !== 'Group') return false;
   if (el.attrs.time !== undefined || el.attrs.fps !== undefined) return false;
-  const speed = numberOf(el, "speed");
+  const speed = numberOf(el, 'speed');
   return speed === undefined || speed === 1;
 }
 
 /** A clock group: one element held for its time, as the timeline and the converter wrote it. */
-const isClock = (el: TsxEl) =>
-  el.tag === "Group" &&
-  el.children.length === 1 &&
-  /@(time|sound)(-\d+)?$/.test(el.id);
+const isClock = (el: TsxEl) => el.tag === 'Group' && el.children.length === 1 && /@(time|sound)(-\d+)?$/.test(el.id);
 
 type Ctx = { notes: string[]; path: string[] };
 
 /** Each attribute read on the new clock: written for τ where it was for τ + d. */
-function retimeAttrs(
-  el: TsxEl,
-  d: number,
-  only: (k: string) => boolean,
-  ctx: Ctx,
-): Record<string, string> {
+function retimeAttrs(el: TsxEl, d: number, only: (k: string) => boolean, ctx: Ctx): Record<string, string> {
   const attrs: Record<string, string> = {};
   for (const [k, src] of Object.entries(el.attrs)) {
     if (TIME.has(k) || !only(k)) {
@@ -150,10 +135,8 @@ function retimeAttrs(
       continue;
     }
     const r = earlier(src, d);
-    if ("why" in r) {
-      ctx.notes.push(
-        `${[...ctx.path, el.id].join("/")}: ${k} is kept as written, ${round(d)} s off its time, as ${r.why}`,
-      );
+    if ('why' in r) {
+      ctx.notes.push(`${[...ctx.path, el.id].join('/')}: ${k} is kept as written, ${round(d)} s off its time, as ${r.why}`);
       attrs[k] = src;
     } else attrs[k] = r.src;
   }
@@ -165,30 +148,22 @@ function element(el: TsxEl, f: Frame, ctx: Ctx): TsxEl[] {
   if (NOT_DRAWN.has(el.tag)) return [el];
   // a track came with 2.0 (#1859), so its clips are already on the composition's clock: kept as written, but for the
   // clock groups the converter times its clips with (engine/convert-core.ts), which fold as anywhere
-  if (el.tag === "Track") {
+  if (el.tag === 'Track') {
     const here = { ...ctx, path: [...ctx.path, el.id] };
     return [
       {
         ...el,
-        children: el.children.flatMap((c) =>
-          isClock(c) ? element(c, f, here) : [c],
-        ),
+        children: el.children.flatMap((c) => (isClock(c) ? element(c, f, here) : [c])),
       },
     ];
   }
   const here = { ...ctx, path: [...ctx.path, el.id] };
-  const start = numberOf(el, "start");
-  const duration = numberOf(el, "duration");
-  const offset = numberOf(el, "offset");
-  const speed = numberOf(el, "speed");
-  if (
-    start === null ||
-    duration === null ||
-    (timed1(el) && (offset === null || speed === null))
-  ) {
-    ctx.notes.push(
-      `${here.path.join("/")}: its time is not written as numbers, so it is kept as written`,
-    );
+  const start = numberOf(el, 'start');
+  const duration = numberOf(el, 'duration');
+  const offset = numberOf(el, 'offset');
+  const speed = numberOf(el, 'speed');
+  if (start === null || duration === null || (timed1(el) && (offset === null || speed === null))) {
+    ctx.notes.push(`${here.path.join('/')}: its time is not written as numbers, so it is kept as written`);
     return [el];
   }
   const own = timed1(el);
@@ -196,41 +171,24 @@ function element(el: TsxEl, f: Frame, ctx: Ctx): TsxEl[] {
   const base = (own ? (start ?? 0) : 0) + f.k;
   // 1.0 drew a clip before its start, still at `offset`: it shows from where it was first seen, its picture held there
   const from = Number.isFinite(f.lo) ? f.lo : f.k;
-  const held =
-    el.tag === "Video" && base > from + 1e-9 && el.attrs.time === undefined;
+  const held = el.tag === 'Video' && base > from + 1e-9 && el.attrs.time === undefined;
   const lo = held ? from : own ? Math.max(base, f.lo) : f.lo;
-  const hi = Math.min(
-    f.hi,
-    own && duration !== undefined ? base + duration : Infinity,
-  );
+  const hi = Math.min(f.hi, own && duration !== undefined ? base + duration : Infinity);
   const gives = givesTime(el);
   // a group that gives its time away has none left; anything else starts where it is first seen
   const newStart = gives ? 0 : Number.isFinite(lo) ? lo : own ? base : 0;
   const late = gives ? 0 : newStart - base;
   const d = newStart - f.k;
-  const attrs = retimeAttrs(
-    el,
-    d,
-    (k) => !isInstance(el) || INSTANCE_OWN.has(k),
-    here,
-  );
-  for (const k of ["start", "duration", "offset", "speed"])
-    if (gives) delete attrs[k];
+  const attrs = retimeAttrs(el, d, (k) => !isInstance(el) || INSTANCE_OWN.has(k), here);
+  for (const k of ['start', 'duration', 'offset', 'speed']) if (gives) delete attrs[k];
   if (!gives) {
-    if (Math.abs(newStart) > 1e-9 || el.attrs.start !== undefined)
-      attrs.start = num(newStart);
+    if (Math.abs(newStart) > 1e-9 || el.attrs.start !== undefined) attrs.start = num(newStart);
     if (Number.isFinite(hi)) attrs.duration = num(Math.max(0, hi - newStart));
-    if (hi - newStart <= 1e-9 && Number.isFinite(hi))
-      ctx.notes.push(
-        `${here.path.join("/")}: it is never seen inside what holds it`,
-      );
+    if (hi - newStart <= 1e-9 && Number.isFinite(hi)) ctx.notes.push(`${here.path.join('/')}: it is never seen inside what holds it`);
     // shown from further in, when what held it began after it did: a clip, a sound, what a group holds
     if (
       late > 1e-9 &&
-      (el.tag === "Video" ||
-        el.tag === "Audio" ||
-        ((el.tag === "Group" || el.tag === "Layer" || isInstance(el)) &&
-          el.attrs.time === undefined))
+      (el.tag === 'Video' || el.tag === 'Audio' || ((el.tag === 'Group' || el.tag === 'Layer' || isInstance(el)) && el.attrs.time === undefined))
     )
       attrs.offset = num((offset ?? 0) + late * (speed ?? 1));
     if (held) {
@@ -240,14 +198,13 @@ function element(el: TsxEl, f: Frame, ctx: Ctx): TsxEl[] {
       const wait = round(base - newStart);
       const sp = speed ?? 1;
       const at0 = round(offset ?? 0);
-      attrs.time = `{(t) => ${at0 ? `${at0} + ` : ""}max(0, t - ${wait})${sp === 1 ? "" : ` * ${round(sp)}`}}`;
+      attrs.time = `{(t) => ${at0 ? `${at0} + ` : ''}max(0, t - ${wait})${sp === 1 ? '' : ` * ${round(sp)}`}}`;
     }
     // a page plays in its own time: from as far in as it was
-    if (el.tag === "Html" && Math.abs(d) > 1e-9)
-      attrs.offset = num((numberOf(el, "offset") ?? 0) + d);
+    if (el.tag === 'Html' && Math.abs(d) > 1e-9) attrs.offset = num((numberOf(el, 'offset') ?? 0) + d);
   }
   const out: TsxEl = { ...el, attrs };
-  if (el.tag === "Layer") return [out];
+  if (el.tag === 'Layer') return [out];
   let inner: Frame;
   if (gives) {
     // what it holds was read on its clock: 1.0's `t − start + offset`
@@ -260,10 +217,10 @@ function element(el: TsxEl, f: Frame, ctx: Ctx): TsxEl[] {
   } else if (own) inner = OPEN;
   else inner = { k: -d, lo: -Infinity, hi: Infinity };
   out.children = el.children.flatMap((c) => element(c, inner, here));
-  if (gives && isClock(el) && Object.keys(attrs).every((k) => k === "id")) {
+  if (gives && isClock(el) && Object.keys(attrs).every((k) => k === 'id')) {
     const [only] = out.children;
     if (only && /@sound(-\d+)?$/.test(el.id)) {
-      const name = el.id.replace(/@sound(-\d+)?$/, "-sound");
+      const name = el.id.replace(/@sound(-\d+)?$/, '-sound');
       return [{ ...only, id: name }];
     }
     return out.children;
@@ -275,9 +232,7 @@ function element(el: TsxEl, f: Frame, ctx: Ctx): TsxEl[] {
 export function migrateTree(tree: TsxTree): { tree: TsxTree; notes: string[] } {
   const ctx: Ctx = { notes: [], path: [] };
   const root = tree.root.map((r) => {
-    const children = r.children.flatMap((c) =>
-      element(c, OPEN, { ...ctx, path: [] }),
-    );
+    const children = r.children.flatMap((c) => element(c, OPEN, { ...ctx, path: [] }));
     return { ...r, children: unique(children) };
   });
   return { tree: { ...tree, root }, notes: ctx.notes };
@@ -314,10 +269,8 @@ export function migrateTree3(tree: TsxTree): {
 } {
   const walk = (el: TsxEl): TsxEl => {
     const children = el.children.map(walk);
-    const attrs = el.tag === "Text" ? standing(el) : el.attrs;
-    return attrs === el.attrs && children.every((c, i) => c === el.children[i])
-      ? el
-      : { ...el, attrs, children };
+    const attrs = el.tag === 'Text' ? standing(el) : el.attrs;
+    return attrs === el.attrs && children.every((c, i) => c === el.children[i]) ? el : { ...el, attrs, children };
   };
   return { tree: { ...tree, root: tree.root.map(walk) }, notes: [] };
 }
@@ -326,17 +279,11 @@ export function migrateTree3(tree: TsxTree): {
 function standing(el: TsxEl): Record<string, string> {
   const { align, w, anchorX, text, path } = el.attrs;
   // along a path its align says where on the path it stands, as before
-  if (
-    align === undefined ||
-    w !== undefined ||
-    anchorX !== undefined ||
-    path !== undefined
-  )
-    return el.attrs;
+  if (align === undefined || w !== undefined || anchorX !== undefined || path !== undefined) return el.attrs;
   const said = valueOf(align);
-  if (said.kind === "text" && said.text === "center") return el.attrs;
+  if (said.kind === 'text' && said.text === 'center') return el.attrs;
   const words = text === undefined ? undefined : valueOf(text);
-  const oneLine = words?.kind === "text" && !words.text.includes("\n");
+  const oneLine = words?.kind === 'text' && !words.text.includes('\n');
   if (oneLine) {
     const { align: _, ...rest } = el.attrs;
     return rest;

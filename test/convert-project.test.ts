@@ -1,313 +1,232 @@
 // convert_project (ops/registry/convert-project.ts, issue #1327): a JSON project written as TSX once, the library's
 // components as packages, the JSON kept aside, undone as one change; one that would not compile changes nothing.
-import { test } from "node:test";
-import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import os from "node:os";
-import { seedComponent, legacyComponent, REPO, tmpProject } from "./helpers.ts";
-import { registry } from "../ops/registry.ts";
-import { createContext, type Context } from "../ops/context.ts";
-import { folderFiles } from "../ops/packages.ts";
-import {
-  exampleHash,
-  exampleHashes,
-  nodeHost,
-} from "../engine/convert-host.ts";
-import { convertComposition } from "../engine/convert-core.ts";
-import { compileTsx } from "../ops/tsx-compile.ts";
-import { projectNow } from "../agent/project-now.ts";
-import { compositionNow } from "../agent/composition-index.ts";
-import { overview } from "../mcp/server.ts";
-import type { Converted } from "../ops/registry/convert-project.ts";
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { seedComponent, legacyComponent, REPO, tmpProject } from './helpers.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext, type Context } from '../ops/context.ts';
+import { folderFiles } from '../ops/packages.ts';
+import { exampleHash, exampleHashes, nodeHost } from '../engine/convert-host.ts';
+import { convertComposition } from '../engine/convert-core.ts';
+import { compileTsx } from '../ops/tsx-compile.ts';
+import { projectNow } from '../agent/project-now.ts';
+import { compositionNow } from '../agent/composition-index.ts';
+import { overview } from '../mcp/server.ts';
+import type { Converted } from '../ops/registry/convert-project.ts';
 
 /** A conversion is gone back over from history, to just before it (restore); undo stops at it (ops/history.ts
  * MIGRATIONS). */
 async function revertConversion(ctx: Context) {
-  await assert.rejects(registry.run("undo", {}, ctx), /nothing to undo/);
-  const h = (await registry.run("history", {}, ctx)) as {
+  await assert.rejects(registry.run('undo', {}, ctx), /nothing to undo/);
+  const h = (await registry.run('history', {}, ctx)) as {
     id: string;
     op: string;
   }[];
-  await registry.run(
-    "restore",
-    { commit: h.find((c) => c.op === "convert_project")!.id, before: true },
-    ctx,
-  );
+  await registry.run('restore', { commit: h.find((c) => c.op === 'convert_project')!.id, before: true }, ctx);
 }
-import { parseTsx } from "../ops/tsx-parse.ts";
-import { FORMAT } from "../core/tsx-migrate.ts";
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { FORMAT } from '../core/tsx-migrate.ts';
 
-const ls = (dir: string, sub: string) =>
-  fs.existsSync(path.join(dir, sub))
-    ? fs.readdirSync(path.join(dir, sub)).sort()
-    : [];
+const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
 
-test("conversion reuses one native definition and isolates a project DOM component in an Html layer", async () => {
-  const dir = tmpProject("components");
+test('conversion reuses one native definition and isolates a project DOM component in an Html layer', async () => {
+  const dir = tmpProject('components');
   const ctx = createContext(dir);
-  seedComponent(dir, { ...legacyComponent, tag: "local-caption" });
-  const file = path.join(dir, "compositions/reuse.json");
+  seedComponent(dir, { ...legacyComponent, tag: 'local-caption' });
+  const file = path.join(dir, 'compositions/reuse.json');
   const source = JSON.stringify({
     version: 2,
     meta: { width: 1280, height: 720, fps: 30, duration: 2 },
     elements: [
       {
-        id: "first",
-        type: "component",
-        props: { tag: "stat-tile", attrs: { target: 125 }, x: 320, y: 360 },
+        id: 'first',
+        type: 'component',
+        props: { tag: 'stat-tile', attrs: { target: 125 }, x: 320, y: 360 },
       },
       {
-        id: "second",
-        type: "component",
-        props: { tag: "stat-tile", attrs: { target: 725 }, x: 960, y: 360 },
+        id: 'second',
+        type: 'component',
+        props: { tag: 'stat-tile', attrs: { target: 725 }, x: 960, y: 360 },
       },
       {
-        id: "caption",
-        type: "component",
-        props: { tag: "local-caption", attrs: { label: "Example" } },
+        id: 'caption',
+        type: 'component',
+        props: { tag: 'local-caption', attrs: { label: 'Example' } },
       },
     ],
   });
   fs.writeFileSync(file, source);
-  await registry.run("convert_project", {}, ctx);
-  const text = fs.readFileSync(
-    path.join(dir, "compositions/reuse.tsx"),
-    "utf8",
-  );
-  assert.match(
-    text,
-    /import StatTile from "@moga\/components\/stat-tile\.tsx"/,
-  );
+  await registry.run('convert_project', {}, ctx);
+  const text = fs.readFileSync(path.join(dir, 'compositions/reuse.tsx'), 'utf8');
+  assert.match(text, /import StatTile from "@moga\/components\/stat-tile\.tsx"/);
   assert.match(text, /<StatTile\b[^>]*id="first"[^>]*target=\{125\}/);
   assert.match(text, /<StatTile\b[^>]*id="second"[^>]*target=\{725\}/);
   assert.match(text, /<Html\b[^>]*pages\/local-caption\/index\.html/);
-  assert.ok(fs.existsSync(path.join(dir, "pages/local-caption/index.html")));
-  assert.ok((await compileTsx(dir, "compositions/reuse.tsx")).composition);
-  assert.equal(
-    fs.readFileSync(
-      path.join(dir, "archive/json/compositions/reuse.json"),
-      "utf8",
-    ),
-    source,
-  );
+  assert.ok(fs.existsSync(path.join(dir, 'pages/local-caption/index.html')));
+  assert.ok((await compileTsx(dir, 'compositions/reuse.tsx')).composition);
+  assert.equal(fs.readFileSync(path.join(dir, 'archive/json/compositions/reuse.json'), 'utf8'), source);
   await revertConversion(ctx);
-  assert.equal(fs.readFileSync(file, "utf8"), source);
-  assert.ok(!fs.existsSync(path.join(dir, "compositions/reuse.tsx")));
+  assert.equal(fs.readFileSync(file, 'utf8'), source);
+  assert.ok(!fs.existsSync(path.join(dir, 'compositions/reuse.tsx')));
 });
 
-for (const kind of ["bundle", "package"]) {
-  test("conversion keeps edited source and schema from a " + kind, async () => {
-    const original = createContext(tmpProject("components"));
-    const tag = "stat-tile";
-    const pack = { name: "@moga/components", version: "1.0.0", preview: false };
+for (const kind of ['bundle', 'package']) {
+  test('conversion keeps edited source and schema from a ' + kind, async () => {
+    const original = createContext(tmpProject('components'));
+    const tag = 'stat-tile';
+    const pack = { name: '@moga/components', version: '1.0.0', preview: false };
     const { file } = (
-      kind === "bundle"
+      kind === 'bundle'
         ? await registry.run(
-            "pack_folder",
+            'pack_folder',
             {
               ...pack,
-              items: [{ kind: "component", name: tag }],
-              title: "Components",
+              items: [{ kind: 'component', name: tag }],
+              title: 'Components',
             },
             original,
           )
-        : await registry.run("pack_component", { ...pack, tag }, original)
+        : await registry.run('pack_component', { ...pack, tag }, original)
     ) as { file: string };
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "moga-import-"));
-    fs.writeFileSync(path.join(dir, "moga.json"), "{}");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-'));
+    fs.writeFileSync(path.join(dir, 'moga.json'), '{}');
     const ctx = createContext(dir);
-    await registry.run("import_package", { path: file }, ctx);
-    fs.mkdirSync(path.join(dir, "compositions"), { recursive: true });
+    await registry.run('import_package', { path: file }, ctx);
+    fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
     const json = JSON.stringify({
       version: 2,
       meta: { width: 640, height: 360, fps: 10, duration: 1 },
       elements: [
         {
-          id: "tile",
-          type: "component",
+          id: 'tile',
+          type: 'component',
           props: { tag, w: 300, h: 300, x: 100 },
-          anim: [
-            { prop: "x", at: 0, from: 100, to: 200, dur: 0.8, ease: "linear" },
-          ],
+          anim: [{ prop: 'x', at: 0, from: 100, to: 200, dur: 0.8, ease: 'linear' }],
         },
         {
-          id: "copy",
-          type: "component",
+          id: 'copy',
+          type: 'component',
           props: { tag, w: 300, h: 300, x: 480, attrs: { target: 123 } },
         },
       ],
     });
-    const composition = path.join(dir, "compositions/tile.json");
+    const composition = path.join(dir, 'compositions/tile.json');
     fs.writeFileSync(composition, json);
-    const folder = path.join(dir, "components", tag);
-    const code = path.join(folder, "component.tsx");
-    const schema = path.join(folder, "schema.json");
-    const source = fs.readFileSync(code, "utf8");
-    const defaults = JSON.parse(fs.readFileSync(schema, "utf8"));
-    for (const edit of ["stock", "source", "schema", "repacked"]) {
-      fs.writeFileSync(
-        code,
-        edit === "source"
-          ? source.replace(
-              "label.textContent = p.label;",
-              'label.textContent = "LOCAL EDIT " + p.label;',
-            )
-          : source,
-      );
-      if (edit === "schema" || edit === "repacked") {
+    const folder = path.join(dir, 'components', tag);
+    const code = path.join(folder, 'component.tsx');
+    const schema = path.join(folder, 'schema.json');
+    const source = fs.readFileSync(code, 'utf8');
+    const defaults = JSON.parse(fs.readFileSync(schema, 'utf8'));
+    for (const edit of ['stock', 'source', 'schema', 'repacked']) {
+      fs.writeFileSync(code, edit === 'source' ? source.replace('label.textContent = p.label;', 'label.textContent = "LOCAL EDIT " + p.label;') : source);
+      if (edit === 'schema' || edit === 'repacked') {
         defaults.properties.target.default = 555;
         fs.writeFileSync(schema, JSON.stringify(defaults));
       }
       // A republished copy has a valid package hash of its own, even if the schema was edited before packing.
-      if (edit === "repacked") {
-        const next = { ...pack, version: "1.1.0" };
+      if (edit === 'repacked') {
+        const next = { ...pack, version: '1.1.0' };
         const updated = (
-          kind === "bundle"
+          kind === 'bundle'
             ? await registry.run(
-                "pack_folder",
+                'pack_folder',
                 {
                   ...next,
-                  items: [{ kind: "component", name: tag }],
-                  title: "Components",
+                  items: [{ kind: 'component', name: tag }],
+                  title: 'Components',
                 },
                 ctx,
               )
-            : await registry.run("pack_component", { ...next, tag }, ctx)
+            : await registry.run('pack_component', { ...next, tag }, ctx)
         ) as { file: string };
-        await registry.run(
-          "import_package",
-          { path: path.resolve(dir, updated.file), replace: true },
-          ctx,
-        );
+        await registry.run('import_package', { path: path.resolve(dir, updated.file), replace: true }, ctx);
       }
       // Web builds carry the library without the example folders.
       const host = nodeHost(dir, REPO, {
-        "components/stat-tile": exampleHash(
-          folderFiles(
-            path.join(REPO, "examples/components/components/stat-tile"),
-          ),
-        ),
+        'components/stat-tile': exampleHash(folderFiles(path.join(REPO, 'examples/components/components/stat-tile'))),
       });
-      const repo = REPO.replaceAll("\\", "/");
+      const repo = REPO.replaceAll('\\', '/');
       const web = await convertComposition({
-        compiled: ctx.project.compiled({ composition: "tile" }),
-        composition: "tile",
-        dir: dir.replaceAll("\\", "/"),
-        out: dir.replaceAll("\\", "/"),
+        compiled: ctx.project.compiled({ composition: 'tile' }),
+        composition: 'tile',
+        dir: dir.replaceAll('\\', '/'),
+        out: dir.replaceAll('\\', '/'),
         repo,
-        from: "tile",
+        from: 'tile',
         live: true,
         host: {
           ...host,
-          list: (folder) =>
-            folder.startsWith(repo + "/examples/") ? null : host.list(folder),
+          list: (folder) => (folder.startsWith(repo + '/examples/') ? null : host.list(folder)),
         },
       });
       assert.equal(
-        [...web.files.values()].some(
-          (v) => typeof v === "string" && v.includes("<StatTile "),
-        ),
-        edit === "stock",
+        [...web.files.values()].some((v) => typeof v === 'string' && v.includes('<StatTile ')),
+        edit === 'stock',
       );
-      const result = (await registry.run(
-        "convert_project",
-        {},
-        ctx,
-      )) as Converted;
-      const text = fs.readFileSync(
-        path.join(dir, "compositions/tile.tsx"),
-        "utf8",
-      );
+      const result = (await registry.run('convert_project', {}, ctx)) as Converted;
+      const text = fs.readFileSync(path.join(dir, 'compositions/tile.tsx'), 'utf8');
       assert.deepEqual(result.converted[0]!.missing, []);
-      if (edit === "stock") {
+      if (edit === 'stock') {
         assert.match(text, /<StatTile /);
       } else {
         assert.doesNotMatch(text, /<StatTile /);
-        assert.match(
-          text,
-          /<Html id="tile"[^>]*x=\{\[\{ at: 0, value: 100 \}, \{ at: 0.8, value: 200 \}/,
-        );
+        assert.match(text, /<Html id="tile"[^>]*x=\{\[\{ at: 0, value: 100 \}, \{ at: 0.8, value: 200 \}/);
         assert.match(text, /<Html id="copy"[^>]*param:target=\{123\}/);
-        if (edit === "source")
-          assert.match(
-            fs.readFileSync(
-              path.join(dir, "pages/stat-tile/component.js"),
-              "utf8",
-            ),
-            /LOCAL EDIT/,
-          );
+        if (edit === 'source') assert.match(fs.readFileSync(path.join(dir, 'pages/stat-tile/component.js'), 'utf8'), /LOCAL EDIT/);
         else {
-          const page = fs.readFileSync(
-            path.join(dir, "pages/stat-tile/index.html"),
-            "utf8",
-          );
-          const params = JSON.parse(
-            /<script type="application\/moga\+json">(.+?)<\/script>/.exec(
-              page,
-            )![1]!,
-          ).params;
+          const page = fs.readFileSync(path.join(dir, 'pages/stat-tile/index.html'), 'utf8');
+          const params = JSON.parse(/<script type="application\/moga\+json">(.+?)<\/script>/.exec(page)![1]!).params;
           assert.equal(params.target.default, 555);
         }
       }
       await revertConversion(ctx);
-      assert.equal(fs.readFileSync(composition, "utf8"), json);
-      assert.equal(
-        fs.readFileSync(code, "utf8").includes("LOCAL EDIT"),
-        edit === "source",
-      );
+      assert.equal(fs.readFileSync(composition, 'utf8'), json);
+      assert.equal(fs.readFileSync(code, 'utf8').includes('LOCAL EDIT'), edit === 'source');
     }
-    fs.writeFileSync(code, "export default class { renderAt( {");
-    await assert.rejects(
-      registry.run("convert_project", {}, ctx),
-      /tile\/tile: cannot preserve component <stat-tile>/,
-    );
-    assert.equal(fs.readFileSync(composition, "utf8"), json);
-    assert.ok(!fs.existsSync(path.join(dir, "compositions/tile.tsx")));
+    fs.writeFileSync(code, 'export default class { renderAt( {');
+    await assert.rejects(registry.run('convert_project', {}, ctx), /tile\/tile: cannot preserve component <stat-tile>/);
+    assert.equal(fs.readFileSync(composition, 'utf8'), json);
+    assert.ok(!fs.existsSync(path.join(dir, 'compositions/tile.tsx')));
   });
 }
 
-test("a directly translated tag also uses the edited project definition", async () => {
-  const dir = tmpProject("tobs");
+test('a directly translated tag also uses the edited project definition', async () => {
+  const dir = tmpProject('tobs');
   const ctx = createContext(dir);
-  const tag = "m3e-button";
-  seedComponent(dir, { tag, ...legacyComponent, file: "component.ts" });
-  const { pages } = (await registry.run(
-    "convert_project",
-    {},
-    ctx,
-  )) as Converted;
-  assert.ok(pages.includes("pages/m3e-button/"));
-  assert.match(
-    fs.readFileSync(path.join(dir, "pages/m3e-button/component.js"), "utf8"),
-    /this\.textContent = props.label/,
-  );
+  const tag = 'm3e-button';
+  seedComponent(dir, { tag, ...legacyComponent, file: 'component.ts' });
+  const { pages } = (await registry.run('convert_project', {}, ctx)) as Converted;
+  assert.ok(pages.includes('pages/m3e-button/'));
+  assert.match(fs.readFileSync(path.join(dir, 'pages/m3e-button/component.js'), 'utf8'), /this\.textContent = props.label/);
 });
 
 test("in the tab, where only the hashes of MOGA's example components come with the build, the sample's m3e-shape is drawn natively, as it is here", async () => {
-  const dir = tmpProject("sample");
+  const dir = tmpProject('sample');
   const ctx = createContext(dir);
   fs.writeFileSync(
-    path.join(dir, "compositions/shape.json"),
+    path.join(dir, 'compositions/shape.json'),
     JSON.stringify({
       version: 2,
       meta: { width: 640, height: 360, fps: 30, duration: 1 },
       elements: [
         {
-          id: "blob",
-          type: "component",
+          id: 'blob',
+          type: 'component',
           props: {
-            tag: "m3e-shape",
+            tag: 'm3e-shape',
             x: 320,
             y: 180,
             w: 120,
             h: 120,
             attrs: {
-              from: "cookie-6",
-              to: "flower",
+              from: 'cookie-6',
+              to: 'flower',
               width: 120,
               height: 120,
-              color: "#e04040",
+              color: '#e04040',
             },
           },
         },
@@ -315,238 +234,174 @@ test("in the tab, where only the hashes of MOGA's example components come with t
     }),
   );
   // the tab's MOGA: all of it but examples/, whose components it knows by their hashes (web/vite.config.ts)
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "moga-tab-repo-"));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tab-repo-'));
   for (const name of fs.readdirSync(REPO))
-    if (name !== "examples" && !name.startsWith("."))
-      fs.symlinkSync(path.join(REPO, name), path.join(repo, name), "junction");
+    if (name !== 'examples' && !name.startsWith('.')) fs.symlinkSync(path.join(REPO, name), path.join(repo, name), 'junction');
   const host = nodeHost(dir, repo, exampleHashes(REPO));
   const converted = await convertComposition({
-    compiled: ctx.project.compiled({ composition: "shape" }),
-    composition: "shape",
-    dir: dir.replaceAll("\\", "/"),
-    out: dir.replaceAll("\\", "/"),
-    repo: repo.replaceAll("\\", "/"),
-    from: "shape",
+    compiled: ctx.project.compiled({ composition: 'shape' }),
+    composition: 'shape',
+    dir: dir.replaceAll('\\', '/'),
+    out: dir.replaceAll('\\', '/'),
+    repo: repo.replaceAll('\\', '/'),
+    from: 'shape',
     live: true,
     host,
   });
-  const text = [...converted.files.values()]
-    .filter((v) => typeof v === "string")
-    .join("\n");
+  const text = [...converted.files.values()].filter((v) => typeof v === 'string').join('\n');
   assert.match(text, /<Morph /);
   assert.doesNotMatch(text, /<Html /);
   fs.rmSync(repo, { recursive: true, force: true });
 });
 
-test("a JSON project becomes TSX: the library as packages, the JSON kept aside, and going back to before it from history puts it back", async () => {
-  const dir = tmpProject("launch");
+test('a JSON project becomes TSX: the library as packages, the JSON kept aside, and going back to before it from history puts it back', async () => {
+  const dir = tmpProject('launch');
   const ctx = createContext(dir);
-  const json = ls(dir, "compositions");
+  const json = ls(dir, 'compositions');
   // a note on an element, said while the composition is in JSON
   await registry.run(
-    "add_note",
+    'add_note',
     {
-      composition: "showcase",
-      element: "logo-el",
+      composition: 'showcase',
+      element: 'logo-el',
       t: 6,
-      text: "the logo draws too fast",
+      text: 'the logo draws too fast',
     },
     ctx,
   );
-  const r = (await registry.run("convert_project", {}, ctx)) as Converted;
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.deepEqual(
     r.converted.map((c) => c.composition),
-    json.map((f) => f.replace(/\.json$/, "")),
+    json.map((f) => f.replace(/\.json$/, '')),
   );
-  assert.deepEqual(r.packages, ["@moga/launch"]);
+  assert.deepEqual(r.packages, ['@moga/launch']);
   assert.deepEqual(
-    ls(dir, "compositions"),
-    json.map((f) => f.replace(/\.json$/, ".tsx")),
+    ls(dir, 'compositions'),
+    json.map((f) => f.replace(/\.json$/, '.tsx')),
   );
-  assert.deepEqual(ls(dir, "archive/json/compositions"), json);
-  const text = fs.readFileSync(
-    path.join(dir, "compositions/showcase.tsx"),
-    "utf8",
-  );
+  assert.deepEqual(ls(dir, 'archive/json/compositions'), json);
+  const text = fs.readFileSync(path.join(dir, 'compositions/showcase.tsx'), 'utf8');
   assert.match(text, /from "@moga\/launch\/[\w-]+\.tsx"/);
   assert.doesNotMatch(text, /Do not edit/);
-  assert.ok(
-    JSON.parse(fs.readFileSync(path.join(dir, "moga.json"), "utf8")).packages[
-      "@moga/launch"
-    ],
-  );
-  const s = await compileTsx(dir, "compositions/showcase.tsx");
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).packages['@moga/launch']);
+  const s = await compileTsx(dir, 'compositions/showcase.tsx');
   assert.deepEqual(
-    s.diagnostics.filter((d) => d.severity === "error"),
+    s.diagnostics.filter((d) => d.severity === 'error'),
     [],
   );
   assert.ok(s.composition);
   // listed where compositions are, with the title it had
-  const listed = (await registry.run("list_compositions", {}, ctx)) as {
+  const listed = (await registry.run('list_compositions', {}, ctx)) as {
     name: string;
     title: string;
     format?: string;
     fps: number;
   }[];
   assert.deepEqual(
-    listed.find((c) => c.name === "showcase"),
+    listed.find((c) => c.name === 'showcase'),
     {
-      ...listed.find((c) => c.name === "showcase"),
-      title: "Launch",
-      format: "tsx",
+      ...listed.find((c) => c.name === 'showcase'),
+      title: 'Launch',
+      format: 'tsx',
       fps: 30,
     },
   );
-  const found = (await registry.run(
-    "search",
-    { q: "logo-el", kind: "composition" },
-    ctx,
-  )) as { id: string }[];
+  const found = (await registry.run('search', { q: 'logo-el', kind: 'composition' }, ctx)) as { id: string }[];
   assert.deepEqual(
     found.map((h) => h.id),
-    ["showcase"],
+    ['showcase'],
   );
   // what an agent is told of the project names it, and its index is its source
-  assert.match(
-    projectNow(ctx.project),
-    /\n- showcase "Launch" [\d.]+s \d+x\d+ \(compositions\/showcase\.tsx\)\n/,
-  );
-  const now = compositionNow(ctx.project, "showcase");
-  assert.match(
-    now,
-    /^<composition-now name="showcase" format="tsx" file="compositions\/showcase\.tsx" size="\d+x\d+" fps="30"/,
-  );
-  assert.ok(
-    now.includes(
-      fs
-        .readFileSync(path.join(dir, "compositions", "showcase.tsx"), "utf8")
-        .trimEnd(),
-    ),
-  );
+  assert.match(projectNow(ctx.project), /\n- showcase "Launch" [\d.]+s \d+x\d+ \(compositions\/showcase\.tsx\)\n/);
+  const now = compositionNow(ctx.project, 'showcase');
+  assert.match(now, /^<composition-now name="showcase" format="tsx" file="compositions\/showcase\.tsx" size="\d+x\d+" fps="30"/);
+  assert.ok(now.includes(fs.readFileSync(path.join(dir, 'compositions', 'showcase.tsx'), 'utf8').trimEnd()));
   assert.ok(overview(ctx).includes(now));
   // the note names the element by its path in the TSX, and is still on it, at the same time
-  const [note] = (await registry.run(
-    "list_notes",
-    { composition: "showcase" },
-    ctx,
-  )) as {
+  const [note] = (await registry.run('list_notes', { composition: 'showcase' }, ctx)) as {
     targets: { element?: string }[];
     t: number;
     placed: { lapsed?: boolean; targets: { gone?: boolean }[] };
   }[];
-  assert.equal(
-    note!.targets[0]!.element,
-    "showcase/logo/logo-look/logo-frame/logo-world/logo-el@time/logo-el",
-  );
+  assert.equal(note!.targets[0]!.element, 'showcase/logo/logo-look/logo-frame/logo-world/logo-el@time/logo-el');
   assert.equal(note!.t, 6);
   assert.equal(note!.placed.targets[0]!.gone, undefined);
   assert.equal(note!.placed.lapsed, false);
   // once: nothing is left in JSON
-  assert.deepEqual(
-    ((await registry.run("convert_project", {}, ctx)) as Converted).converted,
-    [],
-  );
+  assert.deepEqual(((await registry.run('convert_project', {}, ctx)) as Converted).converted, []);
   await revertConversion(ctx);
-  assert.deepEqual(ls(dir, "compositions"), json);
-  assert.equal(
-    JSON.parse(fs.readFileSync(path.join(dir, "moga.json"), "utf8")).packages?.[
-      "@moga/launch"
-    ],
-    undefined,
-  );
+  assert.deepEqual(ls(dir, 'compositions'), json);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).packages?.['@moga/launch'], undefined);
   // the package's copy is outside the history: converting again finds it the same and records it
-  assert.deepEqual(
-    ((await registry.run("convert_project", {}, ctx)) as Converted).packages,
-    ["@moga/launch"],
-  );
+  assert.deepEqual(((await registry.run('convert_project', {}, ctx)) as Converted).packages, ['@moga/launch']);
 });
 
-test("the JSON assets go aside with the compositions, and going back to before it from history puts them back", async () => {
-  const dir = tmpProject("tobs");
+test('the JSON assets go aside with the compositions, and going back to before it from history puts them back', async () => {
+  const dir = tmpProject('tobs');
   const ctx = createContext(dir);
-  const assets = ls(dir, "assets");
+  const assets = ls(dir, 'assets');
   assert.ok(assets.length);
-  await registry.run("convert_project", {}, ctx);
-  assert.deepEqual(ls(dir, "assets"), []);
-  assert.deepEqual(ls(dir, "archive/json/assets"), assets);
-  assert.deepEqual(ctx.project.list("assets"), []);
+  await registry.run('convert_project', {}, ctx);
+  assert.deepEqual(ls(dir, 'assets'), []);
+  assert.deepEqual(ls(dir, 'archive/json/assets'), assets);
+  assert.deepEqual(ctx.project.list('assets'), []);
   await revertConversion(ctx);
-  assert.deepEqual(ls(dir, "assets"), assets);
+  assert.deepEqual(ls(dir, 'assets'), assets);
   // a project converted before the assets went aside: converting again sets only them aside
-  await registry.run("convert_project", {}, ctx);
-  for (const f of assets)
-    fs.renameSync(
-      path.join(dir, "archive/json/assets", f),
-      path.join(dir, "assets", f),
-    );
-  const r = (await registry.run("convert_project", {}, ctx)) as Converted;
+  await registry.run('convert_project', {}, ctx);
+  for (const f of assets) fs.renameSync(path.join(dir, 'archive/json/assets', f), path.join(dir, 'assets', f));
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.deepEqual(r.converted, []);
-  assert.deepEqual(ls(dir, "assets"), []);
-  assert.deepEqual(ls(dir, "archive/json/assets"), assets);
+  assert.deepEqual(ls(dir, 'assets'), []);
+  assert.deepEqual(ls(dir, 'archive/json/assets'), assets);
 });
 
-test("a composition with a TSX file of its name stays in JSON; one that would not compile changes nothing", async () => {
-  const dir = tmpProject("launch");
+test('a composition with a TSX file of its name stays in JSON; one that would not compile changes nothing', async () => {
+  const dir = tmpProject('launch');
   const ctx = createContext(dir);
   fs.writeFileSync(
-    path.join(dir, "compositions/showcase.tsx"),
+    path.join(dir, 'compositions/showcase.tsx'),
     'export default (\n  <Composition id="showcase" width={320} height={180} fps={30} duration={1} />\n);\n',
   );
-  const r = (await registry.run("convert_project", {}, ctx)) as Converted;
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.deepEqual(r.skipped, [
     {
-      composition: "showcase",
-      why: "compositions/showcase.tsx is already there",
+      composition: 'showcase',
+      why: 'compositions/showcase.tsx is already there',
     },
   ]);
-  assert.ok(fs.existsSync(path.join(dir, "compositions/showcase.json")));
+  assert.ok(fs.existsSync(path.join(dir, 'compositions/showcase.json')));
 
   // a number parameter given words: its TSX would not compile
-  const bad = tmpProject("components");
-  const showcase = path.join(bad, "compositions/showcase.json");
-  fs.writeFileSync(
-    showcase,
-    fs
-      .readFileSync(showcase, "utf8")
-      .replace('"target": 12480', '"target": "many"'),
-  );
-  const before = ls(bad, "compositions");
-  const config = fs.readFileSync(path.join(bad, "moga.json"), "utf8");
-  await assert.rejects(
-    registry.run("convert_project", {}, createContext(bad)),
-    /would not compile, so nothing was changed/,
-  );
-  assert.deepEqual(ls(bad, "compositions"), before);
-  assert.equal(fs.readFileSync(path.join(bad, "moga.json"), "utf8"), config);
-  assert.deepEqual(ls(bad, "archive/json/compositions"), []);
+  const bad = tmpProject('components');
+  const showcase = path.join(bad, 'compositions/showcase.json');
+  fs.writeFileSync(showcase, fs.readFileSync(showcase, 'utf8').replace('"target": 12480', '"target": "many"'));
+  const before = ls(bad, 'compositions');
+  const config = fs.readFileSync(path.join(bad, 'moga.json'), 'utf8');
+  await assert.rejects(registry.run('convert_project', {}, createContext(bad)), /would not compile, so nothing was changed/);
+  assert.deepEqual(ls(bad, 'compositions'), before);
+  assert.equal(fs.readFileSync(path.join(bad, 'moga.json'), 'utf8'), config);
+  assert.deepEqual(ls(bad, 'archive/json/compositions'), []);
 });
 
-test("a project a program opens is converted before its first operation; a test or a script opening it is not", async () => {
-  const dir = tmpProject("launch");
-  await registry.run("read_tsx", {}, createContext(dir));
-  assert.ok(fs.existsSync(path.join(dir, "compositions/showcase.json")));
+test('a project a program opens is converted before its first operation; a test or a script opening it is not', async () => {
+  const dir = tmpProject('launch');
+  await registry.run('read_tsx', {}, createContext(dir));
+  assert.ok(fs.existsSync(path.join(dir, 'compositions/showcase.json')));
   const opened = createContext(dir, { opened: true });
   // two calls at once wait for one conversion
-  const [a, b] = (await Promise.all([
-    registry.run("read_tsx", {}, opened),
-    registry.run("read_tsx", {}, opened),
-  ])) as { compositions: string[] }[];
+  const [a, b] = (await Promise.all([registry.run('read_tsx', {}, opened), registry.run('read_tsx', {}, opened)])) as { compositions: string[] }[];
   assert.deepEqual(a, b);
-  assert.ok(a!.compositions.includes("compositions/showcase.tsx"));
-  assert.ok(!fs.existsSync(path.join(dir, "compositions/showcase.json")));
-  const log = (await registry.run("history", {}, opened)) as
-    | { message: string }[]
-    | { commits: { message: string }[] };
+  assert.ok(a!.compositions.includes('compositions/showcase.tsx'));
+  assert.ok(!fs.existsSync(path.join(dir, 'compositions/showcase.json')));
+  const log = (await registry.run('history', {}, opened)) as { message: string }[] | { commits: { message: string }[] };
   assert.match(JSON.stringify(log), /convert_project/);
 });
 
 test("a TSX project of format 1.0 is written in today's once: its clock groups gone, its notes on what they held, going back to before it from history puts it back", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "moga-format-"));
-  fs.mkdirSync(path.join(dir, "compositions"));
-  fs.writeFileSync(
-    path.join(dir, "moga.json"),
-    JSON.stringify({ name: "old" }),
-  );
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'old' }));
   const film = `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={4}>
     <Group id="dot@time" start={1} duration={2}>
@@ -555,60 +410,32 @@ test("a TSX project of format 1.0 is written in today's once: its clock groups g
   </Composition>
 );
 `;
-  fs.writeFileSync(path.join(dir, "compositions", "film.tsx"), film);
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
   const ctx = createContext(dir);
-  await registry.run(
-    "add_note",
-    { composition: "film", t: 1.5, element: "dot@time/dot", text: "too small" },
-    ctx,
-  );
-  const r = (await registry.run("convert_project", {}, ctx)) as Converted;
+  await registry.run('add_note', { composition: 'film', t: 1.5, element: 'dot@time/dot', text: 'too small' }, ctx);
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.deepEqual(r.migrated, {
-    from: "1.0",
+    from: '1.0',
     to: FORMAT,
-    files: ["compositions/film.tsx"],
+    files: ['compositions/film.tsx'],
   });
-  const dot = parseTsx(
-    fs.readFileSync(path.join(dir, "compositions", "film.tsx"), "utf8"),
-  ).root[0]!.children[0]!;
+  const dot = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children[0]!;
   // its keys counted from the clock group's start, which is its own now
-  assert.deepEqual(
-    [dot.id, dot.attrs.start, dot.attrs.duration, dot.attrs.w],
-    ["dot", "{1}", "{2}", "{[{at: 1, value: 10}, {at: 2, value: 40}]}"],
-  );
-  assert.equal(
-    JSON.parse(fs.readFileSync(path.join(dir, "moga.json"), "utf8")).format,
-    FORMAT,
-  );
-  const [note] = (await registry.run(
-    "list_notes",
-    { composition: "film" },
-    ctx,
-  )) as { targets: { element?: string }[] }[];
-  assert.equal(note!.targets[0]!.element, "film/dot");
+  assert.deepEqual([dot.id, dot.attrs.start, dot.attrs.duration, dot.attrs.w], ['dot', '{1}', '{2}', '{[{at: 1, value: 10}, {at: 2, value: 40}]}']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
+  const [note] = (await registry.run('list_notes', { composition: 'film' }, ctx)) as { targets: { element?: string }[] }[];
+  assert.equal(note!.targets[0]!.element, 'film/dot');
   // once
-  assert.equal(
-    ((await registry.run("convert_project", {}, ctx)) as Converted).migrated,
-    undefined,
-  );
+  assert.equal(((await registry.run('convert_project', {}, ctx)) as Converted).migrated, undefined);
   await revertConversion(ctx);
-  assert.equal(
-    fs.readFileSync(path.join(dir, "compositions", "film.tsx"), "utf8"),
-    film,
-  );
-  assert.equal(
-    JSON.parse(fs.readFileSync(path.join(dir, "moga.json"), "utf8")).format,
-    undefined,
-  );
+  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, undefined);
 });
 
-test("a TSX project of format 2.0 is written in 3.0 once: a text without a width stands where 2.0 stood it", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "moga-format-"));
-  fs.mkdirSync(path.join(dir, "compositions"));
-  fs.writeFileSync(
-    path.join(dir, "moga.json"),
-    JSON.stringify({ name: "two", format: "2.0" }),
-  );
+test('a TSX project of format 2.0 is written in 3.0 once: a text without a width stands where 2.0 stood it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'two', format: '2.0' }));
   const film = `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={1}>
     <Text id="one" text="Left" x={160} y={40} align="left" />
@@ -617,28 +444,17 @@ test("a TSX project of format 2.0 is written in 3.0 once: a text without a width
   </Composition>
 );
 `;
-  fs.writeFileSync(path.join(dir, "compositions", "film.tsx"), film);
+  fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
   const ctx = createContext(dir);
-  const r = (await registry.run("convert_project", {}, ctx)) as Converted;
+  const r = (await registry.run('convert_project', {}, ctx)) as Converted;
   assert.deepEqual(r.migrated, {
-    from: "2.0",
-    to: "3.0",
-    files: ["compositions/film.tsx"],
+    from: '2.0',
+    to: '3.0',
+    files: ['compositions/film.tsx'],
   });
-  const [one, two, boxed] = parseTsx(
-    fs.readFileSync(path.join(dir, "compositions", "film.tsx"), "utf8"),
-  ).root[0]!.children;
+  const [one, two, boxed] = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children;
   assert.equal(one!.attrs.align, undefined);
-  assert.deepEqual(
-    [two!.attrs.align, two!.attrs.anchorX],
-    ['"right"', '{(t) => size("two").w / 2}'],
-  );
-  assert.deepEqual(
-    [boxed!.attrs.align, boxed!.attrs.anchorX],
-    ['"left"', undefined],
-  );
-  assert.equal(
-    ((await registry.run("convert_project", {}, ctx)) as Converted).migrated,
-    undefined,
-  );
+  assert.deepEqual([two!.attrs.align, two!.attrs.anchorX], ['"right"', '{(t) => size("two").w / 2}']);
+  assert.deepEqual([boxed!.attrs.align, boxed!.attrs.anchorX], ['"left"', undefined]);
+  assert.equal(((await registry.run('convert_project', {}, ctx)) as Converted).migrated, undefined);
 });
