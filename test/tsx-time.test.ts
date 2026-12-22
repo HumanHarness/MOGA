@@ -546,3 +546,25 @@ test('ordinary groups named like effect wrappers keep their children and timelin
     ],
   );
 });
+
+test('a Noise is the engine’s own: trimming and splitting it writes no offset, and the film still compiles', async () => {
+  const dir = tmpProject();
+  const file = path.join(dir, 'compositions/film.tsx');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    `export default (
+    <Composition id="film" width={320} height={180} duration={6} fps={30}>
+      <Noise id="grain" w={320} h={180} start={1} duration={4} type="grain" />
+    </Composition>);`,
+  );
+  const ctx = createContext(dir);
+  await registry.run('trim_elements', { composition: 'film', elements: ['grain'], edge: 'head', by: 1 }, ctx);
+  await registry.run('split_element', { composition: 'film', element: 'grain', at: 3 }, ctx);
+  const tree = parseTsx(fs.readFileSync(file, 'utf8'));
+  for (const el of tree.root[0]!.children) assert.equal(el.attrs.offset, undefined, el.id);
+  assert.deepEqual(
+    tree.root[0]!.children.map((c) => c.id),
+    ['grain', 'grain-2'],
+  );
+});

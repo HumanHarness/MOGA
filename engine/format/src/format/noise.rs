@@ -27,8 +27,11 @@ uniform float uContrast;
 uniform float uBrightness;
 uniform float uRgb;
 uniform float uFrame;
+// the box's size on the canvas: a pattern's size is in canvas pixels, whatever the texture it is drawn into
+uniform vec2 uBox;
 
-// a hash of three floats with no sin: the same on every GPU
+// a hash of three floats with no sin, which drifts most between GPUs; float `fract` and fused multiply-add may still
+// round differently on some, so a pattern is the same everywhere only as far as they agree
 vec3 hash33(vec3 p) {
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
@@ -104,8 +107,10 @@ float channel(vec2 px, float seed) {
 }
 
 void main() {
-  // from the box's top left, y down, as every other element measures
-  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  // canvas pixels from the box's top left, y down, as every other element measures: the texture's pixels are as many
+  // as the box covers on screen times its resolution (a preview scale, a 2x export, a scaled group), so a feature
+  // `size` across is the same part of the picture in each
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uRes * uBox;
   vec3 v = vec3(channel(px, uSeed));
   if (uRgb > 0.5) {
     v.g = channel(px, uSeed + 101.0);
@@ -127,6 +132,10 @@ impl Node {
         let rate = self.num("rate", t, 24.0).max(1.0);
         let one = |k: &str, v: f64| (k.to_owned(), vec![v]);
         vec![
+            (
+                "uBox".to_owned(),
+                vec![self.num("w", t, 100.0), self.num("h", t, 100.0)],
+            ),
             one("uKind", kind as f64),
             one(
                 "uScale",

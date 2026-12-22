@@ -14979,6 +14979,7 @@ impl Node {
                 resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
                 time: t.t,
                 uniforms: self.uniforms(t),
+                fine: false,
             }),
             Kind::Noise => items.push(Item::Shader {
                 place,
@@ -14988,6 +14989,7 @@ impl Node {
                 resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
                 time: t.t,
                 uniforms: self.noise_uniforms(t),
+                fine: true,
             }),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);

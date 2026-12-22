@@ -160,3 +160,46 @@ fn a_noise_displacement_is_smooth_at_a_large_reach() {
         .fold(0.0, f64::max);
     assert!(step < 1.5, "neighbouring columns differ by {step:.2} px");
 }
+
+/// A noise's `size` is in canvas pixels: the same point of the canvas has the same value whatever its texture's pixels
+/// are, drawn at its resolution, half of it, or inside a group scaled twice (as a 2x export or a larger preview draws
+/// it). Counted in the texture's pixels, the grain was twice as fine scaled twice, and the preview and the export
+/// differed.
+#[test]
+fn a_noise_is_the_same_at_any_scale_it_is_drawn() {
+    let mut g = Gpu::new();
+    let noise = |extra: &str| {
+        format!(
+            r#"<Noise id="n" x={{32}} y={{32}} w={{64}} h={{64}} size={{24}} octaves={{1}} seed={{3}} {extra} />"#
+        )
+    };
+    let one = g.draw(&film(&noise(""), 64, 64), 0.0);
+    let half = g.draw(&film(&noise("resolution={0.5}"), 64, 64), 0.0);
+    let scaled = g.draw(
+        &film(
+            &format!(r#"<Group id="g" scale={{2}}>{}</Group>"#, noise("")),
+            128,
+            128,
+        ),
+        0.0,
+    );
+    let mean = |other: &dyn Fn(usize, usize) -> u8| {
+        let mut sum = 0u64;
+        for y in 2..62 {
+            for x in 2..62 {
+                sum += u64::from(one[(y * 64 + x) * 4].abs_diff(other(x, y)));
+            }
+        }
+        sum as f64 / (60.0 * 60.0)
+    };
+    let at_half = mean(&|x, y| half[(y * 64 + x) * 4]);
+    let at_twice = mean(&|x, y| scaled[((2 * y + 1) * 128 + 2 * x + 1) * 4]);
+    assert!(
+        at_half < 4.0,
+        "half resolution: off by {at_half:.1} on average"
+    );
+    assert!(
+        at_twice < 4.0,
+        "scaled twice: off by {at_twice:.1} on average"
+    );
+}
