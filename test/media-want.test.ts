@@ -124,7 +124,7 @@ test('each kind of work starts soon beside a full preview cache, which then fill
       ),
     ),
   );
-  await soon('an export of <Html>', () =>
+  await soon('a Chromium export', () =>
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {

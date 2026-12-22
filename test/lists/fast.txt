@@ -296,6 +296,7 @@ test/media-machine.test.ts
 test/media-packages.test.ts
 test/media-place.test.ts
 test/media-state.test.ts
+test/media-want.test.ts
 test/memo.test.ts
 test/memory-borrow.test.ts
 test/memory-lease.test.ts
