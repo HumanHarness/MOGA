@@ -64,6 +64,7 @@ export function keyAdapter(composition: string, element: string, name: string, a
       try {
         // gone since another clip's move may have changed them (timeline-rows.ts): read first, never written at a guess
         const p = untracked(keyParams)[element] ?? (await valuesNow(composition, element, w));
+        if (!p) return false;
         const keyed = !!p.params.find((o) => o.name === name)?.stops?.length;
         await rpc('set_param', { composition, element, name, value: v, ...(keyed ? { t: local(p, t) } : {}) }, w);
         return true;

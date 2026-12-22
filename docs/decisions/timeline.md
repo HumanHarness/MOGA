@@ -251,7 +251,8 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   trims or cuts other clips, which their rows do not tell apart: from its letting go until it landed, rows are shown
   together with the values, the clip staying where it was let go, for two seconds at most. After that, or
   when a read fails, the rows show without them: the moved clip's keyframes go with it, and those of every other clip
-  not read are taken away, with their picks, until they are. A value set on one meanwhile is written only once the move
+  not read are taken away, with their picks, until they are. What is read is what the panel shows: the open rows' values
+  and those with a curve under the lanes, whatever is picked. A value set on one meanwhile is written only once the move
   landed and its keyframes' times have been read, never at a time worked out from where they were. Modelled in
   `formal/timeline-held/MoveHandover.tla`.
 - **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or

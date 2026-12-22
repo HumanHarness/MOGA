@@ -65,6 +65,9 @@ export const untracked = <T>(f: () => T): T => {
 };
 export const rpc = (name: string, input: Record<string, unknown>) => new Promise((answer, refuse) => calls.push({ name, input, answer, refuse }));
 /** The stage sends the load with the write: until then a released tune stays. */
+let project = 0;
+/** The window opens another project. */
+export const switchProject = () => void project++;
 export const loads: (() => void)[] = [];
 export const loadSent = () => loads.splice(0).forEach((done) => done());
 export const stage = pictures({ run: (f) => f(), show: () => {}, release: () => new Promise<void>((done) => void loads.push(done)) });
@@ -79,9 +82,30 @@ export const stubs: Record<string, Record<string, unknown>> = {
   nsh: { signal, batch, untracked },
   'nsh/i18n': { t: (k: string) => k },
   scope: { here: () => win, perScope, scoped: signal, scopedComputed: computed },
-  api: { rpc, base: () => '', server: () => '', stillInProject: () => () => true },
+  api: {
+    rpc,
+    base: () => '',
+    server: () => '',
+    stillInProject: () =>
+      (
+        (at) => () =>
+          at === project
+      )(project),
+  },
   store: { refresh: () => refresh(), tell: () => {}, timelineComposition: () => 'main', playhead: signal(0) },
-  'held-stage': { held: () => hand, picture: (e: PictureEdit) => stage.picture(e) },
+  'held-stage': {
+    held: () => hand,
+    picture: (e: PictureEdit) => stage.picture(e),
+    removeHeld: () => {},
+    heldField: (_key: string, _read: unknown, _show: unknown, _over: unknown, save: (v: unknown) => Promise<boolean>) => {
+      let v: unknown = null;
+      return { move: (to: unknown) => void (v = to), commit: () => save(v), cancel: () => void (v = null) };
+    },
+  },
+  params: {
+    ...Object.fromEntries(['momentOf', 'draft', 'frameOf', 'moveStop', 'params', 'removeStop', 'setStop', 'undraft'].map((k) => [k, () => undefined])),
+    easeStops: (name: string, ts: number[]) => rpc('set_param', { name, ts }),
+  },
   'timeline-edge-follow': { edgePreview: () => ({ draw() {}, end() {} }) },
   'error-words': { errorWords: String },
   'tsx-open': { editTsx: () => new Promise((done) => (edited = done)) },
@@ -106,7 +130,7 @@ after(() => hooks.deregister());
 
 // by a path worked out here: these are typed with the window's own project (studio/tsconfig.json), not the tests'
 export const load = (name: string) => import(new URL(`../studio/features/${name}.ts`, import.meta.url).href);
-export const { loadRows, rows, keyParams, opened } = await load('timeline-rows');
+export const { loadPicked, loadRows, movesClips, rows, keyParams, opened } = await load('timeline-rows');
 export const { cancelMove, dropMove, holdMove, moveDraft } = await load('held-timing');
 export const { dropPicked, holdPicked, keyPicked, keyShift } = await load('held-picked');
 export const { keyAdapter, keyDraft } = await load('held-key');
@@ -114,6 +138,8 @@ export const { addLayers, holdLayers, layersDrafts } = await load('held-layers')
 export const { drafts, putToken } = await load('held-token');
 export const { tokenList } = await load('choices');
 export const { keyId } = await load('key-pick');
+export const { laneCurves } = await load('lane-curves');
+export const { holdCurve, letGoCurve } = await load('held-keys');
 
 export const asked = (name: string) => {
   const i = calls.findIndex((c) => c.name === name);

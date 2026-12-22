@@ -10,6 +10,7 @@ import type { RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edi
 import { here, perScope, scoped } from '../scope';
 import { keyOf } from './key-pick';
 import { keyPicked } from './key-picked';
+import { laneCurves } from './lane-curves';
 import { latestRead } from './latest-read';
 
 export const rows = scoped<TimelineRows | null>(null);
@@ -49,12 +50,16 @@ export function keyedElements(r: TimelineRow, s: Picked): string[] {
   return c ? [c.element, ...(c.nodes ?? []).map((n) => n.id)] : [];
 }
 
-/** The elements the open rows show keyframe rows of, with `s` picked. */
-function openElements(s: Picked, all = rows()?.rows ?? []): string[] {
-  return Object.keys(opened()).flatMap((id) => {
+/** The elements whose values are on the panel: those the open rows show keyframe rows of, with `s` picked, and those
+ * still there with a curve under the lanes, whatever is picked. */
+function shownElements(s: Picked, all = rows()?.rows ?? []): string[] {
+  const open = Object.keys(opened()).flatMap((id) => {
     const r = all.find((x) => x.id === id);
     return r ? keyedElements(r, s) : [];
   });
+  const there = new Set(all.flatMap((r) => [r.id, ...r.clips.flatMap((c) => [c.element, ...(c.nodes ?? []).map((n) => n.id)])]));
+  const curves = laneCurves().map((c) => c.element);
+  return [...new Set([...open, ...curves.filter((id) => there.has(id))])];
 }
 
 // Store refreshes and in-place TSX writes can overlap. Both read the same panel and supersede its earlier requests.
@@ -89,10 +94,14 @@ export function movesClips(ids: readonly string[], values: boolean, w = here()):
 }
 
 /** An element's values as they are now, for a write at a time worked out from them: those shown, else read once no move
- * that changes other clips is on its way, which could still change them. */
-export async function valuesNow(composition: string, element: string, w = here()): Promise<ElementParams> {
+ * that changes other clips is on its way, which could still change them. None once the window left the project: another's
+ * element may have the same name. */
+export async function valuesNow(composition: string, element: string, w = here()): Promise<ElementParams | undefined> {
+  const inProject = stillInProject(w);
   await Promise.all([...reads(w).moved].filter((m) => m.values).map((m) => m.over));
-  return w.run(() => untracked(keyParams))[element] ?? ((await rpc('element_params', { composition, element }, w)) as ElementParams);
+  if (!inProject()) return undefined;
+  const p = w.run(() => untracked(keyParams))[element] ?? ((await rpc('element_params', { composition, element }, w)) as ElementParams);
+  return inProject() ? p : undefined;
 }
 
 /** The keyframes of the clips that `next` has moved from where the rows shown have them, moved as far until their values
@@ -138,7 +147,7 @@ function carried(next: TimelineRows | null, ids: ReadonlySet<string>) {
 export function loadPicked(s: Picked, w = here()) {
   reads(w).picked = s;
   const name = w.run(() => untracked(rowsOf));
-  const missing = w.run(() => untracked(() => openElements(s).filter((e) => !keyParams()[e])));
+  const missing = w.run(() => untracked(() => shownElements(s).filter((e) => !keyParams()[e])));
   if (name && missing.length) void loadKeys(name, missing, w);
 }
 
@@ -193,7 +202,7 @@ async function readRows(name: string, current: () => boolean, newest: () => bool
     const picked = own.picked;
     const values = readKeys(
       name,
-      w.run(() => untracked(() => openElements(picked, r?.rows))),
+      w.run(() => untracked(() => shownElements(picked, r?.rows))),
       w,
     );
     own.waiting ??= Date.now();
@@ -211,7 +220,7 @@ async function readRows(name: string, current: () => boolean, newest: () => bool
   }
   if (!show({})) return;
   // A clip may have been picked while the rows were in flight.
-  const ids = w.run(() => untracked(() => openElements(own.picked)));
+  const ids = w.run(() => untracked(() => shownElements(own.picked)));
   if (ids.length) await loadKeys(name, ids, w);
 }
 

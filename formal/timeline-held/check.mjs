@@ -51,6 +51,8 @@ const EXPECT = process.env.ONLY
       WaitForAnswer: 'OtherTogether violated',
       // the wait over without the values, the other clip's keyframes stay on, taken for a trimmed one's
       LateKept: 'OtherTogether violated',
+      // only the open rows' values are read: a curve of a clip no longer picked loses its keyframes for good
+      RowsOnly: 'temporal violated',
     };
 
 const HANDOVER = [
@@ -65,6 +67,7 @@ const HANDOVER = [
   'OtherByStart',
   'WaitForAnswer',
   'LateKept',
+  'RowsOnly',
 ];
 /** The model of a config, where it is not TimelineHeld. */
 const MODEL = {

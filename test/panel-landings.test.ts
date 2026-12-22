@@ -9,21 +9,27 @@ import {
   calls,
   dropMove,
   hand,
+  holdCurve,
   holdMove,
   keyAdapter,
   keyDraft,
   keyId,
   keyParams,
   keyPicked,
+  laneCurves,
+  letGoCurve,
+  loadPicked,
   loadRows,
   loadSent,
   moveDraft,
+  movesClips,
   open,
   opened,
   paramsAt,
   refresh,
   refuse,
   rows,
+  switchProject,
   watch,
 } from './panel-rig.ts';
 
@@ -255,6 +261,83 @@ test('a value set while a move that may change its clip is not answered yet wait
     mock.timers.reset();
     loadSent();
   }
+});
+
+for (const how of ['read with the rows', 'refused, then read'])
+  test(`a curve under the lanes keeps its clip's keyframes though another clip is picked (${how})`, async () => {
+    const c = landings[2]!;
+    await openLanes(c.before);
+    laneCurves.set([
+      { element: 'v1/title', name: 'x' },
+      { element: 'v1/deleted', name: 'x' },
+    ]);
+    try {
+      // another clip is picked, whose track is not open
+      loadPicked({ layer: 'v2/card' });
+      holdMove(onTracks, c.to);
+      void dropMove(onTracks);
+      await answer('move_elements', {});
+      await answer('timeline_rows', lanes(c.after, 'b'));
+      // only what is still there is asked for
+      assert.deepEqual(
+        calls.map((x) => x.input.element),
+        ['v1/title'],
+      );
+      if (how === 'refused, then read') {
+        await refuse('element_params');
+        assert.equal(keyParams()['v1/title'], undefined);
+      }
+      await answer('element_params', titleAt(c.title));
+      assert.equal(moveDraft(), null);
+      assert.equal(keyParams()['v1/title']?.start, c.title);
+    } finally {
+      laneCurves.set([]);
+      loadSent();
+    }
+  });
+
+test('a value that waited for a move is not written once the window is on another project', async () => {
+  for (const left of ['before the move ends', 'before the values are read']) {
+    await openLanes(landings[2]!.before);
+    keyParams.set({});
+    const moved = movesClips(['v2/card'], true);
+    const a = keyAdapter('main', 'v1/title', 'x', () => 6);
+    hand.hold(a as never, 9);
+    void hand.commit(a.key);
+    if (left === 'before the move ends') switchProject();
+    moved();
+    await turn();
+    if (left === 'before the values are read') {
+      switchProject();
+      await answer('element_params', titleAt(3));
+    }
+    assert.deepEqual(
+      calls.map((x) => x.name),
+      [],
+      left,
+    );
+    loadSent();
+  }
+});
+
+test('a curve let go once its keyframes are gone is given up, not written', () => {
+  calls.length = 0;
+  const c = { p: paramsAt(0), x: paramsAt(0).params[0], key: 'card#x' };
+  const drag = (known: boolean) => {
+    const g = holdCurve(
+      c,
+      null,
+      () => ({ at: () => 0 }),
+      () => {},
+      () => {},
+    );
+    g.move({ ts: [0], ease: [0, 0, 1, 1] });
+    void letGoCurve(g, known);
+  };
+  drag(true);
+  assert.deepEqual(asked('set_param').input, { name: 'x', ts: [0] });
+  drag(false);
+  assert.deepEqual(calls, []);
 });
 
 test('a value of a keyframe that is no longer there is not written', async () => {

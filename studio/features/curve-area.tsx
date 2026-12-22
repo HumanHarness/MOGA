@@ -24,7 +24,7 @@ import { POINTER, PRECISE, dragCursor, type Cursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { valueFocus } from './adjusted';
 import { tokenList } from './choices';
-import { holdCurve } from './held-keys';
+import { holdCurve, letGoCurve } from './held-keys';
 import { curveParam, previewSource, type CurveSource } from './curve-source';
 import { isWhole } from './time-view';
 import { handDrag, PLOT_PAD, plotPinch, plotWheel, type Frame as ZoomFrame, type Range } from './curve-zoom';
@@ -363,9 +363,7 @@ export function CurvePanel(props: { src: CurveSource }) {
       return;
     }
     if (!gesture) return frozen.set(null);
-    // its keyframes may be at other times once their values are gone (timeline-rows.ts)
-    if (c) void gesture.commit();
-    else gesture.cancel();
+    void letGoCurve(gesture, !!c);
     gesture = undefined;
   };
   const hover = (x: number, y: number) => {
