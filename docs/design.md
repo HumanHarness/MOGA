@@ -85,6 +85,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/speech/`
   - `core/transcript.ts`
   - `ops/transcripts.ts`
+  - `ops/subtitles.ts`
   - `ops/browse-media.ts`
   - `ops/kept-files.ts`
   - `ops/footage-cache.ts`
