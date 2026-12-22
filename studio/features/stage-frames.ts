@@ -44,3 +44,16 @@ export function answerFrame(
     )
     .finally(() => writing--);
 }
+
+/** Answers the ask `m` that `source` sent, for the stage in `own`: nothing for a load it is not bound to, and nothing
+ * once that load is replaced. */
+export function keepFrameFor(
+  own: { frameHost: FrameHost | null; loadSeq: number },
+  m: { id?: unknown; url?: unknown; data?: unknown; seq?: unknown },
+  source: { postMessage(data: string): void },
+  server: string,
+) {
+  const host = own.frameHost;
+  if (!fromHost(host, { source, server, seq: m.seq, loadSeq: own.loadSeq })) return;
+  answerFrame(m, host.server, (r) => own.frameHost === host && own.loadSeq === host.seq && source.postMessage(JSON.stringify(r)));
+}

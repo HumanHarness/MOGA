@@ -20,15 +20,13 @@ import { Local } from './local-copy.ts';
 import { removedFolders, SENTINEL, Sentinel, startAlone, writtenIn, type Why } from './storage-loss.ts';
 import { emptiedUnder, type EmptiedDeps } from './storage-emptied.ts';
 import { closeProject, idOf } from '../../ops/projects.ts';
-import { bakedFramePath, putBakedFrame } from '../../ops/engine-baked.ts';
-import { validFrame, writeWithFrameEviction } from './opfs-baked.ts';
-import { dirFor, removeOpfs, walk } from './opfs-dir.ts';
+import { writeWithFrameEviction } from './opfs-baked.ts';
+import { dirFor, opfs, OPFS_DIR, removeOpfs, walk } from './opfs-dir.ts';
 
 /** What the tab keeps: the project and the MOGA home (MOGA_HOME: projects, provider settings, the library index). */
 export const ROOT = '/moga';
 export const PROJECT = `${ROOT}/project`;
 export const HOME = `${ROOT}/home`;
-const OPFS_DIR = 'moga';
 /** The end of a file's name while the worker writes it beside the file it replaces (opfs-writer.ts). */
 const TMP = '.moga-tmp';
 /** What of the tab's projects is only in the tab (local-copy.ts): told of each write storage takes or refuses. */
@@ -72,10 +70,6 @@ export function loadLibrary(): Promise<void> {
   ));
 }
 
-async function opfs(): Promise<FileSystemDirectoryHandle> {
-  const root = await navigator.storage.getDirectory();
-  return root.getDirectoryHandle(OPFS_DIR, { create: true });
-}
 // How this browser writes to OPFS. createWritable where it exists (Chromium, Firefox, Safari 26+); Safari before 26
 // (iOS 18 and earlier) has getFileHandle but no createWritable, so the write goes to a worker with a sync access handle
 // (opfs-writer.ts). If neither works the project stays in memory for this visit: the tab still starts.
@@ -347,7 +341,7 @@ function projectFolder(rel: string): string | null {
   return m ? m[1]! : null;
 }
 
-const isProjectFolder = (abs: string) => abs.startsWith(ROOT + '/') && projectFolder(`${abs.slice(ROOT.length + 1)}/-`) === abs.slice(ROOT.length + 1);
+export const isProjectFolder = (abs: string) => abs.startsWith(ROOT + '/') && projectFolder(`${abs.slice(ROOT.length + 1)}/-`) === abs.slice(ROOT.length + 1);
 
 /** Project folders whose files are still only in OPFS, each with its load once one has started. Opening the app reads
  * no project: every project ever opened in this browser, media included, used to be read into memory before the start
@@ -427,7 +421,9 @@ function listFiles(dir: string): string[] {
 const owner = (p: string) => projectFolder(p.slice(ROOT.length + 1) + '/-') ?? p.split('/')[2]!;
 const queue = mirrorQueue(alone, prepare, (active) => local.writing(waiting() || active));
 const progress = trackMirror(ROOT, local, written, touched, owner, queue, () => look || sentinel.idle());
-const { failed, failures, parked, pendingChange } = progress;
+const { failed, failures, parked } = progress;
+/** Whether a write or removal of the file is still on its way to storage. */
+export const { pendingChange } = progress;
 export const { mirror, flush } = progress;
 
 /** A return to the foreground gives failed writes a fresh, bounded retry budget. Read
@@ -799,19 +795,3 @@ export async function addMedia(name: string, bytes: Uint8Array): Promise<string>
 }
 
 export const readProjectFile = (rel: string) => fs.readFileSync(`${PROJECT}/${rel}`) as Uint8Array;
-
-/** A sandboxed preview needs a receipt for this exact frame. The usual HTTP
- * response only confirms an in-memory write and can precede a quota failure. */
-export async function storePreviewFrame(project: string, kind: 'engine' | 'pages', name: string, bytes: Uint8Array, signal: AbortSignal) {
-  const file = bakedFramePath(project, name, kind);
-  if (local.memory || !file || !isProjectFolder(project) || !(await validFrame(name, bytes)) || signal.aborted || !fs.existsSync(project + '/moga.json'))
-    return false;
-  if (!putBakedFrame(project, name, bytes, true, kind)) return false;
-  await flush();
-  if (signal.aborted || pendingChange(file)) return false;
-  const { dir, name: leaf } = await dirFor(await opfs(), file.slice(ROOT.length + 1), false);
-  const stored = await (await dir.getFileHandle(leaf)).getFile();
-  if (stored.size !== bytes.length) return false;
-  const read = new Uint8Array(await stored.arrayBuffer());
-  return !signal.aborted && !pendingChange(file) && Buffer.from(read.buffer).equals(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-}
