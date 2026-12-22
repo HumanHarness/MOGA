@@ -5,10 +5,10 @@
 import { scoped } from '../scope';
 import { held, picture, type Adapter } from './held-stage';
 import { editTsx } from './tsx-open';
-import { addedTo, addSets, setSets, type Shared } from './tsx-layers';
+import { addedTo, addSets, layersDraft, setSets, type LayersDraft, type Shared } from './tsx-layers';
 
 /** What is held on each shared value, by attribute: an amount added (a drag) or a number set (typed). */
-export const layersDrafts = scoped<Record<string, { mode: 'add' | 'set'; v: number }>>({});
+export const layersDrafts = scoped<Record<string, LayersDraft>>({});
 
 function layersHeld(s: () => Shared, mode: 'add' | 'set'): Adapter {
   const attr = s().attr;
@@ -23,7 +23,7 @@ function layersHeld(s: () => Shared, mode: 'add' | 'set'): Adapter {
     // nothing added, or every layer at the number already: letting go there writes nothing
     doc: () => (mode === 'add' ? 0 : s().same ? s().values[0]!.n : Number.NaN),
     draw: (v) => {
-      layersDrafts.update((d) => ({ ...d, [attr]: { mode, v: v as number } }));
+      layersDrafts.update((d) => ({ ...d, [attr]: layersDraft(s(), mode, v as number) }));
       return Object.fromEntries(each(v as number).map((x) => [x.layer, { [attr]: x.n }]));
     },
     write: (v) => {

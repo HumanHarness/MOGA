@@ -289,7 +289,8 @@ function Canvas(props: {
     // a camera tool on (camera-tool.tsx): the drag moves the camera, nothing is picked
     drawing = !guided && penPress(e, k());
     if (drawing) return;
-    if (!guided && cameraPress(e, k(), props.width)) return;
+    // the camera moves the picture under the outline of what was hovered
+    if (!guided && cameraPress(e, k(), props.width)) return hover.leave();
     lassoing = !guided && pickTool() === 'lasso';
     held = e.modifiers;
     // Ctrl/⌘ on the frame picks deep (core/pick-under.ts), so only Shift adds
@@ -383,7 +384,8 @@ function Canvas(props: {
           if (layoutDragging()) return;
           const e = atFrame(m);
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
-          if (cameraMiddle(e, k(), props.width) || props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          if (cameraMiddle(e, k(), props.width)) return hover.leave();
+          if (props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
           noteFrame(e.pagePosition, e.position, k());
           hover.move(e.position.x, e.position.y);
         })}
@@ -403,7 +405,7 @@ function Canvas(props: {
         // (wheel-scrub.ts)
         onWheel={bind((e) => {
           // with a camera tool on, Alt + the wheel up and down dollies (camera-tool.tsx)
-          if (cameraWheel(atFrame(e), k(), props.width)) return;
+          if (cameraWheel(atFrame(e), k(), props.width)) return hover.leave();
           if (props.zoom?.wheel(atFrame(e))) {
             // refresh hover under the pointer after wheel pan/zoom
             if (!playing() && !from()) {

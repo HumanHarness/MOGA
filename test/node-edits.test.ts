@@ -227,6 +227,18 @@ test('drawing keeps Draw and Output distinct from nodes in other layers and wire
   assert.deepEqual(broken(layer), []);
 });
 
+test('a shape with its own anchor or animated position keeps its placement on the node', () => {
+  const placements: Record<string, string>[] = [{ x: '{130}', anchorX: '{0}' }, { x: '{(t) => 130 + t}' }];
+  for (const placement of placements) {
+    const attrs = { ...placement, y: '{80}', w: '{40}', h: '{50}' };
+    const added = editTop(tree.root[0]!, { edit: 'add', node: { id: 'shape', tag: 'Rect', attrs } });
+    assert.ok(added.ok);
+    const layer = added.layer.children.at(-1)!;
+    assert.deepEqual(layer.attrs, {});
+    assert.deepEqual(graphOf(layer).nodes[0]!.attrs, attrs);
+  }
+});
+
 test('drawing requires a free layer id, a layer composition and no inputs', () => {
   const comp = tree.root[0]!;
   const node = { id: 'rect1', tag: 'Rect', attrs: { w: '{80}', h: '{50}' } };

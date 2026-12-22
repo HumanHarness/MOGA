@@ -9,7 +9,7 @@ import { untracked } from 'nsh';
 import type { PreviewFrame } from '../../runtime/protocol.ts';
 import { t as tr } from 'nsh/i18n';
 import { note } from '../log';
-import { here, scoped, scopedComputed } from '../scope';
+import { here, perScope, scoped, scopedComputed } from '../scope';
 import { activeTab, asset, composition, previewRevision, reference, tell, tsxOpen } from '../store';
 import { enginePreview, supportsNativePreview } from './preview-quality';
 import { handsDoc } from './stage-asks';
@@ -21,6 +21,34 @@ export const tsxShown = scopedComputed(() => (activeTab()?.kind === 'tsx' ? (tsx
 export const loadRevision = scopedComputed(() => {
   const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
   return `${previewRevision()}|${o ? `${o.path}@${o.revision}` : ''}`;
+});
+
+/** A write updates the tree before its promise resolves. The reload may already
+ * have started by then. Only a frame with that revision or a newer one can take
+ * over its drawing. A failed load also releases the overlay. */
+export const stageLoads = perScope(() => {
+  let revision = '';
+  let loading = 0;
+  let finished = 0;
+  let waiting: { seq: number; done: () => void }[] = [];
+  return {
+    start(seq: number) {
+      loading = seq;
+      revision = untracked(loadRevision);
+    },
+    afterWrite(done: () => void) {
+      const seq = revision === untracked(loadRevision) ? loading : loading + 1;
+      if (finished >= seq) return done();
+      waiting.push({ seq, done });
+    },
+    finish(seq: number) {
+      finished = seq;
+      if (!waiting.length) return;
+      const all = waiting;
+      waiting = all.filter((w) => w.seq > seq);
+      for (const w of all) if (w.seq <= seq) w.done();
+    },
+  };
 });
 
 /** What a load names, past a reference: the composition, the asset, or the composition in TSX in front. */
