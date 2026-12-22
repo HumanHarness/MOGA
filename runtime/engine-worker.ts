@@ -29,11 +29,21 @@ let server: Promise<EngineServer> | null = null;
 const drawing = new Map<number, (d: PagesDrawn) => void>();
 let pageAsks = 0;
 let shimSent = false;
-const drawPages: DrawPages = (pages, budget, shim) =>
+const drawPages: DrawPages = (pages, budget, shim, signal) =>
   new Promise((resolve) => {
     const id = pageAsks++;
-    me.postMessage({ moga: 'draw-pages', id, pages, budget, ...(shimSent ? {} : { shim }) });
-    drawing.set(id, resolve);
+    const cancel = () => {
+      drawing.delete(id);
+      me.postMessage({ moga: 'cancel-pages', id });
+      resolve({ drawn: [], errors: [] });
+    };
+    if (signal?.aborted) return cancel();
+    me.postMessage({ moga: 'draw-pages', id, pages, budget, background: !!signal, ...(shimSent ? {} : { shim }) });
+    signal?.addEventListener('abort', cancel, { once: true });
+    drawing.set(id, (result) => {
+      signal?.removeEventListener('abort', cancel);
+      resolve(result);
+    });
     shimSent = true;
   });
 

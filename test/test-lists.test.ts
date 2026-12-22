@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fastGroup, LISTS, testArgs, testFiles, type List } from '../scripts/tests.ts';
+import { parse as parseYaml } from 'yaml';
+import { FAST_GROUPS, fastGroup, LISTS, testArgs, testFiles, type List } from '../scripts/tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const lists = Object.keys(LISTS) as List[];
 
-test('the two CI groups run every fast test file exactly once', () => {
+test('the CI groups run every fast test file exactly once', () => {
   const walks = fastGroup('monkey');
   for (const file of [
     'monkey',
@@ -24,10 +25,25 @@ test('the two CI groups run every fast test file exactly once', () => {
     'convert-space',
   ])
     assert.ok(walks.includes(`test/${file}.test.ts`), file);
-  assert.ok(fastGroup('other').includes('test/tsx-move-base.test.ts'));
-  assert.equal(new Set([...walks, ...fastGroup('other')]).size, testFiles('fast').length);
-  assert.deepEqual([...walks, ...fastGroup('other')].sort(), testFiles('fast'));
+  const [first, second] = [fastGroup('other-1'), fastGroup('other-2')];
+  assert.ok([...first, ...second].includes('test/tsx-move-base.test.ts'));
+  assert.ok(Math.abs(first.length - second.length) <= 1, `${first.length} and ${second.length} files`);
+  assert.deepEqual([...walks, ...first, ...second].sort(), testFiles('fast'));
   assert.throws(() => fastGroup('unknown'));
+});
+
+test('CI starts every fast group, and format, lint and types run in exactly one', () => {
+  const { jobs } = parseYaml(fs.readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8')) as {
+    jobs: Record<string, { needs: string[]; 'timeout-minutes'?: number; strategy?: { matrix: Record<string, unknown> }; steps: { run?: string }[] }>;
+  };
+  const { matrix } = jobs.fast!.strategy!;
+  assert.deepEqual(matrix.group, [...FAST_GROUPS]);
+  assert.equal(jobs.fast!['timeout-minutes'], 10);
+  const runs = jobs.fast!.steps.map((s) => s.run ?? '').filter((r) => /\bcheck:fast\b/.test(r));
+  assert.deepEqual(runs, ["pnpm ${{ matrix.group == 'other-1' && 'check:fast' || 'test' }}"]);
+  // the required check waits for the whole matrix
+  assert.deepEqual(jobs.check!.needs, ['changes', 'fast']);
+  assert.ok(jobs.check!.steps.some((s) => s.run === 'test "${{ needs.fast.result }}" = success'));
 });
 
 test('every test file is in exactly one list', () => {
