@@ -106,13 +106,13 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     ]) {
       const direct = await client.callTool({ name, arguments: {} });
       assert.equal(direct.isError, true);
-      assert.match(text(direct), /use read|change the composition's file/);
+      assert.match(text(direct), /use read|use search kind branch|change the composition's file/);
       const indirect = await client.callTool({ name: 'run', arguments: { name, input: {} } });
       assert.equal(indirect.isError, true);
-      assert.match(text(indirect), /use read|change the composition's file/);
+      assert.match(text(indirect), /use read|use search kind branch|change the composition's file/);
       const batch = await client.callTool({ name: 'run', arguments: { calls: [{ name: 'info' }, { name, input: {} }] } });
       assert.equal(batch.isError, true);
-      assert.match(text(batch), /^2\/2 .*: nothing ran\. .*?(use read|change the composition's file)/);
+      assert.match(text(batch), /^2\/2 .*: nothing ran\. .*?(use read|use search kind branch|change the composition's file)/);
     }
     // a listed-later tool still runs when called by its own name
     assert.equal((await client.callTool({ name: 'info', arguments: {} })).isError, undefined);

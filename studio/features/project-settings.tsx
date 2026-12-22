@@ -1,5 +1,5 @@
 // The open project's settings (project_settings): the control bar's 工程 menu opens them as a dialog, where its name
-// and about are changed. The library no longer names the project: the window and the start screen do, and this is
+// and about are changed, and its colour management chosen (project-colour.tsx, saved as soon as it is chosen). The library no longer names the project: the window and the start screen do, and this is
 // where it is set.
 import { Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
@@ -11,6 +11,7 @@ import { TextField } from '../ui/field';
 import { info } from '../store';
 import { here, scoped } from '../scope';
 import { Labeled } from './account';
+import { ProjectColourSection, readProjectColour } from './project-colour';
 
 type Draft = { current: () => boolean; edited: Set<'name' | 'about'> };
 const dialog = scoped<Draft | null>(null);
@@ -37,6 +38,7 @@ export async function openProjectSettings() {
   about.set(info()?.about ?? '');
   phase.set('reading');
   dialog.set(d);
+  readProjectColour();
   try {
     const s = await rpc('project_settings', {}, w);
     if (active()) {
@@ -115,6 +117,7 @@ export function ProjectSettingsDialog() {
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('projects.settings_about_note')}</Text>
           </View>
         </Labeled>
+        <ProjectColourSection />
         {/* a tab keeps its project in the browser's storage: there is no folder to show */}
         {!WEB && dir() ? (
           <Labeled label={tr('projects.settings_folder')}>

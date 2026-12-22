@@ -57,8 +57,41 @@ Assumed and not modeled:
 - One file written to OPFS is whole, old or new. `createWritable` puts its swap file in place on close, and `opfs-writer.ts` moves a whole temporary file in.
 - `removeEntry(…, { recursive: true })` removes a folder whole or not at all.
 - The model only requires a gone folder to be removed before the paths in it. The code also removes every gone path before it writes, which is a stricter order.
-- Projects other than the starter, and the lazy read of a project's files (`ensureProject`), which reads the same files that boot would.
-- Storage exhaustion is checked separately by `formal/opfs/TabRecovery.tla` in the same runner.
+- Projects other than the starter. Lazy reads are checked separately below.
+- Storage exhaustion is checked separately by `formal/opfs/TabRecovery.tla` and `formal/opfs/StorageLoss.tla` in the same runner.
+
+## Deletion while opening a project
+
+The original 24 configs do not split a lazy read at the await in `store.ts take`. `LazyRead.tla` checks a file read racing a local deletion of that file or its folder. With Web Locks, `ensureProject` holds the mirror lock from enumeration through installation, and `pendingChange` checks ancestors too. `LazyRead.cfg` passes. `LazyBefore` (d86875f65), `LazyFileOnly` (only the file checked), and `LazyUnlocked` (a mirror can claim the deletion during the read) must violate `DeletedStaysGone`. This model assumes successful removal and one snapshot. It does not check lock progress, peer deliveries, retries or a browser without Web Locks.
+
+`test/web-tabs.test.ts` runs the mirror directly in blank tabs when built with its test entry. Replay the two sequences with seeds 7814 and 9917 in `web/test/mirror-exercise.ts`. They use distinct paths in one project. The deterministic cases inject a recursive deletion during a read, a refused removal, interrupted startup files and a merge queued behind an operation through a full retry budget.
+
+## Web edit acknowledgement
+
+Run `node formal/opfs/ack-research.mjs` with Node 26. See `formal/opfs/ack-research.md` for the module fixtures and the forced-close browser replay. `Acknowledgement.tla` checks two successive edits, each with a composition and history. Every confirmed generation must be present or superseded in both files at any possible close. `EarlyReply` and `SilentWriter` must violate `Durable`. This assumes whole-file writes and a single tab. It does not prove lock progress, merge semantics or recovery from a close before acknowledgement.
+
+## Full or emptied storage
+
+`StorageLoss.tla` models one tab whose storage may be full at the first start, refuse a write, or be emptied under the
+tab, and the tab closing at any point. `StorageLoss.cfg` is the code (`web/src/local-copy.ts`, `web/src/leave-guard.ts`,
+`store.ts` boot and mirror): the tab always starts, a refused write is said (`SaysUnsaved`), what is not in storage is
+in memory and tried again (`Recoverable`), and no close loses a change silently (`NoSilentLoss`: the page asked first, or
+storage holds nothing and the next start says what went); with the mirror and the idle tab's look every 5 s (`Look`,
+`LOOK_EVERY`) fair, storage emptied under the open tab is written back even when it writes nothing (`WrittenBack`).
+`StorageSilent`, `StorageNoStart`, `StorageEvict` and `StorageQuiet` are the code before (ec45ce24c) and must each
+fail; `StorageIdle` (no look while idle, abce463bb) must fail `WrittenBack`. In `StorageTabs.tla`, `Looks` lets a tab
+with nothing to write mirror when it would find storage stale. `StorageTabs.tla` models two open tabs when storage
+is emptied, one holding a project the other never read, and a third tab that may start afresh on the emptied storage:
+`StorageTabs.cfg` is the code (`web/src/storage-loss.ts`: a generation in the mirror's own file, told to the other
+tabs, and a new one written over a fresh start) and passes, no close losing a change silently and no edit made since
+storage was emptied overwritten (`NoOverwrite`); `StorageTabsExists` (the file being there is the whole check,
+5fa96686c), `StorageTabsUntold` (no tell) and `StorageTabsAdopt` (a write-back over a fresh start keeps its start
+generation) must fail. `StorageTabsFull` starts both tabs with no generation (storage full): the first written once
+storage has room is a `first:` one, which the other tab takes, and passes; `StorageTabsFullRestart` (taking it for a
+fresh start, b140cb82f) must fail `NoOverwrite`. `StorageTabsFullFresh` (storage then emptied and started afresh by a
+third tab, whose `start:` generation a tab with none writes its memory over) passes; `StorageTabsFullStart` (the first
+generation a `start:` one too, so every one is taken, 6aa2bcb54) must fail `NoSilentLoss`. `test/web-local-copy.test.ts` checks the pieces
+against a fake OPFS with a quota; `test/web-storage-full.test.ts` the real tab in Chromium.
 
 ## A full disk and an account change
 

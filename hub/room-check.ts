@@ -3,7 +3,20 @@
 import { branchHash } from '../core/branch-file.ts';
 import { hex } from './base.ts';
 import { projectSource, sourceGroup, unsupported, syncKind, UPGRADE } from '../ops/sync-kinds.ts';
-import { byProp, isBytes, type ProjectSupport, type ToRoom, type Change, type Files, type FromRoom, type Origin, type Over } from '../core/sync-patch.ts';
+import {
+  byProp,
+  isBytes,
+  type Applied,
+  type ProjectSupport,
+  type ToRoom,
+  type Change,
+  type Files,
+  type FromRoom,
+  type Origin,
+  type Over,
+} from '../core/sync-patch.ts';
+import { undoConflict } from '../ops/live-over.ts';
+import { LOG } from './room-store.ts';
 
 export const incompatible = (changes: Change[], copy: ProjectSupport) => changes.some((c) => unsupported(c.file, copy));
 
@@ -123,8 +136,32 @@ export function overs(v: unknown): Over[] | undefined {
   return ok.slice(0, 500).map((o) => ({
     file: o.file,
     path: o.path,
+    ...(o.base !== undefined && JSON.stringify(o.base).length <= 64 * 1024 ? { base: o.base } : {}),
     ...(o.device && typeof o.device.id === 'string' && typeof o.device.name === 'string'
       ? { device: { id: o.device.id, name: o.device.name.slice(0, 80) } }
       : {}),
   }));
+}
+
+/** Unlike an explicit edit, a reversal only applies where the value has not been touched since the copy made it: the
+ * changes of a send's undo (by index) another copy wrote over since its revision, or all of them when the room's log
+ * (since) no longer reaches back, are left out and their indexes put in skipped. now: the room's revision. */
+export async function reversible(
+  now: number,
+  copy: string,
+  m: Extract<ToRoom, { t: 'change' }>,
+  skipped: number[],
+  since: (rev: number) => Promise<Applied[] | null>,
+) {
+  if (!m.undo) return m.changes;
+  const { rev, indexes } = m.undo;
+  if (rev === now) return m.changes;
+  const guarded = new Set(indexes);
+  const log = now - rev > LOG ? null : await since(rev);
+  const complete = log && log.length === now - rev && log.every((a, i) => a.rev === rev + i + 1);
+  return m.changes.filter((c, i) => {
+    if (!guarded.has(i) || (complete && !log.some((a) => a.by !== copy && a.changes.some((d) => undoConflict(c, d))))) return true;
+    skipped.push(i);
+    return false;
+  });
 }

@@ -1,4 +1,4 @@
-import { bakePlan } from './bake-control.ts';
+import { bakeExpressionPlan, bakePlan } from './bake-control.ts';
 import { consoleLayout, consolePlan, consoleSets, originOf } from '../../core/tool-console.ts';
 import { hasMidi, timed } from '../../core/tool-sources.ts';
 import { musicOf, sourcePoints, type MidiEvent, type AudioSamples } from '../../core/tool-sources.ts';
@@ -163,6 +163,18 @@ const bakeInputs = {
   },
 };
 
+const expressionInputs = {
+  path: pathInput,
+  element: { type: 'string', minLength: 1, description: 'The node holding the expression, as layer/node or its id.' },
+  attr: { type: 'string', minLength: 1, description: 'The numeric attribute written as an expression, e.g. y.' },
+  perFrame: { type: 'boolean', description: 'Keep one hold per active frame, including repeats.' },
+  tolerance: {
+    type: 'number',
+    exclusiveMinimum: 0,
+    description: 'Fit fewer keys within this maximum absolute error in the attribute’s own units, e.g. 0.25 for y. Omit for exact holds.',
+  },
+};
+
 export const TOOL_PANELS: Operation[] = [
   {
     name: 'control_bake_target',
@@ -189,6 +201,37 @@ export const TOOL_PANELS: Operation[] = [
     async run({ project }, i) {
       return (
         await bakePlan(project.dir, { path: i.path, element: i.element, control: i.control, perFrame: i.perFrame, tolerances: i.tolerances, before: i.before })
+      ).write();
+    },
+  },
+  {
+    name: 'expression_bake_target',
+    fr: 'FR6.3',
+    description:
+      'Preview bake_expression for one numeric t => … expression, e.g. y={t => 500 + 100 * sin(t * 3)}: its layer’s active composition frames (first, sampled), key count, maximum error, worst frame and any fallback to exact holds. Writes nothing. Repeat the same options with before.',
+    input: { type: 'object', required: ['path', 'element', 'attr'], properties: expressionInputs },
+    async run({ project }, i) {
+      return (await bakeExpressionPlan(project.dir, { path: i.path, element: i.element, attr: i.attr, perFrame: i.perFrame, tolerance: i.tolerance })).preview;
+    },
+  },
+  {
+    name: 'bake_expression',
+    fr: 'FR6.3',
+    mutates: true,
+    destructive: true,
+    description:
+      'Replace one numeric expression with editable keys over its layer’s whole active window, sampled on whole composition frames and checked against the expression before writing. Other attributes reading the same inputs stay live. Pass the options and before from expression_bake_target. One undo restores the expression.',
+    input: { type: 'object', required: ['path', 'element', 'attr', 'before'], properties: { ...expressionInputs, before: revision } },
+    async run({ project }, i) {
+      return (
+        await bakeExpressionPlan(project.dir, {
+          path: i.path,
+          element: i.element,
+          attr: i.attr,
+          perFrame: i.perFrame,
+          tolerance: i.tolerance,
+          before: i.before,
+        })
       ).write();
     },
   },

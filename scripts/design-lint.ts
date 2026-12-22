@@ -19,8 +19,10 @@
 //            from before the rule are counted in design/effects.json and may only go down)
 //   held/*   a value is written when the hand lets go, never while it moves: a held control's onChange (a slider, a
 //            number field, a colour picker, a text field) or a move handler may not reach an operation that mutates the
-//            project; it holds the value through the held-value module (studio/features/held-*.ts), which draws it
-//            and writes it once as it ends, and only that module tunes the stage (held/stage; scripts/held-writes.ts)
+//            project; it holds the value through the held-value module (studio/features/held-stage.ts), which draws it
+//            and writes it once as it ends, and only that module tunes the stage (held/stage; scripts/held-writes.ts).
+//            The overlay and the stage show it together: no timer before a hold (held/late), and a finished drawing
+//            stays until the stage has drawn its write (held/handoff)
 //   state/*  a value that moves through states (a union told apart by `s`) keeps a table of where each may go and
 //            moves through machine() (core/machine.ts) alone (scripts/state-tables.ts)
 //   progress/* a progress indicator in a list (a row of a job, a card of a download) lives on while the list changes:
@@ -31,6 +33,10 @@
 //   perf/*   what draws frames is asked a bounded number of times: each call to still, cut_still, sheet, preview,
 //            render or look names its gate (once per key, at rest, background, on click), and no pointer-move, wheel,
 //            scroll or resize handler calls the network itself (scripts/perf-lint.ts)
+//   sched/*  memory, cores, video memory and cache disk come from an account: starting a worker or thread, reading the
+//            machine's cores or memory, a semaphore, running several at once, an engine or ffmpeg process and naming a
+//            budget happen in an account module or under `// sched: <class> via <account>` (scripts/sched-lint.ts; the
+//            ones from before the rule are counted in design/sched.json and may only go down)
 //   layout/preview-steady  nothing comes and goes between the preview's header and its frame: a passing state (media
 //            downloading, a refresh) is a chip in the header, so the frame never shifts (scripts/preview-steady.ts)
 import fs from 'node:fs';
@@ -44,6 +50,7 @@ import { checkProgressLists } from './progress-lists.ts';
 import { checkPreviewSteady } from './preview-steady.ts';
 import { checkCost } from './cost-loops.ts';
 import { checkPerf } from './perf-lint.ts';
+import { checkSched, schedFiles, tightenSched, type KnownSched } from './sched-lint.ts';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'tokens', 'hub', 'web'];
@@ -489,12 +496,15 @@ async function main() {
   const corners: KnownCorners = JSON.parse(fs.readFileSync(cornersPath, 'utf8'));
   const effectsPath = path.join(REPO, 'design/effects.json');
   const effects: KnownEffects = JSON.parse(fs.readFileSync(effectsPath, 'utf8'));
+  const schedPath = path.join(REPO, 'design/sched.json');
+  const sched: KnownSched = JSON.parse(fs.readFileSync(schedPath, 'utf8'));
   if (process.argv.includes('--write')) {
     fs.writeFileSync(docPath, matrixDoc(design));
     fs.writeFileSync(sizePath, JSON.stringify(tightenSize(limits, sourceFiles(SIZE_DIRS)), null, 2) + '\n');
     fs.writeFileSync(cornersPath, JSON.stringify(tightenCorners(sourceFiles(['studio']), corners), null, 2) + '\n');
     fs.writeFileSync(effectsPath, JSON.stringify(tightenEffects(sourceFiles(EFFECT_DIRS), effects), null, 2) + '\n');
-    console.log('wrote docs/design.md, design/max-lines.json, design/concentric.json and design/effects.json');
+    fs.writeFileSync(schedPath, JSON.stringify(tightenSched(schedFiles(REPO), sched), null, 2) + '\n');
+    console.log('wrote docs/design.md, design/max-lines.json, design/concentric.json, design/effects.json and design/sched.json');
     return;
   }
   const { OPERATIONS } = await import('../ops/registry.ts');
@@ -513,6 +523,7 @@ async function main() {
     ...checkPreviewSteady(files),
     ...checkCost(REPO),
     ...checkPerf(REPO),
+    ...checkSched(schedFiles(REPO), sched),
   ];
   if (!fs.existsSync(docPath) || fs.readFileSync(docPath, 'utf8') !== matrixDoc(design))
     issues.push({ rule: 'axiom/stale-doc', message: 'docs/design.md does not match design/axioms.json', fix: 'Run `pnpm design`.' });

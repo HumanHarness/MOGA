@@ -1,6 +1,6 @@
 // The desktop's page server (docs/decisions/gpu-engine.md, "Html pages in the Studio"): the `<Html>` pages the
 // engine's Wasm build cannot draw itself, drawn by `moga-gpu --pages` (CEF, off screen) in a process of its own, one
-// per project, started the first time a preview asks and kept while the project is served. The engine says which
+// per project, started the first time a preview asks and released after the last request goes quiet. The engine says which
 // pages a frame wanted (`pages` in a draw's answer, engine/src/outside/handed.rs); the preview posts them to
 // /api/pages and hands the frames back to the engine (`outside`). Nothing here knows how a page is drawn.
 //   POST /api/pages  { pages: [Wanted…], budget: ms } → the page server's answer: [u32 LE n][n bytes JSON][u32 LE m][m bytes RGBA]
@@ -10,15 +10,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cefArchive, cefEnv, cefFound, cefState, ensureCef, type CefState } from '../ops/cef.ts';
 import { pageCacheArgs, pagesBinary } from '../ops/engine-render.ts';
+import { partReader } from '../ops/parts.ts';
 
 /** One framed message: its JSON, and the bytes beside it. */
 export function frame(json: unknown, bytes: Uint8Array = new Uint8Array()): Buffer {
   const j = Buffer.from(JSON.stringify(json));
-  const head = Buffer.alloc(4);
-  head.writeUInt32LE(j.length);
-  const len = Buffer.alloc(4);
-  len.writeUInt32LE(bytes.length);
-  return Buffer.concat([head, j, len, bytes]);
+  return Buffer.concat([lengthOf(j), j, lengthOf(bytes), bytes]);
+}
+
+/** A part's length as it is written before it. */
+function lengthOf(part: Uint8Array): Buffer {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(part.length);
+  return b;
 }
 
 /** A page server: asks go one at a time, each answered by one framed message (its bytes as they came). `close`
@@ -44,35 +48,34 @@ export function stoppedWhy(code: number | null, stderr: string, platform: string
 /** Starts `command` as a page server (`moga-gpu --pages <dir>`, or a stand-in in tests). */
 export function pageServer(command: string, args: string[], cwd: string, env?: () => Record<string, string>): PageServer {
   let child: ChildProcessWithoutNullStreams | null = null;
-  let buf = Buffer.alloc(0);
   let waiting: { resolve(b: Buffer): void; reject(e: Error): void } | null = null;
   let queue: Promise<unknown> = Promise.resolve();
+  let closed = false;
   let stderr = '';
   const fail = (e: Error) => {
     const w = waiting;
     waiting = null;
     child = null;
-    buf = Buffer.alloc(0);
     w?.reject(e);
-  };
-  const take = () => {
-    if (!waiting || buf.length < 4) return;
-    const n = buf.readUInt32LE(0);
-    if (buf.length < 8 + n) return;
-    const m = buf.readUInt32LE(4 + n);
-    if (buf.length < 8 + n + m) return;
-    const whole = buf.subarray(0, 8 + n + m);
-    buf = buf.subarray(8 + n + m);
-    const w = waiting;
-    waiting = null;
-    w.resolve(Buffer.from(whole));
   };
   const start = () => {
     const c = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: env ? { ...process.env, ...env() } : process.env });
-    c.stdout.on('data', (d: Buffer) => {
-      buf = Buffer.concat([buf, d]);
-      take();
-    });
+    // an answer is two parts, its JSON and its bytes, handed on framed as they came
+    let json: Buffer | null = null;
+    c.stdout.on(
+      'data',
+      partReader((part) => {
+        if (!json) {
+          json = part;
+          return;
+        }
+        const whole = Buffer.concat([lengthOf(json), json, lengthOf(part), part]);
+        json = null;
+        const w = waiting;
+        waiting = null;
+        w?.resolve(whole);
+      }),
+    );
     c.stderr.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-4000)));
     c.on('error', (e) => fail(e));
     c.on('exit', (code) => {
@@ -86,6 +89,7 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
       const run = queue.then(
         () =>
           new Promise<Buffer>((resolve, reject) => {
+            if (closed) return reject(new Error('page server closed'));
             child ??= start();
             waiting = { resolve, reject };
             child.stdin.write(frame(body));
@@ -95,8 +99,9 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
       return run;
     },
     close() {
+      closed = true;
       const c = child;
-      child = null;
+      fail(new Error('page server closed'));
       if (!c || c.exitCode !== null || c.signalCode !== null) return Promise.resolve();
       return new Promise<void>((done) => {
         const killing = setTimeout(() => c.kill(), STOPPING_MS);
@@ -107,6 +112,46 @@ export function pageServer(command: string, args: string[], cwd: string, env?: (
         // told to stop: moga-gpu ends CEF's processes, then itself (engine/src/bin/moga-gpu.rs `pages`)
         c.stdin.end();
       });
+    },
+  };
+}
+
+// As for a project's still engine (ops/engine-session.ts), keep it warm through a burst of edits.
+export const PAGE_IDLE_MS = 30_000;
+
+/** Keep one relay while anyone is drawing. A retiring relay owns its own pipes and cannot
+ * answer a later request. Project shutdown also waits for any relay already retiring. */
+export function releaseIdlePages(start: () => PageServer): PageServer {
+  let current: PageServer | undefined;
+  let idle: NodeJS.Timeout | undefined;
+  let users = 0;
+  let closed = false;
+  const retiring = new Set<Promise<void>>();
+  function retire() {
+    if (!current) return;
+    const done = current.close();
+    current = undefined;
+    retiring.add(done);
+    void done.then(() => retiring.delete(done));
+  }
+  return {
+    async ask(body) {
+      if (closed) throw new Error('page server closed');
+      clearTimeout(idle);
+      const server = (current ??= start());
+      users++;
+      try {
+        return await server.ask(body);
+      } finally {
+        users--;
+        if (!closed && !users) idle = setTimeout(retire, PAGE_IDLE_MS).unref();
+      }
+    },
+    async close() {
+      closed = true;
+      clearTimeout(idle);
+      retire();
+      await Promise.all(retiring);
     },
   };
 }
@@ -128,7 +173,10 @@ export function pagesFor(dir: string): PageServer | undefined {
       const found = cefFound();
       return found ? cefEnv(found) : {};
     };
-    servers.set(key, pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key)], key, env));
+    servers.set(
+      key,
+      releaseIdlePages(() => pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key)], key, env)),
+    );
   }
   return servers.get(key);
 }

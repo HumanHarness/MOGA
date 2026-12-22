@@ -34,7 +34,8 @@ import { noteExpanded, NoteActions, NoteFacts, NoteFollow, ReplyRow, Settle } fr
 import { peopleOf, StackedAvatars } from './people';
 import { NoteField } from './note-field';
 import { ThreadMessage } from './thread-message';
-import { Batch, held, watchListeners } from './hand-feedback';
+import { Batch, editKept, held, watchListeners } from './hand-feedback';
+import type { Note } from '../api';
 
 const filter = scoped<Filter>('open');
 const who = scoped<string | null>(null);
@@ -312,20 +313,29 @@ function Opening(props: { it: Item }) {
 
 /** Writes a note straight from the panel, with nothing picked: about what the tab shows at the playhead, naming what
  * it is about by @, a skill by / and a look by a picture (note-field.tsx). It waits in the batch as the toolbar's notes
- * do. */
-function Say() {
+ * do. A kept note brought back from the batch (`editing`) is reworded in place instead (edit_held_note): no agent has
+ * seen it yet. */
+function Say(props: { editing: () => Note | null; stop: () => void; control: (c: { put: (text: string) => void; clear: () => void }) => void }) {
   return (
     <NoteField
       placeholder={tr('hub.say_placeholder')}
       hint={tr('hub.say_hint')}
-      sendLabel={tr('toolbar.send_note_button')}
+      sendLabel={props.editing() ? tr('hub.edit_save') : tr('toolbar.send_note_button')}
+      sendIcon={props.editing() ? 'check' : 'send'}
+      editing={props.editing() ? { label: tr('hub.editing'), cancel: tr('hub.edit_cancel'), onCancel: props.stop } : null}
+      control={props.control}
       ready={() => !!(noteComposition() || noteOn())}
       onSend={async (text, mentions) => {
+        const was = props.editing();
         try {
-          await addNote({ t: playhead() }, text, { mentions, quote: false, held: true });
+          if (was) {
+            // its @names come back as plain words, so what it named before stays with what is named now
+            await editKept(was.id, text, [...new Set([...(was.mentions ?? []), ...mentions])]);
+            props.stop();
+          } else await addNote({ t: playhead() }, text, { mentions, quote: false, held: true });
           return true;
         } catch (e) {
-          tellError(tr('hub.say_failed'), e);
+          tellError(tr(was ? 'hub.edit_failed' : 'hub.say_failed'), e);
           return false;
         }
       }}
@@ -338,12 +348,23 @@ function Say() {
  * is open, so its thread has the room. Its mark, words and chevron share one centre line, however many lines it has. */
 function Foot() {
   const open = signal(false);
+  /** The kept note whose words are in the field to be reworded. */
+  const editing = signal<Note | null>(null);
+  let field: { put: (text: string) => void; clear: () => void } | null = null;
+  const stop = () => {
+    editing.set(null);
+    field?.clear();
+  };
+  const edit = (n: Note) => {
+    editing.set(n);
+    field?.put(n.text);
+  };
   watchListeners();
   return (
     <View class="gap-(--space-2) bg-surface-container-low px-(--space-3) py-(--space-2)" testID="feedback-foot">
       {/* the field stays at the foot: a new note on the list; on the piece open, what to do with it and a follow-up
           (none once it is settled, until it is opened again) */}
-      <If when={focusedItem()} else={<Say />}>
+      <If when={focusedItem()} else={<Say editing={editing} stop={stop} control={(c) => (field = c)} />}>
         <NoteActions />
         <NoteFollow />
       </If>
@@ -368,7 +389,15 @@ function Foot() {
         <Icon name={open() ? 'chevron-down' : 'chevron-up'} size={18} tone="muted-foreground" />
       </Press>
       <If when={open() && !focusedItem()}>
-        <Batch done={() => open.set(false)} class="gap-(--space-2)" style={{ maxHeight: 360 }} testID="feedback-batch-list" />
+        <Batch
+          done={() => open.set(false)}
+          editing={editing()?.id ?? null}
+          onEdit={edit}
+          onGone={(ids) => ids.includes(editing()?.id ?? '') && stop()}
+          class="gap-(--space-2)"
+          style={{ maxHeight: 360 }}
+          testID="feedback-batch-list"
+        />
       </If>
     </View>
   );

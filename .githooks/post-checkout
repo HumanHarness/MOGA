@@ -1,0 +1,4 @@
+#!/bin/sh
+# A branch switch (not a file checkout, $3 = 0) that moved the pinned NSH sets it up here (nsh-pin).
+[ "$3" = 1 ] || exit 0
+exec "$(dirname "$0")/nsh-pin"

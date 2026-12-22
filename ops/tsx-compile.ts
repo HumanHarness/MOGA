@@ -1,26 +1,18 @@
 // A TSX composition (compositions/<name>.tsx) as the read operations see it, from the engine's own compiler
 // (engine/format, feature `compile`) run as Wasm in Node: its format, each element by id with its kind and time, the
 // compiler's findings, and at any time each element drawn and where. Nothing is painted, so no GPU or font is needed;
-// a text's size is the compiler's estimate. The module (2.6 MB) is loaded on the first call, so what only reads, prints
-// and syncs (ops/format-load.ts) never carries it: the web version fetches it as its own chunk then, and the Hub's
-// Worker leaves it out (hub/engine/build.ts swaps in hub/engine/tsx-compile.ts).
+// a text's size is the compiler's estimate. The module (2.6 MB) is loaded on the first call (ops/format-full.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import { isTsxPath } from '../core/tsx-tree.ts';
 import { sourceFiles } from './engine-preview.ts';
-import { coded } from '../core/error-code.ts';
-
-type Full = typeof import('../engine/format/dist/full/moga_format.js');
-let full: Promise<Full> | undefined;
-const load = () =>
-  (full ??= Promise.all([import('../engine/format/dist/full/moga_format.js'), import('../engine/format/dist/full/moga_format_bytes.js')]).then(([m, bytes]) => {
-    m.initSync({ module: Uint8Array.from(atob(bytes.default), (ch) => ch.charCodeAt(0)) });
-    return m;
-  }));
+import { coded, isErrorCode } from '../core/error-code.ts';
+import { load, type Full } from './format-full.ts';
+import type { SoundEffectKind } from '../core/sound-effect.ts';
 
 /** One element of a compiled composition. start and duration are seconds, as written (absent when an expression). */
 /** composition: the file of the composition it places (`<Intro id="intro" />`). */
-export type TsxElement = { id: string; kind: string; start?: number; duration?: number; children?: TsxElement[]; composition?: string };
+export type TsxElement = { id: string; kind: string; effectPass?: boolean; start?: number; duration?: number; children?: TsxElement[]; composition?: string };
 
 /** A compiler finding: where it is (1-based lines and columns) and, when it is about one, the element and param. */
 export type TsxDiagnostic = {
@@ -49,6 +41,7 @@ export type TsxSummary = {
  * box's corners in frame pixels (top left, top right, bottom right, bottom left). */
 export type TsxBox = {
   id: string;
+  within: string[];
   w: number;
   h: number;
   anchorX: number;
@@ -60,8 +53,10 @@ export type TsxBox = {
   visible: boolean;
 };
 
-function files(dir: string, rel: string) {
-  const file = path.resolve(dir, rel);
+function files(dir: string, at: string) {
+  const file = path.resolve(dir, at);
+  // a path this computer wrote (path.join, path.relative) has its own separators: backslashes on Windows
+  const rel = at.split(path.sep).join('/');
   if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file))
     throw coded('composition/missing', { name: path.basename(rel, '.tsx') }, `no TSX composition ${rel}`);
   return sourceFiles(file);
@@ -105,11 +100,37 @@ export type ControlTrack = { element: string; attr: string; first: number; offse
 
 /** Evaluate both the bindings and the printed keys against the same imported files. */
 export async function controlTracks(dir: string, rel: string, source: string, expected: string) {
+  return sampledTracks(dir, rel, expected, (m, entry, sources) => m.control_tracks(entry, sources, source));
+}
+
+/** Sample named numeric expressions alone (compiler paths without the composition id), checked like controlTracks. */
+export async function expressionTracks(dir: string, rel: string, targets: [string, string][], expected: string) {
+  return sampledTracks(dir, rel, expected, (m, entry, sources) => m.expression_tracks(entry, sources, JSON.stringify(targets)));
+}
+
+// The engine refuses a bake as JSON with its code (engine/format/src/format/controls.rs refusal).
+function refusing(run: () => string) {
+  try {
+    return run();
+  } catch (e) {
+    const why = (() => {
+      try {
+        return JSON.parse((e as Error).message) as { code: string; element: string; attr: string; frame: number | null; message: string };
+      } catch {
+        return null;
+      }
+    })();
+    if (!why || !isErrorCode(why.code) || !why.code.startsWith('bake/')) throw e;
+    throw coded(why.code, { element: why.element, attr: why.attr, frame: why.frame ?? undefined } as never, why.message);
+  }
+}
+
+async function sampledTracks(dir: string, rel: string, expected: string, sample: (m: Full, entry: string, sources: string) => string) {
   const m = await load();
   const got = files(dir, rel);
-  if (got.files[got.entry] !== expected) throw Error('Control target changed');
+  if (got.files[got.entry] !== expected) throw coded('bake/changed', {}, 'Bake target changed since its preview');
   const sources = JSON.stringify(got.files);
-  const { fps, tracks } = JSON.parse(m.control_tracks(got.entry, sources, source)) as { fps: number; tracks: ControlTrack[] };
+  const { fps, tracks } = JSON.parse(refusing(() => sample(m, got.entry, sources))) as { fps: number; tracks: ControlTrack[] };
   const requests = JSON.stringify(tracks.map((t) => [t.element, t.attr]));
   return {
     fps,
@@ -117,10 +138,10 @@ export async function controlTracks(dir: string, rel: string, source: string, ex
     sources,
     verify(text: string) {
       const candidate = JSON.stringify({ ...got.files, [got.entry]: text });
-      return JSON.parse(m.baked_tracks(got.entry, candidate, requests)) as ControlTrack[];
+      return JSON.parse(refusing(() => m.baked_tracks(got.entry, candidate, requests))) as ControlTrack[];
     },
     checkCurrent() {
-      if (JSON.stringify(files(dir, rel).files) !== sources) throw Error('Control target changed');
+      if (JSON.stringify(files(dir, rel).files) !== sources) throw coded('bake/changed', {}, 'Bake target changed since its preview');
     },
   };
 }
@@ -129,6 +150,13 @@ export async function tsxCameras(dir: string, rel: string, frame = 0): Promise<i
   const m = await load();
   const got = files(dir, rel);
   return JSON.parse(m.cameras(got.entry, JSON.stringify(got.files), frame));
+}
+
+/** The effects a sound may hold (engine/format/src/sound_effects.rs `KINDS`): each tag with its values' names,
+ * ranges, units and defaults, as a Web Audio Modules parameter descriptor writes them. */
+export type { SoundEffectKind };
+export async function soundEffectKinds(): Promise<SoundEffectKind[]> {
+  return JSON.parse((await load()).sound_effects()) as SoundEffectKind[];
 }
 
 export async function nodeAttributes(tag: string) {

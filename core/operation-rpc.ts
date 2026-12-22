@@ -1,4 +1,5 @@
 import { mappingInput } from './mapping-input.ts';
+import type { PageLook } from './colour-interpretations.ts';
 import {
   elementsAtInput,
   timelineInput,
@@ -12,6 +13,7 @@ import {
   type TimeStretch,
 } from './timeline-rpc.ts';
 import { projectCoverInputs, type ProjectCover, type SetCover } from './project-cover-rpc.ts';
+import { projectColourInputs, type ProjectColourResults } from './project-colour-rpc.ts';
 import { fileImportInputs, type FileSource, type ImportedFile } from './file-import-rpc.ts';
 import { downloadInputs } from './download-rpc.ts';
 import { elementSearchInput, type ElementHit } from './element-search.ts';
@@ -38,7 +40,11 @@ import type { ProjectEntry, ProjectInfo } from './project-info.ts';
 import { missingMediaInputs, type MissingMediaResults } from './missing-media-rpc.ts';
 import { applyTakeInput, type AppliedTake } from './performance-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
+import { extensionInputs, type ExtensionResults } from './extension-rpc.ts';
+import { panelInputs, type PanelResults } from './panel-rpc.ts';
 import { proxyInputs, type ProxyResults } from './proxy-rpc.ts';
+import { transcriptInputs, type TranscriptResults } from './transcript-rpc.ts';
+import { waveformInputs, type WaveformResults } from './waveform-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
 import { betaInputs, type BetaResults } from './beta-rpc.ts';
@@ -53,6 +59,7 @@ import { publishInputs, type PublishResults } from './publish-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
+import { loudnessInputs, type LoudnessResults } from './loudness-rpc.ts';
 import { editInputs, type EditResults } from './edit-rpc.ts';
 import { frameInputs, type FrameResults } from './frame-rpc.ts';
 import { chatStoreInputs, type ChatStoreResults } from './chat-rpc.ts';
@@ -73,8 +80,8 @@ const FIT_INPUT = {
   type: 'object',
   description: "Smooth a run of a number's keyframes into fewer: count (or tolerance) of them kept, each curve a fitted speed curve",
   properties: {
-    from: { type: 'number', minimum: 0, description: "The run's first keyframe (seconds from the element's start); default the first" },
-    to: { type: 'number', minimum: 0, description: "The run's last keyframe; default the last" },
+    from: { type: 'number', description: "The run's first keyframe (seconds from the element's start, may be negative); default the first" },
+    to: { type: 'number', description: "The run's last keyframe (seconds from the element's start, may be negative); default the last" },
     count: { type: 'integer', minimum: 2, description: 'How many keyframes the run keeps, its first and last included (default 3)' },
     tolerance: { type: 'number', exclusiveMinimum: 0, description: "Instead of count: as few as keep within this much of the old motion (the value's unit)" },
     smooth: { type: 'boolean', description: 'false: the speed may change at a kept keyframe (a closer fit, a kink there). Default true' },
@@ -126,12 +133,17 @@ export const rpcInputs = {
     },
   },
   ...projectCoverInputs,
+  ...projectColourInputs,
   ...fileImportInputs,
   ...downloadInputs,
   apply_take: applyTakeInput,
   ...curvePresetInputs,
+  ...extensionInputs,
+  ...panelInputs,
   ...renderInputs,
   ...proxyInputs,
+  ...transcriptInputs,
+  ...waveformInputs,
   ...accountInputs,
   ...betaInputs,
   ...cloudInputs,
@@ -145,6 +157,7 @@ export const rpcInputs = {
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
+  ...loudnessInputs,
   ...editInputs,
   ...frameInputs,
   ...chatStoreInputs,
@@ -178,9 +191,12 @@ export const rpcInputs = {
       name: { type: 'string', description: 'The value by the name its page or component reads it (element_params name)' },
       names: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'With t and to: several values, their keyframes at t moved together' },
       value: { description: 'Its value: a number, a colour (a token like "{md.sys.color.primary}" or #hex), true or false, a text or one of its options' },
-      t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: set the keyframe there" },
+      t: {
+        type: 'number',
+        description: "A moment, seconds from the element's start (may be negative or past end, as in After Effects): set the keyframe there",
+      },
       remove: { type: 'boolean', description: 'With t: take the keyframe at t away' },
-      to: { type: 'number', minimum: 0, description: "With t: move the keyframe at t to this moment (seconds from the element's start)" },
+      to: { type: 'number', description: "With t: move the keyframe at t to this moment (seconds from the element's start, may be negative or past end)" },
       ease: {
         description:
           'With t (or ts): the curve into the keyframe: [x1, y1, x2, y2], "linear", a spring token, { bounce, dur }, a named curve ("outBack(1.7)") or an ease token',
@@ -188,7 +204,7 @@ export const rpcInputs = {
       split: { type: 'boolean', description: 'With t and no value: add a keyframe at t holding the value there, the motion unchanged' },
       ts: {
         type: 'array',
-        items: { type: 'number', minimum: 0 },
+        items: { type: 'number' },
         minItems: 1,
         description: "With ease: several keyframes' moments (seconds from the element's start), each eased the same, in one change",
       },
@@ -285,6 +301,11 @@ export const rpcInputs = {
     required: ['path'],
     properties: { path: { type: 'string', minLength: 1, description: 'Project media path or media id.' } },
   },
+  cached_frames: {
+    type: 'object',
+    required: ['names'],
+    properties: { names: { type: 'array', maxItems: 256, items: { type: 'string', pattern: '^[0-9a-f]{32}\\.rgba\\.z$' } } },
+  },
   media_state: {
     type: 'object',
     properties: {
@@ -365,16 +386,21 @@ export const rpcInputs = {
       },
       composition,
       element: { type: 'string', description: 'The element id or name' },
-      t: { type: 'number', minimum: 0, description: "A moment, seconds from the element's start: answer each value there too (now)" },
+      t: { type: 'number', description: "A moment, seconds from the element's start (may be negative or past end): answer each value there too (now)" },
       stops: { type: 'boolean', description: 'false: leave out every stop and the keys (with t, just each value there: a small answer for a long baked path)' },
     },
   },
 } as const;
 
 export type RpcResults = CurvePresetResults &
+  ExtensionResults &
+  PanelResults &
+  ProjectColourResults &
   TimelineEditResults &
   RenderResults &
   ProxyResults &
+  TranscriptResults &
+  WaveformResults &
   AccountResults &
   BetaResults &
   CloudResults &
@@ -388,6 +414,7 @@ export type RpcResults = CurvePresetResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &
+  LoudnessResults &
   EditResults &
   FrameResults &
   ChatStoreResults &
@@ -411,6 +438,17 @@ export type RpcResults = CurvePresetResults &
     set_cover: ProjectCover;
     import_file: ImportedFile;
     interpret_media: { media: string; path: string; colour: string | null; name?: string };
+    colour_hint: {
+      media: string;
+      path: string;
+      looksLog: boolean;
+      why: string;
+      measured: { black: number; white: number; chroma: number; flat: number; samples: number };
+      colour?: string;
+      maker?: string;
+      candidates: string[];
+    };
+    media_look: PageLook | null;
     upload_part: { upload: string; bytes: number };
     list_branches: { branches: { branch: string; base: string; head: string; paths: string[] }[] };
     adopt_branch: { branch: string; head: string; paths: string[] };
@@ -434,6 +472,7 @@ export type RpcResults = CurvePresetResults &
     fetch_media: FetchedMedia[] | PendingMedia[];
     downloads: Download[] | Download;
     source_uses: SourceUse[];
+    cached_frames: string[];
     media_state: MediaState[];
     info: ProjectInfo;
     list_feedback_tags: string[];
@@ -441,6 +480,7 @@ export type RpcResults = CurvePresetResults &
     add_note: Note;
     feedback_state: { waiting: { client?: string }[]; read: string[] };
     hand_feedback: { handed: number; ids: string[] };
+    edit_held_note: { id: string };
     mark_example: Omit<JudgedExample, 'snapshot' | 'address'>;
     remove_example: { removed: string };
     list_examples: ExampleSummary[];
@@ -537,7 +577,10 @@ export type RpcInput<N extends RpcName> = Inputs[N] &
             : N extends NoteThreadOperation | 'feedback_state'
               ? NoteTarget
               : unknown);
-export type Reply<T> = { ok: true; result: T } | { ok: false; error: string; ref?: string; code?: ErrorCode; args?: Record<string, string> };
+export type Reply<T> =
+  | { ok: false; applied: true; result: T; error: string; ref?: string; code?: never; args?: never }
+  | { ok: true; result: T }
+  | { ok: false; error: string; ref?: string; code?: ErrorCode; args?: Record<string, string> };
 export type OperationsApp = Hono<
   {},
   {

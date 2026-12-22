@@ -1,6 +1,7 @@
 // UAT deployment isolation, config guards, Hub/Web UAT headers, CORS, and workflow invariants.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -302,7 +303,7 @@ test('Hub and Web Workers add UAT noindex/SHA headers and browser org CORS witho
   assert.equal(uatWeb.headers.get('x-moga-deploy-sha'), SHA_B);
 });
 
-test('deploy-uat.yml workflow is main-only, serialized, pinned to tested SHA, uses custom domains and WORKOS_STAGING_ADMIN_ORG', () => {
+test('deploy-uat.yml workflow follows feature/wgpu only, serialized, pinned to tested SHA, uses custom domains and WORKOS_STAGING_ADMIN_ORG', () => {
   const ymlPath = path.join(REPO, '.github/workflows/deploy-uat.yml');
   const raw = fs.readFileSync(ymlPath, 'utf8');
   const doc = parseYaml(raw) as {
@@ -327,13 +328,19 @@ test('deploy-uat.yml workflow is main-only, serialized, pinned to tested SHA, us
   // Least-privilege permissions
   assert.deepEqual(doc.permissions, { contents: 'read' });
 
-  // Plan gate trusts only successful push on main from same repo, or workflow_dispatch on main
+  // UAT follows feature/wgpu, never main's released line: main's older Hub would reject what feature/wgpu publishes
+  assert.deepEqual((doc.on.workflow_run as { branches?: string[] }).branches, ['feature/wgpu']);
+  assert.match(raw, /git merge-base --is-ancestor "\$TARGET_SHA" origin\/feature\/wgpu/);
+  assert.ok(!raw.includes('origin/main'), 'deploy-uat.yml must not deploy commits from main');
+
+  // Plan gate trusts only a successful push on feature/wgpu from the same repo, or workflow_dispatch from main or feature/wgpu
   const planIf = doc.jobs.plan?.if ?? '';
   assert.match(planIf, /workflow_run\.event == 'push'/);
   assert.match(planIf, /workflow_run\.conclusion == 'success'/);
-  assert.match(planIf, /workflow_run\.head_branch == 'main'/);
+  assert.match(planIf, /workflow_run\.head_branch == 'feature\/wgpu'/);
   assert.match(planIf, /workflow_run\.head_repository\.full_name == github\.repository/);
   assert.match(planIf, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(planIf, /github\.ref == 'refs\/heads\/feature\/wgpu'/);
   assert.equal(doc.jobs.plan?.environment, undefined, 'plan job must not load uat environment credentials');
 
   // Deploy job is serialized, scoped to uat environment, uses fixed custom domains and WORKOS_STAGING_ADMIN_ORG
@@ -356,4 +363,86 @@ test('deploy-uat.yml workflow is main-only, serialized, pinned to tested SHA, us
   ]) {
     assert.ok(!raw.includes(forbidden), `deploy-uat.yml must not reference ${forbidden}`);
   }
+});
+
+test('UAT verifies push CI and the live branch after building, before either Worker changes', (t) => {
+  const raw = fs.readFileSync(path.join(REPO, '.github/workflows/deploy-uat.yml'), 'utf8');
+  const steps: { id?: string; if?: string; shell?: string; run?: string }[] = parseYaml(raw).jobs.deploy.steps;
+  const gate = steps.findIndex((step) => step.id === 'gate');
+  assert.ok(gate > 0);
+  assert.match(steps[gate - 1].run!, /deploy-web --dry-run/);
+  assert.match(steps[gate].if!, /DRY_RUN != 'true'/);
+  assert.doesNotMatch(raw, /skip_web|--skip-web/i);
+  for (const step of steps.slice(gate + 1, gate + 5)) {
+    assert.equal(step.if, "steps.gate.outputs.decision == 'deploy' || steps.gate.outputs.decision == 'rollback'");
+  }
+  const repo = 'test/moga';
+  const green = {
+    head_sha: SHA_A,
+    head_branch: 'feature/wgpu',
+    head_repository: { full_name: repo },
+    event: 'push',
+    status: 'completed',
+    conclusion: 'success',
+  };
+  assert.match(steps[gate + 4].run!, /smoke .*--sha "\$TARGET_SHA"/);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uat-gate-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const script = path.join(tmp, 'gate');
+  const output = path.join(tmp, 'output');
+  const stub = path.join(tmp, 'github.cjs');
+  assert.equal(steps[gate].shell, 'node --unhandled-rejections=strict {0}');
+  fs.writeFileSync(script, steps[gate].run!);
+  fs.writeFileSync(
+    stub,
+    `
+    const { head, run, failure } = JSON.parse(process.env.FIXTURE);
+    const base = 'https://api.github.com/repos/test/moga/';
+    global.fetch = async url => {
+      if (url === base + 'git/ref/heads/feature/wgpu') return Response.json({ object: { sha: head } });
+      if (url === base + 'compare/' + process.env.TARGET_SHA + '...' + head + '?per_page=1')
+        return Response.json({ status: failure === 'diverged' ? 'diverged' : 'ahead', merge_base_commit: { sha: process.env.TARGET_SHA } });
+      if (url !== base + 'actions/workflows/ci.yml/runs?branch=feature%2Fwgpu&event=push&head_sha=' + process.env.TARGET_SHA + '&per_page=1')
+        throw Error('Unexpected URL: ' + url);
+      if (failure === 'api') return new Response(null, { status: 403 });
+      return Response.json({ workflow_runs: run ? [run] : [] });
+    };
+  `,
+  );
+  function check(head: string, run: object | null, env = {}, failure = '') {
+    fs.writeFileSync(output, '');
+    const result = spawnSync(process.execPath, ['--unhandled-rejections=strict', script], {
+      cwd: tmp,
+      encoding: 'utf8',
+      env: {
+        NODE_OPTIONS: '--require ./github.cjs',
+        GITHUB_REPOSITORY: repo,
+        GITHUB_OUTPUT: output,
+        TARGET_SHA: SHA_A,
+        TRIGGER: 'workflow_run',
+        FIXTURE: JSON.stringify({ head, run, failure }),
+        ...env,
+      },
+    });
+    if (failure === 'api' || head === 'invalid') {
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /GitHub returned 403|Invalid branch head/);
+    } else assert.equal(result.status, 0, result.stderr);
+    return fs.readFileSync(output, 'utf8').trim();
+  }
+  assert.equal(check(SHA_A, green, {}, 'api'), '');
+  assert.equal(check('invalid', green), '');
+  assert.equal(check(SHA_A, green, { TRIGGER: 'workflow_dispatch' }), 'decision=deploy');
+  assert.equal(check(SHA_A, green), 'decision=deploy');
+  assert.equal(check(SHA_B, green), 'decision=stale');
+  for (const change of [{ status: 'in_progress' }, { conclusion: 'failure' }, { head_sha: SHA_B }, { event: 'pull_request' }, { head_repository: null }]) {
+    assert.equal(check(SHA_A, { ...green, ...change }), 'decision=unverified');
+  }
+  const manual = { TRIGGER: 'workflow_dispatch', ALLOW_ROLLBACK: 'true' };
+  assert.equal(check(SHA_A, null), 'decision=unverified');
+  assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A }, 'diverged'), 'decision=unverified');
+  assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A.slice(0, 8) }), 'decision=stale');
+  assert.equal(check(SHA_B, null, manual), 'decision=stale');
+  assert.equal(check(SHA_B, null, { ...manual, INPUT_REF: SHA_A }), 'decision=rollback');
+  assert.equal(check(SHA_A, null, { ...manual, INPUT_REF: SHA_A }), 'decision=unverified');
 });

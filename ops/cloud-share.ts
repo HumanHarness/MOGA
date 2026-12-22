@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { authed, call, hubUrl, token } from './hub.ts';
-import { cloudOf, cloudSave, fetchFile, freeDir, inParallel, openTuning, writeInto, type OpenResult } from './cloud.ts';
+import { byBytes, cloudOf, cloudSave, fetchInto, freeDir, inParallel, openTuning, writeInto, type OpenResult } from './cloud.ts';
+import { inMemory } from './cloud-fetch.ts';
 import { listProjects, openProject } from './projects.ts';
 import { addLater, comesLater, mediaLater, type Later } from './media-later.ts';
 import type { Progress } from './cloud.ts';
@@ -112,17 +113,28 @@ async function writeShared(
   const total = entries.reduce((n, [, v]) => n + (isBytes(v) ? v.$bytes.size : 0), 0);
   let done = 0;
   try {
+    const texts = entries.filter(([, v]) => !isBytes(v));
+    for (const [rel, v] of texts) writeInto(dir, rel, new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n'));
+    // the same bytes under several names are fetched once (byBytes)
     await inParallel(
-      entries,
+      byBytes(
+        entries.filter((e): e is [string, Bytes] => isBytes(e[1])),
+        ([, v]) => v.$bytes,
+      ),
       openTuning.atOnce,
-      async ([rel, v], signal) => {
-        if (isBytes(v)) {
-          writeInto(dir, rel, v.$bytes.size ? await fetchFile(`share=${t}`, rel, v.$bytes, { signal }) : new Uint8Array());
-          done += v.$bytes.size;
-          o.progress?.({ done, total, message: rel });
-        } else writeInto(dir, rel, new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n'));
+      async (same, signal) => {
+        const [rel, v] = same[0]!;
+        await fetchInto(
+          dir,
+          same.map(([r]) => r),
+          v.$bytes,
+          `share=${t}`,
+          { signal },
+        );
+        done += v.$bytes.size * same.length;
+        o.progress?.({ done, total, message: rel });
       },
-      ([, v]) => (isBytes(v) ? v.$bytes.size : 0),
+      (same) => inMemory(same[0]![1].$bytes.size),
       openTuning.budget,
       o.signal,
     );

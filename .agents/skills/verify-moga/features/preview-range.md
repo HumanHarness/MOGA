@@ -90,6 +90,17 @@ original camera films again. For a manual parent edit, use the timeline parent m
 to preserve framing on a static rig. Choose Keep local values to retain animated keys.
 Compare projected corners and world poses with test/tsx-camera-moves.test.ts.
 
+### Kiko orbit about the point under the cursor (#1768)
+
+Run `node scripts/test-kiko.ts --depth` and repeat with `--dark`. With the orbit tool on, the drag from the frame's
+centre asks the stage once for the scene under the press (the hit a click picks by, `pointAt`) and writes one
+`move_camera` with `about` there; the script checks it against `moga-gpu --serve`'s hit on the composition as it was,
+then the Studio undoes it. Capture: out/studio-nsh/kiko-depth-light-orbit.png. Run test/orbit-under-cursor.test.ts for
+the operation: the point stays under the press after the orbit, the camera's own point (over the empty corner) carries
+it away, and camera_rig reads back the pose move_camera answered. An agent passes the same `about` (in the camera's
+container, as camera_rig reads the pose); the late and out-of-order answers are `formal/frame-gesture` AboutIsOwn and
+test/frame-gesture.test.ts.
+
 ### Kiko camera cuts
 
 Run `node scripts/test-kiko.ts --multi` and repeat with `--dark`. Select orbit under detail at frame 45,
@@ -110,3 +121,21 @@ Compare local.orient and world.forward, and reject simultaneous orient and targe
 Run `pnpm verify:camera` for the bounded TLA+ model (formal/camera) and
 `CAMERA_SEED=1641 CAMERA_STEPS=300 node scripts/tests.ts fast test/tsx-camera-monkey.test.ts`
 for registry and Studio edit replay. The action set and invariants are in that test.
+
+### Drawing shapes in the preview
+
+In a TSX layer composition, seek to one second. Press Q, drag a rectangle and release.
+Use the shape menu to repeat with an ellipse, polygon and star. Draw a second star.
+Check that each drag adds one layer at the playhead with its anchor at the centre
+of the drag. Turn the rectangle and check that its centre stays put. Undo the turn.
+Check that all five shapes remain visible after reopening. Press Escape during a drag
+and release. Nothing should be added.
+Undo once and check that only the second star disappears. Seek before one second
+and check that none of the new shapes are drawn.
+
+Run `nsh test --target web test/shape.test.tsx` in studio for the gestures.
+Run `SEED=2306 STEPS=240 node scripts/tests.ts fast test/shape-tool-monkey.test.ts`
+for the saved layers, frame boxes and undo. Run `node formal/shape-tool/check.mjs`
+for all four choices and two releases with writes and stage frames still pending.
+Run `test/studio-preview-transform.test.ts` on the built web Studio to check that
+a released shape stays visible through a delayed refresh and a cancelled second drag.

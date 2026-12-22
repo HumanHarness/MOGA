@@ -24,3 +24,38 @@ export function colourChanges(engine: object, colours: Record<string, string>): 
   }
   return out;
 }
+
+/** What each engine was last told of the working space, as JSON. */
+const workingTold = new WeakMap<object, string>();
+
+/** The `working` request that brings `engine` to the project's working space, or null when it has it already. A new
+ * engine starts in BT.709's, so a project without one sends nothing. */
+export function workingChange(engine: object, fromBt709: number[][] | null): { op: 'working'; fromBt709: number[][] | null } | null {
+  const key = JSON.stringify(fromBt709);
+  if ((workingTold.get(engine) ?? 'null') === key) return null;
+  workingTold.set(engine, key);
+  return { op: 'working', fromBt709 };
+}
+
+/** A project's colour configuration as ops/project-working.ts bundles it for an engine that reads no files. */
+export type ColourBundle = { config: string; working: string; paths: string[]; lengths: number[]; data: string };
+
+/** What each engine was last told of the colour configuration, as a key of its texts and lengths. */
+const configTold = new WeakMap<object, string>();
+
+/** The `colourConfig` request (and its bytes) that brings `engine` to the project's colour configuration, or null
+ * when it has it already. A new engine starts with none, so a project on MOGA's built-in path sends nothing. The
+ * engine resolves each file's `ocio:<space>` itself, as a native engine does from the project's moga.json. */
+export function configChange(
+  engine: object,
+  b: ColourBundle | null,
+): { req: { op: 'colourConfig'; config: string | null; working: string; paths: string[]; lengths: number[] }; bytes: Uint8Array } | null {
+  const key = b ? JSON.stringify([b.config, b.working, b.paths, b.lengths, b.data.length, b.data.slice(0, 64), b.data.slice(-64)]) : 'null';
+  if ((configTold.get(engine) ?? 'null') === key) return null;
+  configTold.set(engine, key);
+  if (!b) return { req: { op: 'colourConfig', config: null, working: '', paths: [], lengths: [] }, bytes: new Uint8Array() };
+  const bin = atob(b.data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { req: { op: 'colourConfig', config: b.config, working: b.working, paths: b.paths, lengths: b.lengths }, bytes };
+}

@@ -19,12 +19,12 @@ import { active, closeOtherTabs, closeTab, closeTabsRight, info, mention, openTa
 import { dragAt, draggingTab, dropAt } from '../panels';
 import { clearHover } from './element-hover';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
-import { openFormat } from './format';
+import { openFormat, openNewComposition } from './format';
 import { TabPeek } from './tab-card';
 import { startPublishItems } from './publish';
 import { tabItem } from './publish-pick';
 import { flipTabs, iconsOnly, otherSide, tabsPlace } from './tab-layout';
-import { boxOf, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
+import { boxOf, columnArea, columnRef, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
 import { bind, here, scoped } from '../scope';
 import { othersOn, RowFaces } from './presence-rows';
 
@@ -146,13 +146,13 @@ export type Peeking = { hover: { onMouseEnter: () => void; onMouseLeave: () => v
  * column gives its top part no more than this (tab-column.tsx). */
 const listContent = scoped(0);
 const listFoot = scoped(0);
-export const listNeeds = () => listContent() + listFoot() + 2;
+export const listNeeds = (limit = Infinity) => Math.min(limit, listContent()) + listFoot() + 2;
 
 export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = {}) {
   const items = computed(() => [
     { value: 'new:composition', title: tr('preview.new_composition'), icon: 'layers-plus' as const },
     ...(info()?.compositions ?? []).map((c) => ({
-      value: `composition:${c.name}`,
+      value: 'format' in c && c.format === 'tsx' ? `tsx:compositions/${c.name}.tsx` : `composition:${c.name}`,
       title: `${tr('preview.kind.composition')} · ${c.title}`,
       icon: iconOfComposition(c.icon),
     })),
@@ -205,9 +205,9 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
   });
   // A tab dragged down the column goes to where it is let go, the way a panel's tab moves in its header: the same
   // handle, the same bar between the tabs where it goes in, the same chip under the pointer, counted top to bottom.
-  const tabRefs: (ViewRef | undefined)[] = [];
   const dragged = signal<number | null>(null);
   let row: ViewRef | undefined;
+  const rememberList = columnArea('list');
   const along = (p: { x: number; y: number }) => p.y;
   const tabDrag = (i: number): DragMoves => {
     let boxes: Box[] = [];
@@ -270,15 +270,16 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
         shown = tabs().flatMap((t, j) => (j === i || hidden(t) ? [] : [j]));
         const refs = columnRefs();
         const cellRefs = pins().map((q) => refs.cells.get(pinKey(q)));
-        void Promise.all([boxOf(row), boxOf(refs.grid), ...tabs().map((_, j) => boxOf(tabRefs[j])), ...cellRefs.map(boxOf)]).then(([r, g, ...b]) =>
-          w.run(() => {
-            if (!draggingTab()) return;
-            area = r;
-            grid = g;
-            boxes = b.slice(0, tabs().length).map((v) => v ?? { x: 0, y: 0, w: 0, h: 0 });
-            cells = b.slice(tabs().length).flatMap((c) => (c ? [c] : []));
-            follow(untracked(dragAt) ?? { x: e.pageX, y: e.pageY });
-          }),
+        void Promise.all([boxOf(row), boxOf(refs.grid), ...tabs().map((tab) => boxOf(refs.tabs.get(pinKey(tab)))), ...cellRefs.map(boxOf)]).then(
+          ([r, g, ...b]) =>
+            w.run(() => {
+              if (!draggingTab()) return;
+              area = r;
+              grid = g;
+              boxes = b.slice(0, tabs().length).map((v) => v ?? { x: 0, y: 0, w: 0, h: 0 });
+              cells = b.slice(tabs().length).flatMap((c) => (c ? [c] : []));
+              follow(untracked(dragAt) ?? { x: e.pageX, y: e.pageY });
+            }),
         );
       },
       move: (e) => follow({ x: e.pageX, y: e.pageY }),
@@ -293,7 +294,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
         value={null}
         icon="plus"
         onChange={(v) => {
-          if (v === 'new:composition') return openFormat('new');
+          if (v === 'new:composition') return openNewComposition();
           const [kind, ...rest] = v.split(':');
           openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
         }}
@@ -308,7 +309,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
       class="min-h-0 shrink gap-(--space-1)"
       ref={(r: ViewRef) => {
         row = r;
-        columnRefs().list = r;
+        rememberList(r);
       }}
       testID="tabs-vertical"
     >
@@ -334,6 +335,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
             // the guide (and a test's picture of a held drag) drags a tab by the same handlers as a hand
             const mine = spot(`tab-${t.kind}-${t.name}`, undefined, { drag });
             const p = props.peek?.(t);
+            const remember = columnRef(columnRefs().tabs, pinKey(t));
             return (
               <View
                 // a tab takes the column's width: a long name ends in … and
@@ -341,8 +343,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                 class={`h-9 w-full flex-row items-center rounded-(--radius-full) ${named() ? 'pr-(--space-2)' : 'justify-center'} ${dragged() === i ? 'bg-secondary-container' : i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
                 testID={`tab-${t.kind}-${t.name}`}
                 ref={(r: ViewRef) => {
-                  tabRefs[i] = r;
-                  columnRefs().tabs.set(pinKey(t), r);
+                  remember(r);
                   mine?.(r);
                 }}
                 onLayout={bind((e) => (edges[i] = { at: e.bounds.origin.y, size: e.bounds.size.height }))}

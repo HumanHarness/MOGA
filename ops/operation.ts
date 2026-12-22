@@ -2,6 +2,8 @@
 import type { ValidateFunction } from 'ajv';
 import { rpcInputs, type RpcInput, type RpcName, type RpcResults } from '../core/operation-rpc.ts';
 import type { Context } from './context.ts';
+import { admit } from './extension-access.ts';
+import type { Lease } from './extension-lease.ts';
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
 export type In = Record<string, any>;
@@ -62,12 +64,19 @@ export function rpcOperation<N extends RpcName, P = undefined>(
 
 let byName: Record<string, Operation> = {};
 
-/** An operation by name, to call its run directly (no second log step or input check), from a module the registry
- * imports: ops/registry.ts hands over its list once it is built. */
+/** An operation by name, as it describes itself: ops/registry.ts hands over its list once it is built. */
 export function operation(name: string): Operation {
   const op = byName[name];
   if (!op) throw new Error(`unknown operation "${name}"`);
   return op;
+}
+
+/** Runs an operation as a part of the one running: no log step, input check or commit of its own. Its `run` is never
+ * called any other way, or an extension's call would reach one it was not granted (test/extensions.test.ts looks for it). */
+export function runInside(ctx: Context, name: string, input: In): unknown {
+  const op = operation(name);
+  admit(ctx, op.name, input);
+  return op.run(ctx, input);
 }
 
 /** Every operation, once ops/registry.ts has handed its list over (none before). */
@@ -82,6 +91,13 @@ export const runOperation: Runner = (name, input, ctx) => {
   if (!runner) throw new Error(`the operation registry is not loaded (running ${name})`);
   return runner(name, input, ctx);
 };
+
+/** Runs an operation for an extension, held to what the person let it do in this project. The host calls this; the
+ * extension's code sees only what it answers. */
+export function runAsExtension(lease: Lease, name: string, input: unknown, ctx: Context): Promise<unknown> {
+  const signal = ctx.signal ? AbortSignal.any([ctx.signal, lease.signal]) : lease.signal;
+  return runOperation(name, input, { ...ctx, extension: lease, signal });
+}
 
 /** Nested calls to an rpcOperation keep its checked input and result across registry dispatch. */
 export function runRpcOperation<N extends RpcName>(name: N, input: RpcInput<NoInfer<N>>, ctx: Context): Promise<RpcResults[N]> {

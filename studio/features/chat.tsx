@@ -35,10 +35,8 @@ import {
   shownNotes,
   timeline,
   sendKey,
-  keepTyped,
-  typedKey,
-  typedOf,
 } from '../store';
+import { keepTyped, typedKey, typedOf } from './typed-drafts';
 import { viewOnlyNow } from './read-only';
 
 import { ModelMenu } from './model-menu';
@@ -740,7 +738,7 @@ export function ChatPane() {
                 contentStyle={{ paddingBottom: FADE + pane.overlay() }}
                 testID="chat-empty"
               >
-                <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
+                <Empty icon="chat-spark" title={tr('chat.empty')} body={tr('chat.empty_body')} />
                 {/* only once a model can answer: until then the composer asks for one, and nothing else competes with it */}
                 <If when={modelReady()}>
                   <Starters />

@@ -1,15 +1,14 @@
-// A sound as the stage plays it on a desktop: decoded once into 48 kHz stereo 32-bit float samples on disk
+// A sound as the stage plays it: decoded once (ops/sound-decode.ts; in the web version, in the tab) into 48 kHz stereo 32-bit float samples on disk
 // (out/footage/<name>-<size>-<mtime>.pcm/, beside the clips' stills and in their disk budget, ops/footage-cache.ts),
 // which the stage reads a few seconds at a time by byte range and plays as it reads (runtime/sound.ts). An hour of
 // sound is 1.4 GB decoded; the page holds a few seconds of it, not the whole file. As WeftCut's audio conform and the
 // media caches of After Effects and Premiere: one decode, then exact windows by sample.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ffmpeg, FfmpegError, runFfmpeg } from './ffmpeg.ts';
 import { addedToClip, usedClip } from './footage-cache.ts';
+import { CHANNELS, RATE, decodeSound } from './sound-decode.ts';
 
-export const RATE = 48000;
-export const CHANNELS = 2;
+export { RATE, CHANNELS };
 /** Bytes a frame (one sample of every channel) takes: 2 channels of 32-bit floats, interleaved. */
 export const FRAME_BYTES = CHANNELS * 4;
 export type Conformed = { file: string; frames: number; rate: number; channels: number };
@@ -33,16 +32,7 @@ export function conformSound(dir: string, f: string): Promise<Conformed> {
   if (p) return p;
   p = (async () => {
     fs.mkdirSync(out, { recursive: true });
-    const tmp = `${pcm}.${process.pid}.part`;
-    try {
-      await runFfmpeg(ffmpeg(), ['-v', 'error', '-y', '-i', f, '-vn', '-ac', String(CHANNELS), '-ar', String(RATE), '-f', 'f32le', tmp]);
-    } catch (e) {
-      fs.rmSync(tmp, { force: true });
-      // a video with no sound of its own: no samples, kept as such so it is not decoded again
-      if (!(e instanceof FfmpegError && /does not contain any stream|matches no streams/i.test(e.message))) throw e;
-      fs.writeFileSync(tmp, '');
-    }
-    fs.renameSync(tmp, pcm);
+    await decodeSound(f, pcm);
     addedToClip(out, fs.statSync(pcm).size);
     return described(pcm);
   })().finally(() => making.delete(out));

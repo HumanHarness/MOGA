@@ -143,3 +143,24 @@ test('add_track, move_track, delete_track: the track list, what is on a track go
   await run('put_composition', { name: 'lay', composition: { version: 2, meta, elements: [] } });
   await assert.rejects(run('add_track', { composition: 'lay' }), /track compositions/);
 });
+
+test('new_track on a JSON track composition: a move and an add each make the track at that place in the same change (issue 2166)', async () => {
+  await put();
+  const moved = await run('move_elements', { composition: 'tr', elements: ['c'], by: 0, new_track: 1 });
+  assert.deepEqual(moved.tracks, ['v4']);
+  assert.deepEqual(
+    read('tr').tracks!.map((t) => t.id),
+    ['v1', 'v4', 'v2', 'a1'],
+  );
+  assert.equal(read('tr').elements!.find((e) => e.id === 'c')!.track, 'v4');
+  const added = await run('add_elements', { composition: 'tr', items: [{ kind: 'shape' }, { kind: 'text' }], start: 1, layout: 'stack', new_track: 4 });
+  assert.equal(added.tracks.length, 2);
+  assert.deepEqual(
+    read('tr')
+      .tracks!.slice(4)
+      .map((t) => t.id),
+    added.tracks,
+  );
+  await assert.rejects(run('move_elements', { composition: 'tr', elements: ['a'], by: 0, new_track: 1, track: 'v2' }), /one of them/);
+  await assert.rejects(run('move_elements', { composition: 'tr', elements: ['a'], by: 0, new_track: 1, ripple: true }), /TSX/);
+});

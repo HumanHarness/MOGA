@@ -4,15 +4,17 @@
 // video linked where it is. The stage, renders and bundles see the file's current path (resolveMedia); a document
 // read with an old path (/media/x.webp) gets the file's id (mediaIds), written by its next edit. A file moved outside
 // MOGA is found again by its size and hash under media/ (a linked video that moved is relinked: relink_reference).
+import { configSpaceFor, lookOf, type Look } from './input-look.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { interpretation } from '../core/colour-interpretations.ts';
+import { CONFIG_SPACE, configSpaceOf, interpretation } from '../core/colour-interpretations.ts';
 import type { MediaInfo } from './media-meta.ts';
 import { relPath } from './rel.ts';
 import { coded } from '../core/error-code.ts';
 import { recordedColour } from './camera-metadata.ts';
 import { placeholders } from './placeholder.ts';
+import { jsonText } from '../core/json-tables.ts';
 
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
  * who made it; a package carries it (media-meta.ts). */
@@ -21,12 +23,24 @@ export type MediaGiven = Pick<MediaInfo, 'use' | 'loop' | 'bpm' | 'key' | 'credi
 export type MediaFrom = { package: string; version: string; license: string };
 /** Why a file's bytes are only on the device that added it, said on its entry so every copy shows it
  * (sync.md#media-quota): over-quota, refused for want of space (with how much more it needs); kept, kept off the cloud
- * on purpose. Removed once its upload is under way. */
-export type MediaUpload = { device: string; state: 'over-quota' | 'kept'; need?: number };
+ * on purpose; locked, an end-to-end encrypted project's file waiting for that device to hold the key (sync.md#e2ee).
+ * Removed once its upload is under way. */
+export type MediaUpload = { device: string; state: 'over-quota' | 'kept' | 'locked'; need?: number };
 /** colour: what the file was recorded in when its tags do not say, a colour interpretation's id
- * (core/colour-interpretations.ts; interpret_media): the engine reads it from here and draws the file's frames from
- * that camera Log (docs/decisions/colour.md section 5). */
-export type MediaEntry = { path: string; bytes: number; hash: string; info?: MediaGiven; from?: MediaFrom; upload?: MediaUpload; colour?: string };
+ * (core/colour-interpretations.ts; interpret_media) or ocio:<space> of the project's colour configuration: the engine
+ * reads it from here and draws the file's frames from it (docs/decisions/colour.md sections 5 and 7). detected: the
+ * camera interpretation the file's own metadata named when it came in, kept whatever is chosen after, so the library
+ * can say what the camera said beside what the project reads it as. */
+export type MediaEntry = {
+  path: string;
+  bytes: number;
+  hash: string;
+  info?: MediaGiven;
+  from?: MediaFrom;
+  upload?: MediaUpload;
+  colour?: string;
+  detected?: string;
+};
 type Table = Record<string, MediaEntry>;
 
 /** "media:<id>": a file by its id. */
@@ -57,7 +71,7 @@ export function mediaTable(dir: string): Table {
 function save(dir: string, t: Table) {
   const f = tableFile(dir);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, JSON.stringify(Object.fromEntries(Object.entries(t).sort(([a], [b]) => a.localeCompare(b))), null, 2) + '\n');
+  fs.writeFileSync(f, jsonText('library/media.json', t));
   cache.delete(f);
 }
 
@@ -154,9 +168,37 @@ export function identifyMedia(dir: string, p: string, importingVideo?: { origina
   const id = newId(dir, t, r, print.hash);
   // Only the first import may infer an interpretation. A person may since have cleared it.
   const colour = importingVideo && recordedColour(f, importingVideo.original);
-  t[id] = { path: r, ...print, ...(colour ? { colour } : {}) };
+  t[id] = { path: r, ...print, ...(colour ? { colour, detected: colour } : {}) };
   save(dir, t);
   return colour ? { id, autoColour: true } : { id };
+}
+
+/** After an import set a file's interpretation from its camera's metadata, in a project with a colour configuration:
+ * the config's one space that reads the file as that camera's curve and gamut do (ops/input-look.ts configSpaceFor),
+ * so the file is read the config's way, as its other files are; the camera's own interpretation when no space, or
+ * more than one, does. Returns what the file is read as now. */
+export async function readDetectedInConfig(dir: string, id: string): Promise<string | undefined> {
+  const e = mediaTable(dir)[id];
+  if (!e?.detected || e.colour !== e.detected) return e?.colour;
+  const space = await configSpaceFor(dir, e.detected);
+  if (space === undefined) return e.colour;
+  const colour = CONFIG_SPACE + space;
+  setColour(dir, id, colour);
+  return colour;
+}
+
+/** What else starts when a file is taken in, set by the module that does it (ops/waveform.ts: its waveform, as work
+ * for later), which this one cannot import without a cycle. */
+export const onTakenIn: { peaks?: (dir: string, file: string) => void } = {};
+
+/** A file taken into the project (import_file, link_reference): identifyMedia, then a camera its metadata names is then
+ * read the config's way when the project's config has the one space that draws it (readDetectedInConfig); then what
+ * else starts with it (onTakenIn). */
+export async function takeIn(dir: string, p: string, importingVideo?: { original?: string }): Promise<{ id: string; autoColour?: true } | undefined> {
+  const r = identifyMedia(dir, p, importingVideo);
+  onTakenIn.peaks?.(dir, abs(dir, p));
+  if (r?.autoColour) await readDetectedInConfig(dir, r.id);
+  return r;
 }
 
 /** Where the file of an id is now: its recorded path, or (moved outside MOGA) the file under media/ or beside its old
@@ -340,24 +382,35 @@ export function colourTable(dir: string): Record<string, string> {
 }
 
 /** A listed file with its colour interpretation (interpret_media), when it has one. */
-export function withColour<T extends { path: string }>(dir: string, r: T): T & { colour?: string } {
-  const colour = colourAt(dir, r.path);
-  return colour ? { ...r, colour } : r;
+export function withColour<T extends { path: string }>(dir: string, r: T): T & { colour?: string; detected?: string } {
+  const t = mediaTable(dir);
+  const id = idAt(t, rel(dir, r.path));
+  const e = id ? t[id] : undefined;
+  return { ...r, ...(e?.colour ? { colour: e.colour } : {}), ...(e?.detected ? { detected: e.detected } : {}) };
 }
 
-/** What a search hit says of a file recorded in camera Log ("· Sony S-Log3 / S-Gamut3.Cine"), or nothing. */
+/** What a search hit says of a file recorded in camera Log ("· Sony S-Log3 / S-Gamut3.Cine") or in a space of the
+ * project's colour configuration ("· ARRI LogC4 (colour configuration)"), or nothing. */
 export function logLine(dir: string, p: string): string {
-  const it = interpretation(colourAt(dir, p) ?? '');
+  const colour = colourAt(dir, p);
+  const space = configSpaceOf(colour);
+  if (space !== undefined) return ` · ${space} (colour configuration)`;
+  const it = interpretation(colour ?? '');
   return it ? ` · ${it.maker} ${it.name}` : '';
 }
 
-/** The words search finds a file recorded in camera Log by: its maker, its curve and gamut. */
+/** The words search finds a file recorded in camera Log or a config's space by: its maker, its curve and gamut, or
+ * the space's name. */
 export function logWords(dir: string, p: string): string[] {
-  const it = interpretation(colourAt(dir, p) ?? '');
+  const colour = colourAt(dir, p);
+  const space = configSpaceOf(colour);
+  if (space !== undefined) return ['ocio', ...space.split(/[\s/_-]+/).filter(Boolean)];
+  const it = interpretation(colour ?? '');
   return it ? ['log', it.id, it.maker, ...it.name.split(/[\s/]+/).filter(Boolean)] : [];
 }
 
-/** Records what the file of an id was recorded in (a colour interpretation's id), or, null, that its tags say. */
+/** Records what the file of an id was recorded in (a colour interpretation's id, or ocio:<space> of the project's
+ * colour configuration), or, null, that its tags say. */
 export function setColour(dir: string, id: string, colour: string | null): void {
   const t = { ...mediaTable(dir) };
   if (!t[id]) throw new Error(`no media ${id}`);
@@ -397,20 +450,61 @@ export function setUpload(dir: string, rel: string, upload: MediaUpload | null):
 
 type Listed = { kind: string; name: string; media?: string; duration?: number; placeholder?: string };
 
+/** How many placeholders are worked out at once, each a run of ffmpeg. */
+const AT_ONCE = 4;
+/** How long one listing works them out for; the rest come on a later one. */
+const WORK_MS = 1500;
+
+/** Set where a Studio listens (server/http.ts): a listing then answers with the placeholders there are, the missing ones
+ * are worked out after it, and `tell` says when some are in. Unset (the CLI, a test), a listing waits for them. */
+export const placeholdersLater: { tell?: (dir: string) => void } = {};
+/** The folders whose placeholders are being worked out after a listing. */
+const working = new Set<string>();
+
+type Still = { row: Listed; file: string; at: number; look?: Look };
+
+async function workOut(ph: ReturnType<typeof placeholders>, left: Still[]): Promise<boolean> {
+  let made = false;
+  const until = Date.now() + WORK_MS;
+  const next = async () => {
+    for (let s = left.shift(); s && Date.now() < until; s = left.shift()) {
+      const p = await ph.get(s.file, s.at, s.look);
+      if (!p) continue;
+      s.row.placeholder = p;
+      made = true;
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, next));
+  ph.save();
+  return made;
+}
+
 /** The library's rows with their placeholders (ops/placeholder.ts), drawn in their colour interpretation: a
- * picture's, and a video's of the frame 40% in (the one its card shows). One not worked out yet is, for a second and a
- * half each listing; the rest come on a later one. */
+ * picture's, and a video's of the frame 40% in (the one its card shows). */
 export async function withPlaceholders<T extends Listed>(rows: T[], dir: string, outDir: string): Promise<T[]> {
   const ph = placeholders(outDir);
-  const until = Date.now() + 1500;
-  for (const r of rows) {
-    const video = r.kind === 'reference';
-    if (!video && !(r.kind === 'media' && r.media === 'image')) continue;
-    const f = path.resolve(dir, r.name);
-    const colour = colourAt(dir, f);
-    const p = Date.now() < until ? await ph.get(f, video ? +((r.duration ?? 0) * 0.4).toFixed(2) : 0, colour) : ph.peek(f, colour);
-    if (p) r.placeholder = p;
+  const left: Still[] = [];
+  for (const row of rows) {
+    if (row.kind !== 'reference' && !(row.kind === 'media' && row.media === 'image')) continue;
+    const file = path.resolve(dir, row.name);
+    const look = await lookOf(dir, colourAt(dir, file));
+    const had = ph.known(file, look?.key);
+    if (had) row.placeholder = had.placeholder ?? undefined;
+    else left.push({ row, file, at: row.kind === 'reference' ? +((row.duration ?? 0) * 0.4).toFixed(2) : 0, look });
   }
-  ph.save();
+  if (!left.length) return rows;
+  const { tell } = placeholdersLater;
+  if (!tell) await workOut(ph, left);
+  else if (!working.has(outDir)) {
+    working.add(outDir);
+    // rows of its own: the ones answered are on their way out already
+    void workOut(
+      ph,
+      left.map((s) => ({ ...s, row: { ...s.row } })),
+    )
+      .then((made) => made && tell(dir))
+      .catch(() => {}) // none kept (a folder deleted meanwhile): the next listing tries again
+      .finally(() => working.delete(outDir));
+  }
   return rows;
 }

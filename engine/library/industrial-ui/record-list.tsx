@@ -4,6 +4,8 @@
 // the stage's `rows` into `tags`, `dates`, `names` and `counts`, and `totals` into `tlabels`, `tunits` and
 // `tfinal` (the value as written), with the first four values as numbers (`tv0`…, `td0`… their decimals); the
 // counter is written `counterText` ("{}" after the zeros that pad it to `digits`).
+// prettier-ignore
+export const meta = {"preview":{"duration":3.5}};
 export const params = {
   label: { type: 'string', default: '// RECORDS 记录', group: 'Text' },
   from: { type: 'number', default: 2600, group: 'Counter' },

@@ -2,7 +2,8 @@
 // check looks for once it has drawn.
 import { View } from 'nsh';
 import { spot } from '../ui/spot';
-import { ready, stageHtml } from './preview-stage';
+import { ready } from './preview-stage';
+import { stageHtml } from './stage-page';
 import { StageView } from './stage-view';
 
 /** The web view follows its mask throughout a panel resize. Releasing the handle changes no outer transform. */

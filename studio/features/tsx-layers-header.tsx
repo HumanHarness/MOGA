@@ -10,7 +10,7 @@ import { IconButton } from '../ui/button';
 import { NumberField } from '../ui/scrub';
 import { addLayers, holdLayers, layersDrafts, setLayers } from './held-layers';
 import { tsxOpen } from './tsx-open';
-import { sharedTransform, type Shared } from './tsx-layers';
+import { sharedNow, sharedTransform, type Shared } from './tsx-layers';
 import { layerAt, layersPick, pickedLayers } from './tsx-pick';
 import { pickTsx, tsxPick } from './tsx-picked';
 
@@ -74,7 +74,7 @@ function SharedRow(props: { shared: Shared }) {
     <View class="min-h-8 flex-row items-center gap-(--space-2)" testID={id()}>
       <Text class={`w-20 truncate ${SMALL} text-muted-foreground`}>{s().attr}</Text>
       <NumberField
-        value={draft()?.mode === 'set' ? draft()!.v : base() + (by() ?? 0)}
+        value={sharedNow(s(), draft())}
         shown={!draft() && !s().same ? tr('graph.mixed') : by() !== null && !s().same ? `${by()! >= 0 ? '+' : ''}${+by()!.toFixed(2)}` : undefined}
         min={-1e6}
         max={1e6}

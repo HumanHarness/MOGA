@@ -6,6 +6,10 @@
 //        │                     a catchup's changes apply)       ▼                             │
 //   offline{unsure?} ◀────────── the socket drops, from any state but error ◀─────────────────┘
 //
+//   error{unsure?}: the room turned this copy away (from any state but offline); rejoin (live_sync_reconnect, or the
+//   backoff of live-rejoin.ts after an access refusal) says hello again: connecting{unsure?}. The change on its way
+//   stays unsure through the refusal, as through a drop, so the hello's answer still says whether it landed.
+//
 // A change on its way when the socket drops is unsure: the room may or may not have applied it. This copy has an id for
 // as long as it runs and numbers its changes; its hello says both, and the room's answer says the last number it
 // applied from it (`last`), after which the room ignores every number up to the hello's. So the copy knows: applied, it
@@ -13,14 +17,15 @@
 // here); not applied, it can never be, and what changed here is measured from the room's files alone (it is sent again
 // if still on disk). A room from before (no `last`) leaves it as before: measured from the room's files alone.
 import type { Refactor } from '../core/tsx-refactor.ts';
-import type { Change } from '../core/sync-patch.ts';
+import type { Change, Lease } from '../core/sync-patch.ts';
 import { machine } from '../core/machine.ts';
 
 /** What the Studio shows of the link. */
 export type SyncState = 'connecting' | 'live' | 'offline' | 'error';
 
 /** A change this copy sent, or is about to: its number and what it carries. */
-export type Flight = { seq: number; changes: Change[]; refactor?: Refactor };
+/** lease: made while this copy ran a chat ask under it (live-asks.ts). */
+export type Flight = { seq: number; changes: Change[]; refactor?: Refactor; lease?: Lease };
 /** Where this copy's link to the room is (see the drawing at the top); a state object is replaced, never changed, so
  * work that awaited checks it is still in the state it started in. */
 export type Link =
@@ -30,7 +35,7 @@ export type Link =
   | { s: 'idle' }
   | { s: 'uploading'; flight: Flight }
   | { s: 'sending'; flight: Flight }
-  | { s: 'error' };
+  | { s: 'error'; unsure?: Flight; applied?: true };
 /** Where the link may go from each state: the drawing at the top as a table. */
 export const LINK: Record<Link['s'], Link['s'][]> = {
   connecting: ['connecting', 'catching', 'idle', 'offline', 'error'],
@@ -49,6 +54,15 @@ export const flightOf = (l: Link): Flight | undefined => (l.s === 'uploading' ||
  * unsure from an earlier drop. One uploading was never sent. */
 export const unsureOf = (l: Link): Flight | undefined =>
   l.s === 'sending' || l.s === 'catching' ? l.flight : l.s === 'connecting' || l.s === 'offline' ? l.unsure : undefined;
+
+/** What stays unsure when the room turns this copy away: the change on its way, or the one unsure from before. One a
+ * catchup still applying said the room applied (catching) is kept for the hello all the same, but marked applied: it
+ * is not said as unconfirmed (live-report.ts). */
+export const refusedOf = (l: Link): Link => {
+  if (l.s === 'error') return l;
+  const unsure = unsureOf(l);
+  return { s: 'error', ...(unsure ? { unsure } : {}), ...(unsure && l.s === 'catching' ? { applied: true as const } : {}) };
+};
 
 const machineOf = machine('live sync: the link', LINK);
 /** The link's next state; a move not in LINK is a bug. */

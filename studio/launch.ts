@@ -5,10 +5,13 @@
 // this computer. The tab's own session storage keeps whether it was in a project; the effect below keeps that and the
 // address up to date as the window moves.
 import { effect, Storage } from 'nsh';
-import { WEB } from './api';
+import { projectId, WEB } from './api';
 import { here } from './scope';
-import { launching } from './store';
+import { launching, showLauncher } from './store';
 import { incoming, placeNow, writeAddress } from './features/place';
+import { homePage, homeView, restoreHome } from './features/home-nav';
+import { parsePlace } from '../core/place-link.ts';
+import { readHome } from '../core/home-link.ts';
 
 const IN_PROJECT = 'moga.inProject';
 type Session = { getItem(k: string): string | null; setItem(k: string, v: string): void };
@@ -25,10 +28,26 @@ export const reloaded = tab()?.getItem(IN_PROJECT) === '1';
 
 /** The window this app launch started in, including after another project becomes the oldest open window. */
 export const launchWindow = here();
+const page = homePage();
+const initial = page && readHome(page.location.href);
+if (initial && initial !== 'home') restoreHome();
+page?.addEventListener('popstate', () => {
+  if (launchWindow.closed) return;
+  launchWindow.run(() => {
+    if (readHome(page.location.href)) {
+      restoreHome();
+      if (!launching()) showLauncher();
+    } else {
+      const local = parsePlace(page.location.href).local;
+      if (local && local === projectId()) launching.set(false);
+      else if (local) page.location.reload();
+    }
+  });
+});
 /** Resolves once the launch window has read its start-screen preference. */
 export const launcherReady = Storage.getItem('moga.launcher')
   .catch(() => null)
-  .then((v) => launching.of(launchWindow).set(v !== 'off' && !reloaded && !incoming.local));
+  .then((v) => launching.of(launchWindow).set((!!initial && initial !== 'home') || (v !== 'off' && !reloaded && !incoming.local)));
 effect(() => {
   const on = launching.of(launchWindow)();
   if (on === null) return;
@@ -38,4 +57,5 @@ effect(() => {
     /* no storage: every load starts on the start screen */
   }
   writeAddress(launchWindow.run(placeNow));
+  if (page && !on) homeView.of(launchWindow).set('home');
 });

@@ -3,7 +3,19 @@
 // keeps. ops/render.ts runs the encoder; the web version's export (web/src/export.ts) reads the same settings.
 // The frame rate goes to ffmpeg as a fraction (rateArg: 29.97 is 30000/1001); 29.97 and 59.94 carry drop-frame timecode.
 import { dropFrame, rateArg } from '../core/rate.ts';
+import { AUDIO_CODECS_OF, SOUND_DEFAULTS, type AudioCodec, type SoundFile } from '../core/sound-formats.ts';
 export { rateArg };
+export {
+  AUDIO_CODECS,
+  AUDIO_CODECS_OF,
+  LOSSLESS_SOUND,
+  SOUND_DEFAULTS,
+  SOUND_FORMATS,
+  soundFileRefusal,
+  type AudioCodec,
+  type SoundFile,
+  type SoundFormat,
+} from '../core/sound-formats.ts';
 /** A timecode track for MP4 and .mov at 29.97 and 59.94, marked drop-frame (the `;`), as editors expect of NTSC. */
 const timecodeArgs = (fps: number) => (dropFrame(fps) ? ['-timecode', '00:00:00;00'] : []);
 /** How a video is encoded, beyond final or draft: the codec, quality (CRF) or a target bitrate, the encoder's speed, the
@@ -21,13 +33,28 @@ export type Encode = {
   prioritizeSpeed?: boolean;
   /** Seconds between keyframes. */
   keyframe?: number;
-  /** The sound's bitrate in kbps. */
+  /** The sound's bitrate in kbps (AAC and Opus; PCM has none). */
   audio?: number;
+  /** How the sound is written beside the picture: aac (MP4 and .mov), opus (WebM), pcm (24-bit, lossless: .mov) or
+   * none (no sound track). Left out: the container's own, opus in a WebM, aac otherwise. */
+  audioCodec?: AudioCodec;
   /** The colour the film leaves in (docs/decisions/colour.md#in-and-out): sdr (BT.709, the default), p3 (Display P3),
    * pq or hlg (HDR, BT.2020, 10-bit: h265 or prores). Only MOGA's engine writes anything but sdr. */
   colour?: Colour;
 };
 export const CODECS = ['h264', 'h265', 'vp9', 'prores'] as const;
+/** The sound codec a video is written with: the one asked for, or its file's own. */
+export const audioCodecOf = (codec: Codec, e: Encode = {}): AudioCodec => e.audioCodec ?? AUDIO_CODECS_OF[codec][0]!;
+/** Why a video in this codec cannot carry this sound, or undefined when it can. */
+export function audioCodecRefusal(audio: AudioCodec | undefined, codec: Codec): string | undefined {
+  if (!audio || AUDIO_CODECS_OF[codec].includes(audio)) return undefined;
+  return `a .${videoExt(codec)} video in ${codec} carries ${AUDIO_CODECS_OF[codec].join(' or ')} sound, not ${audio}`;
+}
+/** ffmpeg's sound arguments for a video's sound track (the codec one it carries, audioCodecOf). */
+export function audioArgs(audio: Exclude<AudioCodec, 'none'>, kbps: number): string[] {
+  if (audio === 'pcm') return ['-c:a', 'pcm_s24le'];
+  return ['-c:a', audio === 'opus' ? 'libopus' : 'aac', '-b:a', `${Math.round(kbps)}k`];
+}
 export const COLOURS = ['sdr', 'p3', 'pq', 'hlg'] as const;
 export type Colour = (typeof COLOURS)[number];
 /** Why a film cannot be written in this colour with this codec, or undefined when it can: only the engine writes
@@ -47,6 +74,18 @@ export const ALPHA_CODECS: readonly Codec[] = ['vp9', 'prores'];
 export const videoExt = (codec: Codec | undefined): 'mp4' | 'webm' | 'mov' => (codec === 'vp9' ? 'webm' : codec === 'prores' ? 'mov' : 'mp4');
 export const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'] as const;
 /** What final and draft are, so the Studio can show them and a person start from one. */
+/** Loudness targets a film is brought to (normalize_loudness, docs/decisions/media.md#loudness): integrated loudness
+ * (LUFS, ITU-R BS.1770) and the true peak's ceiling (dBTP). streaming: Spotify's and YouTube's −14 (Spotify asks for
+ * −1 dBTP); apple: Apple's −16 ±1 with −1 dBTP (Apple Podcasts' audio requirements); podcast: the same −16; broadcast:
+ * EBU R 128's −23 with −1; atsc: ATSC A/85's −24 with −2. */
+export const LOUDNESS_PRESETS = {
+  streaming: { loudness: -14, truePeak: -1 },
+  apple: { loudness: -16, truePeak: -1 },
+  podcast: { loudness: -16, truePeak: -1 },
+  broadcast: { loudness: -23, truePeak: -1 },
+  atsc: { loudness: -24, truePeak: -2 },
+} as const;
+export type LoudnessPreset = keyof typeof LOUDNESS_PRESETS;
 export const ENCODE_DEFAULTS = {
   final: { codec: 'h264', crf: 18, preset: 'veryfast', keyframe: 2, audio: 192 },
   draft: { codec: 'h264', crf: 26, preset: 'ultrafast', keyframe: 2, audio: 128 },
@@ -106,6 +145,18 @@ export function encodeArgs(fps: number, fast: boolean, e: Encode = {}, alpha = f
     ...(h265 ? ['-tag:v', 'hvc1', '-x265-params', 'log-level=error'] : []),
     ...timecodeArgs(fps),
   ];
+}
+/** ffmpeg's arguments for a sound file: its codec, bitrate or bit depth, and its sample rate (stereo). */
+export function soundFileArgs(s: SoundFile): string[] {
+  const rate = ['-ar', String(s.rate ?? SOUND_DEFAULTS.rate), '-ac', '2'];
+  const deep = (s.depth ?? SOUND_DEFAULTS.depth) === 24;
+  if (s.format === 'wav') return ['-c:a', deep ? 'pcm_s24le' : 'pcm_s16le', ...rate];
+  // FLAC keeps 24 bits in 32-bit samples
+  if (s.format === 'flac') return ['-c:a', 'flac', '-sample_fmt', deep ? 's32' : 's16', ...(deep ? ['-bits_per_raw_sample', '24'] : []), ...rate];
+  const kbps = ['-b:a', `${Math.round(s.kbps ?? SOUND_DEFAULTS.kbps[s.format])}k`];
+  if (s.format === 'm4a') return ['-c:a', 'aac', ...kbps, ...rate, '-movflags', '+faststart'];
+  if (s.format === 'mp3') return ['-c:a', 'libmp3lame', ...kbps, ...rate];
+  return ['-c:a', 'libopus', ...kbps, '-ar', '48000', '-ac', '2'];
 }
 /** The pixel format a codec is written in: 4:2:0 for delivery, ProRes' own, and each with alpha when it keeps it. */
 export function pixelFormat(codec: Codec | undefined, alpha: boolean): string {

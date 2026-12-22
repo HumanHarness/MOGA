@@ -59,6 +59,36 @@
       }
     },
     {
+      "files": ["examples/extensions/wind/gust.tsx"],
+      "globals": {
+        "Composition": "readonly",
+        "Layer": "readonly",
+        "Emitter": "readonly",
+        "Solver": "readonly",
+        "Ellipse": "readonly",
+        "Instances": "readonly",
+        "Draw": "readonly",
+        "Output": "readonly",
+        "ref": "readonly"
+      }
+    },
+    {
+      "files": ["examples/extensions/**/panel.tsx"],
+      "rules": { "react/jsx-key": "off" }
+    },
+    {
+      "files": ["examples/camera-pad/jump.tsx"],
+      "globals": {
+        "Composition": "readonly",
+        "Null": "readonly",
+        "Text": "readonly",
+        "Ellipse": "readonly",
+        "prop": "readonly",
+        "clamp": "readonly",
+        "sin": "readonly"
+      }
+    },
+    {
       "files": ["examples/camera-pad/controls.tsx"],
       "globals": {
         "Composition": "readonly",

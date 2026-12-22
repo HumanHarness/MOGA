@@ -5,6 +5,7 @@ import { EngineRenderer } from './engine-draw.ts';
 import { Chats } from '../agent/chat.ts';
 import { openChats } from './open-chats.ts';
 import type { DeckStage } from './presentation-deck.ts';
+import type { Lease } from './extension-lease.ts';
 
 // Everything an operation needs. One per process; the renderer starts Chromium lazily.
 export type Surface = 'cli' | 'mcp' | 'http';
@@ -24,6 +25,8 @@ export type Context = {
   /** An agent outside MOGA's conversations: the program it runs in (from MCP initialize) and its connection. */
   client?: string;
   session?: string;
+  /** The extension this call is made for (ops/extension-access.ts): set by runAsExtension alone, never from a request. */
+  extension?: Lease;
   onChange?: (e: { op: string; input: unknown }) => void;
   /** Hears how far a slow step got (a download: bytes so far and in all): the CLI draws a line, MCP sends progress
    * notifications. */

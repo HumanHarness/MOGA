@@ -8,6 +8,8 @@
 // kicker and title rise 0.4 and 0.5 s in; it holds 1.5 s at least (or `hold` seconds) and leaves so it is gone at
 // the element's end. The layout comes from the type sizes and the words as the stage measures them (on a canvas:
 // without letter spacing or tabular figures, `measures`).
+// prettier-ignore
+export const meta = {"preview":{"duration":3.5}};
 export const params = {
   number: { type: 'string', default: '02', group: 'Text' },
   title: { type: 'string', default: 'Render in the cloud', group: 'Text' },

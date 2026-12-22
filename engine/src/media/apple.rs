@@ -19,6 +19,7 @@
 
 use super::{Backend, Decoder, Error, Layout, Picture, Surface, Timing, YuvMatrix, err, timing_of};
 use crate::colour::Source;
+use crate::yuv::Chroma;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
@@ -65,12 +66,30 @@ impl Backend for AvFoundation {
     }
 
     fn open_clip(&self, path: &Path, colour: Option<Source>) -> Result<Box<dyn Decoder>, Error> {
-        match autoreleasepool(|_| open(path, colour))? {
-            Some(clip) => Ok(clip),
-            // a file AVFoundation cannot read (WebM, VP9, Matroska) goes to ffmpeg, as on Windows; the phone has none
-            #[cfg(not(target_os = "ios"))]
-            None => super::ffmpeg::Ffmpeg::default().open_clip(path, colour),
-            #[cfg(target_os = "ios")]
+        let opened = autoreleasepool(|_| open(path, colour));
+        // a file AVFoundation cannot read (WebM, VP9, Matroska) goes to ffmpeg, as on Windows, and so does one it says
+        // it decodes and then does not, as it opens or at any frame (#2137)
+        #[cfg(not(target_os = "ios"))]
+        return match opened {
+            Ok(None) => super::ffmpeg::Ffmpeg::default().open_clip(path, colour),
+            Ok(Some(own)) => Ok(Box::new(Covered {
+                path: path.to_path_buf(),
+                interpretation: colour,
+                own,
+                drew: false,
+                instead: None,
+                preview: false,
+                stop: None,
+            })),
+            Err(why) => match super::ffmpeg::Ffmpeg::default().open_clip(path, colour) {
+                Ok(ffmpeg) => Ok(Box::new(Instead { ffmpeg, why })),
+                Err(e) => Err(both(&why, &e)),
+            },
+        };
+        // the phone has no ffmpeg
+        #[cfg(target_os = "ios")]
+        match opened? {
+            Some(clip) => Ok(Box::new(clip)),
             None => Err(err(format!(
                 "{}: this kind of video does not play on iOS",
                 path.display()
@@ -79,9 +98,171 @@ impl Backend for AvFoundation {
     }
 }
 
+/// Why neither decoder drew a frame; a frame no longer wanted stays just that.
+#[cfg(not(target_os = "ios"))]
+fn both(own: &Error, ffmpeg: &Error) -> Error {
+    if ffmpeg.cancelled() {
+        return ffmpeg.clone();
+    }
+    err(format!("{own}; ffmpeg: {ffmpeg}"))
+}
+
+/// ffmpeg decoding a clip AVFoundation failed on, and how it failed.
+#[cfg(not(target_os = "ios"))]
+struct Instead {
+    ffmpeg: Box<dyn Decoder>,
+    why: Error,
+}
+
+#[cfg(not(target_os = "ios"))]
+impl Decoder for Instead {
+    fn timing(&self) -> &Timing {
+        self.ffmpeg.timing()
+    }
+
+    fn start_preview(&mut self) {
+        self.ffmpeg.start_preview();
+    }
+
+    fn backend(&self) -> Option<&'static str> {
+        Some("ffmpeg")
+    }
+
+    fn gives_up_on_jumps(&self) -> bool {
+        self.ffmpeg.gives_up_on_jumps()
+    }
+
+    fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.ffmpeg.cancel_with(stop);
+    }
+
+    fn frame(&mut self, index: usize) -> Result<Picture, Error> {
+        self.ffmpeg.frame(index).map_err(|e| both(&self.why, &e))
+    }
+}
+
+/// Frames ffmpeg draws past one AVFoundation failed on before AVFoundation is tried again, in a clip it drew before.
+/// Each try decodes from a key frame, so not at every frame of a damaged stretch.
+#[cfg(not(target_os = "ios"))]
+const COVER: usize = 12;
+
+/// A clip AVFoundation opened, with ffmpeg for the frames it then fails on. `isDecodable` does not promise a decode:
+/// VideoToolbox refuses some very small H.264 clips it said yes to, and a file's damaged stretch, whose damage ffmpeg
+/// conceals (#2137). A clip AVFoundation never drew stays with ffmpeg. One it drew goes back to it past the damage:
+/// ffmpeg leaves out a frame whose data is gone, so the ones it sends after are early by as many.
+/// The timing stays AVFoundation's, which the stills were chosen by.
+#[cfg(not(target_os = "ios"))]
+struct Covered {
+    path: std::path::PathBuf,
+    interpretation: Option<Source>,
+    own: Clip,
+    /// whether `own` has drawn a frame
+    drew: bool,
+    /// ffmpeg, and the frame `own` failed at
+    instead: Option<(Instead, usize)>,
+    preview: bool,
+    stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+#[cfg(not(target_os = "ios"))]
+impl Covered {
+    fn own_frame(&mut self, index: usize) -> Result<Picture, Error> {
+        let got = self.own.frame(index);
+        self.drew |= got.is_ok();
+        got
+    }
+
+    fn open_instead(&self, why: Error) -> Result<Instead, Error> {
+        let mut ffmpeg = super::ffmpeg::Ffmpeg::default()
+            .open_clip(&self.path, self.interpretation)
+            .map_err(|e| both(&why, &e))?;
+        if self.preview {
+            ffmpeg.start_preview();
+        }
+        if let Some(stop) = &self.stop {
+            ffmpeg.cancel_with(stop.clone());
+        }
+        Ok(Instead { ffmpeg, why })
+    }
+
+    /// ffmpeg's frame at the time of AVFoundation's frame `index`: the two may count a file's frames differently.
+    fn covering(&self, instead: &mut Instead, index: usize) -> Result<Picture, Error> {
+        let times = &self.own.timing.times;
+        let at = times[index.min(times.len() - 1)];
+        let i = index_of(&instead.timing().times, at);
+        instead.frame(i)
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+impl Decoder for Covered {
+    fn timing(&self) -> &Timing {
+        &self.own.timing
+    }
+
+    fn start_preview(&mut self) {
+        self.preview = true;
+    }
+
+    fn backend(&self) -> Option<&'static str> {
+        self.instead.as_ref().map(|_| "ffmpeg")
+    }
+
+    fn gives_up_on_jumps(&self) -> bool {
+        self.instead
+            .as_ref()
+            .is_some_and(|(i, _)| i.gives_up_on_jumps())
+    }
+
+    fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.own.cancel_with(stop.clone());
+        if let Some((i, _)) = &mut self.instead {
+            i.cancel_with(stop.clone());
+        }
+        self.stop = Some(stop);
+    }
+
+    fn frame(&mut self, index: usize) -> Result<Picture, Error> {
+        let mut tried = false;
+        if let Some((mut instead, failed)) = self.instead.take() {
+            if !self.drew || (failed..failed + COVER).contains(&index) {
+                let got = self.covering(&mut instead, index);
+                if !self.drew || !matches!(&got, Err(e) if !e.cancelled()) {
+                    self.instead = Some((instead, failed));
+                    return got;
+                }
+                // ffmpeg ran out of frames: AVFoundation may draw this one
+            } else {
+                match self.own_frame(index) {
+                    Err(e) if !e.cancelled() => {
+                        // still damaged
+                        instead.why = e;
+                        self.instead = Some((instead, index));
+                        tried = true;
+                    }
+                    got => return got,
+                }
+            }
+        }
+        if !tried {
+            match self.own_frame(index) {
+                Err(e) if !e.cancelled() => self.instead = Some((self.open_instead(e)?, index)),
+                got => return got,
+            }
+        }
+        let (mut instead, failed) = self.instead.take().expect("set above");
+        let got = self.covering(&mut instead, index);
+        // a frame neither draws is asked of both again
+        if !matches!(&got, Err(e) if !e.cancelled()) {
+            self.instead = Some((instead, failed));
+        }
+        got
+    }
+}
+
 /// The clip, or None when AVFoundation has no reader or decoder for it. `interpretation`, when said, is its colour over
 /// its tags'.
-fn open(path: &Path, interpretation: Option<Source>) -> Result<Option<Box<dyn Decoder>>, Error> {
+fn open(path: &Path, interpretation: Option<Source>) -> Result<Option<Clip>, Error> {
     let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
     let asset = unsafe { AVURLAsset::URLAssetWithURL_options(&url, None) };
     if !unsafe { asset.isReadable() } {
@@ -105,7 +286,7 @@ fn open(path: &Path, interpretation: Option<Source>) -> Result<Option<Box<dyn De
     if timing.times.is_empty() {
         return Err(err(format!("{} has no video frames", path.display())));
     }
-    let (colour, matrix, cosited) = tags(&track);
+    let (colour, matrix, chroma) = tags(&track);
     let colour = interpretation.unwrap_or(colour);
     // camera Log is read as its planes, which the renderer reads as code values, never as BGRA AVFoundation converted:
     // a Log clip with no matrix tag is in BT.709's, as cameras record
@@ -123,28 +304,29 @@ fn open(path: &Path, interpretation: Option<Source>) -> Result<Option<Box<dyn De
             .is_none()
             .then(|| readable(own, true, colour.is_srgb()))
     };
-    Ok(Some(Box::new(Clip {
+    Ok(Some(Clip {
         asset,
         track,
         start,
         timing,
         turn,
         matrix,
-        cosited,
+        chroma,
         colour,
         lit: colour.transfer != crate::colour::Transfer::Pq || colour.peak > 0,
         request,
         reader: None,
         stop: super::Stop::default(),
-    })))
+    }))
 }
 
 /// The clip's colour from its format description's tags (Core Video's names turned into ffmpeg's, read as the ffmpeg
 /// backend reads them), and the matrix its Y′CbCr is in ([`matrix_named`]). A ProRes clip's format description often
 /// carries no tags while each frame's header does, and ffmpeg reads them there: its matrix is then the first frame's
-/// (`Matrix::OfFrame`), which the decoder takes from that header. Last, whether its chroma is sited on a row's first
-/// pixel ("left", as ffmpeg reads it from the tags; untagged H.264 and HEVC are, as their standards default).
-fn tags(track: &AVAssetTrack) -> (Source, Matrix, bool) {
+/// (`Matrix::OfFrame`), which the decoder takes from that header. Last, how its chroma is spread: as
+/// the ffmpeg backend's conversion to RGB spreads it, sited as the tags say (untagged H.264 and HEVC on a row's first
+/// pixel, as their standards default; any other codec's between the pixels it stands for).
+fn tags(track: &AVAssetTrack) -> (Source, Matrix, Chroma) {
     let descriptions = unsafe { track.formatDescriptions() };
     let first = descriptions.firstObject();
     // a CMFormatDescription is a Core Foundation object, held in the array as one
@@ -189,11 +371,17 @@ fn tags(track: &AVAssetTrack) -> (Source, Matrix, bool) {
         data(unsafe { kCMFormatDescriptionExtension_MasteringDisplayColorVolume })
             .and_then(|d| mastering_peak(&d)),
     );
-    let cosited = match tag(unsafe { kCMFormatDescriptionExtension_ChromaLocationTopField }) {
-        Some(at) => matches!(at.as_str(), "Left" | "TopLeft"),
-        None => matches!(&codec.to_be_bytes(), b"avc1" | b"avc3" | b"hvc1" | b"hev1"),
+    let chroma = match tag(unsafe { kCMFormatDescriptionExtension_ChromaLocationTopField }) {
+        Some(at) => Chroma::Bicubic {
+            left: matches!(at.as_str(), "Left" | "TopLeft"),
+            top: matches!(at.as_str(), "Top" | "TopLeft"),
+        },
+        None => Chroma::Bicubic {
+            left: matches!(&codec.to_be_bytes(), b"avc1" | b"avc3" | b"hvc1" | b"hev1"),
+            top: false,
+        },
     };
-    (colour, matrix, cosited)
+    (colour, matrix, chroma)
 }
 
 /// The matrix a Core Video name stands for: as tagged ("YCbCrMatrix#5" is a code Core Video has no name for, as
@@ -352,8 +540,8 @@ struct Clip {
     turn: u8,
     /// the matrix its Y′CbCr is in
     matrix: Matrix,
-    /// whether its chroma is sited on a row's first pixel
-    cosited: bool,
+    /// how its chroma is spread over the pixels, sited as its tags say
+    chroma: Chroma,
     /// its colour from its tags: sRGB is drawn from 8 bits as before (NV12 or RGBA), anything else (HDR, wide gamut)
     /// from 16, its values as the clip encodes them, as the ffmpeg backend sends it
     colour: Source,
@@ -582,10 +770,7 @@ impl Decoder for Clip {
                     matrix,
                     sixteen,
                     full_range,
-                    chroma: crate::yuv::Chroma::Held {
-                        cosited: self.cosited,
-                        filtered: sixteen || !srgb,
-                    },
+                    chroma: self.chroma,
                     codes: false,
                 },
             );
@@ -737,7 +922,8 @@ mod tests {
     }
 
     /// Each clip's frames, from AVFoundation and from ffmpeg, are the same pictures: NV12 to the byte (the same planes,
-    /// the same matrix), anything else within ffmpeg's own rounding (45 dB and more on the test pattern's sharp edges).
+    /// the same matrix), anything else within ffmpeg's own rounding (40 dB and more on the test pattern's sharp edges).
+    /// ProRes is Y′CbCr planes on ffmpeg's side (`media::craft`), compared as the RGB the engine turns them into.
     /// Before, AVFoundation turned every frame into RGB its own way: the untagged clip was 23 dB from ffmpeg's.
     #[test]
     fn frames_are_ffmpegs_whatever_the_clip_is_tagged() {
@@ -806,12 +992,29 @@ mod tests {
             for i in [0, 5] {
                 let (a, f) = (avf.frame(i).unwrap(), ff.frame(i).unwrap());
                 assert_eq!(a.layout, *layout, "{name} frame {i}");
-                assert_eq!(a.layout, f.layout, "{name} frame {i}");
+                let prores = match f.layout {
+                    Layout::Yuv(p) if name == "prores.mov" => Some(p),
+                    _ => {
+                        assert_eq!(a.layout, f.layout, "{name} frame {i}");
+                        None
+                    }
+                };
+                let size = (f.width as usize, f.height as usize);
                 let (a, f) = (a.packed(), f.packed());
                 if let Layout::Nv12(_) = layout {
                     assert!(a == f, "{name} frame {i}: NV12 planes differ");
                     continue;
                 }
+                let f: Vec<u8> = match prores {
+                    Some(p) => crate::yuv::rgba16(p, size, &f)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|v| (f64::from(u16::from_le_bytes(*v)) / 257.0).round() as u8)
+                        .collect(),
+                    None => f.into_owned(),
+                };
+                assert_eq!(a.len(), f.len(), "{name} frame {i}");
                 let se: f64 = a
                     .iter()
                     .zip(f.iter())
@@ -928,6 +1131,139 @@ mod tests {
         for i in [0, 1, 30] {
             let p = clip.frame(i).unwrap();
             assert_eq!((p.width, p.height), (1440, 880), "frame {i}");
+        }
+    }
+
+    /// 25 frames ffmpeg encodes with `args`, in a folder of the test's own.
+    fn encoded(name: &str, size: &str, args: &[&str]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("moga-avf-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.mp4"));
+        let ok = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(format!("testsrc2=size={size}:rate=25:d=1"))
+            .args(args)
+            .arg(&path)
+            .status()
+            .expect("ffmpeg makes the test clip");
+        assert!(ok.success(), "{name}");
+        path
+    }
+
+    /// The clip's frames `at` are ffmpeg's own.
+    fn draws_as_ffmpeg(clip: &mut dyn Decoder, path: &Path, at: &[usize]) {
+        let mut ff = super::super::ffmpeg::Ffmpeg::default()
+            .open_clip(path, None)
+            .unwrap();
+        for &i in at {
+            let (a, f) = (clip.frame(i).unwrap(), ff.frame(i).unwrap());
+            assert_eq!((a.layout, a.shown()), (f.layout, f.shown()), "frame {i}");
+            assert!(a.packed() == f.packed(), "frame {i} is not ffmpeg's");
+        }
+    }
+
+    /// VideoToolbox says it decodes a lossless H.264 clip 32 pixels high, then fails on its first frame, so the clip
+    /// was left out of the film (#2137): ffmpeg opens it.
+    #[test]
+    fn a_clip_that_fails_as_it_opens_is_decoded_by_ffmpeg() {
+        let lossless = ["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"];
+        let path = encoded("small", "128x32", &lossless);
+        let mut clip = AvFoundation.open_clip(&path, None).unwrap();
+        assert_eq!(clip.backend(), Some("ffmpeg"));
+        draws_as_ffmpeg(&mut *clip, &path, &[0, 12, 24, 3]);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A clip whose matrix has no sums is not decoded as it opens, so its first frame is where it fails.
+    #[test]
+    fn a_clip_that_fails_at_its_first_frame_goes_to_ffmpeg() {
+        let path = encoded(
+            "smpte240m",
+            "128x32",
+            &[
+                "-vf",
+                "format=yuv444p,setparams=colorspace=smpte240m",
+                "-c:v",
+                "libx264",
+                "-qp",
+                "0",
+            ],
+        );
+        let mut clip = AvFoundation.open_clip(&path, None).unwrap();
+        assert_eq!(clip.backend(), None, "AVFoundation opens it");
+        draws_as_ffmpeg(&mut *clip, &path, &[0, 12, 24]);
+        assert_eq!(clip.backend(), Some("ffmpeg"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A file damaged part way: ffmpeg draws the frames AVFoundation fails on, and past them the clip is
+    /// AVFoundation's again, each frame the one the undamaged file shows.
+    #[test]
+    fn a_clip_damaged_part_way_is_covered_by_ffmpeg() {
+        let args = [
+            "-c:v", "libx264", "-crf", "18", "-g", "5", "-pix_fmt", "yuv420p",
+        ];
+        let path = encoded("damaged", "640x360", &args);
+        let whole = path.with_file_name("whole.mp4");
+        std::fs::copy(&path, &whole).unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes.windows(4).position(|w| w == b"mdat").unwrap();
+        let len = u32::from_be_bytes(bytes[at - 4..at].try_into().unwrap()) as usize;
+        bytes[at + 4 + len / 2..][..len / 6].fill(0xff);
+        std::fs::write(&path, bytes).unwrap();
+        let mut clip = AvFoundation.open_clip(&path, None).unwrap();
+        let mut sound = AvFoundation.open_clip(&whole, None).unwrap();
+        let mut covered = vec![];
+        for i in 0..25 {
+            let p = clip.frame(i).unwrap_or_else(|e| panic!("frame {i}: {e}"));
+            if clip.backend().is_some() {
+                covered.push(i);
+            } else {
+                let same = p.packed() == sound.frame(i).unwrap().packed();
+                assert!(same, "frame {i} is not the file's");
+            }
+        }
+        assert!(covered.contains(&12), "{covered:?}");
+        assert!(
+            !covered.contains(&0) && !covered.contains(&24),
+            "{covered:?}"
+        );
+        // back before the damage, and into it
+        clip.frame(3).unwrap();
+        assert_eq!(clip.backend(), None);
+        clip.frame(12).unwrap();
+        assert_eq!(clip.backend(), Some("ffmpeg"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A clip neither decodes says why of both, and a reader that went is not taken for a failure.
+    #[test]
+    fn a_clip_neither_decodes_says_both_reasons() {
+        let lossless = ["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"];
+        let path = encoded("neither", "128x32", &lossless);
+        let mut clip = AvFoundation.open_clip(&path, None).unwrap();
+        clip.frame(0).unwrap();
+        let whole = encoded("whole", "640x360", &["-c:v", "libx264"]);
+        let mut clip = AvFoundation.open_clip(&whole, None).unwrap();
+        clip.cancel_with(std::sync::Arc::new(true.into()));
+        assert!(clip.frame(20).unwrap_err().cancelled());
+        assert_eq!(clip.backend(), None);
+        // its samples gone, its index whole: both open it and neither has a frame
+        for path in [&path, &whole] {
+            let mut bytes = std::fs::read(path).unwrap();
+            let at = bytes.windows(4).position(|w| w == b"mdat").unwrap();
+            let len = u32::from_be_bytes(bytes[at - 4..at].try_into().unwrap()) as usize;
+            bytes[at + 4..at - 4 + len].fill(0);
+            std::fs::write(path, bytes).unwrap();
+            let e = match AvFoundation.open_clip(path, None) {
+                Ok(mut c) => c.frame(0).unwrap_err(),
+                Err(e) => e,
+            };
+            assert!(
+                e.0.contains("AVFoundation") && e.0.contains("ffmpeg"),
+                "{e}"
+            );
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
         }
     }
 }

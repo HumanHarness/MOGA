@@ -45,6 +45,8 @@ export function Box(p: {
   k: number;
   frame: { w: number; h: number };
   label?: Label;
+  /** The transform box draws the exact corners. Keep the tab and bounds without a second, axis-aligned edge. */
+  traced?: boolean;
   /** Whether the name tab shows (default true). */
   tab?: boolean;
   /** Where it was and is no more (compare mode's after side): a dashed outline in its colour over a faint tint (dashed.tsx). */
@@ -86,7 +88,13 @@ export function Box(p: {
           when={p.strong && !p.ghost}
           else={<Dashed left={shown()!.x} top={shown()!.y} w={shown()!.w} h={shown()!.h} t={p.ghost ? 2 : HOVER_EDGE} fill={look().solid} testID={p.testID} />}
         >
-          <Edge at={shown()!} t={EDGE} fill={look().solid} testID={p.testID} />
+          <If when={p.traced} else={<Edge at={shown()!} t={EDGE} fill={look().solid} testID={p.testID} />}>
+            <View
+              class="absolute"
+              style={{ left: shown()!.x, top: shown()!.y, width: shown()!.w, height: shown()!.h, pointerEvents: 'none' }}
+              testID={p.testID}
+            />
+          </If>
         </If>
         {/* across its whole area: the gap before the tab gives way first, so a tab near the right edge moves left */}
         <If when={p.tab ?? true}>
