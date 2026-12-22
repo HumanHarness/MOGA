@@ -381,9 +381,15 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     draws its own pages. Built in runtime/engine-page-bake.ts.
   - **The desktop bakes the same way**, through its page server: the same walk asks `moga-gpu --pages` with
     `"bake": true`, which draws each frame with CEF as an export does and keeps it (`--page-cache`), sending nothing
-    back; playing reads the frames from their files (`outsideKept`) instead of asking CEF. The native wgpu preview
-    (studio/ext/moga-native) draws no pages yet; it takes this up when CEF is wired into it.
+    back; playing reads the frames from their files (`outsideKept`) instead of asking CEF.
     `outside_cef.rs` checks a bake keeps each frame.
+  - **The native preview asks ahead** (studio/ext/moga-native/src/pages.rs). Playing, it asks the page server for
+    the first film frame within 256 of the playhead that has neither its pages nor a kept picture, one ask at a
+    time, and holds the whole answers in the memory ledger as the clips' read-ahead, at most an eighth of the
+    budget. Under pressure the farthest go first and the next frame's stays. A seek, an edit or another project drops
+    them all. An answer that lacks a page is asked for again at once, as a page loads and draws only while it is
+    asked. A frame is drawn without a page that is late, and is then not kept. A page that names no version (it
+    reads the network or the clock) is asked for one frame ahead.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly
