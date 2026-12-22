@@ -682,6 +682,22 @@ _Avoid_: budget (one account's size), pool (one account's form), scheduler
 How urgently a piece of work needs what it takes: `now`, `ahead`, `asked`, `later` or `upkeep`. A higher class may make a lower one give back, never the other way round ([decision](docs/decisions/resources.md#classes)).
 _Avoid_: priority number, QoS (the system's own setting)
 
+**Generation** (代次):
+A count that rises with every change that can change a pixel of a composition's frames: an edit, an undo, a switch of composition, a replaced media file, a tuned page. An ask for a decoded frame, a page or a bake carries it and the answer repeats it, so an answer for an older one is dropped ([proposal](docs/decisions/frame-supply.md#frames)).
+_Avoid_: version (a saved state of a project), revision, epoch (one reader's own count)
+
+**Exact frame** (完整帧):
+A frame every part of which (footage, pages, layers) answered for the current generation and this frame. Only an exact frame is kept in memory or on disk, or written by an export ([proposal](docs/decisions/frame-supply.md#frames)).
+_Avoid_: complete frame, final frame, clean frame
+
+**Frame quality** (帧质量):
+Who a frame was drawn for (a preview or an export), the size it was drawn at, and every preview setting that changes a pixel (motion blur level, a proxy in place of the footage). It is part of the name a frame is kept under; an export reads only an export's ([proposal](docs/decisions/frame-supply.md#quality)).
+_Avoid_: resolution (one part of it), draft, LOD
+
+**Playhead window** (播放头窗口):
+The span of frames around the playhead that pre-decode, page asks, disk reads and the filling of the cache all follow: forward while playing, outward both ways while resting ([proposal](docs/decisions/frame-supply.md#window)).
+_Avoid_: lookahead buffer, prefetch range, viewport (the canvas's own)
+
 **Extension** (扩展):
 A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
 
