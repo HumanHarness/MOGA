@@ -102,6 +102,7 @@ test('canvas-v1 checks the whole surface, frame identity, opaque origin and pixe
         third + '<canvas></canvas>',
         third + '<style>body:after{content:"title"}</style>',
         third + '<style>canvas{filter:blur(2px)}</style>',
+        third.replace('moga.present(c);', ''),
         original,
       ]) {
         failures.push(...(await run(doc, 'market', path, [3])));
@@ -122,7 +123,10 @@ test('canvas-v1 checks the whole surface, frame identity, opaque origin and pixe
   assert.notDeepEqual(result.a[1], result.a[2]);
   assert.deepEqual(result.a[1]?.slice(1), [2500, 255, 0]);
   assert.deepEqual(result.blue[0]?.slice(1), [2500, 0, 255]);
-  assert.deepEqual(result.failures, Array(6).fill('page capture unsupported'));
+  const failures = Array(6).fill('page capture unsupported');
+  // a frame not handed over says nothing of the next one
+  failures[4] = 'the page did not present this frame';
+  assert.deepEqual(result.failures, failures);
   assert.deepEqual(result.denied, ['page source denied']);
   assert.deepEqual(result.unavailable, ['page capture unsupported']);
 });
