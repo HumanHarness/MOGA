@@ -14,6 +14,7 @@ import { createContext } from '../ops/context.ts';
 import { range, toFrame } from '../ops/registry/inputs.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
 import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
+import { reservePlace } from '../ops/memory-ledger.ts';
 import { engineBinary, engineMemoryArgs } from '../ops/engine-render.ts';
 
 const film = `export default (
@@ -321,6 +322,10 @@ test('a TSX video probe reports media/memory through the render job', standIn, a
   await withGpu(fake(tools, 'sound'), async () => {
     setMemoryCap(UI_GIB);
     t.after(() => setMemoryCap(0));
+    // one probe runs even in a full pool: another job here is using that place
+    const place = reservePlace('ffprobe', 1);
+    assert.ok(place);
+    t.after(place);
     const r = ctx.renderer;
     const out = path.join(dir, 'film.mp4');
     const job = r.start('render', {}, () => r.videoE({ composition: 'film' }, { out, range: range(ctx, { composition: 'film' }) }));
