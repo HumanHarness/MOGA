@@ -16,6 +16,7 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
+import { allSaid, clock, momentId, type Said } from './search-said.ts';
 import { takeIn, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -130,7 +131,7 @@ export { UIStream } from './registry/inputs.ts';
 export { geometry } from './registry/place.ts';
 
 /** What search finds. */
-const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 'example', 'template', 'rule', 'commit'] as const;
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'said', 'document', 'example', 'template', 'rule', 'commit'] as const;
 /** Kinds search lists through the operation that already lists them (its filter is that operation's own input), and
  * indexed kinds that one lists when a filter asks for more than words: examples by verdict or score, missing references. */
 const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any) => unknown[] }> = {
@@ -198,6 +199,21 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   const r = await registry.run(name, input, ctx);
   const rows = (l.rows ? l.rows(r) : Array.isArray(r) ? r : (Object.values(r as object).find(Array.isArray) ?? [r])) as Record<string, unknown>[];
   return filterRows(ctx, kind, i, rows, q, !!asks);
+}
+
+/** A transcribed file's lines as hits, made once each time its transcript is read, not again on every search. */
+const saidHit = new WeakMap<Said, Hit[]>();
+function saidHits(s: Said): Hit[] {
+  let out = saidHit.get(s);
+  if (!out) {
+    const name = path.basename(s.path);
+    out = s.lines.map((l) => {
+      const id = momentId(s.media, l);
+      return { kind: 'said', id, title: l.text, address: `media:${id}`, detail: `${name} · ${clock(l.start)}–${clock(l.end)}` };
+    });
+    saidHit.set(s, out);
+  }
+  return out;
 }
 
 async function searchRows(ctx: Context, i: In) {
@@ -292,6 +308,9 @@ async function searchRows(ctx: Context, i: In) {
         words: [...ds.words, ...logWords(ctx.project.dir, m.path)],
       };
     }),
+    // each line said in a transcribed file, a moment of its own (media:<id>@<from>-<to>), only for words: a file holds
+    // hundreds of them
+    ...(want('said') && terms.length ? allSaid(ctx.project.dir).flatMap(saidHits) : []),
     // every piece of feedback: comments and findings as well as marks
     ...lib.examples({ all: true }).map((e) => ({
       kind: 'example',
@@ -338,7 +357,8 @@ async function searchRows(ctx: Context, i: In) {
   // and by the tags put on it (tag), beside its own
   const own = taggedItems(ctx.project);
   const tagsOf = (h: Hit) => [...new Set([...(h.tags ?? []), ...(own[`${h.kind}:${h.id}`] ?? [])])];
-  const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)];
+  // a line said is found by its words alone, not by its file's name (that would find every line of the file)
+  const fieldsOf = (h: Hit) => (h.kind === 'said' ? [h.title] : [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)]);
   const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
   const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
   const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);

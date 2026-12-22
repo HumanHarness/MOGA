@@ -222,6 +222,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/plays.ts`
   - `ops/search-text.ts`
   - `ops/search-index.ts`
+  - `ops/search-said.ts`
   - `core/element-search.ts`
   - `ops/element-search.ts`
   - `ops/search-words.ts`
