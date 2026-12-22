@@ -210,6 +210,31 @@ function wasmPkg(pkg: WasmPkg, { emit }: { emit: boolean }): Plugin {
   };
 }
 
+/** The three.js MOGA ships, in the site under its version: what an `<Html>` page that imports it is given
+ * (runtime/page-files.ts), read only when a page does. Its modules only, with its licence beside them. */
+function threeFiles(): Plugin {
+  const three = path.join(repo, 'node_modules/three');
+  const { version } = JSON.parse(fs.readFileSync(path.join(three, 'package.json'), 'utf8')) as { version: string };
+  const at = `assets/three-${version}`;
+  const kept = (f: string) => f === 'LICENSE' || /^build\/three\.(module|core|webgpu|tsl)\.js$/.test(f) || /^examples\/jsm\/.*\.(js|wasm)$/.test(f);
+  return {
+    name: 'moga-three-files',
+    configureServer(s) {
+      s.middlewares.use(`/${at}`, (req, res, next) => {
+        const f = decodeURIComponent((req.url ?? '').split('?')[0]!).slice(1);
+        if (f.includes('..') || !kept(f) || !fs.existsSync(path.join(three, f))) return next();
+        res.setHeader('content-type', f.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
+        res.setHeader('access-control-allow-origin', '*');
+        fs.createReadStream(path.join(three, f)).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const f of fs.readdirSync(three, { recursive: true, encoding: 'utf8' }))
+        if (kept(f.split(path.sep).join('/'))) this.emitFile({ type: 'asset', fileName: `${at}/${f}`, source: fs.readFileSync(path.join(three, f)) });
+    },
+  };
+}
+
 // The page is the Studio itself: studio/ packaged for the web by NSH (`pnpm web:studio` writes it to web/.studio/),
 // with boot.ts started first so MOGA answers before the Studio asks.
 // MOGA_WEB_STUDIO names another packaged Studio: the boot test (test/web-boot.test.ts) builds with a stand-in where nsh
@@ -550,6 +575,7 @@ export default defineConfig({
     uatHubGuard(),
     stagePage(),
     engineStagePage(),
+    threeFiles(),
     prebuiltComponents(),
     prebuiltDeckStage(),
     relayDev(),

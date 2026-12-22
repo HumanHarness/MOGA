@@ -56,6 +56,12 @@
       "url": "https://github.com/Effect-TS/effect/tree/HEAD/packages/effect"
     },
     {
+      "name": "es-module-lexer",
+      "version": "3.0.6",
+      "license": "MIT",
+      "url": "https://github.com/guybedford/es-module-lexer"
+    },
+    {
       "name": "esbuild",
       "version": "0.28.2",
       "license": "MIT",

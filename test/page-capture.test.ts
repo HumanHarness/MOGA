@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { stripTypeScriptTypes } from 'node:module';
 import { test } from './slow-test.ts';
 import { launchChromium } from './web-chromium.ts';
+import { drawerScript } from './page-drawer.ts';
 import { captureHeader } from '../runtime/engine-pages.ts';
 
 declare const pageDrawer: typeof import('../runtime/engine-pages.ts').pageDrawer;
 declare const drawPagesHere: typeof import('../web/src/pages-host.ts').drawPagesHere;
+/** The clock with a browser that paints nothing of a page at frame `n`. */
+const blankAt = (shim: string, n: number) =>
+  `${shim};{const p=CanvasRenderingContext2D.prototype,d=p.drawElementImage;if(d)p.drawElementImage=function(...a){if(window.__moga.frame()!==${n})return d.apply(this,a)}}`;
 declare const pagesDoneHere: typeof import('../web/src/pages-host.ts').pagesDoneHere;
 
 test('canvas-v1 checks the whole surface, frame identity, opaque origin and pixels across hosts', async (t) => {
@@ -15,11 +18,7 @@ test('canvas-v1 checks the whole surface, frame identity, opaque origin and pixe
   t.after(() => b.close());
   const p = await b.newPage();
   const read = (name: string) => fs.readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-  const script = (name: string) =>
-    stripTypeScriptTypes(read(name))
-      .replace(/^import .*$/gm, '')
-      .replaceAll('export ', '');
-  await p.addScriptTag({ content: script('runtime/engine-pages.ts') + '\n' + script('web/src/pages-host.ts') });
+  await p.addScriptTag({ content: drawerScript('web/src/pages-host.ts') });
   const original = read('engine/library/product-ui/pages/device-3d.html');
   const device = execFileSync(process.execPath, ['engine/library/product-ui/generate/device-3d.ts', '--capture-fixture'], {
     encoding: 'utf8',
@@ -133,31 +132,36 @@ test('an undeclared page needs the complete browser paint and its visible clock 
   t.after(() => browser.close());
   const p = await browser.newPage();
   const read = (file: string) => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-  await p.addScriptTag({ content: stripTypeScriptTypes(read('runtime/engine-pages.ts')).replaceAll('export ', '') });
-  const result = await p.evaluate(async (shim) => {
-    const ctx = CanvasRenderingContext2D.prototype as CanvasRenderingContext2D & { drawElementImage?: unknown };
-    const can = typeof ctx.drawElementImage === 'function' && 'requestPaint' in HTMLCanvasElement.prototype;
-    const html =
-      '<!doctype html><style>body{margin:0}canvas{display:block;background:blue}div{position:fixed;inset:0 50% 0 0;background:red}</style><canvas width="240" height="124"></canvas><div></div>';
-    const d = pageDrawer(() => 'data:text/html,' + encodeURIComponent(html), shim);
-    const ask = async (frame: number) => {
-      const r = await d.draw([{ key: 'x', src: 'mixed', width: 240, height: 120, scale: 1, css: [240, 120], fps: 30, t: frame / 30, frame, owed: true }], 3000);
-      if (!r.drawn.length) return r.errors[0]?.error;
-      const g = new OffscreenCanvas(240, 120).getContext('2d')!;
-      const b = r.drawn[0]!.bitmap;
-      g.drawImage(b, 0, 0);
-      b.close();
-      return [g.getImageData(5, 5, 1, 1).data[0], g.getImageData(230, 5, 1, 1).data[2]];
-    };
-    try {
-      const mixed = await ask(30);
-      if (can) ctx.drawElementImage = () => {};
-      const blank = await ask(31);
-      return { can, mixed, blank };
-    } finally {
-      d.dispose();
-    }
-  }, read('engine/src/outside/shim.js'));
+  await p.addScriptTag({ content: drawerScript() });
+  const result = await p.evaluate(
+    async (shim) => {
+      const ctx = CanvasRenderingContext2D.prototype as CanvasRenderingContext2D & { drawElementImage?: unknown };
+      const can = typeof ctx.drawElementImage === 'function' && 'requestPaint' in HTMLCanvasElement.prototype;
+      const html =
+        '<!doctype html><style>body{margin:0}canvas{display:block;background:blue}div{position:fixed;inset:0 50% 0 0;background:red}</style><canvas width="240" height="124"></canvas><div></div>';
+      const d = pageDrawer(() => 'data:text/html,' + encodeURIComponent(html), shim);
+      const ask = async (frame: number) => {
+        const r = await d.draw(
+          [{ key: 'x', src: 'mixed', width: 240, height: 120, scale: 1, css: [240, 120], fps: 30, t: frame / 30, frame, owed: true }],
+          3000,
+        );
+        if (!r.drawn.length) return r.errors[0]?.error;
+        const g = new OffscreenCanvas(240, 120).getContext('2d')!;
+        const b = r.drawn[0]!.bitmap;
+        g.drawImage(b, 0, 0);
+        b.close();
+        return [g.getImageData(5, 5, 1, 1).data[0], g.getImageData(230, 5, 1, 1).data[2]];
+      };
+      try {
+        const mixed = await ask(30);
+        const blank = await ask(31);
+        return { can, mixed, blank };
+      } finally {
+        d.dispose();
+      }
+    },
+    blankAt(read('engine/src/outside/shim.js'), 31),
+  );
   t.diagnostic(JSON.stringify(result));
   assert.deepEqual(result.mixed, result.can ? [255, 255] : 'page capture unsupported');
   assert.equal(result.blank, 'page capture unsupported');
@@ -168,56 +172,56 @@ test('a page drawn smaller than its clock strip is still drawn, at its own frame
   t.after(() => browser.close());
   const p = await browser.newPage();
   const read = (file: string) => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-  await p.addScriptTag({ content: stripTypeScriptTypes(read('runtime/engine-pages.ts')).replaceAll('export ', '') });
-  const result = await p.evaluate(async (shim) => {
-    const ctx = CanvasRenderingContext2D.prototype as CanvasRenderingContext2D & { drawElementImage?: unknown };
-    const can = typeof ctx.drawElementImage === 'function' && 'requestPaint' in HTMLCanvasElement.prototype;
-    // the left half is red on even frames and green on odd ones, the right half blue
-    const html = `<!doctype html><style>body{margin:0;background:blue}div{position:fixed;inset:0 50% 0 0}</style><div></div>
+  await p.addScriptTag({ content: drawerScript() });
+  const result = await p.evaluate(
+    async (shim) => {
+      const ctx = CanvasRenderingContext2D.prototype as CanvasRenderingContext2D & { drawElementImage?: unknown };
+      const can = typeof ctx.drawElementImage === 'function' && 'requestPaint' in HTMLCanvasElement.prototype;
+      // the left half is red on even frames and green on odd ones, the right half blue
+      const html = `<!doctype html><style>body{margin:0;background:blue}div{position:fixed;inset:0 50% 0 0}</style><div></div>
       <script>window.seek=(t)=>{document.querySelector('div').style.background=Math.round(t*30)%2?'lime':'red'}</script>`;
-    const plain = window.fetch;
-    let loads = 0;
-    window.fetch = async () => (loads++, new Response(html));
-    const run = async (css: [number, number], scale: number) => {
-      loads = 0;
-      const width = Math.max(1, Math.round(css[0] * scale)),
-        height = Math.max(1, Math.round(css[1] * scale));
-      const d = pageDrawer((src) => 'https://fixture.invalid' + src, shim);
-      const ask = async (frame: number) => {
-        const r = await d.draw([{ key: 'x', src: '/small.html', width, height, scale, css, fps: 30, t: frame / 30, frame, owed: true }], 5000);
-        const b = r.drawn[0]?.bitmap;
-        if (!b) return r.errors[0]?.error;
-        const g = new OffscreenCanvas(width, height).getContext('2d')!;
-        g.drawImage(b, 0, 0);
-        const size = `${b.width}x${b.height}`;
-        b.close();
-        const at = (x: number) => [...g.getImageData(x, height >> 1, 1, 1).data].map((v) => (v > 127 ? 1 : 0)).join('');
-        return `${size} ${at(0)} ${at(width - 1)}`;
+      const plain = window.fetch;
+      let loads = 0;
+      window.fetch = async () => (loads++, new Response(html));
+      const run = async (css: [number, number], scale: number) => {
+        loads = 0;
+        const width = Math.max(1, Math.round(css[0] * scale)),
+          height = Math.max(1, Math.round(css[1] * scale));
+        const d = pageDrawer((src) => 'https://fixture.invalid' + src, shim);
+        const ask = async (frame: number) => {
+          const r = await d.draw([{ key: 'x', src: '/small.html', width, height, scale, css, fps: 30, t: frame / 30, frame, owed: true }], 5000);
+          const b = r.drawn[0]?.bitmap;
+          if (!b) return r.errors[0]?.error;
+          const g = new OffscreenCanvas(width, height).getContext('2d')!;
+          g.drawImage(b, 0, 0);
+          const size = `${b.width}x${b.height}`;
+          b.close();
+          const at = (x: number) => [...g.getImageData(x, height >> 1, 1, 1).data].map((v) => (v > 127 ? 1 : 0)).join('');
+          return `${size} ${at(0)} ${at(width - 1)}`;
+        };
+        try {
+          const rows = [await ask(30), await ask(31), await ask(32), await ask(31)];
+          // a browser that paints nothing is still refused
+          const blank = await ask(33);
+          return { rows, loads, blank };
+        } finally {
+          d.dispose();
+        }
       };
       try {
-        const rows = [await ask(30), await ask(31), await ask(32), await ask(31)];
-        // a browser that paints nothing is still refused
-        const draws = ctx.drawElementImage;
-        if (can) ctx.drawElementImage = () => {};
-        const blank = await ask(33);
-        if (can) ctx.drawElementImage = draws;
-        return { rows, loads, blank };
+        return {
+          can,
+          small: await run([48, 48], 1),
+          tiny: await run([20, 20], 1),
+          scaled: await run([1920, 1080], 0.02),
+          large: await run([320, 180], 1),
+        };
       } finally {
-        d.dispose();
+        window.fetch = plain;
       }
-    };
-    try {
-      return {
-        can,
-        small: await run([48, 48], 1),
-        tiny: await run([20, 20], 1),
-        scaled: await run([1920, 1080], 0.02),
-        large: await run([320, 180], 1),
-      };
-    } finally {
-      window.fetch = plain;
-    }
-  }, read('engine/src/outside/shim.js'));
+    },
+    blankAt(read('engine/src/outside/shim.js'), 33),
+  );
   t.diagnostic(JSON.stringify(result));
   const { can, ...sizes } = result;
   const sized = { small: '48x48', tiny: '20x20', scaled: '38x22', large: '320x180' };
@@ -235,7 +239,7 @@ test('a page edited just after it was read is read again, not kept as the page i
   t.after(() => browser.close());
   const p = await browser.newPage();
   const read = (file: string) => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-  await p.addScriptTag({ content: stripTypeScriptTypes(read('runtime/engine-pages.ts')).replaceAll('export ', '') });
+  await p.addScriptTag({ content: drawerScript() });
   const result = await p.evaluate(
     async ({ shim, header }) => {
       const doc = (color: string) =>
@@ -251,12 +255,7 @@ test('a page edited just after it was read is read again, not kept as the page i
         now = 'blue';
         return new Response(body);
       };
-      const d = pageDrawer(
-        (src) => 'https://fixture.invalid' + src,
-        shim,
-        undefined,
-        async () => now,
-      );
+      const d = pageDrawer((src) => 'https://fixture.invalid' + src, shim, undefined, { folder: async () => now });
       const ask = async (frame: number, folder: string) => {
         const r = await d.draw(
           [{ key: 'x', src: '/a.html', width: 64, height: 64, scale: 1, css: [64, 64], fps: 30, t: frame / 30, frame, folder, owed: true }],
