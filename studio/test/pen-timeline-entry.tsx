@@ -29,7 +29,7 @@ const waits = signal(0);
 const ok = (result: unknown) => Response.json({ ok: true, result });
 const file = (name = path) => {
   const root = [name === empty ? { ...history[0], id: 'empty' } : history[at]];
-  return ok({ tree: { $tsx: 1, tops: [], form: 'value', root }, text: JSON.stringify(root), lines: [] });
+  return ok({ origin: name, tree: { $tsx: 1, tops: [], form: 'value', root }, text: JSON.stringify(root), lines: [] });
 };
 const transport = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
@@ -44,12 +44,12 @@ globalThis.fetch = async (url, init) => {
       at += op === 'undo' ? -1 : 1;
       return ok({ message: op });
     case 'write_tsx_nodes': {
+      if (input.tsxEdit?.ifOrigin !== path) throw new Error('Wrong drawing identity');
+      const { edit } = input.tsxEdit;
       const comp = history[at]!;
       // Shape insertion is covered separately (#2306). Here the shape tool gets a successful write.
       const added =
-        input.edit.node.tag === 'Rect'
-          ? { ok: true, layer: { ...comp, children: [...comp.children, { ...input.edit.node, children: [] }] } }
-          : editTop(comp, input.edit);
+        edit.node.tag === 'Rect' ? { ok: true, layer: { ...comp, children: [...comp.children, { ...edit.node, children: [] }] } } : editTop(comp, edit);
       if (!added.ok) throw new Error('Drawing refused');
       history.splice(at + 1, Infinity, added.layer);
       at++;

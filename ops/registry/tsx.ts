@@ -2,6 +2,7 @@
 // column, MCP and agents read one as its tree (read_tsx) and change it one edit a write (write_tsx_nodes), which
 // core/node-edits.ts takes or refuses with why. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
+import { tsxOrigin } from './tsx-origin.ts';
 import { APPLY_TAKE, PERFORMANCE_KEYS } from './performance-keys.ts';
 import { TOOL_PANELS } from './tool-panels.ts';
 import type { Operation } from '../operation.ts';
@@ -88,7 +89,8 @@ export const TSX_OPERATIONS: Operation[] = [
       "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. Includes dependencies (exact paths, attributes and ambiguous references), imported definitions, which lines write each element (lines) and where the graph view draws its nodes (places, from compositions/<name>.graph.json; null when it has none) and fingerprint, which set_tsx_attrs and apply_take take as expected. With no path, the project's TSX compositions by path. Read-only.",
     input: { type: 'object', properties: { path: { type: 'string', description: 'compositions/<name>.tsx' } } },
     positional: ['path'],
-    run: (ctx, i) => (i.path ? inspect(ctx.project.dir, i.path) : { compositions: tsxCompositions(ctx.project.dir) }),
+    run: (ctx, i) =>
+      i.path ? { ...inspect(ctx.project.dir, i.path), origin: tsxOrigin(ctx.project, i.path) } : { compositions: tsxCompositions(ctx.project.dir) },
   },
   {
     name: 'write_tsx_nodes',
