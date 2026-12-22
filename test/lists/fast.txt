@@ -207,6 +207,7 @@ test/hub-org-ending.test.ts
 test/hub-org-give.test.ts
 test/hub-org-hand.test.ts
 test/hub-org-paging.test.ts
+test/hub-org-plan-change.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
 test/hub-project-limit.test.ts

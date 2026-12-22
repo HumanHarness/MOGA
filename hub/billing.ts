@@ -481,6 +481,23 @@ function productFits(cfg: WebhookConfig, row: CheckoutRow, kind: PayKind): boole
   return !!mapped && mapped.plan === row.plan && mapped.interval === row.interval;
 }
 
+/** What an order sells now: a person's plan, or an organization's seats. */
+type Sold = { plan: string; interval: string; product_id: string; seats: number | null };
+
+/** What the order a change was bought for sells now, from the space that keeps it; null once another order pays there. */
+async function soldNow(env: Env, cfg: WebhookConfig, change: CheckoutRow): Promise<Sold | null> {
+  if (!change.org_id) {
+    const sub = (await testSubAsk(env, change.user_id)).testSub;
+    if (!sub || sub.orderId !== change.origin_order_id) return null;
+    return { plan: sub.plan, interval: sub.interval, product_id: sub.productId, seats: null };
+  }
+  const sub = (await orgAsk(env, change.org_id, { op: 'org' })).org?.sub;
+  const product = sub && cfg.products.extra[`team_${sub.interval}`];
+  if (!product || sub.pay !== 'subscription' || sub.orderId !== change.origin_order_id) return null;
+  // fewer seats from the next period are sold already
+  return { plan: 'team', interval: sub.interval, product_id: product, seats: sub.nextSeats?.seats ?? sub.seats };
+}
+
 type WebhookEnvelope = {
   id?: unknown;
   timestamp?: unknown;
@@ -728,6 +745,7 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
       productId: binding.product_id,
       plan: binding.plan,
       interval: binding.interval,
+      change: kind === 'change',
       periodNumber,
       periodStart,
       periodEnd,
@@ -741,18 +759,29 @@ export async function receiveTestWebhook(req: Request, env: Env): Promise<Respon
     result = { plan: ans.testSub?.plan ?? null, status: ans.testSub?.status ?? null, until: ans.testSub?.periodEnd ?? null };
   }
 
-  if (outcome === 'applied' || outcome === 'review' || lifecycle === 'subscription.canceled' || (binding.org_id && ONCE.has(kind) && outcome === 'duplicate')) {
-    await env.DB.prepare(`UPDATE billing_test_checkouts SET status = ?, updated_at = ? WHERE external_id = ?`)
-      .bind(rowStatus, now(), binding.external_id)
-      .run();
-  }
-  // a change applied: the order it changed now sells what the change bought, so its later renewals say so too
-  if (outcome === 'applied' && kind === 'change' && binding.origin_order_id) {
-    await env.DB.prepare(
+  // The space kept the event before D1 hears of it, so a delivery cut off in between is finished by the next one, a
+  // duplicate there: the checkout's status, and what the order it changed sells. That is read from the space, never from
+  // this checkout: a late repeat of an older change must not undo a newer one.
+  const writes = [];
+  const finishes = outcome === 'duplicate' && (lifecycle === 'subscription.plan_changed' || (binding.org_id && ONCE.has(kind)));
+  if (outcome === 'applied' || outcome === 'review' || lifecycle === 'subscription.canceled' || finishes)
+    writes.push(
+      env.DB.prepare(`UPDATE billing_test_checkouts SET status = ?, updated_at = ? WHERE external_id = ?`).bind(rowStatus, now(), binding.external_id),
+    );
+  const sell = (s: Sold) =>
+    env.DB.prepare(
       `UPDATE billing_test_checkouts SET plan = ?, interval = ?, product_id = ?, seats = ?, updated_at = ? WHERE order_id = ? AND external_id != ?`,
-    )
-      .bind(binding.plan, binding.interval, binding.product_id, binding.seats, now(), binding.origin_order_id, binding.external_id)
-      .run();
+    ).bind(s.plan, s.interval, s.product_id, s.seats, now(), binding.origin_order_id, binding.external_id);
+  let sold = kind === 'change' && binding.origin_order_id && outcome !== 'review' ? await soldNow(env, cfg, binding) : null;
+  if (sold) writes.push(sell(sold));
+  if (writes.length) await env.DB.batch(writes);
+  // another change may have been applied and written since it was read: read again until D1 says the same
+  for (let tries = 0; sold; tries++) {
+    const latest = await soldNow(env, cfg, binding);
+    if (JSON.stringify(latest) === JSON.stringify(sold)) break;
+    if (tries === 3) return fail(503, 'The subscription is changing. Retry the payment notification.');
+    if (latest) await sell(latest).run();
+    sold = latest;
   }
   await recordEvent(env, {
     mode: 'test',

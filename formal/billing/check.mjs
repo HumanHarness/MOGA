@@ -28,6 +28,21 @@ const replay = {
   Extend: 'Exact violated',
 };
 if (process.env.ONLY === 'Replay') check(here, 'Replay', replay);
+// a subscription's change of plan or seats, cut off between the space and D1 (hub/billing.ts soldNow)
+const change = {
+  Change: 'pass',
+  // before: a repeat of an applied change left D1 as it was
+  Once: 'Same violated',
+  // before: a person's renewal took the plan from D1's row
+  Row: 'Kept violated',
+  // before: a change that reached the space after a renewal was stale, and what was paid for was lost
+  Late: 'Same violated',
+  // a repeat writes what its own checkout bought, over a newer change
+  Own: 'Same violated',
+  // written without reading the space again: of two at once, the older may write last
+  Blind: 'Same violated',
+};
+if (process.env.ONLY === 'Change') check(here, 'Change', change);
 if (process.env.ONLY === 'Periods' || process.env.ONLY === 'Gifts' || process.env.ONLY === 'OrgRecovery') check(here, process.env.ONLY, EXPECT);
 check(
   here,
@@ -39,6 +54,7 @@ check(
         { module: 'Gifts', expect: { Gifts: 'pass' } },
         { module: 'Periods', expect: { Periods: 'pass' } },
         { module: 'Replay', expect: replay },
+        { module: 'Change', expect: change },
         { module: 'Schedule', expect: schedule },
         { module: 'OrgRecovery', expect: { OrgRecovery: 'pass' } },
       ],

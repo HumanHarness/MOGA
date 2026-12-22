@@ -24,6 +24,8 @@ export type SubscriptionRecord = {
   canceledAt: string | null;
   lastEventAt: string;
   lastEventType: string;
+  /** when what it sells was last bought: its order, or the newest change to it (Test Mode; none: from before this) */
+  soldAt?: string;
   updatedAt: string;
 };
 export type SubEvent = {
@@ -45,6 +47,8 @@ export type SubEvent = {
   productId: string;
   plan: PaidPlan;
   interval: BillingInterval;
+  /** the checkout it names changes the plan of an order (Test Mode) */
+  change?: boolean;
   periodNumber: number | null;
   periodStart: string | null;
   periodEnd: string | null;
@@ -68,6 +72,8 @@ function isStale(cur: SubscriptionRecord | null, ev: SubEvent): boolean {
   if (cur.orderId === ev.orderId) {
     if (cur.status === 'canceled') return true;
     if (ev.eventType === 'subscription.canceled') return false;
+    // a change is late only after a newer change: a renewal that overtook it says nothing of what was bought
+    if (ev.change && ev.eventType === 'subscription.plan_changed') return ev.eventAt < (cur.soldAt ?? cur.lastEventAt);
     if (ev.periodNumber !== null && cur.periodNumber > 0) {
       if (ev.periodNumber < cur.periodNumber) return true;
       if (ev.periodNumber > cur.periodNumber) return false;
@@ -94,20 +100,26 @@ function isStale(cur: SubscriptionRecord | null, ev: SubEvent): boolean {
   return curActive && ev.eventAt < cur.lastEventAt;
 }
 
-/** The record after one verified event, or 'stale' when the event must change nothing. */
-export function subAfter(mode: SubMode, cur: SubscriptionRecord | null, ev: SubEvent): SubscriptionRecord | 'stale' {
+/** The record after one verified event, or 'stale' when the event must change nothing. keeps: the event does not say what
+ * its order sells (a renewal names the checkout it was first bought with), so the order goes on selling what it did. */
+export function subAfter(mode: SubMode, cur: SubscriptionRecord | null, ev: SubEvent, keeps = false): SubscriptionRecord | 'stale' {
   if (isStale(cur, ev)) return 'stale';
   const same = !!cur && cur.orderId === ev.orderId;
+  const sold = same && keeps ? cur : ev;
+  // a change overtaken by a newer event takes only what it sells; the rest is as that event left it
+  if (same && ev.change && ev.eventType === 'subscription.plan_changed' && ev.eventAt < cur.lastEventAt)
+    return { ...cur, externalId: ev.externalId, productId: ev.productId, plan: ev.plan, interval: ev.interval, soldAt: ev.eventAt, updatedAt: ev.now };
   const status = statusForEvent(ev.eventType);
+  const soldAt = same && keeps ? cur.soldAt : ev.eventAt;
   return {
     mode,
     provider: ev.provider ?? 'waffo',
     storeId: ev.storeId,
     orderId: ev.orderId,
-    externalId: ev.externalId,
-    productId: ev.productId,
-    plan: ev.plan,
-    interval: ev.interval,
+    externalId: sold.externalId,
+    productId: sold.productId,
+    plan: sold.plan,
+    interval: sold.interval,
     status,
     periodNumber: Math.max(same ? cur.periodNumber : 0, ev.periodNumber ?? 0),
     periodStart: ev.periodStart ?? (same ? cur.periodStart : null),
@@ -115,6 +127,7 @@ export function subAfter(mode: SubMode, cur: SubscriptionRecord | null, ev: SubE
     canceledAt: status === 'active' ? null : (ev.canceledAt ?? (same ? cur.canceledAt : null)),
     lastEventAt: same && cur.lastEventAt > ev.eventAt ? cur.lastEventAt : ev.eventAt,
     lastEventType: ev.eventType,
+    ...(mode === 'test' && soldAt ? { soldAt } : {}),
     updatedAt: ev.now,
   };
 }

@@ -80,6 +80,8 @@ export type OrgSubscription = {
   periodEnd: string | null;
   status: 'pending' | 'active' | 'canceling' | 'past_due' | 'canceled';
   eventAt: string | null;
+  /** when its seats were last bought: its order, or the newest change to them (none: from before this) */
+  soldAt?: string;
 };
 /** A month later, the same day (the last of a shorter month): when a prepaid period of `months` that starts at `iso`
  * ends. */
@@ -214,6 +216,8 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   )
     return 'stale';
   const prepaid = ev.kind === 'prepaid' || ev.kind === 'seats';
+  // a change is late only after a newer change: a renewal that overtook it says nothing of the seats bought
+  const overtaken = replaces && same && !!cur.eventAt && !!cur.soldAt && ev.eventAt >= cur.soldAt && ev.eventAt < cur.eventAt;
   let to: OrgState;
   let periodEnd: string | null;
   let orderId = ev.orderId;
@@ -241,9 +245,9 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
     if (!same && !replaces && (ev.kind !== 'subscription' || !paidPeriod)) return 'stale';
     if (paidPeriod && (!ev.periodEnd || ev.periodEnd <= ev.now || (same && cur.periodEnd && ev.periodEnd < cur.periodEnd))) return 'stale';
     if (!same && !replaces && cur?.orderId && !had.gift && from !== 'suspended' && from !== 'pending') return 'stale';
-    if (cur?.orderId === ev.orderId && cur.eventAt && cur.eventAt > ev.eventAt) return 'stale';
+    if (!overtaken && cur?.orderId === ev.orderId && cur.eventAt && cur.eventAt > ev.eventAt) return 'stale';
     to = moveOrg(from, ev.eventType === 'subscription.plan_changed' ? from : orgOnEvent(from, ev.eventType));
-    periodEnd = ev.periodEnd ?? (cur?.orderId === ev.orderId || replaces ? (cur?.periodEnd ?? null) : null);
+    periodEnd = (overtaken ? null : ev.periodEnd) ?? (cur?.orderId === ev.orderId || replaces ? (cur?.periodEnd ?? null) : null);
     if (replaces && cur) {
       nextSeats = undefined;
       const since = ev.quote?.until ?? cur.periodEnd;
@@ -257,6 +261,7 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
   }
   const status: OrgSubscription['status'] =
     to === 'active' ? 'active' : to === 'canceling' ? 'canceling' : to === 'past_due' ? 'past_due' : to === 'suspended' ? 'canceled' : 'pending';
+  const soldAt = same && !replaces ? cur.soldAt : ev.eventAt;
   const working = to === 'active' || to === 'canceling' || to === 'past_due';
   // late news of a subscription that ended takes nothing from what MOGA gave since
   if (had.gift && from === 'active' && to !== 'active') return 'stale';
@@ -278,7 +283,8 @@ export function orgAfter(had: OrgProfile, ev: OrgSubEvent): OrgProfile | 'stale'
       externalId: ev.externalId,
       periodEnd,
       status,
-      eventAt: ev.eventAt,
+      eventAt: overtaken ? cur.eventAt : ev.eventAt,
+      ...(!prepaid && soldAt ? { soldAt } : {}),
     },
   };
 }

@@ -219,22 +219,29 @@ export class SpaceCore {
     return raw ? (JSON.parse(String(raw)) as SubscriptionRecord) : null;
   }
 
-  /** One verified subscription event, each once. A test event never touches a person MOGA set a paid plan for. */
+  /** One verified subscription event, each once, and each change of plan once whatever event says it. A test event never
+   * touches a person MOGA set a paid plan for. */
   private applySub(mode: SubMode, ev: SubEvent): Answer {
     const key = mode === 'test' ? 'testSub' : 'liveSub';
     return this.sql.tx(() => {
       const cur = this.sub(mode);
-      if (this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, ev.dedupKey).length) {
-        return { used: this.used(), [key]: cur, billingOutcome: 'duplicate' as const };
-      }
+      const seen = (k: string) => this.sql.all(`SELECT 1 FROM billing_events WHERE k = ?`, k).length > 0;
+      const record = (k: string) => this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, k, ev.now);
+      const change = mode === 'test' && ev.change ? JSON.stringify([mode, 'change', ev.externalId]) : null;
+      const changed = change !== null && seen(change);
+      const changes = ev.eventType === 'subscription.plan_changed';
+      if (changes && changed) return { used: this.used(), [key]: cur, billingOutcome: 'duplicate' as const };
+      // a change seen but never applied was stale, and is again: a duplicate says it is applied
+      if (seen(ev.dedupKey)) return { used: this.used(), [key]: cur, billingOutcome: changes && change ? ('stale' as const) : ('duplicate' as const) };
       const planRaw = this.meta('plan');
       const live = planRaw ? (JSON.parse(String(planRaw)) as PlanRecord) : null;
       if (mode === 'test' && live && live.plan !== 'free' && (!live.until || live.until > ev.now)) {
         return { used: this.used(), [key]: cur, billingOutcome: 'live_plan' as const };
       }
-      this.sql.all(`INSERT INTO billing_events (k, at) VALUES (?, ?) ON CONFLICT DO NOTHING`, ev.dedupKey, ev.now);
-      const next = subAfter(mode, cur, ev);
+      record(ev.dedupKey);
+      const next = subAfter(mode, cur, ev, mode === 'test' && !changes && (!change || changed));
       if (next === 'stale') return { used: this.used(), [key]: cur, billingOutcome: 'stale' as const };
+      if (change) record(change);
       this.setMeta(`${mode}_sub`, JSON.stringify(next));
       return { used: this.used(), [key]: next, billingOutcome: 'applied' as const };
     });
