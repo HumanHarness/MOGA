@@ -19,6 +19,7 @@ import {
   type HubConfig,
   type WebConfig,
 } from './uat-config.ts';
+import { checkBundle, fetchWithRetry } from './uat-smoke.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const HUB_TEMPLATE = path.join(ROOT, 'hub/wrangler.uat.jsonc');
@@ -186,23 +187,6 @@ function cmdDeployWeb(dryRun: boolean, hubUrlRaw: string, sha?: string) {
   });
 }
 
-async function fetchWithRetry(url: string, init: RequestInit | undefined, check: (res: Response, text: string) => string | null, attempts = 6): Promise<void> {
-  let lastErr = '';
-  for (let i = 1; i <= attempts; i++) {
-    try {
-      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
-      const text = await res.text();
-      const problem = check(res, text);
-      if (!problem) return;
-      lastErr = problem;
-    } catch (e) {
-      lastErr = (e as Error).message;
-    }
-    if (i < attempts) await new Promise((r) => setTimeout(r, i * 2000));
-  }
-  throw new Error(`Smoke check failed for ${url}: ${lastErr}`);
-}
-
 async function cmdSmoke(opts: { hubUrl: string; webUrl: string; sha?: string; skipWeb: boolean }) {
   const hubUrl = assertUatUrl(opts.hubUrl, 'hub-url');
   const webUrl = assertUatUrl(opts.webUrl, 'web-url');
@@ -268,30 +252,16 @@ async function cmdSmoke(opts: { hubUrl: string; webUrl: string; sha?: string; sk
   if (opts.skipWeb) return;
 
   // 6. Web Studio root, noindex, SHA header, and served boot bundle targets UAT Hub
-  let html = '';
-  await fetchWithRetry(`${webUrl}/`, undefined, (res, text) => {
+  const html = await fetchWithRetry(`${webUrl}/`, undefined, (res) => {
     if (res.status !== 200) return `expected 200, got ${res.status}`;
     if (!(res.headers.get('content-type') ?? '').startsWith('text/html')) return `expected text/html, got ${res.headers.get('content-type')}`;
     if (!(res.headers.get('x-robots-tag') ?? '').includes('noindex')) return 'missing x-robots-tag: noindex';
     if (expectedSha && res.headers.get('x-moga-deploy-sha') !== expectedSha) {
       return `expected x-moga-deploy-sha=${expectedSha}, got ${res.headers.get('x-moga-deploy-sha') ?? 'none'}`;
     }
-    html = text;
     return null;
   });
-  const bootMatch = /<script type="module" src="(\/assets\/boot-[^"]+\.js)"><\/script>/.exec(html);
-  if (!bootMatch) throw new Error(`UAT Web index.html at ${webUrl}/ is missing /assets/boot-*.js`);
-  const bootUrl = `${webUrl}${bootMatch[1]}`;
-  const bootText = await (await fetch(bootUrl, { signal: AbortSignal.timeout(15_000) })).text();
-  // the minifier writes dynamic import() specifiers as `./x.js` template literals, not only as quoted strings
-  const extraChunks = [...bootText.matchAll(/["'`](\.\/[^"'`]+\.js)["'`]/g)].map((m) => `${webUrl}/assets/${m[1]!.slice(2)}`);
-  const bundleTexts = [bootText];
-  for (const chunkUrl of new Set(extraChunks)) {
-    const r = await fetch(chunkUrl, { signal: AbortSignal.timeout(15_000) });
-    if (r.ok) bundleTexts.push(await r.text());
-  }
-  const combined = bundleTexts.join('\n');
-  if (!combined.includes(hubUrl)) throw new Error(`Served UAT Web bundle at ${bootUrl} does not contain UAT Hub URL ${hubUrl}`);
+  await checkBundle(webUrl, html, hubUrl);
   console.log(`smoke ok: Web Studio root & bundle wired to ${hubUrl}`);
 
   // 7. Stage/engine pages keep no-transform and relay enforces same-origin
