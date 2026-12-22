@@ -21,6 +21,12 @@ export const tsxOpen = scopedComputed((): { path: string; tree: TsxTree; revisio
   return s.path && s.tree ? { path: s.path, tree: s.tree, revision: s.revision } : null;
 });
 
+/** Ids of nodes being added whose write has not come back, so the tree lacks them. */
+export function addedIds(): string[] {
+  const { flight, queue } = tsxState();
+  return [flight, ...queue].flatMap((e) => (e && 'edit' in e && e.edit.edit === 'add' ? [e.edit.node.id] : []));
+}
+
 /** The composition in TSX's own format (core/tsx-tree.ts `formatOf`): what the play bar runs over while no timeline is
  * read for it. */
 export const tsxFormat = scopedComputed(() => {

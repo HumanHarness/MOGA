@@ -19,6 +19,7 @@ import { valueFocus } from './adjusted';
 import { tsxParamAt } from './tsx-sample';
 import { colorOf, tokenList } from './choices';
 import { tokenMap } from './curve-maths';
+import { answeredDraft } from './param-draft';
 import { nowOf, sampler } from './param-now';
 import { paramLooks, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
@@ -310,9 +311,7 @@ export const undraft = (name: string) => {
   draft.set(rest);
 };
 /** Forgets what was being set on one value only if it is still `v`: a value set again meanwhile keeps showing. */
-const undraftIf = (name: string, v: unknown) => {
-  if (v === undefined || untracked(draft)[name] === v) undraft(name);
-};
+const undraftIf = (name: string, v: unknown) => draft.set(answeredDraft(untracked(draft), name, v));
 
 /** A value's stop at the playhead, if it has one there. */
 export function stopHere(p: Params, x: Param): Stop | undefined {

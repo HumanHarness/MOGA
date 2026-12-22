@@ -126,12 +126,16 @@ for registry and Studio edit replay. The action set and invariants are in that t
 
 In a TSX layer composition, seek to one second. Press Q, drag a rectangle and release.
 Use the shape menu to repeat with an ellipse, polygon and star. Draw a second star.
-Check that each drag adds one layer at the playhead and all five shapes remain visible
-after reopening. Press Escape during a drag and release. Nothing should be added.
+Check that each drag adds one layer at the playhead with its anchor at the centre
+of the drag. Turn the rectangle and check that its centre stays put. Undo the turn.
+Check that all five shapes remain visible after reopening. Press Escape during a drag
+and release. Nothing should be added.
 Undo once and check that only the second star disappears. Seek before one second
 and check that none of the new shapes are drawn.
 
 Run `nsh test --target web test/shape.test.tsx` in studio for the gestures.
 Run `SEED=2306 STEPS=240 node scripts/tests.ts fast test/shape-tool-monkey.test.ts`
 for the saved layers, frame boxes and undo. Run `node formal/shape-tool/check.mjs`
-for all four choices and up to two saved layers with each write settled before the next action.
+for all four choices and two releases with writes and stage frames still pending.
+Run `test/studio-preview-transform.test.ts` on the built web Studio to check that
+a released shape stays visible through a delayed refresh and a cancelled second drag.
