@@ -9,11 +9,38 @@ import { cacheTotal, IN_USE_MS, KEEP_ORDER, MIB, type CacheKind } from './disk-l
 
 const folders = { footage: 'footage', baked: 'baked/engine', pages: 'baked/pages', frames: 'cache/frames', covers: 'covers', strips: 'strips' };
 const native = () => typeof process !== 'undefined' && !!process.getBuiltinModule;
+const open = new Map<string, DatabaseSync>();
+/** This process's connection to a volume's account, kept open: a commit to the write-ahead log waits for no disk flush,
+ * and closing after each one would. Flushing inside the lock made other writers give up on a busy disk. */
 const database = (dev: bigint) => {
   const root = path.join(process.env.MOGA_HOME || path.join(os.homedir(), '.moga'), 'cache-volumes');
+  const file = path.join(root, dev + '.sqlite');
+  const kept = open.get(file);
+  if (kept) {
+    if (fs.existsSync(file)) return kept;
+    open.delete(file);
+    kept.close();
+  }
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
-  const db = new DatabaseSync(path.join(root, dev + '.sqlite'));
+  const db = new DatabaseSync(file);
+  try {
+    db.exec('PRAGMA busy_timeout=3000');
+    try {
+      db.exec('PRAGMA journal_mode=WAL');
+    } catch (e) {
+      // Another process is switching it. The mode belongs to the file, so this connection follows.
+      if ((e as { errcode?: number }).errcode !== 5) throw e;
+    }
+    db.exec(`PRAGMA synchronous=NORMAL;
+  CREATE TABLE IF NOT EXISTS roots(dir TEXT PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS entries(file TEXT PRIMARY KEY,root TEXT,kind INTEGER,stamp TEXT);
+  CREATE TABLE IF NOT EXISTS claims(id TEXT PRIMARY KEY,pid INTEGER,tmp TEXT UNIQUE,bytes INTEGER);`);
+  } catch (e) {
+    db.close();
+    throw e;
+  }
+  open.set(file, db);
   return db;
 };
 type Ticket = { id: string; pid: number; tmp: string; bytes: number };
@@ -29,17 +56,14 @@ function alive(pid: number) {
 function account<T>(dir: string, work: (db: DatabaseSync, dev: bigint) => T) {
   const { dev } = fs.statSync(dir, { bigint: true });
   const db = database(dev);
+  db.exec('BEGIN IMMEDIATE');
   try {
-    db.exec(`PRAGMA busy_timeout=3000;
-  BEGIN IMMEDIATE;
-  CREATE TABLE IF NOT EXISTS roots(dir TEXT PRIMARY KEY);
-  CREATE TABLE IF NOT EXISTS entries(file TEXT PRIMARY KEY,root TEXT,kind INTEGER,stamp TEXT);
-  CREATE TABLE IF NOT EXISTS claims(id TEXT PRIMARY KEY,pid INTEGER,tmp TEXT UNIQUE,bytes INTEGER);`);
     const result = work(db, dev);
     db.exec('COMMIT');
     return result;
-  } finally {
-    db.close();
+  } catch (e) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw e;
   }
 }
 

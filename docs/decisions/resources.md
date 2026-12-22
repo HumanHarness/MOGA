@@ -82,7 +82,10 @@ Each volume has its own SQLite file in `cache-volumes/` in the MOGA home. A shor
 writer's reservation before it fills its temporary file. Publication transfers the reservation to the file while
 holding that same lock. Failed and cancelled writes release the claim. After a crash, the next count drops a dead
 PID's claim and counts any bytes still on disk. A reused PID can conservatively hold a claim longer. No lock is
-held across decoding or an async wait.
+held across decoding or an async wait. Each process keeps one connection open and commits to a write-ahead log, so
+a commit waits for no disk flush and only an occasional checkpoint does. Flushing on every commit made writers on a
+busy disk wait past the three-second limit and fail with `database is locked`. Power loss can drop the latest
+records but leaves the file readable.
 
 A census covers the six cache directories under each registered output directory. Register on first use.
 Count a shared file once by device and inode. Existing files and partials count, with only the unwritten part of
