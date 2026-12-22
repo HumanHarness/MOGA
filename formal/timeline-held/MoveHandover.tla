@@ -13,6 +13,8 @@
 (*     write is known to be refused, then where the rows have it (Once).   *)
 (*  2. Its keyframes are drawn with it (KeysTogether).                     *)
 (*  3. The offset goes away once the write came back (Settles).            *)
+(*  4. The keyframes of another clip the move changes are those its row    *)
+(*     has: a value typed goes on them at the right time (OtherTogether).  *)
 (*                                                                         *)
 (* Code: studio/features/held-timing.ts (moveHeld, placeOf),               *)
 (* timeline-rows.ts (carried, landWithRows). test/panel-handoff.test.ts    *)
@@ -26,8 +28,12 @@ CONSTANTS
     EndsWith,      \* rows that end the offset: "place" (they have the clip elsewhere), "change" (any change), "answer" (none before the answer)
     EndOnRefuse,   \* TRUE: a refused write ends its offset whatever was held since; FALSE: only when nothing was
     KeepFrom,      \* TRUE: a clip given up goes on from where the rows had it when it was let go; FALSE: from where they have it now
-    CarryKeys      \* the keyframes move with the rows: "own" (as this window knows it moved the clip), "whole" (when the
+    CarryKeys,     \* the keyframes move with the rows: "own" (as this window knows it moved the clip), "whole" (when the
                    \* clip's end moved too, which else reads as a trim), "read" (never: once their values are read)
+    Wait,          \* rows wait for the values: "move" (from the letting go until the move landed), "answer" (once the
+                   \* write is answered), "no"
+    OtherBy        \* rows shown without the values carry another clip's keyframes: "end" (as far as its start when its
+                   \* end went as far, else it reads as a trim), "start" (as far as its start, always)
 
 By == 2
 VARIABLES
@@ -38,8 +44,12 @@ VARIABLES
     sub,     \* the offset kept: whether it is, and the rows' start and version it is over
     since,   \* the clip was taken again after it was let go
     others, grabs,
-    open     \* no duration is written: its end is the film's, wherever it starts
-vars == <<write, hand, srv, rows, keys, head, seen, sub, since, others, grabs, open>>
+    open,    \* no duration is written: its end is the film's, wherever it starts
+    change,  \* what the move does to another clip: "none", "shift" (moved whole), "cut" (moved, its end not as far: cut
+             \* in two, or open), "trim" (moved, and its head taken off)
+    other,   \* the row of that clip has it
+    okeys    \* its keyframes shown: "old", "new" (as the file has them after the move), "wrong"
+vars == <<write, hand, srv, rows, keys, head, seen, sub, since, others, grabs, open, change, other, okeys>>
 
 Gone == [on |-> FALSE, from |-> 0, at |-> 0]
 Over == [on |-> TRUE, from |-> rows, at |-> seen]
@@ -47,40 +57,49 @@ Over == [on |-> TRUE, from |-> rows, at |-> seen]
 Init ==
     /\ write = "none" /\ hand = "up" /\ srv = 1 /\ rows = 1 /\ keys = 1 /\ head = 0 /\ seen = 0
     /\ sub = Gone /\ since = FALSE /\ others = Others /\ grabs = Grabs
-    /\ open \in BOOLEAN
+    /\ open \in BOOLEAN /\ change \in {"none", "shift", "cut", "trim"} /\ other = FALSE /\ okeys = "old"
 
 Press == write = "none" /\ hand = "up" /\ hand' = "first"
-         /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, since, others, grabs, open>>
+         /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, since, others, grabs, open, change, other, okeys>>
 Release == hand = "first" /\ hand' = "up" /\ write' = "sent" /\ sub' = Over
-           /\ UNCHANGED <<srv, rows, keys, head, seen, since, others, grabs, open>>
+           /\ UNCHANGED <<srv, rows, keys, head, seen, since, others, grabs, open, change, other, okeys>>
 Serve == /\ write = "sent"
          /\ \/ write' = "taken" /\ srv' = srv + By /\ head' = head + 1
             \/ write' = "denied" /\ UNCHANGED <<srv, head>>
-         /\ UNCHANGED <<hand, rows, keys, seen, sub, since, others, grabs, open>>
+         /\ UNCHANGED <<hand, rows, keys, seen, sub, since, others, grabs, open, change, other, okeys>>
 Answer == /\ \/ write = "taken" /\ write' = "ok" /\ UNCHANGED sub
              \/ write = "denied" /\ write' = "refused" /\ sub' = IF EndOnRefuse \/ ~since THEN Gone ELSE sub
-          /\ UNCHANGED <<hand, srv, rows, keys, head, seen, since, others, grabs, open>>
+          /\ UNCHANGED <<hand, srv, rows, keys, head, seen, since, others, grabs, open, change, other, okeys>>
 
 Again == /\ hand = "up" /\ write \in {"sent", "taken", "denied", "ok"} /\ sub.on /\ grabs > 0
          /\ hand' = "again" /\ since' = TRUE /\ grabs' = grabs - 1
-         /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, others, open>>
+         /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, others, open, change, other, okeys>>
 PutBack == hand = "again" /\ hand' = "up"
-           /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, since, others, grabs, open>>
+           /\ UNCHANGED <<write, srv, rows, keys, head, seen, sub, since, others, grabs, open, change, other, okeys>>
 \* The holder has the first move under the hand again; its own write settles it.
 Escape == /\ hand = "again" /\ hand' = "up"
           /\ sub' = IF sub.on /\ ~KeepFrom THEN Over ELSE sub
           /\ since' = FALSE
-          /\ UNCHANGED <<write, srv, rows, keys, head, seen, others, grabs, open>>
+          /\ UNCHANGED <<write, srv, rows, keys, head, seen, others, grabs, open, change, other, okeys>>
 
-\* The rows are read, whoever asked. The first read after the answer lands the move.
+\* The rows are read, whoever asked. The first read after the answer lands the move. Where they wait for the values, both
+\* are shown together (the code waits two seconds at most; then as without waiting).
+Waits == change # "none" /\ \/ Wait = "move" /\ write \in {"sent", "taken", "denied", "ok"} /\ sub.on
+                            \/ Wait = "answer" /\ write = "ok"
+Carried == CASE change = "shift" -> "new"
+             [] change = "cut" -> IF OtherBy = "start" THEN "new" ELSE "old"
+             [] change = "trim" -> IF OtherBy = "start" THEN "wrong" ELSE "old"
 Read == /\ rows' = srv /\ seen' = head
-        /\ keys' = IF CarryKeys = "own" \/ (CarryKeys = "whole" /\ ~open) THEN keys + srv - rows ELSE keys
+        /\ keys' = IF Waits THEN srv
+                   ELSE IF CarryKeys = "own" \/ (CarryKeys = "whole" /\ ~open) THEN keys + srv - rows ELSE keys
+        /\ other' = (change # "none" /\ srv # 1)
+        /\ okeys' = IF other' /\ ~other THEN IF Waits THEN "new" ELSE Carried ELSE okeys
         /\ sub' = IF write = "ok" THEN Gone ELSE sub
-        /\ UNCHANGED <<write, hand, srv, head, since, others, grabs, open>>
-ReadKeys == keys' = rows
-            /\ UNCHANGED <<write, hand, srv, rows, head, seen, sub, since, others, grabs, open>>
+        /\ UNCHANGED <<write, hand, srv, head, since, others, grabs, open, change>>
+ReadKeys == /\ keys' = rows /\ okeys' = IF other THEN "new" ELSE "old"
+            /\ UNCHANGED <<write, hand, srv, rows, head, seen, sub, since, others, grabs, open, change, other>>
 Other == /\ others > 0 /\ others' = others - 1 /\ head' = head + 1
-         /\ UNCHANGED <<write, hand, srv, rows, keys, seen, sub, since, grabs, open>>
+         /\ UNCHANGED <<write, hand, srv, rows, keys, seen, sub, since, grabs, open, change, other, okeys>>
 
 Next == Press \/ Release \/ Serve \/ Answer \/ Again \/ PutBack \/ Escape \/ Read \/ ReadKeys \/ Other
 Spec == /\ Init /\ [][Next]_vars
@@ -94,5 +113,6 @@ Offset == IF Drawn THEN By ELSE 0
 
 Once == hand = "up" /\ write # "none" => rows + Offset = IF write = "refused" THEN rows ELSE 1 + By
 KeysTogether == hand = "up" => keys = rows
+OtherTogether == okeys = IF other THEN "new" ELSE "old"
 Settles == [](write \in {"ok", "refused"} => <>(~sub.on))
 =============================================================================

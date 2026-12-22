@@ -43,9 +43,26 @@ const EXPECT = process.env.ONLY
       KeysAfter: 'KeysTogether violated',
       // a move told by its end going as far: with no duration written the end stays, and the move is taken for a trim
       MoveAsTrim: 'KeysTogether violated',
+      // another clip the move changes, shown before its values are read: moved and cut, it is taken for a trimmed one
+      OtherByEnd: 'OtherTogether violated',
+      // moved as far as its start: also trimmed at its head, its keyframes went less far
+      OtherByStart: 'OtherTogether violated',
+      // rows read before the answer have the move too
+      WaitForAnswer: 'OtherTogether violated',
     };
 
-const HANDOVER = ['MoveHandover', 'EndOnChange', 'EndOnAnswer', 'KeepRefused', 'FromAgain', 'KeysAfter', 'MoveAsTrim'];
+const HANDOVER = [
+  'MoveHandover',
+  'EndOnChange',
+  'EndOnAnswer',
+  'KeepRefused',
+  'FromAgain',
+  'KeysAfter',
+  'MoveAsTrim',
+  'OtherByEnd',
+  'OtherByStart',
+  'WaitForAnswer',
+];
 /** The model of a config, where it is not TimelineHeld. */
 const MODEL = {
   MoveContent: 'MoveContent.tla',
@@ -92,7 +109,7 @@ for (const [cfg, want] of Object.entries(EXPECT)) {
   const ok = want === 'pass' ? passed : !!broken && want.includes(broken);
   // the last count: a slow run says how far it is on the way
   const states = [...out.matchAll(/([\d,]+) distinct states found/g)].at(-1)?.[1];
-  console.log(`${ok ? 'ok  ' : 'DIFF'} ${cfg.padEnd(12)} ${got.padEnd(32)} expected: ${want} (${states} states)`);
+  console.log(`${ok ? 'ok  ' : 'DIFF'} ${cfg.padEnd(13)} ${got.padEnd(32)} expected: ${want} (${states} states)`);
   if (!ok) {
     wrong++;
     console.log(out.slice(out.indexOf('Error:'), out.indexOf('states generated')));

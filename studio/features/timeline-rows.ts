@@ -56,7 +56,15 @@ function openElements(s: Picked, all = rows()?.rows ?? []): string[] {
 }
 
 // Store refreshes and in-place TSX writes can overlap. Both read the same panel and supersede its earlier requests.
-const reads = perScope(() => ({ order: latestRead(), picked: null as Picked, moved: new Set<readonly string[]>() }));
+const reads = perScope(() => ({
+  order: latestRead(),
+  picked: null as Picked,
+  moved: new Set<{ ids: readonly string[]; values: boolean }>(),
+  /** Since when rows have waited for the values with them. */
+  waiting: undefined as number | undefined,
+}));
+/** How long rows wait for the values with them, however many reads that takes: then they are shown without. */
+const VALUES_MS = 2000;
 
 /** An edit drawn over the rows from where they had it was written: `land` stops drawing it in the same batch as the first
  * rows that have the write. Sooner the old place flashes, later it is drawn moved twice. `values`: the edit is in the
@@ -64,11 +72,13 @@ const reads = perScope(() => ({ order: latestRead(), picked: null as Picked, mov
 export const landWithRows = (land: () => void, w = here(), values = true) => reads(w).order.afterWrite(land, values);
 
 /** This window moves the clips `ids`: until what this answers is called (the move landed, or was refused), rows that have
- * one elsewhere have it moved, not trimmed (carried). */
-export function movesClips(ids: readonly string[], w = here()): () => void {
+ * one elsewhere have it moved, not trimmed (carried). `values`: the move changes other clips too, moving, trimming or
+ * cutting them, which their rows do not tell apart, so rows wait for the values meanwhile. */
+export function movesClips(ids: readonly string[], values: boolean, w = here()): () => void {
   const { moved } = reads(w);
-  moved.add(ids);
-  return () => void moved.delete(ids);
+  const move = { ids, values };
+  moved.add(move);
+  return () => void moved.delete(move);
 }
 
 /** The keyframes of the clips that `next` has moved from where the rows shown have them, moved as far until their values
@@ -127,7 +137,8 @@ async function readRows(name: string, current: () => boolean, newest: () => bool
   const own = reads(w);
   const inProject = stillInProject(w);
   // A tab switch must not pair the new composition with the previous one's layers or snap points.
-  if (w.run(() => untracked(rowsOf)) !== name)
+  if (w.run(() => untracked(rowsOf)) !== name) {
+    own.waiting = undefined;
     w.run(() =>
       batch(() => {
         rowsOf.set('');
@@ -135,29 +146,35 @@ async function readRows(name: string, current: () => boolean, newest: () => bool
         keyParams.set({});
       }),
     );
+  }
   const r = name ? await rpc('timeline_rows', { composition: name }, w).catch(() => null) : null;
   if (!inProject() || !newest()) return;
   const show = (read: Record<string, ElementParams>) =>
     w.run(() => {
       if (!current()) return false;
       batch(() => {
-        const values = { ...untracked(() => carried(r, new Set([...own.moved].flat()))), ...read };
+        const values = { ...untracked(() => carried(r, new Set([...own.moved].flatMap((m) => m.ids)))), ...read };
         rowsOf.set(name);
         rows.set(r);
         if (Object.keys(values).length) keyParams.set({ ...untracked(keyParams), ...values });
         own.order.land();
+        own.waiting = undefined;
       });
       return true;
     });
   // an edit written in the keyframes' values lands on them too, so they are read before the rows are shown
-  if (own.order.landing()) {
+  if (own.order.landing() || [...own.moved].some((m) => m.values)) {
     const picked = own.picked;
-    const read = await readKeys(
+    const values = readKeys(
       name,
       w.run(() => untracked(() => openElements(picked, r?.rows))),
       w,
     );
-    if (inProject() && newest() && show(read) && own.picked !== picked) loadPicked(own.picked, w);
+    own.waiting ??= Date.now();
+    const read = await within(values, own.waiting + VALUES_MS - Date.now());
+    if (!inProject() || !newest() || !show(read ?? {})) return;
+    if (own.picked !== picked) loadPicked(own.picked, w);
+    if (!read) void values.then((late) => inProject() && newest() && takeKeys(name, late, w));
     return;
   }
   if (!show({})) return;
@@ -165,6 +182,22 @@ async function readRows(name: string, current: () => boolean, newest: () => bool
   const ids = w.run(() => untracked(() => openElements(own.picked)));
   if (ids.length) await loadKeys(name, ids, w);
 }
+
+/** What `p` gives, or nothing once `ms` have gone by. */
+function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise((done) => {
+    const timer = setTimeout(done, Math.max(0, ms), undefined);
+    void p.then((v) => {
+      clearTimeout(timer);
+      done(v);
+    });
+  });
+}
+
+const takeKeys = (name: string, read: Record<string, ElementParams>, w: ReturnType<typeof here>) =>
+  w.run(() => {
+    if (untracked(rowsOf) === name) keyParams.set({ ...untracked(keyParams), ...read });
+  });
 
 async function readKeys(name: string, ids: readonly string[], w: ReturnType<typeof here>): Promise<Record<string, ElementParams>> {
   const read = await Promise.all(
@@ -184,9 +217,7 @@ export async function loadKeys(name: string, ids: readonly string[], w = here())
   const inProject = stillInProject(w);
   const read = await readKeys(name, ids, w);
   if (!inProject() || !newest()) return;
-  w.run(() => {
-    if (rowsOf() === name) keyParams.set({ ...keyParams(), ...read });
-  });
+  takeKeys(name, read, w);
 }
 
 export function cameraCuts() {

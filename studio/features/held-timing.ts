@@ -181,7 +181,9 @@ export function moveHeld(d: MoveDrag): Adapter {
       const { by, track, insert, overwrite, newTrack, ripple } = move;
       const frames = frameOf(by, d.fps);
       const fresh = d.tracks && newTrack !== undefined;
-      const moved = movesClips([d.element, ...(d.members ?? [])], w);
+      // these change the clips it lands on or leaves too
+      const changes = d.tracks && !!(insert || overwrite || ripple);
+      const moved = movesClips([d.element, ...(d.members ?? [])], changes, w);
       return rpc(
         'move_elements',
         {
@@ -199,7 +201,7 @@ export function moveHeld(d: MoveDrag): Adapter {
         w,
       ).then(
         // `by` and `dy` are from where the rows had it: over rows that have the move they would move it again
-        () => (landWithRows(() => (moved(), over(move)), w, false), true),
+        () => (landWithRows(() => (moved(), over(move)), w, changes), true),
         (e: unknown) => {
           moved();
           over(move);

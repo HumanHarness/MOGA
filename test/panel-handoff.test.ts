@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
-import { after, test } from 'node:test';
+import { after, mock, test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { holder, pictures, type PictureEdit } from '../studio/features/held-value.ts';
@@ -322,13 +322,157 @@ test('a clip put on another track shows its keyframes there at once', async () =
   // it was on that track before, somewhere else
   keyParams.set({ 'v1/card': paramsAt(1), 'v1/card/in': paramsAt(1), 'v2/card': paramsAt(7) });
   const d = { ...drag, element: 'v1/card', tracks: true };
-  holdMove(d, { by: 2, track: 'v2', dy: -24, insert: false, overwrite: true, ripple: false });
+  holdMove(d, { by: 2, track: 'v2', dy: -24, insert: false, overwrite: false, ripple: false });
   void dropMove(d);
   await answer('move_elements', {});
   loadSent();
   await answer('timeline_rows', tracks('v2', 3));
   assert.equal(moveDraft(), null);
   assert.deepEqual([keyParams()['v2/card']?.start, keyParams()['v2/card/in']?.start], [3, 3]);
+});
+
+type Windows = Record<string, [start: number, end: number]>;
+/** Two tracks with these clips on them. */
+const lanes = (clips: Windows, version: string) => ({
+  layout: 'tracks',
+  fps: 30,
+  duration: 10,
+  version,
+  rows: ['v2', 'v1'].map((id) => ({
+    id,
+    clips: Object.entries(clips)
+      .filter(([c]) => c.startsWith(id + '/'))
+      .map(([element, [start, end]]) => ({ element, start, end })),
+  })),
+});
+const titleAt = (start: number) => ({ ...paramsAt(start), element: 'v1/title' });
+const onto = (by: number, how: { insert?: boolean; overwrite?: boolean; ripple?: boolean }) => ({
+  by,
+  track: 'v1',
+  dy: 24,
+  insert: false,
+  overwrite: false,
+  ripple: false,
+  ...how,
+});
+const landings = [
+  {
+    name: 'an insert that brings it forward and cuts it',
+    before: { 'v2/card': [0, 1], 'v1/title': [4, 8] },
+    after: { 'v1/title': [3, 5], 'v1/card': [5, 6], 'v1/title-2': [6, 8] },
+    to: onto(6, { insert: true, ripple: true }),
+    title: 3,
+    t: 3,
+  },
+  {
+    name: 'an insert that pushes it, with no duration',
+    before: { 'v2/card': [0, 1], 'v1/title': [2, 10] },
+    after: { 'v1/card': [2, 3], 'v1/title': [3, 10] },
+    to: onto(2, { insert: true }),
+    title: 3,
+    t: 3,
+  },
+  {
+    name: 'an overwrite that brings it forward and takes its head',
+    before: { 'v2/card': [0, 1], 'v1/title': [4, 8] },
+    after: { 'v1/card': [2.5, 3.5], 'v1/title': [3.5, 7] },
+    to: onto(3.5, { overwrite: true, ripple: true }),
+    title: 3.5,
+    t: 2.5,
+  },
+  {
+    name: 'an insert that pushes it whole',
+    before: { 'v2/card': [0, 1], 'v1/title': [2, 5] },
+    after: { 'v1/card': [2, 3], 'v1/title': [3, 6] },
+    to: onto(2, { insert: true }),
+    title: 3,
+    t: 3,
+  },
+] satisfies { name: string; before: Windows; after: Windows; to: ReturnType<typeof onto>; title: number; t: number }[];
+const onTracks = { composition: 'main', element: 'v2/card', start: 0, fps: 30, version: 'a', tracks: true };
+/** The two tracks with the title picked on its open track, its keyframes read. */
+async function openLanes(before: Windows) {
+  await open(1);
+  opened.set({ v1: 'all' });
+  keyParams.set({});
+  void loadRows('main', () => true, undefined, { layer: 'v1/title' });
+  await answer('timeline_rows', lanes(before, 'a'));
+  await answer('element_params', titleAt(before['v1/title']![0]));
+}
+/** The time a value of the title typed at 6 s is written at. */
+const typedAt = async () => {
+  const a = keyAdapter('main', 'v1/title', 'x', () => 6);
+  hand.hold(a as never, 9);
+  void hand.commit(a.key);
+  const sent = asked('set_param');
+  // refused, so nothing of it is left for the next test
+  sent.refuse(new Error('enough'));
+  await turn();
+  return sent.input.t;
+};
+for (const c of landings)
+  for (const order of ['answer first', 'rows first'])
+    test(`the keyframes of a clip another's landing changes are never drawn or written at a time it has not: ${c.name} (${order})`, async () => {
+      await openLanes(c.before);
+      holdMove(onTracks, c.to);
+      void dropMove(onTracks);
+      const seen = watch(() => {
+        const row = rows()!.rows.flatMap((r: { clips: { element: string; start: number }[] }) => r.clips);
+        return `${row.find((x: { element: string }) => x.element === 'v1/title')!.start} ${keyParams()['v1/title']!.start}`;
+      });
+      if (order === 'rows first') void refresh();
+      else await answer('move_elements', {});
+      await answer('timeline_rows', lanes(c.after, 'b'));
+      // the rows wait for the values, the clip drawn where it was let go
+      assert.equal(moveDraft()?.by, c.to.by);
+      await answer('element_params', titleAt(c.title));
+      assert.equal(moveDraft(), null);
+      assert.deepEqual(seen, [`${c.before['v1/title'][0]} ${c.before['v1/title'][0]}`, `${c.after['v1/title'][0]} ${c.title}`]);
+      assert.equal(await typedAt(), c.t);
+      if (order === 'rows first') await answer('move_elements', {});
+      loadSent();
+    });
+
+test('a landing whose values cannot be read shows its rows all the same', async () => {
+  const c = landings[1]!;
+  await openLanes(c.before);
+  holdMove(onTracks, c.to);
+  void dropMove(onTracks);
+  await answer('move_elements', {});
+  await answer('timeline_rows', lanes(c.after, 'b'));
+  await refuse('element_params');
+  assert.equal(moveDraft(), null);
+  assert.equal(rows()!.version, 'b');
+  loadSent();
+});
+
+test('a landing waits for its values only so long, whether they never come or newer reads keep coming, and takes them late', async () => {
+  const c = landings[1]!;
+  await openLanes(c.before);
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    holdMove(onTracks, c.to);
+    void dropMove(onTracks);
+    await answer('move_elements', {});
+    await answer('timeline_rows', lanes(c.after, 'b'));
+    for (let i = 0; i < 3; i++) {
+      mock.timers.tick(500);
+      void refresh();
+      await answer('timeline_rows', lanes(c.after, 'b' + i));
+      assert.equal(moveDraft()?.by, 2);
+    }
+    mock.timers.tick(500);
+    await turn();
+    assert.equal(moveDraft(), null);
+    assert.equal(rows()!.version, 'b2');
+    // the last read's values, after all
+    calls.splice(0, calls.length - 1);
+    await answer('element_params', titleAt(3));
+    assert.equal(await typedAt(), 3);
+  } finally {
+    mock.timers.reset();
+    loadSent();
+  }
 });
 
 const other = (id: string) => ({ id, layer: {}, clips: [{ element: id, start: 0, end: 5 }] });
