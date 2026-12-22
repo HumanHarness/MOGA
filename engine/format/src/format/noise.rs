@@ -21,7 +21,9 @@ uniform float uKind;
 uniform float uScale;
 uniform float uOctaves;
 uniform float uRoughness;
-uniform float uSeed;
+// the seed's 32 bits as two 16-bit halves: a float holds whole numbers exactly only up to 2^24
+uniform float uSeedHi;
+uniform float uSeedLo;
 uniform float uPhase;
 uniform float uContrast;
 uniform float uBrightness;
@@ -98,7 +100,9 @@ float channel(vec2 px, uint seed) {
     ivec2 cell = ivec2(floor(px / max(uScale, 1.0) + 1.0 / 4096.0));
     return hash33(ivec3(cell, int(uFrame)), seed).x;
   }
-  vec3 p = vec3(px / max(uScale, 1.0), uPhase);
+  // half a cell off the lattice in depth: at a whole depth every lattice point of gradient noise is 0, whatever the
+  // seed, which a still pattern would show as a regular grid
+  vec3 p = vec3(px / max(uScale, 1.0), uPhase + 0.5);
   float sum = 0.0;
   float amp = 1.0;
   float total = 0.0;
@@ -128,7 +132,7 @@ void main() {
   // `size` across is the same part of the picture in each
   vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uRes * uBox;
   // the seed's bits as they are, negative too
-  uint seed = uint(int(uSeed)) * 3u;
+  uint seed = ((uint(uSeedHi) << 16u) | uint(uSeedLo)) * 3u;
   vec3 v = vec3(channel(px, seed));
   if (uRgb > 0.5) {
     v.g = channel(px, seed + 1u);
@@ -166,7 +170,15 @@ impl Node {
                     .clamp(1.0, 10.0),
             ),
             one("uRoughness", self.num("roughness", t, 0.5)),
-            one("uSeed", self.num("seed", t, 0.0).round()),
+            // the seed's bits (a negative one's too, as an i32), in halves a float holds exactly
+            one(
+                "uSeedHi",
+                f64::from(seed_bits(self.num("seed", t, 0.0)) >> 16),
+            ),
+            one(
+                "uSeedLo",
+                f64::from(seed_bits(self.num("seed", t, 0.0)) & 0xffff),
+            ),
             one(
                 "uPhase",
                 self.num("evolution", t, 0.0) + self.num("speed", t, 0.0) * t.t,
@@ -181,6 +193,11 @@ impl Node {
             one("uFrame", (t.t * rate + 1e-6).floor().rem_euclid(9973.0)),
         ]
     }
+}
+
+/// A seed as the shader takes it: its whole number's low 32 bits.
+fn seed_bits(seed: f64) -> u32 {
+    seed.round() as i64 as u32
 }
 
 #[cfg(test)]

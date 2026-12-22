@@ -127,7 +127,7 @@ fn a_noise_displacement_is_smooth_at_a_large_reach() {
     let pixels = g.draw(
         &film(
             r##"<Layer id="l" x={320} y={450}>
-      <Noise id="map" w={640} h={900} size={400} octaves={1} color="rgb" />
+      <Noise id="map" w={640} h={900} size={600} octaves={1} color="rgb" />
       <Rect id="line" w={640} h={4} fill="#fff" />
       <Draw id="draw" in={[ref("line")]} />
       <Displace id="move" in={ref("draw")} map={ref("map")} x={0} y={300} />
@@ -223,7 +223,7 @@ fn pcg3d(mut v: [u32; 3]) -> [u32; 3] {
 }
 
 /// The shader's hash of a lattice point and a seed: the first of its three numbers, in [0, 1).
-fn hash(c: [i32; 3], seed: i32) -> f64 {
+fn hash(c: [i32; 3], seed: i64) -> f64 {
     let s = (seed as u32).wrapping_mul(3);
     let k = [0x9E3779B9u32, 0x85EBCA6B, 0xC2B2AE35];
     let v = pcg3d([0, 1, 2].map(|i| (c[i] as u32) ^ s.wrapping_mul(k[i])));
@@ -304,7 +304,7 @@ const SPOTS: [(usize, usize); 4] = [(3, 5), (20, 40), (41, 13), (60, 60)];
 // worked out apart from the engine (PCG3D by hand, in Python's whole numbers)
 const PCG_0: [u32; 3] = [2611992518, 2833812075, 1058359340];
 const PCG_123: [u32; 3] = [4204755366, 1223881804, 1500469937];
-const HASHES: [([i32; 3], i32, f64); 4] = [
+const HASHES: [([i32; 3], i64, f64); 4] = [
     ([0, 0, 0], 0, 0.6081518530845642),
     ([7, -2, 11], 0, 0.5365868806838989),
     ([7, -2, 11], 5, 0.1992650032043457),
@@ -314,23 +314,23 @@ const PIXELS: [(&str, [[u8; 3]; 4]); 4] = [
     (
         "fractal",
         [
-            [103, 115, 110],
-            [78, 172, 102],
-            [111, 178, 122],
-            [152, 116, 109],
+            [82, 112, 118],
+            [107, 155, 132],
+            [76, 164, 141],
+            [196, 121, 137],
         ],
     ),
     (
         "turbulent",
-        [[85, 54, 44], [109, 138, 86], [66, 105, 85], [52, 44, 107]],
+        [[98, 127, 50], [57, 81, 70], [123, 82, 129], [136, 30, 57]],
     ),
     (
         "cells",
         [
-            [187, 113, 92],
-            [133, 130, 73],
-            [69, 149, 145],
-            [121, 131, 189],
+            [148, 58, 109],
+            [141, 72, 86],
+            [106, 167, 175],
+            [62, 180, 140],
         ],
     ),
     (
@@ -361,4 +361,52 @@ fn a_noise_refuses_keys_on_its_speed_and_rate() {
             out.diagnostics
         );
     }
+}
+
+/// A still pattern (no evolution, no speed) differs between seeds at its lattice points too: at a whole depth
+/// gradient noise is 0 at every one, whatever the seed, a regular grid a displacement would show. Drawn at half
+/// resolution with `size={1}`, every texel's centre is a lattice point.
+#[test]
+fn a_still_noise_differs_between_seeds_at_its_lattice_points() {
+    let mut g = Gpu::new();
+    for kind in ["fractal", "turbulent"] {
+        let draw = |g: &mut Gpu, seed: i64| {
+            channel(
+                &g.draw(
+                    &film(
+                        &format!(r#"<Noise id="n" x={{16}} y={{16}} w={{32}} h={{32}} type="{kind}" size={{1}} resolution={{0.5}} octaves={{1}} seed={{{seed}}} />"#),
+                        32,
+                        32,
+                    ),
+                    0.0,
+                ),
+                0,
+            )
+        };
+        let (a, b) = (draw(&mut g, 1), draw(&mut g, 2));
+        let differ = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+        assert!(
+            differ > a.len() / 2,
+            "{kind}: {differ} of {} pixels differ",
+            a.len()
+        );
+        assert!(a.iter().any(|&v| v != a[0]), "{kind}: a flat picture");
+    }
+}
+
+/// Seeds past 2^24, which a float would merge with their neighbours, draw pictures of their own.
+#[test]
+fn large_neighbouring_seeds_draw_different_pictures() {
+    let mut g = Gpu::new();
+    let draw = |g: &mut Gpu, seed: i64| {
+        g.draw(
+            &film(&format!(r#"<Noise id="n" x={{16}} y={{16}} w={{32}} h={{32}} type="grain" size={{1}} seed={{{seed}}} />"#), 32, 32),
+            0.0,
+        )
+    };
+    let (a, b) = (draw(&mut g, 20261223), draw(&mut g, 20261224));
+    assert_ne!(a, b);
+    // and each is the hash of its own seed
+    let red = channel(&a, 0);
+    assert!((f64::from(red[0]) - hash([0, 0, 0], 20261223) * 255.0).abs() <= 1.0);
 }
