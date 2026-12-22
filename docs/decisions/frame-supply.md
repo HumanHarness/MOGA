@@ -10,10 +10,6 @@ that someone who was not there can build from it. Each requirement leads to a de
 hold, a model that checks the rule and a monkey that walks it ([the table](#trace)); where one of those is missing
 it says so.
 
-The models (`formal/frame-supply`), the monkey (`test/frame-supply-monkey.test.ts`) and `pnpm verify:frame-supply`
-named below are on the branch `docs/resource-pipeline-audit` and follow in a pull request of their own; the runs
-reported in §8 were made there.
-
 ## 1. Axiomatic design
 
 <a id="axioms"></a>
