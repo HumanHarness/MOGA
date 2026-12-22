@@ -49,7 +49,7 @@ const RETRIES: [Duration; 3] = [
 ];
 
 /// How long a composition that loads waits for the hashes of its pages' folders, all together: it is drawn without the
-/// ones that take longer (a large video beside a page), and their pages' frames are not kept until they come.
+/// ones that take longer (a large video beside a page), and their pages' frames are not kept until a load finds them.
 pub(crate) const FOLDERS_LIMIT: Duration = Duration::from_millis(500);
 
 /// One page frame as the page server drew it: RGBA, straight alpha.

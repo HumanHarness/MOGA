@@ -423,6 +423,9 @@ fn fetch(url: &str) -> Result<String, String> {
 /// The server's stamp for the project's files (`/api/baked-stamp`), of media only those `named` (every one with None):
 /// a clip the composition does not use, added or replaced, leaves its frames kept. Empty when the server does not
 /// answer, so frames are kept under the source alone.
+///
+/// A page whose folder has no hash in time is named as missing and left out of the folders, so what shows it is drawn
+/// and not kept ([`crate::pages::Delivery::complete`]), and the rest of the composition is kept as ever.
 fn stamp(
     origin: &str,
     named: Option<&[String]>,
@@ -438,13 +441,18 @@ fn stamp(
     .and_then(|j| j["stamp"].as_str().map(str::to_owned))
     .unwrap_or_default();
     let mut folders = HashMap::new();
+    let until = Instant::now() + crate::pages::FOLDERS_LIMIT;
     if !stamp.is_empty() {
         for src in plan.sources() {
-            let Some(hash) = crate::pages::folder(origin, src) else {
-                return Default::default();
-            };
-            folders.insert(src.clone(), hash);
-            stamp.push_str(&format!("-{hash:032x}"));
+            use crate::pages::Folder;
+            match crate::pages::folder(origin, src, until.saturating_duration_since(Instant::now()))
+            {
+                Folder::Hash(hash) => {
+                    folders.insert(src.clone(), hash);
+                    stamp.push_str(&format!("-{hash:032x}"));
+                }
+                Folder::None | Folder::Later => stamp.push_str(&format!("-missing:{src}")),
+            }
         }
     }
     (stamp, folders)
