@@ -228,3 +228,62 @@ fn pressure_reopens_every_window() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// How much of each pass of a 4K film comes from the cache, drawn and kept on this GPU at 24 frames a second: with its
+/// budget whole from the start, and joined to the device's account. `POOL_GIB` is the account (half the machine).
+/// `POOL_GIB=4 FILM_SECONDS=10 cargo test --release --lib passes_of_a_4k_film -- --ignored --nocapture`
+#[test]
+#[ignore = "needs gigabytes of video memory and runs in real time"]
+fn passes_of_a_4k_film() {
+    use std::time::{Duration, Instant};
+    let number = |name: &str| std::env::var(name).unwrap().parse::<usize>().unwrap();
+    let pool = (number("POOL_GIB") as u64) << 30;
+    let frames = number("FILM_SECONDS") * 24;
+    let film: Vec<Frame> = (0..frames)
+        .map(|n| {
+            serde_json::from_value(json!({
+                "width": 3840, "height": 2160, "ground": "#203040",
+                "items": [{"kind":"box","place":{"x":n,"y":n},"w":900,"h":500,"fill":"#ff8800"}],
+            }))
+            .unwrap()
+        })
+        .collect();
+    for joined in [false, true] {
+        let ledger = Arc::new(Ledger::new(pool));
+        let home = std::env::temp_dir().join(format!("moga-4k-passes-{}", std::process::id()));
+        let account = joined
+            .then(|| crate::memory::device::Device::start(ledger.clone(), &home, pool, "window"));
+        std::thread::sleep(Duration::from_millis(500));
+        let mut gpu = renderer();
+        let mut painter = crate::Painter::new(false);
+        let mut cache = FrameCache::new(ledger.clone());
+        let target = gpu.target(3840, 2160);
+        let view = target.create_view(&Default::default());
+        for pass in 1..=3 {
+            let start = Instant::now();
+            let mut hits = 0;
+            for (n, frame) in film.iter().enumerate() {
+                cache.give_way();
+                let key = content_key(frame, "", &painter.working).unwrap();
+                if cache.show(&mut gpu, key, None, &view) {
+                    hits += 1;
+                } else {
+                    let (prims, _) = painter.paint(frame);
+                    let whole = painted_whole(&painter, &prims);
+                    cache.draw(&mut gpu, key, None, &prims, whole, &view);
+                }
+                let due = start + Duration::from_secs_f64((n + 1) as f64 / 24.0);
+                std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            }
+            println!(
+                "joined {joined} pass {pass}: {hits}/{frames} hits ({}%), {} MiB kept in {:.1} s",
+                100 * hits / frames,
+                ledger.used() >> 20,
+                start.elapsed().as_secs_f64()
+            );
+        }
+        drop(cache);
+        drop(account);
+        let _ = std::fs::remove_dir_all(home);
+    }
+}

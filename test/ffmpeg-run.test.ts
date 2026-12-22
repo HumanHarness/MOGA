@@ -2,12 +2,18 @@
 // holding its queue for ever, a stopped one is killed, its error says what ffmpeg said (never its progress lines), and a
 // long encode that is moving is never taken for a stalled one. Read as a stream (streamFfmpeg), its output waits for
 // its reader instead of piling up in memory, and a reader that stops early ends it.
+import { ChildProcess } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg } from '../ops/ffmpeg.ts';
+import { home } from '../ops/projects.ts';
+import { setMemoryCap, UI_GIB } from '../ops/memory.ts';
+import { holdPlace } from '../ops/proxy-jobs.ts';
+import { reservedMiB } from '../ops/memory-ledger.ts';
+import { holdMemory, holdPages, poolState } from '../ops/memory-lease.ts';
+import { startFfmpeg, ffmpegSync, withFfmpegBudget, FfmpegError, ffmpeg, runFfmpeg, streamFfmpeg } from '../ops/ffmpeg.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ffmpeg-run-'));
 /** A silent ffprobe double, even on machines with no shell or /proc. */
@@ -136,4 +142,333 @@ test('a stream that fails says so after what it gave', async () => {
     (e: Error) => e instanceof FfmpegError && /broken input/.test(e.message),
   );
   assert.equal(Buffer.concat(got).toString(), 'partial');
+});
+
+test.afterEach(async () => {
+  assert.equal(reservedMiB(), 0);
+  assert.equal(poolState().held, 0);
+  const ledger = path.join(home(), 'memory');
+  if (!fs.existsSync(ledger)) return;
+  // a refused borrower says for a few seconds that it waits (`wantBriefly`)
+  const end = Date.now() + 5000;
+  while (fs.readdirSync(ledger).some((n) => n.endsWith('.want')) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(fs.readdirSync(ledger), []);
+});
+
+test('independent calls overlap a prepaid decoder and release on close or failed start', async () => {
+  const own = path.join(home(), 'memory', process.pid + '.json');
+  const release = holdMemory(0.5)!;
+  const stop = new AbortController();
+  const run = () => runFfmpeg(silent, wait, { signal: stop.signal });
+  const runs = [withFfmpegBudget(run), run(), run()];
+  try {
+    assert.equal(reservedMiB(), 0);
+    assert.equal(poolState().held, 0.7);
+    assert.equal(JSON.parse(fs.readFileSync(own, 'utf8')).mib, 716);
+    await assert.rejects(runFfmpeg(path.join(dir, 'missing'), []), /ENOENT/);
+    assert.equal(reservedMiB(), 0);
+  } finally {
+    stop.abort();
+    await Promise.allSettled(runs);
+    release();
+  }
+  assert.equal(fs.existsSync(own), false);
+});
+
+test('a synchronous child sees its reservation until it exits', () => {
+  const own = path.join(home(), 'memory', process.pid + '.json');
+  const result = ffmpegSync(process.execPath, ['-e', "console.log(require('fs').readFileSync(process.argv[1], 'utf8'))", own], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).mib, 512);
+  assert.throws(() => ffmpegSync('bad\0path', []));
+  assert.equal(fs.existsSync(own), false);
+});
+
+test('child accounting monkey covers start, probe, prepaid, error, close and repeated close', async () => {
+  const actions = ['start', 'probe', 'prepaid', 'error', 'close', 'repeat'] as const;
+  const seen = new Set<string>();
+  let seed = 2102;
+  const pick = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 8) % n;
+  const live: { child: ChildProcess; cost: number }[] = [];
+  const own = path.join(home(), 'memory', process.pid + '.json');
+  const check = () => {
+    const expected = live.reduce((sum, x) => sum + x.cost, 0);
+    assert.equal(reservedMiB(), 0);
+    assert.equal(fs.existsSync(own) ? JSON.parse(fs.readFileSync(own, 'utf8')).mib : 0, expected);
+  };
+  try {
+    for (let i = 0; i < 96; i++) {
+      const action = actions[pick(live.length ? actions.length : 3)];
+      seen.add(action);
+      if (action === 'error') live[pick(live.length)].child.emit('error', new Error('kill failed'));
+      else if (action === 'close' || action === 'repeat') {
+        const [{ child }] = live.splice(pick(live.length), 1);
+        child.emit('close', 1);
+        if (action === 'repeat') child.emit('close', 1);
+      } else {
+        const child = new ChildProcess();
+        child.on('error', () => {});
+        const start = async () => startFfmpeg(action === 'probe' ? 'ffprobe' : 'ffmpeg', () => child);
+        if (action === 'prepaid') await withFfmpegBudget(start);
+        else await start();
+        live.push({ child, cost: action === 'prepaid' ? 0 : action === 'probe' ? 102 : 512 });
+      }
+      check();
+    }
+    assert.deepEqual(seen, new Set(actions));
+  } finally {
+    while (live.length) live.pop()!.child.emit('close', 0);
+    check();
+  }
+});
+
+test('the Web alias preserves the job and refuses native media work', async () => {
+  const web = await import('../web/src/ffmpeg.ts');
+  assert.equal(new web.FfmpegMemoryError('ffprobe', 'refused').code, 'media/memory');
+  assert.equal(await web.withFfmpegBudget(async () => 42), 42);
+  assert.equal(web.ffmpegSync('ffprobe', ['unread.mp4']).status, 1);
+  assert.throws(() => web.ffmpegSync('ffmpeg', []), /browser tab/);
+  await assert.rejects(web.runFfmpeg('ffmpeg', []), /browser tab/);
+  assert.throws(() => web.startFfmpeg('ffmpeg', () => 'unused'), /browser tab/);
+});
+
+test('a running encoder reduces local page grants and close restores the same capacity', () => {
+  const pages = () => {
+    const lease = holdPages('page', 10, 3.5);
+    lease.release();
+    return lease.n;
+  };
+  const before = pages();
+  const encoder = startFfmpeg('ffmpeg', () => new ChildProcess());
+  try {
+    assert.equal(pages(), 3);
+  } finally {
+    encoder.emit('close', 0);
+  }
+  assert.equal(pages(), before);
+  assert.equal(poolState().held, 0);
+});
+
+/** The device's one ffmpeg and one ffprobe past the pool, held by work of this process. */
+const occupy = () => {
+  const children = ['ffmpeg', 'ffprobe'].map((cmd) => startFfmpeg(cmd, () => new ChildProcess()));
+  return () => children.forEach((c) => c.emit('close', 0));
+};
+
+test('an empty pool refuses ordinary work before spawn and only covers one decoder per requested place', { timeout: 5000 }, async (t) => {
+  setMemoryCap(UI_GIB);
+  t.after(() => setMemoryCap(0));
+  const leavePlaces = occupy();
+  t.after(leavePlaces);
+  assert.equal(reservedMiB(), 614);
+  const marker = path.join(dir, 'unexpected');
+  const args = ['-e', "require('fs').writeFileSync(process.argv[1], '')", marker];
+  assert.throws(() => ffmpegSync(process.execPath, args), /Not enough memory/);
+  await assert.rejects(runFfmpeg(silent, args, { stallMs: 100 }), /Not enough memory/);
+  assert.equal(fs.existsSync(marker), false);
+  const stop = new AbortController();
+  const leave = await holdPlace({ gib: 0.5, signal: stop.signal });
+  try {
+    assert.equal(reservedMiB(), 614 + 512);
+    assert.equal(poolState().held, 1.1);
+    await withFfmpegBudget(async () => {
+      const run = runFfmpeg(silent, wait, { signal: stop.signal });
+      try {
+        await withFfmpegBudget(async () => assert.rejects(runFfmpeg(silent, args, { stallMs: 100 }), /Not enough memory/));
+      } finally {
+        stop.abort(new Error('cancel decoder'));
+        await assert.rejects(run, /cancel decoder/);
+      }
+      assert.equal(ffmpegSync(process.execPath, ['-e', '']).status, 0);
+    });
+    assert.equal(fs.existsSync(marker), false);
+    leavePlaces();
+    assert.equal(reservedMiB(), 512);
+    setMemoryCap(UI_GIB + 0.5625);
+    const release = holdMemory(0.0625);
+    assert.ok(release);
+    try {
+      assert.equal(holdMemory(0.0625), undefined);
+    } finally {
+      release();
+    }
+  } finally {
+    leave();
+    leave();
+  }
+});
+
+test('a throwing launcher or progress callback leaves no claim or child', async () => {
+  assert.throws(
+    () =>
+      startFfmpeg('ffmpeg', () => {
+        throw new Error('launch failed');
+      }),
+    /launch failed/,
+  );
+  await assert.rejects(
+    runFfmpeg(silent, ['-e', "console.error('frame=1'); setInterval(() => {}, 1000)"], {
+      progress: () => {
+        throw new Error('reader failed');
+      },
+    }),
+    /reader failed/,
+  );
+});
+
+test('budget refusal leaves the existing render intact and gives the Studio a retryable error', async (t) => {
+  const { Renderer } = await import('../ops/render.ts');
+  const { Project } = await import('../ops/project.ts');
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{}');
+  const project = new Project(dir);
+  t.mock.method(project, 'compiled', () => ({ meta: { width: 16, height: 16, fps: 24 } }));
+  const renderer = new Renderer(project);
+  t.after(() => renderer.close());
+  const out = path.join(dir, 'keep.mp4');
+  fs.writeFileSync(out, 'previous');
+  const acquire = renderer.encoderR.bind(renderer);
+  let partial = '';
+  t.mock.method(renderer, 'encoderR', (file: string, fps: number, fast: boolean) => {
+    partial = file;
+    fs.writeFileSync(file, 'incomplete');
+    return acquire(file, fps, fast);
+  });
+  setMemoryCap(UI_GIB);
+  t.after(() => setMemoryCap(0));
+  const leavePlaces = occupy();
+  t.after(leavePlaces);
+  const range = { fromFrame: 0, toFrame: 1, frames: 1, from: 0, to: 1 / 24 };
+  const job = renderer.start('render', {}, () => renderer.videoE({ composition: 'one' }, { out, range }));
+  const failed = await renderer.wait(job.id);
+  leavePlaces();
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.error!, /Not enough memory/);
+  assert.match(partial, /\.partial\.mp4$/);
+  assert.equal(fs.existsSync(partial), false);
+  assert.equal(fs.readFileSync(out, 'utf8'), 'previous');
+  assert.equal(failed.code, 'media/memory');
+});
+
+test('an expired decoder scope cannot spend its place after the job returns', async (t) => {
+  setMemoryCap(UI_GIB);
+  t.after(() => setMemoryCap(0));
+  const leavePlaces = occupy();
+  t.after(leavePlaces);
+  const gate = new Promise<void>((resolve) => setImmediate(resolve));
+  let late!: Promise<string>;
+  await withFfmpegBudget(async () => {
+    late = gate.then(() => runFfmpeg(silent, ['-e', ''], { stallMs: 100 }));
+  });
+  await assert.rejects(late, /Not enough memory/);
+  leavePlaces();
+  setMemoryCap(UI_GIB + 1);
+  assert.equal(await runFfmpeg(silent, ['-e', 'process.stdout.write("ok")']), 'ok');
+});
+
+test('budget refusal does not stick to media facts or an explicitly requested proxy format', async (t) => {
+  const { default: child } = await import('node:child_process');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const { probeMedia, readAhead } = await import('../ops/media-read.ts');
+  const { PROXY_OPERATIONS } = await import('../ops/registry/proxy.ts');
+  const settings = PROXY_OPERATIONS.find((op) => op.name === 'proxy_settings')!;
+  const ctx = { project: { dir }, surface: 'cli' } as Parameters<typeof settings.run>[0];
+  const file = path.join(dir, 'tiny.mp4');
+  fs.writeFileSync(file, '');
+  const original = process.env.MOGA_GPU;
+  process.env.MOGA_GPU = path.join(dir, 'unused');
+  const reader = path.join(dir, process.platform === 'win32' ? 'moga-media.exe' : 'moga-media');
+  fs.linkSync(silent, reader);
+  const spawn = child.spawn;
+  const fake = t.mock.method(child, 'spawn', (cmd: string, args: string[]) => {
+    assert.equal(cmd, 'ffmpeg');
+    fs.writeFileSync(args.at(-1)!, '');
+    return spawn(process.execPath, ['-e', ''], { windowsHide: true });
+  });
+  const probe = t.mock.method(child, 'spawnSync', () => ({ status: 0, stdout: '{"format":{"duration":"2"}}' }));
+  syncBuiltinESMExports();
+  t.after(() => {
+    fake.mock.restore();
+    probe.mock.restore();
+    syncBuiltinESMExports();
+    if (original === undefined) delete process.env.MOGA_GPU;
+    else process.env.MOGA_GPU = original;
+    setMemoryCap(0);
+  });
+  setMemoryCap(UI_GIB);
+  const leavePlaces = occupy();
+  t.after(leavePlaces);
+  await readAhead([file]);
+  assert.throws(() => probeMedia(file), /Not enough memory/);
+  const available = async () => (await settings.run(ctx, {})) as { formats: { prores: boolean } };
+  assert.equal((await available()).formats.prores, false);
+  const select = async () => settings.run(ctx, { format: 'prores' });
+  await assert.rejects(select(), /Not enough memory/);
+  assert.equal(fake.mock.callCount(), 0);
+  assert.equal(probe.mock.callCount(), 0);
+  leavePlaces();
+  setMemoryCap(UI_GIB + 1);
+  assert.equal(probeMedia(file).duration, 2);
+  assert.equal(probeMedia(file).duration, 2);
+  assert.equal(probe.mock.callCount(), 1);
+  await select();
+  assert.equal((await available()).formats.prores, true);
+  assert.equal(fake.mock.callCount(), 2);
+});
+
+test('budget refusal at the final probe leaves the completed video available', async (t) => {
+  const { RENDER_OPERATIONS } = await import('../ops/registry/render.ts');
+  const { Renderer } = await import('../ops/render.ts');
+  const { Project } = await import('../ops/project.ts');
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{}');
+  const project = new Project(dir);
+  t.mock.method(project, 'pin', () => 'one');
+  t.mock.method(project, 'compiled', () => ({ frames: 1, meta: { fps: 24 } }));
+  const renderer = new Renderer(project);
+  t.after(() => renderer.close());
+  const out = path.join(dir, 'done.mp4');
+  t.mock.method(renderer, 'run', async () => {
+    fs.writeFileSync(out, 'done');
+    return [{ out }];
+  });
+  const render = RENDER_OPERATIONS.find((op) => op.name === 'render')!;
+  const ctx = { project, renderer, outDir: dir } as Parameters<typeof render.run>[0];
+  setMemoryCap(UI_GIB);
+  t.after(() => setMemoryCap(0));
+  const leavePlaces = occupy();
+  t.after(leavePlaces);
+  const result = await render.run(ctx, { composition: 'one', out, workers: 1 });
+  leavePlaces();
+  assert.equal(fs.readFileSync(out, 'utf8'), 'done');
+  const { check } = result as import('../core/render-rpc.ts').RenderedVideo;
+  assert.equal(check.playable, null);
+  assert.ok('error' in check);
+  assert.match(check.error, /Not enough memory/);
+});
+
+test('five encoders or eight simultaneous page requests share a single emergency grant', (t) => {
+  setMemoryCap(4);
+  t.after(() => setMemoryCap(0));
+  const children = Array.from({ length: 5 }, () => startFfmpeg('ffmpeg', () => new ChildProcess()));
+  const first = holdPages('page', 3);
+  try {
+    for (let n = 1; n < 5; n++) assert.throws(() => holdPages('page', 3), { code: 'media/memory' });
+    assert.equal(reservedMiB(), 973);
+    children.push(startFfmpeg('ffmpeg', () => new ChildProcess())); // the device's one past the pool
+    assert.equal(reservedMiB(), 973 + 512);
+    assert.throws(() => startFfmpeg('ffmpeg', () => assert.fail('unexpected launch')), { code: 'media/memory' });
+    for (const child of children.slice(0, 4)) child.emit('close', 1);
+    const retry = startFfmpeg('ffmpeg', () => new ChildProcess());
+    retry.emit('close', 0);
+  } finally {
+    for (const child of children) child.emit('close', 1);
+    first.release();
+  }
+  const pages = Array.from({ length: 3 }, () => holdPages('page', 1));
+  try {
+    for (let i = 3; i < 8; i++) assert.throws(() => holdPages('page', 1), { code: 'media/memory' });
+    assert.equal(reservedMiB(), 973);
+  } finally {
+    for (const lease of pages) lease.release();
+  }
+  assert.equal(poolState().held, 0);
 });

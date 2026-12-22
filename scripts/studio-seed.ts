@@ -29,7 +29,13 @@ const L = (zh: string, english: string) => (en ? english : zh);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-studio-'));
 fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
 const ctx = createContext(dir);
-const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+// Seed in order. Two overlapping feedback renders can leave no room for the next
+// media probe under the 4 GiB cap, even though each operation fits on its own.
+const run = async (name: string, input: Record<string, unknown>): Promise<any> => {
+  const result = await registry.run(name, input, ctx);
+  if (name === 'mark_example' || name === 'add_note') await clipsSettled();
+  return result;
+};
 
 // feedback said before
 const good = await run('mark_example', {
