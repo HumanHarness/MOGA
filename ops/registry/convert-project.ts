@@ -22,7 +22,8 @@ import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { before2, behind, formatOf, FORMAT, migrateFrom, repath } from '../../core/tsx-migrate.ts';
+import { ahead, before2, behind, formatOf, FORMAT, migrateFrom, repath } from '../../core/tsx-migrate.ts';
+import { readOnlyWhy } from '../live-sync.ts';
 import { forgetMemos } from '../memo.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
@@ -68,6 +69,8 @@ function migrateFormat(dir: string, write: (rel: string, data: string) => void, 
   };
   if (config.format === FORMAT) return;
   const from = formatOf(config.format);
+  // a project a newer MOGA wrote is drawn by rules this one does not know: it is neither moved nor marked older
+  if (ahead(from)) throw new Error(newer(from));
   const files: string[] = [];
   if (behind(from)) {
     const trees = new Map<string, ReturnType<typeof parseTsx>>();
@@ -435,6 +438,35 @@ export const CONVERT_PROJECT: Operation = {
 };
 
 const converting = new Map<string, Promise<void>>();
+
+const newer = (format: string) => `this project is in format ${format}, newer than this MOGA reads (${FORMAT}): update MOGA to work on it`;
+
+/** Before a command reads or draws a project outside the Studio (the command line: render, look, lint and the rest): a
+ * project in an older format is moved to today's first, as opening it does, so nothing is drawn by rules it was not
+ * written for; one that may not be written here, or that a newer MOGA wrote, is refused with why. A project still in
+ * JSON is left to the commands that read it. */
+export async function formatFirst(
+  ctx: Context,
+  run: (name: string, input: unknown, ctx: Context) => Promise<unknown>,
+  said: (m: string) => void,
+): Promise<void> {
+  const dir = ctx.project.dir;
+  const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { format?: unknown };
+  const from = formatOf(config.format);
+  if (ahead(from)) throw new Error(newer(from));
+  if (!behind(from) || ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)))) return;
+  const ro = readOnlyWhy(dir);
+  if (ro)
+    throw new Error(
+      `this project is in format ${from}, which this MOGA (${FORMAT}) draws differently, and it cannot be moved to ${FORMAT} here (${ro.why}): its owner opens it once to move it`,
+    );
+  const r = (await run(
+    'convert_project',
+    {},
+    { ...ctx, opened: false, surface: undefined, by: undefined, client: undefined, session: undefined },
+  )) as Converted;
+  if (r.migrated?.files.length) said(`moved to format ${r.migrated.to} from ${r.migrated.from}: ${r.migrated.files.join(', ')}`);
+}
 
 /** Before the first operation on a project a program opened (Context.opened): a project still in JSON is converted
  * once, through `run` (so it is one change of the history); one that cannot be is left as it is, and said in the log.

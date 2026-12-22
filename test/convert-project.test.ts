@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { seedComponent, legacyComponent, REPO, tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
@@ -457,4 +459,45 @@ test('a TSX project of format 2.0 is written in 3.0 once: a text without a width
   assert.deepEqual([two!.attrs.align, two!.attrs.anchorX], ['"right"', '{(t) => size("two").w / 2}']);
   assert.deepEqual([boxed!.attrs.align, boxed!.attrs.anchorX], ['"left"', undefined]);
   assert.equal(((await registry.run('convert_project', {}, ctx)) as Converted).migrated, undefined);
+});
+
+/** A project of format 2.0 with texts the move to 3.0 changes, in a folder of its own. */
+function twoPointOh(format = '2.0') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'two', format }));
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'film.tsx'),
+    `export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={1}>
+    <Text id="one" text="Left" x={160} y={40} align="left" />
+    <Text id="two" text={"Two\\nlines"} x={160} y={120} align="right" />
+  </Composition>
+);
+`,
+  );
+  return dir;
+}
+
+const cli = (dir: string, ...args: string[]) =>
+  promisify(execFile)(process.execPath, [path.join(REPO, 'cli/moga.ts'), ...args, '--project', dir, '--json'], {
+    env: { PATH: process.env.PATH!, HOME: process.env.HOME!, MOGA_HOME: process.env.MOGA_HOME!, TMPDIR: process.env.TMPDIR ?? '' },
+  });
+
+test('a command on a 2.0 project moves it to 3.0 first, so it draws what the Studio would', async () => {
+  const opened = twoPointOh();
+  await registry.run('convert_project', {}, createContext(opened));
+  const dir = twoPointOh();
+  await cli(dir, 'lint', '--input', JSON.stringify({ composition: 'film' })).catch((e: { stdout?: string }) => e);
+  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), fs.readFileSync(path.join(opened, 'compositions', 'film.tsx'), 'utf8'));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, FORMAT);
+});
+
+test('a project a newer MOGA wrote is neither moved nor marked older, and says why', async () => {
+  const dir = twoPointOh('9.0');
+  const film = fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8');
+  await assert.rejects(registry.run('convert_project', {}, createContext(dir)), /format 9\.0, newer than this MOGA/);
+  await assert.rejects(cli(dir, 'lint', '--input', JSON.stringify({ composition: 'film' })), /format 9\.0, newer than this MOGA/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, '9.0');
+  assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
 });

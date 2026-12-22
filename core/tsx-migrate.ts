@@ -41,6 +41,9 @@ export const before3 = (format: string): boolean => Number(format.split('.')[0])
 /** Whether files of this format are written in today's by [`migrateFrom`]: those of an earlier major. */
 export const behind = (format: string): boolean => format !== FORMAT && before3(format);
 
+/** Whether a project says a format newer than this version writes: it is not moved, nor marked older. */
+export const ahead = (format: string): boolean => format !== FORMAT && !behind(format);
+
 /** A tree written in `format` brought to today's through each step after it, in order, and what could not be carried
  * over. */
 export function migrateFrom(tree: TsxTree, format: string): { tree: TsxTree; notes: string[] } {
