@@ -568,3 +568,31 @@ test('a Noise is the engine’s own: trimming and splitting it writes no offset,
     ['grain', 'grain-2'],
   );
 });
+
+test('a Noise keys only what the engine keys: its type, colour, seed, resolution, speed and rate are one value each', async () => {
+  const dir = tmpProject();
+  const file = path.join(dir, 'compositions/film.tsx');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    `export default (
+    <Composition id="film" width={320} height={180} duration={6} fps={30}>
+      <Noise id="n" w={320} h={180} seed={2} resolution={0.5} speed={1} rate={12} contrast={1} />
+    </Composition>);`,
+  );
+  const ctx = createContext(dir);
+  const key = (name: string, value: number | string) => registry.run('set_param', { composition: 'film', element: 'n', name, value, t: 1 }, ctx);
+  const before = fs.readFileSync(file, 'utf8');
+  for (const [name, value] of [
+    ['seed', 3],
+    ['resolution', 1],
+    ['speed', 2],
+    ['rate', 24],
+    ['color', 'rgb'],
+    ['type', 'cells'],
+  ] as const)
+    await assert.rejects(key(name, value), /cannot be keyframed/, name);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  await key('contrast', 2);
+  assert.match(fs.readFileSync(file, 'utf8'), /contrast=\{\[/);
+});

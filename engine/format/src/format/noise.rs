@@ -30,27 +30,41 @@ uniform float uFrame;
 // the box's size on the canvas: a pattern's size is in canvas pixels, whatever the texture it is drawn into
 uniform vec2 uBox;
 
-// a hash of three floats with no sin, which drifts most between GPUs; float `fract` and fused multiply-add may still
-// round differently on some, so a pattern is the same everywhere only as far as they agree
-vec3 hash33(vec3 p) {
-  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-  p += dot(p, p.yxz + 33.33);
-  return fract((p.xxy + p.yxx) * p.zyx);
+// PCG3D (Jarzynski and Olano, 2020) on whole numbers: every GPU computes the same bits, where a hash of floats can turn
+// a last-bit difference (a fused multiply-add one compiler makes and another does not) into another random number.
+// The seed is mixed into the lattice point, not added to it as a float.
+uvec3 pcg3d(uvec3 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.z;
+  v.y += v.z * v.x;
+  v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z;
+  v.y += v.z * v.x;
+  v.z += v.x * v.y;
+  return v;
+}
+
+// three numbers in [0, 1) for a lattice point: the top 24 bits of each, which a float holds exactly
+vec3 hash33(ivec3 c, uint seed) {
+  uvec3 v = pcg3d(uvec3(c) ^ (seed * uvec3(0x9E3779B9u, 0x85EBCA6Bu, 0xC2B2AE35u)));
+  return vec3(v >> 8u) * (1.0 / 16777216.0);
 }
 
 // gradient noise in 3D, about -1 to 1, smooth to the second derivative
-float gradient(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = p - i;
+float gradient(vec3 p, uint seed) {
+  vec3 fl = floor(p);
+  ivec3 i = ivec3(fl);
+  vec3 f = p - fl;
   vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  float n000 = dot(hash33(i) * 2.0 - 1.0, f);
-  float n100 = dot(hash33(i + vec3(1.0, 0.0, 0.0)) * 2.0 - 1.0, f - vec3(1.0, 0.0, 0.0));
-  float n010 = dot(hash33(i + vec3(0.0, 1.0, 0.0)) * 2.0 - 1.0, f - vec3(0.0, 1.0, 0.0));
-  float n110 = dot(hash33(i + vec3(1.0, 1.0, 0.0)) * 2.0 - 1.0, f - vec3(1.0, 1.0, 0.0));
-  float n001 = dot(hash33(i + vec3(0.0, 0.0, 1.0)) * 2.0 - 1.0, f - vec3(0.0, 0.0, 1.0));
-  float n101 = dot(hash33(i + vec3(1.0, 0.0, 1.0)) * 2.0 - 1.0, f - vec3(1.0, 0.0, 1.0));
-  float n011 = dot(hash33(i + vec3(0.0, 1.0, 1.0)) * 2.0 - 1.0, f - vec3(0.0, 1.0, 1.0));
-  float n111 = dot(hash33(i + vec3(1.0, 1.0, 1.0)) * 2.0 - 1.0, f - vec3(1.0, 1.0, 1.0));
+  float n000 = dot(hash33(i, seed) * 2.0 - 1.0, f);
+  float n100 = dot(hash33(i + ivec3(1, 0, 0), seed) * 2.0 - 1.0, f - vec3(1.0, 0.0, 0.0));
+  float n010 = dot(hash33(i + ivec3(0, 1, 0), seed) * 2.0 - 1.0, f - vec3(0.0, 1.0, 0.0));
+  float n110 = dot(hash33(i + ivec3(1, 1, 0), seed) * 2.0 - 1.0, f - vec3(1.0, 1.0, 0.0));
+  float n001 = dot(hash33(i + ivec3(0, 0, 1), seed) * 2.0 - 1.0, f - vec3(0.0, 0.0, 1.0));
+  float n101 = dot(hash33(i + ivec3(1, 0, 1), seed) * 2.0 - 1.0, f - vec3(1.0, 0.0, 1.0));
+  float n011 = dot(hash33(i + ivec3(0, 1, 1), seed) * 2.0 - 1.0, f - vec3(0.0, 1.0, 1.0));
+  float n111 = dot(hash33(i + ivec3(1, 1, 1), seed) * 2.0 - 1.0, f - vec3(1.0, 1.0, 1.0));
   float x00 = mix(n000, n100, u.x);
   float x10 = mix(n010, n110, u.x);
   float x01 = mix(n001, n101, u.x);
@@ -59,15 +73,16 @@ float gradient(vec3 p) {
 }
 
 // distance to the nearest scattered point, 0 at a point and about 1 between them
-float cells(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = p - i;
+float cells(vec3 p, uint seed) {
+  vec3 fl = floor(p);
+  ivec3 i = ivec3(fl);
+  vec3 f = p - fl;
   float d = 8.0;
   for (int z = -1; z <= 1; z++) {
     for (int y = -1; y <= 1; y++) {
       for (int x = -1; x <= 1; x++) {
-        vec3 o = vec3(float(x), float(y), float(z));
-        vec3 r = o + hash33(i + o) - f;
+        ivec3 o = ivec3(x, y, z);
+        vec3 r = vec3(o) + hash33(i + o, seed) - f;
         d = min(d, dot(r, r));
       }
     }
@@ -76,13 +91,14 @@ float cells(vec3 p) {
 }
 
 // one channel's value, 0 to 1 before contrast
-float channel(vec2 px, float seed) {
-  vec3 shift = hash33(vec3(seed, seed * 1.618, 7.0)) * 1000.0;
+float channel(vec2 px, uint seed) {
   if (uKind > 2.5) {
-    vec2 cell = floor(px / max(uScale, 1.0));
-    return hash33(vec3(cell, uFrame) + shift).x;
+    // a whole cell and frame number; the small offset keeps a pixel's centre off a cell's edge (`size={1.5}` puts
+    // every third one on it), where a GPU rounding the division down would take the cell before
+    ivec2 cell = ivec2(floor(px / max(uScale, 1.0) + 1.0 / 4096.0));
+    return hash33(ivec3(cell, int(uFrame)), seed).x;
   }
-  vec3 p = vec3(px / max(uScale, 1.0), uPhase) + shift;
+  vec3 p = vec3(px / max(uScale, 1.0), uPhase);
   float sum = 0.0;
   float amp = 1.0;
   float total = 0.0;
@@ -92,11 +108,11 @@ float channel(vec2 px, float seed) {
     }
     float n;
     if (uKind > 1.5) {
-      n = 1.0 - cells(p);
+      n = 1.0 - cells(p, seed);
     } else if (uKind > 0.5) {
-      n = abs(gradient(p));
+      n = abs(gradient(p, seed));
     } else {
-      n = 0.5 + 0.5 * gradient(p);
+      n = 0.5 + 0.5 * gradient(p, seed);
     }
     sum += n * amp;
     total += amp;
@@ -111,10 +127,12 @@ void main() {
   // as the box covers on screen times its resolution (a preview scale, a 2x export, a scaled group), so a feature
   // `size` across is the same part of the picture in each
   vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uRes * uBox;
-  vec3 v = vec3(channel(px, uSeed));
+  // the seed's bits as they are, negative too
+  uint seed = uint(int(uSeed)) * 3u;
+  vec3 v = vec3(channel(px, seed));
   if (uRgb > 0.5) {
-    v.g = channel(px, uSeed + 101.0);
-    v.b = channel(px, uSeed + 211.0);
+    v.g = channel(px, seed + 1u);
+    v.b = channel(px, seed + 2u);
   }
   v = clamp((v - 0.5) * uContrast + 0.5 + uBrightness, 0.0, 1.0);
   gl_FragColor = vec4(v, 1.0);

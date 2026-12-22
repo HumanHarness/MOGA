@@ -203,3 +203,162 @@ fn a_noise_is_the_same_at_any_scale_it_is_drawn() {
         "scaled twice: off by {at_twice:.1} on average"
     );
 }
+
+/// PCG3D as the shader computes it, on whole numbers, so the same bits come out of every GPU.
+fn pcg3d(mut v: [u32; 3]) -> [u32; 3] {
+    for x in &mut v {
+        *x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+    }
+    let mix = |v: &mut [u32; 3]| {
+        v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2]));
+        v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0]));
+        v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1]));
+    };
+    mix(&mut v);
+    for x in &mut v {
+        *x ^= *x >> 16;
+    }
+    mix(&mut v);
+    v
+}
+
+/// The shader's hash of a lattice point and a seed: the first of its three numbers, in [0, 1).
+fn hash(c: [i32; 3], seed: i32) -> f64 {
+    let s = (seed as u32).wrapping_mul(3);
+    let k = [0x9E3779B9u32, 0x85EBCA6B, 0xC2B2AE35];
+    let v = pcg3d([0, 1, 2].map(|i| (c[i] as u32) ^ s.wrapping_mul(k[i])));
+    f64::from(v[0] >> 8) / 16_777_216.0
+}
+
+/// The hash is whole-number arithmetic: fixed results for a few points and seeds, and a grain of one-pixel cells
+/// draws exactly them (a cell and a frame number are whole numbers too, even where `size={1.5}` puts a pixel's
+/// centre on a cell's edge).
+#[test]
+fn a_noise_hashes_whole_numbers_and_draws_what_they_give() {
+    assert_eq!(pcg3d([0, 0, 0]), [PCG_0[0], PCG_0[1], PCG_0[2]]);
+    assert_eq!(pcg3d([1, 2, 3]), [PCG_123[0], PCG_123[1], PCG_123[2]]);
+    for (c, seed, want) in HASHES {
+        assert!(
+            (hash(c, seed) - want).abs() < 1e-7,
+            "{c:?} {seed}: {}",
+            hash(c, seed)
+        );
+    }
+    let mut g = Gpu::new();
+    for (seed, size, at) in [(0, 1.0, 0.0), (5, 1.0, 0.5), (-3, 1.5, 0.0)] {
+        let src = film(
+            &format!(
+                r#"<Noise id="n" x={{16}} y={{8}} w={{32}} h={{16}} type="grain" size={{{size}}} seed={{{seed}}} rate={{24}} />"#
+            ),
+            32,
+            16,
+        );
+        let red = channel(&g.draw(&src, at), 0);
+        let frame = (at * 24.0 + 1e-6).floor() as i32;
+        for (i, &got) in red.iter().enumerate() {
+            let (x, y) = ((i % 32) as f64 + 0.5, (i / 32) as f64 + 0.5);
+            let cell = [
+                (x / size + 1.0 / 4096.0).floor() as i32,
+                (y / size + 1.0 / 4096.0).floor() as i32,
+                frame,
+            ];
+            let want = hash(cell, seed) * 255.0;
+            assert!(
+                (f64::from(got) - want).abs() <= 1.0,
+                "seed {seed} size {size} pixel {i}: {got} against {want:.1}"
+            );
+        }
+    }
+}
+
+/// A few pixels of each pattern, as drawn when the hash became whole numbers: a change to any of them changes films.
+#[test]
+fn each_noise_draws_the_pixels_it_did() {
+    let mut g = Gpu::new();
+    for (kind, want) in PIXELS {
+        let src = film(
+            &format!(
+                r#"<Noise id="n" x={{32}} y={{32}} w={{64}} h={{64}} type="{kind}" size={{16}} seed={{4}} color="rgb" />"#
+            ),
+            64,
+            64,
+        );
+        let got = g.draw(&src, 0.5);
+        let picked: Vec<[u8; 3]> = SPOTS
+            .iter()
+            .map(|&(x, y)| {
+                let p = (y * 64 + x) * 4;
+                [got[p], got[p + 1], got[p + 2]]
+            })
+            .collect();
+        for (g, w) in picked.iter().zip(want) {
+            for c in 0..3 {
+                assert!(g[c].abs_diff(w[c]) <= 2, "{kind}: {picked:?}");
+            }
+        }
+    }
+}
+
+const SPOTS: [(usize, usize); 4] = [(3, 5), (20, 40), (41, 13), (60, 60)];
+
+// worked out apart from the engine (PCG3D by hand, in Python's whole numbers)
+const PCG_0: [u32; 3] = [2611992518, 2833812075, 1058359340];
+const PCG_123: [u32; 3] = [4204755366, 1223881804, 1500469937];
+const HASHES: [([i32; 3], i32, f64); 4] = [
+    ([0, 0, 0], 0, 0.6081518530845642),
+    ([7, -2, 11], 0, 0.5365868806838989),
+    ([7, -2, 11], 5, 0.1992650032043457),
+    ([-40, 13, 9972], -3, 0.8951376676559448),
+];
+const PIXELS: [(&str, [[u8; 3]; 4]); 4] = [
+    (
+        "fractal",
+        [
+            [103, 115, 110],
+            [78, 172, 102],
+            [111, 178, 122],
+            [152, 116, 109],
+        ],
+    ),
+    (
+        "turbulent",
+        [[85, 54, 44], [109, 138, 86], [66, 105, 85], [52, 44, 107]],
+    ),
+    (
+        "cells",
+        [
+            [187, 113, 92],
+            [133, 130, 73],
+            [69, 149, 145],
+            [121, 131, 189],
+        ],
+    ),
+    (
+        "grain",
+        [
+            [232, 48, 106],
+            [100, 166, 41],
+            [90, 247, 59],
+            [14, 152, 241],
+        ],
+    ),
+];
+
+/// `speed` and `rate` are one value each: the pattern at t is the value times t, so a key would make it jump.
+#[test]
+fn a_noise_refuses_keys_on_its_speed_and_rate() {
+    for attr in ["speed", "rate"] {
+        let out = compile(&film(
+            &format!(
+                r#"<Noise id="n" w={{64}} h={{64}} {attr}={{[{{ at: 0, value: 2 }}, {{ at: 1, value: 4 }}]}} />"#
+            ),
+            64,
+            64,
+        ));
+        assert!(
+            out.diagnostics.iter().any(|d| d.code == "not-keyframeable"),
+            "{attr}: {:?}",
+            out.diagnostics
+        );
+    }
+}

@@ -4287,7 +4287,8 @@ const SHADER: &[Spec] = &[
 /// procedural noise in a w × h box (`format/noise.rs`): `type` (fractal, turbulent, cells, grain), `size` (px a
 /// feature spans; a grain's size), `octaves` and `roughness` (each finer layer's strength), `seed`, `evolution` (keyed)
 /// plus `speed` a second, `contrast` and `brightness` about mid grey, `color` (mono or rgb: a pattern per channel), and
-/// `rate` (a grain's new patterns a second)
+/// `rate` (a grain's new patterns a second). `speed` and `rate` are one value each: the pattern at t is the value times
+/// t, so a key would make it jump (summing them over time is for later)
 const NOISE: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
@@ -4297,11 +4298,11 @@ const NOISE: &[Spec] = &[
     p("roughness", Type::Number, true, Some((0.0, 1.0))),
     p("seed", Type::Number, false, None),
     p("evolution", Type::Number, true, None),
-    p("speed", Type::Number, true, None),
+    p("speed", Type::Number, false, None),
     p("contrast", Type::Number, true, Some((0.0, 100.0))),
     p("brightness", Type::Number, true, Some((-1.0, 1.0))),
     p("color", Type::NoiseColor, false, None),
-    p("rate", Type::Number, true, Some((1.0, 240.0))),
+    p("rate", Type::Number, false, Some((1.0, 240.0))),
     p("resolution", Type::Number, false, Some((0.05, 1.0))),
 ];
 /// a filter's `<Step>`: its shader and its picture's share of the filter's size; each `u…` attribute gives a uniform, or
