@@ -31,6 +31,8 @@ async function revertConversion(ctx: Context) {
 }
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { FORMAT } from '../core/tsx-migrate.ts';
+import { sourceFiles } from '../ops/engine-preview.ts';
+import { readTsx } from '../ops/tsx-nodes.ts';
 
 const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
 
@@ -462,10 +464,10 @@ test('a TSX project of format 2.0 is written in 3.0 once: a text without a width
 });
 
 /** A project of format 2.0 with texts the move to 3.0 changes, in a folder of its own. */
-function twoPointOh(format = '2.0') {
+function twoPointOh(format = '2.0', more: Record<string, unknown> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
-  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'two', format }));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'two', format, ...more }));
   fs.writeFileSync(
     path.join(dir, 'compositions', 'film.tsx'),
     `export default (
@@ -500,4 +502,38 @@ test('a project a newer MOGA wrote is neither moved nor marked older, and says w
   await assert.rejects(cli(dir, 'lint', '--input', JSON.stringify({ composition: 'film' })), /format 9\.0, newer than this MOGA/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).format, '9.0');
   assert.equal(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'), film);
+});
+
+test('a read-only copy of a 2.0 project is read and drawn as 3.0 in memory, and nothing on disk changes', async () => {
+  const opened = twoPointOh();
+  await registry.run('convert_project', {}, createContext(opened));
+  const moved = fs.readFileSync(path.join(opened, 'compositions', 'film.tsx'), 'utf8');
+  // a view of a public link: nothing in it may change (ops/live-sync.ts readOnlyWhy)
+  const view = {
+    hub: 'https://hub.invalid',
+    token: 't',
+    project: 'p',
+    name: 'two',
+    include: [],
+    allow_copy: false,
+    allow_download: false,
+    size: 0,
+    opened: '',
+  };
+  const dir = twoPointOh('2.0', { view });
+  const film = path.join(dir, 'compositions', 'film.tsx');
+  const before = [fs.readFileSync(film, 'utf8'), fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')];
+  // what the engine is given (the preview, a render, the stage page)
+  const { entry, files } = sourceFiles(film);
+  assert.equal(files[entry], moved);
+  assert.equal(JSON.parse(Object.entries(files).find(([k]) => k.endsWith('/moga.json'))![1]).format, FORMAT);
+  // what the editor reads (info, the timeline, the code panel)
+  const read = readTsx(dir, 'compositions/film.tsx');
+  assert.equal(read.text, moved);
+  assert.equal(read.tree.root[0]!.children.find((c) => c.id === 'one')!.attrs.align, undefined);
+  // a command runs instead of being refused
+  const ran = await cli(dir, 'lint', '--input', JSON.stringify({ composition: 'film' }));
+  assert.equal(JSON.parse(ran.stdout).errors, 0);
+  assert.match(ran.stderr, /read as 3\.0 in memory/);
+  assert.deepEqual([fs.readFileSync(film, 'utf8'), fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')], before);
 });

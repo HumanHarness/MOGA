@@ -20,6 +20,7 @@ import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
 import { parseTsx, TsxError } from './tsx-format-reader.ts';
 import { tsxImports } from './tsx-imports.ts';
+import { behind, FORMAT, formatOf, migrateFrom } from '../core/tsx-migrate.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
 
@@ -32,8 +33,34 @@ export function sourceFiles(file: string, at?: { root: string; read: (rel: strin
   let root = at ? path.resolve(at.root) : path.dirname(path.resolve(file));
   while (!at && !fs.existsSync(path.join(root, 'moga.json')) && path.dirname(root) !== root) root = path.dirname(root);
   const config = path.join(root, 'moga.json');
-  const read = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
-  if (at || fs.existsSync(config)) files[key(config)] = read(config);
+  const raw = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
+  // a view of a public link in an older format cannot be moved on disk (its owner has not opened it since): it is drawn
+  // as it reads once moved, each of its files moved in memory as convert_project would write it
+  // (ops/registry/convert-project.ts migrateFormat)
+  let from: string | undefined;
+  if (at || fs.existsSync(config)) {
+    const text = raw(config);
+    const json = parsedConfig(text);
+    const said = json && formatOf(json.format);
+    // only a view of a public link: a project that may change is moved on disk when it is opened (convert_project)
+    if (json?.view && said && behind(said)) {
+      from = said;
+      files[key(config)] = JSON.stringify({ ...json, format: FORMAT }, null, 2) + '\n';
+    } else files[key(config)] = text;
+  }
+  const read = (f: string) => {
+    const text = raw(f);
+    const rel = path.relative(root, f).split(path.sep).join('/');
+    if (from === undefined || !/^(compositions|packages)\/.+\.tsx$/.test(rel)) return text;
+    try {
+      const tree = parseTsx(text);
+      const moved = migrateFrom(tree, from).tree;
+      return moved === tree || JSON.stringify(moved) === JSON.stringify(tree) ? text : printTree(moved);
+    } catch (e) {
+      if (e instanceof TsxError) return text; // left as written, as convert_project leaves it
+      throw e;
+    }
+  };
   const walk = (f: string) => {
     const k = key(f);
     if (k in files || (!at && !fs.existsSync(f))) return;
@@ -279,4 +306,14 @@ export function packSheets(dir?: string): string[] {
         .map((d) => `/engine/library/${d}/fonts.css`)
     : [];
   return [...(own ? [own] : []), ...packs];
+}
+
+/** moga.json as an object, or undefined when it does not parse (the engine says why). */
+function parsedConfig(text: string): { format?: unknown; view?: unknown } | undefined {
+  try {
+    const v = JSON.parse(text) as unknown;
+    return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as { format?: unknown; view?: unknown }) : undefined;
+  } catch {
+    return undefined;
+  }
 }

@@ -455,7 +455,10 @@ export async function formatFirst(
   const from = formatOf(config.format);
   if (ahead(from)) throw new Error(newer(from));
   if (!behind(from) || ctx.project.list('compositions').some((n) => !fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`)))) return;
+  // a view of a public link cannot be moved on disk: what is read and drawn from it is moved in memory
+  // (ops/engine-preview.ts sourceFiles, ops/tsx-nodes.ts readTsx), so it shows as its owner will see it once moved
   const ro = readOnlyWhy(dir);
+  if (ro && (config as { view?: unknown }).view) return said(`format ${from} read as ${FORMAT} in memory: this copy cannot be moved on disk (${ro.why})`);
   if (ro)
     throw new Error(
       `this project is in format ${from}, which this MOGA (${FORMAT}) draws differently, and it cannot be moved to ${FORMAT} here (${ro.why}): its owner opens it once to move it`,
