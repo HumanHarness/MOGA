@@ -2,9 +2,7 @@
 // file, notes: import_file takes them in, ops/documents.ts), read a stretch at a time and let go, and what is said in
 // footage and sound (transcribe, ./transcribe.ts). Part of the operation registry (DP6): ops/registry.ts lists these
 // in OPERATIONS at their place.
-import fs from 'node:fs';
-import path from 'node:path';
-import { rpcOperation, type Operation } from '../operation.ts';
+import type { Operation } from '../operation.ts';
 import { forget } from '../organize.ts';
 import { READ_MAX, readDocument, removeDocument } from '../documents.ts';
 import { TRANSCRIPT_OPERATIONS } from './transcribe.ts';

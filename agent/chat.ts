@@ -480,7 +480,6 @@ export class Chats {
         const folder = fs.statSync(f).isDirectory();
         return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
       }
-      // the person's material: a document to read
       if (r.kind === 'document') return documentRef(this.project.dir, r.id, tag);
       if (r.kind === 'token') {
         // one of the project's own design tokens: layers take it by its ref, and changing it changes every one of them

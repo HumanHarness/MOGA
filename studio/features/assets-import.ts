@@ -38,7 +38,8 @@ export async function linkCodebase() {
       /^https?:\/\/.+\.git\/?$/.test(p);
     // cloning runs git, which a tab cannot (agent/web-note.ts DESKTOP_ONLY_INPUTS)
     if (repo && WEB) throw new Error(tr('web.repo_desktop_only'));
-    if (/^https?:\/\//.test(p) && !repo) throw new Error(tr('library.not_a_repository', { url: p }));
+    // nothing failed: the address is only not one to link, so it is said without an error's number
+    if (/^https?:\/\//.test(p) && !repo) return tell(tr('library.not_a_repository', { url: p }));
     if (repo) tell(tr('library.cloning', { url: p }));
     const c = await rpc('link_codebase', repo ? { url: p } : { path: p }, at);
     at.run(() => tell(tr('library.codebase_linked', { name: c.name, n: c.files })));
