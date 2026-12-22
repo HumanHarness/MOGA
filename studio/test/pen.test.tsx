@@ -11,7 +11,7 @@ test('a pen stroke in a selected layer avoids path IDs in other layers', async (
   await app.wait(200);
   const writes = app.requests().filter((r) => r.url.endsWith('/write_tsx_nodes'));
   expect(writes.length).toBe(1);
-  const { layer, edit } = JSON.parse(writes[0]!.body!);
+  const { layer, edit } = JSON.parse(writes[0]!.body!).tsxEdit;
   expect(layer).toBe('target');
   expect(edit.node.id).toBe('path-2');
 });
@@ -39,7 +39,7 @@ test('pen style presets stay local until a path closes', async () => {
   await app.wait(150);
   const writes = app.requests().filter((r) => r.url.endsWith('/write_tsx_nodes'));
   expect(writes.length).toBe(1);
-  const attrs = JSON.parse(writes[0]!.body!).edit.node.attrs;
+  const attrs = JSON.parse(writes[0]!.body!).tsxEdit.edit.node.attrs;
   expect(attrs.strokeWidth !== '{4}').toBe(true);
   expect(attrs.fill === undefined && attrs.d.includes('Z')).toBe(true);
 });
@@ -64,7 +64,7 @@ for (const attr of ['fill', 'strokeWidth', 'stroke'])
     }
     await app.wait(200);
     expect(writes().length).toBe(1);
-    const write = JSON.parse(writes()[0]!.body!);
+    const write = JSON.parse(writes()[0]!.body!).tsxEdit;
     expect(write.attr).toBe(attr);
     expect(write.element).toBe(attr === 'stroke' ? 'pen/painted' : 'painted');
     if (attr === 'stroke') expect(write.value).toBe(null);
@@ -80,7 +80,7 @@ test('pen style adds stroke and width in one edit on a selected path', async () 
   await app.wait(150);
   const writes = app.requests().filter((r) => r.url.endsWith('/set_tsx_attrs'));
   expect(writes.length).toBe(1);
-  const sets = JSON.parse(writes[0]!.body!).sets;
+  const sets = JSON.parse(writes[0]!.body!).tsxEdit.sets;
   expect(sets[0].element).toBe('pen/curve');
   expect(sets[0].attr).toBe('stroke');
   expect(sets[1].value).toBe('{4}');
@@ -103,7 +103,7 @@ for (const [action, key, result] of [
     await app.wait(200);
     const writes = app.requests().filter((r) => r.url.endsWith('/set_tsx_attr'));
     expect(writes.length).toBe(1);
-    const d = JSON.parse(writes[0]!.body!).value;
+    const d = JSON.parse(writes[0]!.body!).tsxEdit.value;
     if (action === 'insert') expect(d.split('C').length).toBe(4);
     else expect(d.includes(result)).toBe(true);
   });
@@ -133,7 +133,7 @@ for (const [shape, action] of [
     }
     await app.wait(250);
     expect(writes().length).toBe(1);
-    const write = JSON.parse(writes()[0]!.body!);
+    const write = JSON.parse(writes()[0]!.body!).tsxEdit;
     expect(write.attr).toBe('d');
     expect(write.element).toBe('curve');
     const frames = write.value.match(/M[^']+/g) as string[];
@@ -182,7 +182,7 @@ for (const action of ['anchor', 'handle', 'cancel'])
     await app.wait(200);
     expect(writes().length).toBe(action === 'cancel' ? 0 : 1);
     if (action === 'cancel') return;
-    const call = JSON.parse(writes()[0]!.body!);
+    const call = JSON.parse(writes()[0]!.body!).tsxEdit;
     expect(call.element).toBe('curve');
     expect(call.attr).toBe('d');
     expect(call.value).toBe(
@@ -207,7 +207,7 @@ for (const finish of ['enter', 'escape', 'f7', 'v'])
       await app.wait(100);
       expect(app.shows('id:pen-draft')).toBe(false);
       expect(writes().length).toBe(1);
-      const call = JSON.parse(writes()[0]!.body!);
+      const call = JSON.parse(writes()[0]!.body!).tsxEdit;
       expect(call.edit.node.tag).toBe('Path');
       expect(call.edit.node.attrs.d.includes('Z')).toBe(finish === 'f7');
       expect(call.edit.node.attrs.strokeWidth).toBe('{4}');
@@ -239,7 +239,7 @@ for (const attr of ['fill', 'stroke', 'strokeWidth']) {
       await app.wait(200);
       const writes = app.requests().filter((r) => r.url.endsWith('/set_tsx_attr'));
       expect(writes.length).toBe(1);
-      const write = JSON.parse(writes[0]!.body!);
+      const write = JSON.parse(writes[0]!.body!).tsxEdit;
       expect(write.attr).toBe(attr);
       if (auto && attr !== 'strokeWidth') expect(write.value.includes('#')).toBe(true);
       expect(write.value.match(/at: [\d.]+/g).join(',')).toBe(auto ? 'at: 0,at: 1,at: 2' : 'at: 0');
@@ -259,7 +259,7 @@ test('pen style key removes just the stop at the playhead', async () => {
   await app.wait(200);
   const writes = app.requests().filter((r) => r.url.endsWith('/set_tsx_attr'));
   expect(writes.length).toBe(1);
-  const write = JSON.parse(writes[0]!.body!);
+  const write = JSON.parse(writes[0]!.body!).tsxEdit;
   expect(write.attr).toBe('fill');
   expect(write.value.match(/at: [\d.]+/g).join(',')).toBe('at: 0');
   expect(write.value.includes('{md.sys.color.primary}')).toBe(true);
