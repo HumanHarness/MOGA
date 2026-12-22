@@ -13,12 +13,15 @@ The published 2.0.0 document lacks a completion declaration. Its existing review
 An `<Html>` page on the web draws itself in a frame of its own, with the files it names read for it beforehand. Most pages need no change. These differ from a page opened in a tab:
 
 - **Files.** Paths written in the HTML, the CSS, `import` statements, `import()` and plain strings are read ahead. A project file asked for while the page runs (`fetch`, `img.src`, an asynchronous `XMLHttpRequest`) is read then. A module imported by a computed address must be named somewhere in the page. A synchronous `XMLHttpRequest` is an error: use `fetch`. A page cannot read the project's own settings, `out/`, `chats/` or hidden files.
+- **Missing files.** A module or a script that is not in the project is an error that names it, as on the desktop. A page whose picture, style sheet, font or other file is missing is drawn without it. The preview says which file, and so does the answer of every still, look and export (`missing`); no frame of such a page is kept. The desktop's export fails for these too.
 - **Web addresses.** An https file written in the page is read by MOGA first, up to 64 MB each, and its server must allow it (CORS). One that cannot be read is an error that names it. A request to the web that the page makes up while it runs is an error too. Copy what you need into the project; `html/network` still warns.
 - **three.js.** `three` 0.187.0, by name or from jsDelivr or unpkg, is the copy MOGA ships. Any other version is read from the address written.
 - **Storage.** `localStorage`, `sessionStorage`, cookies and IndexedDB throw. Pass values in as parameters.
 - **Layout.** The body is laid out inside a canvas. `html > body` in a style sheet still matches; the same selector in a script (`querySelector`) does not. `position: fixed`, viewport units and the root's background behave as in a tab.
 - **Nested pages.** `iframe`, `object` and `embed` are not drawn, and the page is an error.
 - **Going back.** A page with `window.seek` stays open. One that only plays forward is opened again to go back.
+
+An export shows one version of each page. The page and its files are read when the export first draws it, and used to the end, also when the page leaves the film and comes back or is shown by another layer. Files edited meanwhile are in the next export. A file the page first asks for by a computed address while it runs is read at that moment.
 
 A page that takes long to start stays open while it starts, up to 60 s, and the preview shows it when it is ready. An export waits up to 60 s for a frame, then fails and names the page. A page that cannot be drawn fails every export; no film is written without it.
 
