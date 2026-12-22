@@ -17,6 +17,10 @@
     waiting = 0,
     state = null,
     dirty = false;
+  // which ask the page was sent last, and which the picture shown is of: a frame asked for again with other
+  // parameters has the same number
+  let asked = 0,
+    drawn = 0;
   Math.random = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
@@ -192,6 +196,7 @@
   // the frame asked for: the clock to it (stepped, or `seek` when the page has one), then its parameters and media,
   // then onFrame; the marker shows it only once everything it waits for has settled
   const reach = () => {
+    drawn = asked;
     if (state) {
       apply(state);
     }
@@ -253,9 +258,10 @@
       },
     );
   };
+  // the frame shown is in the cells' green, the ask it is of in their red
   // the marker lives in a closed shadow root under an element of its own, so the page's CSS cannot reach its cells
   let cells = null;
-  const mark = (v) => {
+  const mark = (v, of) => {
     if (!cells) {
       if (!document.body) return;
       const host = document.createElement('moga-frame');
@@ -274,13 +280,14 @@
       root.appendChild(row);
       document.documentElement.appendChild(host);
     }
-    for (let i = 0; i < 16; i++) cells[i].style.background = (v >> (15 - i)) & 1 ? '#fff' : '#000';
+    for (let i = 0; i < 16; i++) cells[i].style.background = 'rgb(' + ((of >> (15 - i)) & 1) * 255 + ' ' + ((v >> (15 - i)) & 1) * 255 + ' 0)';
   };
   window.__moga = {
-    goto(n, fps, s) {
+    goto(n, fps, s, of) {
       if (fps > 0) step = 1000 / fps;
       target = n;
       state = s || null;
+      asked = of || 0;
       dirty = true;
       if (shown === FAILED || shown === LATE) shown = 0;
     },
@@ -298,7 +305,7 @@
       dirty = false;
       reach();
     }
-    mark(ready ? shown : 0);
+    mark(ready ? shown : 0, drawn);
     realRAF(tick);
   };
   realRAF(tick);

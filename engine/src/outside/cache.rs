@@ -386,6 +386,9 @@ impl OutsideRenderer for Cached {
                     return Ok(Got::Fresh);
                 }
                 if self.read(queue, name, target) {
+                    if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+                        inner.overwritten(target);
+                    }
                     self.holds.insert(target.clone(), name.clone());
                     self.count(|c| c.kept += 1);
                     return Ok(Got::Fresh);
@@ -449,6 +452,12 @@ impl OutsideRenderer for Cached {
         LazyCell::get(&self.inner)
             .and_then(|r| r.as_ref().ok())
             .map_or(0, |inner| inner.reloads())
+    }
+
+    fn opened(&self) -> usize {
+        LazyCell::get(&self.inner)
+            .and_then(|r| r.as_ref().ok())
+            .map_or(0, |inner| inner.opened())
     }
 }
 

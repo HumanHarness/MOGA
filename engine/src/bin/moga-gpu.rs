@@ -1089,6 +1089,7 @@ fn unexact_check(
             "moga-gpu: html: pages loaded again to go back in time: {}",
             o.reloads()
         );
+        eprintln!("moga-gpu: html: browsers opened: {}", o.opened());
     }
     if differ.is_empty() {
         eprintln!(
@@ -1550,7 +1551,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         cef.end_frame();
         put(
             &mut out,
-            &serde_json::json!({ "pages": metas, "errors": errors, "counts": counts.as_ref().map(|c|c.get()), "copy_ms": copy.as_secs_f64() * 1000.0 }),
+            &serde_json::json!({ "pages": metas, "errors": errors, "counts": counts.as_ref().map(|c|c.get()), "browsers": cef.opened(), "copy_ms": copy.as_secs_f64() * 1000.0 }),
             &bytes,
         )?;
     }

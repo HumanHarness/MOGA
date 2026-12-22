@@ -57,6 +57,36 @@ test("a page's folder is its files only: hidden ones, node_modules and the proje
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a folder with a video in it hashes the same in pieces, past 2 GiB too, and lets the server answer meanwhile', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-page-folder-'));
+  const media = path.join(dir, 'media');
+  fs.mkdirSync(media);
+  fs.writeFileSync(path.join(media, 'card.html'), '<p>hi</p>');
+  const clip = path.join(media, 'clip.mp4');
+  const bytes = Buffer.alloc(40 * 2 ** 20 + 7, 5);
+  for (let i = 0; i < bytes.length; i += 4093) bytes[i] = i % 251;
+  fs.writeFileSync(clip, bytes);
+  const page = ['card.html', await xxhash128('<p>hi</p>')] as [string, string];
+  assert.equal(await pageFolderHash(dir, 'media/card.html'), await folderHashOf([page, ['clip.mp4', await xxhash128(bytes)]]));
+  // three GiB of nothing: no disk is taken
+  fs.truncateSync(clip, 3 * 2 ** 30);
+  let turns = 0;
+  const timer = setInterval(() => turns++, 1);
+  const first = pageFolderHash(dir, 'media/card.html');
+  await new Promise((r) => setTimeout(r, 20));
+  // the page edited while its video is still being read: who asks now is told of the page as it is
+  const second = pageFolderHash(dir, 'media/card.html');
+  fs.writeFileSync(path.join(media, 'card.html'), '<p>edited</p>');
+  const third = pageFolderHash(dir, 'media/card.html');
+  const [a, b, c] = await Promise.all([first, second, third]);
+  clearInterval(timer);
+  assert.notEqual(a, c);
+  assert.match(a!, /^[0-9a-f]{32}$/);
+  assert.equal(a, b);
+  assert.ok(turns > 50, `${turns} turns while it hashed`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('a kept page frame is handed in from its file, a missing one is asked for once, and the folder is told once', async () => {
   const asked: { op: string; name?: string }[] = [];
   const ask = async (req: Ask): Promise<Answered> => {

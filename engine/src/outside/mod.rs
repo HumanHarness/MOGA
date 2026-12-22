@@ -196,6 +196,14 @@ pub trait OutsideRenderer {
     /// Finish any queued writes before the page server exits without dropping CEF on Windows.
     fn finish_writes(&mut self) {}
 
+    /// `target` was written by someone else: what the renderer drew there is gone.
+    fn overwritten(&mut self, _target: &wgpu::Texture) {}
+
+    /// How many browsers were opened.
+    fn opened(&self) -> usize {
+        0
+    }
+
     /// How many times a page was loaded again to go back in time (a page with `window.seek` is seeked instead).
     fn reloads(&self) -> usize {
         0

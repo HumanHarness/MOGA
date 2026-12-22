@@ -7,10 +7,32 @@
 // one computer is found on another.
 import fs from 'node:fs';
 import path from 'node:path';
-import { xxhash128 } from 'hash-wasm';
+import { createXXHash128, xxhash128 } from 'hash-wasm';
 
-/** A file hashed before, by its size and time: hashed again only when either changes. */
-const seen = new Map<string, { size: number; time: number; hash: string }>();
+/** A file hashed before, by its size and time: hashed again only when either changes. One still being hashed is not
+ * read twice: a preview waits a moment for a large one, goes on without, and asks again. */
+const seen = new Map<string, { size: number; time: number; hash: Promise<string> }>();
+
+/** A larger file (a video beside the page) is hashed a piece at a time: read whole it held up everything else the
+ * server answers, about a second a GiB, and past 2 GiB Node does not read it at all. */
+const PIECE = 16 * 2 ** 20;
+
+async function fileHash(file: string, size: number): Promise<string> {
+  if (size <= PIECE) return xxhash128(fs.readFileSync(file));
+  const hash = await createXXHash128();
+  const piece = Buffer.allocUnsafe(PIECE);
+  const fd = fs.openSync(file, 'r');
+  try {
+    for (;;) {
+      const n = fs.readSync(fd, piece, 0, PIECE, null);
+      if (!n) return hash.digest('hex');
+      hash.update(piece.subarray(0, n));
+      await new Promise((go) => setTimeout(go));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 /** XXH3-128 as hex (big-endian, as the engine prints it) to its 16 bytes little-endian, as the engine feeds a u128. */
 const le = (hex: string) => {
@@ -60,9 +82,12 @@ export async function pageFolderHash(projectDir: string, src: string): Promise<s
       else if (e.isFile()) {
         const st = fs.statSync(abs);
         let s = seen.get(abs);
-        if (!s || s.size !== st.size || s.time !== st.mtimeMs)
-          seen.set(abs, (s = { size: st.size, time: st.mtimeMs, hash: await xxhash128(fs.readFileSync(abs)) }));
-        files.push([path.relative(folder, abs).split(path.sep).join('/'), s.hash]);
+        if (!s || s.size !== st.size || s.time !== st.mtimeMs) {
+          seen.set(abs, (s = { size: st.size, time: st.mtimeMs, hash: fileHash(abs, st.size) }));
+          // one that could not be read is tried again
+          s.hash.catch(() => seen.delete(abs));
+        }
+        files.push([path.relative(folder, abs).split(path.sep).join('/'), await s.hash]);
       }
     }
   };
