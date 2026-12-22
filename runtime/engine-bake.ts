@@ -35,7 +35,7 @@ export type Baker = {
 type Size = { width: number; height: number };
 
 export function baker(
-  ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>,
+  ask: (req: Ask, bytes?: Uint8Array, current?: () => boolean) => Promise<Answered>,
   exactly: (req: Ask, signal: AbortSignal) => Promise<Answered>,
   base: string,
   version = '',
@@ -64,7 +64,9 @@ export function baker(
       .catch(() => ''));
   const sizeNow = async () => {
     if (size) return size;
+    const run = gen;
     const meta = (await ask({ op: 'meta' })).answer as Size | null;
+    if (run !== gen) return null;
     return (size = meta ? { width: Math.round(meta.width), height: Math.round(meta.height) } : null);
   };
   const fileOf = (key: string) =>
@@ -121,12 +123,12 @@ export function baker(
         if (run !== gen) return;
         reading = undefined;
         const got = read.answer as { width?: number; error?: string; pages?: { owed: boolean }[] } | null;
-        if (!read.bytes || !got?.width || got.error || got.pages?.some((p) => p.owed)) return;
+        if (!read.bytes || !got?.width || got.error || got.pages?.some((p) => p.owed !== false)) return;
         const name = `${key}.rgba.z`;
         const file = (await ask({ op: 'encode', name, width: got.width }, read.bytes)).bytes;
         if (!file || run !== gen) return;
         const put = await fetch(url(`/baked/engine/${name}`), { method: 'PUT', body: file as BufferSource }).catch(() => null);
-        if (!put?.ok || run !== gen) return;
+        if (put?.status !== 204 || run !== gen) return;
         keys.set(frame, key);
         damaged.delete(key);
         fetched.set(key, Promise.resolve(file));
@@ -147,19 +149,22 @@ export function baker(
       if (n.frames >= fps / 2 && n.slow > HEAVY * n.frames) heavy.add(second);
     },
     async show(at) {
+      const run = gen;
       const key = keys.get(at.frame);
       if (!key) return false;
       const dims = await sizeNow();
-      if (!dims) return false;
+      if (run !== gen || !dims) return false;
       // the next frames' files on their way while this one shows
       for (let k = 1; k <= AHEAD; k++) {
         const next = keys.get(at.frame + k);
         if (next) void fileOf(next);
       }
       const file = await fileOf(key);
+      if (run !== gen) return false;
       fetched.delete(key);
       if (file) {
-        const a = await ask({ op: 'show', name: `${key}.rgba.z`, ...dims }, file);
+        const a = await ask({ op: 'show', name: `${key}.rgba.z`, ...dims }, file, () => run === gen);
+        if (run !== gen) return false;
         if (!(a.answer as { miss?: string; error?: string } | null)?.miss && !(a.answer as { error?: string } | null)?.error) return true;
       }
       // gone, or damaged: drawn, and baked again

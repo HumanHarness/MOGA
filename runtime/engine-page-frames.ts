@@ -84,8 +84,8 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
       const enc = await ask({ op: 'encodePage', name: file, width: px.width }, px.rgba);
       if (!enc.bytes || signal?.aborted || at !== epoch) return false;
       const res = await fetch(url(`/baked/pages/${file}`), { method: 'PUT', signal, body: enc.bytes as BufferSource }).catch(() => null);
-      if (res?.ok) absent.delete(name);
-      return !!res?.ok;
+      if (res?.status === 204) absent.delete(name);
+      return res?.status === 204;
     } catch {
       return false;
     } finally {

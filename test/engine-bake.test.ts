@@ -209,3 +209,81 @@ test('a readback with an owed page never fills the composition cache, even when 
   assert.equal(await b.show({ frame: 0, rate }), false);
   b.stop();
 });
+
+test('a stopped or replaced preview cannot show a late file, and the next playback still hits', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+  });
+  const at = { frame: 0, rate: { num: 1, den: 1 } };
+  for (const cancel of ['stop', 'forget'] as const) {
+    let resume!: () => void, started!: () => void;
+    const gate = new Promise<void>((r) => {
+      resume = r;
+    });
+    const pending = new Promise<void>((r) => {
+      started = r;
+    });
+    let reads = 0,
+      shows = 0;
+    globalThis.fetch = async (u) => {
+      if (String(u).includes('stamp')) return Response.json({ stamp: 's' });
+      if (++reads === 2) {
+        started();
+        await gate;
+      }
+      return new Response(new Uint8Array([1]));
+    };
+    const b = baker(
+      async (q) => {
+        if (q.op === 'meta') return { answer: { width: 1, height: 1 } };
+        if (q.op === 'key') return { answer: { key: 'a'.repeat(32) } };
+        if (q.op === 'show') shows++;
+        return { answer: {} };
+      },
+      async () => {
+        throw Error('unexpected capture');
+      },
+      'http://localhost/',
+      'web-preview-v1:',
+    );
+    const warm = async () => {
+      b.played(0, at.rate, 1, true);
+      b.rest(0, at.rate);
+      await sleep(900);
+    };
+    await warm();
+    assert.equal(await b.show(at), true);
+    const late = b.show(at);
+    await pending;
+    b[cancel]();
+    resume();
+    assert.equal(await late, false);
+    assert.equal(shows, 1);
+    if (cancel === 'forget') await warm();
+    assert.equal(await b.show(at), true);
+    assert.equal(shows, 2);
+    b.forget();
+  }
+});
+
+test('a GET-like 200 carrying previous bytes cannot acknowledge a write', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+  });
+  const { b } = world();
+  const read = globalThis.fetch;
+  let attempts = 0;
+  globalThis.fetch = async (u, init) => {
+    if (init?.method !== 'PUT') return read(u, init);
+    attempts++;
+    return new Response(new Uint8Array([9]), { status: 200 });
+  };
+  b.played(0, rate, 10, true);
+  b.rest(0, rate);
+  await sleep(900);
+  assert.equal(attempts, 1);
+  assert.equal(await b.show({ frame: 0, rate }), false);
+  b.forget();
+});

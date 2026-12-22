@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import type { Page } from 'playwright';
+import { encodeFrame } from '../ops/preview-rgba.ts';
 import { launchChromium } from './web-chromium.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -139,4 +140,43 @@ test('baked frames stay in browser storage, before and after a reload', { timeou
   assert.notEqual(short[4], 4095);
   assert.deepEqual(await frames(page), first);
   assert.deepEqual(errors, []);
+});
+
+test('a confirmed project write replaces an old file in both caches across a cold reload', { timeout: 180_000 }, async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const open = async () => {
+    await page.goto(base);
+    await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  };
+  await open();
+  const expected: Record<string, number[]> = {};
+  for (const [i, kind] of ['engine', 'pages'].entries()) {
+    const file = (i + 2).toString().repeat(32) + '.rgba.z';
+    const path = '/baked/' + kind + '/' + file;
+    const old = [...(await encodeFrame(file, Buffer.alloc(4096, 7), 32))];
+    const fresh = [...(await encodeFrame(file, Buffer.alloc(4096, 8), 32))];
+    expected[path] = fresh;
+    const result = await page.evaluate(
+      async ({ path, old, fresh }) => {
+        const put = async (body: number[]) => (await fetch(path, { method: 'PUT', headers: { 'x-moga-frame': 'confirm' }, body: new Uint8Array(body) })).status;
+        const a = await put(old);
+        const stale = await fetch(path, { cache: 'no-store' });
+        const b = await put(fresh);
+        const bad = await put(old.slice(0, -1));
+        return [a, stale.status, [...new Uint8Array(await stale.arrayBuffer())], b, bad];
+      },
+      { path, old, fresh },
+    );
+    assert.deepEqual(result, [204, 200, old, 204, 507]);
+  }
+  await page.goto('about:blank');
+  await open();
+  for (const [path, bytes] of Object.entries(expected)) {
+    const read = await page.evaluate(async (p) => {
+      const r = await fetch(p, { cache: 'no-store' });
+      return [r.status, [...new Uint8Array(await r.arrayBuffer())]];
+    }, path);
+    assert.deepEqual(read, [200, bytes]);
+  }
 });

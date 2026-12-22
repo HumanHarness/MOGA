@@ -55,7 +55,7 @@ export function withShim(html: string, shim: string, href: string): string {
 export const pageUrl =
   (base = '/') =>
   (src: string) =>
-    /^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL(base, location.href)).href;
+    /^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL(base, document.baseURI)).href;
 
 // A package never receives the stage origin. Only the pinned, self-contained device
 // page is eligible. Send clock commands through a private port, without a URL resolver.
@@ -264,7 +264,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         isolated(captureDocument(html, shim, nonce), nonce);
         return;
       }
-      if (device || !drawsPages()) throw new Error(unsupported);
+      if (device || window.origin === 'null' || !drawsPages()) throw new Error(unsupported);
       const loaded = new Promise<void>((resolve, reject) => {
         controller.signal.addEventListener('abort', () => reject(new Error('closed')), { once: true });
         iframe.addEventListener('load', () => resolve(), { once: true });

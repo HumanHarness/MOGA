@@ -3,7 +3,7 @@ import { mediaColour, showingOriginal } from './media-colour';
 import { proxyFeedback } from './proxy-demand';
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import { base, inAppStage, rpc, WEB, type Region } from '../api';
-import { answerAsk, handsDoc, referenceFiles, stageDocument } from './stage-asks';
+import { answerAsk, answerFrame, handsDoc, referenceFiles, stageDocument } from './stage-asks';
 import { activeTab, asset, composition, lang, reference, mode, playhead, playing, timeline, duration, tell, tellError } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { previewMotion, previewScale } from './preview-quality';
@@ -50,6 +50,7 @@ export const st = perScope(() => ({
   handed: new Map<string, string>(),
   loadAt: 0,
   loadSeq: 0,
+  frameHost: null as { server: string; seq: number; view: WebViewRef } | null,
   observedInputs: undefined as string | null | undefined,
   loadKey: '',
   drawnKey: '',
@@ -252,6 +253,7 @@ export const stageSrc = () => inAppStage(base());
 export function attachStage(web: WebViewRef | null) {
   const own = st();
   if (!web || web === own.web) return;
+  own.frameHost = null;
   own.web = web;
   own.helloAt = 0;
   own.startedAt = now();
@@ -262,6 +264,7 @@ export function attachStage(web: WebViewRef | null) {
 export function releaseStage(web: WebViewRef | null) {
   const own = st();
   if (!web || own.web !== web) return;
+  own.frameHost = null;
   own.web = null;
   own.helloAt = 0;
   forget();
@@ -272,6 +275,7 @@ export function detachStage() {
   playing.set(false);
   stopStageSound();
   clearTimeout(own.slowTimer);
+  own.frameHost = null;
   own.web = null;
   own.helloAt = 0;
   forget();
@@ -550,7 +554,14 @@ export function onMessage(data: string, source?: WebViewRef | null) {
     tick('playhead.follow');
     playhead.set(t);
   } else if (m.type === 'sound') onStageSound(fromHere(m as SoundMsg));
-  else if (m.type === 'fetch') answerAsk(m as { id?: number; url?: string; range?: string }, post);
+  else if (m.type === 'keepFrame' && WEB && source) {
+    const own = st(),
+      host = own.frameHost;
+    if (!host || source !== host.view || host.server !== base() || host.seq !== m.seq || host.seq !== own.loadSeq) return;
+    answerFrame(m as unknown as { id: number; url: string; data: string }, host.server, (response) => {
+      if (own.frameHost === host && own.loadSeq === host.seq) source.postMessage(JSON.stringify(response));
+    });
+  } else if (m.type === 'fetch') answerAsk(m as { id?: number; url?: string; range?: string }, post);
   else if (m.type === 'beat') {
     // the stage's heartbeat while it plays (runtime/host.ts): a start or a clock that stopped is noted once
     const b = m as unknown as { phase: string; ms: number; step: number };
@@ -611,6 +622,8 @@ export function load() {
     // posted earlier would reach whatever page the web view still holds, such as the DOM stage on its way out while the
     // engine's page for a TSX file is fetched. The page's hello loads again.
     if (seq !== own.loadSeq || !own.helloAt) return;
+    own.frameHost =
+      WEB && own.web && asksItself() && 'tsx' in m && !('package' in m) && !reference() && base() === server ? { server, seq, view: own.web } : null;
     post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuneForLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();

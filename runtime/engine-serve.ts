@@ -91,8 +91,9 @@ export async function serveEngine(
   // one request at a time: the engine is borrowed for the whole of each, a read back included
   let queue: Promise<unknown> = Promise.resolve();
   let pageEpoch = 0;
-  const ask = (req: Ask, bytes?: Uint8Array): Promise<Answered> => {
+  const ask = (req: Ask, bytes?: Uint8Array, current?: () => boolean): Promise<Answered> => {
     const run = queue.then(async () => {
+      if (current && !current()) return { answer: { miss: 'superseded' } };
       if (req.op === 'load' || req.op === 'tune' || req.op === 'shown') engine.resetPages?.(!!target && opts.pages === 'canvas' && !req.market);
       const a = await engine.handle(JSON.stringify(req), bytes);
       return {
@@ -314,11 +315,26 @@ export async function serveEngine(
   };
   /** Reads `req` back once every clip frame and page it shows has come: what an export and a check do. */
   const exactly = async (req: Ask, signal?: AbortSignal): Promise<Answered> => {
+    const epoch = pageEpoch;
+    let required: PageWanted[] | undefined;
     for (let i = 0; ; i++) {
       signal?.throwIfAborted();
       const a = await media.exact(req);
       signal?.throwIfAborted();
-      const owed = ((a.answer as { pages?: PageWanted[] } | null)?.pages ?? []).filter((p) => p.owed);
+      const pages = (a.answer as { pages?: PageWanted[] } | null)?.pages ?? [];
+      if (epoch !== pageEpoch) throw new Error('page generation changed');
+      if (opts.pages === 'canvas') {
+        required ??= pages;
+        if (
+          pages.length !== required.length ||
+          pages.some((p, i) => {
+            const w = required![i]!;
+            return typeof p.owed !== 'boolean' || p.frame !== w.frame || p.key !== w.key || p.width !== w.width || p.height !== w.height;
+          })
+        )
+          throw new Error('page receipt changed');
+      }
+      const owed = pages.filter((p) => p.owed);
       if (!owed.length) return a;
       if (i >= 20) throw new Error('page capture did not settle');
       const came = await bring(owed, 20_000, signal);
@@ -326,7 +342,11 @@ export async function serveEngine(
         await new Promise((r) => setTimeout(r, 1000));
         continue;
       }
-      if (!came.length) throw new Error('page capture incomplete');
+      if (
+        !came.length ||
+        (opts.pages === 'canvas' && (came.length !== owed.length || owed.some((w) => !came.some((d) => d.key === w.key && d.frame === w.frame))))
+      )
+        throw new Error('page capture incomplete');
     }
   };
   let playing = 0;
@@ -446,8 +466,11 @@ export async function serveEngine(
           const skipped = drawn < 0 ? 0 : Math.max(0, frame - drawn - 1);
           drawn = shown = frame;
           const at: At = { frame, rate };
-          if (!(await bake?.show(at))) {
+          const hit = !market && (await bake?.show(at));
+          if (run !== playing) return;
+          if (!hit) {
             const a = await draw(at);
+            if (run !== playing) return;
             const owed = ((a.answer as { pages?: PageWanted[] } | null)?.pages ?? []).some((p) => p.owed);
             bake?.played(frame, rate, skipped, owed);
           } else bake?.played(frame, rate, skipped, false);
@@ -455,8 +478,10 @@ export async function serveEngine(
           if (frame >= last) {
             playing++;
             playingNow = false;
-            bake?.rest(frame, rate);
-            pageBake?.from(frame, rate);
+            if (!market) {
+              bake?.rest(frame, rate);
+              pageBake?.from(frame, rate);
+            }
             return emit({ moga: 'ended', playId, frame });
           }
           const boxes = follow.length ? (await ask({ op: 'boxes', at, ids: follow })).answer : undefined;
@@ -471,7 +496,7 @@ export async function serveEngine(
   const pause = () => {
     playing++;
     playingNow = false;
-    if (restRate) {
+    if (restRate && !market) {
       bake?.rest(shown, restRate);
       pageBake?.from(shown, restRate);
     }
@@ -507,7 +532,13 @@ export async function serveEngine(
       }
       // what frames draw changes: what the bake knew of them goes
       if (req.op === 'load' || req.op === 'tune' || req.op === 'shown') {
-        if (market) lastAt = null;
+        if (req.op === 'load') {
+          playing++;
+          playingNow = false;
+          restRate = null;
+          market = req.market === true;
+        }
+        lastAt = null;
         bake?.forget();
         fromDisk = [];
         pageEpoch++;

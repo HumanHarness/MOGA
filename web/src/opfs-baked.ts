@@ -46,3 +46,22 @@ export async function writeWithFrameEviction(
     return false;
   }
 }
+
+/** The existing MOG2 envelope binds its payload to a cache filename. Check it
+ * before replacing any earlier file, including chunk count, boundaries and magic. */
+export async function validFrame(name: string, bytes: Uint8Array) {
+  if (bytes.length < 40 || bytes.length > 64 * 1024 * 1024) return false;
+  const d = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const n = d.getUint32(28, true);
+  if (d.getUint32(0) !== 0x4d4f4732 || !n || n > 8 || d.getUint32(24, true) > 1 || 32 + 4 * n >= bytes.length) return false;
+  let offset = 32 + 4 * n;
+  for (let i = 0; i < n; i++) {
+    const size = d.getUint32(32 + i * 4, true);
+    if (size < 4 || offset + size > bytes.length || d.getUint32(offset) !== 0x28b52ffd) return false;
+    offset += size;
+  }
+  if (offset !== bytes.length) return false;
+  const h = await (await import('hash-wasm')).createXXHash128();
+  const digest = h.init().update(name).update(bytes.subarray(20)).digest('binary');
+  return digest.every((b, i) => b === bytes[4 + i]);
+}

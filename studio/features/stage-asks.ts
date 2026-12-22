@@ -62,3 +62,36 @@ export async function filesFor(
   );
   return Object.fromEntries(read);
 }
+
+/** Only the mounted Web Studio project preview calls this. Marketplace frames
+ * have only their existing read handler. Never forward a method or project URL. */
+let inFlight = 0;
+export function answerFrame(m: { id: number; url: string; data: string }, server: string, post: (m: object) => void) {
+  if (!Number.isSafeInteger(m.id)) return;
+  const reply = (status: number) => post({ type: 'fetched', id: m.id, status });
+  if (
+    typeof m.url !== 'string' ||
+    !/^baked\/(engine|pages)\/[0-9a-f]{32}\.rgba\.z$/.test(m.url) ||
+    typeof m.data !== 'string' ||
+    m.data.length > Math.ceil((64 * 1024 * 1024) / 3) * 4
+  )
+    return reply(403);
+  if (inFlight >= 4) return reply(429);
+  try {
+    const data = atob(m.data);
+    if (data.length < 32 || data.length > 64 * 1024 * 1024 || !data.startsWith('MOG2')) return reply(400);
+    const bytes = Uint8Array.from(data, (c) => c.charCodeAt(0));
+    const pending = fetch(`${server}/${m.url}`, { method: 'PUT', body: bytes, headers: { 'x-moga-frame': 'confirm' }, redirect: 'error' });
+    inFlight++;
+    void pending
+      .then(
+        (r) => reply(r.status === 204 ? 204 : 507),
+        () => reply(502),
+      )
+      .finally(() => {
+        inFlight--;
+      });
+  } catch {
+    reply(400);
+  }
+}

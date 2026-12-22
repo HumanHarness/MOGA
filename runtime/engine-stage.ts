@@ -23,7 +23,7 @@ import { pickAnswer, pointUnder, type Under } from '../core/pick-under.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
 import { colourChanges, configChange, workingChange, type ColourBundle } from './engine-colours.ts';
 import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type PlayEvent, type Rate } from './engine-client.ts';
-import { answered, askApp, askVia } from './app-fetch.ts';
+import { answered, askApp, askVia, keepFrame } from './app-fetch.ts';
 import { stageStyles, sourceChars, coversSource } from './stage-fonts.ts';
 import { stageEngine } from './stage-engine-wasm.ts';
 import { reachedServer, served } from './footage.ts';
@@ -113,6 +113,7 @@ function applyView(m: Msg) {
 }
 
 /** The project's root, where the page's ../ paths lead (the page is <root>/runtime/engine-stage.html). */
+let cacheSeq: number | undefined;
 const projectRoot = new URL('../', document.baseURI).href;
 // A sandboxed srcdoc has no origin even with a local MOGA server drawing its HTML pages.
 if (new URL(document.baseURI).searchParams.get('served') === '1') reachedServer();
@@ -131,9 +132,18 @@ if (!served()) {
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
     if (input instanceof URL && !init && url.pathname.endsWith('/moga_gpu_bg.wasm')) return stageEngine(url, own);
-    if (!ofProject(url)) return own(input, init);
+    // Page and composition caches use origin-relative URLs. Send them back through
+    // this preview's project even when its base includes /p/<id>/.
+    const cache = url.origin === new URL(projectRoot).origin && /^\/(?:baked\/|api\/(?:baked-stamp|page-folder|pages-kept)$)/.test(url.pathname);
+    if (!cache && !ofProject(url)) return own(input, init);
+    const relative = cache ? url.pathname.slice(1) + url.search : url.href.slice(projectRoot.length);
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    if (method !== 'GET') {
+      if (method === 'PUT' && init?.body instanceof Uint8Array && !shown?.package && cacheSeq !== undefined) return keepFrame(relative, init.body, cacheSeq);
+      return Promise.resolve(new Response(null, { status: 403 }));
+    }
     const range = new Headers(input instanceof Request ? input.headers : init?.headers).get('range');
-    return askApp(url.href.slice(projectRoot.length), range ? { headers: { range } } : undefined);
+    return askApp(relative, range ? { headers: { range } } : undefined);
   };
 }
 if (!served() || window.origin === 'null') {
@@ -232,7 +242,7 @@ async function boot(): Promise<EngineClient> {
     page: window.origin === 'null' || new URLSearchParams(location.search).has('page'),
     // where there is no MOGA to ask (the web version), there is no page server either: this browser draws the <Html>
     // pages itself, with HTML-in-Canvas, or says it cannot
-    ...(served() ? {} : { pages: 'canvas' as const }),
+    ...(served() ? {} : { pages: 'canvas' as const, pageBase: new URL('project/', projectRoot).href }),
   }).then((e) => (ready = e));
   engine.catch(() => (engine = null));
   return engine;
@@ -462,6 +472,7 @@ const comparison = comparisonSound(
   ),
 );
 async function load(m: Msg) {
+  cacheSeq = undefined;
   comparison.load();
   const gen = ++loadGen;
   tuning = true;
@@ -497,6 +508,7 @@ async function load(m: Msg) {
   owners = got.pickable ?? {};
   duration = meta.duration;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'draw' });
+  if (gen === loadGen && !m.package) cacheSeq = m.seq;
   const drawnTime = t;
   // A second drag may already be underway by the time the previous write loads.
   await drawLatest(e, gen, loading);
@@ -719,6 +731,7 @@ async function handle(m: Msg) {
 }
 
 addEventListener('message', (e) => {
+  if (e.source && e.source !== parent) return;
   if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
   let m: Msg;
   try {
