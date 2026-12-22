@@ -337,6 +337,7 @@ test/page-frames.test.ts
 test/pages-relay.test.ts
 test/panel-events.test.ts
 test/panel-handoff.test.ts
+test/panel-landings.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts

@@ -19,7 +19,7 @@
 (*                                                                         *)
 (* Code: studio/features/held-timing.ts (moveHeld, placeOf),               *)
 (* timeline-rows.ts (carried, landWithRows). test/panel-handoff.test.ts    *)
-(* runs them through these orders.                                         *)
+(* and test/panel-landings.test.ts run them through these orders.          *)
 (***************************************************************************)
 EXTENDS Naturals
 
