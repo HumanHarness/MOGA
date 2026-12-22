@@ -219,6 +219,44 @@ here), and an agent is told at the start which of the two it is on and what is n
 fails. A project in a folder that is also in a room can be changed from both sides; which change stands is
 `sync.md`'s, with the serve as this device's one copy ([§9](#sync)).
 
+**One server on a device** (direction confirmed 2026-12-23). The serve is the backend and the MCP server at once:
+it already speaks MCP over HTTP (`/p/<id>/mcp`, [§6](#sessions)). `moga mcp` is not a second server. It is a pipe
+from an agent's standard input and output to the serve, for an agent that is set up with a command, and it is what
+finds or starts the serve so that nobody has to. An agent that speaks MCP over HTTP may connect to the serve
+directly, with the address and the secret of [§5](#door); it reaches the same serve and the same tools.
+
+The pipe stays in the CLI, in TypeScript: it is what `npx` already gives every agent, and a program of its own in
+another language would have to be built and shipped for each system to save a start that happens once for each
+agent. What keeps it light is what it loads, not what it is written in: **it loads no operation, no renderer and
+no engine**, only the reading of `serve.json`, the channel and the copying of messages, and a check
+(`test/agent-surface.test.ts` is the place) fails when the forwarder's entry reaches `ops/`. How much memory one
+holds and how long it takes to start **were not measured**. Any number of them use the one serve.
+
+**Which of the two ways an agent should take.** An agent with a machine of its own (a coding agent on this device,
+or in a sandbox where MOGA can be installed) works on a folder through a serve there, and its changes reach a
+cloud project by live sync: it can look at frames, because an engine is beside it. An agent with nowhere to
+install anything (a chat with a connector) has only the Hub's MCP server. `v0.3.0` has both
+(`hub/mcp-projects.ts` is in that tag); whether the second is used by anyone was not looked at.
+
+**Looking at a frame from the cloud's side: direction agreed 2026-12-23, not tried.** <a id="cloud-look"></a> The Hub has no means
+to draw (it runs in Workers; whether another product of the same provider could run the engine was not looked
+into), and an agent that cannot see what it made cannot judge it. So a look is **drawn by a device that has the
+project open**, and the Hub only carries it:
+
+1. the agent asks the Hub for a frame (`look`, by the name and schema the serve's has);
+2. the Hub puts the ask into the project's room;
+3. one open copy, the desktop app or the web app in a browser, draws the frame with its own engine and sends the
+   picture back through the room;
+4. the Hub answers the agent with it. With no copy open it answers so, with the link `open_in_moga` gives, and
+   does not fail.
+
+Only a look: a still, answered in seconds. A render of a span and an export stay what a person starts on their own
+device. Of several copies open, the desktop app answers before a browser, and the asking person's own before
+another's. A drawing service in the cloud, if one is ever wanted for when no device is open, would be one more
+copy answering the same ask, so this does not have to change for it. **Not known, and each decides whether this
+works at all**: whether the browser built into a chat app runs the web engine (it needs WebGPU); whether a tab
+that is not in front still draws in time; how long such a client waits for a tool's answer.
+
 ## 5. Who may connect, and versions
 
 <a id="door"></a>
