@@ -747,6 +747,11 @@ impl Renderer {
         self.layer_cache.keys.clone()
     }
 
+    /// What lets those layers go from another thread while this renderer draws nothing.
+    pub fn layer_shed(&self) -> crate::layer_cache::LayerShed {
+        self.layer_cache.shed()
+    }
+
     /// The room steady elements' sampled items take in this renderer's ledger.
     pub(crate) fn steady_room(&self) -> std::sync::Arc<crate::layer_cache::SteadyRoom> {
         self.layer_cache.steady.clone()
@@ -1274,8 +1279,7 @@ impl Renderer {
                     }
                     let kept = cached
                         .filter(|h| h.reuse)
-                        .and_then(|h| self.layer_cache.touch(h.key, self.frame))
-                        .map(|k| (k.size, k.origin, k.area));
+                        .and_then(|h| self.layer_cache.touch(h.key, self.frame));
                     open.push(Open {
                         opacity_only: cached.is_none()
                             && blend_space.is_none()
@@ -1673,11 +1677,11 @@ impl Renderer {
             })
             .collect();
 
-        let cache = &self.layer_cache;
+        let cache = self.layer_cache.open();
         let surface = |i: usize| match targets[i].cached {
             Some(h) if h.reuse => {
                 &cache
-                    .get(h.key)
+                    .get(&h.key)
                     .expect("kept until the frame is drawn")
                     .surface
             }
@@ -1838,6 +1842,7 @@ impl Renderer {
             rp.draw(0..3, 0..1);
         }
         self.queue.submit([enc.finish()]);
+        drop(cache);
         // the steady elements' layers drawn this frame are kept, as their textures were drawn; then those drawn longest ago give
         // way to the frame cache and the budget
         for (target, key, area) in keeping {

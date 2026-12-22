@@ -175,6 +175,7 @@ test/frame-gesture.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
 test/frame-rpc.test.ts
+test/frame-supply-monkey.test.ts
 test/geometry-queries.test.ts
 test/gpu-ax-cases.test.ts
 test/gpu-ax.test.ts
@@ -294,8 +295,11 @@ test/media-input-space.test.ts
 test/media-later.test.ts
 test/media-machine.test.ts
 test/media-packages.test.ts
+test/media-place.test.ts
 test/media-state.test.ts
+test/media-want.test.ts
 test/memo.test.ts
+test/memory-borrow.test.ts
 test/memory-lease.test.ts
 test/memory-ledger.test.ts
 test/memory.test.ts

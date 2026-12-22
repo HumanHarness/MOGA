@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ffmpeg } from './ffmpeg.ts';
+import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
 
 /** The golden for a frame the stage painted as `<name>.png`, in `dir`: the PNG one when the project still has it,
  * otherwise the WebP one (which may not exist yet). */
@@ -18,7 +18,7 @@ export function goldenPath(dir: string, frame: string): string {
 export function writeGolden(frame: string, to: string): void {
   fs.mkdirSync(path.dirname(to), { recursive: true });
   if (!to.endsWith('.webp')) return fs.copyFileSync(frame, to);
-  const r = spawnSync(ffmpeg(), ['-nostdin', '-v', 'error', '-y', '-i', frame, '-c:v', 'libwebp', '-lossless', '1', '-compression_level', '6', to]);
+  const r = ffmpegSync(ffmpeg(), ['-nostdin', '-v', 'error', '-y', '-i', frame, '-c:v', 'libwebp', '-lossless', '1', '-compression_level', '6', to]);
   if (r.status === 0) return;
   const err = String(r.stderr).trim();
   if (!/Unknown encoder 'libwebp'/.test(err)) throw new Error(`golden ${to}: ffmpeg could not write it: ${err}`);
@@ -41,9 +41,9 @@ export function readGolden(
     const g = png.read(fs.readFileSync(file));
     return g.width === width && g.height === height ? g.data : null;
   }
-  const r = spawnSync(ffmpeg(), ['-nostdin', '-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 30 });
+  const r = ffmpegSync(ffmpeg(), ['-nostdin', '-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 30 });
   if (r.status !== 0) throw new Error(`golden ${file}: ffmpeg could not read it: ${String(r.stderr).trim()}`);
-  const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' });
+  const probe = ffmpegSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' });
   const [w, h] = probe.stdout.trim().split(',').map(Number);
   return w === width && h === height && r.stdout.length === width * height * 4 ? r.stdout : null;
 }
