@@ -1,4 +1,4 @@
-// The Studio says when the browser cannot play a clip or draw an <Html> page (features/stage-page.ts), light and dark,
+// The Studio says when the browser cannot play a clip draw an <Html> page or find a file it names (features/stage-page.ts), light and dark,
 // in Chinese and English. nsh test --target web test/unplayable-notice.test.tsx
 import { open, test } from 'nsh/test';
 
@@ -16,4 +16,7 @@ for (const locale of ['zh-CN', 'en'] as const)
       await app.keyboard.press('f6');
       await app.wait(400);
       await app.screenshot(out(`unplayable-html-${locale}-${colorScheme}`));
+      await app.keyboard.press('f8');
+      await app.wait(400);
+      await app.screenshot(out(`unplayable-missing-${locale}-${colorScheme}`));
     });
