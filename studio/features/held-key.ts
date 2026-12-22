@@ -12,7 +12,7 @@ import { colorOf, tokenList } from './choices';
 import { tokenMap } from './curve-maths';
 import { tsxParamAt } from './tsx-sample';
 import { nowOf } from './param-now';
-import { keyParams } from './timeline-rows';
+import { keyParams, valuesNow } from './timeline-rows';
 import { errorWords } from './error-words';
 
 /** What each key row draws while its value is held, by `element:name`. */
@@ -37,7 +37,8 @@ export function valueAt(p: ElementParams, name: string, t: number, tsx = false):
 /** The frame-exact moment of `t` (composition seconds) from the element's start. */
 const local = (p: ElementParams, t: number) => Math.round((t - p.start) * p.fps) / p.fps;
 
-export function keyAdapter(composition: string, element: string, name: string, at: () => number, tsx = false): Adapter {
+/** `at`: the moment it is written at, on the composition's clock (none: it is not written). */
+export function keyAdapter(composition: string, element: string, name: string, at: () => number | undefined, tsx = false): Adapter {
   const w = here();
   const k = `${element}:${name}`;
   const undraft = () => {
@@ -49,20 +50,27 @@ export function keyAdapter(composition: string, element: string, name: string, a
     key: `timeline-key:${k}`,
     doc: () => {
       const p = untracked(keyParams)[element];
-      return p ? valueAt(p, name, at(), tsx) : undefined;
+      const t = at();
+      return p && t !== undefined ? valueAt(p, name, t, tsx) : undefined;
     },
     draw: (v) => {
       keyDraft.set({ ...untracked(keyDraft), [k]: v });
       const x = untracked(keyParams)[element]?.params.find((o) => o.name === name);
       return x ? [element, x.prop, v] : null;
     },
-    write: (v) => {
-      const p = untracked(keyParams)[element];
-      const keyed = !!p?.params.find((o) => o.name === name)?.stops?.length;
-      return rpc('set_param', { composition, element, name, value: v, ...(keyed && p ? { t: local(p, at()) } : {}) }, w).then(
-        () => true,
-        (e: unknown) => (w.run(() => tell(errorWords(e))), false),
-      );
+    write: async (v) => {
+      const t = at();
+      if (t === undefined) return false;
+      try {
+        // gone since another clip's move may have changed them (timeline-rows.ts): read first, never written at a guess
+        const p = untracked(keyParams)[element] ?? (await valuesNow(composition, element, w));
+        const keyed = !!p.params.find((o) => o.name === name)?.stops?.length;
+        await rpc('set_param', { composition, element, name, value: v, ...(keyed ? { t: local(p, t) } : {}) }, w);
+        return true;
+      } catch (e) {
+        w.run(() => tell(errorWords(e)));
+        return false;
+      }
     },
     // the row keeps the value until it has read it back
     refresh,

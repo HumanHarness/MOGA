@@ -363,7 +363,9 @@ export function CurvePanel(props: { src: CurveSource }) {
       return;
     }
     if (!gesture) return frozen.set(null);
-    void gesture.commit();
+    // its keyframes may be at other times once their values are gone (timeline-rows.ts)
+    if (c) void gesture.commit();
+    else gesture.cancel();
     gesture = undefined;
   };
   const hover = (x: number, y: number) => {

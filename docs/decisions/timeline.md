@@ -249,7 +249,10 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   do). The window knows which clips it moved, and what they hold: one with no duration written ends at the film's end
   wherever it starts, so its row alone looks trimmed. A move on tracks that inserts, overwrites or ripples also moves,
   trims or cuts other clips, which their rows do not tell apart: from its letting go until it landed, rows are shown
-  together with the values, the clip staying where it was let go, for two seconds at most. Modelled in
+  together with the values, the clip staying where it was let go, for two seconds at most. After that, or
+  when a read fails, the rows show without them: the moved clip's keyframes go with it, and those of every other clip
+  not read are taken away, with their picks, until they are. A value set on one meanwhile is written only once the move
+  landed and its keyframes' times have been read, never at a time worked out from where they were. Modelled in
   `formal/timeline-held/MoveHandover.tla`.
 - **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.

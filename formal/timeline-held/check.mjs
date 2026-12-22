@@ -49,6 +49,8 @@ const EXPECT = process.env.ONLY
       OtherByStart: 'OtherTogether violated',
       // rows read before the answer have the move too
       WaitForAnswer: 'OtherTogether violated',
+      // the wait over without the values, the other clip's keyframes stay on, taken for a trimmed one's
+      LateKept: 'OtherTogether violated',
     };
 
 const HANDOVER = [
@@ -62,6 +64,7 @@ const HANDOVER = [
   'OtherByEnd',
   'OtherByStart',
   'WaitForAnswer',
+  'LateKept',
 ];
 /** The model of a config, where it is not TimelineHeld. */
 const MODEL = {
