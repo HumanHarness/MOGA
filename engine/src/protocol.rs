@@ -72,21 +72,25 @@
 //!   { op: "baked", name, size } + a baked frame's file → {} + its `size` bytes of RGBA (crate::baked: MOG2 or the
 //!                                              layouts before it), or { miss: "corrupt" | "unreadable" }: the host drops
 //!                                              that file and bakes it again
-//!   { op: "key", at, stamp }                   → { key }: the name a baked copy of frame `at` is kept under, 32 hex
+//!   { op: "key", at, stamp }                   → { key, pages: { src: hash } }: the name a baked copy of frame `at` is kept under, 32 hex
 //!                                              digits of an XXH3-128 over the engine's version, everything the frame
 //!                                              draws and `stamp`, the host's word for the project's files (their
-//!                                              revision); a frame whose key is kept draws as that file does
+//!                                              revision); a frame whose key is kept draws as that file does.
+//!                                              `pages`: the `<Html>` pages it shows, each with its folder's hash, which
+//!                                              the key covers; `{ unhashed: [src] }` and no key while one has none
+//!                                              (`pageFolders`; an http(s) page never has)
 //!   { op: "encode", name, width } + RGBA → {} + the frame as a baked file named `name` (MOG2, crate::baked::encode)
 //!   { op: "show", name, width, height } + a baked frame's file → `draw`'s answer: those pixels drawn and shown in
 //!                                              place of a frame (a stretch played from its bake), or `{ miss }` as
 //!                                              `baked` answers it
 //!   { op: "pageFolders", folders: { src: hash } } → {}: each `<Html>` page folder's XXH3-128 (hex, as
-//!                                              crate::outside::folder_hash makes it), so `wants` can name page frames
+//!                                              crate::outside::folder_hash makes it), so `wants` can name page frames;
+//!                                              null: none now. A page whose files changed is owed its frames again
 //!   { op: "outsideKept", key, frame, name, width, height } + a kept page frame's file → {} with that frame handed in
 //!                                              as the page's, or `{ miss }` when the file does not decode
 //!   { op: "encodePage", name, width } + straight RGBA → {} + the page frame as a kept file (premultiplied, MOG2)
-//!   { op: "pageBake", at, count }              → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
-//!                                              (at most PAGE_BAKE_MOST), as an export asks for them, named, once each;
+//!   { op: "pageBake", at, count, preview? }    → { pages: [wanted], unhashed: [src] }: the page frames of `count` frames from `at`
+//!                                              (at most PAGE_BAKE_MOST), named once each in the requested mode (default export);
 //!                                              laid out only, for a host baking `<Html>` elements ahead of the playhead;
 //!                                              `unhashed`: pages whose folders it should hash first (`pageFolders`);
 //!                                              `none: true` when the composition has no `<Html>` element at all
@@ -133,11 +137,18 @@ const PAGE_BAKE_MOST: u32 = 120;
 
 /// What a baked frame's key covers beyond the frame: raise it when the same frame would draw differently (a change
 /// to the renderer's output), so frames baked before are not shown for it.
-const KEY_VERSION: &str = "moga-baked-frame-1";
+const KEY_VERSION: &str = "moga-baked-frame-2";
 
 /// The key a baked copy of `frame` is kept under (`key`): everything it draws, the engine that draws it and the host's
 /// stamp for the project's files, which a frame names but does not hold (a clip, a picture, a page, a face).
-pub fn frame_key(frame: &Frame, stamp: &str, working: &crate::colour::Working) -> String {
+/// `pages`: each `<Html>` page it shows with its folder's hash, as a page can be anywhere in the project, out of the
+/// stamp's sight.
+pub fn frame_key(
+    frame: &Frame,
+    stamp: &str,
+    working: &crate::colour::Working,
+    pages: &std::collections::BTreeMap<String, u128>,
+) -> String {
     let mut h = xxhash_rust::xxh3::Xxh3Default::new();
     for part in [KEY_VERSION, env!("CARGO_PKG_VERSION"), stamp] {
         h.update(part.as_bytes());
@@ -147,6 +158,12 @@ pub fn frame_key(frame: &Frame, stamp: &str, working: &crate::colour::Working) -
     if !working.is_bt709() {
         h.update(format!("{:?}", working.from_bt709).as_bytes());
         h.update(&[0]);
+    }
+    for (src, folder) in pages {
+        h.update(b"page\0");
+        h.update(src.as_bytes());
+        h.update(&[0]);
+        h.update(&folder.to_le_bytes());
     }
     h.update(format!("{frame:?}").as_bytes());
     format!("{:032x}", h.digest128())
@@ -370,7 +387,7 @@ pub enum Request {
     /// The hash of each page's folder, by src, as the host read its files (crate::outside::folder_hash): 32 hex
     /// digits. From then on the pages a frame wants carry the names their frames are kept under.
     PageFolders {
-        folders: std::collections::HashMap<String, String>,
+        folders: std::collections::HashMap<String, Option<String>>,
     },
     /// A page's frame from where it was kept (out/baked/pages/<name>.rgba.z), in the bytes: shown as `outside` shows
     /// one drawn, or `{ miss }` for a file that does not read (the host drops it and draws the page).
@@ -388,10 +405,12 @@ pub enum Request {
         width: usize,
     },
     /// The page frames of `count` frames from `at` on, for a host baking `<Html>` elements whole ahead of the
-    /// playhead: each frame's pages as an export asks for them, named as they are kept, once each.
+    /// playhead: each frame's pages in the requested mode (export by default), named as they are kept, once each.
     PageBake {
         at: At,
         count: u32,
+        #[serde(default)]
+        preview: bool,
     },
 }
 
@@ -832,7 +851,27 @@ impl Session {
             }
             Request::Key { at, stamp } => {
                 let frame = self.frame_at(at)?;
-                json!({ "key": frame_key(&frame, &stamp, &self.painter.working) })
+                let mut pages = std::collections::BTreeMap::new();
+                let mut unhashed = std::collections::BTreeSet::new();
+                if has_pages(&self.comp()?.nodes) {
+                    let prims = self.painter.layout_only(&frame);
+                    let handed = self.handed.borrow();
+                    for job in &prims.outside {
+                        match handed.folder_of(&job.src) {
+                            Some(folder) => _ = pages.insert(job.src.clone(), folder),
+                            None => _ = unhashed.insert(job.src.clone()),
+                        }
+                    }
+                }
+                if !unhashed.is_empty() {
+                    return Ok(Step::Done(json!({ "unhashed": unhashed })));
+                }
+                let key = frame_key(&frame, &stamp, &self.painter.working, &pages);
+                let pages: std::collections::BTreeMap<_, _> = pages
+                    .into_iter()
+                    .map(|(src, f)| (src, format!("{f:032x}")))
+                    .collect();
+                json!({ "key": key, "pages": pages })
             }
             Request::Encode { name, width } => {
                 let px = bytes.ok_or("a frame to encode comes with its pixels")?;
@@ -899,8 +938,13 @@ impl Session {
             Request::PageFolders { folders } => {
                 let mut handed = self.handed.borrow_mut();
                 for (src, hex) in folders {
-                    let hash = u128::from_str_radix(&hex, 16)
-                        .map_err(|_| format!("pageFolders {src}: {hex} is not 32 hex digits"))?;
+                    let hash = hex
+                        .map(|hex| {
+                            u128::from_str_radix(&hex, 16).map_err(|_| {
+                                format!("pageFolders {src}: {hex} is not 32 hex digits")
+                            })
+                        })
+                        .transpose()?;
                     handed.folder(&src, hash);
                 }
                 json!({})
@@ -937,7 +981,7 @@ impl Session {
                     crate::baked::encode(&name, &px, width),
                 ));
             }
-            Request::PageBake { at, count } => {
+            Request::PageBake { at, count, preview } => {
                 // a composition with no `<Html>` element has no page frames anywhere: the host stops at once, and no
                 // frame is laid out for nothing
                 let comp = self.comp()?;
@@ -964,7 +1008,7 @@ impl Session {
                             unhashed.insert(job.src.clone());
                         }
                     }
-                    for w in handed.to_bake(&prims.outside) {
+                    for w in handed.to_bake(&prims.outside, !preview) {
                         if names.insert(w.names[0].clone()) {
                             pages.push(w);
                         }

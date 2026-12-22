@@ -115,7 +115,12 @@ export async function transcribe({ file, lang, hash, signal, progress, queued, p
     throw e;
   }
   leave = alongCores(leave);
-  if (!speech?.alive) speech = new SpeechProcess(runs);
+  try {
+    if (!speech?.alive) speech = new SpeechProcess(runs);
+  } catch (e) {
+    leave();
+    throw e;
+  }
   return speech.run(ask, { signal, leave, ...(progress ? { progress } : {}) });
 }
 
@@ -190,10 +195,10 @@ class SpeechProcess {
   take(program: string): SpeechProcess | undefined {
     kept = undefined;
     clearTimeout(this.timer);
-    this.letGo?.();
-    this.letGo = undefined;
     if (!this.alive) return;
     if (this.program !== program) return void this.stop();
+    this.letGo?.();
+    this.letGo = undefined;
     this.hold(true);
     return this;
   }
@@ -276,7 +281,7 @@ class SpeechProcess {
   /** Keeps the process a while for another file, as memory anything else may have back. */
   private keep() {
     if (!this.alive) return;
-    this.letGo = kept ? undefined : holdMemory(SPEECH_GIB, { class: 'later', giveBack: this.stop });
+    this.letGo = kept ? undefined : holdMemory(SPEECH_GIB, { class: 'later', giveBack: this.stop, ask: false });
     if (!this.letGo) return this.stop();
     keepOne(this);
     this.hold(false);
