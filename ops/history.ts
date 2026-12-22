@@ -16,6 +16,7 @@ import type { Project } from './project.ts';
 import { fileMemo, kept } from './memo.ts';
 import { guarded } from './disk-guard.ts';
 import { applyPlan, hasPending, recoverPlan, type Write } from './history-recovery.ts';
+import { coded } from '../core/error-code.ts';
 import { migrate } from '../core/migrate.ts';
 import {
   applyAll,
@@ -689,7 +690,7 @@ function take(p: Project, author: Author, op: 'undo' | 'redo') {
   checkpoint(p);
   const { done, undone, remote } = replay(p);
   const step = next(p, op === 'undo' ? done : undone, remote);
-  if (!step) throw new Error(`nothing to ${op}`);
+  if (!step) throw coded(op === 'undo' ? 'history/nothing_to_undo' : 'history/nothing_to_redo', {}, `nothing to ${op}`);
   const { original, plan } = step;
   const action = op === 'undo' ? { message: `撤回：${original.message}`, undoes: original.id } : { message: `重做：${original.message}`, redoes: original.id };
   return applyPlan(
@@ -698,7 +699,7 @@ function take(p: Project, author: Author, op: 'undo' | 'redo') {
     plan,
     () => {
       const result = record(p, { author, op, ...action });
-      if (!result) throw new Error(`nothing to ${op}`);
+      if (!result) throw coded(op === 'undo' ? 'history/nothing_to_undo' : 'history/nothing_to_redo', {}, `nothing to ${op}`);
       return result;
     },
   );
@@ -763,5 +764,7 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
  * (its files written, its commit not yet: an assignment's MCP server editing beside this one) as made outside MOGA or
  * as this agent's own, and that change's own commit would then find nothing left to record.
  */
-export const checkpointLocked = (p: Project): Promise<string> => exclusive(p, () => checkpoint(p));
-export const settleLocked = (p: Project, author: Author): Promise<Commit | null> => exclusive(p, () => settle(p, author));
+type RecordWrites = <T>(run: () => T) => T;
+export const checkpointLocked = (p: Project, write: RecordWrites = (run) => run()): Promise<string> => exclusive(p, () => write(() => checkpoint(p)));
+export const settleLocked = (p: Project, author: Author, write: RecordWrites = (run) => run()): Promise<Commit | null> =>
+  exclusive(p, () => write(() => settle(p, author)));

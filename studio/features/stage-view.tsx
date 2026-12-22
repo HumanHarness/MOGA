@@ -32,7 +32,7 @@ function WebStageView() {
       html={stageSrc() ? undefined : stageHtml()}
       baseUrl={`${base()}/runtime/${stagePage()}.html${SERVED ? '?served=1' : ''}`}
       scrollable={false}
-      onMessage={bind((e) => onMessage(e.data))}
+      onMessage={bind((e) => onMessage(e.data, mine))}
       class="absolute inset-0"
       testID="stage"
     />

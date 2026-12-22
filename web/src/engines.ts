@@ -4,6 +4,8 @@
 // called in the tab, with the names, descriptions and schemas the MCP server gives, and the file tools (read, write,
 // edit, ls, find, grep) over the project in browser storage; no bash, as a tab has no shell. Services a page cannot call
 // directly go through this site's relay (worker.ts).
+import type { captureEdits, acknowledgement } from './acknowledge.ts';
+import { Unconfirmed } from '../../core/unconfirmed.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
@@ -32,7 +34,12 @@ type Registry = {
   operations: { name: string; description: string; input: object; image?: boolean }[];
   run(name: string, input: unknown, ctx: Context): Promise<unknown>;
 };
-let bound: { registry: Registry; ctx: (projectDir?: string) => Context } | null = null;
+let bound: {
+  registry: Registry;
+  edit: ReturnType<typeof captureEdits>;
+  confirm: ReturnType<typeof acknowledgement>;
+  ctx: (projectDir?: string) => Context;
+} | null = null;
 /** MOGA in the tab hands the engine its registry and context once they exist (the registry imports this module). */
 export function bindEngine(b: typeof bound) {
   bound = b;
@@ -74,10 +81,32 @@ function registryTools(projectDir: string): Tools {
           images: registry.operations.find((o) => o.name === name)?.image ? pictures(result, c.project.dir) : undefined,
         };
       } catch (e) {
+        if (e instanceof Unconfirmed) return { ok: true, text: JSON.stringify({ applied: true, saved: false, warning: e.message, result: e.result }) };
         return { ok: false, text: (e as Error).message };
       }
     },
     close() {},
+  };
+}
+
+function webFiles(i: TurnInput): Tools {
+  const files = fileTools(i);
+  const { edit, confirm } = bound!;
+  return {
+    ...files,
+    async call(name, input) {
+      if (name !== 'write' && name !== 'edit') return files.call(name, input);
+      const { result, changes } = await edit(() => files.call(name, input));
+      if (result.ok) {
+        try {
+          await confirm(result, changes);
+        } catch (e) {
+          if (!(e instanceof Unconfirmed)) throw e;
+          return { ...result, text: result.text + '\n' + e.message };
+        }
+      }
+      return result;
+    },
   };
 }
 
@@ -110,7 +139,7 @@ const api: Engine = {
     if ('missing' in a) throw new Error(a.missing);
     return apiTurn(
       { url: a.url, key: a.key, model: i.model ?? a.model, provider: a.provider.id, headers: a.headers },
-      joinTools(joinTools(registryTools(i.projectDir), fileTools(i)), askTools(i)),
+      joinTools(joinTools(registryTools(i.projectDir), webFiles(i)), askTools(i)),
       { ...i, system: i.system + WEB_NOTE },
       on,
     );

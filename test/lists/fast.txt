@@ -233,6 +233,7 @@ test/key-pick.test.ts
 test/key-presets.test.ts
 test/key-shape.test.ts
 test/key-toggle-monkey.test.ts
+test/keyframe-domain.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts
@@ -316,6 +317,7 @@ test/note-frame-files.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
 test/notes.test.ts
+test/notification-i18n-monkey.test.ts
 test/number-precision.test.ts
 test/operation-words.test.ts
 test/ops-motion.test.ts
@@ -351,6 +353,7 @@ test/presets.test.ts
 test/preview-canvas-monkey.test.ts
 test/preview-framing.test.ts
 test/preview-layout.test.ts
+test/preview-playback.test.ts
 test/preview-steady-lint.test.ts
 test/preview-view-walk.test.ts
 test/preview-view.test.ts
@@ -367,6 +370,7 @@ test/project-now.test.ts
 test/project-open-rpc.test.ts
 test/project-packages.test.ts
 test/project-settings-rpc.test.ts
+test/project-tabs-monkey.test.ts
 test/projects.test.ts
 test/provider-setup.test.ts
 test/providers.test.ts
@@ -489,6 +493,7 @@ test/tsx-layers.test.ts
 test/tsx-mapping.test.ts
 test/tsx-migrate.test.ts
 test/tsx-move-base.test.ts
+test/tsx-move-origin.test.ts
 test/tsx-nest.test.ts
 test/tsx-new.test.ts
 test/tsx-nodes.test.ts
@@ -504,6 +509,7 @@ test/tsx-review.test.ts
 test/tsx-speed.test.ts
 test/tsx-steps.test.ts
 test/tsx-sync-monkey.test.ts
+test/tsx-tab-title.test.ts
 test/tsx-text.test.ts
 test/tsx-time.test.ts
 test/tsx-track-ops.test.ts

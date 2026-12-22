@@ -9,6 +9,8 @@ mod camera;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod pages;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod play_stats;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod sound;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod stage;

@@ -106,4 +106,4 @@ export function authoredKeys(l: CompiledLayer, prop: string, c: Compiled, theme:
 
 /** The keys as the source format writes them. */
 export const writeKeys = (keys: Key[]): string =>
-  `[${keys.map((k) => `{ at: ${sec(Math.max(0, k.at))}, value: ${num(k.value)}${k.written ? ', ' + k.written : ''} }`).join(', ')}]`;
+  `[${keys.map((k) => `{ at: ${sec(Math.abs(k.at) < 1e-9 ? 0 : k.at)}, value: ${num(k.value)}${k.written ? ', ' + k.written : ''} }`).join(', ')}]`;
