@@ -4,6 +4,7 @@
 // (crew.ts), which run this same program. In a package it is dist/transcribe.js (scripts/npm-package.ts,
 // scripts/engine-build.ts).
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
+import { withFfmpegBudget } from '../ffmpeg.ts';
 import { Crew, type CrewAsk, type CrewSays } from './crew.ts';
 import { belowTheStudio } from './priority.ts';
 import type { SpeechLanguage } from './sense-voice.ts';
@@ -61,7 +62,7 @@ function transcriptions() {
   process.once('disconnect', () => process.exit()); // MOGA is gone: nobody reads the answer
   process.on('message', (m: SpeechAsk | SpeechCrew) => {
     if ('crew' in m) void ready.then(({ crew }) => crew.resize(m.crew));
-    else void answer(m);
+    else void withFfmpegBudget(() => answer(m));
   });
 }
 
