@@ -65,6 +65,8 @@ test('each page frame not kept is drawn once under a key of its own and kept by 
         assert.deepEqual(srcs, ['card/index.html']);
         told = true;
       },
+      refresh: async () => false,
+      refuses: () => false,
     },
     bake: async (p, name) => {
       drawn.push(`${p.key}@${p.frame}`);
@@ -96,7 +98,7 @@ test('a composition without pages is not walked: the bake stops at its first ans
       if (req.op === 'meta') return { answer: { frames: 900 } };
       return { answer: { pages: [], unhashed: [], none: true } };
     },
-    frames: { tell: async () => {} },
+    frames: { tell: async () => {}, refresh: async () => false, refuses: () => false },
     bake: async () => true,
     keptOf: async () => [],
     busy: () => false,
@@ -121,7 +123,7 @@ test('a superseded preview bake cannot mark the next generation complete', async
   const b = pageBaker({
     preview: true,
     busy: () => false,
-    frames: { tell: async () => {} },
+    frames: { tell: async () => {}, refresh: async () => false, refuses: () => false },
     keptOf: async () => [],
     ask: async (req) => {
       if (req.op === 'meta') return { answer: { frames: 1 } };

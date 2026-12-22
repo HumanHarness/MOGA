@@ -34,7 +34,7 @@ export function stretches(at: number, frames: number, stretch = STRETCH): [numbe
 
 export type PageBakeOptions = {
   ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>;
-  frames: Pick<ReturnType<typeof pageFrames>, 'tell'>;
+  frames: Pick<ReturnType<typeof pageFrames>, 'tell' | 'refresh' | 'refuses'>;
   /** The Web Studio keeps preview frames independently of exports. */
   preview?: boolean;
   /** draws one page frame exactly and keeps it under `name` (`page` carries a key of its own); whether it was kept */
@@ -62,6 +62,9 @@ export function pageBaker(o: PageBakeOptions) {
   };
 
   const loop = async (me: number, at: number, rate: Rate) => {
+    // a page edited since: its frames have other names now
+    await o.frames.refresh();
+    if (me !== run) return;
     const meta = (await o.ask({ op: 'meta' })).answer as { frames?: number } | null;
     const frames = meta?.frames ?? 0;
     for (const [start, count] of stretches(at, frames)) {
@@ -76,14 +79,14 @@ export function pageBaker(o: PageBakeOptions) {
         a = (await ask()).answer as typeof a;
       }
       if (me !== run) return;
-      const pages = (a?.pages ?? []).filter((p) => p.names?.[0] && !have.has(p.names[0]));
+      const pages = (a?.pages ?? []).filter((p) => p.names?.[0] && !have.has(p.names[0]) && !o.frames.refuses(p.src));
       if (!pages.length) continue;
       const found = await o.keptOf(pages.map((p) => p.names![0]!));
       if (me !== run) return;
       for (const name of found) have.add(name);
       for (const p of pages) {
         const name = p.names![0]!;
-        if (have.has(name)) continue;
+        if (have.has(name) || o.frames.refuses(p.src)) continue;
         if (!(await waitIdle(me))) return;
         active = new AbortController();
         const ok = await o.bake({ ...p, key: `bake:${p.key}` }, name, active.signal);

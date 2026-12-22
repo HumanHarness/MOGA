@@ -3,6 +3,7 @@
 // (engine/src/protocol.rs) to it. Where a web view cannot hand a canvas to a worker, the same engine runs on the page
 // (runtime/engine-serve.ts), behind the same calls.
 import { serveEngine, type Answered, type Ask, type DrawPages, type EngineOptions, type EngineServer, type PlayEvent } from './engine-serve.ts';
+import { pageFolder } from './engine-page-frames.ts';
 import { transfersPages, drawsPages, pageDrawer, pageUrl, type PageWanted } from './engine-pages.ts';
 
 export type { At, Meta, PlayEvent, Rate } from './engine-serve.ts';
@@ -52,15 +53,16 @@ export async function openEngine(
     drawer = null;
     device = html;
   };
+  const folder = (src: string) => (/^https?:/i.test(src) ? Promise.resolve(null) : pageFolder(src, document.baseURI));
   const drawPages: DrawPages = async (pages, budget, shim, signal) => {
     if (!signal) {
       cancel();
-      return (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, device)).draw(pages, budget);
+      return (drawer ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, device, device === undefined ? folder : undefined)).draw(pages, budget);
     }
     if (signal.aborted || device !== undefined) return { drawn: [], errors: [] };
     signal.addEventListener('abort', cancel, { once: true });
     try {
-      return await (background ??= pageDrawer(pageUrl(engineOpts.pageBase), shim)).draw(pages, budget);
+      return await (background ??= pageDrawer(pageUrl(engineOpts.pageBase), shim, undefined, folder)).draw(pages, budget);
     } finally {
       signal.removeEventListener('abort', cancel);
     }

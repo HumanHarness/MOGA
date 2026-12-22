@@ -162,3 +162,121 @@ test('an undeclared page needs the complete browser paint and its visible clock 
   assert.deepEqual(result.mixed, result.can ? [255, 255] : 'page capture unsupported');
   assert.equal(result.blank, 'page capture unsupported');
 });
+
+test('a page drawn smaller than its clock strip is still drawn, at its own frame, and loaded once', async (t) => {
+  const browser = await launchChromium();
+  t.after(() => browser.close());
+  const p = await browser.newPage();
+  const read = (file: string) => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  await p.addScriptTag({ content: stripTypeScriptTypes(read('runtime/engine-pages.ts')).replaceAll('export ', '') });
+  const result = await p.evaluate(async (shim) => {
+    const ctx = CanvasRenderingContext2D.prototype as CanvasRenderingContext2D & { drawElementImage?: unknown };
+    const can = typeof ctx.drawElementImage === 'function' && 'requestPaint' in HTMLCanvasElement.prototype;
+    // the left half is red on even frames and green on odd ones, the right half blue
+    const html = `<!doctype html><style>body{margin:0;background:blue}div{position:fixed;inset:0 50% 0 0}</style><div></div>
+      <script>window.seek=(t)=>{document.querySelector('div').style.background=Math.round(t*30)%2?'lime':'red'}</script>`;
+    const plain = window.fetch;
+    let loads = 0;
+    window.fetch = async () => (loads++, new Response(html));
+    const run = async (css: [number, number], scale: number) => {
+      loads = 0;
+      const width = Math.max(1, Math.round(css[0] * scale)),
+        height = Math.max(1, Math.round(css[1] * scale));
+      const d = pageDrawer((src) => 'https://fixture.invalid' + src, shim);
+      const ask = async (frame: number) => {
+        const r = await d.draw([{ key: 'x', src: '/small.html', width, height, scale, css, fps: 30, t: frame / 30, frame, owed: true }], 5000);
+        const b = r.drawn[0]?.bitmap;
+        if (!b) return r.errors[0]?.error;
+        const g = new OffscreenCanvas(width, height).getContext('2d')!;
+        g.drawImage(b, 0, 0);
+        const size = `${b.width}x${b.height}`;
+        b.close();
+        const at = (x: number) => [...g.getImageData(x, height >> 1, 1, 1).data].map((v) => (v > 127 ? 1 : 0)).join('');
+        return `${size} ${at(0)} ${at(width - 1)}`;
+      };
+      try {
+        const rows = [await ask(30), await ask(31), await ask(32), await ask(31)];
+        // a browser that paints nothing is still refused
+        const draws = ctx.drawElementImage;
+        if (can) ctx.drawElementImage = () => {};
+        const blank = await ask(33);
+        if (can) ctx.drawElementImage = draws;
+        return { rows, loads, blank };
+      } finally {
+        d.dispose();
+      }
+    };
+    try {
+      return {
+        can,
+        small: await run([48, 48], 1),
+        tiny: await run([20, 20], 1),
+        scaled: await run([1920, 1080], 0.02),
+        large: await run([320, 180], 1),
+      };
+    } finally {
+      window.fetch = plain;
+    }
+  }, read('engine/src/outside/shim.js'));
+  t.diagnostic(JSON.stringify(result));
+  const { can, ...sizes } = result;
+  const sized = { small: '48x48', tiny: '20x20', scaled: '38x22', large: '320x180' };
+  for (const [name, { rows, loads, blank }] of Object.entries(sizes)) {
+    const size = sized[name as keyof typeof sized];
+    const [even, odd] = [`${size} 1001 0011`, `${size} 0101 0011`];
+    assert.deepEqual(rows, can ? [even, odd, even, odd] : Array(4).fill('page capture unsupported'), name);
+    if (can) assert.equal(loads, 1, name);
+    assert.equal(blank, 'page capture unsupported', name);
+  }
+});
+
+test('a page edited just after it was read is read again, not kept as the page it became', async (t) => {
+  const browser = await launchChromium();
+  t.after(() => browser.close());
+  const p = await browser.newPage();
+  const read = (file: string) => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  await p.addScriptTag({ content: stripTypeScriptTypes(read('runtime/engine-pages.ts')).replaceAll('export ', '') });
+  const result = await p.evaluate(
+    async ({ shim, header }) => {
+      const doc = (color: string) =>
+        `${header}<style>html,body,canvas{height:100%;width:100%;margin:0;display:block}</style><canvas width="64" height="64"></canvas><script>
+        const c=document.body.firstElementChild,g=c.getContext('2d');moga.onFrame(()=>{g.fillStyle='${color}';g.fillRect(0,0,64,64);moga.present(c)})</script>`;
+      let now = 'red',
+        loads = 0;
+      const plain = window.fetch;
+      window.fetch = async () => {
+        const body = doc(now);
+        loads++;
+        // the edit lands as soon as the page has been read
+        now = 'blue';
+        return new Response(body);
+      };
+      const d = pageDrawer(
+        (src) => 'https://fixture.invalid' + src,
+        shim,
+        undefined,
+        async () => now,
+      );
+      const ask = async (frame: number, folder: string) => {
+        const r = await d.draw(
+          [{ key: 'x', src: '/a.html', width: 64, height: 64, scale: 1, css: [64, 64], fps: 30, t: frame / 30, frame, folder, owed: true }],
+          5000,
+        );
+        const got = r.drawn[0];
+        if (!got) return r.errors[0]?.error;
+        const g = new OffscreenCanvas(64, 64).getContext('2d')!;
+        g.drawImage(got.bitmap, 0, 0);
+        got.bitmap.close();
+        return `${g.getImageData(5, 5, 1, 1).data[0] ? 'red' : 'blue'} as ${got.folder}`;
+      };
+      try {
+        return [await ask(1, 'red'), await ask(2, 'blue'), await ask(3, 'blue'), loads];
+      } finally {
+        d.dispose();
+        window.fetch = plain;
+      }
+    },
+    { shim: read('engine/src/outside/shim.js'), header: captureHeader },
+  );
+  assert.deepEqual(result, ['red as red', 'blue as blue', 'blue as blue', 2]);
+});

@@ -22,10 +22,16 @@ export type PageWanted = {
   state?: unknown;
   /** the names its frame may be kept under (out/baked/pages/, runtime/engine-page-frames.ts), in the order to look */
   names?: string[];
+  /** the hash of the page's folder those names were made with (`pageFolders`) */
+  folder?: string;
   owed: boolean;
 };
 /** The pages drawn, and those that could not be, with why. */
-export type PagesDrawn = { drawn: { key: string; frame: number; bitmap: ImageBitmap }[]; errors: { key: string; error: string }[] };
+export type PagesDrawn = {
+  /** `folder`: the hash of the page's folder when the page was read, where the drawer can ask for it */
+  drawn: { key: string; frame: number; bitmap: ImageBitmap; folder?: string | null }[];
+  errors: { key: string; error: string }[];
+};
 
 type PaintCanvas = HTMLCanvasElement & { requestPaint(): void; onpaint: (() => void) | null };
 type Draws = CanvasRenderingContext2D & { drawElementImage(el: Element, x: number, y: number, w: number, h: number): void };
@@ -111,7 +117,12 @@ export const transfersPages = () =>
   typeof MessageChannel === 'function' &&
   typeof ImageBitmap === 'function';
 
-const unsupported = 'page capture unsupported';
+/** The error of a page this browser cannot draw, at any frame: asking again before its files change is no use. */
+export const unsupported = 'page capture unsupported';
+/** The marker's cells, read back from a paint this wide at least. */
+const CELLS = 64;
+/** Paints asked for one frame before a marker that does not match means the page is not painted at all. */
+const PAINTS = 3;
 
 // Installed before author code. The author supplies the complete surface on every frame.
 // Restrict the visual tree to that surface and transparent wrappers. Never guess by selector.
@@ -190,9 +201,10 @@ const tick = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 /**
  * Draws pages on this page: `url` says where a page's src is read from, `shim` is the clock the engine gives
- * (`pageShim`). One page is drawn at a time.
+ * (`pageShim`). One page is drawn at a time. `folder` answers the hash of a page's folder now, for a caller that keeps
+ * frames: each frame drawn says the one its page was read from, and a page read from another is read again.
  */
-export function pageDrawer(url: (src: string) => string, shim: string, device?: string | VerifiedPage) {
+export function pageDrawer(url: (src: string) => string, shim: string, device?: string | VerifiedPage, folder?: (src: string) => Promise<string | null>) {
   const canvas = document.createElement('canvas') as PaintCanvas;
   canvas.setAttribute('layoutsubtree', '');
   canvas.setAttribute('content', 'drawable');
@@ -211,6 +223,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     iframe: HTMLIFrameElement;
     ready: Promise<void>;
     at: number;
+    folder?: string | null;
   };
   const pages = new Map<string, Page>();
   let chain: Promise<unknown> = Promise.resolve();
@@ -252,11 +265,14 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         if (device.src !== w.src || !device.html) throw new Error('page source denied');
         html = device.html;
       } else {
+        // asked before the page is read: files changed since fail the check before a frame is kept (`same`), while a
+        // hash asked after could name the page read before them
+        p.folder = await folder?.(w.src).catch(() => undefined);
+        if (controller.signal.aborted) throw new Error('closed');
         href = new URL(url(w.src), location.href).href;
         const res = await fetch(href, { signal: controller.signal });
         if (!res.ok) throw new Error(`${w.src}: ${res.status}`);
         html = await res.text();
-        if (controller.signal.aborted) throw new Error('closed');
       }
       if (html.startsWith(captureHeader)) {
         if (!transfersPages()) throw new Error(unsupported);
@@ -281,7 +297,8 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         throw new Error(unsupported);
       }
     })();
-    p.ready.catch(() => {});
+    // one that did not load is read again only once its files are others
+    p.ready.catch(() => (p.folder = null));
     return p;
   };
   const close = (key: string) => {
@@ -312,7 +329,10 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     let p = pages.get(w.key);
     // another page under the same key, or one that cannot go back in time (no `seek`): loaded again
     const win = () => p!.iframe.contentWindow as (Window & { __moga?: Shim; seek?: unknown }) | null;
-    if (p && (p.src !== w.src || (w.frame < p.at && (p.port || typeof win()?.seek !== 'function')))) {
+    if (
+      p &&
+      (p.src !== w.src || (w.folder && p.folder !== undefined && p.folder !== w.folder) || (w.frame < p.at && (p.port || typeof win()?.seek !== 'function')))
+    ) {
       close(w.key);
       p = undefined;
     }
@@ -387,9 +407,32 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     // the page's paint at that frame: the canvas's next paint has it
     const scale = w.width / cw;
     const W = w.width,
-      H = Math.round((ch + MARKER) * scale);
-    if (canvas.width !== W) canvas.width = W;
-    if (canvas.height !== H) canvas.height = H;
+      H = Math.max(1, Math.round((ch + MARKER) * scale));
+    // the marker is read from a paint of its own, wide enough for its cells however small the page is drawn
+    const across = Math.max(W, CELLS),
+      down = Math.max(H, MARKER);
+    if (canvas.width !== across) canvas.width = across;
+    if (canvas.height !== down) canvas.height = down;
+    // a page narrower than the marker cuts its cells off: squeezed into the page's width, then painted back to size
+    const strip = Math.min(cw, CELLS);
+    const mark = p.iframe.contentDocument?.querySelector<HTMLElement>('moga-frame');
+    if (strip < CELLS || (mark && mark.style.transform !== 'none')) {
+      mark?.style.setProperty('transform-origin', '0 0', 'important');
+      mark?.style.setProperty('transform', `scaleX(${strip / CELLS})`, 'important');
+    }
+    /** Whether this paint shows the frame asked for. */
+    const painted = () => {
+      g.reset();
+      g.drawElementImage(p.iframe, 0, -ch, (cw * CELLS) / strip, ch + MARKER);
+      const row = g.getImageData(0, 2, CELLS, 1).data;
+      for (let bit = 0; bit < 16; bit++) {
+        const i = (bit * 4 + 2) * 4;
+        const on = !!((w.frame + 1) & (1 << (15 - bit)));
+        if (row[i + 3]! < 250 || row[i]! > 127 !== on) return false;
+      }
+      return true;
+    };
+    let paints = 0;
     await new Promise<void>((resolve, reject) => {
       const page = p;
       const cancel = () => {
@@ -401,25 +444,22 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       const late = setTimeout(cancel, 2000);
       page.cancel = cancel;
       canvas.onpaint = () => {
-        page.cancel = undefined;
-        canvas.onpaint = null;
-        clearTimeout(late);
         try {
           // A paint notification alone can accompany a blank iframe. Check the shim's
           // 16-bit marker in the same paint, even when every content pixel is transparent.
-          if (cw < 64 || W < 64 || H < MARKER) throw new Error(unsupported);
-          g.reset();
-          g.drawElementImage(p.iframe, 0, -ch, cw, ch + MARKER);
-          const row = g.getImageData(0, 2, 64, 1).data;
-          for (let bit = 0; bit < 16; bit++) {
-            const i = (bit * 4 + 2) * 4;
-            const expected = (w.frame + 1) & (1 << (15 - bit)) ? 255 : 0;
-            if (row[i + 3] !== 255 || row[i] !== expected) throw new Error(unsupported);
-          }
+          const shown = painted();
+          if (!shown && ++paints < PAINTS) return canvas.requestPaint();
+          page.cancel = undefined;
+          canvas.onpaint = null;
+          clearTimeout(late);
+          if (!shown) throw new Error(unsupported);
           g.reset();
           g.drawElementImage(p.iframe, 0, 0, W, H);
           resolve();
         } catch (e) {
+          page.cancel = undefined;
+          canvas.onpaint = null;
+          clearTimeout(late);
           reject(e as Error);
         }
       };
@@ -442,10 +482,12 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         try {
           const bitmap = await one(w, budget);
           if (disposed) bitmap?.close();
-          else if (bitmap) out.drawn.push({ key: w.key, frame: w.frame, bitmap });
+          else if (bitmap) out.drawn.push({ key: w.key, frame: w.frame, bitmap, ...(folder ? { folder: pages.get(w.key)?.folder } : {}) });
         } catch (e) {
-          close(w.key);
-          out.errors.push({ key: w.key, error: e instanceof Error ? e.message : String(e) });
+          const error = e instanceof Error ? e.message : String(e);
+          // a frame that failed or came late leaves its page open for the next; loading it again would only cost more
+          if (device !== undefined || error === unsupported) close(w.key);
+          out.errors.push({ key: w.key, error });
         }
       }
       const keep = new Set(wanted.map((w) => w.key));

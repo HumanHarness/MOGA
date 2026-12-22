@@ -3,10 +3,12 @@
 // and those whose `<Html>` pages came late; a second where more than a tenth did is heavy (as the stage's live or bake
 // rule, docs/decisions/studio.md). Paused, the heavy seconds are baked, nearest the playhead first: each frame read
 // back once every clip frame and page it shows has come (`pixels`), kept losslessly as MOG2 (`encode`) under its key
-// (`key`: what it draws and the project's files, `/api/baked-stamp`), in out/baked/engine/ (ops/engine-baked.ts; OPFS
+// (`key`: what it draws, the project's files, `/api/baked-stamp`, and the folder of each `<Html>` page it shows; a page
+// with none, on the web, leaves the frame drawn every time), in out/baked/engine/ (ops/engine-baked.ts; OPFS
 // on the web). Playing a heavy second again, its baked frames are shown (`show`) in place of drawing them; one whose
 // file is gone or damaged is drawn and baked again. A draw, a play or a new composition stops a bake where it is.
 import type { Answered, Ask } from './engine-media.ts';
+import type { pageFrames } from './engine-page-frames.ts';
 
 // engine-serve.ts's Rate and At, said again here as engine-serve.ts imports this module
 type Rate = { num: number; den: number };
@@ -28,6 +30,8 @@ export type Baker = {
   rest(frame: number, rate: Rate): void;
   /** Anything that changes what frames draw (a load, a solo): what was known of the old one goes. */
   forget(): void;
+  /** A page's files changed: no frame known is shown again, and the heavy seconds are baked anew at the next rest. */
+  renew(): void;
   /** Stops a bake going on. */
   stop(): void;
 };
@@ -39,6 +43,7 @@ export function baker(
   exactly: (req: Ask, signal: AbortSignal) => Promise<Answered>,
   base: string,
   version = '',
+  pages?: Pick<ReturnType<typeof pageFrames>, 'tell' | 'refresh' | 'same' | 'refuses'> | null,
 ): Baker {
   const url = (p: string) => new URL(p, base).href;
   /** Frames counted and frames skipped or late, by second. */
@@ -93,6 +98,8 @@ export function baker(
     // the project's files as they are now: a clip replaced since, and every key known before names an old frame
     stamp = null;
     const s = version + (await stampNow());
+    // and the pages: one edited since says so, which starts this bake again
+    if (run === gen) await pages?.refresh();
     if (run !== gen) return;
     if (s !== stampWas) {
       keys.clear();
@@ -108,8 +115,21 @@ export function baker(
         if (run !== gen) return;
         if (keys.has(frame)) continue;
         const at: At = { frame, rate };
-        const key = ((await ask({ op: 'key', at, stamp: s })).answer as { key?: string } | null)?.key;
-        if (!key || run !== gen) return;
+        const named = async () =>
+          (await ask({ op: 'key', at, stamp: s })).answer as { key?: string; pages?: Record<string, string>; unhashed?: string[] } | null;
+        let a = await named();
+        if (run !== gen) return;
+        if (a?.unhashed && pages) {
+          await pages.tell(a.unhashed);
+          if (run !== gen) return;
+          a = await named();
+        }
+        if (run !== gen) return;
+        // a page nobody can hash, or that this browser cannot draw: the frame is never whole under a name of its own
+        const shows = a?.pages ?? {};
+        if (a?.unhashed || Object.keys(shows).some((src) => pages?.refuses(src))) continue;
+        const key = a?.key;
+        if (!key) return;
         // baked before (another session, or a frame that draws as another)
         if (!damaged.has(key) && (await fileOf(key))) {
           if (run !== gen) return;
@@ -127,6 +147,9 @@ export function baker(
         const name = `${key}.rgba.z`;
         const file = (await ask({ op: 'encode', name, width: got.width }, read.bytes)).bytes;
         if (!file || run !== gen) return;
+        // drawn from the files its key names, unless one changed meanwhile
+        if (Object.keys(shows).length && !(await pages?.same(shows))) return;
+        if (run !== gen) return;
         const put = await fetch(url(`/baked/engine/${name}`), { method: 'PUT', body: file as BufferSource }).catch(() => null);
         if (put?.status !== 204 || run !== gen) return;
         keys.set(frame, key);
@@ -189,6 +212,11 @@ export function baker(
       size = null;
       stamp = null;
       stampWas = '';
+    },
+    renew() {
+      stop();
+      keys.clear();
+      fetched.clear();
     },
     stop,
   };
