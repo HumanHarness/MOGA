@@ -12,6 +12,7 @@ import { bakedFile, serveBaked } from './serve-baked.ts';
 import { dataUrl, inlineMedia, mediaPaths } from './inline.ts';
 import { inlineCode } from './stage.ts';
 import fs, { written } from './node/fs.ts';
+import { storePreviewFrame } from './preview-frame.ts';
 import { ensureProject, flush, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
@@ -297,6 +298,25 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
     }
     // a frame the engine preview baked (ops/engine-baked.ts), read from storage; its PUT and the stamp its key takes
     // are the handler's (server/http.ts)
+    if (w.method === 'PUT' && w.headers['x-moga-frame'] === 'confirm') {
+      const match = /^\/baked\/(engine|pages)\/([0-9a-f]{32}\.rgba\.z)$/.exec(w.url);
+      if (!match || !w.body) {
+        res.writeHead(400, {});
+        res.end();
+        return;
+      }
+      const data = new Uint8Array(w.body);
+      void ready(o.projectDir)
+        .then(() => storePreviewFrame(o.projectDir, match[1] as 'engine' | 'pages', match[2]!, data, closed))
+        .catch(() => false)
+        .then((ok) => {
+          if (!closed.aborted) {
+            res.writeHead(ok ? 204 : 507, { 'cache-control': 'no-store' });
+            res.end();
+          }
+        });
+      return;
+    }
     const baked = bakedFile(u, w.method, o.projectDir);
     if (baked) return serveBaked(baked, res, w.method === 'HEAD');
     if (u.pathname === '/footage') {

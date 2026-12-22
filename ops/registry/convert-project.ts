@@ -485,9 +485,10 @@ export function moveFormat(dir: string): Converted['migrated'] {
 
 /** Before the first operation on a project a program opened (Context.opened): a project still in JSON is converted
  * once, through `run` (so it is one change of the history); one that cannot be is left as it is, and said in the log.
- * Every call waits for the same conversion. */
+ * Every call waits for the same conversion. A project whose files are not read yet (Context.unread) is not judged: its
+ * JSON would not be seen, and it would stay in JSON for as long as it is open. */
 export function convertOnOpen(ctx: Context, run: (name: string, input: unknown, ctx: Context) => Promise<unknown>, said: (m: string) => void): Promise<void> {
-  if (!ctx.opened) return Promise.resolve();
+  if (!ctx.opened || ctx.unread?.()) return Promise.resolve();
   const dir = ctx.project.dir;
   let p = converting.get(dir);
   if (!p) {
