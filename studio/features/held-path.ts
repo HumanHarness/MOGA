@@ -30,6 +30,27 @@ export type MotionPath = {
  * version. Its held value is how far it has moved on the frame (frame pixels). */
 export type PathDrag = { path: MotionPath; key: number; composition: string; version: string | null };
 
+/** The square's x and y moved by `by` on the frame: each one's value and, where it has keyframes, all of them with it. */
+export function movedKeys(d: PathDrag, by: Pt): { axis: AxisKey; value: number; stops: NowStop[] }[] {
+  const key = d.path.keys[d.key]!;
+  // the move on the frame in the element's parent space, where its x and y are
+  const m = invert(d.path.parent);
+  const local: Pt = m ? [m[0] * by[0] + m[2] * by[1], m[1] * by[0] + m[3] * by[1]] : by;
+  return [key.x, key.y].flatMap((axis, i) => {
+    if (!axis || !local[i]) return [];
+    const value = axis.value + local[i]!;
+    const stops = axis.stops ?? [];
+    if (!stops.length) return [{ axis, value, stops }];
+    return [
+      {
+        axis,
+        value,
+        stops: axis.insert ? [...stops, { t: axis.at, v: value }].sort((a, b) => a.t - b.t) : stops.map((s) => (s.t === axis.at ? { ...s, v: value } : s)),
+      },
+    ];
+  });
+}
+
 export function pathHeld(d: PathDrag, show: (by: Pt) => void): Adapter {
   const w = here();
   const key = d.path.keys[d.key]!;
@@ -39,25 +60,13 @@ export function pathHeld(d: PathDrag, show: (by: Pt) => void): Adapter {
     draw: (v) => {
       const by = v as Pt;
       show(by);
-      // the move on the frame in the element's parent space, where its x and y are
-      const m = invert(d.path.parent);
-      const local: Pt = m ? [m[0] * by[0] + m[2] * by[1], m[1] * by[0] + m[3] * by[1]] : by;
       const over: Record<string, unknown> = {};
-      for (const [axis, delta] of [
-        [key.x, local[0]],
-        [key.y, local[1]],
-      ] as const) {
-        if (!axis || !delta) continue;
-        const value = axis.value + delta;
-        const stops = axis.stops ?? [];
+      for (const { axis, value, stops } of movedKeys(d, by)) {
         if (!stops.length) {
           over[axis.prop] = value;
           continue;
         }
-        const next = axis.insert
-          ? [...stops, { t: axis.at, v: value }].sort((a, b) => a.t - b.t)
-          : stops.map((s) => (s.t === axis.at ? { ...s, v: value } : s));
-        const still = sampler(next, d.path.tokens ?? {}, d.path.theme ?? '')(playhead() - (d.path.start ?? 0));
+        const still = sampler(stops, d.path.tokens ?? {}, d.path.theme ?? '')(playhead() - (d.path.start ?? 0));
         over[axis.prop] = { key: { at: axis.at, value, insert: axis.insert }, still };
       }
       return Object.keys(over).length ? { [d.path.id]: over } : {};
