@@ -133,7 +133,16 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
       seen.push(text);
       // slower than a frame: playing, every page comes late, which makes its second heavy
       if (pages[0]!.frame) await sleep(1);
-      return { drawn: pages.map(({ key, frame }) => ({ key, frame, folder: hash, bitmap: { text, width: 1, height: 1, close() {} } as Bitmap, ...(without.length ? { missing: [...without] } : {}) })), errors: [] };
+      return {
+        drawn: pages.map(({ key, frame }) => ({
+          key,
+          frame,
+          folder: hash,
+          bitmap: { text, width: 1, height: 1, close() {} } as Bitmap,
+          ...(without.length ? { missing: [...without] } : {}),
+        })),
+        errors: [],
+      };
     },
   );
   t.after(() => server.ask({ op: 'load' }));

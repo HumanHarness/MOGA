@@ -151,12 +151,12 @@ export function unplayable(m: { type?: string; src?: string; message?: string; h
   const text = m.missing
     ? tr('preview.html_missing', { page: file, file: m.missing })
     : m.failed
-    ? WEB && m.message === 'page capture unsupported'
-      ? tr('preview.html_web', { file })
-      : tr('preview.html_failed', { error: m.message ?? '' })
-    : m.html
-      ? tr('preview.no_html')
-      : tr('preview.unplayable', { file });
+      ? WEB && m.message === 'page capture unsupported'
+        ? tr('preview.html_web', { file })
+        : tr('preview.html_failed', { error: m.message ?? '' })
+      : m.html
+        ? tr('preview.no_html')
+        : tr('preview.unplayable', { file });
   tell(text, undefined, true);
   return true;
 }

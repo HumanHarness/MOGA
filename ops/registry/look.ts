@@ -201,7 +201,12 @@ export async function look(
   const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
   return {
     file: rel(ctx, file),
-    frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame, ...(f.unsupportedGlyphs ? { unsupportedGlyphs: f.unsupportedGlyphs } : {}), ...(f.missing ? { missing: f.missing } : {}) })),
+    frames: files.map((f) => ({
+      t: +f.t.toFixed(3),
+      frame: f.frame,
+      ...(f.unsupportedGlyphs ? { unsupportedGlyphs: f.unsupportedGlyphs } : {}),
+      ...(f.missing ? { missing: f.missing } : {}),
+    })),
   };
 }
 

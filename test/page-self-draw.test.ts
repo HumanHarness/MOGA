@@ -223,7 +223,18 @@ test('an export shows one version of a page, though it leaves the film and comes
     const rows = await page.evaluate(
       async ({ shim, fixed }) => {
         const drawer = () => pageDrawer((s) => new URL('project/' + s, document.baseURI).href, shim, undefined, { fixed });
-        const page = (key: string, src: string, frame: number) => ({ key, src, t: frame / 30, frame, fps: 30, css: [160, 90] as [number, number], scale: 1, width: 160, height: 90, owed: true });
+        const page = (key: string, src: string, frame: number) => ({
+          key,
+          src,
+          t: frame / 30,
+          frame,
+          fps: 30,
+          css: [160, 90] as [number, number],
+          scale: 1,
+          width: 160,
+          height: 90,
+          owed: true,
+        });
         const colours = async (d: ReturnType<typeof drawer>, ...wanted: ReturnType<typeof page>[]) => {
           const r = await d.draw(wanted, 15_000);
           if (r.errors.length) throw new Error(r.errors[0]!.error);
