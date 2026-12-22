@@ -1592,8 +1592,12 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
 }
 
 /// A file's top-level `const`s that write a value (keys, a number, a colour, a list), by name: where each value is
-/// written. Functions and anything exported are not values an attribute names.
-fn shared_values(program: &oxc_ast::ast::Program) -> HashMap<String, (u32, u32)> {
+/// written. Functions and anything exported are not values an attribute names. A value declared with other names in
+/// one `const`, or with a type, is not shared either: an editor writing it back would read that statement otherwise
+/// (core/tsx-shared.ts), so an attribute naming it is refused, with why.
+fn shared_values(
+    program: &oxc_ast::ast::Program,
+) -> HashMap<String, Result<(u32, u32), &'static str>> {
     let mut out = HashMap::new();
     for st in &program.body {
         let Statement::VariableDeclaration(v) = st else {
@@ -1615,7 +1619,14 @@ fn shared_values(program: &oxc_ast::ast::Program) -> HashMap<String, (u32, u32)>
                     | Expression::UnaryExpression(_)
             ) {
                 let span = init.span();
-                out.insert(b.name.to_string(), (span.start, span.end));
+                let value = if v.declarations.len() > 1 {
+                    Err("is declared with other names in one `const`")
+                } else if d.type_annotation.is_some() {
+                    Err("is declared with a type")
+                } else {
+                    Ok((span.start, span.end))
+                };
+                out.insert(b.name.to_string(), value);
             }
         }
     }
@@ -5339,7 +5350,7 @@ struct Compiler<'s, 'r> {
     /// a file's own `const`s of written values (`const fade = [{ at: 0, value: 0 }, …]`): where each value is written,
     /// so an attribute naming one (`opacity={fade}`) reads it there, and a key edited on any element that names it is
     /// written back into the one definition every such element shares
-    shared: HashMap<String, (u32, u32)>,
+    shared: HashMap<String, Result<(u32, u32), &'static str>>,
     /// compiling a component, whose `duration` and `start` (outside a group of its own that times them) are its
     /// instance's: two arguments after its parameters, filled in by each instance
     in_component: bool,
@@ -8655,9 +8666,25 @@ impl Compiler<'_, '_> {
         if let Expression::Identifier(name) = x
             && !self.scope.iter().any(|d| d.name == name.name.as_str())
             && !self.locals.iter().any(|(n, _)| n == name.name.as_str())
-            && let Some(&(start, end)) = self.shared.get(name.name.as_str())
+            && let Some(&shared) = self.shared.get(name.name.as_str())
         {
-            return self.shared_value(start, end, spec, el, path);
+            return match shared {
+                Ok((start, end)) => self.shared_value(start, end, spec, el, path),
+                Err(why) => {
+                    let n = name.name.as_str();
+                    self.error(
+                        "shared-form",
+                        &format!("`{n}` {why}, so elements cannot share it"),
+                        x.span(),
+                        Some(el),
+                        Some(spec.name),
+                        Some(format!(
+                            "declare it alone and without a type: `const {n} = …;`"
+                        )),
+                    );
+                    None
+                }
+            };
         }
         if spec.ty == Type::Attractor {
             let value = particle_forces::attractor(x);
@@ -16690,6 +16717,32 @@ export default (
             again.comp.unwrap().value_at("b", "w", 0.0),
             Some(serde_json::json!(64.0))
         );
+    }
+
+    /// A value declared with other names in one `const`, or with a type, is not shared: an attribute naming it is
+    /// refused with why, as an editor could not write it back without touching the rest of the statement.
+    #[test]
+    fn a_const_with_other_names_or_a_type_is_not_shared() {
+        for head in [
+            "const fade = [{ at: 0, value: 0 }, { at: 1, value: 1 }], other = 2;",
+            "const fade: { at: number; value: number }[] = [{ at: 0, value: 0 }, { at: 1, value: 1 }];",
+        ] {
+            let out = compile(&format!(
+                r##"{head}
+export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
+    <Rect id="a" w={{10}} h={{10}} fill="#fff" opacity={{fade}} />
+  </Composition>
+);"##
+            ));
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .any(|d| d.code == "shared-form" && d.param.as_deref() == Some("opacity")),
+                "{head}: {:#?}",
+                out.diagnostics
+            );
+        }
     }
 
     /// A name of the component's own (its `const`) hides a file's const of the same name, as JavaScript looks names

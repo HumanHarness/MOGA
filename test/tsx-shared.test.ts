@@ -11,6 +11,8 @@ import { createContext } from '../ops/context.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { setAttr } from '../core/tsx-attr.ts';
 import { timeEdit } from '../core/tsx-time.ts';
+import { freezeFrame } from '../core/tsx-freeze.ts';
+import { setSpeed } from '../core/tsx-speed.ts';
 import { literalKeys } from '../core/tsx-values.ts';
 import { resolvedSource, sharedValues } from '../core/tsx-shared.ts';
 import type { TsxTree } from '../core/tsx-tree.ts';
@@ -98,4 +100,60 @@ export default (
     [2, 1],
   ]);
   assert.equal(sharedValues(tree).get('fade')!.value, '0.1');
+});
+
+/** A clip naming the shared keys beside another element naming them, both starting at 1 s for 4 s. */
+const CLIPS = film(`    <Video id="clip" src="media/a.mp4" start={1} duration={4} opacity={fade} />
+    <Rect id="b" w={40} h={40} fill="#fff" opacity={fade} />`);
+const untouched = (tree: TsxTree) => {
+  assert.equal(el(tree, 'b').attrs.opacity, '{fade}');
+  assert.equal(sharedValues(tree).get('fade')!.value, '[{ at: 0, value: 0 }, { at: 2, value: 1 }]');
+};
+
+test('a head trim keeps shared keys at their film time, as its own keys, and leaves the const alone', () => {
+  const tree = ok(timeEdit(parseTsx(CLIPS), { edit: 'trim', elements: ['clip'], edge: 'head', by: 1 }));
+  // the clip now starts at 2 s: the key at its 2 s (film 3 s) is at its 1 s
+  assert.deepEqual(keysOf(tree, 'clip'), [
+    [-1, 0],
+    [1, 1],
+  ]);
+  untouched(tree);
+});
+
+test('a held frame goes on with the shared keys from where it was cut', () => {
+  const r = freezeFrame(parseTsx(CLIPS), 'clip', 2, 1);
+  if ('why' in r) throw new Error(r.why);
+  assert.deepEqual(keysOf(r.tree, r.element), [
+    [-1, 0],
+    [1, 1],
+  ]);
+  untouched(r.tree);
+});
+
+test('a new speed draws the shared keys together for that clip alone', () => {
+  const tree = ok(setSpeed(parseTsx(CLIPS), 'clip', 2));
+  assert.deepEqual(keysOf(tree, 'clip'), [
+    [0, 0],
+    [1, 1],
+  ]);
+  untouched(tree);
+});
+
+test('a const declaring other names, or with a type, is no shared value: saving and splitting leave it whole', () => {
+  for (const head of [
+    'const fade = [{ at: 0, value: 0 }, { at: 2, value: 1 }], other = 2;',
+    'const fade: unknown[] = [{ at: 0, value: 0 }, { at: 2, value: 1 }];',
+  ]) {
+    const src = TWO.replace(FADE, head);
+    assert.equal(sharedValues(parseTsx(src)).size, 0, head);
+    const saved = ok(setAttr(parseTsx(src), 'a', 'opacity', '{[{ at: 0, value: 1 }]}'));
+    assert.equal(saved.tops.find((t) => t.src.includes('fade'))!.src.trim(), head);
+    assert.equal(el(saved, 'b').attrs.opacity, '{fade}');
+    const layer = src.replace(
+      '<Rect id="a" w={40} h={40} fill="#fff" opacity={fade} />',
+      '<Layer id="a" start={0} duration={4} opacity={fade}><Rect id="r" w={4} h={4} fill="#fff" /><Draw id="draw" in={[ref("r")]} /><Output id="out" in={ref("draw")} /></Layer>',
+    );
+    const split = ok(timeEdit(parseTsx(layer), { edit: 'split', element: 'a', at: 1 }));
+    assert.equal(split.tops.find((t) => t.src.includes('fade'))!.src.trim(), head);
+  }
 });

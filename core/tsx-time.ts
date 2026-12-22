@@ -244,14 +244,16 @@ function trim(tree: TsxTree, e: Extract<TimeEdit, { edit: 'trim' }>): AttrWritte
     const [start, end] = e.edge === 'head' ? [w.start + e.by, ownEnd(el, w)] : [w.start, ownEnd(el, w) + e.by];
     if (end - start < frame - SAME) return refuse({ code: 'timeline/too_short', args: { id: el.id }, why: `\`${el.id}\` would last less than a frame` });
     if (start < -SAME) return refuse({ code: 'timeline/before_zero', args: { id: el.id }, why: `\`${el.id}\` would start before the composition` });
-    // a head trim: what was on screen stays at its time; a clip shows from further in
-    const attrs = e.edge === 'head' ? playedIn(el, shiftKeys(el, -e.by), e.by) : null;
+    // a head trim: what was on screen stays at its time; a clip shows from further in. Keys it shares from a file's
+    // const are its own from now on, moved with the rest
+    const own = e.edge === 'head' ? inlineShared(tree, el) : el;
+    const attrs = e.edge === 'head' ? playedIn(own, shiftKeys(own, -e.by), e.by) : null;
     if (attrs && 'why' in attrs) return refuse(attrs as Refusal);
     root = swapAt(root, path, (x) => {
       if (!attrs) return { ...x, attrs: { ...x.attrs, duration: clipTime(el, end - start) } };
       attrs.start = clipTime(el, start - w.parentStart);
       if (x.attrs.duration !== undefined) attrs.duration = clipTime(el, end - start);
-      return { ...x, attrs, children: shiftChildren(x, -e.by) };
+      return { ...x, attrs, children: shiftChildren(inlineShared(tree, x), -e.by) };
     });
   }
   return { ok: true, tree: { ...tree, root } };

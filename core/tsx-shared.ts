@@ -5,19 +5,52 @@
 // does not) writes the value out first. Pure.
 import type { TsxEl, TsxTop, TsxTree } from './tsx-tree.ts';
 
-/** `const name = value;` written alone, not exported. */
-const CONST = /^const\s+([A-Za-z_$][\w$]*)\s*=\s*([\s\S]*?);?\s*$/;
+/** `const name = ` opening a statement: one plain name, no type, not exported. */
+const HEAD = /^const\s+([A-Za-z_$][\w$]*)\s*=\s*/;
 /** What the engine takes as a written value: an array, an object, a number, a signed value or a string
  * (engine/format/src/format.rs `shared_values`). */
 const WRITTEN = /^(\[|\{|-|\.?\d|"|')/;
+
+/** Where the value of `const name = value` ends in `src`, from `at`: the first `,` or `;` outside brackets, strings and
+ * comments, or the end. Which of the two ended it says whether another name is declared after it. */
+function valueEnd(src: string, at: number): { end: number; more: boolean } {
+  let depth = 0;
+  for (let i = at; i < src.length; i++) {
+    const c = src[i]!;
+    if (c === '"' || c === "'" || c === '`') {
+      for (i++; i < src.length && src[i] !== c; i++) if (src[i] === '\\') i++;
+    } else if (c === '/' && src[i + 1] === '/') {
+      if (depth === 0) return { end: i, more: false };
+      while (i < src.length && src[i] !== '\n') i++;
+    } else if (c === '/' && src[i + 1] === '*') {
+      i = src.indexOf('*/', i + 2);
+      if (i < 0) break;
+      i++;
+    } else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) depth--;
+    else if (depth === 0 && (c === ',' || c === ';')) return { end: i, more: c === ',' };
+  }
+  return { end: src.length, more: false };
+}
+
+/** A statement's shared value, when it is one: `const name = value;` declaring that name alone. Several names in one
+ * `const`, or a type on the name, are not shared values: the engine refuses an attribute that names them, with why. */
+function declared(src: string): { name: string; start: number; end: number } | undefined {
+  const m = HEAD.exec(src);
+  if (!m) return undefined;
+  const start = m[0].length;
+  const { end, more } = valueEnd(src, start);
+  const value = src.slice(start, end).trim();
+  if (more || !WRITTEN.test(value)) return undefined;
+  return { name: m[1]!, start, end: start + src.slice(start, end).trimEnd().length };
+}
 
 /** The file's shared values by name: the statement each is written in, and its value's source. */
 export function sharedValues(tree: Pick<TsxTree, 'tops'>): Map<string, { top: TsxTop; value: string }> {
   const out = new Map<string, { top: TsxTop; value: string }>();
   for (const top of tree.tops) {
-    const m = CONST.exec(top.src.trim());
-    if (!m || !WRITTEN.test(m[2]!.trim())) continue;
-    out.set(m[1]!, { top, value: m[2]!.trim() });
+    const d = declared(top.src);
+    if (d) out.set(d.name, { top, value: top.src.slice(d.start, d.end) });
   }
   return out;
 }
@@ -56,9 +89,13 @@ export function inlineShared(tree: Pick<TsxTree, 'tops'>, el: TsxEl): TsxEl {
   return walk(el);
 }
 
-/** The tree with the shared value `name` written as `value` (a source without braces), in its own statement. */
+/** The tree with the shared value `name` written as `value` (a source without braces), in its own statement: only
+ * the value's characters change, the rest of the statement (a comment after it) stays. */
 export function withShared(tree: TsxTree, name: string, value: string): TsxTree {
-  const tops = tree.tops.map((t) => (CONST.exec(t.src.trim())?.[1] === name ? { ...t, src: `const ${name} = ${value};` } : t));
+  const tops = tree.tops.map((t) => {
+    const d = declared(t.src);
+    return d?.name === name ? { ...t, src: t.src.slice(0, d.start) + value + t.src.slice(d.end) } : t;
+  });
   return { ...tree, tops };
 }
 
