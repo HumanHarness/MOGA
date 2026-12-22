@@ -1382,6 +1382,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         bake: bool,
         #[serde(default)]
         sequence: Option<bool>,
+        decimals: Option<Vec<Vec<String>>>,
     }
     struct Page {
         texture: wgpu::Texture,
@@ -1409,7 +1410,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     let mut held: std::collections::HashMap<String, Page> = Default::default();
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
     while let Some((json, _)) = take(&mut input)? {
-        let ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
+        let mut ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
         if ask.bake {
             let (mut baked, mut errors) = (vec![], vec![]);
             for w in &ask.pages {
@@ -1453,6 +1454,22 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
             continue;
         }
         if let Some(persistent) = ask.sequence {
+            if let Some(numbers) = ask.decimals {
+                if numbers.len() != ask.pages.len()
+                    || ask
+                        .pages
+                        .iter_mut()
+                        .zip(numbers)
+                        .any(|(p, n)| p.restore_decimals(&n).is_err())
+                {
+                    put(
+                        &mut out,
+                        &serde_json::json!({"error":"invalid page clock"}),
+                        &[],
+                    )?;
+                    continue;
+                }
+            }
             cef.preview_cache(persistent);
         }
         held.retain(|k, _| ask.pages.iter().any(|w| &w.key == k));
@@ -1617,16 +1634,5 @@ fn read_rgba(
     any(target_os = "macos", target_os = "linux", windows)
 ))]
 fn page_request(w: &moga_gpu::outside::handed::Wanted) -> moga_gpu::outside::Request<'_> {
-    moga_gpu::outside::Request {
-        src: &w.src,
-        t: w.t,
-        fps: w.fps,
-        css: w.css,
-        scale: w.scale,
-        params: &w.params,
-        duration: w.duration,
-        mode: moga_gpu::outside::Mode::Preview {
-            budget: std::time::Duration::ZERO,
-        },
-    }
+    w.preview_request()
 }
