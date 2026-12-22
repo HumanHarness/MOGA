@@ -1,11 +1,12 @@
 // Share ownership between group, clip and trim responders in one window.
-import { cleanup, type GestureResponderEvent } from 'nsh';
+import { cleanup, type GestureResponderEvent, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { bind, perScope } from '../scope';
 import { tell } from '../store';
 import { held } from './held-stage';
 import type { Half } from './timeline-halves';
 import { timelinePresses } from './timeline-press';
+import { rows } from './timeline-rows';
 
 const presses = perScope(timelinePresses);
 
@@ -15,13 +16,15 @@ export function clipPress(handlers: {
   release(): void;
   terminate(): void;
 }) {
-  const press = presses()(handlers);
+  let pressedOn: unknown;
+  const press = presses()({ ...handlers, grant: (...a: Parameters<typeof handlers.grant>) => ((pressedOn = untracked(rows)), handlers.grant(...a)) });
   cleanup(
     bind(() => {
       // Its lane is drawn anew once its row changed, by this window's own last move too: the drag under way ends there,
-      // as one worked out on a clip that is no longer so, and is said, not dropped in silence.
+      // as one worked out on a clip that is no longer so, and is said, not dropped in silence. A panel closed under the
+      // hand has the rows it was pressed on, and says nothing.
       const dragged = held().holding();
-      if (press.dispose() && dragged) tell(tr('error.timeline_changed'));
+      if (press.dispose() && dragged && untracked(rows) !== pressedOn) tell(tr('error.timeline_changed'));
     }),
   );
   return press;

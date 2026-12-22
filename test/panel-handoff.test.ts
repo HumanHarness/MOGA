@@ -482,8 +482,8 @@ test('a read overtaken by another is done when the newest is', async () => {
   assert.equal(done, true);
 });
 
-for (const moved of [true, false])
-  test(`a clip taken again as its lane is drawn anew ${moved ? 'says its second drag is not kept' : 'says nothing when it was only pressed'}`, async () => {
+for (const how of ['lane drawn anew', 'only pressed', 'panel closed'])
+  test(`a clip taken again is told of only when a new lane ends its second drag (${how})`, async () => {
     await open(1);
     told.length = unmounts.length = 0;
     holdMove(drag, { by: 2, track: null, dy: 0 });
@@ -495,9 +495,12 @@ for (const moved of [true, false])
       terminate: () => cancelMove(drag),
     } as never);
     press.grant(undefined as never);
-    if (moved) press.move(1 as never);
+    if (how !== 'only pressed') press.move(1 as never);
+    if (how === 'panel closed') for (const gone of unmounts.splice(0)) gone();
     await answer('move_elements', {});
     await answer('timeline_rows', rowsAt(3));
+    // the first move, taken up again as its second drag was given up, reads the rows too
+    if (how === 'panel closed') await answer('timeline_rows', rowsAt(3));
     await answer('element_params', paramsAt(3));
     // the row changed, so the lane the hand is on is taken away
     for (const gone of unmounts.splice(0)) gone();
@@ -505,7 +508,7 @@ for (const moved of [true, false])
     loadSent();
     await done;
     await turn();
-    assert.deepEqual(told, moved ? ['error.timeline_changed'] : []);
+    assert.deepEqual(told, how === 'lane drawn anew' ? ['error.timeline_changed'] : []);
     assert.equal(calls.filter((c) => c.name === 'move_elements').length, 0);
     assert.equal(clipAt(), 3);
   });
