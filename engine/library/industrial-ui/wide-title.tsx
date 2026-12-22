@@ -3,6 +3,8 @@
 // `subB` the words round it), a note beside it, an address and small print under them; and, with `frame`, a
 // cut-corner hairline frame closing round it, a hatched shadow, and label|value lines (`metaLabels`, `metaValues`) at
 // its top right. Anchored at the top left of its box.
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
   line1: { type: 'string', default: 'INDUSTRIAL', group: 'Text' },
   line2: { type: 'string', default: '-UI-KIT', group: 'Text' },

@@ -246,8 +246,9 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
 </Composition>
 ```
 
-- A track takes `id` and the track's switches only: `off`, `solo`, `muted`, `locked`, `label`, and `sync={false}` for a
-  track a ripple leaves alone. It has no place, effect or time of its own (`unknown-prop`): it is a folder, as a layer group is
+- A track takes `id`, the track's switches `off`, `solo`, `muted`, `locked`, `label`, and `sync={false}` for a
+  track a ripple leaves alone, and `volume`, its fader (0 to 2, 1 when left out, never keyed): every sound on the track
+  is multiplied by it after its own volume, keyed or still. It has no place, effect or time of its own (`unknown-prop`): it is a folder, as a layer group is
   ([#1847](https://github.com/HumanHarness/MOGA/issues/1847)). Its number ("track 1") is its place in the file, never
   written; the first is the main track.
 - The file order is the draw order: track 1 first, so a higher track draws on top, and on a track its clips as written.
@@ -255,9 +256,16 @@ order they play; a clip is any element with its own `start` and `duration` (a vi
   clips are neither drawn nor heard, while a track is `solo` only the solo tracks are, and a `muted` track's clips are
   silent, a video's own sound too. `locked` and `sync` are for the operations and change nothing drawn.
 - Ripple, insert and overwrite are arguments of the operations; the file keeps only the times they give.
+- A clip's time may sit inside it: a group with no time of its own whose groups with none lead to the one element that
+  has one is on its track for that element's time, and the operations move, trim and cut it there (`clockPath` in
+  `core/tsx-tracks.ts`, `clock` in `engine/format`; [#2182](https://github.com/HumanHarness/MOGA/issues/2182)). A nested
+  composition put on a track is written so, its box and fit around the clock that plays it; a cut copies the wrapping
+  for the part after it.
 - Checks: `track/overlap` (error: two clips of one track overlap, counted in whole frames, so a clip may start on the
   frame the one before it ends), `track/order` (warning: clips not written in time order; its fix writes them in
-  order), `film/gap` (warning: a stretch of track 1 with no clip shows the ground; a gap may be meant), and
+  order), `track/compositing` (warning: a `<Camera>` or a `<Grade>` on a track: a track composition is for cutting, in
+  fixed 2D, and these belong to a layer composition nested on a track; one already there still draws as written),
+  `film/gap` (warning: a stretch of track 1 with no clip shows the ground; a gap may be meant), and
   `track/place` (error: a `<Track>` anywhere but straight in a track composition, or anything drawn straight in one).
   `timeline` other than `"tracks"` is `bad-value`; a layer composition leaves it out.
 - A JSON track composition converts to this form (`engine/convert-core.ts` `tracks`, #1845): a `<Track>` for each of its

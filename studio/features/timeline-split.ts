@@ -5,7 +5,7 @@
 // the same way (trim_elements to), as in Premiere.
 import { op, rpc } from '../api';
 import { here } from '../scope';
-import { playhead, refresh, selection, tell, timelineComposition } from '../store';
+import { playhead, refresh, selection, tell, timelineComposition, moveTarget } from '../store';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
 
@@ -40,6 +40,24 @@ export function trimToPlayhead(edge: 'head' | 'tail', w = here()): boolean {
   const p = atPlayhead();
   if (!p) return false;
   void rpc('trim_elements', { composition: p.composition, elements: [p.element], edge, to: p.at, ...p.base }, w).then(
+    () => w.run(refresh),
+    (e: unknown) => w.run(() => tell(errorWords(e))),
+  );
+  return true;
+}
+
+/** [ / ]: the picked element moved, its length kept, so its start (head) or end (tail) is at the playhead's frame
+ * (move_elements by), as After Effects' [ and ] do; false when none is picked or it is there already. */
+export function moveToPlayhead(edge: 'head' | 'tail', w = here()): boolean {
+  const p = atPlayhead();
+  const r = rows();
+  const clip = r?.rows.flatMap((row) => row.clips).find((c) => c.element === p?.element);
+  if (!p || !r || !clip) return false;
+  const by = Math.round(playhead() * r.fps) - Math.round((edge === 'head' ? clip.start : clip.end) * r.fps);
+  if (!by) return false;
+  const target = moveTarget(p.composition);
+  if (!target) return false;
+  void rpc('move_elements', { ...target, elements: [p.element], by, ...p.base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );

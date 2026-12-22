@@ -3,11 +3,11 @@
 // alone; and drawn there until the places that write answered have come back, so the box never jumps back in between.
 import { untracked } from 'nsh';
 import { scoped } from '../scope';
-import type { Adapter } from './held-value';
-import { held } from './held-param';
+import { held, offstage, type Adapter } from './held-stage';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { layerGraph, placesFor } from './graph-model';
-import { placeTsx, tsxState } from './tsx-open';
+import { editTsx, placeTsx, tsxState } from './tsx-open';
+import type { NodeEdit } from '../../core/node-edits.ts';
 
 type At = { x: number; y: number };
 
@@ -19,19 +19,29 @@ const keyOf = (layer: string, node: string) => `${layer}/${node}`;
 /** One box of one layer. `shown` is where it is drawn without a draft (its place in graph.json, or the automatic
  * layout's): letting go there writes nothing. `rest` is where the boxes with no place yet are drawn: written with it,
  * so the first box placed does not lay the others out again around it. */
-export function graphHeld(layer: string, node: string, shown: () => At, rest: () => Record<string, At> = () => ({})): Adapter {
+export function graphHeld(
+  layer: string,
+  node: string,
+  shown: () => At,
+  rest: () => Record<string, At> = () => ({}),
+  splice?: (at: At) => { edit: NodeEdit; places: Record<string, At> } | undefined,
+): Adapter {
   const key = keyOf(layer, node);
   const forget = () =>
     placeDrafts.update((x) => {
       const { [key]: _, ...rest } = x;
       return rest;
     });
-  return {
+  return offstage({
     key: `graph:${key}`,
     frame: { not: 'a box of the graph view is placed in graph.json, which draws nothing' },
     doc: () => untracked(tsxState).places?.layers[layer]?.nodes[node] ?? shown(),
     draw: (v) => placeDrafts.update((d) => ({ ...d, [key]: v as At })),
-    write: (v) => placeTsx(layer, { at: { ...rest(), [node]: v as At } }),
+    write: (v) => {
+      const at = { ...rest(), [node]: v as At };
+      const drop = splice?.(v as At);
+      return drop ? editTsx({ layer, edit: drop.edit, at: { ...at, ...drop.places } }) : placeTsx(layer, { at });
+    },
     // the places come back with the write's own answer: nothing else to wait for
     settle: (written) => written.then(() => undefined),
     drop: (v) => {
@@ -39,7 +49,7 @@ export function graphHeld(layer: string, node: string, shown: () => At, rest: ()
       if (now && now.x === (v as At).x && now.y === (v as At).y) forget();
     },
     undraw: forget,
-  };
+  });
 }
 
 /** Several boxes of one layer moved together: drawn where the hand has them at once, written in one place_nodes as
@@ -52,7 +62,7 @@ export function graphHeldMany(layer: string, nodes: string[], shown: () => Recor
       for (const k of keys) delete out[k];
       return out;
     });
-  return {
+  return offstage({
     key: `graph:${layer}/${nodes.join('+')}`,
     frame: { not: 'a box of the graph view is placed in graph.json, which draws nothing' },
     doc: () => {
@@ -69,7 +79,7 @@ export function graphHeldMany(layer: string, nodes: string[], shown: () => Recor
       if (nodes.every((n) => now[keyOf(layer, n)]?.x === at[n]?.x && now[keyOf(layer, n)]?.y === at[n]?.y)) forget();
     },
     undraw: forget,
-  };
+  });
 }
 
 /** Where a box is drawn while held or on its way, or undefined for its place. */

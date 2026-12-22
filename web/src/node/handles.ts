@@ -76,6 +76,7 @@ export function forget(path: unknown) {
     if (p === k || p.startsWith(k + '/')) {
       h.src.close();
       handles.delete(p);
+      usedAt.delete(p);
     }
   }
 }

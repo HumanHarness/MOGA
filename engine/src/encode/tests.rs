@@ -92,6 +92,17 @@ fn planes(
     bytes
 }
 
+/// The luma plane (8-bit, NV12) `convert` makes of `frame`, its rows one after another.
+pub(crate) fn luma_plane(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    convert: &Convert,
+    frame: &wgpu::Texture,
+) -> Vec<u8> {
+    let bytes = planes(device, queue, convert, frame, U::RENDER_ATTACHMENT, None);
+    bytes[..(frame.width() * frame.height()) as usize].to_vec()
+}
+
 #[test]
 fn working_to_planes_quantises_once_and_averages_encoded_colours() {
     let instance = wgpu::Instance::default();
@@ -116,7 +127,13 @@ fn working_to_planes_quantises_once_and_averages_encoded_colours() {
         if layout.bits() == 10 && !supports_ten_bit(&device) {
             continue;
         }
-        let convert = Convert::new(&device, Output::Srgb, layout);
+        let convert = Convert::new(
+            &device,
+            Output::Srgb,
+            &crate::colour::Working::BT709,
+            layout,
+            false,
+        );
         let read = |usage| {
             let bytes = planes(&device, &queue, &convert, &frame, usage, None);
             if layout.bits() == 8 {
@@ -204,7 +221,13 @@ fn pq_planes_and_light_match_the_separate_meter_across_frames() {
         {
             continue;
         }
-        let convert = Convert::new(&device, Output::Pq, layout);
+        let convert = Convert::new(
+            &device,
+            Output::Pq,
+            &crate::colour::Working::BT709,
+            layout,
+            false,
+        );
         let fused = Meter::new(&device);
         let separate = Meter::new(&device);
         for (i, frame) in frames.iter().enumerate() {

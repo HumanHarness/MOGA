@@ -1,6 +1,6 @@
 ---
 name: verify-stage-hello
-description: Model-check that the Studio's preview always gets its stage page running and drawn, and that library covers never start while it loads. Use when a change touches studio/features/preview-stage.ts (stageHtml fetch, attachStage, releaseStage, detachStage, the watchdog, helloWait, owed, retry, onMessage hello/loaded, load), StageView in studio/features/stage-view.tsx, studio/background.ts (later, work, look, holdWhile), or studio/features/library-cover.tsx, or when the preview stays on 预览加载中 with "stage page: fetched, never said hello".
+description: Model-check that the Studio's preview always gets its stage page running and drawn, and that library covers never start while it loads. Use when a change touches studio/features/stage-page.ts (stageHtml, fetchStageHtml, remountStage), studio/features/preview-stage.ts (fetchStage, attachStage, releaseStage, detachStage, the watchdog, helloWait, owed, retry, onMessage hello/loaded, load), StageView in studio/features/stage-view.tsx, studio/background.ts (later, work, look, holdWhile), or studio/features/library-cover.tsx, or when the preview stays on 预览加载中 with "stage page: fetched, never said hello".
 ---
 
 # Verify the stage's hello
@@ -21,7 +21,26 @@ The preview shows a composition through a stage page in a web view (`runtime/sta
 - the watchdog (or, in the older configs, the hello timer) firing;
 - covers starting and ending.
 
+The same runner checks `formal/stage/StagePageKind.tla`: the web view ends on the page of the kind shown (the engine's for a TSX tab, the DOM stage's otherwise) when the pages' HTML answers in any order; `StaleKind.cfg` takes an answer for a kind no longer shown and waits for good.
+
+The runner also checks `StageHtml.tla` at each mount. `WrongMount` exposes cached HTML under another address, `LateHtml` accepts the first A after A → B → A, and `RetryHtml` lets a restart microtask replace a newer response. Run `node --test test/stage-html.test.ts` for the Studio page effect, hello, retry and release paths with controlled responses and a fixed seed. It supplies the window and scheduling bindings and needs no web build.
+
 The same runner checks `formal/stage/PreviewReload.tla` after the first paint. Selection, disclosure, hover, playhead and layout can update overlays or the viewport. The stage loads its document for a changed content input or recovery. The model bounds outstanding generations so TLC can explore replies arriving out of order and a layout change during a load. Four fault configurations restore a layout- or same-document tab-triggered load, accept an obsolete reply, or reapply a stale bake tier. Replay selection, disclosure, viewport resize and inline navigation in a running Studio with `URL=<origin> node formal/stage/replay-reload.mjs <composition> <inline-composition> <child>`. It checks the stage messages and document requests.
+
+### Playback during a refresh
+
+`formal/stage/PlayReports.tla` holds one report in flight on one view and composition. The play number comes from the command at emission (Rust `plays` or the page and worker’s `playId`). Pause, seek, replay, a loop and release can intervene before delivery. `LateTime` and `LateEnd` remove the check for one report kind each. The model assumes updated senders. The bridge tests below also exercise legacy reports with no number.
+
+`formal/stage/PreviewPlayback.tla` starts at frame 56. It splits elapsed time since the last playhead sample at 1000/15 ms. A report of 57 before the next sample must survive a refresh or pause. A batched seek to 56, rewind, loop or end takes precedence. Run `node --test test/preview-playback.test.ts` for the Studio bridges, the Web engine page with a controlled engine, and seeded playback commands.
+
+| Config | Expected |
+| --- | --- |
+| PreviewPlayback | HoldsFrame and IgnoresLate hold |
+| SampledResume | HoldsFrame fails when loaded resumes at the sample (5fc552475) |
+| EqualSeek | HoldsFrame fails when a seek to the sample counts as following |
+| OldLoaded, ReleasedPort, InactiveReport | IgnoresLate fails for a superseded load, retired view, or report outside active playback |
+
+Web engine loadGen drops superseded work and loaded echoes seq. Native coalesces waiting loads but a compile already started can answer. Its loader carries seq back to EngineView. Both can report time before a same-target refresh completes. The model collapses older pending loads into one obsolete reply. It checks late time and ended after pause, during a target change and from released views. Neither sender identifies individual plays in these messages. Once the same view is playing again, a queued report from an earlier play is indistinguishable. The model assumes current reports there. It covers Studio commands only. Display timing and the last image belong to the native renderer.
 
 ## Run
 
@@ -69,7 +88,7 @@ By default this replays the late-open path that `PR574` finds. It opens the tab 
 
 | Model part | Code |
 | --- | --- |
-| `Fetch` | `preview-stage.ts`: the effect that fetches `${base}/runtime/${stagePage()}.html` (the DOM stage, or the engine's beta page: a page the engine refuses is fetched again as the DOM stage, one more `Fetch`), sets `startedAt` and `stageHtml` |
+| `Fetch` | `preview-stage.ts` resets hello on address changes. `stage-page.ts` fetches the page and exposes only HTML for the current address. The accepted response starts the watchdog. |
 | `Mount`, `Unmount`, `Release` | `StageView` (`studio/features/stage-view.tsx`) (`attachStage`, `releaseStage` on cleanup), `detachStage` and `phone-stage.tsx`; `view` is the web view in the page, `mounted` is `st().web` |
 | `PageStarts`, `PageStalls`, `PageDies`, `Hello` | the frame's load (NSH hands over the port), `runtime/host.ts` `reply({ type: 'hello' })`, and `onMessage` hello (`load()`). Only a hello from the kind of page `stagePage` asks for counts (the engine's says `engine: true`), and `load()` sends nothing before it: `Answer` needs `hello` |
 | `Answer`, `Edit`, `KeepFrame` | `onMessage` loaded for the newest `seq` (`restarts = 0`), and the effect on `revision()` that calls `reload()`: the same target already drawn loads again over its frame (`ready` stays, `refreshing`), anything else covers it (`send` sets `sentSeq`, `sentAt`) |

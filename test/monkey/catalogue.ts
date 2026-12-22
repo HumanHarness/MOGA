@@ -325,7 +325,10 @@ export const OPERATIONS: readonly Operation[] = [
           prop === 'x' || prop === 'y'
             ? { move: { x: prop === 'x' ? v - now : 0, y: prop === 'y' ? v - now : 0 } }
             : prop === 'scale'
-              ? { scale: v / now }
+              ? // as fitting to the frame writes it: the element's own change, by its id
+                r() < 0.5
+                ? { each: { [e!.id]: { scale: v / now } } }
+                : { scale: v / now }
               : prop === 'rotate'
                 ? { rotate: v - now }
                 : null;

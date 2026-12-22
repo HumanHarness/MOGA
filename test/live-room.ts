@@ -3,10 +3,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
+import { ACCESS_ENDED, projectDependency, sourceGroups } from '../ops/sync-kinds.ts';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { forProject, joinedAs, LOG, RoomCore, type FromRoom, type RoomStore, type Seen, type ToRoom } from '../hub/room.ts';
-import type { Applied, Files } from '../core/sync-patch.ts';
+import type { Applied, Files, Kept } from '../core/sync-patch.ts';
 export const tick = () => new Promise((r) => setTimeout(r, 5));
 export async function settle() {
   for (let i = 0; i < 20; i++) await tick();
@@ -21,6 +21,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
     owner: null as string | null,
     files: {} as Files,
     seen: {} as Record<string, Seen>,
+    kept: [] as Kept[],
   };
   let log: Applied[] = [];
   /** The room's next write of a change fails (its storage, or the Hub's count of its media, threw). */
@@ -31,7 +32,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   const all: Applied[] = [];
   const store: RoomStore = {
     load: async () => structuredClone(saved),
-    save: async (rev, o, files, applied, seen) => {
+    save: async (rev, o, files, applied, seen, kept) => {
       if (applied && failing) {
         failing = false;
         throw new Error('storage failed');
@@ -43,6 +44,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
         owner: o,
         files: { ...saved.files, ...files },
         seen: { ...saved.seen, ...(seen ? { [seen[0]]: seen[1] } : {}) },
+        kept: [...saved.kept.filter((k) => !kept?.drop.includes(k.id)), ...structuredClone(kept?.put ?? [])],
       };
       for (const [k, v] of Object.entries(files)) if (v === undefined) delete saved.files[k];
       if (applied) log = [...log, structuredClone(applied)].slice(-keep);
@@ -59,10 +61,25 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
   const joins: string[] = [];
   const sockets = new Map<
     string,
-    { s: Socket; joined: boolean; up: boolean; device?: string; keys?: boolean; projectFiles?: boolean; projectSources?: boolean }
+    {
+      s: Socket;
+      joined: boolean;
+      up: boolean;
+      device?: string;
+      keys?: boolean;
+      projectFiles?: boolean;
+      projectSources?: boolean;
+      /** its copy's name in the room, the process its hello named, and whether it only views (Room's `read`) */
+      name?: string;
+      proc?: string;
+      read?: boolean;
+    }
   >();
   let chain = Promise.resolve();
   let n = 0;
+  /** People the organization let go: their hellos are refused (no membership), until admitted again. */
+  const gone = new Set<string>();
+  const tokens = new Map<string, string | undefined>();
   return {
     get core() {
       return core;
@@ -85,6 +102,31 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
     restart() {
       core = new RoomCore(store);
     },
+    readDevice(device: string, limit: number | null) {
+      const copy = [...sockets.values()].find((x) => x.joined && x.device === device);
+      if (!copy) throw new Error('No joined copy on ' + device);
+      this.read(copy.s, limit);
+    },
+    /** The room makes the copy on this socket a reader (limit) or an editor again (null), as Room does on a plan change. */
+    read(socket: Socket, limit: number | null) {
+      for (const x of sockets.values()) if (x.s === socket) x.read = limit !== null;
+      deliver(socket, { t: 'read', limit });
+    },
+    /** The organization lets this person go (Room's member-left, RoomAccess.withdraw): each of their joined sockets
+     * hears the refusal and closes, and every hello of theirs is refused until `admit`. */
+    remove(person: string) {
+      gone.add(person);
+      for (const [id, x] of sockets)
+        if (x.joined && tokens.get(id) === `person:${person}`) {
+          sockets.delete(id);
+          deliver(x.s, ACCESS_ENDED);
+          setTimeout(() => x.s.onclose?.(), 0);
+        }
+    },
+    /** The person is a member again (added back in WorkOS); no socket of theirs hears it. */
+    admit(person: string) {
+      gone.delete(person);
+    },
     /** Cuts every socket, as a network drop does. */
     drop() {
       for (const x of sockets.values()) {
@@ -103,9 +145,17 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
         onclose: null,
         onerror: null,
         close: () => {
-          if (!sockets.has(id)) return;
+          const was = sockets.get(id);
+          if (!was) return;
           sockets.delete(id);
           setTimeout(() => s.onclose?.(), 0);
+          // as Room.webSocketClose: the asks waiting for its device hear it is away, if no copy of it is left
+          const device = was.device;
+          if (was.joined && device)
+            chain = chain.then(async () => {
+              const here = (d: string) => [...sockets.values()].some((x) => x.joined && x.device === d);
+              for (const { msg } of await core.left(device, here)) for (const x of sockets.values()) if (x.joined) deliver(x.s, msg);
+            });
         },
         send: (text) => {
           const m = JSON.parse(text) as ToRoom;
@@ -122,7 +172,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
               m.t === 'hello' || sockets.get(id)!.joined
                 ? token === 'good'
                   ? { id: owner, admin: false }
-                  : person && org
+                  : person && org && !gone.has(person)
                     ? {
                         id: person,
                         admin: false,
@@ -134,13 +184,23 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
                 : null;
             if (m.t === 'hello') {
               sockets.get(id)!.device = m.device?.id;
+              sockets.get(id)!.proc = m.proc;
               sockets.get(id)!.projectFiles = m.projectFiles === true;
               sockets.get(id)!.projectSources = m.projectSources === true;
             }
             // a copy from before (old: its hello leaves out keys) hears what it can apply, as Room sends it
             if (m.t === 'hello') sockets.get(id)!.keys = m.keys === true && !old;
-            const out = await core.receive(m.t === 'hello' ? id : name, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d));
-            if (m.t === 'hello') name = joinedAs(out) ?? id;
+            const reads = (copy: string) => {
+              const x = [...sockets.values()].filter((y) => y.joined && y.name === copy);
+              return x.length ? x.every((y) => !!y.read) : undefined;
+            };
+            const me = sockets.get(id)!;
+            const out = await core.receive(m.t === 'hello' ? id : name, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d), {
+              device: me.device,
+              proc: me.proc,
+              reads,
+            });
+            if (m.t === 'hello') name = me.name = joinedAs(out) ?? id;
             if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));
             if (m.t === 'hello' && !out.some((o) => o.msg.t === 'error')) sockets.get(id)!.joined = true;
             for (const { to, msg, legacy } of out) {
@@ -158,6 +218,7 @@ export function memoryRoom(owner = 'u1', keep = LOG, org?: string) {
         },
       };
       sockets.set(id, { s, joined: false, up: true });
+      tokens.set(id, token);
       setTimeout(() => s.onopen?.(), 0);
       return s;
     },
@@ -200,4 +261,24 @@ export function snapshot(dir: string) {
   };
   walk(dir);
   return out;
+}
+
+/** Makes reading `abs` fail as a file another app holds exclusively does (EBUSY; EACCES and EPERM alike) while
+ * writing it stays possible; answers what lets it be read again. */
+export function busy(abs: string) {
+  const { openSync, readFileSync } = fs;
+  const reads = (p: unknown, flag: unknown) => typeof p === 'string' && path.resolve(p) === abs && (flag === undefined || flag === 'r');
+  const no = () => Object.assign(new Error(`EBUSY: resource busy or locked, open '${abs}'`), { code: 'EBUSY' });
+  fs.openSync = ((p: fs.PathLike, flag?: fs.OpenMode, mode?: fs.Mode) => {
+    if (reads(p, flag)) throw no();
+    return openSync(p, flag ?? 'r', mode);
+  }) as typeof fs.openSync;
+  fs.readFileSync = ((p: fs.PathOrFileDescriptor, o?: unknown) => {
+    if (reads(p, (o as { flag?: string } | undefined)?.flag)) throw no();
+    return readFileSync(p, o as never);
+  }) as typeof fs.readFileSync;
+  return () => {
+    fs.openSync = openSync;
+    fs.readFileSync = readFileSync;
+  };
 }

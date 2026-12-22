@@ -161,13 +161,36 @@ export function publicChanges(changes: Change[], files: Files, include: SharePar
   return out;
 }
 
-/** The room's project as it is now (null: no Hub rooms, or a room that never held it). */
-async function roomNow(env: Env, project: string): Promise<{ rev: number; at: string | null; files: Files } | null> {
+type RoomView = { rev: number; at: string | null; files: Files };
+
+/** The room's project as it is now: null when this Hub has no rooms or the room never held it, undefined when the room
+ * did not answer. */
+async function roomRead(env: Env, project: string): Promise<RoomView | null | undefined> {
   if (!env.ROOMS) return null;
-  const r = await env.ROOMS.get(env.ROOMS.idFromName(project)).fetch(new Request('https://room/view'));
-  if (!r.ok) return null;
-  const v = (await r.json()) as { rev: number; at: string | null; files: Files };
-  return v.rev > 0 ? v : null;
+  try {
+    const r = await env.ROOMS.get(env.ROOMS.idFromName(project)).fetch(new Request('https://room/view'));
+    if (!r.ok) return undefined;
+    const v = (await r.json()) as RoomView;
+    return v.rev > 0 ? v : null;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The room's project as it is now (null: no Hub rooms, a room that never held it, or one that did not answer). */
+const roomNow = async (env: Env, project: string) => (await roomRead(env, project)) ?? null;
+
+/** A save's manifest (null: gone). */
+async function manifestOf(env: Env, snapshot: string): Promise<{ files: Record<string, { size: number; sha256: string; chunks: string[] }> } | null> {
+  const m = await env.BLOBS.get(`snapshots/${snapshot}.json`);
+  return m ? JSON.parse(new TextDecoder().decode(await m.arrayBuffer())) : null;
+}
+
+/** A small file of a save, whole as text (null: a chunk is gone). */
+async function textOf(env: Env, f: { chunks: string[] }): Promise<string | null> {
+  const parts = await Promise.all(f.chunks.map((c) => env.BLOBS.get(`chunks/${c.slice(7)}`).then((o) => o?.arrayBuffer())));
+  if (parts.some((x) => !x)) return null;
+  return new TextDecoder().decode(new Uint8Array(parts.flatMap((x) => [...new Uint8Array(x!)])));
 }
 
 type Shown = { source: 'room' | 'save'; rev: number | null; updated: string | null; files: Files; chunks: Set<string> };
@@ -185,19 +208,15 @@ export async function shown(env: Env, p: Row, include: SharePart[], fresh = fals
     const files = publicFiles(room.files, include);
     v = { source: 'room', rev: room.rev, updated: room.at, files, chunks: chunksOf(files) };
   } else if (p.latest) {
-    const m = await env.BLOBS.get(`snapshots/${String(p.latest)}.json`);
-    if (m) {
-      const manifest = JSON.parse(new TextDecoder().decode(await m.arrayBuffer())) as {
-        files: Record<string, { size: number; sha256: string; chunks: string[] }>;
-      };
+    const manifest = await manifestOf(env, String(p.latest));
+    if (manifest) {
       const files: Files = {};
       for (const [path, f] of Object.entries(manifest.files)) {
         if (!kept(path, include)) continue;
         if (path === 'moga.json') {
           // read and cleaned here: its bytes would carry its owner's paths
-          const parts = await Promise.all(f.chunks.map((c) => env.BLOBS.get(`chunks/${c.slice(7)}`).then((o) => o?.arrayBuffer())));
-          if (parts.some((x) => !x)) continue;
-          const text = new TextDecoder().decode(new Uint8Array(parts.flatMap((x) => [...new Uint8Array(x!)])));
+          const text = await textOf(env, f);
+          if (text === null) continue;
           const c = publicFile(path, text, include);
           if (c !== undefined) files[path] = c;
         } else files[path] = { $bytes: { size: f.size, sha256: f.sha256, chunks: f.chunks } };
@@ -279,6 +298,41 @@ async function mayShare(env: Env, who: Who, p: Row): Promise<Response | null> {
   return null;
 }
 
+/** Whether a moga.json, as a room or a save holds it, says its project is end-to-end encrypted (ops/seal.ts); null when
+ * it cannot be read. */
+function sealedConfig(v: unknown): boolean | null {
+  if (typeof v === 'string')
+    try {
+      v = JSON.parse(v);
+    } catch {
+      return null;
+    }
+  if (v === undefined) return false;
+  return v && typeof v === 'object' && !Array.isArray(v) && !isBytes(v) ? !!(v as { e2ee?: unknown }).e2ee : null;
+}
+
+/** Why a link to this project would show an end-to-end encrypted one, whose media a visitor holds no key to (null: it
+ * would not). Asked here, whatever the asking MOGA knows: turning encryption on writes moga.json, which reaches the room
+ * from the copy joined with it and makes no save, so a device not syncing now has only an older folder and save to go
+ * by. The room's moga.json is the project as every copy has it now; a link is never made while it says sealed, nor while
+ * a save newer than the room does, nor while either cannot be read. */
+async function sealedNow(env: Env, p: Row, room: RoomView | null | undefined): Promise<{ why: string; status: number } | null> {
+  const unread = (what: string) => ({ why: `cannot tell whether this project is end-to-end encrypted: ${what}; try again`, status: 503 });
+  if (room === undefined) return unread('its room did not answer');
+  if (room) {
+    const s = sealedConfig(room.files['moga.json']);
+    if (s === null) return unread("its room's moga.json could not be read");
+    if (s) return { why: 'as its room says', status: 409 };
+  }
+  // the save is what the link shows when it is newer than the room (shown)
+  if (!p.latest || (room && (!room.at || room.at >= String(p.updated_at)))) return null;
+  const manifest = await manifestOf(env, String(p.latest));
+  const f = manifest?.files['moga.json'];
+  const s = !manifest ? null : f ? sealedConfig(await textOf(env, f)) : false;
+  if (s === null) return unread("its newest cloud save's moga.json could not be read");
+  return s ? { why: 'as its newest cloud save says', status: 409 } : null;
+}
+
 async function share(env: Env, req: Request, who: Who, p: Row): Promise<Response> {
   const refused = await mayShare(env, who, p);
   if (refused) return refused;
@@ -286,7 +340,21 @@ async function share(env: Env, req: Request, who: Who, p: Row): Promise<Response
   if (b.include !== undefined && (!Array.isArray(b.include) || !b.include.every((x) => (SHARE_PARTS as readonly string[]).includes(x))))
     return fail(400, `include: any of ${SHARE_PARTS.join(', ')} (the work itself is always shown)`);
   if (b.start !== undefined && b.start !== null && (typeof b.start !== 'string' || b.start.length > 200)) return fail(400, 'start: a composition name');
-  if (!p.latest && !(await roomNow(env, String(p.id)))) return fail(409, 'save the project to the cloud first: a link shows its cloud copy');
+  const room = await roomRead(env, String(p.id));
+  if (!p.latest && room === null) return fail(409, 'save the project to the cloud first: a link shows its cloud copy');
+  const sealed = await sealedNow(env, p, room);
+  if (sealed)
+    return json(
+      {
+        error:
+          sealed.status === 409
+            ? `this project is end-to-end encrypted (${sealed.why}), so a public link could not show its media: turn that off first (e2ee_project { on: false })`
+            : sealed.why,
+        reason: 'e2ee',
+      },
+      sealed.status,
+      'no-store',
+    );
   const set = {
     ...(b.allow_copy !== undefined ? { allow_copy: !!b.allow_copy } : {}),
     ...(b.allow_download !== undefined ? { allow_download: !!b.allow_download } : {}),

@@ -6,6 +6,7 @@
 // judgements and feedback, media no composition uses, and files a package cannot hold. Opening checks every hash first,
 // writes the files into a new folder under the MOGA home and records where they came from in moga.json "from"; the
 // copy is the opener's own, and the package is never read again.
+import { COLOUR_DIR, colourSettingOf } from '../core/project-colour.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hashesOf } from './packages.ts';
@@ -32,7 +33,7 @@ import { downloadRefused, type Project } from './project.ts';
 import { tagged } from './organize.ts';
 import { normaliseTags, packageTags } from './tags.ts';
 import { openFiles, type ProjectEntry } from './projects.ts';
-import { mediaUsed } from './media-used.ts';
+import { mediaUsed, tsxMediaNamed } from './media-used.ts';
 import { addLater } from './media-later.ts';
 import { coded } from '../core/error-code.ts';
 
@@ -40,8 +41,8 @@ type Files = Record<string, Uint8Array>;
 export type Skipped = { path: string; why: string };
 
 const extOf = (rel: string) => /\.([^./]+)$/.exec(rel)?.[1]?.toLowerCase() ?? '';
-/** A file under media/ that is footage, a sound or a still, not a colour look. */
-const isMediaFile = (rel: string) => rel.startsWith('media/') && !rel.startsWith('media/luts/');
+/** A file under media/ that is footage, a sound or a still, not a colour look or a colour configuration. */
+const isMediaFile = (rel: string) => rel.startsWith('media/') && !rel.startsWith('media/luts/') && !rel.startsWith(COLOUR_DIR + '/');
 
 /** Why a project package leaves a file out, or null when it takes it. used: the media its compositions use. */
 function whyLeftOut(rel: string, used: Set<string>): string | null {
@@ -60,6 +61,7 @@ function whyLeftOut(rel: string, used: Set<string>): string | null {
   )
     return 'hidden or made on this computer';
   if (isMediaFile(rel) && !used.has(rel)) return 'no composition uses it';
+  if (rel.startsWith(COLOUR_DIR + '/') && !used.has(rel)) return "not part of the project's colour configuration (project_colour)";
   try {
     checkFileType(rel, rel.startsWith('media/'));
   } catch (e) {
@@ -74,10 +76,25 @@ function portableConfig(dir: string): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(c, null, 2) + '\n');
 }
 
+/** The compositions written in TSX (compositions/<name>.tsx), by name. */
+const tsxCompositionNames = (dir: string) =>
+  fs.existsSync(path.join(dir, 'compositions'))
+    ? fs
+        .readdirSync(path.join(dir, 'compositions'))
+        .filter((f) => f.endsWith('.tsx'))
+        .map((f) => f.slice(0, -4))
+        .sort()
+    : [];
+
+/** The media files a TSX composition names that the project holds. */
+const tsxMediaUsed = (dir: string, name: string) => tsxMediaNamed(dir, name).filter((m) => fs.statSync(path.join(dir, m), { throwIfNoEntry: false })?.isFile());
+
 /** What a project package of this project would hold (by path), its compositions (the cover's first), and what it
  * leaves out with why. */
 export function projectContents(p: Project, cover?: string): { files: Record<string, string>; compositions: string[]; skipped: Skipped[] } {
-  const all = p.list('compositions');
+  // JSON and TSX compositions alike: a project written in TSX lists, counts and opens every one (issue #1879)
+  const json = p.list('compositions');
+  const all = [...json, ...tsxCompositionNames(p.dir).filter((n) => !json.includes(n))];
   if (!all.length) throw new Error('the project has no compositions to publish');
   const first = cover ?? all[0];
   if (!all.includes(first)) throw coded('composition/missing', { name: first }, `no composition "${first}": the project has ${all.slice(0, 20).join(', ')}`);
@@ -86,10 +103,21 @@ export function projectContents(p: Project, cover?: string): { files: Record<str
   const used = new Set<string>();
   for (const c of all) {
     try {
-      for (const m of mediaUsed(p, { composition: c })) used.add(m);
+      for (const m of json.includes(c) ? mediaUsed(p, { composition: c }) : tsxMediaUsed(p.dir, c)) used.add(m);
     } catch (e) {
       throw new Error(`composition "${c}" does not read, so what it uses is unknown: ${(e as Error).message}`);
     }
+  }
+  // the project's colour configuration travels whole: the config and every file in its folder (project-colour.ts)
+  const colour = colourSettingOf(p.config);
+  if (colour) {
+    const dir = path.posix.dirname(colour.config);
+    const add = (d: string) => {
+      for (const e of fs.readdirSync(path.join(p.dir, ...d.split('/')), { withFileTypes: true }))
+        if (e.isDirectory()) add(`${d}/${e.name}`);
+        else used.add(`${d}/${e.name}`);
+    };
+    if (fs.existsSync(path.join(p.dir, ...dir.split('/')))) add(dir);
   }
   const files: Record<string, string> = {};
   const skipped: Skipped[] = [];

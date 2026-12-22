@@ -1,0 +1,38 @@
+{
+  "name": "After Effects",
+  "source": "https://helpx.adobe.com/after-effects/using/keyboard-shortcuts-reference.html",
+  "sections": {
+    "layers": {
+      "prev-cut": null,
+      "next-cut": null,
+      "shuttle-back": null,
+      "shuttle-stop": null,
+      "shuttle-forward": null,
+      "mark-in": "b",
+      "mark-out": "n",
+      "snap": null,
+      "time-zoom-in": "plus",
+      "time-zoom-out": "minus",
+      "time-zoom-fit": null,
+      "delete": "backspace",
+      "forward-delete": "delete",
+      "cut": "mod+x",
+      "split-alternate": null,
+      "split": "mod+shift+d",
+      "trim-head": "alt+[",
+      "trim-tail": "alt+]",
+      "move-head": "[",
+      "move-tail": "]",
+      "layer-up": "mod+]",
+      "layer-down": "mod+[",
+      "group": null,
+      "ungroup": null,
+      "pick-forward": null,
+      "pick-under": null,
+      "nudge-left": "alt+pageup",
+      "nudge-right": "alt+pagedown",
+      "nudge-left-10": "alt+shift+pageup",
+      "nudge-right-10": "alt+shift+pagedown"
+    }
+  }
+}

@@ -33,7 +33,7 @@ export { phoneSection, showSection };
 type Section = { id: string; title: () => string; icon: IconName; sf: string; render: () => JSX.Element; badge?: () => number };
 const SECTIONS: Section[] = [
   { id: 'library', title: () => tr('panel.library'), icon: 'shapes', sf: 'square.on.circle', render: () => <AssetsPane /> },
-  { id: 'feedback', title: () => tr('phone.feedback'), icon: 'message-square-plus', sf: 'text.bubble', render: () => <PhoneFeedback /> },
+  { id: 'feedback', title: () => tr('phone.feedback'), icon: 'feedback-pin', sf: 'text.bubble', render: () => <PhoneFeedback /> },
   {
     id: 'history',
     title: () => tr('panel.history'),
@@ -168,7 +168,7 @@ function ChatSheet(props: { height: number }) {
         </View>
         <If when={!chatOpen()}>
           <View class="flex-1 flex-row items-center gap-(--space-3) px-(--space-4)">
-            <Icon name="message-square" size={20} tone="foreground" />
+            <Icon name="chat-spark" size={20} tone="foreground" />
             <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('panel.chat')}</Text>
             <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
               {titleOf(chat()?.title)}

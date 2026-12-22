@@ -25,21 +25,36 @@
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
 //!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265]
-//!            [--crf 18 | --quality 0.65 | --bitrate 8000] [--keyframe 2] [--fps 30] [--sound mix.wav]
+//!            [--crf 18 | --quality 0.65 | --bitrate 8000] [--keyframe 2] [--fps 30] [--size 960x540]
+//!            [--sound mix.wav] [--audio-bitrate 192]
 //!
 //! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same planes with libx264/libx265/prores_ks instead.
 //! `--codec prores` writes ProRes 422 HQ (a .mov); `--10bit` HEVC Main 10 for SDR.
 //! `--prioritize-speed` asks Apple's HEVC encoder to favour speed at a possible cost in quality.
+//! `--threads <n>` runs a software encoder (libx264, libx265) on n threads, the export's share of the cores
+//! (ops/cores.ts); without it the encoder takes its own count.
 //!
 //! `--interpret <src>=<id>` says what a clip or picture the film names by `src` was recorded in, when its tags do not
 //! say (a colour interpretation, engine/src/colour/camera.rs, such as `slog3-sgamut3cine`); repeat it for each file.
 //!
+//! `--working <nine numbers, comma-separated>` is the project's working space (engine/src/colour.rs Working): BT.709's
+//! linear RGB to its own, a 3×3 matrix by rows (moga.json `colour.fromBt709`, ops/project-colour.ts); BT.709's unless
+//! set.
+//!
+//! `--view <json>` draws the finished frame once through an OpenColorIO display and view (docs/decisions/colour.md#views)
+//! in place of the `--colour` transform: `{"config": "<config.ocio>", "from": "<working space>", "display": "…", "view":
+//! "…"}` (ops/colour-views.ts deliveryFor). The view's codes are written as they are, tagged as `--colour` says, which
+//! must be the encoding the view ends in.
+//!
 //! `--colour srgb|p3|pq|hlg` is the colour space frames leave in (engine/src/colour.rs): sRGB 8-bit (and BT.709 video)
 //! unless set; Display P3; BT.2100 PQ or HLG (10-bit HEVC or ProRes). PNGs in any but sRGB are 16-bit, tagged with a
 //! cICP chunk.
-//! `--fps` is for a display list; a source has its own. `--sound` is the film's mixed sound (any file with an audio
-//! track, as long as the film), written beside the picture as AAC.
+//! `--fps` is for a display list; a source has its own. `--size` draws the film at that size (even sides) in place of
+//! the composition's, the frame scaled to fill it (`Painter::paint_at`): one draw at the size encoded, not a draw at
+//! full size resized after. `--sound` is the film's mixed sound (any file with an audio track; `--mix … out.wav`
+//! writes one), written beside the picture as AAC at `--audio-bitrate` kbps (192 unless set) by the same encoder and
+//! muxer, cut at the film's end.
 //!
 //! `--outside cef` draws `<Html>` pages (an http(s) URL or an .html file of the project) with an offscreen Chromium
 //! (engine/src/outside/cef.rs; built with `--features cef`, macOS only); a frame a page cannot give exactly fails the
@@ -55,7 +70,8 @@
 //! `--mix` mixes a film's sound with the engine's mixer (engine/src/mix.rs), the one the web export mixes with:
 //! `spec.json` is `{"sounds": [...], "from": seconds, "len": seconds}`, each sound as core/types.ts `Sound` says it but
 //! with `src` the path of its samples (48 kHz stereo 32-bit floats, interleaved: ops/sound-conform.ts). It writes the
-//! mix's samples the same way to `out.f32` and prints `{"frames": n}`; 0 and no file when no sound plays then.
+//! mix's samples the same way to `out.f32`, or as a 32-bit float WAVE to `out.wav` (an export's `--sound`), and prints
+//! `{"frames": n}`; 0 and no file when no sound plays then.
 //!
 //! `--serve` keeps the engine running and answers the engine protocol (engine/src/protocol.rs) on its standard input
 //! and output, as the engine worker answers it in the browser: each message is a 4-byte little-endian length and that
@@ -101,6 +117,45 @@ struct MixSpec {
     sounds: Vec<moga_gpu::mix::Sound>,
     from: f64,
     len: f64,
+    /// the composition's master, applied to the whole mix (moga_gpu::loudness::master)
+    #[serde(default)]
+    master: moga_gpu::sounds::Master,
+    /// in place of the master: bring the mix to this target and tell the gain that did (normalize_loudness)
+    normalize: Option<moga_gpu::loudness::Target>,
+}
+
+/// A mix's samples (interleaved stereo at the mixer's rate) written to `out`: as they are, or, for a `.wav`, as a
+/// 32-bit float WAVE, which the encoders read as an export's `--sound` (AVAssetReader, Media Foundation's source
+/// reader, ffmpeg) with nothing lost before their AAC.
+fn write_samples(out: &str, m: &[f32]) -> Result<(), String> {
+    let data = m.len() * 4;
+    let wav = out.to_ascii_lowercase().ends_with(".wav");
+    let mut bytes = Vec::with_capacity(data + if wav { 58 } else { 0 });
+    if wav {
+        let channels = moga_gpu::mix::CHANNELS as u16;
+        let rate = moga_gpu::mix::RATE;
+        let riff = u32::try_from(data + 50).map_err(|_| format!("{out}: too long for a WAVE"))?;
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&riff.to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        // WAVE_FORMAT_IEEE_FLOAT, with the cbSize a non-PCM format carries
+        bytes.extend_from_slice(&18u32.to_le_bytes());
+        bytes.extend_from_slice(&3u16.to_le_bytes());
+        bytes.extend_from_slice(&channels.to_le_bytes());
+        bytes.extend_from_slice(&rate.to_le_bytes());
+        bytes.extend_from_slice(&(rate * 4 * u32::from(channels)).to_le_bytes());
+        bytes.extend_from_slice(&(4 * channels).to_le_bytes());
+        bytes.extend_from_slice(&32u16.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        // a fact chunk, as non-PCM WAVE asks: the frames it holds
+        bytes.extend_from_slice(b"fact");
+        bytes.extend_from_slice(&4u32.to_le_bytes());
+        bytes.extend_from_slice(&((m.len() / usize::from(channels)) as u32).to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&(data as u32).to_le_bytes());
+    }
+    bytes.extend(m.iter().flat_map(|v| v.to_le_bytes()));
+    std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))
 }
 
 /// `--mix`: the film's sound over [from, from + len), from each sound's samples on disk.
@@ -128,14 +183,29 @@ fn mix(spec: &str, out: &str) -> Result<(), String> {
         spec.from,
         spec.len,
     )?;
-    let frames = mixed
-        .as_ref()
-        .map_or(0, |m| m.len() / moga_gpu::mix::CHANNELS);
-    if let Some(m) = mixed {
-        let bytes: Vec<u8> = m.iter().flat_map(|v| v.to_le_bytes()).collect();
-        std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
+    let Some(mut m) = mixed else {
+        println!("{{\"frames\":0}}");
+        return Ok(());
+    };
+    if let Some(target) = &spec.normalize {
+        let n = moga_gpu::loudness::normalize(&mut m, target);
+        write_samples(out, &m)?;
+        let frames = m.len() / moga_gpu::mix::CHANNELS;
+        println!(
+            "{}",
+            serde_json::json!({ "frames": frames, "normalized": n })
+        );
+        return Ok(());
     }
-    println!("{{\"frames\":{frames}}}");
+    // the mix's loudness, after its master, is told with every mix written (docs/decisions/media.md#loudness)
+    let limited = moga_gpu::loudness::master(&mut m, &spec.master);
+    let loudness = moga_gpu::loudness::measure(&m);
+    let frames = m.len() / moga_gpu::mix::CHANNELS;
+    write_samples(out, &m)?;
+    println!(
+        "{}",
+        serde_json::json!({ "frames": frames, "loudness": loudness, "limited": limited })
+    );
     Ok(())
 }
 
@@ -224,7 +294,9 @@ fn run() -> Result<(), String> {
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     // colour interpretations (`--interpret <src>=<id>`), by src
     let mut interpretations = Vec::new();
+    let mut working = moga_gpu::colour::Working::BT709;
     let mut outside = None::<String>;
+    let mut view = None::<moga_gpu::ocio::Program>;
     // html/unexact: draw the frames again in reverse order and fail on any that differs
     let mut unexact = false;
     // <Html> frames kept on disk (outside/cache.rs): the folder, and the bytes it may hold
@@ -271,6 +343,19 @@ fn run() -> Result<(), String> {
                     .ok_or_else(|| format!("--interpret: no colour interpretation {id}"))?;
                 interpretations.push((src.to_owned(), colour));
             }
+            "--working" => {
+                let v = args.next().unwrap_or_default();
+                let n: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if n.len() != 9 {
+                    return Err(
+                        "--working <nine numbers, comma-separated: a 3×3 matrix by rows>".into(),
+                    );
+                }
+                working = moga_gpu::colour::Working::from_bt709(std::array::from_fn(|r| {
+                    std::array::from_fn(|c| n[r * 3 + c])
+                }))?;
+            }
+            "--view" => view = Some(view_program(&args.next().ok_or("--view <json>")?)?),
             "--outside" => outside = args.next(),
             "--unexact" => unexact = true,
             "--page-cache" => page_cache = args.next(),
@@ -402,6 +487,7 @@ fn run() -> Result<(), String> {
             .map_err(|e| format!("{frames}: {e}"))?
     };
     let mut painter = Painter::new(device_fonts && !no_device_fonts);
+    painter.working = working;
     let backend = match &media_backend {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
         None => moga_gpu::media::native(),
@@ -489,6 +575,8 @@ fn run() -> Result<(), String> {
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
     gpu.output = colour;
+    gpu.set_view(view.as_ref());
+    painter.draws_with(&gpu);
     // how many <Html> frames were read from disk, drawn and kept, said when the run ends
     let page_counts: Option<std::rc::Rc<std::cell::Cell<moga_gpu::outside::cache::Counts>>> =
         match outside.as_deref() {
@@ -498,18 +586,23 @@ fn run() -> Result<(), String> {
                 any(target_os = "macos", target_os = "linux", windows)
             ))]
             Some("cef") => {
-                let cef = Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?);
+                use moga_gpu::outside::cef::Cef;
                 // html/unexact draws each frame twice to compare them: a frame kept from the first would pass unseen
                 match page_cache.as_deref().filter(|_| !unexact) {
                     Some(dir) => {
-                        let cached =
-                            moga_gpu::outside::cache::Cached::new(cef, &project, dir, page_budget)?;
+                        let base = project.clone();
+                        let cached = moga_gpu::outside::cache::Cached::new(
+                            move || Ok(Box::new(Cef::new(base)?)),
+                            &project,
+                            dir,
+                            page_budget,
+                        )?;
                         let counts = cached.counts();
                         gpu.outside = Some(Box::new(cached));
                         Some(counts)
                     }
                     None => {
-                        gpu.outside = Some(cef);
+                        gpu.outside = Some(Box::new(Cef::new(project.clone())?));
                         None
                     }
                 }
@@ -580,6 +673,11 @@ fn run() -> Result<(), String> {
         for m in &prims.missing {
             eprintln!("moga-gpu: frame {}: not drawn: {m}", line.n);
         }
+        if out.is_some() {
+            prims
+                .whole()
+                .map_err(|e| format!("frame {}: {e}", line.n))?;
+        }
         for ch in painter.no_glyph().chars() {
             if !no_glyph.contains(ch) {
                 no_glyph.push(ch);
@@ -587,6 +685,7 @@ fn run() -> Result<(), String> {
         }
         let b = Instant::now();
         gpu.draw(&prims, &view);
+        check_pages(&gpu)?;
         let pixels = read_back(&gpu, &target, w, h)?;
         let c = Instant::now();
         if observe {
@@ -804,8 +903,11 @@ struct Export {
     keyframe: Option<f64>,
     fps: Option<f64>,
     sound: Option<String>,
+    audio_kbps: Option<u32>,
+    size: Option<(u32, u32)>,
     ten_bit: bool,
     prioritize_speed: bool,
+    threads: Option<u32>,
 }
 
 impl Export {
@@ -826,8 +928,22 @@ impl Export {
             "--keyframe" => self.keyframe = Some(num(value(a)?, a)?),
             "--fps" => self.fps = Some(num(value(a)?, a)?),
             "--sound" => self.sound = Some(value(a)?),
+            "--audio-bitrate" => self.audio_kbps = Some(num(value(a)?, a)? as u32),
+            "--size" => {
+                let v = value(a)?;
+                let size = v
+                    .split_once('x')
+                    .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+                    .filter(|&(w, h)| w >= 2 && h >= 2 && w % 2 == 0 && h % 2 == 0)
+                    .ok_or(format!(
+                        "--size {v}: <width>x<height>, each even and at least 2"
+                    ))?;
+                self.size = Some(size);
+            }
             "--10bit" => self.ten_bit = true,
             "--prioritize-speed" => self.prioritize_speed = true,
+            // a software encoder's threads: the export's share of the cores (ops/cores.ts)
+            "--threads" => self.threads = Some(num(value(a)?, a)?.max(1.0) as u32),
             _ => return Ok(false),
         }
         Ok(true)
@@ -845,6 +961,7 @@ impl Export {
         h: u32,
         json: bool,
     ) -> Result<(), String> {
+        let (w, h) = self.size.unwrap_or((w, h));
         let mut s = encode::Settings::new(path, w, h, self.fps.unwrap_or(30.0));
         if let Some(c) = &self.codec {
             s.codec = encode::Codec::parse(c)?;
@@ -856,9 +973,16 @@ impl Export {
             s.keyframe = k;
         }
         s.colour = gpu.output;
+        s.encoded = gpu.delivers_codes();
+        s.working = painter.working;
         s.ten_bit = self.ten_bit;
         s.prioritize_speed = self.prioritize_speed;
+        s.threads = self.threads;
+        s.frame_count = Some(frames.len());
         s.sound = self.sound.as_ref().map(Into::into);
+        if let Some(k) = self.audio_kbps {
+            s.audio_kbps = k;
+        }
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
         let t0 = Instant::now();
         let backend = encode::open(adapter, &gpu.device, &gpu.queue, &s, prefer)?;
@@ -876,12 +1000,14 @@ impl Export {
         for (i, &(n, frame)) in frames.iter().enumerate() {
             let base = *first.get_or_insert(n);
             let a = Instant::now();
-            let (prims, _) = painter.paint(frame);
+            let (prims, _) = painter.paint_at(frame, self.size);
+            prims.whole().map_err(|e| format!("frame {n}: {e}"))?;
             if let Some(&(_, soon)) = frames.get(i + lead) {
                 painter.preroll(soon);
             }
             let b = Instant::now();
             let working = gpu.draw_working(&prims);
+            check_pages(gpu)?;
             times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
             encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
         }
@@ -952,6 +1078,7 @@ fn unexact_check(
     for (line, before) in list.iter().zip(first).rev() {
         let (prims, _) = painter.paint(&line.frame);
         gpu.draw(&prims, view);
+        check_pages(gpu)?;
         if digest(&read_back(gpu, target, w, h)?) != *before {
             differ.push(line);
         }
@@ -1000,6 +1127,12 @@ fn outside_done(gpu: &mut Renderer) -> Result<(), String> {
     for n in gpu.notes.drain(..) {
         eprintln!("moga-gpu: {n}");
     }
+    check_pages(gpu)
+}
+
+/// An exact draw must fail before readback or encoding. Otherwise a failed page can
+/// spend its full timeout again on every remaining frame and even print a success report.
+fn check_pages(gpu: &Renderer) -> Result<(), String> {
     if gpu.outside_errors.is_empty() {
         return Ok(());
     }
@@ -1042,6 +1175,25 @@ fn put(
     out.flush().map_err(|e| format!("serve: {e}"))
 }
 
+/// The GPU program of `--view`: a config's display and view, from the working space it names.
+fn view_program(spec: &str) -> Result<moga_gpu::ocio::Program, String> {
+    #[derive(serde::Deserialize)]
+    struct View {
+        config: String,
+        from: String,
+        display: String,
+        view: String,
+    }
+    let v: View = serde_json::from_str(spec).map_err(|e| format!("--view: {e}"))?;
+    let bundle = moga_gpu::ocio::Bundle::read(std::path::Path::new(&v.config))
+        .map_err(|e| format!("--view: {e}"))?;
+    let config = moga_gpu::ocio::Config::load(&bundle).map_err(|e| format!("--view: {e}"))?;
+    let processor = config
+        .view_processor(&v.from, &v.display, &v.view)
+        .map_err(|e| format!("--view: {e}"))?;
+    Ok(processor.program())
+}
+
 /// The engine protocol on standard input and output (`--serve`), headless.
 fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
     use moga_gpu::protocol::{self, Request, Session, Step};
@@ -1050,6 +1202,7 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     let mut gpu = Renderer::new(device, queue);
     let mut session = Session::new(device_fonts);
+    session.painter.draws_with(&gpu);
     // with --media, a project's: its pictures and clips found in its folder, and the faces a source loaded draws with
     // found as `--source` finds them (the stage's, the packs', the project's), each added the first time a source uses it
     let mut faces = vec![];
@@ -1109,12 +1262,13 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
                     ))?;
                     Ok((session.read_back(w, h), px))
                 }
-                Step::Planes(frame) => {
+                Step::Planes(frame, size) => {
                     let (w, h, px) = pollster::block_on(protocol::planes(
                         &mut session.painter,
                         &mut gpu,
                         &mut convert,
                         &frame,
+                        size,
                     ))?;
                     let mut v = session.read_back(w, h);
                     v["layout"] = "nv12".into();
@@ -1234,12 +1388,16 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
-    let browser = Box::new(moga_gpu::outside::cef::Cef::new(project)?);
+    use moga_gpu::outside::cef::Cef;
+    let base = project.to_owned();
     let mut cef: Box<dyn OutsideRenderer> = match cache {
         Some(dir) => Box::new(moga_gpu::outside::cache::Cached::new(
-            browser, project, dir, budget,
+            move || Ok(Box::new(Cef::new(base)?)),
+            project,
+            dir,
+            budget,
         )?),
-        None => browser,
+        None => Box::new(Cef::new(base)?),
     };
     let mut held: std::collections::HashMap<String, Page> = Default::default();
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
@@ -1370,11 +1528,11 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     }
     // stdin closed: the Studio's server stops this page server (server/pages.ts). On Windows CEF's processes are
     // ended first, so they do not wait on this process's own end, which took seconds there (#1550); then it leaves
-    // without shutting CEF down, whose processes are gone. Frames still queued for the page cache are not written:
-    // they are drawn again when asked.
+    // without shutting CEF down, whose processes are gone. This skips Drop, so join the cache writer explicitly.
     #[cfg(windows)]
     {
         moga_gpu::outside::cef::end_children();
+        cef.finish_writes();
         let _ = std::fs::remove_dir_all(moga_gpu::outside::cef::cache_dir());
         std::process::exit(0)
     }

@@ -3,6 +3,8 @@
 // stopping hard at the bottom right, the middle one in the accent. Fills its box (`boxW` × `boxH`). The converter
 // passes each curve's plot as SVG path data in `paths`, `sz` square, its curve's name in `kinds` (snap, mech or ease,
 // which the dot follows), and its words in `labels` and `cns`.
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
   labels: { type: 'list', default: ['APPEAR', 'IN / OUT', 'COLOUR'], group: 'Text' },
   cns: { type: 'list', default: ['出现时用', '进入和退出', '颜色变化'], group: 'Text' },

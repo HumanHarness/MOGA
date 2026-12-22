@@ -1,0 +1,15 @@
+{
+  "voice-chipmunk": "pitchShift(semitones=7 mix=100)",
+  "voice-giant": "pitchShift(semitones=-7 mix=100)",
+  "voice-robot": "ringModulator(frequency=50 mix=100)",
+  "voice-telephone": "highPass(frequency=400 slope=24) lowPass(frequency=3200 slope=24) distortion(drive=8 output=0 mix=100)",
+  "voice-megaphone": "highPass(frequency=600 slope=24) lowPass(frequency=4000 slope=24) distortion(drive=20 output=0 mix=100)",
+  "voice-hall": "echo(time=350 feedback=45 mix=50)",
+  "effect-Reverb": "reverb(mix=35 size=75 damping=50 width=100 predelay=10)",
+  "effect-Echo": "echo(time=300 feedback=40 mix=50)",
+  "effect-PitchShift": "pitchShift(semitones=5 mix=100)",
+  "effect-Distortion": "distortion(drive=12 output=0 mix=100)",
+  "effect-HighPass": "highPass(frequency=800 slope=24)",
+  "effect-LowPass": "lowPass(frequency=700 slope=24)",
+  "effect-Compressor": "compressor(threshold=-36 ratio=8 attack=10 release=100 knee=6 makeup=18)"
+}

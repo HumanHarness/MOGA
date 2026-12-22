@@ -6,6 +6,8 @@
 // `phrases` is the claim split after . ! ? or at | (the converter splits the stage's `text`). Every phrase is set the
 // same size: 300 px at 1080p, or smaller so the widest (measured by the unseen `measure` column) fills 84 % of the
 // width. The box clips, as the stage's does.
+// prettier-ignore
+export const meta = {"preview":{"duration":3}};
 export const params = {
   phrases: { type: 'list', default: ['Faster.', 'Simpler.', 'Yours.'], group: 'Text' },
   beat: { type: 'number', default: 0.6, min: 0.25, group: 'Timing' },

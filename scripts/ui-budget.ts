@@ -97,12 +97,59 @@ try {
   const gaps = await frameGaps(page);
   const mem = () => s.sample();
 
-  // pick: the middle of the frame at 2 s of the chapter card the sample opens on, where its title is drawn
+  // pick: in JSON the sample opens on a chapter card, whose title is drawn here
   const frame = await boxOf(page, 'stage-frame');
   if (!frame) throw new Error('no preview on screen');
+  let at = { x: 0.6, y: 0.45 };
+  const engineFrame = (frame?: number) =>
+    s.stage()?.evaluate(async (frame) => {
+      // the engine's page draws into its canvas: the frame drawn again and read at once (a WebGPU canvas keeps its
+      // picture only until the task ends), a small copy of it, and where its ground is not
+      const c = document.getElementById('stage');
+      const w = window as unknown as { MOGA?: { drawn?: unknown }; renderFrameIndex?: (n: number) => Promise<void> };
+      if (!(c instanceof HTMLCanvasElement) || !w.MOGA?.drawn) return null;
+      if (frame === undefined) return [];
+      await w.renderFrameIndex!(frame);
+      const W = 96,
+        H = Math.round((96 * c.height) / c.width);
+      const g = new OffscreenCanvas(W, H).getContext('2d')!;
+      g.drawImage(c, 0, 0, W, H);
+      const px = g.getImageData(0, 0, W, H).data;
+      // the ground: the colour most of the frame has
+      const count = new Map<number, number>();
+      for (let i = 0; i < px.length; i += 4) {
+        const k = ((px[i]! >> 4) << 8) | ((px[i + 1]! >> 4) << 4) | (px[i + 2]! >> 4);
+        count.set(k, (count.get(k) ?? 0) + 1);
+      }
+      const k = [...count].sort((a, b) => b[1] - a[1])[0]![0];
+      const ground = [((k >> 8) << 4) + 8, (((k >> 4) & 15) << 4) + 8, ((k & 15) << 4) + 8];
+      const marks: [number, number][] = [];
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4;
+          if (Math.abs(px[i]! - ground[0]!) + Math.abs(px[i + 1]! - ground[1]!) + Math.abs(px[i + 2]! - ground[2]!) > 60)
+            marks.push([(x + 0.5) / W, (y + 0.5) / H]);
+        }
+      return marks;
+    }, frame);
+  const opensOnPromo = !!(await engineFrame());
+  if (opensOnPromo) {
+    // opened as TSX, drawn by the engine's page, the sample opens on the promo its chapter cards are nested in, whose
+    // first frame is empty: the pick presses what the frame at 2 s draws nearest that point
+    // the clock takes a time typed over the one it shows (it counts time unless asked for frames)
+    await page.locator('[data-testid="clock"]').first().click();
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('0:02');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(1000);
+    const marks = (await engineFrame(60)) ?? [];
+    const near = marks.toSorted((a, b) => Math.hypot(a[0] - at.x, a[1] - at.y) - Math.hypot(b[0] - at.x, b[1] - at.y))[0];
+    if (!near) throw new Error('the engine page drew nothing at 2 s');
+    at = { x: near[0], y: near[1] };
+  }
   s.takeOps();
   const p0 = Date.now();
-  await page.mouse.click(frame.x + frame.width * 0.6, frame.y + frame.height * 0.45);
+  await page.mouse.click(frame.x + frame.width * at.x, frame.y + frame.height * at.y);
   // a pick shows the pick toolbar by the hand; its 批注 opens the words, with the picked cards (feedback.md#pick-toolbar)
   await page.locator('[data-testid="pick-toolbar"]').first().waitFor({ timeout: 15_000 });
   const toolbarMs = Date.now() - p0;
@@ -187,11 +234,13 @@ try {
   if (!from) throw new Error('no start chip on the feedback toolbar');
   await held('drag-start', { x: from.x + from.width / 2, y: from.y + from.height / 2 }, 4);
 
-  // MOGA 宣传片, the 94 s film the chapter card is used in: scrubbed, then played
+  // MOGA 宣传片, the 94 s film the chapter card is used in: scrubbed, then played (opened as TSX, the sample opens on it)
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await page.locator('[data-testid="used-in"]').first().click({ timeout: 5000 });
-  await page.waitForTimeout(4000);
+  if (!opensOnPromo) {
+    await page.locator('[data-testid="used-in"]').first().click({ timeout: 5000 });
+    await page.waitForTimeout(4000);
+  }
   const bar = await boxOf(page, 'playbar');
   if (!bar) throw new Error('no play bar');
   await held('scrub', { x: bar.x + bar.width * 0.2, y: bar.y + bar.height / 2 }, Math.max(2, Math.round((bar.width * 0.6) / Math.round((DRAG * 1000) / 300))));

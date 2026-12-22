@@ -4,6 +4,7 @@
 // files, parallel workers and cancellation live. Every resource a job opens (a stage page, an ffmpeg process)
 // is acquired in the job's scope and released when the job ends, fails or is cancelled.
 //
+import { NO_VIEW } from '../core/project-colour.ts';
 import { connectProxies } from './proxy-service.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,8 +25,9 @@ import { ffmpeg } from './ffmpeg.ts';
 import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
-import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
-import { checkGrading, launchChromium } from './chromium.ts';
+import { soundReport, type SoundReport } from '../core/sound-track.ts';
+import { audioCodecOf, ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
+import { checkGrading, launchChromium, letGo } from './chromium.ts';
 import { drained, JobRunner, leasePages, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
@@ -33,7 +35,18 @@ export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
 export type Theme = 'light' | 'dark';
-export type StillOptions = { theme?: Theme; outDir: string; scale?: number; width?: number; componentPage?: string; transparent?: boolean };
+/** A display and view of the project's config the engine draws the finished frame through (moga-gpu `--view`,
+ * ops/colour-views.ts deliveryFor): the config file, the working space it starts in, and the view's fingerprint. */
+export type EngineView = { config: string; from: string; display: string; view: string; fingerprint: string };
+export type StillOptions = {
+  theme?: Theme;
+  outDir: string;
+  scale?: number;
+  width?: number;
+  componentPage?: string;
+  transparent?: boolean;
+  view?: EngineView;
+};
 export type StagePage = Page & { errors: string[] };
 export type VideoResult = {
   out: string;
@@ -46,6 +59,9 @@ export type VideoResult = {
   rendered: number;
   cached: number;
   seconds: number;
+  /** The sound's loudness as written, after the composition's master (docs/decisions/media.md#loudness); a warning when
+   * its true peak passes 0 dBTP (it clips once decoded). Left out of a video with no sound. */
+  sound?: SoundReport;
 };
 export type PreviewResult = {
   fromFrame: number;
@@ -69,6 +85,8 @@ export type VideoOptions = {
   alpha?: boolean;
   /** Only this part of the frame (composition pixels, before scale). */
   crop?: Crop;
+  /** drawn through a display and view (the engine's, a TSX composition) */
+  view?: EngineView;
   onFrame?: Progress;
 };
 type Encoder = ChildProcessWithoutNullStreams & { finished: Promise<{ code: number | null; stderr: string }> };
@@ -418,6 +436,7 @@ export class Renderer extends JobRunner {
   }
 
   videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
+    if (o.view) return Effect.fail(new RenderError({ message: NO_VIEW }));
     // written beside its name, moved there once whole: a failed render leaves no half a file, two never collide
     const ext = path.extname(o.out);
     const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, ext)}.${process.pid}-${++partials}.partial${ext}`);
@@ -481,17 +500,17 @@ export class Renderer extends JobRunner {
       );
       const { r, encoded } = yield* chromium;
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
-      if (c.meta.sounds?.length)
-        yield* attempt('sound', async () =>
-          mixSounds(
-            this.project.dir,
-            partial,
-            c.meta.sounds!,
-            range.fromFrame / c.meta.fps,
-            (range.toFrame - range.fromFrame) / c.meta.fps,
-            o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
-          ),
-        );
+      const audio = audioCodecOf(o.encode?.codec ?? ENCODE_DEFAULTS.final.codec, o.encode);
+      const mixed =
+        !c.meta.sounds?.length || audio === 'none'
+          ? undefined
+          : yield* attempt('sound', async () =>
+              mixSounds(this.project.dir, partial, c.meta.sounds!, range.fromFrame / c.meta.fps, (range.toFrame - range.fromFrame) / c.meta.fps, {
+                codec: audio,
+                kbps: o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
+              }),
+            );
+      const sound = soundReport(mixed);
       fs.renameSync(partial, o.out);
       const k = o.scale ?? 1;
       const size = frameCrop(c.meta.width, c.meta.height, k, o.crop) ?? { w: Math.round(c.meta.width * k), h: Math.round(c.meta.height * k) };
@@ -505,12 +524,14 @@ export class Renderer extends JobRunner {
         rendered: r.rendered,
         cached: r.cached,
         seconds: +((Date.now() - t0) / 1000).toFixed(1),
+        ...(sound && { sound }),
       };
     }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(partial, { force: true }))));
   }
 
   // PNG per frame number, transparent where the composition paints nothing; not cached: goldens and checks want a fresh paint. `width` (a cover's) is honoured by the engine (ops/engine-draw.ts); covers shrink these themselves.
   stillsE(target: Target, frames: number[], o: StillOptions): Effect.Effect<Still[], RenderError> {
+    if (o.view) return Effect.fail(new RenderError({ message: NO_VIEW }));
     return Effect.scoped(
       Effect.gen({ self: this }, function* () {
         fs.mkdirSync(o.outDir, { recursive: true });
@@ -658,7 +679,7 @@ export class Renderer extends JobRunner {
     this.warm.clear();
     this.detachProxies();
     await this.stopJobs();
-    if (this.launched) await this.launched.close();
+    if (this.launched) await letGo(this.launched);
     if (this.server) {
       this.server.closeAllConnections(); // keep-alive sockets would hold the process open
       this.server.close();

@@ -22,6 +22,8 @@ function failed(dir: string, event: string, e: unknown, src: string) {
   const first = queues.get(dir)?.values().next().value;
   if (first) report.get(first)?.(event, e, src);
 }
+/** How many proxy queues are bound now: one per renderer not yet closed (tests check each is let go). */
+export const proxyQueues = (): number => report.size;
 export function bindProxyQueue(dir: string, queue: Queue, onError: (event: string, e: unknown, src: string) => void) {
   report.set(queue, onError);
   const local = queues.get(dir) ?? new Set<Queue>();
@@ -32,6 +34,14 @@ export function bindProxyQueue(dir: string, queue: Queue, onError: (event: strin
     local.delete(queue);
     if (!local.size) queues.delete(dir);
   };
+}
+
+/** On Windows, NVENC held about 320 MiB more than libx264 for a short proxy
+ * with similar elapsed time. Limit the software preference to that workload. */
+export function preferSoftwareProxy(platform: NodeJS.Platform, spec: ProxySpec, width: number, height: number, frames: number) {
+  return (
+    platform === 'win32' && spec.format === 'h264' && spec.size <= 720 && frames <= 120 && Math.max(width, height) <= 1920 && Math.min(width, height) <= 1080
+  );
 }
 
 async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, source: Awaited<ReturnType<typeof proxyProbe>>): Promise<Encoder> {
@@ -49,6 +59,17 @@ async function encode(v: ProxyVariant, tmp: string, control: ProxyControl, sourc
     return encoder;
   };
   if (v.spec.format === 'h264') {
+    if (preferSoftwareProxy(process.platform, v.spec, source.width, source.height, total)) {
+      try {
+        return await control.software(() => run('libx264'));
+      } catch (e) {
+        signal.throwIfAborted();
+        // A hardware-only FFmpeg build may lack libx264. Keep the software slot
+        // while retrying so this job still owns its place and memory lease.
+        if (!/unknown encoder|encoder .*not found/i.test(String(e))) throw e;
+        return run('h264_nvenc', 10_000);
+      }
+    }
     for (const encoder of encoders)
       try {
         // Leave time for software even if both hardware drivers hang during initialization.
@@ -135,6 +156,12 @@ function browserVariant(dir: string, src: string, pinned?: string, undecodable =
   const v = selectVariant(dir, src, spec, pinned);
   if (!pinned && p.mode === 'auto' && v && !readVariant(v)?.auto) return null;
   return v;
+}
+/** A finished H.264 proxy of `src` at any size, whatever the playback setting: the timeline's stills read it in
+ * place of the file (ops/clip-stills.ts), as a still is drawn far below the proxy's resolution. */
+export function anyProxy(dir: string, src: string): string | null {
+  if (!proxied(src)) return null;
+  return selectVariant(dir, src, { size: resolved(dir).size, format: 'h264' })?.file ?? null;
 }
 export function readyProxy(dir: string, src: string, pinned?: string) {
   return browserVariant(dir, src, pinned)?.file ?? null;

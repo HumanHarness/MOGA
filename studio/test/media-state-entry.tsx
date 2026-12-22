@@ -2,7 +2,7 @@ import { keymap, mount, Text, View } from 'nsh';
 import { projectId } from '../api';
 import { bring, mediaDownloadHeard, mediaHeard, mediaState, waiting } from '../features/media-state';
 import { MediaChip } from '../features/preview-media';
-import { dismiss, jobs, stopJob } from '../features/imports';
+import { dismiss, jobs, status, stopJob } from '../features/imports';
 import { focusScope, newScope, ScopeContext } from '../scope';
 import { composition, reviseProject } from '../store';
 
@@ -53,6 +53,7 @@ function Status(props: { name: string }) {
   return (
     <View>
       <MediaChip />
+      <Text>{jobs().map(status).join(' / ')}</Text>
       <Text>{props.name + '/file/' + (state()?.error ?? state()?.phase ?? 'unknown')}</Text>
       <Text>{props.name + '/job/' + (jobs()[0]?.done ?? '-')}</Text>
       <Text>{props.name + '/waiting/' + waiting().progress}</Text>

@@ -16,8 +16,13 @@ export const modeOf = (m: unknown): ChatMode | undefined => (m === 'compose' || 
 export type ChatMode = (typeof MODES)[number];
 /** Computing a pose needs the engine. Author the layers and their keys together in the composition. */
 export const MODE_CAMERA = ['camera_rig', 'move_camera', 'look_at'];
+/** Reading what footage says, and captioning the cut (edit mode): loaded on demand. */
+export const MODE_SPEECH = ['transcribe', 'transcript', 'add_captions'];
+/** Filmed speech is cut by its words, so they are read before the first cut (docs/decisions/media.md#captions). */
+export const SPEECH_GUIDE =
+  'When footage or sound has people talking in it (an interview, a talk, a vlog, a voice-over), read what they say before you cut it: transcribe each such file (its words with their times are kept in the project; the first time on a device it fetches a speech model, so tell the person), then transcript to read them. Choose the takes by what is said, cut at the end of a sentence or in a silence between segments, never inside a word, and leave out fillers, false starts and repeats. A clip shows second offset of its file at its start, so a word at w seconds is heard at start + (w - offset) / speed. For subtitles of such a cut run add_captions after the cut is settled, not by writing the texts yourself; after a later change to the cut run it again with into, which keeps their look. Correct misheard names in the texts it made.';
 export const CAMERA_GUIDE =
-  'For a camera move, read the subject and Camera ids in the TSX. For an orbit, in one edit place a Null at the subject, key its rotateY and give the Camera parent="rig" (use the Null id), local x/y zero and z equal to lens in px. Load camera_rig for pose.eye at a few times (composition, camera id, at in seconds), move_camera for orbit/pan/dolly, look_at to aim. Use link {composition,element,attr:"rotateY",t} on the Null or attr:"lens" on the Camera and share the returned link.';
+  'For a camera move, read the subject and Camera ids in the TSX. For an orbit, in one edit place a Null at the subject, key its rotateY and give the Camera parent="rig" (use the Null id), local x/y zero and z equal to lens in px. Load camera_rig for pose.eye at a few times (composition, camera id, at in seconds), move_camera for orbit/pan/dolly or focus (a layer id follows it, null back to a distance) or follow (a layer through a spring the engine works out; never bake a follow into keys), look_at to aim. Use link {composition,element,attr:"rotateY",t} on the Null or attr:"lens" on the Camera and share the returned link.';
 /** The tools sent up front, besides discovery. File tools stay local to the agent. */
 export const MODE_TOOLS = ['read', 'edit', 'write', 'element_params', 'link'];
 
@@ -90,7 +95,7 @@ const TOOLS = `- A composition is a TSX file, compositions/<name>.tsx: export de
 - Change it with edit: every change in one call (attributes, start and duration, keyframes, elements added or removed, order), each oldText quoted exactly from the file; keep the ids of what you do not remove. write only a new file or a whole rewrite. Each write answers what the compiler refuses in it: fix that next.
 - Use element_params to find an element's values and keys.
 - Reference a property with link {composition, element, attr, t}, or a saved change with link {composition, diff}. For a comparison give link {compare,t} with 2-4 explicit saved versions in order. These open from a chip in chat.
-- For TSX cuts use camera_rig {composition, at, cuts:true} for the active camera, gaps and effective [start,end) frames. Add camera to inspect one Camera even while another films. For path orientation give it a moving position and orient="path" with no target. Check world.forward at turns. Rotation offsets remain editable.
+- For TSX cuts use camera_rig {composition, at, cuts:true} for the active camera, gaps and effective [start,end) frames. Add camera to inspect one Camera even while another films; its focus says what it follows and px, the distance in focus then. For path orientation give it a moving position and orient="path" with no target. Check world.forward at turns. Rotation offsets remain editable.
 - ${CAMERA_GUIDE} Discover with load_tools {names}, then run {name,input}.
 - For shared TSX controls write <Null id="rig" controls={{"turn":{"type":"number","default":8}}} /> before what it drives, and drive an attribute with an expression: yaw={t => prop("rig","turn")}; several inputs: prop("rig","turn") + prop("rig","bias"). element_params shows what drives what. Use link to cite the edited attribute.
 - For a TSX control mapping read element_params first, then element_params with proposeMapping (attr, driver, driverAttr from drivers, high, curve): its value is the attribute's new text and expected the text it replaces; write it into the file with edit. Keep the control and its keys. Never replace a driven attribute with a plain value or keyframes.`;
@@ -106,6 +111,7 @@ Elements. Each shot, picture, sound or caption sits in a <Group id start duratio
 - audio <Group id="music" start={0} duration={12}><Audio id="music-a" src="media/m.mp3" offset={0} volume={1} fadeIn={0} fadeOut={0} /></Group>: volume 1 as recorded, about 0.25 under a voice; fadeIn and fadeOut in seconds. One audio element has one volume: for music that is low under a voice and full elsewhere, split it into pieces end to end, each offset = the first piece's offset + seconds since the music began. Music that ends with the film fades out (fadeOut about 1.5 on its last piece).
 - text <Text id text="…" x={960} y={980} size={48} weight={600} color="#ffffff" />, in a group: a subtitle at the foot, a name strap at the lower left (x about 420, y about 900).
 Later elements draw on top. Shots go end to end: each starts where the one before ends. Shortening a shot moves every later shot (and its sound) earlier by the same amount, so no gap opens and each keeps its length (a ripple). E.g. shots 0–3, 3–6, 6–9 with the second cut by 1 s: 0–3, 3–5, 5–8. A cutaway is a picture on top for a stretch while the sound under it carries on. At b beats a minute a beat is 60/b s. Set the composition's duration to where the cut ends.
+Speech. ${SPEECH_GUIDE} Load these with load_tools {names}, then run {name,input}.
 Media in the project:
 ${media || '(none)'}
 ${CLOSING}`;

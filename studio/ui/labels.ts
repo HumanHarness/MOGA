@@ -71,6 +71,7 @@ export const TAG_KIND: Record<string, string> = {
   Audio: 'audio',
   Html: 'html',
   Shader: 'code',
+  Step: 'code',
   Emitter: 'motion',
   Solver: 'motion',
   Instances: 'motion',
@@ -89,6 +90,7 @@ export const NEUTRAL_TAGS = ['Group', 'Camera', 'Null', 'Draw', 'Output'] as con
 /** Each kind of item a package holds, as the Marketplace shows it (core/labels.ts ITEM_LOOK; a bundle is blue). */
 export const ITEM_LOOK = {
   bundle: { label: 'blue', icon: 'box' },
+  layer: { label: 'teal', icon: 'layers' },
   component: { label: 'teal', icon: 'component' },
   skill: { label: 'purple', icon: 'wand-sparkles' },
   rule: { label: 'pink', icon: 'list-checks' },

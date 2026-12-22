@@ -12,6 +12,7 @@
 //! the frames used longest ago go first, down to four fifths of it, as the other caches of out/baked/ do.
 
 use super::{Got, Mode, OutsideRenderer, Request};
+use std::cell::LazyCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -20,9 +21,9 @@ use std::time::{Duration, SystemTime};
 /// A frame to keep: its name, its pixels, and its width.
 type Keep = (String, Vec<u8>, u32);
 
-const SUFFIX: &str = ".rgba.z";
+pub(crate) const SUFFIX: &str = ".rgba.z";
 /// Past its budget the folder drops to this share of it, so a long run does not drop a frame for every one it keeps.
-const LOW_WATER: f64 = 0.8;
+pub(crate) const LOW_WATER: f64 = 0.8;
 
 /// How a page's frames were come by, for a report.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -50,16 +51,19 @@ struct Seen {
     hash: u128,
 }
 
+type Renderer = Result<Box<dyn OutsideRenderer>, String>;
+type Start = Box<dyn FnOnce() -> Renderer>;
+
 /// An outside renderer whose exact frames are kept on disk (see the module).
 pub struct Cached {
-    inner: Box<dyn OutsideRenderer>,
+    inner: LazyCell<Renderer, Start>,
     /// the project's folder, which a page's src is relative to
     base: PathBuf,
     dir: PathBuf,
     /// each file of the pages' folders, hashed, and each folder's hash as this frame found it
     files: HashMap<PathBuf, Seen>,
     folders: HashMap<PathBuf, u128>,
-    /// the frame each texture holds, read from disk: asked again (a preview asks twice), it is not read again
+    /// The page server asks twice in one frame, before and after pumping the browser.
     holds: HashMap<wgpu::Texture, String>,
     copies: Vec<Copy>,
     /// whether a frame since the last pump was asked of the renderer: a frame whose pages were all kept waits for none
@@ -71,9 +75,10 @@ pub struct Cached {
 }
 
 impl Cached {
-    /// `inner` with its exact frames kept in `dir` (made if missing), at most `budget` bytes of them.
+    /// Keep exact frames in `dir` (made if missing), at most `budget` bytes. Start the
+    /// browser only on a miss. CEF can start once per process, so keep a failure too.
     pub fn new(
-        inner: Box<dyn OutsideRenderer>,
+        start: impl FnOnce() -> Renderer + 'static,
         base: impl Into<PathBuf>,
         dir: impl Into<PathBuf>,
         budget: u64,
@@ -87,7 +92,7 @@ impl Cached {
             .spawn(move || write_frames(&at, budget, take))
             .map_err(|e| format!("page frames: {e}"))?;
         Ok(Self {
-            inner,
+            inner: LazyCell::new(Box::new(start)),
             base: base.into(),
             dir,
             files: HashMap::new(),
@@ -199,33 +204,9 @@ impl Cached {
             return false;
         };
         let size = (w * h * 4) as usize;
-        let px = match crate::baked::open(&file, &bytes, size) {
-            Ok(frame) => {
-                let mut px = vec![0u8; size];
-                let bands: Vec<_> = (0..frame.chunks()).map(|k| frame.band(k)).collect();
-                let mut rest: &mut [u8] = &mut px;
-                let mut parts = vec![];
-                let mut at = 0;
-                for b in &bands {
-                    let (part, tail) = std::mem::take(&mut rest).split_at_mut(b.end - at);
-                    rest = tail;
-                    at = b.end;
-                    parts.push(part);
-                }
-                let ok =
-                    crate::parallel::each(parts.into_iter().enumerate().collect(), |(k, out)| {
-                        crate::baked::Decoder::new().chunk(&frame, k, out, &mut Default::default())
-                    });
-                if ok.iter().any(Result::is_err) {
-                    let _ = std::fs::remove_file(&path);
-                    return false;
-                }
-                px
-            }
-            Err(_) => {
-                let _ = std::fs::remove_file(&path);
-                return false;
-            }
+        let Ok(px) = crate::baked::decode_bands(&file, &bytes, size) else {
+            let _ = std::fs::remove_file(&path);
+            return false;
         };
         queue.write_texture(
             target.as_image_copy(),
@@ -352,7 +333,8 @@ impl OutsideRenderer for Cached {
         }
         self.holds.remove(target);
         self.asked = true;
-        let got = self.inner.frame(device, queue, request, target)?;
+        let inner = self.inner.as_mut().map_err(|error| error.clone())?;
+        let got = inner.frame(device, queue, request, target)?;
         if got == Got::Fresh {
             self.count(|c| c.drawn += 1);
             if let Some(own) = own {
@@ -364,8 +346,10 @@ impl OutsideRenderer for Cached {
     }
 
     fn pump(&mut self, budget: Duration) {
-        if std::mem::take(&mut self.asked) {
-            self.inner.pump(budget);
+        if std::mem::take(&mut self.asked)
+            && let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner)
+        {
+            inner.pump(budget);
         }
     }
 
@@ -373,24 +357,33 @@ impl OutsideRenderer for Cached {
         if let Some(device) = self.device.clone() {
             self.hand_copies(&device);
         }
-        self.inner.end_frame();
+        if let Some(Ok(inner)) = LazyCell::get_mut(&mut self.inner) {
+            inner.end_frame();
+        }
+        // A bake draws into a fresh texture. Keeping its key would keep the whole texture alive.
+        self.holds.clear();
         // a page's files may change before the next frame (the Studio edits them): found again then
         self.folders.clear();
         self.asked = false;
     }
 
+    fn finish_writes(&mut self) {
+        if let Some((send, writer)) = self.writer.take() {
+            drop(send);
+            let _ = writer.join();
+        }
+    }
+
     fn reloads(&self) -> usize {
-        self.inner.reloads()
+        LazyCell::get(&self.inner)
+            .and_then(|r| r.as_ref().ok())
+            .map_or(0, |inner| inner.reloads())
     }
 }
 
 impl Drop for Cached {
     fn drop(&mut self) {
-        // every frame handed to the writer is on disk before the process goes on (an export ends right after)
-        if let Some((send, writer)) = self.writer.take() {
-            drop(send);
-            let _ = writer.join();
-        }
+        self.finish_writes();
     }
 }
 
@@ -435,12 +428,12 @@ fn frames(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
         .collect()
 }
 
-fn folder_bytes(dir: &Path) -> u64 {
+pub(crate) fn folder_bytes(dir: &Path) -> u64 {
     frames(dir).iter().map(|f| f.1).sum()
 }
 
 /// Removes the frames used longest ago until the folder holds at most `to` bytes; the bytes it holds then.
-fn prune(dir: &Path, to: u64) -> u64 {
+pub(crate) fn prune(dir: &Path, to: u64) -> u64 {
     let mut all = frames(dir);
     all.sort_by_key(|f| f.2);
     let mut bytes: u64 = all.iter().map(|f| f.1).sum();
@@ -507,7 +500,7 @@ mod tests {
 
     fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, t: &wgpu::Texture) -> Vec<u8> {
         let mut c = Cached {
-            inner: Box::new(Flat(Default::default())),
+            inner: LazyCell::new(Box::new(|| unreachable!())),
             base: PathBuf::new(),
             dir: PathBuf::new(),
             files: HashMap::new(),
@@ -530,6 +523,104 @@ mod tests {
             .collect()
     }
 
+    fn texture(device: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+    }
+
+    #[test]
+    fn page_texture_monkey_releases_each_batch_and_reuses_a_second_ask() {
+        let instance = wgpu::Instance::default();
+        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        };
+        let project = tempdir("textures");
+        let mut cache = Cached::new(
+            || Ok(Box::new(Flat(Default::default()))),
+            &project,
+            project.join("out/baked/pages"),
+            1 << 30,
+        )
+        .unwrap();
+        let mut seed = 0x12ce_f00du32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed >> 16
+        };
+        let mut expected = std::collections::HashSet::new();
+        for step in 0..32 {
+            let preview = random() % 2 == 0;
+            let mut batch = Vec::new();
+            for _ in 0..1 + random() % 3 {
+                // Keep the modes disjoint so a newly written export cannot supersede a preview between asks.
+                let frame = random() % 8 + if preview { 8 } else { 0 };
+                let w = 16 + random() % 3 * 16;
+                let target = texture(&device, w, 16);
+                let request = Request {
+                    src: "pages/box/index.html",
+                    t: f64::from(frame) / 30.0,
+                    fps: 30.0,
+                    css: [w, 16],
+                    scale: 1.0,
+                    params: &[],
+                    duration: 2.0,
+                    mode: if preview {
+                        Mode::Preview {
+                            budget: Duration::ZERO,
+                        }
+                    } else {
+                        Mode::Export
+                    },
+                };
+                assert_eq!(
+                    cache.frame(&device, &queue, &request, &target),
+                    Ok(Got::Fresh)
+                );
+                expected.insert(cache.names(&request, !preview).unwrap());
+                batch.push((target, request, frame));
+            }
+            if preview {
+                let before = cache.counts().get();
+                cache.pump(Duration::ZERO);
+                for (target, request, _) in &batch {
+                    assert_eq!(
+                        cache.frame(&device, &queue, request, target),
+                        Ok(Got::Fresh)
+                    );
+                }
+                assert_eq!(cache.counts().get(), before, "second ask at step {step}");
+            }
+            cache.end_frame();
+            assert!(cache.holds.is_empty(), "retained textures at step {step}");
+            for (target, _, frame) in batch {
+                assert_eq!(read_back(&device, &queue, &target)[0], frame as u8);
+            }
+        }
+        cache.finish_writes();
+        assert_eq!(
+            frames(&project.join("out/baked/pages")).len(),
+            expected.len()
+        );
+        drop(cache);
+        let _ = std::fs::remove_dir_all(project);
+    }
+
     #[test]
     fn a_frame_drawn_once_is_read_back_after_and_an_edit_draws_it_again() {
         let instance = wgpu::Instance::default();
@@ -538,25 +629,6 @@ mod tests {
             return;
         };
         let project = tempdir("kept");
-        let texture = |w, h| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::COPY_DST
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-        };
         let request = |t: f64, mode| Request {
             src: "pages/box/index.html",
             t,
@@ -572,8 +644,14 @@ mod tests {
         };
         let run = |frames: &[(f64, Mode)]| {
             let asked = Rc::new(RefCell::new(vec![]));
+            let starts = Rc::new(std::cell::Cell::new(0));
+            let started = starts.clone();
+            let calls = asked.clone();
             let mut c = Cached::new(
-                Box::new(Flat(asked.clone())),
+                move || {
+                    started.set(started.get() + 1);
+                    Ok(Box::new(Flat(calls)))
+                },
                 &project,
                 project.join("out/baked/pages"),
                 1 << 30,
@@ -581,7 +659,7 @@ mod tests {
             .unwrap();
             let mut seen = vec![];
             for (t, mode) in frames {
-                let target = texture(40, 20);
+                let target = texture(&device, 40, 20);
                 assert_eq!(
                     c.frame(&device, &queue, &request(*t, *mode), &target),
                     Ok(Got::Fresh)
@@ -589,7 +667,10 @@ mod tests {
                 c.end_frame();
                 seen.push(read_back(&device, &queue, &target));
             }
+            c.pump(Duration::ZERO);
+            assert_eq!(c.reloads(), 0);
             let counts = c.counts().get();
+            assert_eq!(starts.get(), usize::from(counts.drawn > 0));
             drop(c);
             (asked.take(), counts, seen)
         };
@@ -609,6 +690,44 @@ mod tests {
         assert_eq!(asked, Vec::<i64>::new());
         assert_eq!(counts.kept, 2);
         assert_eq!(again, drawn);
+        // A failed browser start is terminal for misses, but warm frames stay usable.
+        let attempts = Rc::new(std::cell::Cell::new(0));
+        let counter = attempts.clone();
+        let mut failed = Cached::new(
+            move || {
+                counter.set(counter.get() + 1);
+                Err("no browser".into())
+            },
+            &project,
+            project.join("out/baked/pages"),
+            1 << 30,
+        )
+        .unwrap();
+        let mut seed = 0xbac0u32;
+        let target = texture(&device, 40, 20);
+        let mut missed = false;
+        for step in 0..64 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let frame = if step == 0 { 0 } else { seed >> 30 };
+            let mode = if seed & 1 == 0 { preview } else { Mode::Export };
+            let result = failed.frame(
+                &device,
+                &queue,
+                &request(f64::from(frame) / 30.0, mode),
+                &target,
+            );
+            if frame < 2 {
+                assert_eq!(result, Ok(Got::Fresh));
+            } else {
+                missed = true;
+                assert_eq!(result, Err("no browser".into()));
+            }
+            failed.pump(Duration::ZERO);
+            failed.end_frame();
+            assert_eq!(attempts.get(), usize::from(missed));
+        }
+        assert!(missed);
+        drop(failed);
         // a frame only previewed is kept for previews, not exports
         let (asked, _, _) = run(&[(2.0 / 30.0, preview)]);
         assert_eq!(asked, vec![2]);

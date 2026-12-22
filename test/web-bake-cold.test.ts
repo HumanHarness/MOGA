@@ -84,6 +84,24 @@ test('baked frames stay in browser storage, before and after a reload', { timeou
   }
   assert.equal(baked(held).length, 2, `in storage: ${JSON.stringify(held)}`);
   const first = await frames(page);
+  const metadata = () =>
+    page.evaluate(async (name) => {
+      const out = [];
+      for (const key of [name, '0'.repeat(32) + '.rgba.z']) {
+        for (const method of ['HEAD', 'GET']) {
+          const r = await fetch('/baked/engine/' + key, { method });
+          out.push([r.status, r.headers.get('cache-control'), r.headers.get('content-length'), (await r.arrayBuffer()).byteLength]);
+        }
+      }
+      return out;
+    }, NAMES[0]!);
+  const firstMetadata = await metadata();
+  assert.deepEqual(firstMetadata, [
+    [200, 'no-store', '4096', 0],
+    [200, 'no-store', '4096', 4096],
+    [404, 'no-store', null, 0],
+    [404, 'no-store', null, 9],
+  ]);
   for (const [i, f] of Object.values(first).entries())
     assert.deepEqual([(f as { status: number }).status, (f as { size: number }).size], [200, 4096 * (i + 1)]);
 
@@ -91,6 +109,34 @@ test('baked frames stay in browser storage, before and after a reload', { timeou
   await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
   // the project's files come in when it is opened again: a request for them reads it
   assert.deepEqual(await frames(page), first);
+  assert.deepEqual(await metadata(), firstMetadata);
   assert.equal(baked(await inStorage(page)).length, 2, 'after a reload, still in storage');
+  // A second writer can shorten the OPFS file after the worker cached its size.
+  const short = await page.evaluate(
+    async ({ path, name }) => {
+      let dir = await navigator.storage.getDirectory();
+      for (const part of path.split('/').filter(Boolean).slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+      const handle = await dir.getFileHandle(name);
+      const original = await (await handle.getFile()).arrayBuffer();
+      const replace = async (data: ArrayBuffer) => {
+        const w = await handle.createWritable();
+        await w.write(data);
+        await w.close();
+      };
+      const url = '/baked/engine/' + name;
+      try {
+        await replace(original.slice(0, -1));
+        const head = await fetch(url, { method: 'HEAD' });
+        const r = await fetch(url);
+        return [head.status, head.headers.get('content-length'), r.status, r.headers.get('content-length'), (await r.arrayBuffer()).byteLength];
+      } finally {
+        await replace(original);
+      }
+    },
+    { path: baked(held).find((p) => p.endsWith(NAMES[0]!))!, name: NAMES[0]! },
+  );
+  assert.deepEqual(short.slice(0, 4), [200, '4096', 500, null]);
+  assert.notEqual(short[4], 4095);
+  assert.deepEqual(await frames(page), first);
   assert.deepEqual(errors, []);
 });

@@ -269,6 +269,21 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       // not compiling is answered with the compiler's errors (tsx-guard.ts)
       hooks: {
         PreToolUse: [
+          // a turn running another device's ask: its room says first that the ask still holds (turn.ts gate)
+          ...(i.gate
+            ? [
+                {
+                  hooks: [
+                    async (h: { hook_event_name: string; tool_name?: string }) => {
+                      const why = h.hook_event_name === 'PreToolUse' ? await i.gate!(String(h.tool_name ?? '')) : null;
+                      return why
+                        ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: why } }
+                        : {};
+                    },
+                  ],
+                },
+              ]
+            : []),
           {
             matcher: 'Write|Edit|MultiEdit',
             hooks: [
@@ -538,7 +553,8 @@ export const DEEPSEEK = {
  * person (ask.ts). */
 export const desktopTools = (i: TurnInput): Tools => {
   const all = joinTools(joinTools(mcpTools(i), fileTools(i, { shell: false })), askTools(i));
-  return i.tools ? joinTools(i.tools, all) : all;
+  // the turn's own tools (an assignment's report, an orchestrator's) go first; a name none lists (load_tools) is MOGA's
+  return i.tools ? joinTools(i.tools, all, all) : all;
 };
 /** MOGA's operations as functions, from the MCP server a person's own agent would use. */
 export function mcpTools(i: TurnInput): Tools {

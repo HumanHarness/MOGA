@@ -1785,7 +1785,11 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
           A('lutMix', 'lutMix', 1, (n) => (P(n).lutMix === undefined ? 1 : Number(P(n).lutMix))),
           p0.lut ? `lut=${attr_(media(String(p0.lut)))}` : '',
         ].filter(Boolean);
-        if (p0.curve) why('adjustment curve');
+        // the master curve, [in, out] points as core/grade.ts takes them (not keyed)
+        const curve = p0.curve;
+        if (Array.isArray(curve) && curve.every((q) => Array.isArray(q) && q.length === 2 && q.every((v) => typeof v === 'number')))
+          g.push(`curve={${JSON.stringify(curve)}}`);
+        else if (curve !== undefined) why('adjustment curve');
         w.line(depth, `<Grade id=${id} ${g.join(' ')} />`);
         break;
       }
@@ -1950,6 +1954,10 @@ ${styles.map((href) => `    <link rel="stylesheet" href="${href.replace(/"/g, '&
     'list-reveal': { start: 'delay' },
     'chapter-card': { start: 'delay' },
     'arrow-note': { start: 'delay' },
+    'shape-beat': { start: 'delay' },
+    'expressive-shape': { scale: 'grow' },
+    'tile-dissolve': { x: 'fromX', y: 'fromY' },
+    'shape-reveal': { x: 'fromX', y: 'fromY' },
     'marker-text': { start: 'delay' },
     'step-flow': { start: 'delay' },
     'ring-stat': { start: 'delay', value: 'amount' },

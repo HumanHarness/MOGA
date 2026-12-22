@@ -8,13 +8,20 @@ import { d1, r2, rooms, spaces } from '../hub/local.ts';
 import { ownQuota, seedPerson, seedSession } from '../hub/people.ts';
 import { exportScopes, keepRoomBytes, spaceUsed } from '../hub/space.ts';
 import worker, { type Env } from '../hub/worker.ts';
-import { deleteCloudProject, fetchBytes, hashFile, reserveFile, uploadFile } from '../ops/cloud.ts';
+import { deleteCloudProject, hashFile, reserveFile, uploadFile, type ManifestFile } from '../ops/cloud.ts';
+import { fetchFile } from '../ops/cloud-fetch.ts';
 import { schedules } from './collaboration-seeds.ts';
 
 const owner = 'user_ana';
 const session = 'mh_user_ana.' + '0'.repeat(64);
 const url = 'http://localhost';
 const hour = 3_600_000;
+/** A file of a cloud project fetched to disk, then read. */
+async function fetched(id: string, rel: string, f: ManifestFile) {
+  const into = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-fetched-')), 'file');
+  await fetchFile(id, rel, f, into);
+  return fs.readFileSync(into);
+}
 
 schedules('two projects contend for the last upload, cancel, retry and share its bytes', async (seed, random, t) => {
   const bucket = r2();
@@ -110,7 +117,7 @@ schedules('two projects contend for the last upload, cancel, retry and share its
   await link(first.id);
   const other = 'u:' + second.id + ':' + file.sha256;
   assert.ok((await exportScopes(env, owner, [other]))[other], 'the first link must not settle the other reservation');
-  assert.deepEqual(Buffer.from(await fetchBytes(first.id, first.rel, file)), bytes);
+  assert.deepEqual(await fetched(first.id, first.rel, file), bytes);
   if (random() < 0.5) await Promise.all([deleteCloudProject(first.id), link(second.id)]);
   else {
     await deleteCloudProject(first.id);
@@ -120,7 +127,7 @@ schedules('two projects contend for the last upload, cancel, retry and share its
   assert.deepEqual(await exportScopes(env, owner, [other]), {});
   assert.equal(await spaceUsed(env, owner), size);
   await sweep();
-  assert.deepEqual(Buffer.from(await fetchBytes(second.id, second.rel, file)), bytes);
+  assert.deepEqual(await fetched(second.id, second.rel, file), bytes);
   await deleteCloudProject(second.id);
   assert.equal(await spaceUsed(env, owner), 0);
   await sweep();

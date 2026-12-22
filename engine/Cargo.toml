@@ -6,8 +6,10 @@ publish = false
 description = "Prototype: MOGA's frames drawn by its own wgpu pipelines, natively and in the browser over WebGPU."
 
 [workspace]
-# the TSX format, compiled and checked with no GPU (engine/format): this crate paints what it compiles
-members = ["format"]
+# the TSX format, compiled and checked with no GPU (engine/format): this crate paints what it compiles; and a sound's
+# noise taken out by a speech model (engine/denoise), a program of its own so moga-gpu builds without its runtime; and
+# the rule that work runs below the drawing thread (engine/cpu), which both follow
+members = ["format", "denoise", "cpu"]
 
 [lib]
 crate-type = ["rlib", "cdylib"]
@@ -25,9 +27,13 @@ libav = ["dep:ffmpeg-sys-next", "dep:ash", "dep:libloading"]
 
 [dependencies]
 moga-format = { path = "format" }
+moga-cpu = { path = "cpu" }
 # a sound at another speed keeps its pitch (src/mix.rs `Stretch`): storytold's WSOLA (MIT OR Apache-2.0), no
 # dependencies of its own, so the web build mixes it too. Pinned with the other craft crates.
 craft-audio-dsp = { git = "https://github.com/storytold/craft-libs", rev = "7d318385bc28770d45c5da2f2e5d1a82eed6ee95" }
+# loudness measured as ITU-R BS.1770 / EBU R 128 say (src/loudness.rs): a pure Rust port of libebur128 (MIT), so the
+# web build measures the same way
+ebur128 = "0.1"
 # wgpu 31: the version nsh-gpu draws its GPU views with, so the engine can share the Studio's device
 wgpu = "31"
 bytemuck = { version = "1", features = ["derive"] }
@@ -170,10 +176,19 @@ ffmpeg-sys-next = { version = "9", optional = true, default-features = false, fe
 [target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
 cef = { version = "=158.1.1", optional = true }
 
+# D3D12 compiles shaders with DXC linked in (wgpu's `Dx12Compiler::Auto` takes it when built with it), not FXC: FXC
+# cannot build the picture shader (ocio.wgsl: X3507, then X3511 unrolling its colour program loop, and minutes when a
+# rewrite does compile), DXC builds it in seconds. Not on aarch64, where wgpu has no static DXC. Every wgpu in the
+# build, nsh-gpu's included, gets the feature.
+[target.'cfg(all(windows, target_env = "msvc", not(target_arch = "aarch64")))'.dependencies]
+wgpu = { version = "31", features = ["static-dxc"] }
+
 [target.'cfg(windows)'.dependencies]
 # Media Foundation's frames opened by wgpu's Vulkan device where they lie (src/windows_surface.rs): ash as wgpu-hal 31
 # binds it
 ash = "0.38"
+# `#[implement]` (encode/d3d11.rs's allocator callback) names windows-core directly
+windows-core = "0.62"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Graphics_Direct3D",
@@ -212,7 +227,14 @@ sha2 = { version = "0.10", features = ["asm"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas", "ImageBitmap"] }
+web-sys = { version = "0.3", features = [
+  "HtmlCanvasElement",
+  "OffscreenCanvas",
+  "ImageBitmap",
+  "CanvasRenderingContext2d",
+  "OffscreenCanvasRenderingContext2d",
+  "ImageData",
+] }
 console_error_panic_hook = "0.1"
 web-time = "1.1.0"
 
@@ -238,6 +260,14 @@ libloading = { version = "0.9.1", optional = true }
 [profile.format-wasm]
 inherits = "release"
 opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# the denoiser's Wasm for the browser (scripts/denoise-wasm.ts): fast over small, as it runs a network for minutes;
+# whole-program so the model runtime's unused operators fall away
+[profile.denoise-wasm]
+inherits = "release"
 lto = true
 codegen-units = 1
 panic = "abort"

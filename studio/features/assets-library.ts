@@ -315,6 +315,7 @@ const since = (t: number) => {
 /** A row's detail with what the order is by, when the detail does not say it already: a sound's length, or how long
  * ago it was made or last changed. */
 export function sortedDetail(r: Row, detail: string) {
+  if (r.transcript) detail += ' · ' + tr('transcribe.mark');
   const preset = !r.project && (r.kind === 'reference' || r.kind === 'media') ? mediaColour(r.name) : undefined;
   if (preset) detail = preset.name + ' · ' + detail;
   const s = sort();

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { vol } from '../web/src/node/fs.ts';
-import { backWith, backed, forget, type ByteSource } from '../web/src/node/handles.ts';
+import { backWith, backed, forget, lastRead, type ByteSource } from '../web/src/node/handles.ts';
 
 const fake = (bytes: Uint8Array) => {
   const h = {
@@ -101,4 +101,41 @@ test('opened to write, a backed file lets its handle go and is written in memory
   fs.closeSync(fd);
   assert.ok(h.closed);
   assert.equal(fs.readFileSync(f, 'utf8'), 'xyz');
+});
+
+test('a file cut short by name (a commit taken back) is noted for the mirror to browser storage', async () => {
+  const { touched } = await import('../web/src/node/fs.ts');
+  const f = `${P}/history/commits.jsonl`;
+  fs.mkdirSync(`${P}/history`, { recursive: true });
+  fs.writeFileSync(f, 'one\ntwo\n');
+  touched.clear();
+  fs.truncateSync(f, 4);
+  assert.ok(touched.has(f));
+  assert.equal(fs.readFileSync(f, 'utf8'), 'one\n');
+});
+
+test('closing successive projects releases their handles and read times', () => {
+  const before = backed();
+  for (let i = 0; i < 24; i++) {
+    const path = '/moga/closed-' + i;
+    const file = path + '/clip.mp4';
+    vol.mkdirSync(path);
+    vol.writeFileSync(file, '');
+    const h = fake(bytes);
+    let closes = 0;
+    backWith(vol, file, {
+      ...h,
+      close: () => {
+        closes++;
+      },
+    });
+    fs.readFileSync(file);
+    assert.ok(lastRead(file));
+    forget(path);
+    forget(path);
+    assert.equal(closes, 1);
+    assert.equal(lastRead(file), undefined);
+    assert.deepEqual(backed(), before);
+    vol.rmSync(path, { recursive: true });
+  }
 });

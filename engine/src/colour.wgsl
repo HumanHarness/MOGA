@@ -1,12 +1,39 @@
 struct OutputColour {
   // the output (colour.rs Output::uniform): x its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG), y 1 when it is 8-bit
-  // sRGB, which takes the working values as they are
+  // sRGB, which takes the working values as they are; z the display view's program start plus 1 (present pass only,
+  // shaders.wgsl present_colour); w 1 when the frame already holds a display view's code values (an encoder's
+  // input: encode::Convert), which go out as they are
   out: vec4<f32>,
   // the working space's primaries to the output's, by rows
   out_r: vec4<f32>,
   out_g: vec4<f32>,
   out_b: vec4<f32>,
 };
+
+// The project's working space (colour.rs Working::uniform): BT.709's linear RGB to its own by rows, then back.
+// from_r.w is 1 for BT.709's itself, where nothing is converted, so a project without one draws exactly as before.
+struct WorkingColour {
+  from_r: vec4<f32>,
+  from_g: vec4<f32>,
+  from_b: vec4<f32>,
+  to_r: vec4<f32>,
+  to_g: vec4<f32>,
+  to_b: vec4<f32>,
+};
+
+fn bt709_to_working(c: vec3<f32>, w: WorkingColour) -> vec3<f32> {
+  if (w.from_r.w > 0.5) {
+    return c;
+  }
+  return vec3(dot(w.from_r.xyz, c), dot(w.from_g.xyz, c), dot(w.from_b.xyz, c));
+}
+
+fn working_to_bt709(c: vec3<f32>, w: WorkingColour) -> vec3<f32> {
+  if (w.from_r.w > 0.5) {
+    return c;
+  }
+  return vec3(dot(w.to_r.xyz, c), dot(w.to_g.xyz, c), dot(w.to_b.xyz, c));
+}
 
 // Colour (engine/src/colour.rs): sRGB's curve mirrored about 0, PQ and HLG, camera Log, a source into the working
 // space and the working space out to the frame's output. The matrices and constants are written by colour.rs (wgsl) ahead of this.
@@ -55,7 +82,7 @@ fn bt2020_luma(c: vec3<f32>) -> f32 {
   return dot(c, vec3(BT2020_KR, 1.0 - BT2020_KR - BT2020_KB, BT2020_KB));
 }
 
-// A picture's encoded RGB into the working space: `src` is its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG, 4 to 13 a camera
+// A picture's encoded RGB into BT.709's linear light (shaders.wgsl into_working takes it on to the working space): `src` is its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG, 4 to 13 a camera
 // Log curve, camera_decode) and primaries (0 BT.709, 1 Display P3, 2 BT.2020, 3 to 11 a camera's gamut), colour.rs
 // Source::ids. PQ and HLG land with reference white (203 cd/m²) at 1, camera Log with an 18 % grey card at 0.18.
 fn source_to_working(c: vec3<f32>, src: vec2<f32>, output_transfer: f32) -> vec3<f32> {
@@ -110,6 +137,38 @@ fn source_peak(transfer: f32) -> f32 {
 fn log_curve(c: vec3<f32>, p0: vec4<f32>, p1: vec4<f32>) -> vec3<f32> {
   let curve = (pow(vec3(p0.x), (c - p1.x) / p0.w) - p0.z) / p0.y;
   return select((c - p1.w) / p1.z, curve, c >= vec3(p1.y));
+}
+
+// log_curve the other way: scene-linear light to the signal, the line under the curve's cut
+fn log_curve_encode(x: vec3<f32>, p0: vec4<f32>, p1: vec4<f32>) -> vec3<f32> {
+  let curve = p0.w * log2(max(p0.y * x + p0.z, vec3(1e-30))) / log2(p0.x) + p1.x;
+  return select(p1.z * x + p1.w, curve, x >= vec3((p1.y - p1.w) / p1.z));
+}
+
+// the video-range signal back to code / 1023
+fn full_range(s: vec3<f32>) -> vec3<f32> {
+  return (s * 876.0 + 64.0) / 1023.0;
+}
+
+fn canon_log2_encode(l: vec3<f32>) -> vec3<f32> {
+  let x = l / CANON_SCALE;
+  let up = CLOG2.y * log2(x * CLOG2.x + 1.0) / log2(10.0) + CLOG2.z;
+  let down = -CLOG2.y * log2(-x * CLOG2.x + 1.0) / log2(10.0) + CLOG2.z;
+  return select(up, down, x < vec3(0.0));
+}
+
+fn canon_log3_encode(l: vec3<f32>) -> vec3<f32> {
+  let x = l / CANON_SCALE;
+  let up = CLOG3.y * log2(x * CLOG3.x + 1.0) / log2(10.0) + CLOG3.z;
+  let line = CLOG3_LINE.x * x + CLOG3_LINE.y;
+  let down = -CLOG3.y * log2(-x * CLOG3.x + 1.0) / log2(10.0) + CLOG3.w;
+  return select(select(up, line, x <= vec3(0.014)), down, x < vec3(-0.014));
+}
+
+fn apple_log_encode(r: vec3<f32>) -> vec3<f32> {
+  let up = APPLE_LOG.y * log2(max(r + APPLE_LOG.x, vec3(1e-30))) + APPLE_LOG.z;
+  let low = APPLE.z * (r - APPLE.x) * (r - APPLE.x);
+  return select(select(vec3(0.0), low, r >= vec3(APPLE.x)), up, r >= vec3(APPLE.y));
 }
 
 // code / 1023 to the video-range signal Canon's and Apple's curves are stated on
@@ -190,6 +249,9 @@ fn from_working(w: vec3<f32>, view: OutputColour) -> vec3<f32> {
 fn output_colour(c: vec4f, view: OutputColour) -> vec4f {
   if (c.a <= 0.0) {
     return vec4(0.0);
+  }
+  if (view.out.w > 0.5) {
+    return vec4<f32>(clamp(c.rgb / c.a, vec3(0.0), vec3(1.0)) * c.a, c.a);
   }
   if (view.out.y > 0.5) {
     let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));

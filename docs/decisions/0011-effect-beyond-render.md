@@ -35,6 +35,19 @@ The first version kept DP1 whole without Effect. Its downloads and Hub requests 
 with no time, a third copy of retries and backoff), and VeReach asked for them to move as well. Only those two modules
 are named: the rest of the kernel is pure computation and files, and stays as it is.
 
+## Amended 2026-12-20: one line for every download, by urgency
+
+Each caller limited its own downloads (a project's large media one at a time, a cloud open n at a time), so nothing
+weighed one caller's against another's: a layer a person imported shared the line evenly with a large video coming in
+behind it, or with Chromium. In `ops/download.ts` each download now says how much someone waits for it: `now` (a person
+asked: 导入, opening a project, live sync), `soon` (on screen: a market preview), `later` (in the background: media
+after their project). Only background downloads are held: at most `tuning.background` at once, and none while a more
+urgent one is open, which pauses them; each keeps its part and goes on with a Range request once it ends. `now` and
+`soon` share no cap here, because their callers bound their own (opening a project runs 48 requests at once), and one
+shared cap of 4 made opening 224 small files at 150 ms latency take 8.8 s instead of 1 s. Paused is the `queued` status, never a failed try, so it does not use up
+retries. The same file asked twice is one download, as urgent as the more urgent caller. This is the downloads' match
+for the preview's foreground and background work (studio/background.ts).
+
 ## Consequences
 
 - Two styles stay, but the line follows the work: Effect where something can hang or must be cleaned up, plain

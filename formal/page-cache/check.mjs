@@ -1,0 +1,18 @@
+import { check } from '../tlc.mjs';
+
+check(
+  import.meta.dirname,
+  'PageTextures',
+  {
+    PageTextures: 'pass',
+    Retained: 'Released violated',
+    Early: 'OncePerTarget violated',
+  },
+  [
+    { module: 'BrowserStart', expect: { BrowserStart: 'pass', EagerBrowser: 'OnDemand violated', RetryBrowser: 'OnDemand violated' } },
+    { module: 'PageIdle', expect: { PageIdle: 'pass', Busy: 'BusyProtected violated', Stale: 'BusyProtected violated', Never: 'temporal violated' } },
+    { module: 'PageDrain', expect: { PageDrain: 'pass', DropPending: 'Drained violated' } },
+    { module: 'ExactDraw', expect: { ExactDraw: 'pass', Deferred: 'WholeFrames violated' } },
+    { module: 'PageTargets', expect: { PageTargets: 'pass', MarkerOnly: 'RightPicture violated' } },
+  ],
+);

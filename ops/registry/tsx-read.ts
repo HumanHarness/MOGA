@@ -1,5 +1,5 @@
 import { projectFindings } from '../tsx-rules.ts';
-import { rigControls } from '../../core/tsx-inputs.ts';
+import { attributes } from '../../core/tsx-properties.ts';
 import { isAnimatorAttr, UNIT_VALUES } from '../../core/text-animator.ts';
 import { reads } from '../../core/tsx-dependencies.ts';
 // The read operations on a TSX composition (compositions/<name>.tsx): what `timeline`, `elements_at` and `lint`
@@ -15,22 +15,33 @@ import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { readTsx } from '../tsx-nodes.ts';
-import { instanceAttrs, trackKind, resting } from '../../core/tsx-inputs.ts';
+import { tsxFiles } from '../tsx-files.ts';
+import { instanceAttrs, trackKind, resting, rigControls, keyable } from '../../core/tsx-inputs.ts';
 import { dependencies } from '../../core/tsx-dependencies.ts';
 import type { MappingInput } from '../../core/mapping-input.ts';
 import { drivers, earlier, planMapping, readMap } from '../../core/tsx-mapping.ts';
 import { layerRef, valueOf } from '../../core/tsx-values.ts';
-import { numberOf } from '../../core/tsx-time.ts';
-import { isTrackTree, switchOf } from '../../core/tsx-tracks.ts';
+import { numberOf, windowOf } from '../../core/tsx-time.ts';
+import { isTrackTree, lanes, switchOf } from '../../core/tsx-tracks.ts';
 import { probeMedia, readAhead } from '../media-read.ts';
 import { videoPath } from '../media-ids.ts';
-import { canSwitchDepth, inDepth, depthInfo } from '../../core/layer-depth.ts';
-import { tsxCameras, compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
+import { canSwitchDepth, inDepth, depthInfo, visibleTransform } from '../../core/layer-depth.ts';
+import {
+  tsxCameras,
+  compileTsx,
+  soundEffectKinds,
+  tsxBoxesAt,
+  tsxProps,
+  type TsxProp,
+  type TsxBox,
+  type TsxDiagnostic,
+  type TsxElement,
+} from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
-import type { LayerSwitches, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
+import type { LayerSwitches, RowClip, TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
 import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 import { refused } from '../../core/error-code.ts';
@@ -68,22 +79,50 @@ async function compiled(ctx: Context, rel: string) {
  * one with no length of its own ends with its parent. */
 function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
-  const walk = (list: TsxElement[], parent: string | undefined, at: number | undefined, until: number | undefined) => {
-    for (const e of list) {
-      const start = at === undefined ? undefined : at + (e.start ?? 0);
-      const end = start !== undefined && e.duration !== undefined ? start + e.duration : e.start === undefined ? until : undefined;
-      by.set(e.id, {
-        kind: e.kind,
-        ...(parent ? { in: parent } : {}),
-        ...(start !== undefined ? { start } : {}),
-        ...(end !== undefined ? { end } : {}),
-        ...(e.composition ? { composition: e.composition } : {}),
-      });
-      walk(e.children ?? [], e.id, start, end);
+  // The compiler draws an effect's source twice. Index the picture under the original layer,
+  // without its synthetic wrapper. Only shared ids need their full path.
+  // A null path means the box is the generated wrapper itself. Its children still have editable paths.
+  const paths = new Map<string, string | null>();
+  const entries: { id: string; parent: string; path: string; el: TsxElement; start: number; end: number | undefined }[] = [];
+  const ids = new Set<string>();
+  const shared = new Set<string>();
+  const walk = (list: TsxElement[], parent: string, prefix: string, at: number, until: number | undefined) => {
+    for (let k = 0; k < list.length; k++) {
+      const el = list[k]!;
+      const id = el.id;
+      const path = prefix + id;
+      const start = at + (el.start ?? 0);
+      const end = el.duration !== undefined ? start + el.duration : el.start === undefined ? until : undefined;
+      if (ids.has(id)) shared.add(id);
+      ids.add(id);
+      entries.push({ id, parent, path, el, start, end });
+      // through() draws a masked or blurred copy immediately before the original picture.
+      const picture = list[k + 1];
+      if (picture && el.children?.[0]?.effectPass) {
+        k++;
+        const wrapper = prefix + picture.id;
+        paths.set(wrapper, null);
+        walk(picture.children ?? [], parent, wrapper + '/', at, until);
+        continue;
+      }
+      walk(el.children ?? [], parent ? parent + '/' + id : id, path + '/', start, end);
     }
   };
-  walk(els, undefined, 0, duration);
-  return by;
+  walk(els, '', '', 0, duration);
+  for (const { id, parent, path, el, start, end } of entries) {
+    const name = parent && shared.has(id) ? parent + '/' + id : id;
+    const direct = parent.split('/').at(-1)!;
+    const owner = shared.has(direct) ? parent : direct;
+    if (parent) paths.set(path, parent + '/' + id);
+    by.set(name, {
+      kind: el.kind,
+      start,
+      ...(end !== undefined ? { end } : {}),
+      ...(parent ? { in: owner } : {}),
+      ...(el.composition ? { composition: el.composition } : {}),
+    });
+  }
+  return { by, paths };
 }
 
 /** The axis-aligned box around a drawn element's corners, in whole composition pixels. */
@@ -101,14 +140,23 @@ type Compiled = Awaited<ReturnType<typeof compiled>>['composition'];
 
 /** What is drawn at t (one time or a list), or through the stretch from t to `to`: each element with its box and where
  * it sits in the frame. */
-async function drawn(ctx: Context, rel: string, c: Compiled, by: ReturnType<typeof index>, i: TsxReadInput & { t: Time | Time[] }) {
+async function drawn(ctx: Context, rel: string, c: Compiled, { by, paths }: ReturnType<typeof index>, i: TsxReadInput & { t: Time | Time[] }) {
   const last = Math.max(0, Math.round(c.duration * c.fps) - 1);
   const seconds = (t: Time) => Math.min(last, Math.max(0, Math.round(toFrames(t, c.fps)))) / c.fps;
   const shown = (frame: TsxBox[]) =>
     frame
       .filter((b) => b.visible)
-      .map((b) => ({ element: b.id, ...(by.get(b.id)?.in ? { in: by.get(b.id)!.in } : {}), box: boxOf(b), asset: null, good: [], bad: [] }))
-      .filter((e) => !i.region || overlaps(e.box, i.region));
+      .flatMap((b) => {
+        const path = [...b.within].reverse().concat(b.id).join('/');
+        const editable = paths.get(path);
+        if (editable === null) return [];
+        const key = editable ?? b.id;
+        const parent = (by.get(key) ?? by.get(b.id))?.in;
+        const item = { element: b.id, ...(parent ? { in: parent } : {}), box: boxOf(b), asset: null, good: [], bad: [] };
+        return { key, item };
+      })
+      .filter(({ item }) => !i.region || overlaps(item.box, i.region));
+  type Item = ReturnType<typeof shown>[number]['item'];
   const placed = <E extends { box: NearBox }>(e: E) => ({ ...e, ...geometry(e.box, c.width, c.height) });
   const framesAt = async (times: number[]) => {
     const got = await tsxBoxesAt(ctx.project.dir, rel, times);
@@ -127,12 +175,12 @@ async function drawn(ctx: Context, rel: string, c: Compiled, by: ReturnType<type
     const times: number[] = [];
     for (let f = 0; f <= n; f += step) times.push(a + f / c.fps);
     if (times.at(-1) !== b) times.push(b);
-    const seen = new Map<string, ReturnType<typeof shown>[number] & { boxTo?: NearBox; from: number; to: number }>();
+    const seen = new Map<string, Item & { boxTo?: NearBox; from: number; to: number }>();
     (await framesAt(times)).forEach((frame, k) => {
       const at = +times[k]!.toFixed(3);
-      for (const e of shown(frame)) {
-        const had = seen.get(e.element);
-        if (!had) seen.set(e.element, { ...e, from: at, to: at });
+      for (const { key, item: e } of shown(frame)) {
+        const had = seen.get(key);
+        if (!had) seen.set(key, { ...e, from: at, to: at });
         else {
           had.to = at;
           const moved = e.box.x !== had.box.x || e.box.y !== had.box.y || e.box.w !== had.box.w || e.box.h !== had.box.h;
@@ -150,12 +198,22 @@ async function drawn(ctx: Context, rel: string, c: Compiled, by: ReturnType<type
 
   const times = (Array.isArray(t) ? t : [t]).map(seconds);
   const frames = (await framesAt(times)).map((frame, k) => {
-    let elements: (ReturnType<typeof shown>[number] & { gap?: number })[] = shown(frame);
+    const visible = shown(frame);
+    let elements: (Item & { gap?: number })[];
     if (i.near) {
-      const at = new Map(elements.map((e) => [e.element, e]));
-      elements = nearest(elements, i.near, { w: c.width, h: c.height }, i.max).map((n) => ({ ...at.get(n.element)!, gap: n.gap }));
-    }
-    return { t: +times[k]!.toFixed(3), frame: Math.round(times[k]! * c.fps), compositions: [c.id], elements: elements.map(placed) } satisfies PlacedFrame;
+      // A bare id picks all copies. Rank their neighbours by path so each gap stays with its own box.
+      const at = new Map(visible.map(({ key, item }) => [key, item]));
+      const names = new Set(i.near);
+      const picked = visible.filter(({ key, item }) => names.has(key) || names.has(item.element)).map(({ key }) => key);
+      const boxes = visible.map(({ key, item }) => ({ element: key, box: item.box }));
+      elements = nearest(boxes, picked, { w: c.width, h: c.height }, i.max).map((n) => ({ ...at.get(n.element)!, gap: n.gap }));
+    } else elements = visible.map(({ item }) => item);
+    return {
+      t: +times[k]!.toFixed(3),
+      frame: Math.round(times[k]! * c.fps),
+      compositions: [c.id],
+      elements: elements.map(placed),
+    } satisfies PlacedFrame;
   });
   return Array.isArray(t) ? frames : frames[0]!;
 }
@@ -171,18 +229,22 @@ export async function tsxElementsAt(ctx: Context, rel: string, i: TsxReadInput &
 export async function tsxTimeline(ctx: Context, rel: string, i: TsxReadInput): Promise<TimelineResult> {
   const c = (await compiled(ctx, rel)).composition;
   const size = { width: c.width, height: c.height };
-  const by = index(c.elements, c.duration);
+  const indexed = index(c.elements, c.duration);
+  const { by } = indexed;
   let whole: { path: string; tsx: TsxElementInfo } | undefined;
   if (i.element) {
     const tree = readTsx(ctx.project.dir, rel).tree;
     const found = findElement(tree, i.element);
     if ('why' in found) throw refused(found);
-    whole = { path: found.path.join('/'), tsx: { id: found.el.id, tag: found.el.tag, attrs: found.el.attrs, ...by.get(found.el.id) } };
+    whole = {
+      path: found.path.join('/'),
+      tsx: { id: found.el.id, tag: found.el.tag, attrs: found.el.attrs, ...(by.get(found.path.slice(1).join('/')) ?? by.get(found.el.id)) },
+    };
   }
   // an element alone: where it sits half-way through its time, so one call answers "where is it"
   const t = i.t ?? (whole ? +(((whole.tsx.start ?? 0) + (whole.tsx.end ?? c.duration)) / 2).toFixed(3) : undefined);
   if (t === undefined) return overview(rel, c, by);
-  const at = await drawn(ctx, rel, c, by, { ...i, t });
+  const at = await drawn(ctx, rel, c, indexed, { ...i, t });
   if (whole) return { size, at, element: whole };
   return Array.isArray(at) ? at : { size, ...at };
 }
@@ -213,7 +275,7 @@ export async function tsxLint(ctx: Context, rel: string, input: { render?: boole
 const nestedName = (file?: string) => /(?:^|\/)compositions\/([^/]+)\.tsx$/.exec(file ?? '')?.[1] ?? null;
 
 /** `timeline` without a time: the composition's format, and a track for each element with when it is on screen. */
-function overview(rel: string, c: { width: number; height: number; fps: number; duration: number }, by: ReturnType<typeof index>): TimelineOverview {
+function overview(rel: string, c: { width: number; height: number; fps: number; duration: number }, by: ReturnType<typeof index>['by']): TimelineOverview {
   return {
     composition: rel,
     asset: null,
@@ -262,7 +324,7 @@ const unitLook = (name: string) => {
   return u ? { step: u.step, ...(u.unit ? { unit: u.unit } : {}) } : {};
 };
 
-/** `element_params` for a TSX composition: each attribute written on the element, in the order written, with its type,
+/** `element_params` for a TSX composition: written attributes followed by the same defaults as the preview, with its type,
  * its value where it rests (as the compiler works it out; its source when it is not one value), and its numeric
  * keyframes ({ t, v }, as the file writes their times). With t (seconds from the element's start), now: each value
  * then. */
@@ -276,20 +338,26 @@ export async function tsxElementParams(
   const found = findElement(tree, i.element);
   if ('why' in found) throw refused(found);
   const el = found.el;
-  const known = index(c.elements, c.duration).get(el.id);
-  const start = known?.start ?? 0;
+  const path = found.path.slice(1).join('/');
+  const { by } = index(c.elements, c.duration);
+  const known = by.get(path) ?? by.get(el.id);
+  // A split keeps the node ids of both layers. Only the full path identifies which clock and values to read.
+  const shared = found.path.length > 2 && 'why' in findElement(tree, el.id);
+  const span = shared ? windowOf(tree, found.path) : null;
+  const window = span && !('why' in span) ? span : known;
+  const start = window?.start ?? 0;
   const read = async (t: number) => {
-    const got = await tsxProps(ctx.project.dir, rel, el.id, t);
+    const got = await tsxProps(ctx.project.dir, rel, shared ? path : el.id, t);
     if (got && !Array.isArray(got)) throw new Error(`${rel} does not compile`);
     return new Map((got ?? []).map((p) => [p.name, p]));
   };
   const rest = await read(start);
-  const path = found.path.slice(1).join('/');
   const available = drivers(tree).filter((d) => earlier(tree, d.element, path));
   const edges = dependencies(tree).edges.filter((e) => e.from.path === found.path.join('/') && e.kind === 'prop');
   const proposal = i.proposeMapping ? planMapping(tree, path, i.proposeMapping) : undefined;
   const rig = rigControls(el);
-  const params = Object.entries(instanceAttrs(el, tree))
+  const soundEffect = found.parent === 'Audio' || found.parent === 'Video';
+  const params = Object.entries(soundEffect ? instanceAttrs(el, tree) : attributes(el, tree))
     .filter(([name]) => name !== 'id')
     .map(([name, src]) => {
       const control = rig[name];
@@ -325,13 +393,14 @@ export async function tsxElementParams(
           : {}),
         ...(drives.length ? { drives } : {}),
         type: control?.type === 'choice' || control?.type === 'element' ? ('choice' as const) : (type ?? paramType(p).type),
-        keyable: !!type,
+        keyable: !!type && keyable(el.tag, name) && visibleTransform(tree, el, name),
         value: control?.type.startsWith('point')
           ? ['x', 'y', 'z'].slice(0, control.type === 'point2' ? 2 : 3).map((axis) => rest.get(name + '.' + axis)?.value)
           : (p?.value ?? resting(v) ?? src),
         ...stops,
       };
     });
+  await withEffectTable(el.tag, params);
   const now = i.t === undefined ? undefined : await read(start + i.t);
   const top = tree.root[0]?.children;
   const layered = canSwitchDepth(el) && top?.includes(el);
@@ -345,13 +414,40 @@ export async function tsxElementParams(
     ...(layered ? { depth: depthInfo(tree, el, plan) } : {}),
     tag: el.tag,
     start,
-    end: known?.end ?? c.duration,
+    end: window?.end ?? c.duration,
     fps: c.fps,
     params,
     ...(available.length ? { drivers: available } : {}),
     ...(proposal ? { proposal } : {}),
     ...(now ? { now: Object.fromEntries(params.map((p) => [p.name, now.get(p.name)?.value ?? p.value])) } : {}),
   };
+}
+
+/** A sound effect's values as its table has them (list_sound_effects): each written one given its label, range, unit
+ * and whether it keys; each not written added at its default, so a panel shows every value it can turn and where it
+ * starts. */
+async function withEffectTable(tag: string, params: ElementParams['params']) {
+  const kind = (await soundEffectKinds()).find((k) => k.tag === tag);
+  if (!kind) return;
+  for (const d of kind.params) {
+    const look = {
+      label: d.label,
+      min: d.minValue,
+      max: d.maxValue,
+      ...(d.type === 'int' ? { step: 1 } : {}),
+      ...(d.units ? { unit: d.units } : {}),
+      keyable: d.keys,
+    };
+    const at = params.findIndex((p) => p.name === d.id);
+    if (at >= 0) params[at] = { ...params[at]!, ...look, keyable: params[at]!.keyable && d.keys };
+    else params.push({ name: d.id, prop: d.id, type: 'number', value: d.defaultValue, ...look });
+  }
+  const c = kind.choice;
+  if (!c) return;
+  const at = params.findIndex((p) => p.name === c.id);
+  const look = { label: c.label, type: 'choice' as const, options: c.values, keyable: false };
+  if (at >= 0) params[at] = { ...params[at]!, ...look };
+  else params.push({ name: c.id, prop: c.id, value: c.values[0], ...look });
 }
 
 /** `read_item` of a TSX composition (`name`) or one of its elements (`<composition>#<element>`, by id or path of ids):
@@ -383,16 +479,6 @@ export function tsxItem(ctx: Context, kind: 'composition' | 'element', name: str
   };
 }
 
-/** The project's TSX compositions, by path in the project. */
-export function tsxFiles(dir: string): string[] {
-  const root = path.join(dir, 'compositions');
-  if (!fs.existsSync(root)) return [];
-  return (fs.readdirSync(root, { recursive: true }) as string[])
-    .map((f) => `compositions/${f.split(path.sep).join('/')}`)
-    .filter(isTsxPath)
-    .sort();
-}
-
 export const IMPORT = /^\s*import\s+([\w$]+)\s+from\s+["']([^"']+)["']/;
 
 /** `used_in` for a TSX composition: each element of another TSX composition that places it (an element whose tag is
@@ -420,7 +506,7 @@ export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionU
     walk(tree.root, '');
     if (!placed.length) continue;
     const s = await compileTsx(dir, f);
-    const by = s.composition ? index(s.composition.elements, s.composition.duration) : new Map<string, { start?: number; end?: number }>();
+    const by = s.composition ? index(s.composition.elements, s.composition.duration).by : new Map<string, { start?: number; end?: number }>();
     for (const p of placed)
       uses.push({ composition: f, element: p.id, in: p.in, start: by.get(p.id)?.start ?? 0, end: by.get(p.id)?.end ?? s.composition?.duration ?? 0 });
   }
@@ -431,6 +517,24 @@ export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionU
 const UNDRAWN = new Set(['Note', 'Section', 'Marker']);
 /** The layer row switches written as attributes, only when on. */
 const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
+
+/** What a clip on a track carries of its element's own switches and colour: hidden alone (off), muted, whether it makes
+ * sound and its label, for its bar and its right-click menu (issue 2168). */
+function clipSwitches(l: TimelineRow['layer']) {
+  return {
+    ...(l?.off ? { off: true } : {}),
+    ...(l?.muted ? { muted: true } : {}),
+    ...(l?.sound ? { sound: true } : {}),
+    ...(l?.label ? { label: l.label } : {}),
+  };
+}
+/** What a track's clip shows under its name (RowClip.picture, RowClip.text): an image's file, a text's words. Only
+ * literal values: a keyed or bound one shows nothing. */
+function previewOf(dir: string, el: TsxEl): Pick<RowClip, 'picture' | 'text'> {
+  const v = el.tag === 'Image' && el.attrs.src ? valueOf(el.attrs.src) : el.tag === 'Text' && el.attrs.text ? valueOf(el.attrs.text) : null;
+  if (v?.kind !== 'text' || !v.text) return {};
+  return el.tag === 'Image' ? { picture: videoPath(dir, v.text) } : { text: v.text.slice(0, 120) };
+}
 /** Tags that play sound. */
 const HEARD = new Set(['Audio', 'Video']);
 
@@ -476,6 +580,28 @@ function holdsOf(el: TsxEl, at: number, clip: { start: number; end: number }, le
   return from < clip.end - 1e-6 ? [{ start: +from.toFixed(6), end: clip.end }] : [];
 }
 
+/** Which second of its file a video shows at its start, and its speed (RowClip.plays): none when its time is an
+ * expression or a keyframed value. */
+function playsOf(el: TsxEl): { from: number; speed: number } | undefined {
+  if (el.tag !== 'Video' || el.attrs.time !== undefined) return;
+  const speed = numberOf(el, 'speed') ?? 1;
+  const offset = numberOf(el, 'offset') ?? 0;
+  return speed === null || offset === null ? undefined : { from: offset, speed };
+}
+
+/** What a sound or a video plays, to draw its waveform (RowClip.wave): its file, offset and speed, and its volume. None
+ * when its speed or time is keyed (its source time is then not a straight line), or it names no file. */
+function waveOf(dir: string, el: TsxEl): RowClip['wave'] | undefined {
+  if ((el.tag !== 'Video' && el.tag !== 'Audio') || el.attrs.time !== undefined || !el.attrs.src) return;
+  const src = valueOf(el.attrs.src);
+  const speed = numberOf(el, 'speed') ?? 1;
+  const offset = numberOf(el, 'offset') ?? 0;
+  if (src.kind !== 'text' || speed === null || offset === null) return;
+  const v = el.attrs.volume === undefined ? null : valueOf(el.attrs.volume);
+  const volume = v?.kind === 'number' ? v.n : v?.kind === 'keys' && v.numeric ? v.stops.map((s) => ({ at: s.at, value: s.value as number })) : undefined;
+  return { src: videoPath(dir, src.text), offset, speed, ...(volume !== undefined && volume !== 1 ? { volume } : {}) };
+}
+
 /** The files the videos at and under `el` play, as their rows read their lengths. */
 function clipFiles(dir: string, el: TsxEl): string[] {
   const src = el.tag === 'Video' && el.attrs.src ? valueOf(el.attrs.src) : null;
@@ -490,7 +616,21 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
   await readAhead(clipFiles(ctx.project.dir, root));
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
-  const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
+  // a track's clip's keyframes, as its keyframe chip counts them (RowClip keys): its own and its nodes', which share its time
+  const clipKeys = new Map<string, Pick<RowClip, 'keys'>>();
+  const keysOf = (el: TsxEl, includeChildren: boolean): Pick<RowClip, 'keys'> => {
+    const own = (e: TsxEl): { t: number }[][] => [
+      ...Object.values(e.attrs).flatMap((src) => {
+        const v = valueOf(src);
+        return v.kind === 'keys' ? [v.stops.map((k) => ({ t: k.at }))] : [];
+      }),
+      ...(includeChildren ? e.children.flatMap(own) : []),
+    ];
+    const lists = own(el);
+    if (!lists.length) return {};
+    const frames = lists.reduce((n, l) => n + new Set(l.map((k) => Math.round(k.t * c.fps))).size, 0);
+    return { keys: { values: lists.length, frames } };
+  };
   // the layer row switches and label, as set_layers writes them (docs/decisions/tsx-format.md#switches)
   const switches = (el: TsxEl): LayerSwitches => {
     const out: LayerSwitches = {};
@@ -520,14 +660,27 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       const id = at.slice(1).join('/');
       const parent = up.length > 1 ? up.slice(1).join('/') : undefined;
       const type = e?.kind ?? el.tag;
-      const start = from + (e?.start ?? 0);
-      const end = e?.duration !== undefined ? start + e.duration : until;
+      // a clip on a track is where its time is, which may sit inside it (a nested composition's clock: core/tsx-tracks.ts)
+      const lane = up.length === 2 ? onTracks.get(id) : undefined;
+      const start = lane ? lane.from / c.fps : from + (e?.start ?? 0);
+      const end = lane ? lane.to / c.fps : e?.duration !== undefined ? start + e.duration : until;
       const src = el.tag === 'Video' && el.attrs.src ? valueOf(el.attrs.src) : null;
       const file = src?.kind === 'text' ? videoPath(ctx.project.dir, src.text) : undefined;
       const span = { start, end: Math.max(start, end) };
       // a video has a time of its own (format 2.0): its file starts where its row does
       const holds = holdsOf(el, start, span, () => (file ? fileLength(path.resolve(ctx.project.dir, file)) : undefined));
-      const clip = { element: id, ...(file ? { src: file } : {}), type, ...span, ...(holds.length ? { holds } : {}) };
+      const plays = file ? playsOf(el) : undefined;
+      const wave = waveOf(ctx.project.dir, el);
+      const clip = {
+        element: id,
+        ...(file ? { src: file } : {}),
+        type,
+        ...span,
+        ...(holds.length ? { holds } : {}),
+        ...(plays ? { plays } : {}),
+        ...previewOf(ctx.project.dir, el),
+        ...(wave ? { wave } : {}),
+      };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       const filmed = canSwitchDepth(el);
       const follows = layerRef(el.attrs.parent);
@@ -541,15 +694,17 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
               own: camera ? camera.local.shutter > 0 : !!angle && Number(angle.slice(1, -1)) !== 0,
             }
           : null;
+      const own = keysOf(el, false);
+      if (up.length === 2 && tracked) clipKeys.set(id, el.children.length ? keysOf(el, true) : own);
       rows.push({
         id,
         label: el.id,
-        layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...(heard(el, e) ? { sound: true } : {}) },
+        layer: { type: clip.type, ...(parent ? { group: parent } : {}), ...switches(el), ...own, ...(heard(el, e) ? { sound: true } : {}) },
         tsx: {
           path: at.join('/'),
           tag: el.tag,
           children: kids.map((k) => k.id),
-          keyed: keyed(el),
+          keyed: !!own.keys,
           ...(camera ? { filming: camera.effective } : {}),
           ...(blur ? { blur } : {}),
           ...(filmed ? { depth: inDepth(tree, el, written) ? ('in' as const) : ('flat' as const) } : {}),
@@ -559,12 +714,22 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       });
       if (kids.length) {
         groups.push({ id, name: el.id });
-        walk(kids, e?.children ?? [], at, start, clip.end);
+        // what it holds counts from its own start, which for a wrapped clip is its track's
+        walk(kids, e?.children ?? [], at, lane ? from + (e?.start ?? 0) : start, lane ? until : clip.end);
       }
     }
   };
   // a track composition's clips are compiled side by side, as if no track held them (each on the composition's clock)
   const tracked = isTrackTree(tree);
+  // each track clip's frames by its row id, `<track>/<clip>`; none when a time is not written as a number
+  const onTracks = new Map<string, { from: number; to: number }>();
+  if (tracked) {
+    try {
+      for (const l of lanes(tree)) for (const k of l.clips) onTracks.set(`${l.id}/${k.id}`, k);
+    } catch {
+      // a time written another way: its row reads the compiled time, as any element's does
+    }
+  }
   if (tracked) for (const t of root.children) if (t.tag === 'Track') walk(t.children, c.elements, [root.id, t.id], 0, c.duration);
   if (!tracked) walk(root.children, c.elements, [root.id], 0, c.duration);
   // the composition's markers, for the ruler
@@ -576,6 +741,15 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
     .filter((el) => el.tag === 'Marker' && typeof text(el, 'at') === 'number')
     .map((el) => ({ id: el.id, at: text(el, 'at') as number, text: String(text(el, 'text') ?? '') }));
   const version = history.head(ctx.project)?.id ?? null;
+  // a track's clip's nodes, in the order written (RowClip nodes)
+  const nodesOf = (r: TimelineRow): Pick<RowClip, 'nodes'> => {
+    const order = r.tsx?.children ?? [];
+    const kids = rows
+      .filter((x) => x.layer?.group === r.id && x.tsx)
+      .map((x) => ({ id: x.id, tag: x.tsx!.tag, keyed: x.tsx!.keyed }))
+      .sort((a, b) => order.indexOf(a.id.slice(r.id.length + 1)) - order.indexOf(b.id.slice(r.id.length + 1)));
+    return kids.length ? { nodes: kids } : {};
+  };
   // a track composition: its tracks, top first, each with the clips it holds (by their path, `<track>/<clip>`, which
   // the track operations take), numbered from the bottom as the JSON tracks are
   if (tracked) {
@@ -584,6 +758,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       .map((t, k): TimelineRow => {
         const on = (a: string) => switchOf(t, a);
         const name = t.attrs.name === undefined ? null : valueOf(t.attrs.name);
+        const volume = t.attrs.volume === undefined ? undefined : text(t, 'volume');
         return {
           id: t.id,
           label: String(k + 1),
@@ -593,9 +768,12 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
           ...(on('muted') ? { muted: true } : {}),
           ...(on('locked') ? { locked: true } : {}),
           ...(on('sync') === false ? { sync: false } : {}),
+          ...(typeof volume === 'number' && volume !== 1 ? { volume } : {}),
           clips: rows
             .filter((r) => r.layer?.group === t.id)
-            .flatMap((r) => r.clips)
+            .flatMap((r) =>
+              r.clips.map((clip) => ({ ...clip, ...clipSwitches(r.layer), ...clipKeys.get(r.id), ...(r.tsx ? { tsx: r.tsx } : {}), ...nodesOf(r) })),
+            )
             .sort((a, b) => a.start - b.start),
         };
       })

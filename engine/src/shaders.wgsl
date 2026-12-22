@@ -1,5 +1,7 @@
-// Premultiplied RGBA16F on BT.709 primaries. A composition chooses the transfer curve for hardware
-// blending. The final working texture is linear for presentation and encoding.
+// Premultiplied RGBA16F on the working space's primaries (BT.709's unless the project chose another, colour.wgsl
+// WorkingColour). A composition chooses the transfer curve for hardware blending. The final working texture is linear
+// for presentation and encoding. What is display-referred (the sRGB curve, a LUT, text's glyph gamma, a displacement
+// map) works on BT.709's values, converted from and back to the working space around it.
 //
 // Three kinds of quad, each covering only the pixels it may touch:
 // - a box: coverage from its rounded rectangle's signed distance, in its own space (any rotation or scale);
@@ -12,19 +14,33 @@ struct View {
   origin: vec2<f32>,
   colour: OutputColour,
   srgb: f32,
+  working: WorkingColour,
 };
+
+// linear BT.709 into the working space, and back
+fn into_working(c: vec3<f32>) -> vec3<f32> {
+  return bt709_to_working(c, view.working);
+}
+fn out_of_working(c: vec3<f32>) -> vec3<f32> {
+  return working_to_bt709(c, view.working);
+}
+
+// Luminance (Y) of a working-space colour: BT.709's weights on its BT.709 values, the same light whatever the primaries
+fn luminance(c: vec3<f32>) -> f32 {
+  return dot(out_of_working(c), vec3(0.2126, 0.7152, 0.0722));
+}
 
 // The curve applies to straight colour, never to coverage. Both curves extend past white and below zero.
 fn blend_colour(c: vec4<f32>) -> vec4<f32> {
   if (view.srgb > 0.5 && c.a > 0.0) {
-    return vec4(to_display(c.rgb / c.a) * c.a, c.a);
+    return vec4(to_display(out_of_working(c.rgb / c.a)) * c.a, c.a);
   }
   return c;
 }
 
 fn working_colour(c: vec4<f32>, srgb: f32) -> vec4<f32> {
   if (srgb > 0.5 && c.a > 0.0) {
-    return vec4(to_linear(c.rgb / c.a) * c.a, c.a);
+    return vec4(into_working(to_linear(c.rgb / c.a)) * c.a, c.a);
   }
   return c;
 }
@@ -40,7 +56,8 @@ struct BoxPrim {
   uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d; a box's corner radii
   uv_t: vec4<f32>,    // e f for a picture; for a box, first outer shadow, first inset and end in segs
   dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
-  original: vec4<f32>, // source transfer, primaries, Log strength, unused
+  original: vec4<f32>, // source transfer, primaries, Log strength, colour space transform's strength
+  cst: vec4<f32>,      // the transform's source transfer and primaries ids, its target's (0 0: the working space)
 };
 
 struct PathPrim {
@@ -71,6 +88,7 @@ struct LayerPrim {
   warp1: vec4<f32>,
   warp2: vec4<f32>,
   backdrop: vec4<f32>, // crop origin xy, z the blend mode (blend_mode)
+  tone: vec4<f32>,    // a grade's levels-and-curve table and gradient map (start in segs + 1; 0: none), threshold (< 0: none)
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -78,6 +96,8 @@ struct LayerPrim {
 @group(0) @binding(2) var<storage, read> paths: array<PathPrim>;
 @group(0) @binding(3) var<storage, read> segs: array<vec4<f32>>;
 @group(0) @binding(4) var<storage, read> layers: array<LayerPrim>;
+// OpenColorIO conversions' programs (gpu/programs.rs, ocio.wgsl)
+@group(0) @binding(5) var colour_programs: texture_2d<f32>;
 @group(1) @binding(0) var layer_tex: texture_2d<f32>;
 @group(2) @binding(0) var mask_tex: texture_2d<f32>;
 @group(3) @binding(0) var backdrop_tex: texture_2d<f32>;
@@ -229,7 +249,7 @@ fn gradient(at: u32, px: vec2<f32>) -> vec4<f32> {
 
 // a stop's colour (sRGB, straight) in linear light, premultiplied
 fn lin_stop(c: vec4<f32>) -> vec4<f32> {
-  return vec4(to_linear(c.rgb) * c.a, c.a);
+  return vec4(into_working(to_linear(c.rgb)) * c.a, c.a);
 }
 
 // ∫ over a segment's height of how much of [c − 1, c] lies right of it: x runs linearly from xa to xa + dx over
@@ -323,7 +343,7 @@ fn text_coverage(c: f32, fill: vec4<f32>) -> f32 {
   if (fill.a <= 0.0 || c <= 0.0 || c >= 1.0) {
     return c;
   }
-  let y = dot(max(fill.rgb / fill.a, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+  let y = dot(max(out_of_working(fill.rgb / fill.a), vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
   let e = clamp(to_display(vec3(y)).x, 0.0, 1.0);
   let dark = 1.0 - to_linear(vec3(1.0 - c)).x;
   let light = to_linear(vec3(c)).x;
@@ -401,7 +421,7 @@ fn exposed(l: LayerPrim, frame_px: vec2<f32>, travel: vec2<f32>, distance_px: f3
 fn displaced(l: LayerPrim, m: vec4<f32>, px: vec2<f32>) -> vec4<f32> {
   var d = vec2(0.5);
   if (m.a > 0.0) {
-    d = mix(vec2(0.5), to_display(clamp(m.rgb / m.a, vec3(0.0), vec3(1.0))).rg, m.a);
+    d = mix(vec2(0.5), to_display(clamp(out_of_working(m.rgb / m.a), vec3(0.0), vec3(1.0))).rg, m.a);
   }
   let p = px - (d - 0.5) * 2.0 * vec2(l.lut_min.w, l.lut_max.w);
   let size = vec2<i32>(textureDimensions(layer_tex));
@@ -463,6 +483,14 @@ fn lut(l: LayerPrim, d: vec3<f32>) -> vec3<f32> {
   let x11 = mix(lut_at(l, p + vec3(0, 1, 1)), lut_at(l, p + vec3(1, 1, 1)), f.x);
   return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
 }
+// one of a grade's tables (crate::tone) at v in [0, 1], between its two nearest entries
+const TONE_SAMPLES: f32 = 1024.0;
+fn tone_at(start: f32, v: f32) -> vec4<f32> {
+  let x = clamp(v, 0.0, 1.0) * (TONE_SAMPLES - 1.0);
+  let i = min(floor(x), TONE_SAMPLES - 2.0);
+  let at = i32(start - 1.0 + i);
+  return mix(segs[at], segs[at + 1], x - i);
+}
 fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
   if (l.grade2.w <= 0.0 || s.a <= 0.0) {
     return s;
@@ -473,18 +501,30 @@ fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
   // each step is core/grade.ts's: contrast is mirrored about 0 for a negative channel, the extended sRGB curve
   // (to_display) takes values past 1, and the grade's opacity mixes display values as before.
   let w = s.rgb / s.a;
-  let rgb = to_display(w);
+  let rgb = to_display(out_of_working(w));
   var c = w * l.grade.xyz * l.grade.w;
   c = 0.18 * pow(abs(c) / 0.18, vec3(l.grade2.x)) * sign(c);
-  let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  let y = luminance(c);
   c = y + (c - y) * l.grade2.y;
-  var d = to_display(c);
+  var d = to_display(out_of_working(c));
+  // levels, the curve, the threshold and the gradient map are on display values in [0, 1], as After Effects' are
+  let luma = vec3(0.2126, 0.7152, 0.0722);
+  if (l.tone.x > 0.0) {
+    d = vec3(tone_at(l.tone.x, d.r).r, tone_at(l.tone.x, d.g).g, tone_at(l.tone.x, d.b).b);
+  }
+  if (l.tone.z >= 0.0) {
+    d = vec3(select(0.0, 1.0, dot(clamp(d, vec3(0.0), vec3(1.0)), luma) >= l.tone.z));
+  }
+  if (l.tone.y > 0.0) {
+    let m = tone_at(l.tone.y, dot(clamp(d, vec3(0.0), vec3(1.0)), luma));
+    d = mix(d, m.rgb, m.a);
+  }
   if (l.lut.y > 1.5) {
     // a LUT is display-referred (a .cube for Rec. 709 / sRGB delivery): it takes and gives display values in [0, 1],
     // so where it applies a highlight is brought within white
     d = mix(d, clamp(lut(l, clamp(d, vec3(0.0), vec3(1.0))), vec3(0.0), vec3(1.0)), l.grade2.z);
   }
-  return vec4(to_linear(mix(rgb, d, l.grade2.w)) * s.a, s.a);
+  return vec4(into_working(to_linear(mix(rgb, d, l.grade2.w))) * s.a, s.a);
 }
 
 // One direction of a Gaussian blur: streak holds the step between taps (px, x y), σ, and the taps either side.
@@ -523,7 +563,7 @@ fn masked_color(in: Out) -> vec4<f32> {
   if (l.clip.w > 2.5) {
     k = 1.0 - m.a;
   } else if (l.clip.w > 1.5) {
-    k = dot(m.rgb, vec3(0.2126, 0.7152, 0.0722));
+    k = luminance(m.rgb);
   }
   return layer_color(in) * k;
 }
@@ -619,10 +659,34 @@ fn present_vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
 // dither. Set per pipeline, so it costs nothing at run time.
 override PRESENT_CODE: f32 = 0.0;
 
+// The finished frame out: through the display view's program when one is set (view.colour.out.z, its start plus 1;
+// docs/decisions/colour.md#views), its result the display's code values, written as they are, once, in place of the
+// output transform; else the output transform (colour.wgsl output_colour). Straight colour is converted, alpha kept.
+fn present_colour(c: vec4<f32>) -> vec4<f32> {
+  if (view.colour.out.z < 0.5) {
+    return output_colour(c, view.colour);
+  }
+  if (c.a <= 0.0) {
+    return vec4(0.0);
+  }
+  let code = ocio_run(c.rgb / c.a, u32(view.colour.out.z) - 1u);
+  return vec4(clamp(code, vec3(0.0), vec3(1.0)) * c.a, c.a);
+}
+
 @fragment
 fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
-  var out = output_colour(c, view.colour);
+  return present_encoded(present_colour(c), pos);
+}
+
+@fragment
+fn present_output_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
+  return present_encoded(output_colour(c, view.colour), pos);
+}
+
+fn present_encoded(encoded: vec4<f32>, pos: vec4<f32>) -> vec4<f32> {
+  var out = encoded;
   if (PRESENT_CODE > 0.0) {
     // premultiplied: no channel past alpha
     out = vec4(clamp(out.rgb + dither(pos.xy) * PRESENT_CODE, vec3(0.0), vec3(out.a)), out.a);

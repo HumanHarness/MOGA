@@ -1,5 +1,6 @@
 // What a file was recorded in (interpret_media): kept with its id in library/media.json, listed and found with the
 // file, carried by a package, and told to a web engine only when it changes (runtime/engine-colours.ts).
+import { lookOf } from '../ops/input-look.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -221,7 +222,7 @@ test('a still of footage in camera Log is drawn as the engine draws it, its code
   ];
   for (const fullRange of [false, true]) {
     const file = logClip(ctx.project.dir, patches, fullRange);
-    const png = PNG.sync.read(Buffer.from(await stillOf({ file }, { format: 'png', colour: 'slog3-sgamut3cine' })));
+    const png = PNG.sync.read(Buffer.from(await stillOf({ file }, { format: 'png', look: await lookOf('', 'slog3-sgamut3cine') })));
     patches.forEach(([y, cb, cr], k) => {
       const o = (8 * png.width + 16 * k + 8) * 4;
       const got = [...png.data.subarray(o, o + 3)];

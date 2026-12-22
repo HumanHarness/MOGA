@@ -8,6 +8,8 @@
 //
 // The number is measured once out of the layout and drawn over its slot, so it can roll, wipe and fill without moving
 // the words. Generated: both layouts write the words out once each.
+// prettier-ignore
+export const meta = {"preview":{"duration":2.5}};
 export const params = {
   number: { type: 'string', default: '01', group: 'Text' },
   eyebrow: { type: 'string', default: '// RULE 01', group: 'Text' },

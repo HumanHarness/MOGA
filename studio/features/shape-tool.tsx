@@ -1,25 +1,34 @@
 import { Canvas, token } from 'nsh';
-import { paintAttrs, type PenStyle } from '../../core/pen.ts';
-import { newId } from './graph-gesture';
-import { scoped } from '../scope';
+import type { PenStyle } from '../../core/pen.ts';
+import { renamedShape, shapeEdit, type ShapeDraft } from './shape-gesture';
+import { overlay } from './held-stage';
 import { composition, playhead } from '../store';
 import type { Point } from '../ui/spot';
 import { colorOf } from './choices';
 import { DRAG_SLOP } from './double-press';
-import { shapeTag, type Shape } from './shape-menu';
+import { shapeTag } from './shape-menu';
 import { tsxShown } from './stage-page';
-import { editTsx, tsxOpen } from './tsx-open';
+import { addedIds, editOrigin, editTsx, tsxOpen, tsxState } from './tsx-open';
 
-type Bounds = { x: number; y: number; w: number; h: number };
-type Draft = { file: string; tag: Shape; start: number; x: number; y: number; bounds: Bounds | null };
-const draft = scoped<Draft | null>(null);
+type CanvasContext = Parameters<NonNullable<Parameters<typeof Canvas>[0]['draw']>>[0];
+type Draft = ShapeDraft & { style: PenStyle };
+const shape = overlay<Draft>('shape', addShape);
+const draft = shape.draft;
+export function moveShape(from: string, to: string) {
+  const d = draft();
+  const moved = renamedShape(d, from, to);
+  if (d && moved && moved !== d) shape.hold({ ...moved, style: d.style });
+}
 export function cancelShape() {
   const held = !!draft();
-  draft.set(null);
+  shape.cancel();
   return held;
 }
-export function shapePress(e: Point, k: number) {
-  draft.set({ file: tsxShown()!, tag: shapeTag(), start: Math.max(0, playhead()), x: e.locationX / k, y: e.locationY / k, bounds: null });
+export function shapePress(e: Point, k: number, style: PenStyle) {
+  const file = tsxShown();
+  const origin = file && editOrigin(file);
+  if (!file || !origin) return cancelShape();
+  shape.hold({ style, file, origin, tag: shapeTag(), start: Math.max(0, playhead()), x: e.locationX / k, y: e.locationY / k, bounds: null });
   return true;
 }
 export function shapeMove(e: Point, k: number) {
@@ -37,82 +46,76 @@ export function shapeMove(e: Point, k: number) {
       : e.modifiers?.alt
         ? { x: d.x, y: d.y, w: w * 2, h: h * 2 }
         : { x: d.x + (dx < 0 ? -w : w) / 2, y: d.y + (dy < 0 ? -h : h) / 2, w, h };
-  draft.set({ ...d, bounds });
+  shape.hold({ ...d, bounds });
   return true;
 }
-export function shapeRelease(style: PenStyle) {
-  const d = draft();
-  if (!d) return false;
-  cancelShape();
-  const root = tsxOpen()?.tree.root[0];
-  if (!root || !d.bounds || d.file !== tsxShown()) return true;
-  const { x, y, w, h } = d.bounds;
-  const tag = d.tag;
-  const id = newId(
-    tag,
-    root.children.map((c) => c.id),
-  );
-  const number = (n: number) => '{' + +n.toFixed(4) + '}';
-  const attrs: Record<string, string> = { x: number(x), y: number(y), start: '{' + d.start + '}', ...paintAttrs(true, style) };
-  if (tag === 'Rect' || tag === 'Ellipse') {
-    attrs.w = number(w);
-    attrs.h = number(h);
-  } else {
-    attrs.radius = number(w / 2);
-    if (tag === 'Polygon') attrs.sides = '{6}';
-    else {
-      attrs.points = '{5}';
-      attrs.inner = '{0.5}';
-    }
+export function shapeRelease() {
+  if (!draft()) return false;
+  void shape.commit();
+  return true;
+}
+async function addShape(d: Draft) {
+  // A second release may precede the first write's reply and still see the old tree.
+  const edit = shapeEdit(d, tsxShown(), tsxState().origin, tsxOpen()?.tree, d.style, addedIds());
+  return edit ? editTsx(edit) : false;
+}
+/** Fill and stroke the current path as `paintAttrs` will save it. */
+export function paintDraft(cx: CanvasContext, s: PenStyle, closed: boolean, k: number) {
+  const paint = (v: string, fallback: 'primary' | 'primary-container') => {
+    const css = colorOf(v, composition());
+    return css === 'transparent' && v.startsWith('{') ? (token(fallback) as string) : css;
+  };
+  const filled = closed && s.fillOn;
+  if (filled) {
+    cx.fillStyle = paint(s.fill, 'primary-container');
+    cx.fill();
   }
-  void editTsx({ layer: null, edit: { edit: 'add', node: { tag, id, attrs } } });
-  return true;
+  if ((!filled || s.strokeOn) && s.strokeWidth > 0) {
+    cx.strokeStyle = paint(s.stroke, 'primary');
+    cx.lineWidth = s.strokeWidth * k;
+    cx.stroke();
+  }
 }
-export function ShapeOverlay(props: { k: number; ax: number; ay: number; style: PenStyle }) {
+export function ShapeOverlay(props: { k: number; ax: number; ay: number }) {
+  const drawings = () => {
+    const here = (d: Draft) => d.file === tsxShown() && d.origin === tsxState().origin && !!d.bounds;
+    const visible = shape.released().filter((d) => here(d) && playhead() >= d.start);
+    const active = draft();
+    if (active && here(active)) visible.push(active);
+    return visible;
+  };
   return (
-    <If when={draft()?.file === tsxShown() && !!draft()?.bounds}>
+    <If when={drawings().length > 0}>
       <Canvas
         class="absolute inset-0"
         style={{ pointerEvents: 'none' }}
         testID="shape-draft"
         draw={(cx, size) => {
           cx.clearRect(0, 0, size.width, size.height);
-          const d = draft();
-          if (!d?.bounds) return;
-          const b = d.bounds,
-            k = props.k,
-            x = b.x * k - props.ax,
-            y = b.y * k - props.ay,
-            rx = (b.w * k) / 2,
-            ry = (b.h * k) / 2;
-          cx.beginPath();
-          if (d.tag === 'Rect') cx.rect(x - rx, y - ry, rx * 2, ry * 2);
-          else if (d.tag === 'Ellipse') cx.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI);
-          else {
-            const count = d.tag === 'Star' ? 10 : 6;
-            for (let i = 0; i < count; i++) {
-              const a = (i * 2 * Math.PI) / count - Math.PI / 2,
-                r = d.tag === 'Star' && i % 2 ? rx / 2 : rx;
-              const u = x + r * Math.cos(a),
-                v = y + r * Math.sin(a);
-              if (i) cx.lineTo(u, v);
-              else cx.moveTo(u, v);
+          for (const d of drawings()) {
+            if (!d.bounds) continue;
+            const b = d.bounds,
+              k = props.k,
+              x = b.x * k - props.ax,
+              y = b.y * k - props.ay,
+              rx = (b.w * k) / 2,
+              ry = (b.h * k) / 2;
+            cx.beginPath();
+            if (d.tag === 'Rect') cx.rect(x - rx, y - ry, rx * 2, ry * 2);
+            else if (d.tag === 'Ellipse') cx.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI);
+            else {
+              const count = d.tag === 'Star' ? 10 : 6;
+              for (let i = 0; i < count; i++) {
+                const a = (i * 2 * Math.PI) / count - Math.PI / 2,
+                  r = d.tag === 'Star' && i % 2 ? rx / 2 : rx;
+                const u = x + r * Math.cos(a),
+                  v = y + r * Math.sin(a);
+                if (i) cx.lineTo(u, v);
+                else cx.moveTo(u, v);
+              }
+              cx.closePath();
             }
-            cx.closePath();
-          }
-          const s = props.style;
-          const paint = (v: string, fallback: 'primary' | 'primary-container') => {
-            const css = colorOf(v, composition());
-            return css === 'transparent' && v.startsWith('{') ? (token(fallback) as string) : css;
-          };
-          if (s.fillOn) {
-            cx.fillStyle = paint(s.fill, 'primary-container');
-            cx.fill();
-          }
-          if (s.strokeOn && s.strokeWidth > 0) {
-            cx.strokeStyle = paint(s.stroke, 'primary');
-            cx.lineWidth = s.strokeWidth * k;
-            cx.stroke();
+            paintDraft(cx, d.style, true, k);
           }
         }}
       />

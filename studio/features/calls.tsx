@@ -101,14 +101,15 @@ const ICON: Record<string, IconName> = {
   add_code: 'file-code',
   add_adjustment: 'sliders-horizontal',
   add_sound: 'audio-lines',
+  add_captions: 'captions',
   import_file: 'folder-input',
   import_package: 'box',
   hub_import: 'box',
   remove: 'trash',
   delete_composition: 'trash',
   delete_asset: 'trash',
-  add_note: 'message-square',
-  reply_note: 'message-square',
+  add_note: 'feedback-pin',
+  reply_note: 'feedback-pin',
   mark_example: 'thumbs-up',
   pick_variant: 'git-compare',
   snapshot: 'bookmark',
@@ -140,7 +141,7 @@ export const iconOf = (name: string): IconName => ICON[baseName(name)] ?? 'wrenc
 const CHANGES = new Set(
   (
     'set_props set_motion set_keyframe stagger_layers move_element patch_composition put_composition put_asset new_composition ' +
-    'set_format nest_composition add_code add_sound import_file import_package hub_import remove ' +
+    'set_format nest_composition add_code add_sound add_captions import_file import_package hub_import remove ' +
     'delete_composition delete_asset pick_variant undo redo restore Write Edit MultiEdit'
   ).split(' '),
 );

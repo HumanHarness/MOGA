@@ -1,8 +1,11 @@
 # Deploys MOGA Hub UAT (moga-hub-uat) and Studio Web UAT (moga-web-uat) to Cloudflare Workers.
 #
 # Triggers:
-#   - Automatic: after a green trusted `moga-ci` push run on `main` (pinned to the exact tested commit SHA).
-#   - Manual: workflow_dispatch from `main` (supports ref on main, skip_web, dry_run, allow_rollback).
+#   - Automatic: after a green trusted `moga-ci` push run on `feature/wgpu` (pinned to the exact tested commit SHA).
+#     UAT tracks feature/wgpu, the integration branch whose work UAT accepts; `main` holds the released line and
+#     would replace UAT with an older Hub and Studio (for example one without TSX layer packages).
+#   - Manual: workflow_dispatch (supports ref on feature/wgpu, dry_run, allow_rollback).
+#   - GitHub runs `workflow_run` from the default branch's copy of this file: keep `main` and `feature/wgpu` the same.
 #
 # Isolation & safety:
 #   - Never runs on pull requests or forks; no production secrets or production routes are referenced.
@@ -18,25 +21,20 @@ on:
   workflow_run:
     workflows: ['moga-ci']
     types: [completed]
-    branches: [main]
+    branches: [feature/wgpu]
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Commit SHA or ref on main to deploy (default: current main HEAD)'
+        description: 'Commit SHA or ref on feature/wgpu to deploy (default: current feature/wgpu HEAD)'
         required: false
         default: ''
-      skip_web:
-        description: 'Deploy Hub only (skip Studio Web build and deploy)'
-        type: boolean
-        required: false
-        default: false
       dry_run:
         description: 'Run build, config guards, and Wrangler --dry-run only (no remote migration or deploy)'
         type: boolean
         required: false
         default: false
       allow_rollback:
-        description: 'Allow deploying an older main commit than what is currently live on UAT'
+        description: 'Emergency rollback only: specify the full SHA of an earlier feature/wgpu commit'
         type: boolean
         required: false
         default: false
@@ -51,62 +49,60 @@ env:
 jobs:
   plan:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/wgpu')) ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_branch == 'feature/wgpu' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       target_sha: ${{ steps.resolve.outputs.target_sha }}
       trigger: ${{ steps.resolve.outputs.trigger }}
-      skip_web: ${{ steps.resolve.outputs.skip_web }}
       dry_run: ${{ steps.resolve.outputs.dry_run }}
       allow_rollback: ${{ steps.resolve.outputs.allow_rollback }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: feature/wgpu
           fetch-depth: 0
           persist-credentials: false
-      - name: Pin and verify target commit on main
+      - name: Pin and verify target commit on feature/wgpu
         id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
           WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_REF: ${{ inputs.ref }}
-          INPUT_SKIP_WEB: ${{ inputs.skip_web }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_ALLOW_ROLLBACK: ${{ inputs.allow_rollback }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_run" ]; then
             TARGET_SHA=$(git rev-parse --verify "${WORKFLOW_RUN_SHA}^{commit}")
-            SKIP_WEB=false
             DRY_RUN=false
             ALLOW_ROLLBACK=false
           else
-            RAW_REF="${INPUT_REF:-$GITHUB_SHA}"
+            RAW_REF="${INPUT_REF:-origin/feature/wgpu}"
             TARGET_SHA=$(git rev-parse --verify --end-of-options "${RAW_REF}^{commit}")
-            SKIP_WEB="${INPUT_SKIP_WEB:-false}"
             DRY_RUN="${INPUT_DRY_RUN:-false}"
             ALLOW_ROLLBACK="${INPUT_ALLOW_ROLLBACK:-false}"
           fi
-          git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
-            echo "::error::Commit $TARGET_SHA is not an ancestor of origin/main; refusing to deploy to UAT."
+          if [ "$ALLOW_ROLLBACK" = true ] && [ "$INPUT_REF" != "$TARGET_SHA" ]; then
+            echo "::error::Emergency rollback requires an explicit full commit SHA."
+            exit 1
+          fi
+          git merge-base --is-ancestor "$TARGET_SHA" origin/feature/wgpu || {
+            echo "::error::Commit $TARGET_SHA is not an ancestor of origin/feature/wgpu; refusing to deploy to UAT."
             exit 1
           }
           echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
           echo "trigger=$EVENT_NAME" >> "$GITHUB_OUTPUT"
-          echo "skip_web=$SKIP_WEB" >> "$GITHUB_OUTPUT"
           echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
           echo "allow_rollback=$ALLOW_ROLLBACK" >> "$GITHUB_OUTPUT"
 
   build-web:
     needs: plan
-    if: needs.plan.outputs.skip_web != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50 # the first run of an NSH revision builds its CLI and web runtime (scripts/setup-nsh.ts)
     steps:
@@ -150,11 +146,13 @@ jobs:
           overwrite: true
 
   deploy:
+    permissions:
+      contents: read
+      actions: read
     needs: [plan, build-web]
     if: >-
       always() && needs.plan.result == 'success' &&
-      (needs.build-web.result == 'success' ||
-       (needs.plan.outputs.skip_web == 'true' && needs.build-web.result == 'skipped'))
+      needs.build-web.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:
@@ -166,20 +164,19 @@ jobs:
     env:
       TARGET_SHA: ${{ needs.plan.outputs.target_sha }}
       TRIGGER: ${{ needs.plan.outputs.trigger }}
-      SKIP_WEB: ${{ needs.plan.outputs.skip_web }}
       DRY_RUN: ${{ needs.plan.outputs.dry_run }}
       ALLOW_ROLLBACK: ${{ needs.plan.outputs.allow_rollback }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: feature/wgpu
           fetch-depth: 0
           persist-credentials: false
       - name: Check out pinned target SHA
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor "$TARGET_SHA" origin/main || {
-            echo "::error::Commit $TARGET_SHA is not on origin/main"
+          git merge-base --is-ancestor "$TARGET_SHA" origin/feature/wgpu || {
+            echo "::error::Commit $TARGET_SHA is not on origin/feature/wgpu"
             exit 1
           }
           git checkout --detach "$TARGET_SHA"
@@ -197,7 +194,6 @@ jobs:
         run: |
           set -euo pipefail
           ARGS=(check-stale --target-sha "$TARGET_SHA" --hub-url "$MOGA_UAT_HUB_URL" --web-url "$MOGA_UAT_WEB_URL" --trigger "$TRIGGER")
-          if [ "$SKIP_WEB" = "true" ]; then ARGS+=(--skip-web); fi
           if [ "$ALLOW_ROLLBACK" = "true" ]; then ARGS+=(--allow-rollback); fi
           node scripts/uat-deploy.ts "${ARGS[@]}"
 
@@ -219,17 +215,56 @@ jobs:
           node scripts/uat-deploy.ts deploy-hub --dry-run --sha "$TARGET_SHA"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        if: (env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true') && env.SKIP_WEB != 'true'
+        if: env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true'
         with:
           name: uat-studio-web
           path: web/dist/
 
       - name: Validate and dry-run UAT Studio Web bundle
-        if: (env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true') && env.SKIP_WEB != 'true'
+        if: env.DRY_RUN == 'true' || steps.stale.outputs.should_deploy == 'true'
         run: node scripts/uat-deploy.ts deploy-web --dry-run --hub-url "$MOGA_UAT_HUB_URL" --sha "$TARGET_SHA"
 
-      - name: Apply D1 migrations to UAT Hub (moga-hub-uat only)
+      # This gate travels with the workflow, including when the target predates it.
+      - name: Verify the latest integration push immediately before migration
+        id: gate
         if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.ref }}
+        shell: node --unhandled-rejections=strict {0}
+        run: |
+          const { TARGET_SHA, TRIGGER, INPUT_REF, ALLOW_ROLLBACK, GH_TOKEN, GITHUB_REPOSITORY } = process.env;
+          async function api(path) {
+            const response = await fetch('https://api.github.com/repos/' + GITHUB_REPOSITORY + '/' + path, {
+              headers: { authorization: 'Bearer ' + GH_TOKEN },
+              signal: AbortSignal.timeout(15000),
+            });
+            if (!response.ok) throw new Error('GitHub returned ' + response.status);
+            return response.json();
+          }
+          async function decide() {
+            if (!/^[0-9a-f]{40}$/.test(TARGET_SHA)) throw new Error('Invalid target');
+            const rollback = TRIGGER === 'workflow_dispatch' && ALLOW_ROLLBACK === 'true' && INPUT_REF === TARGET_SHA;
+            const runs = rollback ? null : await api('actions/workflows/ci.yml/runs?branch=feature%2Fwgpu&event=push&head_sha=' + TARGET_SHA + '&per_page=1');
+            const head = (await api('git/ref/heads/feature/wgpu')).object.sha;
+            if (!/^[0-9a-f]{40}$/.test(head)) throw new Error('Invalid branch head');
+            if (rollback && head !== TARGET_SHA) {
+              const comparison = await api('compare/' + TARGET_SHA + '...' + head + '?per_page=1');
+              return comparison.status === 'ahead' && comparison.merge_base_commit?.sha === TARGET_SHA ? 'rollback' : 'unverified';
+            }
+            if (head !== TARGET_SHA) return 'stale';
+            const run = runs?.workflow_runs[0];
+            if (run?.head_sha !== head || run.event !== 'push' || run.head_branch !== 'feature/wgpu' ||
+                run.head_repository?.full_name !== GITHUB_REPOSITORY || run.status !== 'completed' || run.conclusion !== 'success') return 'unverified';
+            return 'deploy';
+          }
+          decide().then(decision => {
+            console.log('UAT decision: ' + decision);
+            process.getBuiltinModule('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'decision=' + decision + '\n');
+          });
+
+      - name: Apply D1 migrations to UAT Hub (moga-hub-uat only)
+        if: steps.gate.outputs.decision == 'deploy' || steps.gate.outputs.decision == 'rollback'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           MOGA_UAT_D1_DATABASE_ID: ${{ vars.MOGA_UAT_D1_DATABASE_ID }}
@@ -238,7 +273,7 @@ jobs:
         run: node scripts/uat-deploy.ts migrate-hub
 
       - name: Deploy UAT Hub Worker (moga-hub-uat)
-        if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true'
+        if: steps.gate.outputs.decision == 'deploy' || steps.gate.outputs.decision == 'rollback'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           MOGA_UAT_D1_DATABASE_ID: ${{ vars.MOGA_UAT_D1_DATABASE_ID }}
@@ -247,23 +282,22 @@ jobs:
         run: node scripts/uat-deploy.ts deploy-hub --sha "$TARGET_SHA"
 
       - name: Deploy UAT Studio Web Worker (moga-web-uat)
-        if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true' && env.SKIP_WEB != 'true'
+        if: steps.gate.outputs.decision == 'deploy' || steps.gate.outputs.decision == 'rollback'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/uat-deploy.ts deploy-web --hub-url "$MOGA_UAT_HUB_URL" --sha "$TARGET_SHA"
 
       - name: Run post-deploy UAT smoke checks
-        if: steps.stale.outputs.should_deploy == 'true' && env.DRY_RUN != 'true'
+        if: steps.gate.outputs.decision == 'deploy' || steps.gate.outputs.decision == 'rollback'
         run: |
           set -euo pipefail
           ARGS=(smoke --hub-url "$MOGA_UAT_HUB_URL" --web-url "$MOGA_UAT_WEB_URL" --sha "$TARGET_SHA")
-          if [ "$SKIP_WEB" = "true" ]; then ARGS+=(--skip-web); fi
           node scripts/uat-deploy.ts "${ARGS[@]}"
 
       - name: Write deployment summary
         if: always()
         env:
-          DECISION: ${{ steps.stale.outputs.decision }}
+          DECISION: ${{ steps.gate.outputs.decision || steps.stale.outputs.decision }}
           LIVE_SHA: ${{ steps.stale.outputs.live_sha }}
         run: |
           {
@@ -274,7 +308,6 @@ jobs:
             echo "- **Previous live UAT SHA:** \`${LIVE_SHA:-none}\`"
             echo "- **Decision:** \`${DECISION:-unknown}\`"
             echo "- **Dry run:** \`$DRY_RUN\`"
-            echo "- **Skip web:** \`$SKIP_WEB\`"
             echo "- **UAT Hub:** $MOGA_UAT_HUB_URL"
             echo "- **UAT Studio Web:** $MOGA_UAT_WEB_URL"
           } >> "$GITHUB_STEP_SUMMARY"

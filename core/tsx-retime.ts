@@ -71,7 +71,7 @@ const fmt = (n: number) => String(+n.toFixed(6));
 const UNRETIMABLE = new Set(['valueAt', 'loopOut', 'loopIn']);
 
 /** `src`, an expression (without its braces), written for τ where it was for τ + d: or why it cannot be. */
-export function earlierExpr(src: string, d: number): { src: string } | { why: string } {
+export function earlierExpr(src: string, d: number, split = false): { src: string } | { why: string } {
   if (Math.abs(d) < 1e-9) return { src };
   const ts = tokens(src);
   if (!ts) return { why: 'it is not an expression MOGA reads' };
@@ -119,6 +119,7 @@ export function earlierExpr(src: string, d: number): { src: string } | { why: st
   let out = '';
   for (const [k, tk] of ts.entries()) {
     let text = tk.text;
+    if (split && tk.text === 'wiggle' && next(k)?.text === '(') return { why: 'wiggle reads the clock implicitly' };
     if (tk.kind === 'id' && UNRETIMABLE.has(tk.text) && next(k)?.text === '(') return { why: `\`${tk.text}\` reads its keyframes at another time` };
     const key = tk.kind === 'id' && next(k)?.text === ':' && ['{', ','].includes(prev(k)?.text ?? '') && objectAt(k);
     if (tk.kind === 'num' && prev(k)?.text === ':') {
@@ -139,7 +140,7 @@ export function earlierExpr(src: string, d: number): { src: string } | { why: st
         continue;
       }
     } else if (tk.kind === 'id' && tk.text === 't' && !params.has(k) && prev(k)?.text !== '.' && !key && next(k)?.text !== '=>') {
-      text = `(t ${d < 0 ? '-' : '+'} ${fmt(Math.abs(d))})`;
+      text = `(t ${d < 0 ? '-' : '+'} ${split ? Math.abs(d) : fmt(Math.abs(d))})`;
     } else if (tk.kind === 'tpl') {
       // each `${…}` of a template is an expression of its own
       let r = '';
@@ -157,7 +158,7 @@ export function earlierExpr(src: string, d: number): { src: string } | { why: st
             else if (s[j] === '}') depth--;
             j++;
           }
-          const inner = earlierExpr(s.slice(i + 2, j - 1), d);
+          const inner = earlierExpr(s.slice(i + 2, j - 1), d, split);
           if ('why' in inner) return inner;
           r += '${' + inner.src + '}';
           i = j;
@@ -171,8 +172,8 @@ export function earlierExpr(src: string, d: number): { src: string } | { why: st
 }
 
 /** An attribute's source (`"text"` or `{expression}`) written for τ where it was for τ + d, or why it cannot be. */
-export function earlier(src: string, d: number): { src: string } | { why: string } {
+export function earlier(src: string, d: number, split = false): { src: string } | { why: string } {
   if (!src.startsWith('{')) return { src };
-  const r = earlierExpr(src.slice(1, -1), d);
+  const r = earlierExpr(src.slice(1, -1), d, split);
   return 'why' in r ? r : { src: `{${r.src}}` };
 }
