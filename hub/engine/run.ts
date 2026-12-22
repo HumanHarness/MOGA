@@ -17,6 +17,7 @@ import { AGENT_OPS } from '../../agent/toolset.ts';
 import { diffFiles, formatFile, isBytes, parseFile, type Change, type Files } from '../../core/sync-patch.ts';
 import { syncedNow } from '../../ops/sync-kinds.ts';
 import type { Context } from '../../ops/context.ts';
+import { moveFormat } from '../../ops/registry/convert-project.ts';
 
 /** What needs a machine of its own: a browser to draw a frame, ffmpeg, a download, a job that outlives the call. */
 const MACHINE = new Set(
@@ -142,7 +143,13 @@ export function runOn(files: Files, op: string, input: unknown, client = 'mcp'):
   if (!runsHere(op)) throw new Error(`${op} needs MOGA on a computer or in the browser: open_in_moga gives the link`);
   return inFolder(async (dir) => {
     writeFiles(dir, files);
-    const before = readFiles(dir);
+    // a project in an older format is moved to today's before anything reads or edits it, as opening it does: an edit
+    // sends the move with its own change, and a read sends nothing (its folder is gone after the call); a project a
+    // newer MOGA wrote is refused (ops/registry/convert-project.ts moveFormat)
+    const writes = describeOp(op).mutates;
+    let before = writes ? readFiles(dir) : undefined;
+    if (fs.existsSync(path.join(dir, 'moga.json'))) moveFormat(dir);
+    before ??= readFiles(dir);
     const given = { ...HERE[op], ...(input && typeof input === 'object' ? input : {}) };
     const result = await registry.run(op, given, contextIn(dir, client)).catch((e: Error) => {
       throw NO_PAGE.test(e.message)

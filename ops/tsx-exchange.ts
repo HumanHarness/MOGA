@@ -16,6 +16,7 @@ import { metaOf, withMeta } from './tsx-meta.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { behind, formatOf, FORMAT, migrateFrom } from '../core/tsx-migrate.ts';
+import { inFormat, movedText } from './format-files.ts';
 import type { ImportResult, TsxExchange } from './exchange.ts';
 
 const fileOf = (name: string) => `compositions/${name}.tsx`;
@@ -59,6 +60,26 @@ function closure(dir: string, name: string) {
 
 /** A project file another file imports, with the folder it sits in when that is a component's (components/<tag>/). */
 const unitOf = (rel: string) => (/^components\/[^/]+\//.test(rel) ? rel.split('/').slice(0, 2).join('/') : rel);
+
+/** A file or folder of a project (a component, components/<tag>/) as it comes into another: each file under it from
+ * the unit, with forward slashes, and its bytes, those the format describes moved from format `from` to today's
+ * (ops/format-files.ts). */
+function unitFiles(dir: string, unit: string, from: string): Map<string, Buffer> {
+  const at = path.join(dir, unit);
+  const subs = fs.statSync(at).isDirectory()
+    ? (fs.readdirSync(at, { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(at, f)).isFile()).sort()
+    : [''];
+  return new Map(
+    subs.map((sub) => {
+      const bytes = fs.readFileSync(path.join(at, sub));
+      const rel = [unit, ...sub.split(path.sep)].filter(Boolean).join('/');
+      if (!behind(from) || !inFormat(rel)) return [sub.split(path.sep).join('/'), bytes];
+      const text = bytes.toString('utf8');
+      const moved = movedText(text, from).text;
+      return [sub.split(path.sep).join('/'), moved === text ? bytes : Buffer.from(moved)];
+    }),
+  );
+}
 
 function same(a: string, b: string): boolean {
   const sa = fs.statSync(a, { throwIfNoEntry: false }),
@@ -148,14 +169,25 @@ export function tsxCopyInto(src: Project, dst: Project, name: string, o: { as?: 
     if (isRoot) result.name = to;
   }
   for (const unit of new Set(files.map(unitOf))) {
-    const a = path.join(src.dir, unit),
-      b = path.join(dst.dir, unit);
-    if (!fs.existsSync(a)) result.warnings.push(`${unit} 在原工程里找不到`);
-    else if (!fs.existsSync(b)) {
-      fs.mkdirSync(path.dirname(b), { recursive: true });
-      fs.cpSync(a, b, { recursive: true });
+    const b = path.join(dst.dir, unit);
+    if (!fs.existsSync(path.join(src.dir, unit))) {
+      result.warnings.push(`${unit} 在原工程里找不到`);
+      continue;
+    }
+    // a component comes in written in today's format too, and is compared here as it would come in
+    const got = unitFiles(src.dir, unit, from);
+    if (!fs.existsSync(b)) {
+      for (const [sub, bytes] of got) {
+        const f = sub ? path.join(b, sub) : b;
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, bytes);
+      }
       result.components.push(unit);
-    } else if (!same(a, b)) result.warnings.push(`${unit} 这个工程里已有一个不同的版本，保留了这里的：画面可能和原来不一样`);
+    } else {
+      const here = unitFiles(dst.dir, unit, FORMAT);
+      const differs = here.size !== got.size || [...got].some(([sub, bytes]) => !here.get(sub)?.equals(bytes));
+      if (differs) result.warnings.push(`${unit} 这个工程里已有一个不同的版本，保留了这里的：画面可能和原来不一样`);
+    }
   }
   for (const f of outside) if (!fs.existsSync(f)) result.warnings.push(`它引用的 ${f} 不在这台电脑上`);
   for (const m of media) {

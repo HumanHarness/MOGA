@@ -7,6 +7,7 @@
 // after. Stills are drawn by the project's engine kept running (ops/engine-session.ts), but for a composition with
 // `<Html>` layers, drawn here.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
@@ -26,6 +27,7 @@ import { componentPixels } from './engine-page.ts';
 import { sessionStills } from './engine-session.ts';
 import type { Progress } from './render-jobs.ts';
 import { tsxTarget } from './tsx-target.ts';
+import { sourceFiles } from './engine-preview.ts';
 
 type Ran = { code: number | null; out: string; err: string };
 /** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF,
@@ -54,6 +56,38 @@ const gpu = (args: string[], pages = false, project?: string, signal?: AbortSign
 const lastLine = (r: Ran) => (r.err || r.out).trim().split('\n').at(-1) ?? `exit ${r.code}`;
 
 type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[]; master: SoundMaster };
+
+/** The file moga-gpu reads a composition from (`--source`): the project's own, or, where what the engine is to draw is
+ * not what is on disk (a view of a public link in an older format, moved in memory: ops/engine-preview.ts sourceFiles),
+ * a copy of those files in a folder outside the project, laid out as they are, so each import and the moga.json found
+ * up from the entry read as they would in the project. Its pictures and sounds still come from the project (`--media`).
+ * `done` removes the copy. */
+function drawnSource(dir: string, rel: string): { file: string; done: () => void } {
+  const file = path.join(dir, rel);
+  const { entry, files } = sourceFiles(file);
+  const differs = Object.entries(files).some(([f, text]) => fs.readFileSync(f, 'utf8') !== text);
+  if (!differs) return { file, done: () => {} };
+  const keys = Object.keys(files).map((f) => path.resolve(f));
+  let top = path.dirname(keys[0]!);
+  while (keys.some((k) => path.relative(top, k).startsWith('..')) && path.dirname(top) !== top) top = path.dirname(top);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-source-'));
+  for (const [f, text] of Object.entries(files)) {
+    const to = path.join(tmp, path.relative(top, path.resolve(f)));
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(to, text);
+  }
+  return { file: path.join(tmp, path.relative(top, path.resolve(entry))), done: () => fs.rmSync(tmp, { recursive: true, force: true }) };
+}
+
+/** `fn` with the file moga-gpu reads the composition from (drawnSource), its copy removed after. */
+async function fromSource<T>(dir: string, rel: string, fn: (file: string) => Promise<T>): Promise<T> {
+  const src = drawnSource(dir, rel);
+  try {
+    return await fn(src.file);
+  } finally {
+    src.done();
+  }
+}
 
 /** The composition's format, as the engine compiles it; an error names what does not compile. */
 async function formatOf(file: string, signal?: AbortSignal): Promise<Format> {
@@ -109,14 +143,23 @@ function viewArgs(v: EngineView | undefined): string[] {
   return v ? ['--view', JSON.stringify({ config: v.config, from: v.from, display: v.display, view: v.view })] : [];
 }
 
-export async function engineStills(
+export function engineStills(
   dir: string,
   rel: string,
   frames: number[],
   o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView },
   signal?: AbortSignal,
 ): Promise<Still[]> {
-  const file = path.join(dir, rel);
+  return fromSource(dir, rel, (file) => stillsFrom(file, dir, frames, o, signal));
+}
+
+async function stillsFrom(
+  file: string,
+  dir: string,
+  frames: number[],
+  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView },
+  signal?: AbortSignal,
+): Promise<Still[]> {
   const { fps, pages } = await formatOf(file, signal);
   fs.mkdirSync(o.outDir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(o.outDir, '.engine-'));
@@ -182,14 +225,17 @@ const heard = (dir: string, sounds: PlacedSound[]) =>
 /** A TSX composition's sound as the engine places it (its `<Audio>` elements and its videos' own sound, each heard
  * until its file ends), with its master and frame rate: what export_sound mixes by itself (ops/sound-export.ts). */
 export async function engineSoundOf(dir: string, rel: string) {
-  const f = await formatOf(path.join(dir, rel));
+  const f = await fromSource(dir, rel, (file) => formatOf(file));
   return { sounds: await heard(dir, f.sounds), master: f.master, fps: f.fps, frames: f.frames };
 }
 
 /** A video of a TSX composition's range, drawn and encoded by the engine (H.264 or H.265 MP4). */
-export async function engineVideoOf(dir: string, rel: string, o: VideoOptions, signal?: AbortSignal): Promise<VideoResult> {
+export function engineVideoOf(dir: string, rel: string, o: VideoOptions, signal?: AbortSignal): Promise<VideoResult> {
+  return fromSource(dir, rel, (file) => videoFrom(file, dir, o, signal));
+}
+
+async function videoFrom(file: string, dir: string, o: VideoOptions, signal?: AbortSignal): Promise<VideoResult> {
   const t0 = Date.now();
-  const file = path.join(dir, rel);
   const f = await formatOf(file, signal);
   const range = o.range ?? { fromFrame: 0, toFrame: f.frames };
   const d = ENCODE_DEFAULTS[o.fast ? 'draft' : 'final'];

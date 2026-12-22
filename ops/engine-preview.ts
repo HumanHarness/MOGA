@@ -20,7 +20,8 @@ import type { Target } from './project.ts';
 import { coded } from '../core/error-code.ts';
 import { parseTsx, TsxError } from './tsx-format-reader.ts';
 import { tsxImports } from './tsx-imports.ts';
-import { behind, FORMAT, formatOf, migrateFrom } from '../core/tsx-migrate.ts';
+import { behind, FORMAT, formatOf } from '../core/tsx-migrate.ts';
+import { inFormat, movedText } from './format-files.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
 
@@ -36,7 +37,7 @@ export function sourceFiles(file: string, at?: { root: string; read: (rel: strin
   const raw = (f: string) => (at ? at.read(path.relative(root, f).split(path.sep).join('/')) : fs.readFileSync(f, 'utf8'));
   // a view of a public link in an older format cannot be moved on disk (its owner has not opened it since): it is drawn
   // as it reads once moved, each of its files moved in memory as convert_project would write it
-  // (ops/registry/convert-project.ts migrateFormat)
+  // (ops/registry/convert-project.ts migrateFormat, ops/format-files.ts)
   let from: string | undefined;
   if (at || fs.existsSync(config)) {
     const text = raw(config);
@@ -51,15 +52,8 @@ export function sourceFiles(file: string, at?: { root: string; read: (rel: strin
   const read = (f: string) => {
     const text = raw(f);
     const rel = path.relative(root, f).split(path.sep).join('/');
-    if (from === undefined || !/^(compositions|packages)\/.+\.tsx$/.test(rel)) return text;
-    try {
-      const tree = parseTsx(text);
-      const moved = migrateFrom(tree, from).tree;
-      return moved === tree || JSON.stringify(moved) === JSON.stringify(tree) ? text : printTree(moved);
-    } catch (e) {
-      if (e instanceof TsxError) return text; // left as written, as convert_project leaves it
-      throw e;
-    }
+    // one that does not parse is left as written, as convert_project leaves it
+    return from === undefined || !inFormat(rel) ? text : movedText(text, from).text;
   };
   const walk = (f: string) => {
     const k = key(f);

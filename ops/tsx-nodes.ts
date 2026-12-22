@@ -28,7 +28,8 @@ import { definitions } from './tsx-definitions.ts';
 import { parseTsx, tsxLines } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { refused } from '../core/error-code.ts';
-import { behind, formatOf, migrateFrom } from '../core/tsx-migrate.ts';
+import { behind, formatOf } from '../core/tsx-migrate.ts';
+import { inFormat, movedText } from './format-files.ts';
 
 /** The project's compositions written in TSX, by their path from the project's folder. */
 export function tsxCompositions(dir: string): string[] {
@@ -86,7 +87,7 @@ export function readTsx(
   rel: string,
 ): { path: string; tree: TsxTree; text: string; lines: TsxLines[]; places: GraphFile | null; placesWhy?: string } {
   const p = checked(dir, rel);
-  const text = movedForReading(dir, fs.readFileSync(path.join(dir, p), 'utf8'));
+  const text = movedForReading(dir, p, fs.readFileSync(path.join(dir, p), 'utf8'));
   return { path: p, tree: definitions(dir, p, parseTsx(text)), text, lines: tsxLines(text), ...readPlaces(dir, p) };
 }
 
@@ -94,7 +95,8 @@ export function readTsx(
  * has not opened since) cannot be moved on disk, so what it shows is moved in memory, as the engine draws it
  * (ops/engine-preview.ts sourceFiles). A project that may change is moved on disk before it is read (convert_project),
  * so its text is the file's. */
-function movedForReading(dir: string, text: string): string {
+function movedForReading(dir: string, rel: string, text: string): string {
+  if (!inFormat(rel)) return text;
   let format: unknown;
   let view: unknown;
   try {
@@ -103,14 +105,7 @@ function movedForReading(dir: string, text: string): string {
     return text;
   }
   const from = formatOf(format);
-  if (!behind(from) || !view) return text;
-  try {
-    const tree = parseTsx(text);
-    const moved = migrateFrom(tree, from).tree;
-    return JSON.stringify(moved) === JSON.stringify(tree) ? text : printTree(moved);
-  } catch {
-    return text;
-  }
+  return behind(from) && view ? movedText(text, from).text : text;
 }
 
 /** The layer of this id anywhere in the tree, and a way to put a changed one in its place. */

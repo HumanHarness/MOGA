@@ -22,8 +22,9 @@ import { printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { withMeta } from '../tsx-meta.ts';
 import { lookIn } from '../feedback.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { ahead, before2, behind, formatOf, FORMAT, migrateFrom, repath } from '../../core/tsx-migrate.ts';
+import { ahead, before2, behind, formatOf, FORMAT, repath } from '../../core/tsx-migrate.ts';
 import { readOnlyWhy } from '../live-sync.ts';
+import { formatFiles, movedText } from '../format-files.ts';
 import { forgetMemos } from '../memo.ts';
 
 const LIBRARY = path.join(REPO, 'engine/library');
@@ -50,15 +51,8 @@ export function formatBehind(dir: string): boolean {
   return behind(formatOf(config.format));
 }
 
-/** Every .tsx under a folder of the project, from the project. */
-function tsxUnder(dir: string, sub: string): string[] {
-  const root = path.join(dir, sub);
-  if (!fs.existsSync(root)) return [];
-  return (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx')).map((f) => posix(path.join(sub, f)));
-}
-
 /**
- * The project's TSX files (its compositions and the source packages in packages/) moved to today's format, and the
+ * The project's TSX files (ops/format-files.ts: its compositions, components and source packages) moved to today's format, and the
  * notes on them pointing at the paths their elements have now; then moga.json says today's format. A file that does
  * not parse is left as it is, and said. Nothing is written when the project says today's format already.
  */
@@ -74,20 +68,18 @@ function migrateFormat(dir: string, write: (rel: string, data: string) => void, 
   const files: string[] = [];
   if (behind(from)) {
     const trees = new Map<string, ReturnType<typeof parseTsx>>();
-    for (const rel of [...tsxUnder(dir, 'compositions'), ...tsxUnder(dir, 'packages')]) {
-      let tree;
-      try {
-        tree = parseTsx(fs.readFileSync(path.join(dir, rel), 'utf8'));
-      } catch (e) {
-        out.notes.push(`${rel} does not parse, so it is left in format ${from}: ${(e as Error).message}`);
+    for (const rel of formatFiles(dir)) {
+      const was = fs.readFileSync(path.join(dir, rel), 'utf8');
+      const m = movedText(was, from);
+      if (m.broken !== undefined) {
+        out.notes.push(`${rel} does not parse, so it is left in format ${from}: ${m.broken}`);
         continue;
       }
-      const m = migrateFrom(tree, from);
       out.notes.push(...m.notes.map((n) => `${rel}: ${n}`));
-      if (JSON.stringify(m.tree) === JSON.stringify(tree)) continue;
-      write(rel, printTree(m.tree));
+      if (m.text === was) continue;
+      write(rel, m.text);
       files.push(rel);
-      if (rel.startsWith('compositions/')) trees.set(path.basename(rel, '.tsx'), m.tree);
+      if (rel.startsWith('compositions/')) trees.set(path.basename(rel, '.tsx'), parseTsx(m.text));
     }
     // a note names its elements by path: one through a clock group taken away names what it held
     const notesDir = path.join(dir, 'library/examples');
@@ -469,6 +461,26 @@ export async function formatFirst(
     { ...ctx, opened: false, surface: undefined, by: undefined, client: undefined, session: undefined },
   )) as Converted;
   if (r.migrated?.files.length) said(`moved to format ${r.migrated.to} from ${r.migrated.from}: ${r.migrated.files.join(', ')}`);
+}
+
+/** A project's TSX files moved to today's format on disk, and moga.json then saying it, with no other part of
+ * convert_project (no composition left in JSON is converted, no asset moved): what an operation on a cloud project's
+ * files does first (hub/engine/run.ts), so it never edits a file by rules it was not written for. A project a newer
+ * MOGA wrote is refused. What moved, or nothing when the project says today's format already. */
+export function moveFormat(dir: string): Converted['migrated'] {
+  const from = formatOf((JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { format?: unknown }).format);
+  if (ahead(from)) throw new Error(newer(from));
+  if (!behind(from)) return undefined;
+  const out: Converted = { converted: [], skipped: [], packages: [], pages: [], notes: [] };
+  migrateFormat(
+    dir,
+    (rel, data) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), data);
+    },
+    out,
+  );
+  return out.migrated;
 }
 
 /** Before the first operation on a project a program opened (Context.opened): a project still in JSON is converted

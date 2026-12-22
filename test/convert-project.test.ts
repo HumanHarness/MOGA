@@ -33,6 +33,9 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { FORMAT } from '../core/tsx-migrate.ts';
 import { sourceFiles } from '../ops/engine-preview.ts';
 import { readTsx } from '../ops/tsx-nodes.ts';
+import { copyInto } from '../ops/exchange.ts';
+import { runOn } from '../hub/engine/run.ts';
+import { applyAll, formatFile, parseFile, type Files } from '../core/sync-patch.ts';
 
 const ls = (dir: string, sub: string) => (fs.existsSync(path.join(dir, sub)) ? fs.readdirSync(path.join(dir, sub)).sort() : []);
 
@@ -536,4 +539,136 @@ test('a read-only copy of a 2.0 project is read and drawn as 3.0 in memory, and 
   assert.equal(JSON.parse(ran.stdout).errors, 0);
   assert.match(ran.stderr, /read as 3\.0 in memory/);
   assert.deepEqual([fs.readFileSync(film, 'utf8'), fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')], before);
+});
+
+/** A project of `format` whose composition places a component of its own (components/label.tsx) that the move to
+ * today's format changes. */
+function withComponent(format: string, component: string, more: Record<string, unknown> = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.mkdirSync(path.join(dir, 'components'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'kit', format, ...more }));
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'film.tsx'),
+    `import Label from '../components/label.tsx';
+export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={4}>
+    <Label id="l" />
+  </Composition>
+);
+`,
+  );
+  fs.writeFileSync(path.join(dir, 'components', 'label.tsx'), component);
+  return dir;
+}
+
+/** A component in each older format, and what the move to today's makes of it. */
+const COMPONENTS: [string, string, (moved: string) => void][] = [
+  [
+    '1.0',
+    `export default function Label() {
+  return (
+    <Group id="card">
+      <Group id="dot@time" start={1} duration={2}>
+        <Ellipse id="dot" w={[{ at: 1, value: 10 }, { at: 2, value: 40 }]} h={10} fill="#fff" />
+      </Group>
+    </Group>
+  );
+}
+`,
+    // its clock group gone, its keys counted from the dot's own start
+    (moved) => assert.match(moved, /<Group id="card">\s*<Ellipse id="dot"[^>]*start=\{1\}[^>]*\/>\s*<\/Group>/),
+  ],
+  [
+    '2.0',
+    `export default function Label() {
+  return <Text id="t" text="Left" x={10} y={10} align="left" />;
+}
+`,
+    // a one-line text without a width drops the align that did nothing in 2.0
+    (moved) => assert.match(moved, /<Text id="t" text="Left" x=\{10\} y=\{10\} \/>/),
+  ],
+];
+
+const viewOf = (name: string) => ({
+  hub: 'https://hub.invalid',
+  token: 't',
+  project: 'p',
+  name,
+  include: [],
+  allow_copy: false,
+  allow_download: false,
+  size: 0,
+  opened: '',
+});
+
+test("a project's own components move with it to today's format: when it is opened, read from a read-only copy, and imported", async () => {
+  for (const [format, component, check] of COMPONENTS) {
+    // opened (convert_project, as opening it runs it)
+    const opened = withComponent(format, component);
+    const r = (await registry.run('convert_project', {}, createContext(opened))) as Converted;
+    assert.ok(r.migrated?.files.includes('components/label.tsx'), `${format}: ${JSON.stringify(r.migrated)}`);
+    const moved = fs.readFileSync(path.join(opened, 'components', 'label.tsx'), 'utf8');
+    check(moved);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(opened, 'moga.json'), 'utf8')).format, FORMAT);
+
+    // a read-only copy: drawn as moved, nothing on disk changes
+    const view = withComponent(format, component, { view: viewOf('kit') });
+    const { files } = sourceFiles(path.join(view, 'compositions', 'film.tsx'));
+    assert.equal(Object.entries(files).find(([k]) => k.endsWith('/components/label.tsx'))?.[1], moved, format);
+    assert.equal(fs.readFileSync(path.join(view, 'components', 'label.tsx'), 'utf8'), component);
+
+    // imported into a project of today's format: the component comes in moved
+    const src = withComponent(format, component);
+    const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
+    fs.mkdirSync(path.join(dst, 'compositions'));
+    fs.writeFileSync(path.join(dst, 'moga.json'), JSON.stringify({ name: 'here', format: FORMAT }));
+    const got = copyInto(createContext(src).project, createContext(dst).project, 'compositions', 'film');
+    assert.deepEqual(got.components, ['components/label.tsx'], format);
+    assert.equal(fs.readFileSync(path.join(dst, 'components', 'label.tsx'), 'utf8'), moved, format);
+    // a second import finds the same component here, not a different one
+    assert.deepEqual(copyInto(createContext(src).project, createContext(dst).project, 'compositions', 'film').warnings, [], format);
+  }
+});
+
+test("an agent on a cloud project of format 2.0 edits it by 3.0's rules only once it is moved, reads it as 3.0, and a newer one is refused", async (t) => {
+  const old = process.env.MOGA_ENGINE_ROOT;
+  process.env.MOGA_ENGINE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-calls-'));
+  t.after(() => {
+    if (old === undefined) delete process.env.MOGA_ENGINE_ROOT;
+    else process.env.MOGA_ENGINE_ROOT = old;
+  });
+  const film = 'compositions/film.tsx';
+  const files: Files = {
+    'moga.json': { name: 'two', format: '2.0' },
+    [film]: parseFile(film, fs.readFileSync(path.join(twoPointOh(), film), 'utf8')),
+  };
+  // a read is of the project as 3.0 reads it, and sends nothing
+  const read = await runOn(files, 'read_tsx', { path: film });
+  assert.deepEqual(read.changes, []);
+  assert.doesNotMatch((read.result as { text: string }).text, /align="left"/);
+  // an edit sends the move with it, so its left alignment, written by 3.0's rules, is kept
+  const card = `export default (
+  <Composition id="card" width={320} height={180} fps={30} duration={1}>
+    <Text id="t" text="Left" x={10} y={10} align="left" />
+  </Composition>
+);
+`;
+  const { changes } = await runOn(files, 'put_composition', { name: 'card', tsx: card });
+  applyAll(files, changes);
+  assert.equal((files['moga.json'] as { format: string }).format, FORMAT);
+  assert.doesNotMatch(formatFile(film, files[film]), /align="left"/);
+  // its owner opens it
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
+  for (const [rel, v] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), formatFile(rel, v));
+  }
+  await registry.run('convert_project', {}, createContext(dir));
+  const t3 = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'card.tsx'), 'utf8')).root[0]!.children[0]!;
+  assert.equal(t3.attrs.align, '"left"');
+  // a project a newer MOGA wrote is neither read nor edited by these rules
+  const newer = { ...files, 'moga.json': { name: 'two', format: '9.0' } };
+  await assert.rejects(runOn(newer, 'read_tsx', { path: film }), /format 9\.0, newer than this MOGA/);
+  await assert.rejects(runOn(newer, 'put_composition', { name: 'more', tsx: card.replace('"card"', '"more"') }), /format 9\.0, newer than this MOGA/);
 });

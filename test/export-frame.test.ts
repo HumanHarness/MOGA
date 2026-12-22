@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { tmpProject } from './helpers.ts';
@@ -181,3 +182,49 @@ test('a keyed Blur on text softens the exported glyphs and undo restores the ori
     await ctx.renderer.close();
   }
 });
+
+test(
+  "a read-only copy of a 2.0 project draws on the engine's own route what its owner's moved project draws, and its files stay as they are",
+  { skip },
+  async () => {
+    // a text the move to 3.0 changes: two lines standing right-aligned on their middle in 2.0, and a component of the
+    // project's own with a one-line left alignment that did nothing in 2.0
+    const film = `import Tag from '../components/tag.tsx';
+export default (
+  <Composition id="film" width={320} height={180} fps={30} duration={1} background="#102030">
+    <Text id="two" text={"Two\\nlines here"} x={160} y={60} size={24} color="#ffffff" align="right" />
+    <Tag id="tag" />
+  </Composition>
+);
+`;
+    const tag = `export default function Tag() {
+  return <Text id="t" text="Left" x={160} y={140} size={24} color="#ffcc00" align="left" />;
+}
+`;
+    const made = (more: Record<string, unknown>) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
+      fs.mkdirSync(path.join(dir, 'compositions'));
+      fs.mkdirSync(path.join(dir, 'components'));
+      fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), film);
+      fs.writeFileSync(path.join(dir, 'components', 'tag.tsx'), tag);
+      fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'two', format: '2.0', ...more }));
+      return dir;
+    };
+    const opened = made({});
+    await registry.run('convert_project', {}, createContext(opened));
+    const view = made({
+      view: { hub: 'https://hub.invalid', token: 't', project: 'p', name: 'v', include: [], allow_copy: false, allow_download: false, size: 0, opened: '' },
+    });
+    const files = (dir: string) =>
+      ['moga.json', 'compositions/film.tsx', 'components/tag.tsx'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).concat(fs.readdirSync(dir).sort());
+    const before = files(view);
+    const draw = async (dir: string) => {
+      const [s] = await engineStills(dir, 'compositions/film.tsx', [0], { outDir: path.join(dir, 'out') });
+      return PNG.sync.read(fs.readFileSync(s!.file)).data;
+    };
+    const [want, got] = [await draw(opened), await draw(view)];
+    assert.ok(want.equals(got), 'the copy draws other pixels than its moved project');
+    fs.rmSync(path.join(view, 'out'), { recursive: true });
+    assert.deepEqual(files(view), before);
+  },
+);
