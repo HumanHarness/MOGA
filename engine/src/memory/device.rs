@@ -22,7 +22,7 @@ use super::{Class, DEFAULT_BUDGET, Ledger};
 use admission::Grants;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 // sched: exempt a unit, not a budget
@@ -119,6 +119,29 @@ fn alive(pid: u32) -> bool {
             let _ = CloseHandle(process);
             !ok || code == STILL_ACTIVE.0 as u32
         }
+    }
+}
+
+/// What a view does when its process holds more than the others leave it.
+pub type Shed = dyn Fn() + Send + Sync;
+static SHED: Mutex<Vec<Weak<Shed>>> = Mutex::new(Vec::new());
+
+/// Has `shed` called, from the account's thread, while this process's shared ledger is over its budget: a preview at
+/// rest draws nothing, so its cache would never look, and a job elsewhere would wait on frames nobody is watching. It
+/// is called for as long as the caller keeps it.
+pub fn on_over(shed: &Arc<Shed>) {
+    let mut all = SHED.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|s| s.strong_count() > 0);
+    all.push(Arc::downgrade(shed));
+}
+
+fn shed() {
+    let all: Vec<_> = {
+        let all = SHED.lock().unwrap_or_else(|e| e.into_inner());
+        all.iter().filter_map(Weak::upgrade).collect()
+    };
+    for shed in all {
+        shed();
     }
 }
 
@@ -257,6 +280,9 @@ fn run(
     loop {
         let now = now_ms();
         grants.refresh(ledger, dir, shared.budget.load(Ordering::Relaxed), window);
+        if window.is_none() && ledger.over() {
+            shed();
+        }
         let mib = ledger.used().div_ceil(MIB);
         let later = (ledger.held(Class::Later) + ledger.held(Class::Upkeep)) / MIB;
         let holding = Holding {
@@ -345,6 +371,174 @@ mod tests {
         assert!(!old.exists());
         drop(grants);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    /// Fills the ledger as the preview's frame cache does: up to [`crate::frame_cache::HEADROOM`] short of the budget.
+    fn fill(ledger: &Arc<Ledger>, held: &mut Vec<crate::memory::Charge>) {
+        let limit = |l: &Ledger| l.budget() - l.budget() / crate::frame_cache::HEADROOM;
+        while ledger.used() > limit(ledger) && held.pop().is_some() {}
+        while ledger.used() + 32 * MIB <= limit(ledger) {
+            held.push(ledger.charge(Class::Later, 32 * MIB));
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_filling_frame_cache_pushes_the_window_past_its_first_gib_and_leaves_room_for_a_job() {
+        const GIB: u64 = 1024 * MIB;
+        let home = temp();
+        let dir = home.join("memory");
+        let pool = 16 * GIB;
+        let ledger = Arc::new(Ledger::new(0));
+        let mut grants = Grants::default();
+        let mut frames = Vec::new();
+        let mut tick = |ledger: &Arc<Ledger>, frames: &mut Vec<_>| {
+            grants.refresh(ledger, &dir, pool, None);
+            fill(ledger, frames);
+            grants.total()
+        };
+        // an idle window claims no more than its first GiB
+        grants_idle(&home, pool);
+        // 4K at 24 frames a second makes about 0.8 GiB a second: a minute of fixed steps would lose most of a film
+        for _ in 0..8 {
+            tick(&ledger, &mut frames);
+        }
+        let full = ledger.used();
+        assert!(full > 11 * GIB, "the cache stopped at {} MiB", full / MIB);
+        assert!(
+            tick(&ledger, &mut frames) <= pool - 2 * GIB,
+            "a job finds room at once"
+        );
+        // another process holds 6 GiB: the cache sheds, and the claims go with it
+        let other = std::os::unix::process::parent_id();
+        let claim = dir.join(format!("{other}.6144.abc.claim"));
+        std::fs::write(&claim, []).unwrap();
+        for _ in 0..4 {
+            tick(&ledger, &mut frames);
+        }
+        assert!(tick(&ledger, &mut frames) <= pool - 8 * GIB);
+        // and it fills again once that process is done
+        std::fs::remove_file(&claim).unwrap();
+        for _ in 0..8 {
+            tick(&ledger, &mut frames);
+        }
+        assert_eq!(ledger.used(), full);
+        drop(grants);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    /// How much of a film's second pass comes from the cache, by machine and length: the account's own admission read
+    /// once a second against a budget held whole from the start. 4K, 8 bits a channel, 24 frames a second.
+    /// `cargo test --release --lib second_pass -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a table for a person to read"]
+    fn second_pass_hits_by_machine() {
+        const FRAME: u64 = 3840 * 2160 * 4;
+        println!(
+            "machine GB, film s: whole budget, this admission (pass 2, then pass 3), limit GiB"
+        );
+        for machine in [4u64, 8, 16, 32, 64] {
+            for seconds in [5usize, 10, 20, 30, 60] {
+                let pool = machine * 512 * MIB;
+                let whole = pool - pool / crate::frame_cache::HEADROOM;
+                let total = seconds * 24;
+                let before = ((whole / FRAME) as usize).min(total);
+                let home = temp();
+                let dir = home.join("memory");
+                let ledger = Arc::new(Ledger::new(0));
+                let mut grants = Grants::default();
+                grants.refresh(&ledger, &dir, pool, None);
+                let mut kept: Vec<Option<crate::memory::Charge>> = Vec::new();
+                kept.resize_with(total, || None);
+                let mut hits = [0usize; 3];
+                for pass in &mut hits {
+                    for (n, frame) in kept.iter_mut().enumerate() {
+                        if n % 24 == 0 {
+                            grants.refresh(&ledger, &dir, pool, None);
+                        }
+                        let limit =
+                            ledger.budget() - ledger.budget() / crate::frame_cache::HEADROOM;
+                        if frame.is_some() {
+                            *pass += 1;
+                        } else if ledger.used() + FRAME <= limit {
+                            *frame = Some(ledger.charge(Class::Later, FRAME));
+                        }
+                    }
+                }
+                let of = |n: usize| 100 * n / total;
+                let limit = ledger.budget() - ledger.budget() / crate::frame_cache::HEADROOM;
+                println!(
+                    "{machine:>3} {seconds:>3}: {:>3}%  {:>3}% {:>3}%  {:.2}",
+                    of(before),
+                    of(hits[1]),
+                    of(hits[2]),
+                    limit as f64 / (1024 * MIB) as f64
+                );
+                drop(kept);
+                drop(grants);
+                std::fs::remove_dir_all(home).unwrap();
+            }
+        }
+    }
+
+    fn grants_idle(home: &Path, pool: u64) {
+        let dir = home.join("idle");
+        let ledger = Ledger::new(0);
+        let mut grants = Grants::default();
+        for _ in 0..4 {
+            grants.refresh(&ledger, &dir, pool, None);
+        }
+        assert_eq!(grants.total(), DEFAULT_BUDGET);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_account_that_moves_while_it_is_read_keeps_the_grant() {
+        let home = temp();
+        let dir = home.join("memory");
+        let ledger = Arc::new(Ledger::new(0));
+        let mut grants = Grants::default();
+        grants.refresh(&ledger, &dir, 8 * DEFAULT_BUDGET, None);
+        let had = ledger.budget();
+        assert_eq!(had, DEFAULT_BUDGET);
+        // a report listed and gone before it is read
+        let other = std::os::unix::process::parent_id();
+        let report = dir.join(format!("{other}.json"));
+        std::os::unix::fs::symlink(dir.join("gone"), &report).unwrap();
+        grants.refresh(&ledger, &dir, 8 * DEFAULT_BUDGET, None);
+        assert_eq!(ledger.budget(), had);
+        // it still cannot grow on what it cannot read
+        let _frames = ledger.charge(Class::Asked, 960 * MIB);
+        grants.refresh(&ledger, &dir, 8 * DEFAULT_BUDGET, None);
+        assert_eq!(ledger.budget(), had);
+        // a smaller account still holds
+        grants.refresh(&ledger, &dir, 128 * MIB, None);
+        assert_eq!(ledger.budget(), 128 * MIB);
+        std::fs::remove_file(&report).unwrap();
+        drop(_frames);
+        // other processes borrowing and giving back all the while never read as a lost account
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for n in 0u64.. {
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let claim = dir.join(format!("{other}.64.abc{n:x}.claim"));
+                    std::fs::write(&claim, []).unwrap();
+                    std::fs::remove_file(&claim).unwrap();
+                }
+            });
+            let mut least = u64::MAX;
+            for _ in 0..500 {
+                grants.refresh(&ledger, &dir, 8 * DEFAULT_BUDGET, None);
+                least = least.min(ledger.budget());
+            }
+            stop.store(true, Ordering::Relaxed);
+            assert!(least >= 128 * MIB, "fell to {} MiB", least / MIB);
+        });
+        drop(grants);
         std::fs::remove_dir_all(home).unwrap();
     }
 

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ANNOTATION } from '../core/labels.ts';
-import { ffmpegSync, ffmpeg } from './ffmpeg.ts';
+import { FfmpegError, ffmpeg, runFfmpeg } from './ffmpeg.ts';
 
 /** A rendered frame, as a sheet tiles it. */
 export type Still = {
@@ -17,6 +17,13 @@ export type Still = {
   /** a part circled on it (its own pixels), drawn as an edge in the annotation red */
   region?: { x: number; y: number; w: number; h: number };
 };
+
+/** Whether to make a sheet again with no words on it (false for `labels`): an ffmpeg built without freetype has no
+ * drawtext. Any other failure is thrown. */
+function withoutLabels(e: unknown): false {
+  if (e instanceof FfmpegError && e.message.includes('drawtext')) return false;
+  throw e;
+}
 
 // Contact sheet: label each still with its time and frame, and tile them (ffmpeg xstack).
 export async function contactSheet(files: Still[], out: string, cols = 4): Promise<string> {
@@ -35,7 +42,7 @@ export async function contactSheet(files: Still[], out: string, cols = 4): Promi
   const layout = Array.from({ length: cells }, (_, i) => `${(i % cols) * 480}_${Math.floor(i / cols) * 270}`).join('|');
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const tile = (labels: boolean) =>
-    ffmpegSync(ffmpeg(), [
+    runFfmpeg(ffmpeg(), [
       '-y',
       '-v',
       'error',
@@ -46,9 +53,7 @@ export async function contactSheet(files: Still[], out: string, cols = 4): Promi
       '1',
       out,
     ]);
-  let r = tile(true);
-  if (r.status && r.stderr.toString().includes('drawtext')) r = tile(false);
-  if (r.status) throw new Error(r.stderr.toString());
+  await tile(true).catch((e) => tile(withoutLabels(e)));
   return out;
 }
 
@@ -107,10 +112,7 @@ export async function lookSheet(files: Still[], out: string, o: { cols: number; 
     return [...tiles, ...pad, `${all}xstack=inputs=${cells}:layout=${layout}:fill=0x1c1b1f`].join(';');
   };
   const tile = (labels: boolean) =>
-    ffmpegSync(ffmpeg(), ['-y', '-v', 'error', ...inputs, '-filter_complex', filter(labels), '-frames:v', '1', '-q:v', '4', out]);
-  let r = tile(true);
-  // an ffmpeg built without freetype has no drawtext: the grid is then made without the captions
-  if (r.status && r.stderr.toString().includes('drawtext')) r = tile(false);
-  if (r.status) throw new Error(r.stderr.toString());
+    runFfmpeg(ffmpeg(), ['-y', '-v', 'error', ...inputs, '-filter_complex', filter(labels), '-frames:v', '1', '-q:v', '4', out]);
+  await tile(true).catch((e) => tile(withoutLabels(e)));
   return out;
 }

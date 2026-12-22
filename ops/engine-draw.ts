@@ -18,6 +18,7 @@ import { projectWorking } from './project-working.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
 import { soundReport, type SoundMaster } from '../core/sound-track.ts';
 import { RATE, conformSound } from './sound-conform.ts';
+import { holdFfmpegSoon, type FfmpegJob } from './ffmpeg.ts';
 import { hasSound, mixFilm, muxFilmSound } from './sound-mix.ts';
 import type { Target } from './project.ts';
 import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
@@ -221,7 +222,10 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions, s
   // Media Foundation's AAC encoder takes 96, 128, 160 or 192 kbps only: any other rate is not snapped to one of them
   // but encoded by ffmpeg beside the hardware's picture (its video copied, not encoded again)
   const after = mix && process.platform === 'win32' && !MF_AAC_KBPS.includes(kbps);
+  let muxer: FfmpegJob | undefined;
   try {
+    // taken before the picture is drawn: refused then, it costs nothing, and refused after, the whole film
+    if (after) muxer = await holdFfmpegSoon('ffmpeg', signal);
     const r = await gpu(
       [
         '--source',
@@ -252,7 +256,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions, s
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
     if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);
     if (Number(m[1]) !== total) throw new Error(`moga-gpu wrote ${m[1]} frames, not ${total}`);
-    if (after) muxFilmSound(partial, mix.file, kbps);
+    if (after) muxer!.run(() => muxFilmSound(partial, mix.file, kbps));
     const sound = soundReport(mix?.mixed);
     fs.renameSync(partial, o.out);
     o.onFrame?.(total, total);
@@ -270,6 +274,7 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions, s
     };
   } finally {
     cores.release();
+    muxer?.release();
     mix?.dispose();
     fs.rmSync(partial, { force: true });
   }

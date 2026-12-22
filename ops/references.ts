@@ -10,7 +10,7 @@ import { addedToClip, onClipGone, usedClip } from './footage-cache.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { halfCopy, relPath } from './rel.ts';
-import { ffmpegSync, ffmpeg, runFfmpeg } from './ffmpeg.ts';
+import { FfmpegMemoryError, ffmpegSync, ffmpeg, runFfmpeg } from './ffmpeg.ts';
 import { logLook, probeMedia, readAhead } from './media-read.ts';
 import { colourAt } from './media-ids.ts';
 import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
@@ -615,7 +615,14 @@ export function findMedia(root: string, o: { kind?: MediaKind; query?: string; l
   const out = found.slice(0, o.limit ?? 50);
   for (const m of out.slice(0, o.probe ?? 20)) {
     if (m.kind === 'subtitle') continue;
-    const p = ffmpegSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path]);
+    let p: ReturnType<typeof ffmpegSync>;
+    try {
+      p = ffmpegSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path]);
+    } catch (e) {
+      // no memory to read them now: the files are still listed, the rest without length and size
+      if (e instanceof FfmpegMemoryError) break;
+      throw e;
+    }
     // no ffprobe on this machine (spawn error), or a file it cannot read: list it without duration and size
     if (p.status !== 0 || !p.stdout) continue;
     const j = JSON.parse(p.stdout.toString()) as { streams?: { width?: number; height?: number }[]; format?: { duration?: string } };

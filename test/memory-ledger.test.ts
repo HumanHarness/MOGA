@@ -179,7 +179,7 @@ test('an uncovered native frame and a fresh claim each take room, only identifie
   }
 });
 
-test('admission keeps inaccessible live owners and refuses a changed grant set even at the same PID and amount', async (t) => {
+test('admission keeps inaccessible live owners and refuses a grant set that never settles, even at the same PID and amount', async (t) => {
   const { claimMiB } = await import('../ops/memory-ledger.ts');
   fs.mkdirSync(dir(), { recursive: true });
   const peer = another();
@@ -197,7 +197,10 @@ test('admission keeps inaccessible live owners and refuses a changed grant set e
     const read = fs.readdirSync;
     const scan = t.mock.method(fs, 'readdirSync', (file: string) => {
       const list = read(file);
-      if (file === dir() && fs.existsSync(old)) fs.renameSync(old, next);
+      if (file === dir()) {
+        if (fs.existsSync(old)) fs.renameSync(old, next);
+        else fs.renameSync(next, old);
+      }
       return list;
     });
     assert.equal(claimMiB(64, 128), undefined);

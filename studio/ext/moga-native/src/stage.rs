@@ -775,6 +775,8 @@ pub struct Stage {
     waker: Option<GpuWaker>,
     /// wakes the view once it has rested long enough to fill the cache
     ticker: Option<Ticker>,
+    /// wakes the view while its process holds more than the device's other jobs leave it: the next draw gives back
+    shed: Option<std::sync::Arc<moga_gpu::memory::device::Shed>>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
     /// why the device would not make the renderer for that format (a shader its backend refused): said as each load's
@@ -1462,6 +1464,11 @@ impl GpuRenderer for Stage {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
         self.waker = Some(cx.waker());
         self.ticker = Some(Ticker::new(cx.waker()));
+        let waker = cx.waker();
+        let shed: std::sync::Arc<moga_gpu::memory::device::Shed> =
+            std::sync::Arc::new(move || waker.wake());
+        moga_gpu::memory::device::on_over(&shed);
+        self.shed = Some(shed);
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {

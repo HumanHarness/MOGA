@@ -60,19 +60,31 @@ function withdraw(file: string) {
   }
 }
 
+/** How often one admission reads the account again because it moved while it was read. Another process borrowing or
+ * giving back is ordinary traffic, not a full account. */
+const RESCANS = 8;
+
 /** Publish before taking a fresh snapshot. Two competing claims can both withdraw, never both
- * spend the same balance: the last to publish sees every earlier claim still in use. */
+ * spend the same balance: the last to publish sees every earlier claim still in use.
+ * A MOGA home that cannot be written holds no account to share: this process then counts by itself, as it did before
+ * there was one, rather than run no media work at all on a read-only or full disk. */
 export function claimMiB(amount: number, room: number): (() => void) | undefined {
   if (!Number.isSafeInteger(amount) || amount <= 0 || !(amount <= room)) return;
-  let file: string | undefined;
+  let file: string;
   try {
-    const name = publish(amount);
-    file = name;
-    if (amount + countedMiB(scan(Date.now(), true)) <= room) return () => withdraw(name);
+    file = publish(amount);
   } catch {
-    // Cannot establish a claim or see the other claims. Refuse this borrowing.
+    return amount + countedMiB(others()) <= room ? () => {} : undefined;
   }
-  if (file) withdraw(file);
+  for (let left = RESCANS; left > 0; left--) {
+    try {
+      if (amount + countedMiB(scan(Date.now(), true)) <= room) return () => withdraw(file);
+      break;
+    } catch {
+      // It changed, or a report went as it was read. The claim stays published meanwhile.
+    }
+  }
+  withdraw(file);
 }
 
 /** Reports remain compatible with engine and older Node readers. Only admission needs pending claims. */
@@ -200,22 +212,99 @@ export function reserveChild(mib: number): () => void {
   return reservation(mib, file);
 }
 
-// Emergency pages share one place across processes and isolates. Publish the full
+/** Places past the pool, one of each on the device, so work goes on when the pool is full or smaller than one job:
+ * a page to draw in, an ffmpeg, and an ffprobe (a hundred MiB, so facts are still read beside a long encode). Work
+ * nobody waits on has a place of its own: the system may leave it without a core for minutes (#2396), and what a person
+ * asked for never waits on it. The
+ * letter starts the claim's nonce, where native claims have `a-` and `e-`. */
+const PLACES = { page: 'f-', ffmpeg: 'd-', ffprobe: 'c-', background: 'b-' } as const;
+export type Place = keyof typeof PLACES;
+/** The places this isolate holds. Without a writable account they are all there is to check. */
+const placesHere = new Set<Place>();
+export const holdsPlace = (place: Place) => placesHere.has(place);
+
+// Every place is shared across processes and isolates. Publish the full
 // cost before checking contenders. Crashes leave an ordinary reclaimable claim.
-export function reserveFirstPage(mib: number): (() => void) | undefined {
-  let file: string | undefined;
+export function reservePlace(place: Place, mib: number): (() => void) | undefined {
+  if (placesHere.has(place)) return;
+  const tag = PLACES[place];
+  const taken = (file?: string) => {
+    placesHere.add(place);
+    const release = reservation(mib, file);
+    return () => {
+      release();
+      placesHere.delete(place);
+    };
+  };
+  let file: string;
   try {
-    file = publish(mib, 'f-');
-    const contenders = () => fs.readdirSync(dir()).filter((n) => claimName.exec(n)?.[3].startsWith('f-'));
+    file = publish(mib, tag);
+  } catch {
+    return taken();
+  }
+  try {
+    // A crashed owner's is cleared here too: with little memory free nothing scans the claims first.
+    const contenders = () =>
+      fs.readdirSync(dir()).filter((n) => {
+        const claim = claimName.exec(n);
+        if (!claim?.[3].startsWith(tag)) return false;
+        if (alive(Number(claim[1]))) return true;
+        withdraw(path.join(dir(), n));
+        return false;
+      });
     const alone = () => {
       const names = contenders();
-      return names.length === 1 && names[0] === path.basename(file!);
+      return names.length === 1 && names[0] === path.basename(file);
     };
-    if (alone() && alone()) return reservation(mib, file);
+    if (alone() && alone()) return taken(file);
   } catch {
-    // No writable account, no permission to grow.
+    // Written but not readable: someone else may hold it.
   }
-  if (file) withdraw(file);
+  withdraw(file);
+}
+
+// ---- asking other processes to give back. A `<pid>.want` file says this process waits for room, for as long as it
+// waits. It grants nothing and admission does not read it: a process that keeps something only for later (a renderer's
+// warm pages) looks for one and lets go.
+let wants = 0;
+const wantFile = () => path.join(dir(), `${process.pid}.want`);
+/** Says this process waits for memory, until the function it answers is called. */
+export function wantMemory(): () => void {
+  if (!wants++) {
+    try {
+      fs.mkdirSync(dir(), { recursive: true });
+      fs.writeFileSync(wantFile(), '');
+    } catch {
+      // unseen: what the others keep ends by itself
+    }
+  }
+  let live = true;
+  return () => {
+    if (!live) return;
+    live = false;
+    if (!--wants) unwant();
+  };
+}
+function unwant() {
+  try {
+    fs.rmSync(wantFile(), { force: true });
+  } catch {}
+}
+/** Whether another process waits for memory. */
+export function memoryWanted(): boolean {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir());
+  } catch {
+    return false;
+  }
+  return names.some((name) => {
+    const pid = Number(/^(\d+)\.want$/.exec(name)?.[1]);
+    if (!pid || pid === process.pid) return false;
+    if (alive(pid)) return true;
+    withdraw(path.join(dir(), name));
+    return false;
+  });
 }
 
 function reservation(mib: number, file?: string) {
@@ -265,6 +354,7 @@ export function coresNow(cores: number): void {
 process.once('exit', () => {
   exiting = true;
   for (const file of active) withdraw(file);
+  if (wants) unwant();
   try {
     fs.rmSync(own(), { force: true });
   } catch {}

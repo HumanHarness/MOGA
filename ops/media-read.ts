@@ -69,7 +69,10 @@ const keep = <T extends MediaProbe | Error>(file: string, stamp: string | undefi
   if (stamp) known.set(path.resolve(file), { stamp, facts });
   return facts;
 };
-const unreadable = (file: string, said: string) => new Error(`${path.basename(file)}: ffprobe cannot read it (${said.trim().split('\n').at(-1)})`);
+/** ffprobe looked at the file and could not read it: true until the file changes. Any other failure (no ffprobe, no
+ * memory, one that was killed) says nothing about the file. */
+export class UnreadableMedia extends Error {}
+const unreadable = (file: string, said: string) => new UnreadableMedia(`${path.basename(file)}: ffprobe cannot read it (${said.trim().split('\n').at(-1)})`);
 
 /** What the file holds, as ffprobe reads it: what was read already (readAhead), or read now, holding up this thread.
  * Throws when the file cannot be read. */
@@ -78,7 +81,7 @@ export function probeMedia(file: string): MediaProbe {
   let facts = kept(file, stamp);
   if (!facts) {
     const r = ffmpegSync('ffprobe', PROBE(file), { encoding: 'utf8' });
-    if (r.error) throw new Error(`ffprobe: ${r.error.message}`);
+    if (r.error || r.status === null) throw new Error(`ffprobe: ${r.error?.message ?? `ended by ${r.signal}`}`);
     facts = keep(file, stamp, r.status ? unreadable(file, r.stderr) : factsOf(file, r.stdout));
   }
   if (facts instanceof Error) throw facts;
@@ -105,7 +108,7 @@ function readOne(file: string): Promise<void> {
   const key = `${path.resolve(file)}\n${stamp}`;
   let run = reading.get(key);
   if (!run) {
-    run = runFfmpeg('ffprobe', PROBE(file))
+    run = runFfmpeg('ffprobe', PROBE(file), { waitMs: 5000 })
       .then((out) => void keep(file, stamp, factsOf(file, out)))
       // not kept: ffprobe may be missing now and installed later, and probeMedia says what went wrong
       .catch(() => {})

@@ -9,6 +9,37 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 // sched: ahead via ledger
 const BLOCK: u64 = 64 * MIB;
+/// The largest single grant. A grant goes back whole, so a window of many GiB holds many: it can then return what a job
+/// needs without first emptying itself.
+const GRANT: u64 = 4 * BLOCK;
+/// What the Node processes keep of the budget for the window already (`ops/memory.ts` `UI_GIB`).
+const UI: u64 = 1536 * MIB;
+/// What a window past [`UI`] leaves unclaimed: a video's encoder and three drawing pages, or a few engines. Its frames
+/// are kept for later, but a grant counts in full until it is unlinked, so without this a full cache would refuse
+/// every job. On a small machine it is a quarter of the budget: an encoder then lands beside the device's one emergency
+/// page (`ops/memory-ledger.ts` `reservePlace`), and a fixed 2 GiB would be half of an 8 GB machine's. Once a job takes the room, the window gives up as much of its own and the room is there again.
+const LANDING: u64 = 2048 * MIB;
+/// How often one refresh reads the account again because it moved while it was read.
+const RESCANS: usize = 8;
+
+/// An account that moved while it was read says nothing about whether it is there.
+fn moved(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::InvalidData
+    )
+}
+
+fn settled(dir: &Path, own: u32, pending: &[Claim]) -> io::Result<Vec<Holding>> {
+    let mut all = snapshot(dir, own, pending);
+    for _ in 1..RESCANS {
+        if !all.as_ref().is_err_and(moved) {
+            break;
+        }
+        all = snapshot(dir, own, pending);
+    }
+    all
+}
 
 fn names(dir: &Path) -> io::Result<BTreeSet<String>> {
     fs::read_dir(dir)?
@@ -22,10 +53,11 @@ fn names(dir: &Path) -> io::Result<BTreeSet<String>> {
 
 // A usage report may cover only the immutable grants it actually names. In particular a pending
 // request never hides an earlier overrun, even in the same PID.
-fn snapshot(dir: &Path, own: u32, pending: Option<&Path>) -> io::Result<Vec<Holding>> {
+fn snapshot(dir: &Path, own: u32, pending: &[Claim]) -> io::Result<Vec<Holding>> {
     let before = names(dir)?;
     if pending
-        .is_some_and(|file| !before.contains(file.file_name().unwrap().to_string_lossy().as_ref()))
+        .iter()
+        .any(|c| !before.contains(c.file.file_name().unwrap().to_string_lossy().as_ref()))
     {
         return Err(io::ErrorKind::WouldBlock.into());
     }
@@ -48,12 +80,14 @@ fn snapshot(dir: &Path, own: u32, pending: Option<&Path>) -> io::Result<Vec<Hold
             continue;
         }
         if rest == "json" {
-            let h: Holding =
-                serde_json::from_slice(&fs::read(dir.join(name))?).map_err(io::Error::other)?;
+            // Listed and gone, or being replaced as it is read: the directory itself is still there.
+            let text = fs::read(dir.join(name)).map_err(|_| io::ErrorKind::WouldBlock)?;
+            let h: Holding = serde_json::from_slice(&text)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
             all.push(Holding { pid, ..h });
         } else if let Some(stem) = rest.strip_suffix(".claim") {
             let (mib, tag) = stem.split_once('.').ok_or(io::ErrorKind::InvalidData)?;
-            let mib = mib.parse::<u64>().map_err(io::Error::other)?;
+            let mib = mib.parse::<u64>().map_err(|_| io::ErrorKind::InvalidData)?;
             let role = if tag.starts_with("a-") {
                 "window"
             } else if tag.starts_with("e-") {
@@ -114,6 +148,11 @@ pub(super) struct Grants {
 }
 
 impl Grants {
+    #[cfg(test)]
+    pub(super) fn total(&self) -> u64 {
+        self.total
+    }
+
     pub(super) fn names(&self) -> Vec<String> {
         self.claims
             .iter()
@@ -122,9 +161,12 @@ impl Grants {
     }
 
     pub(super) fn refresh(&mut self, ledger: &Ledger, dir: &Path, pool: u64, window: Option<u64>) {
-        if self.resize(ledger, dir, pool, window).is_err() {
+        match self.resize(ledger, dir, pool, window) {
+            Ok(()) => {}
+            // Never quiet long enough to read. What is granted stays granted, and nothing is added.
+            Err(e) if moved(&e) => ledger.set_budget(ledger.budget().min(pool).min(self.total)),
             // A disconnected account cannot authorize growth. The first frame can still proceed.
-            ledger.set_budget(ledger.budget().min(pool).min(BLOCK).min(self.total));
+            Err(_) => ledger.set_budget(ledger.budget().min(pool).min(BLOCK).min(self.total)),
         }
     }
 
@@ -145,8 +187,14 @@ impl Grants {
             }
         }
         self.total = self.claims.iter().map(|c| c.bytes).sum();
-        let left = |pending| {
-            snapshot(dir, pid, pending).map(|all| available(pool, window, &all) / MIB * MIB)
+        let left = |pending: &[Claim]| {
+            settled(dir, pid, pending).map(|all| {
+                let left = available(pool, window, &all) / MIB * MIB;
+                match window {
+                    Some(_) => left,
+                    None => left.min(UI.max(left.saturating_sub(LANDING.min(pool / 4)))),
+                }
+            })
         };
         // Keep headroom for the next poll without claiming the whole device for an idle session.
         let used = ledger.used();
@@ -156,10 +204,14 @@ impl Grants {
             DEFAULT_BUDGET
         };
         let extra = ledger.uncovered().div_ceil(MIB) * MIB;
+        // Twice what is held, not a fixed step past it. The frame cache stops an eighth short of the budget, so a step
+        // smaller than that eighth never came, and a steady 64 MiB a second loses most of a 4K film on its first pass.
         let target = used
-            .saturating_add(BLOCK)
+            .saturating_add(used.max(BLOCK))
+            .div_ceil(MIB)
+            .saturating_mul(MIB)
             .max(floor)
-            .min(left(None)?.saturating_sub(extra));
+            .min(left(&[])?.saturating_sub(extra));
         ledger.set_budget(target.min(self.total));
         while self.total > target {
             let last = self.claims.last().unwrap();
@@ -181,21 +233,27 @@ impl Grants {
         }
         let bytes = (target - self.total).div_ceil(MIB) * MIB;
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
         // Prefixes outside the UUID layout distinguish engine and window from Node claims.
         let tag = if window.is_some() { "e" } else { "a" };
-        let file = dir.join(format!(
-            "{pid}.{}.{tag}-{:x}-{serial:x}.claim",
-            bytes / MIB,
-            now_ms()
-        ));
-        fs::File::create_new(&file)?;
-        let pending = Claim { file, bytes };
+        let mut pending = Vec::new();
+        let mut rest = bytes;
+        while rest > 0 {
+            let bytes = rest.min(GRANT);
+            let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+            let file = dir.join(format!(
+                "{pid}.{}.{tag}-{:x}-{serial:x}.claim",
+                bytes / MIB,
+                now_ms()
+            ));
+            fs::File::create_new(&file)?;
+            pending.push(Claim { file, bytes });
+            rest -= bytes;
+        }
         // The last publisher sees all earlier outstanding claims. Both may lose, never both win.
         if self.total + bytes
-            <= left(Some(&pending.file))?.saturating_sub(ledger.uncovered().div_ceil(MIB) * MIB)
+            <= left(&pending)?.saturating_sub(ledger.uncovered().div_ceil(MIB) * MIB)
         {
-            self.claims.push(pending);
+            self.claims.append(&mut pending);
             self.total += bytes;
             ledger.set_budget(self.total);
         }

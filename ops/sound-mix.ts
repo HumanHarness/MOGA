@@ -38,6 +38,8 @@ export function hasSound(f: string): boolean {
   let v = heard.get(key);
   if (v === undefined) {
     const r = ffmpegSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', f], { encoding: 'utf8' });
+    // it never answered (no ffprobe, or it was killed): asked again next time
+    if (r.error || r.status === null) return false;
     v = !r.status && r.stdout.trim().length > 0;
     heard.set(key, v);
   }

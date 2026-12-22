@@ -14,7 +14,7 @@
 //   from a small reserve past the pool rather than refused. A process borrows for the children it starts: their memory
 //   is its own holding.
 import { availableGiB, COST, MIB_PER_GIB, NOW_RESERVE_GIB, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
-import { claimMiB, countedMiB, holdingNow, others, othersMiB, reserveChild, reserveFirstPage, reservedMiB } from './memory-ledger.ts';
+import { claimMiB, countedMiB, holdingNow, others, othersMiB, reserveChild, reservedMiB, reservePlace } from './memory-ledger.ts';
 
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
 
@@ -58,6 +58,14 @@ function askBack(cls: MemoryClass, need: number) {
   }
 }
 
+/** Says that memory already held (a page kept for the next still) is only for later, and how it is given back. Answers
+ * how to take that back, once it is in use again or gone. */
+export function keepForLater(cost: number, giveBack: () => void): () => void {
+  const b: Borrowing = { cls: 'later', mib: mib(cost), giveBack, asked: false };
+  borrowings.add(b);
+  return () => void borrowings.delete(b);
+}
+
 /** `cost` GiB for work beside drawing (a proxy, a transcription: ops/proxy-jobs.ts; an extension panel's process),
  * which shares the pool with it and never borrows past either the cap or the device reserve, even for the first.
  * `class` says how pressing it is (default `asked`), and `giveBack` how it lets go when a more pressing borrowing needs
@@ -94,7 +102,8 @@ export function takePages(kind: PageKind, want: number, budget?: number) {
   const releases: Array<() => void> = [];
   const first = tryTake(mib(cost.base + cost.each), budget);
   if (!first) {
-    const release = reserveFirstPage(mib(cost.base + cost.each));
+    askBack('asked', mib(cost.base + cost.each));
+    const release = reservePlace('page', mib(cost.base + cost.each));
     return release ? { n: 1, releases: [release], emergency: true } : undefined;
   }
   releases.push(first);

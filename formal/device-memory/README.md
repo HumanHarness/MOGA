@@ -37,8 +37,18 @@ one observation. The tests separately replace a claim between directory reads an
 check a native child against a Node process in both orders. The unit represents
 admission only. Forced work and the RSS of a process are outside this invariant.
 
-Pages models three requests for the emergency page when ordinary room is spent.
-Each has one retry. A failed attempt relinquishes its encoder reservation before waiting.
-Check OneEmergency, NoWaitHolding and eventual cleanup under fair steps, including crash
+A scan that finds the directory changed is taken again before it counts. In Shared that is a stutter: the claim stays
+published in phase 1, and only a settled observation moves it on. An observation that never settles is phase 0.
+
+Pages models two videos and a still that want the emergency page when ordinary room is spent. Each video also needs
+the one FFmpeg place past the pool. Each has one retry. A failed attempt relinquishes its encoder reservation before
+waiting. A drawn video gives its pages back and keeps the encoder's reservation until its sound is written.
+Check OneEmergency, OneEncoder, NoWaitHolding and eventual cleanup under fair steps, including crash
 and cancellation. PerCall admits multiple emergency pages and must fail OneEmergency.
 Termination includes explicit refusal. This does not prove starvation freedom or RSS bounds.
+
+Window models the preview's frame cache beside two jobs of one unit, in units past the share every pool keeps for the
+window. The cache fills what it is granted and its grant doubles. Within checks that grants fit the pool. Served checks
+that every job lands and the cache then fills what they leave, given weak fairness for growing, filling, shedding,
+returning and taking. Hoard leaves no landing room and must fail Served: the cache takes the whole pool first and no
+job is ever granted.

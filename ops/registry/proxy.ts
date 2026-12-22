@@ -44,7 +44,7 @@ function supported(format: 'prores' | 'dnxhr') {
     try {
       const args = proxyArgs('testsrc2=size=640x360:rate=24:duration=0.25', file, '1/24', format === 'prores' ? 'prores_ks' : 'dnxhd');
       args.splice(args.indexOf('-i'), 0, '-f', 'lavfi');
-      await runFfmpeg('ffmpeg', args, { signal: AbortSignal.timeout(opts.timeout) });
+      await runFfmpeg('ffmpeg', args, { signal: AbortSignal.timeout(opts.timeout), waitMs: 2000 });
       await run(tool, [file, '--fps', '24', '--shuffle', '--stills', '6'], opts);
       return true;
     } catch (error) {

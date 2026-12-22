@@ -13,9 +13,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { holdMemory, holdPages, poolState } from './ops/memory-lease.ts';
-import { startFfmpeg } from './ops/ffmpeg.ts';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { forgetOthers } from './ops/memory-ledger.ts';
 const read = fs.readdirSync;
 let release;
@@ -39,13 +36,8 @@ for await (const op of createInterface({input: process.stdin})) {
   }
   if (op === 'release') { await release?.(); await release?.(); release = undefined; }
   else if (op === 'media' || op === 'probe') {
-    try {
-      const child = startFfmpeg('ffprobe', () => spawn(process.execPath, ['-e', 'process.stdin.resume()'], { windowsHide: true }));
-      const closed = once(child, 'close');
-      release = async () => { child.stdin.end(); await closed; };
-    } catch (error) {
-      if (!/Not enough memory/.test(error.message)) throw error;
-    }
+    // a probe's ordinary room; its place past the pool: test/media-place.test.ts
+    release = holdMemory(102 / 1024);
   }
   else if (op === 'pages') {
     try { release = holdPages('page', 2).release; }
@@ -162,13 +154,13 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     assert.equal((await b.run('take')).granted, true);
     await b.run('release');
     assert.deepEqual(fs.readdirSync(dir), []);
-    // Reverse validation order so both snapshots change. Progress requires a retry.
+    // Reverse validation order so both snapshots change. Each is read again while its claim stands.
     await a.pause('published');
     await b.pause('published');
     assert.equal((await a.run('resume')).granted, false); // B appeared during A's scan
-    assert.equal((await b.run('resume')).granted, false); // A withdrew during B's scan
-    assert.equal((await a.run('take')).granted, true);
-    await a.run('release');
+    assert.equal((await b.run('resume')).granted, true); // A withdrew during B's scan: B reads again
+    assert.equal((await a.run('take')).granted, false);
+    await b.run('release');
     assert.deepEqual(fs.readdirSync(dir), []);
 
     // Remove only the compatibility report. The outstanding page claims still cover both pages.

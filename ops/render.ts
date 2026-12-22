@@ -28,7 +28,9 @@ import { mixSounds } from './sound-mix.ts';
 import { soundReport, type SoundReport } from '../core/sound-track.ts';
 import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium, letGo } from './chromium.ts';
-import { holdPages, leasePages, pageRetry } from './memory-lease.ts';
+import { holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
+import { memoryWanted } from './memory-ledger.ts';
+import { COST } from './memory.ts';
 import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
@@ -102,6 +104,7 @@ const attempt = <A>(what: string, f: () => Promise<A>) =>
 /** How many stage pages stay open between calls, and for how long (each holds a page's memory in Chromium). */
 const WARM_PAGES = 2;
 const WARM_MS = 60_000;
+const WANTED_MS = 250;
 /** Whether a composition (or one it nests) has a code layer. */
 const hasCode = (c: Compiled): boolean => [c, ...Object.values(c.nested ?? {})].some((x) => x.groups.some((g) => g.layers.some((l) => l.type === 'code')));
 /** The media folder as it is now (names, sizes, times): a picture or clip changed there is reloaded. */
@@ -141,8 +144,7 @@ export class Renderer extends JobRunner {
         if (this.launched === b) {
           this.launched = null;
           this.starting = null;
-          for (const w of this.warm.values()) clearTimeout(w.timer);
-          this.warm.clear(); // its kept pages went with it
+          for (const k of [...this.warm.keys()]) this.takeKept(k); // its kept pages went with it
         }
       });
       this.launched = b;
@@ -172,35 +174,42 @@ export class Renderer extends JobRunner {
   // same target, look and version paints on a page that has it loaded instead of loading it again. A page is reused
   // only while the compiled composition it was opened for is the one kept now (none of its files changed), the media
   // folder is as it was, and it reported no script error.
-  private warm = new Map<string, { page: StagePage; timer: ReturnType<typeof setTimeout> }>();
+  // A kept page is held only for later: a job here that finds no memory has it closed, and one waiting in another
+  // process (memoryWanted) is noticed within WANTED_MS.
+  private warm = new Map<string, { page: StagePage; timer: ReturnType<typeof setTimeout>; inUse: () => void }>();
+  private listening: ReturnType<typeof setInterval> | undefined;
   private shown = new WeakMap<Page, { key: string; compiled: Compiled; media: string }>();
 
   async page(target: Target, theme?: Theme, options: { scale?: number; preview?: StagePreview } = {}): Promise<StagePage> {
-    return this.openPage(target, theme, options.scale ?? 1, options.preview, false);
+    return this.openPage(target, theme, options.scale ?? 1, options.preview, () => holdPagesSoon('page', 1));
   }
 
-  private async openPage(target: Target, theme: Theme | undefined, scale: number, preview: StagePreview | undefined, prepaid: boolean): Promise<StagePage> {
+  private async openPage(
+    target: Target,
+    theme: Theme | undefined,
+    scale: number,
+    preview: StagePreview | undefined,
+    hold?: () => ReturnType<typeof holdPagesSoon>,
+  ): Promise<StagePage> {
     const c = this.project.compiled(target);
     const q = stageQuery(target, theme, preview);
     const key = JSON.stringify([q.toString(), scale]);
     const media = mediaStamp(this.project.dir);
-    const kept = !prepaid && this.warm.get(key);
+    const kept = hold && this.takeKept(key);
     if (kept) {
-      this.warm.delete(key);
-      clearTimeout(kept.timer);
-      const was = this.shown.get(kept.page);
-      const ok = was?.media === media && !kept.page.errors.length && !kept.page.isClosed();
-      if (ok && was.compiled === c) return kept.page;
+      const was = this.shown.get(kept);
+      const ok = was?.media === media && !kept.errors.length && !kept.isClosed();
+      if (ok && was.compiled === c) return kept;
       // changed since: the page loads the new version itself, as the preview does after every edit
-      if (ok && (await this.reload(kept.page, q, theme, c, preview))) {
-        this.shown.set(kept.page, { key, compiled: c, media });
-        return kept.page;
+      if (ok && (await this.reload(kept, q, theme, c, preview))) {
+        this.shown.set(kept, { key, compiled: c, media });
+        return kept;
       }
-      await kept.page.close().catch(() => {});
+      await kept.close().catch(() => {});
     }
     // A render worker already owns a scoped page. A standalone page keeps its
     // own grant while warm and returns it on close, including browser crashes.
-    const lease = prepaid ? undefined : holdPages('page', 1);
+    const lease = await hold?.();
     let created: StagePage | undefined;
     try {
       const open = async () =>
@@ -248,12 +257,25 @@ export class Renderer extends JobRunner {
   }
   /** Closes the pages kept for the next call. */
   async dropKept(): Promise<void> {
-    const kept = [...this.warm.values()];
-    this.warm.clear();
-    for (const w of kept) {
-      clearTimeout(w.timer);
-      await w.page.close().catch(() => {});
+    for (const p of [...this.warm.keys()].map((k) => this.takeKept(k))) await p?.close().catch(() => {});
+  }
+  /** Takes a kept page out of the kept ones; undefined when none is kept under `key`. */
+  private takeKept(key: string): StagePage | undefined {
+    const w = this.warm.get(key);
+    if (!w) return;
+    this.warm.delete(key);
+    clearTimeout(w.timer);
+    w.inUse();
+    if (!this.warm.size) {
+      clearInterval(this.listening);
+      this.listening = undefined;
     }
+    return w.page;
+  }
+  private async closeKept(key: string): Promise<void> {
+    await this.takeKept(key)
+      ?.close()
+      .catch(() => {});
   }
   /** How many stage pages are open, kept for the next call. */
   get keptPages(): number {
@@ -263,35 +285,31 @@ export class Renderer extends JobRunner {
   async release(p: StagePage): Promise<void> {
     const was = this.shown.get(p);
     if (!was || p.errors.length || p.isClosed() || !this.launched) return p.close().catch(() => {});
-    const old = this.warm.get(was.key);
-    if (old) {
-      clearTimeout(old.timer);
-      await old.page.close().catch(() => {});
-    }
-    const timer = setTimeout(() => {
-      if (this.warm.get(was.key)?.page !== p) return;
-      this.warm.delete(was.key);
-      void p.close().catch(() => {});
-    }, WARM_MS);
+    const drop = () => {
+      if (this.warm.get(was.key)?.page === p) void this.closeKept(was.key);
+    };
+    while (this.warm.has(was.key)) await this.closeKept(was.key);
+    if (p.isClosed()) return;
+    const timer = setTimeout(drop, WARM_MS);
     timer.unref();
-    this.warm.delete(was.key);
-    this.warm.set(was.key, { page: p, timer });
+    this.warm.set(was.key, { page: p, timer, inUse: keepForLater(COST.page.base + COST.page.each, drop) });
+    this.listening ??= setInterval(() => {
+      if (memoryWanted()) void this.dropKept();
+    }, WANTED_MS).unref();
     // the oldest kept page goes first
-    for (const [k, w] of this.warm) {
-      if (this.warm.size <= WARM_PAGES) break;
-      this.warm.delete(k);
-      clearTimeout(w.timer);
-      await w.page.close().catch(() => {});
-    }
+    for (const k of [...this.warm.keys()].slice(0, -WARM_PAGES)) await this.closeKept(k);
   }
 
   // ---------------------------------------------------------------- resources (Effect)
   // A stage page, closed when the scope ends. scale < 1 renders the same layout at fewer pixels.
   pageR(target: Target, theme?: Theme, scale = 1, preview?: StagePreview, prepaid = false): Effect.Effect<StagePage, RenderError, Scope.Scope> {
-    return Effect.acquireRelease(
-      attempt('open stage page', () => (prepaid ? this.openPage(target, theme, scale, preview, true) : this.page(target, theme, { scale, preview }))),
-      (p) => Effect.promise(() => this.release(p)),
-    ).pipe(Effect.retry(pageRetry));
+    const hold = prepaid ? undefined : async () => holdPages('page', 1);
+    return retryForMemory(
+      Effect.acquireRelease(
+        attempt('open stage page', () => this.openPage(target, theme, scale, preview, hold)),
+        (p) => Effect.promise(() => this.release(p)),
+      ),
+    );
   }
   // A frame grabber on the stage (ops/frame-grab.ts), closed when the scope ends; where one cannot be had, or for
   // fewer pixels than the composition's (a grabber's capture ignores the device scale), a stage page and its
@@ -481,21 +499,25 @@ export class Renderer extends JobRunner {
           const encoded = yield* attempt('encode', () =>
             within(ENCODER_FINISH_MS, ff.finished, `ffmpeg did not finish ${ENCODER_FINISH_MS / 60_000} min after its last frame`),
           );
-          return { r, encoded };
+          if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
+          ff.pages.release();
+          const audio = audioCodecOf(o.encode?.codec ?? ENCODE_DEFAULTS.final.codec, o.encode);
+          // in the encoder's memory, which nothing else can take between the picture and its sound
+          const mixed =
+            !c.meta.sounds?.length || audio === 'none'
+              ? undefined
+              : yield* attempt('sound', () =>
+                  ff.media.run(() =>
+                    mixSounds(this.project.dir, partial, c.meta.sounds!, range.fromFrame / c.meta.fps, (range.toFrame - range.fromFrame) / c.meta.fps, {
+                      codec: audio,
+                      kbps: o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
+                    }),
+                  ),
+                );
+          return { r, mixed };
         }),
       );
-      const { r, encoded } = yield* chromium;
-      if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
-      const audio = audioCodecOf(o.encode?.codec ?? ENCODE_DEFAULTS.final.codec, o.encode);
-      const mixed =
-        !c.meta.sounds?.length || audio === 'none'
-          ? undefined
-          : yield* attempt('sound', async () =>
-              mixSounds(this.project.dir, partial, c.meta.sounds!, range.fromFrame / c.meta.fps, (range.toFrame - range.fromFrame) / c.meta.fps, {
-                codec: audio,
-                kbps: o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
-              }),
-            );
+      const { r, mixed } = yield* chromium;
       const sound = soundReport(mixed);
       fs.renameSync(partial, o.out);
       const k = o.scale ?? 1;

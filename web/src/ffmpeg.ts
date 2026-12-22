@@ -43,6 +43,12 @@ export function placeChildren(_place: (pid: number) => void): void {}
 export function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
   return run();
 }
+export function holdFfmpeg(cmd: string): never {
+  throw refused(cmd);
+}
+export function holdFfmpegSoon(cmd: string): Promise<never> {
+  return Promise.reject(refused(cmd));
+}
 export function startFfmpeg<T>(cmd: string, _start: () => T): never {
   throw refused(cmd);
 }
