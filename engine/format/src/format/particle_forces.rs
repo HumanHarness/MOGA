@@ -1,4 +1,5 @@
 //! A draw belongs to a birth, and a force to the trajectory from that birth.
+use super::particle_limit::Births;
 use super::{
     At, Func, Node, Param, Particle, Value, call, key_name, key_of, mix64, number, path_key,
     unparen, wind,
@@ -70,7 +71,6 @@ pub(super) struct Forces {
     gravity: f64,
     drag: f64,
     seed: u64,
-    rate: f64,
 }
 
 /// The turbulence amplitude a step feels. A fixed value is read once; anything that moves is read on the whole
@@ -96,7 +96,7 @@ impl Amplitude {
 }
 
 impl Forces {
-    pub fn new(solver: &Node, gravity: f64, drag: f64, seed: u64, rate: f64) -> Option<Self> {
+    pub fn new(solver: &Node, gravity: f64, drag: f64, seed: u64) -> Option<Self> {
         let target = match solver.prop("attractor") {
             Some(Param::Fixed(Value::Attractor { x, y, strength })) if *strength != 0. => {
                 Some((Vec2::new(*x, *y), *strength))
@@ -119,7 +119,6 @@ impl Forces {
             gravity,
             drag,
             seed,
-            rate,
         })
     }
 
@@ -133,14 +132,17 @@ impl Forces {
         t: At,
         particles: &mut [Particle],
         launches: &[Vec2],
+        births: &Births,
         wind: &wind::History,
     ) {
         let Some(first) = particles.first() else {
             return;
         };
+        // each flight's birth, from the emitter's running total of its rate (a keyed rate is not index / rate)
+        let born: Vec<f64> = particles.iter().map(|p| births.born(p.index)).collect();
         if let Amplitude::Ticks { origin, values } = &mut self.turbulence {
             let hz = wind::HZ as f64;
-            *origin = ((first.index as f64 / self.rate) * hz + 1e-9).floor() as i64;
+            *origin = (births.born(first.index) * hz + 1e-9).floor() as i64;
             let end = (t.t * hz + 1e-9).floor() as i64;
             *values = (*origin..=end.max(*origin))
                 .map(|k| {
@@ -160,10 +162,11 @@ impl Forces {
         // Take the flights out while integrating, as the wind takes its track. A nested evaluation sees none.
         let mut kept = FLIGHTS.take();
         let flights = Flights::find(&mut kept, key, &self.turbulence, wind, first.index);
-        let marks: Vec<[u64; 5]> = particles
+        let marks: Vec<[u64; 6]> = particles
             .iter()
             .zip(launches)
-            .map(|(p, launch)| Flight::mark(p, *launch))
+            .zip(&born)
+            .map(|((p, launch), birth)| Flight::mark(p, *launch, *birth))
             .collect();
         let from: Vec<Step> = particles
             .iter()
@@ -171,7 +174,7 @@ impl Forces {
             .map(|(p, mark)| flights.resume(p.index, mark))
             .collect();
         let runs = threads().min(particles.len() / SPLIT);
-        let whole = self.fly_all(particles, launches, &from, wind, runs);
+        let whole = self.fly_all(particles, launches, &born, &from, wind, runs);
         for ((p, mark), whole) in particles.iter().zip(marks).zip(whole) {
             flights.keep(p.index, mark, whole);
         }
@@ -192,14 +195,21 @@ impl Forces {
         &self,
         particles: &mut [Particle],
         launches: &[Vec2],
+        born: &[f64],
         from: &[Step],
         wind: &wind::History,
         runs: usize,
     ) -> Vec<Step> {
-        let fly = |particles: &mut [Particle], launches: &[Vec2], from: &[Step]| -> Vec<Step> {
+        let fly = |particles: &mut [Particle],
+                   launches: &[Vec2],
+                   born: &[f64],
+                   from: &[Step]|
+         -> Vec<Step> {
             let mut whole = Vec::with_capacity(particles.len());
-            for ((p, launch), from) in particles.iter_mut().zip(launches).zip(from) {
-                let (offset, velocity, step) = self.fly(p, *launch, wind, *from);
+            for (((p, launch), birth), from) in
+                particles.iter_mut().zip(launches).zip(born).zip(from)
+            {
+                let (offset, velocity, step) = self.fly(p, *launch, *birth, wind, *from);
                 p.x += offset.x;
                 p.y += offset.y;
                 p.vx += velocity.x;
@@ -209,7 +219,7 @@ impl Forces {
             whole
         };
         if runs < 2 {
-            return fly(particles, launches, from);
+            return fly(particles, launches, born, from);
         }
         // Split by the steps left to fly, not by count: the oldest flights have the most of them (all of them on a
         // cold seek), so equal counts would leave the first thread with most of the work.
@@ -235,14 +245,16 @@ impl Forces {
         // sched: now via cores (the frame waits on these: they are its drawing's own work, at its priority, and
         // end with the frame; #2103 moves them onto the turns every worker kind shares)
         std::thread::scope(|scope| {
-            let (mut rest, mut launches, mut from, mut at) = (particles, launches, from, 0);
+            let (mut rest, mut launches, mut born, mut from, mut at) =
+                (particles, launches, born, from, 0);
             let mut handles = Vec::with_capacity(cuts.len());
             for cut in cuts {
                 let (p, r) = std::mem::take(&mut rest).split_at_mut(cut - at);
                 let (l, lr) = launches.split_at(cut - at);
+                let (b, br) = born.split_at(cut - at);
                 let (f, fr) = from.split_at(cut - at);
-                (rest, launches, from, at) = (r, lr, fr, cut);
-                handles.push(scope.spawn(move || fly(p, l, f)));
+                (rest, launches, born, from, at) = (r, lr, br, fr, cut);
+                handles.push(scope.spawn(move || fly(p, l, b, f)));
             }
             handles
                 .into_iter()
@@ -263,7 +275,6 @@ impl Forces {
         key_of(&[
             path_key(id),
             self.seed,
-            self.rate.to_bits(),
             self.gravity.to_bits(),
             self.drag.to_bits(),
             tx,
@@ -280,11 +291,11 @@ impl Forces {
         &self,
         p: &Particle,
         launch: Vec2,
+        birth: f64,
         wind: &wind::History,
         from: Step,
     ) -> (Vec2, Vec2, Step) {
         let (gravity, drag, seed) = (self.gravity, self.drag, self.seed);
-        let birth = p.index as f64 / self.rate;
         let noise_seed = |slot| draw(seed, p.index, slot) * 4_294_967_296.;
         let seeds = [noise_seed(5), noise_seed(6)];
         let acceleration = |age: f64, amplitude: f64, extra: Vec2| {
@@ -387,13 +398,15 @@ struct Step {
 /// What a flight's steps depend on beyond its emitter's key, and how far it got.
 #[derive(Clone, Copy)]
 struct Flight {
-    mark: [u64; 5],
+    mark: [u64; 6],
     step: Step,
 }
 
 impl Flight {
-    fn mark(p: &Particle, launch: Vec2) -> [u64; 5] {
+    fn mark(p: &Particle, launch: Vec2, birth: f64) -> [u64; 6] {
         [
+            // a key on the rate moves a birth without moving its index
+            birth.to_bits(),
             p.born[0].to_bits(),
             p.born[1].to_bits(),
             launch.x.to_bits(),
@@ -484,14 +497,14 @@ impl Flights {
     }
 
     /// Where a flight with this birth can resume: its last whole step, or birth.
-    fn resume(&self, index: usize, mark: &[u64; 5]) -> Step {
+    fn resume(&self, index: usize, mark: &[u64; 6]) -> Step {
         match self.flights.get(index - self.base) {
             Some(Some(f)) if f.mark == *mark => f.step,
             _ => Step::default(),
         }
     }
 
-    fn keep(&mut self, index: usize, mark: [u64; 5], step: Step) {
+    fn keep(&mut self, index: usize, mark: [u64; 6], step: Step) {
         let i = index - self.base;
         if self.flights.len() <= i {
             self.flights.resize(i + 1, None);
@@ -512,7 +525,6 @@ mod tests {
             gravity: 60.,
             drag: 0.4,
             seed: 7,
-            rate: 400.,
         };
         let spray: Vec<Particle> = (0..3000)
             .map(|n| Particle {
@@ -546,8 +558,9 @@ mod tests {
             .collect();
         let wind = wind::History::default();
         let (mut one, mut four) = (spray.clone(), spray);
-        let a = forces.fly_all(&mut one, &launches, &from, &wind, 1);
-        let b = forces.fly_all(&mut four, &launches, &from, &wind, 4);
+        let born: Vec<f64> = one.iter().map(|p| p.index as f64 / 400.).collect();
+        let a = forces.fly_all(&mut one, &launches, &born, &from, &wind, 1);
+        let b = forces.fly_all(&mut four, &launches, &born, &from, &wind, 4);
         assert_eq!(one, four);
         assert!(
             a.iter()
@@ -605,6 +618,72 @@ mod tests {
             FLIGHTS.take();
             let (_, cold) = steps(3.);
             assert!(cold > living * 100, "a cold seek integrates {cold} steps");
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// A rate keyed over time, with turbulence, an attractor and wind: a film played to 2 s, its rate key then
+    /// changed (an edit compiles it again; the flights kept on this thread stay), and played on draws every particle
+    /// bit for bit as a cold seek. A key on the rate moves each birth without moving its index, so a kept flight must
+    /// know the birth it flew from. Also each copy of a `<Repeat>` whose rate reads `i`.
+    #[test]
+    fn a_rate_key_changed_while_playing_draws_what_a_cold_seek_draws() {
+        let film = |rate: &str, count: usize| {
+            format!(
+                r##"export default (
+          <Composition id="r" width={{640}} height={{360}} fps={{30}} duration={{6}} background="#000">
+            <Repeat id="rep" count={{{count}}} gap={{0}}>
+              <Layer id="f">
+                <Emitter id="e" rate={{{rate}}} seed={{7}} angle={{0}} spread={{20}} speed={{100}} life={{2}} />
+                <Solver id="s" in={{ref("e")}} turbulence={{120}} attractor={{{{x:200,y:40,strength:80}}}} wind={{60}} />
+                <Rect id="dot" w={{4}} h={{4}} fill="#fff" />
+                <Instances id="copies" in={{ref("s")}} of={{ref("dot")}} />
+                <Draw id="draw" in={{[ref("copies")]}} />
+                <Output id="out" in={{ref("draw")}} />
+              </Layer>
+            </Repeat>
+          </Composition>
+        );"##
+            )
+        };
+        fn bits(comp: &crate::format::Comp, t: f64) -> Vec<u64> {
+            let text = serde_json::to_string(&comp.frame(t).items).unwrap();
+            // every number drawn, as bits: a particle's place is in its matrix
+            text.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == 'e'))
+                .filter_map(|n| n.parse::<f64>().ok())
+                .map(f64::to_bits)
+                .collect()
+        }
+        std::thread::spawn(move || {
+            for (before, after, count) in [
+                (
+                    "[{at:0,value:40},{at:3,value:120}]",
+                    "[{at:0,value:40},{at:1,value:200},{at:3,value:120}]",
+                    1,
+                ),
+                (
+                    "(t, i) => 30 + i * 30 + t * 10",
+                    "(t, i) => 30 + i * 50 + t * 10",
+                    2,
+                ),
+            ] {
+                FLIGHTS.take();
+                let played = crate::format::compile(&film(before, count)).comp.unwrap();
+                for f in 0..=60 {
+                    played.frame(f as f64 / 30.);
+                }
+                let edited = crate::format::compile(&film(after, count)).comp.unwrap();
+                let warm: Vec<Vec<u64>> =
+                    (61..=75).map(|f| bits(&edited, f as f64 / 30.)).collect();
+                FLIGHTS.take();
+                let cold = bits(&edited, 2.5);
+                assert!(cold.len() > 200, "{after}: {} numbers", cold.len());
+                assert!(
+                    warm[14] == cold,
+                    "{after}: played on, the frame at 2.5 s differs from a cold seek"
+                );
+            }
         })
         .join()
         .unwrap();
