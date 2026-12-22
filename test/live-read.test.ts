@@ -9,11 +9,13 @@ import { adopt, LiveSync, readOnlyWhy, type Socket } from '../ops/live-sync.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 import { schedules } from './collaboration-seeds.ts';
-import { memoryRoom, project, tick, write } from './live-room.ts';
+import { memoryRoom, project, tick, write, virtualClock, wait } from './live-room.ts';
 import { READ_ONLY_MOVED, type FromRoom, type ToRoom } from '../core/sync-patch.ts';
 
+virtualClock();
+
 const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
+  for (let i = 0; i < 20; i++) await wait(5);
 };
 
 test('a reader sends nothing, notes included, and all of it once it edits again', async () => {

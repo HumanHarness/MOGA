@@ -8,7 +8,9 @@ import path from 'node:path';
 import { LiveSync, type Socket } from '../ops/live-sync.ts';
 import { ACCESS_ENDED, UPGRADE } from '../ops/sync-kinds.ts';
 import { isErrorCode } from '../core/error-code.ts';
-import { deliver, memoryRoom, project, settle } from './live-room.ts';
+import { deliver, memoryRoom, project, settle, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 
 test('the room says who it turns away, and an old version, with a code and the English older copies read', async () => {
   const room = memoryRoom('u1');
@@ -155,7 +157,7 @@ test('a refusal while a catchup applies leaves out the change the room said it a
   assert.ok(change, 'the change went');
   assert.equal(mine.status().state, 'offline');
   assert.deepEqual(mine.status().unconfirmed, ['TASTE.md']);
-  await new Promise((r) => setTimeout(r, 1500)); // the next hello (live-answer.ts helloWait)
+  await wait(1500); // the next hello (live-answer.ts helloWait)
   await settle();
   assert.equal(typeof hello?.rev, 'number', 'it said hello with the revision it has');
   const s = mine.status();

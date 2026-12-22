@@ -9,7 +9,9 @@ import assert from 'node:assert/strict';
 import { LiveSync } from '../ops/live-sync.ts';
 import { RoomCore, type RoomStore, type Seen } from '../hub/room.ts';
 import type { Files, FromRoom } from '../core/sync-patch.ts';
-import { F, memoryRoom, project, settle, snapshot, write } from './live-room.ts';
+import { F, memoryRoom, project, settle, snapshot, write, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 
 const who = { id: 'u', admin: false };
 const bytes = {
@@ -164,7 +166,7 @@ test("the room's write fails: the copy hears retry, says hello again and sends i
   const [a, b] = copies as [LiveSync, LiveSync];
   room.failNext();
   write(a, F, { meta: { title: 'B' } });
-  await new Promise((r) => setTimeout(r, 2500));
+  await wait(2500);
   await settle();
   assert.equal(JSON.parse(snapshot(b.dir)[F] as string).meta.title, 'B');
   assert.deepEqual(snapshot(a.dir), snapshot(b.dir));
@@ -183,7 +185,7 @@ test('a room that never answers a change: the copy gives up waiting, says hello 
   await settle();
   // the room has not answered; without the watchdog the copy waited here for as long as the socket stayed open
   assert.equal(JSON.parse(snapshot(b.dir)[F] as string).meta.title, 'A');
-  await new Promise((r) => setTimeout(r, 2500));
+  await wait(2500);
   await settle();
   assert.equal(JSON.parse(snapshot(b.dir)[F] as string).meta.title, 'C');
   // and the next edit goes out as before
