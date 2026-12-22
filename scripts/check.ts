@@ -1,6 +1,7 @@
 // `pnpm check`, the pre-push check: format, lint and types always, then each heavier step only when the change since
 // main can reach it (scripts/changes.ts): the fast tests, Chromium and ffmpeg (doctor), the engine (moga-gpu), the render
-// tests, scene CI, and the Studio's UI budget, seeded fuzz and heavy poster (pnpm ui:check).
+// tests, scene CI, and the Studio's UI budget, seeded fuzz and heavy poster (pnpm ui:check). Of the fast tests, a change
+// confined to tests nothing else uses runs only those (scripts/check-scope.ts).
 // It prints what it ran, what it skipped and why, and how long each step took.
 //   node scripts/check.ts        what the change reaches
 //   node scripts/check.ts --all  every step, every example project
@@ -13,7 +14,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { changedFiles, reaches, reachesUi, SKIP } from './changes.ts';
+import { changedFiles } from './changes.ts';
+import { checkout, checkScope } from './check-scope.ts';
 import { PROJECTS, reached } from './scene-ci.ts';
 import { parallelChecks, testGroups, runChecks, type CheckLane } from './check-plan.ts';
 import { holdBadPorts } from './hold-ports.ts';
@@ -27,12 +29,15 @@ const REPO = path.resolve(import.meta.dirname, '..');
 const all = process.argv.includes('--all');
 const files = all ? null : changedFiles();
 const scenes = files ? reached(files) : PROJECTS;
-const render = reaches(files, SKIP.render);
+// what of the test suites the change reaches: one confined to tests nothing else uses runs only those
+const scope = checkScope(files, checkout());
+const { render } = scope;
 // moga-gpu as the engine-asking tests find it (ops/engine-render.ts engineBinary, without MOGA_GPU)
 const built = fs.existsSync(path.join(REPO, 'engine/target/release', process.platform === 'win32' ? 'moga-gpu.exe' : 'moga-gpu'));
-const fastRuns = reaches(files, SKIP.test);
+const fastRuns = scope.fast.length > 0;
 const parallel = parallelChecks(os.availableParallelism(), Math.min(os.totalmem(), process.constrainedMemory() || Infinity));
-const groups = testGroups(testFiles('fast'), testFiles('render'), parallel);
+const whole = testGroups(testFiles('fast'), testFiles('render'), parallel);
+const groups = scope.narrowed ? testGroups(scope.fast, testFiles('render'), parallel) : whole;
 const MIN = 60_000;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-check-'));
 
@@ -60,7 +65,9 @@ function testCmd(t: { flags: string[] }, files: string[], report: string): strin
 
 type Step = { lane?: CheckLane; name: string; cmd: string[]; run: boolean; why?: string; limit: number; tests?: Suite };
 function suite(name: string, tests: Suite, run: boolean, why: string, minutes: number): Step[] {
-  return groups[tests].length ? [{ name, lane: tests, cmd: [], tests, run, why, limit: minutes * MIN }] : [];
+  if (!whole[tests].length) return [];
+  if (!groups[tests].length) return [{ name, lane: tests, cmd: [], run: false, why: 'only tests that nothing else uses changed', limit: 0 }];
+  return [{ name, lane: tests, cmd: [], tests, run, why, limit: minutes * MIN }];
 }
 const fastChecks = [fastRuns, 'only docs, Markdown at the top, hooks or workflows changed', 10] as const;
 const renderChecks = [render, 'no change reaches the render tests', 15] as const;
@@ -113,7 +120,7 @@ const steps: Step[] = [
     name: 'UI perf',
     lane: 'ui',
     cmd: ['pnpm', 'ui:check', '--steps', all ? '400' : '80'],
-    run: reachesUi(files),
+    run: scope.ui,
     why: 'no change reaches the Studio or the web version',
     limit: 75 * MIN,
   },
@@ -173,6 +180,8 @@ function run(cmd: string[], limit: number, progress?: string[], start = Date.now
 
 let interrupted = false;
 await holdBadPorts();
+if (scope.narrowed)
+  console.log(`check: only tests that nothing else uses changed: ${scope.fast.length} of ${testFiles('fast').length} fast test files run\n  ${scope.fast.join('\n  ')}`);
 const t0 = Date.now();
 const done: string[] = [];
 async function check(s: Step) {

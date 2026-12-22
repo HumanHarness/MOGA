@@ -33,8 +33,12 @@ export function fastGroup(group: string): string[] {
 
 /** The files a list names, as paths from the repository's root. */
 export function testFiles(list: List): string[] {
-  return fs
-    .readFileSync(path.join(REPO, 'test/lists', `${list}.txt`), 'utf8')
+  return parseList(fs.readFileSync(path.join(REPO, 'test/lists', `${list}.txt`), 'utf8'));
+}
+
+/** The files a list's text names. */
+export function parseList(text: string): string[] {
+  return text
     .split('\n')
     .map((l) => l.replace(/#.*/, '').trim())
     .filter(Boolean);
