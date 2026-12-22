@@ -151,6 +151,13 @@ Each is an operation of the registry (`mutates`), so the CLI, MCP and HTTP have 
 Hono client (`requestOperation`). Every one takes `composition` and `base` (the version the gesture started from,
 [§6](#held)), makes one commit, and over MCP answers only what an agent needs next (`commit`, ids added or removed).
 
+A refusal is for what others changed. The rows, and so `base`, are read again only after a write came back, so an edit
+made right after another one of the same window (an element dragged twice, a drag then a split) still starts from the
+version before the first. The Studio sends such edits one after the other and names its own earlier commits in `own`
+(`studio/features/own-writes.ts`); each write answers the `version` it made. The check then compares only the stretches
+of history between those commits (`othersSince` in `ops/history.ts`), so another device, an agent or an undo in between
+is still refused.
+
 `Reads` is what the conflict check compares against `base`; `Writes` is what it changes. A refusal names the element
 and why, in words the Studio shows as they are.
 

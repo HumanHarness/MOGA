@@ -74,6 +74,7 @@ function windowStage() {
     reference: noop,
     playing: noop,
     playhead: noop,
+    hoverAgain: noop,
     lang: noop,
     tsxOpen: noop,
     clearTimeout,

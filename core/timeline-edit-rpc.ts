@@ -41,6 +41,12 @@ export const editFields = {
     description:
       'The version (a commit id, from history) the change was worked out on: if another device or an agent has changed what it reads since, it is refused and nothing is written. Leave it out to change the composition as it is now.',
   },
+  own: {
+    type: 'array',
+    items: { type: 'string' },
+    maxItems: 50,
+    description: "Commits of the caller's own changes since base (the version each answered): what they changed is no reason to refuse",
+  },
   elements: {
     type: 'array',
     items: { type: 'string' },
@@ -146,6 +152,7 @@ export const timelineEditInputs = {
     properties: {
       composition: timeFields.composition,
       base: editFields.base,
+      own: editFields.own,
       element: { type: 'string', description: 'Element id or name' },
       at: {
         ...timeFields.time,
@@ -359,6 +366,7 @@ export const timelineEditInputs = {
     properties: {
       composition: editFields.composition,
       base: editFields.base,
+      own: editFields.own,
       elements: editFields.elements,
       at: { type: 'number', minimum: 0, description: 'Composition seconds: the moment changed (the playhead)' },
       move: point('Frame pixels to move by'),
@@ -521,7 +529,7 @@ export const timelineEditInputs = {
   delete_keyframes: {
     type: 'object',
     required: ['composition', 'keys'],
-    properties: { composition: timeFields.composition, base: editFields.base, keys: KEYS },
+    properties: { composition: timeFields.composition, base: editFields.base, own: editFields.own, keys: KEYS },
   },
   ease_keyframes: {
     type: 'object',

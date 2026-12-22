@@ -132,6 +132,25 @@ function log(p: Pick<Project, 'dir'>): { list: Commit[]; byId: Map<string, Commi
 /** Every commit, oldest first (a new array; the commits in it are shared, never change one). */
 export const commits = (p: Project): Commit[] => log(p).list.slice();
 export const head = (p: Pick<Project, 'dir'>): Commit | null => log(p).list.at(-1) ?? null;
+/** The stretches of history since `base` that are not the caller's `own` commits, each as the versions it is between: a
+ * change worked out on `base` is refused when what it changes differs across one of them. */
+export function othersSince(p: Project, base: string, own: string[] = []): [from: string, to: string][] {
+  const { list } = log(p);
+  const mine = new Set(own);
+  const out: [string, string][] = [];
+  let from = base;
+  const at = list.findIndex((c) => c.id === base);
+  // a base that is no longer in the log has no stretch to follow: all of it is compared
+  for (let k = at + 1; at >= 0 && k < list.length; k++) {
+    if (!mine.has(list[k]!.id)) continue;
+    const before = list[k - 1]!.id;
+    if (before !== from) out.push([from, before]);
+    from = list[k]!.id;
+  }
+  const last = list.at(-1)?.id;
+  if (last && last !== from) out.push([from, last]);
+  return out;
+}
 export function get(p: Project, id: string): Commit {
   const { list, byId } = log(p);
   const c = byId.get(id) ?? list.find((x) => x.id.startsWith(id));

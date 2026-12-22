@@ -29,7 +29,16 @@ async function preview(t: TestContext, layers = STILL) {
   t.after(() => server.close());
   const browser = await launch('chromium');
   t.after(() => browser.close());
-  return openStudio(browser, base, { engine: 'chromium', project });
+  const studio = await openStudio(browser, base, { engine: 'chromium', project });
+  // the stage frame is there before its first picture is: a pixel read before is the window's
+  const frame = await studio.page.getByTestId('stage-zoomed').boundingBox();
+  assert.ok(frame);
+  const drawn = async () => {
+    const [r, g, b] = await pixelAt(studio.page, Math.round(frame.x + frame.width * 0.02), Math.round(frame.y + frame.height * 0.02));
+    return Math.hypot(r! - 0xed, g! - 0xf0, b! - 0xf5) < 6;
+  };
+  for (const until = Date.now() + 20_000; !(await drawn());) assert.ok(Date.now() < until, 'the stage draws its first frame');
+  return studio;
 }
 
 /** Holds actual load messages, so a write succeeds while the old picture remains on screen. */
@@ -333,12 +342,13 @@ test('the hover outline goes as playing starts and is on the element where it st
   const after = await agrees('outlined where it stopped, the pointer still');
   assert.ok(after.left > before.left + 5, 'the card moved while it played');
 
-  // a frame stepped under the still pointer
+  // scrubbed under the still pointer: Alt leaves a sideways wheel to time (wheel-scrub.ts)
   await page.keyboard.down('Alt');
-  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(10, 0);
   await page.keyboard.up('Alt');
   await page.waitForTimeout(400);
-  await agrees('outlined on the frame stepped to');
+  const scrubbed = await agrees('outlined on the frame scrubbed to');
+  assert.ok(scrubbed.left > after.left + 10, 'the frame was scrubbed');
   assert.deepEqual(errors, []);
 });
 
@@ -375,5 +385,55 @@ test('a camera drag right after another goes on from where that one left the pic
   await page.mouse.up();
   await page.waitForTimeout(1500);
   assert.ok(Math.abs((await cardSpan(page, frame, y))!.left - first.left + 80) < 4, 'and stay as drawn once written');
+  assert.deepEqual(errors, []);
+});
+
+test('an element dragged again before the timeline has read the first drag is written, not refused', { timeout: 90_000 }, async (t) => {
+  const { page, takeOps, errors } = await preview(t, '<Rect id="card" x={400} y={270} w={200} h={160} fill="#f0c020" />');
+  const frame = (await page.getByTestId('stage-zoomed').boundingBox())!;
+  const at = (x: number, y: number) => [Math.round(frame.x + (frame.width * x) / 960), Math.round(frame.y + (frame.height * y) / 540)] as const;
+  const row = at(0, 330)[1];
+  const left = async () => Math.round((await cardSpan(page, frame, row))!.left);
+  const [x, y] = at(350, 225); // off its middle, where the anchor's handle is
+  await page.mouse.click(x, y);
+  await page.getByTestId('transform-box').first().waitFor();
+  const first = await left();
+  // the rows are read late, as a long timeline's are: the second drag is pressed on those from before the first
+  // (in the page: the tab's own MOGA answers in a service worker, which a route here does not see)
+  await page.evaluate(() => {
+    const real = globalThis.fetch;
+    const held = { asked: 0, go: () => {} };
+    const open = new Promise<void>((done) => (held.go = done));
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/ops/timeline_rows')) {
+        held.asked++;
+        await open;
+      }
+      return real.call(globalThis, input, init);
+    };
+    Object.assign(globalThis, { heldRows: held });
+  });
+  const rows = (go: boolean) =>
+    page.evaluate((go) => {
+      const held = (globalThis as unknown as { heldRows: { asked: number; go(): void } }).heldRows;
+      if (go) held.go();
+      return held.asked;
+    }, go);
+  takeOps();
+  const drag = async (from: number) => {
+    await page.mouse.move(from, y);
+    await page.mouse.down();
+    await page.mouse.move(from + 30, y, { steps: 3 });
+    await page.mouse.move(from + 60, y, { steps: 3 });
+    await page.mouse.up();
+  };
+  await drag(x);
+  await drag(x + 60);
+  await page.waitForTimeout(1000);
+  assert.ok((await rows(true)) > 0, 'the rows were asked for and held');
+  await page.waitForTimeout(1500);
+  assert.equal(takeOps().transform_elements, 2);
+  assert.ok(Math.abs((await left()) - first - 120) < 4, `both drags are written: ${(await left()) - first}`);
   assert.deepEqual(errors, []);
 });

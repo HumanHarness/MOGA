@@ -4,13 +4,13 @@
 // time, against the version the timeline's rows were read at, and the stage keeps drawing it until it has loaded the
 // write. Design: docs/decisions/timeline.md §7.20, docs/decisions/studio.md#held-values.
 import { invert, type Mat, type Pt } from '../../core/preview-boxes.ts';
-import { rpc } from '../api';
 import { sampler, type NowStop } from './param-now';
 import type { Tokens } from '../../core/types.ts';
 import { refresh, tell, playhead } from '../store';
 import { here } from '../scope';
 import { held, picture, type Adapter } from './held-stage';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 
 /** One axis's keyframe at a square: its prop, its moment as the source writes it (from the element's start) and value. */
 export type AxisKey = { prop: string; at: number; value: number; insert?: boolean; stops?: NowStop[] };
@@ -74,7 +74,7 @@ export function pathHeld(d: PathDrag, show: (by: Pt) => void): Adapter {
     write: (v) => {
       const by = v as Pt;
       if (!by[0] && !by[1]) return Promise.resolve(true);
-      return rpc(
+      return writeOnRows(
         'transform_elements',
         {
           composition: d.composition,

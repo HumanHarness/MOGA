@@ -295,3 +295,52 @@ test('a refresh a newer one overtakes is done only once the newer has landed', a
   assert.deepEqual(order.sort(), ['edit', 'newer']);
   assert.equal((shown as () => { duration: number })().duration, 2);
 });
+
+test('an edit made before the rows are read again waits for the first, and names it as its own', async () => {
+  const sent: { name: string; input: any; answer(r: object | Error): void }[] = [];
+  const elsewhere: string[] = [];
+  let project = 'http://moga/p/one';
+  const call = (name: string, input: object) =>
+    new Promise((done, fail) => sent.push({ name, input, answer: (r) => (r instanceof Error ? fail(r) : done(r)) }));
+  const { writeOnRows } = run('own-writes.ts', {
+    perScope: (make: () => object) => {
+      const made = make();
+      return () => made;
+    },
+    here: () => ({}),
+    base: { of: () => () => project },
+    stillInProject: () => {
+      const at = project;
+      return () => at === project;
+    },
+    rpc: call,
+    rpcAt: (at: string, name: string, input: object) => (elsewhere.push(at), call(name, input)),
+  });
+  const tick = () => new Promise((done) => setImmediate(done));
+  // made in the module's own realm
+  const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
+  const drag = (base = 'v0') => writeOnRows('transform_elements', { composition: 'main', elements: ['card'], at: 0, base }, {});
+  void drag();
+  assert.equal(sent.length, 1, 'the first goes at once');
+  assert.equal(sent[0]!.input.own, undefined);
+  const second = drag();
+  await tick();
+  assert.equal(sent.length, 1, 'the second waits: the first has no version yet');
+  sent[0]!.answer({ elements: ['card'], version: 'v1' });
+  await tick();
+  assert.deepEqual(plain(sent[1]!.input), { composition: 'main', elements: ['card'], at: 0, base: 'v0', own: ['v1'] });
+  // one that is refused stops nothing after it, and has no version to name
+  const third = drag();
+  sent[1]!.answer(new Error('refused'));
+  await assert.rejects(second, /refused/);
+  await tick();
+  assert.deepEqual(plain(sent[2]!.input.own), ['v1']);
+  // the window opens another project while an edit waits: it is still the first one's
+  void drag();
+  project = 'http://moga/p/two';
+  sent[2]!.answer({ elements: ['card'], version: 'v3' });
+  await third;
+  await tick();
+  assert.deepEqual(plain(sent[3]!.input.own), ['v1', 'v3']);
+  assert.deepEqual(elsewhere, ['http://moga/p/one']);
+});

@@ -132,10 +132,10 @@ export function tsxTrimElements(ctx: Context, rel: string, i: TsxTimelineInput &
 }
 
 // A cut must take the layers the person picked. Changes elsewhere in the project leave this file's hash alone.
-function checkLayerBase(ctx: Context, rel: string, base?: string) {
+function checkLayerBase(ctx: Context, rel: string, base?: string, own?: string[]) {
   if (!base) return;
-  const head = history.head(ctx.project);
-  if (head && head.id !== base && history.get(ctx.project, base).tree[rel] !== head.tree[rel])
+  const file = (version: string) => history.get(ctx.project, version).tree[rel];
+  if (history.othersSince(ctx.project, base, own).some(([from, to]) => file(from) !== file(to)))
     throw coded('timeline/changed', { composition: rel }, `${rel} was changed since ${base}: read it again and redo the change`);
 }
 
@@ -143,8 +143,8 @@ function unlocked(el: TsxEl) {
   if (switchOf(el, 'locked')) throw coded('element/locked', { id: el.id }, `"${el.id}" is locked: unlock it first (set_layers locked false)`);
 }
 
-export function tsxSplitElement(ctx: Context, rel: string, i: { element: string; at: Time; base?: string }) {
-  checkLayerBase(ctx, rel, i.base);
+export function tsxSplitElement(ctx: Context, rel: string, i: { element: string; at: Time; base?: string; own?: string[] }) {
+  checkLayerBase(ctx, rel, i.base, i.own);
   const tree = apply(ctx, rel, (t) => {
     const f = findElement(t, i.element);
     if ('why' in f) throw refused(f);
@@ -161,9 +161,9 @@ export function tsxSplitElement(ctx: Context, rel: string, i: { element: string;
   return { elements: windows(tree, [f.path.join('/'), added.join('/')]), added: added.at(-1)! };
 }
 
-export function tsxDeleteElements(ctx: Context, rel: string, i: { elements: string[]; ripple?: boolean; cut?: boolean; base?: string }) {
+export function tsxDeleteElements(ctx: Context, rel: string, i: { elements: string[]; ripple?: boolean; cut?: boolean; base?: string; own?: string[] }) {
   if (i.ripple) throw new Error(`ripple ${TRACKS}`);
-  checkLayerBase(ctx, rel, i.base);
+  checkLayerBase(ctx, rel, i.base, i.own);
   const ids: string[] = [];
   apply(ctx, rel, (t) => {
     const paths: string[] = [];
@@ -189,7 +189,7 @@ export function tsxMoveKeyframes(ctx: Context, rel: string, i: { keys: Key[]; by
   return { keys: i.keys.length };
 }
 
-export function tsxDeleteKeyframes(ctx: Context, rel: string, i: { keys: Key[]; base?: string }) {
+export function tsxDeleteKeyframes(ctx: Context, rel: string, i: { keys: Key[]; base?: string; own?: string[] }) {
   apply(ctx, rel, (tree) => {
     // Resolve aliases before grouping so a node named both ways is edited only once.
     const resolve = (t: TsxTree) =>
@@ -201,8 +201,11 @@ export function tsxDeleteKeyframes(ctx: Context, rel: string, i: { keys: Key[]; 
     if (i.base !== undefined) {
       let unchanged = false;
       try {
-        const before = parseTsx(history.show(ctx.project, i.base, rel) as string);
-        unchanged = fpsOf(before) === fpsOf(tree) && JSON.stringify(resolve(before)) === JSON.stringify(keys);
+        const at = (version: string) => {
+          const t = parseTsx(history.show(ctx.project, version, rel) as string);
+          return JSON.stringify([fpsOf(t), resolve(t)]);
+        };
+        unchanged = history.othersSince(ctx.project, i.base, i.own).every(([from, to]) => at(from) === at(to));
       } catch {
         // The version or a selected node no longer resolves.
       }

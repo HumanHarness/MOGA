@@ -13,6 +13,7 @@ import { picksOf } from './feedback';
 import { clearHover } from './element-hover';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 import { magneticOn, trackOfElement } from './timeline-gaps';
 
 /** The element ids a delete would take out of the composition: the picked elements, or the nested composition picked. */
@@ -38,7 +39,7 @@ export async function deletePicked(how: { ripple?: boolean; cut?: boolean } = {}
   const current = stillInProject(w);
   let result;
   try {
-    result = await rpc(
+    result = await writeOnRows(
       'delete_elements',
       { composition: name, elements: ids, ...(how.cut ? { cut: true } : {}), ...(ripple ? { ripple } : {}), ...(r?.version ? { base: r.version } : {}) },
       w,
