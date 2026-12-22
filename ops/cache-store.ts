@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Effect, Semaphore } from 'effect';
-import { IN_USE_MS, leftBehind, renderFrameBudget } from './disk-budget.ts';
+import { IN_USE_MS, leftBehind, noteHeld, renderFrameBudget, within } from './disk-budget.ts';
 
 const permits = new Map<string, Semaphore.Semaphore>();
 /** The one permit of a folder: whoever publishes, sweeps or clears in it holds it. */
@@ -81,8 +81,9 @@ export function sweepFolder(dir: string, budget: number, o: { match?: (name: str
   return { bytes, removed, freed };
 }
 
-/** A cache folder of files named by their content (a frame's key, then `ext`): each made once, kept while there is room. */
-export function cacheFolder(dir: string, budget: () => number, ext = '') {
+/** A cache folder of files named by their content (a frame's key, then `ext`): each made once, kept while there is room.
+ * `held` hears what it holds after each settle (disk-budget.ts noteHeld, for the caches' total). */
+export function cacheFolder(dir: string, budget: () => number, ext = '', held?: (bytes: number) => void) {
   const at = path.resolve(dir);
   const locked = <A, E>(e: Effect.Effect<A, E>) => permitOf(at).withPermit(e);
   const fileOf = (key: string) => path.join(at, key + ext);
@@ -104,7 +105,11 @@ export function cacheFolder(dir: string, budget: () => number, ext = '') {
     /** Publishes `key` whole with `bytes`; `then` once it is. */
     put: (key: string, bytes: Buffer, then?: () => void) => Effect.runPromise(publish(fileOf(key), (tmp) => fs.writeFileSync(tmp, bytes))).then(() => then?.()),
     /** Sweeps the folder down to 80 % of its budget once past it; what it holds after and what went. */
-    settle: () => Effect.runPromise(locked(Effect.sync(() => sweepFolder(at, budget(), { low: 0.8 })))),
+    settle: () =>
+      Effect.runPromise(locked(Effect.sync(() => sweepFolder(at, budget(), { low: 0.8 })))).then((r) => {
+        held?.(r.bytes);
+        return r;
+      }),
     /** Removes everything not in use (`dry`: only says what would go); bytes and files that went. */
     clear: (dry = false) =>
       Effect.runPromise(
@@ -122,5 +127,13 @@ export function cacheFolder(dir: string, budget: () => number, ext = '') {
 
 /** Where a project's renders and previews keep the frames they painted. */
 export const frameCacheDir = (projectDir: string) => path.join(projectDir, 'out', 'cache', 'frames');
-/** A project's frame cache, within renderFrameBudget. */
-export const frameCache = (projectDir: string, ext = '') => cacheFolder(frameCacheDir(projectDir), () => renderFrameBudget(projectDir), ext);
+/** A project's frame cache, within renderFrameBudget and what the caches' total leaves it. */
+export function frameCache(projectDir: string, ext = '') {
+  const out = path.join(projectDir, 'out');
+  return cacheFolder(
+    frameCacheDir(projectDir),
+    () => within(out, 'frames', renderFrameBudget(projectDir)),
+    ext,
+    (bytes) => noteHeld(out, 'frames', bytes),
+  );
+}

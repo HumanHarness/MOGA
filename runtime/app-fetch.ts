@@ -26,11 +26,13 @@ export function askApp(url: string, init?: { headers?: Record<string, string> })
   });
 }
 
-/** The app's answer: its status and the bytes as base64. */
-export function answered(m: { id: number; status: number; data?: string }) {
+/** The app's answer: its status, the headers a range read needs (content-range, content-type), and the bytes as
+ * base64. A reader that asks a range (mediabunny's UrlSource, the engine page's clips) learns the file's size from
+ * content-range. */
+export function answered(m: { id: number; status: number; data?: string; headers?: Record<string, string> }) {
   const ok = waiting.get(m.id);
   if (!ok) return;
   waiting.delete(m.id);
   const body = m.data ? Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0)) : null;
-  ok(new Response(body, { status: m.status }));
+  ok(new Response(body, { status: m.status, ...(m.headers ? { headers: m.headers } : {}) }));
 }

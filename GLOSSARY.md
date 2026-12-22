@@ -22,7 +22,7 @@ A video with its own size, frame rate, length and elements, written as one TSX f
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Nesting elements** (预合成):
-Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
+Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose. In a track composition the same operation nests clips (嵌套为轨道合成): the picked clips, from one track or several, move into a new track composition on tracks of their own track's id, and one clip of it takes their place, as Resolve's compound clip and Premiere's nest.
 _Avoid_: precomp (the result is a composition), grouping
 
 **Composition instance**:
@@ -58,6 +58,22 @@ _Avoid_: footage layer, clip
 **Own sound**:
 The sound a video element's file carries, played with it in the Studio and in renders (原声): from where its footage plays, for as long as it shows, at its `volume` (keyframed as a volume curve), silent with `muted`. Never added again as an audio element.
 _Avoid_: original audio, linked audio, embedded track; 视频音频
+
+**Loudness**:
+How loud a mix sounds over its length, in LUFS (ITU-R BS.1770, EBU R128): what platforms normalize to, unlike peak level. A composition is brought to a target with normalize_loudness, which writes a gain and a true-peak ceiling on it ([decision](docs/decisions/media.md#loudness)).
+_Avoid_: volume (that is one sound's level); 音量 for this sense, use 响度
+
+**Master**:
+What is done to a composition's whole mix after its sounds are mixed: the loudness gain, then the true-peak limiter. Heard the same in the preview and the export.
+_Avoid_: master bus, mastering chain
+
+**Sound effect**:
+A node inside an audio element or a video element that changes its sound: noise reduction, a high-pass, an EQ band, a compressor, a gate, a de-esser, de-hum, a limiter or a reverb, run in order before its volume ([decision](docs/decisions/media.md#sound-effects)). Not a sound file of a sound effect (a whoosh), which is an audio element.
+_Avoid_: plugin, insert, filter (for the whole set); 音效 for this sense, use 音频效果
+
+**Ducking**:
+Music lowered while someone speaks, written as keys into the music's own volume by duck_music, its volume from before kept in duckedFrom ([decision](docs/decisions/media.md#ducking)).
+_Avoid_: sidechain (nothing listens while it plays), auto-volume; 闪避
 
 **Audio element**:
 An element that plays music, a voice-over or a sound effect.
@@ -108,7 +124,7 @@ A curve from a chosen point that follows a vector field's direction at one insta
 _Avoid_: particle trail, motion path
 
 **Shader file** (着色器文件):
-A filter written once as a TSX file and imported wherever it is used: its `params`, and one `<Shader>` whose GLSL reads the layer's picture (`uIn`). Placed in a layer after its `<Draw>` (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), it is an effect node whose values are its parameters, keyframed like any other. MOGA's presets (`engine/library/shaders/`) are shader files ([decision](docs/decisions/nodes.md#node-catalogue)).
+A filter written once as a TSX file and imported wherever it is used: its `params`, and one `<Shader>` whose GLSL reads the layer's picture (`uIn`). Placed in a layer after its `<Draw>` (`<Vignette id="v" in={ref("draw")} amount={0.4} />`), it is an effect node whose values are its parameters, keyframed like any other. One that takes several passes holds **steps** (`<Step>`), each drawn into a picture that later ones read. MOGA's presets (`engine/library/shaders/`) are shader files ([decision](docs/decisions/nodes.md#node-catalogue)).
 _Avoid_: shader preset node, built-in shader (for these)
 
 **Layer group** (图层组):
@@ -149,6 +165,10 @@ _Avoid_: media bundle, asset pack, stock pack, sound pack (in code; 音效包 in
 **Source package**:
 A package of components written in the engine's format (`.tsx`, with what they read), kept whole in a project's `packages/<name>/`, recorded in `moga.json` `packages` under its name and imported by name from a composition (`import Card from '@moga/callouts/arrow-note.tsx'`). MOGA 1.0's official packs are source packages; their 0.x bundles stay for projects the stage still draws.
 _Avoid_: TSX pack, engine pack, library (a source package is a pinned copy, never fetched again)
+
+**Layer package** (图层包; 图层 or 片段 in the Marketplace):
+A source package holding one layer as it was made: its nodes, its length and keyframes, the layers it reads (a parent, a mask, a control) and the pictures, colour looks, video and sound it uses. Placing it puts that layer into a composition at a time, playing as it did where it was made. What the Marketplace shares in place of 0.x components ([decision](docs/decisions/hub.md#shared-layers)).
+_Avoid_: component (for a shared layer), clip package, layer preset (a preset is a layer's nodes without its placement or time)
 
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
@@ -290,6 +310,10 @@ _Avoid_: cover (MOGA's cover is the card picture it draws itself), still (a stil
 A media file whose bytes are on one device only and named by the project everywhere, with the reason on its entry: still uploading, the device offline, the space full, or kept off the cloud on purpose. Every copy shows it so; it is never a missing file.
 _Avoid_: half-synced, partial sync, missing (for this)
 
+**Kept value** (保留的值):
+A value the room replaced whole with a change made without it (two devices set it at once, or one came back from offline over the other's), kept in the room's storage for 30 days, at most 50 (1 MiB in all), so it can be put back from any device, after a restart or on a new copy (`live_sync_status` lists them under `kept`; `live_sync_restore`). A keyframe curve put back brings only its own stretches, over the other side's only where the two clash. Putting one back replaces a value in turn, which the room keeps the same way.
+_Avoid_: conflict copy, backup, version (a version is a commit)
+
 **Reservation**:
 Room in a space taken for one upload before its first chunk is sent: the whole file's size, counted in the quota until the room links the file or the reservation lapses (a day without a chunk). An upload that does not fit is refused before it starts.
 _Avoid_: hold, lock, quota check (for this)
@@ -334,6 +358,14 @@ _Avoid_: viewport
 The point in the world or element that a two-node camera looks at as it moves (After Effects' point of interest). A one-node camera uses manual rotation or follows its motion path (`orient="path"`).
 _Avoid_: point of interest, aim, look-at
 
+**Focus target** (对焦目标):
+The layer a camera keeps in focus (`focusOn`): its distance along that camera's own view axis, every frame, as it moves; it never turns or moves the camera. A camera has a focus target or a focus distance (`focusDistance`, px), never both. While it follows a target, a distance it had (keyed or worked out too) is parked whole in the file and comes back when the target is cleared ([decision](docs/decisions/camera.md#4b-picking-a-focus-target-issue-2001)).
+_Avoid_: camera target (where it looks), focus point, link focus
+
+**Camera follow** (跟随):
+A camera's eye carried after a layer by a spring the engine works out at every frame (`follow`, `followSpring` by bounce and duration), its own place then an offset from that layer. Not where it looks (its target) and not where it is sharp (its focus); never a path baked into keys ([decision](docs/decisions/camera.md#4c-following-a-layer-with-a-spring-issue-627)).
+_Avoid_: tracking, chase cam, baked follow, parent (a parent carries without lag)
+
 **Null**:
 A layer that is never drawn: a transform for others to be parented to, and controls for others to read. The usual camera rig is a camera parented to a null that turns.
 _Avoid_: dummy, empty, controller
@@ -356,6 +388,22 @@ _Avoid_: link, attach
 **Depth space**:
 A composition whose camera has a lens: every element stays flat but is drawn in perspective at its z (higher is nearer), the nearer over the farther whatever the element order, and blurred by how far it is from the focus. Z is a prop like any other, so an element moves from the back to the front with keyframes.
 _Avoid_: 3D layer, layer stack, z-order, track order
+
+**Axis handle** (轴向手柄):
+One of the three arrows the preview draws from the anchor of an element in depth picked alone, along X, Y or Z of the space it is in; dragging one moves the element along that axis only, written as a change of its own x, y and z ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: gizmo, manipulator, axis tool
+
+**Rotation ring** (旋转环):
+One of the three rings the preview draws around an element in depth picked alone, about X, Y or Z, centred on the point it turns about; dragging one turns the element about that axis only, written as a change of its own rotateX, rotateY and rotate ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: rotate gizmo, trackball, arcball
+
+**Viewpoint** (视角):
+Where the preview shows a depth space from while editing: the camera filming (what renders), or the front, left, top or a free one of the Studio's own, from which every camera is drawn as its frustum and path. A viewpoint is never saved in the project nor rendered; the camera tools move it without writing anything ([decision](docs/decisions/camera.md), section 10).
+_Avoid_: custom view, 3D view, edit camera
+
+**World axes / local axes** (世界轴 / 本地轴):
+Which X, Y and Z the axis handles and rotation rings follow, chosen in the preview's tools menu: world axes are those of the space the element is in, local ones its own, turned and mirrored with it and with what it follows.
+_Avoid_: global, object space, coordinate mode
 
 **Card**:
 An element and the elements put on it (their `card` names it): they travel, turn, scale and fade with it as one plane, each keeping its place on it, and are drawn in its depth in element order, so a card of several parts (a background, a title, an icon) turns whole without a part slipping behind its own background.
@@ -389,9 +437,17 @@ _Avoid_: link, track lock (that stops edits)
 A way of editing a track composition in the Studio where track 1 holds only shots end to end and every edit to it ripples. The document still keeps absolute times.
 _Avoid_: magnetic timeline, primary storyline
 
+**Clip halves** (片段上下半区):
+On a track composition in the Studio, a clip's upper and lower half, each a different drag, as Avid's Smart Tool: the upper half moves it over what it lands on (overwrite) and trims it alone at its edges, the lower half takes it out and inserts it, closing the gap it leaves, and ripples at its edges ([decision](docs/decisions/timeline.md#halves)).
+_Avoid_: smart tool, zones, segment mode
+
 **Layer composition** (图层合成) and **track composition** (轨道合成):
 The two kinds of composition the timeline shows ([decision](docs/decisions/timeline.md#kinds)): a layer composition (the default) has one row per element in element order, as After Effects; a track composition (`timeline: "tracks"`) puts elements on numbered tracks, as Premiere and CapCut.
 _Avoid_: AE mode, NLE mode
+
+**Clip** (片段):
+One item on a track of a track composition: a video, picture, sound, text or nested composition placed on a numbered track for a stretch of time. It is what a layer is in a layer composition, called by the word the timeline shows it as; search, @ and the Studio say 片段 for it there and 图层 elsewhere, and 图层/片段 where both can come up.
+_Avoid_: element (the TSX word, nodes included), 素材 (imported media), segment
 
 **Layer row** (图层行):
 The row a layer has to itself in a layer composition's timeline. Folding its layer group hides the row while the layer keeps its place in the composition.
@@ -437,22 +493,38 @@ _Avoid_: property row, sub-row, channel
 The chip in a layer's timeline row header that counts how many of its values have keyframes; pressed, it opens only those values' keyframe rows (After Effects' U).
 _Avoid_: badge, keyframe count
 
+**Clip stills** (片段缩略帧):
+The stills drawn along a video clip's bar on the timeline, one per slot about as wide as a still at the lane's height, flat colour until they come. Each slot shows a time of its file's ladder: a key frame of the file (a frame its decoder makes alone, not an animation's keyframe) near a point of a grid that doubles per zoom level, else that point, so a zoom or a scroll shows stills already made ([decision](docs/decisions/timeline.md#stills)). Made in the background as `later` work and kept in `out/strips/`.
+_Avoid_: thumbnails, filmstrip, poster frames
+
 ### Motion and look
 
 **Working colour space**:
-The space the engine uses for effects and the finished frame, and for blending by default, is linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
+The space the engine uses for effects and the finished frame, and for blending by default, is linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)). A project with a colour configuration chooses another linear one from it (ACEScg, say): the engine then composites, grades and blends on that space's primaries ([decision](docs/decisions/colour.md#project-colour)).
 _Avoid_: colour profile, gamut (for the space itself), HDR mode
 
 **Blending colour space**:
 The space in which a composition combines layers. `blend="linear"` uses the working colour space. `blend="srgb"` uses the extended sRGB curve. A composition inherits this choice when nested and defaults to linear light on its own. A layer's blend mode (normal, multiply, screen or add) selects the operation in that space ([decision](docs/decisions/colour.md#blending)).
 
 **Colour configuration** (色彩配置):
-An OpenColorIO config (`.ocio`) with the LUTs it names, kept and read as one bundle: its colour spaces, roles, displays and views. MOGA reads it only inside its own folder and evaluates a defined subset of its transforms; its fingerprint follows every byte it uses. MOGA's built-in colour stays the default ([decision](docs/decisions/colour.md#ocio)).
+An OpenColorIO config (`.ocio`) with the LUTs it names, kept and read as one bundle: its colour spaces, roles, displays and views. MOGA reads it only inside its own folder and evaluates a defined subset of its transforms; its fingerprint follows every byte it uses. MOGA's built-in colour stays the default. A project that chooses one keeps its own copy under `media/colour/`, so it travels with the project ([decision](docs/decisions/colour.md#ocio)).
 _Avoid_: OCIO profile, colour profile, LUT pack
 
+**Monitor view** (监看视图):
+The display and view of the project's colour configuration that this computer's preview shows, with a bypass that shows MOGA's own output for a while. It belongs to the device: it is never written into the project and never changes a render, still or cover ([decision](docs/decisions/colour.md#views)).
+_Avoid_: viewer LUT, preview LUT, display LUT
+
+**Delivery view** (交付视图):
+The display and view of the project's colour configuration that renders, stills, `look` and covers are drawn through, once, after compositing; kept in moga.json so every computer delivers the same. Without one, a film is MOGA's own output. It must end in code values for an SDR or HDR screen, written as the render's colour ([decision](docs/decisions/colour.md#views)).
+_Avoid_: output LUT, ODT, export LUT, output transform (for the project's choice)
+
 **Colour interpretation** (色彩解读):
-What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file. A video or picture layer inherits this preset by default. It can choose another preset, disable Log or vary its strength. Original colours follow the file’s tags, with sRGB as the fallback ([decision](docs/decisions/colour.md#camera-log)).
+What a media file was recorded in when its own colour tags do not say: one camera Log curve with one camera gamut (S-Log3 / S-Gamut3.Cine, LogC4 / ARRI Wide Gamut 4), saved by a stable id with the file. A video or picture layer inherits this preset by default. It can choose another preset, disable Log or vary its strength. Original colours follow the file’s tags, with sRGB as the fallback ([decision](docs/decisions/colour.md#camera-log)). In a project with a colour configuration it can instead be one of the config's colour spaces, saved as `ocio:<space>`; the camera the file's metadata named when it came in is kept beside the choice ([decision](docs/decisions/colour.md#input-space)).
 _Avoid_: LUT (a look on top, not what the file is), input transform, IDT, colour profile, interpret footage
+
+**Colour space transform** (CST, 色彩空间转换):
+A fixed node of a video or picture layer, after its Log node: the layer's picture read as one space (`cstSource`) and converted to another (`cstTarget`), each the working space, a camera's Log codes or a space of the project's colour configuration, then back into the working space; its strength mixes the two pictures as light. It changes one placement, never the file's colour interpretation, which says what the file is; a camera source has the Log node decode the file's codes as that camera, so they are decoded once ([decision](docs/decisions/colour.md#layer-cst)).
+_Avoid_: input override (the Log node's job), LUT, interpretation
 
 **Motion preset**:
 A named move an element makes (rise, chars-in, press), with a role: enter, exit, emphasis, hold or progress.
@@ -508,6 +580,14 @@ _Avoid_: envelope, automation
 **Param**:
 A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that. A component's props are params too (`attr:<name>`, declared in its `schema.json`, `title` the name a person reads, `x-moga-group` the visible part of the picture it changes, such as 标题 or 注释; a component with more than 6 groups every one, and the params without a group form one group). Either kind is one of five: number, color, boolean, text, choice. In an element's own tab the Studio lists them under the tabs, and the moments any of them has a keyframe at are its keyframes A, B, C, each a press away there and on the play bar; a value set at one sets that keyframe (`set_param`). The agent and a person edit the same keyframes, and each sees the other's changes.
 _Avoid_: uniform, variable
+
+**Steady element**:
+An element at the top of a composition that draws the same at every frame it is drawn in: nothing in it reads time (no keyframes, no expression of `t`, no clip, page, particles or shader) or another element's place or size, and it is laid over the frame with plain alpha. It is sampled once and drawn into a layer of its own that the layer cache keeps ([decision](docs/decisions/media.md#layer-cache)).
+_Avoid_: held element, static element
+
+**Layer cache**:
+The steady elements' layers a renderer keeps on the GPU between frames, named by what their pixels depend on, and laid down again while the element is drawn; below the frame cache in the memory ledger ([decision](docs/decisions/media.md#layer-cache)).
+_Avoid_: held layers, layer memo
 
 **Held value**:
 A value a person is still moving (a slider or number dragged, a colour dragged, a keyframe slid along the play bar, a field typed in): shown at once in its row and on the stage, never written; it is written once, as one change, when the hand lets go ([decision](docs/decisions/studio.md#held-values)).
@@ -594,8 +674,40 @@ _Avoid_: frame, 画面框, safe area (a guide inside the bounds)
 One thing MOGA can do, reachable the same way from the command line, an agent and the Studio.
 _Avoid_: tool (for this), command, endpoint, API
 
+**Account** (资源账本):
+What lends one kind of a device's resources (memory, cores, video memory, the hardware decoder, cache disk) to the parts of MOGA that use them, so none sizes itself from the whole machine ([decision](docs/decisions/resources.md#accounts)).
+_Avoid_: budget (one account's size), pool (one account's form), scheduler
+
+**Priority class** (优先级):
+How urgently a piece of work needs what it takes: `now`, `ahead`, `asked`, `later` or `upkeep`. A higher class may make a lower one give back, never the other way round ([decision](docs/decisions/resources.md#classes)).
+_Avoid_: priority number, QoS (the system's own setting)
+
+**Generation** (代次):
+A count that rises with every change that can change a pixel of a composition's frames: an edit, an undo, a switch of composition, a replaced media file, a tuned page. An ask for a decoded frame, a page or a bake carries it and the answer repeats it, so an answer for an older one is dropped ([proposal](docs/decisions/frame-supply.md#frames)).
+_Avoid_: version (a saved state of a project), revision, epoch (one reader's own count)
+
+**Exact frame** (完整帧):
+A frame every part of which (footage, pages, layers) answered for the current generation and this frame. Only an exact frame is kept in memory or on disk, or written by an export ([proposal](docs/decisions/frame-supply.md#frames)).
+_Avoid_: complete frame, final frame, clean frame
+
+**Frame quality** (帧质量):
+Who a frame was drawn for (a preview or an export), the size it was drawn at, and every preview setting that changes a pixel (motion blur level, a proxy in place of the footage). It is part of the name a frame is kept under; an export reads only an export's ([proposal](docs/decisions/frame-supply.md#quality)).
+_Avoid_: resolution (one part of it), draft, LOD
+
+**Playhead window** (播放头窗口):
+The span of frames around the playhead that pre-decode, page asks, disk reads and the filling of the cache all follow: forward while playing, outward both ways while resting ([proposal](docs/decisions/frame-supply.md#window)).
+_Avoid_: lookahead buffer, prefetch range, viewport (the canvas's own)
+
 **Extension** (扩展):
 A contribution that gives a person or agent another way to work in MOGA, such as a control or a skill.
+
+**Extension manifest** (扩展清单):
+The file that says what an extension is, which MOGA versions it works with, what it contributes and which grants it asks for ([proposal](docs/decisions/tool-panels.md#extensions)).
+_Avoid_: plugin.json, package manifest (that describes a package's files)
+
+**Grant** (授权):
+What a person lets one extension do in one project. It is kept on their computer and ends when the extension is disabled or removed ([proposal](docs/decisions/tool-panels.md#extensions)).
+_Avoid_: permission (for the stored answer), scope, capability
 
 **Control console** (控制台):
 A set of controls recorded together on one playback clock. Each output parameter has its own keyframe track and can be recorded again independently.
@@ -649,6 +761,10 @@ _Avoid_: prompt, recipe
 **Guide**:
 A skill (front matter `kind: guide`) on how to make a kind of film (3D, an explainer, a promo…), listed to the agent on every turn so it reads the ones that fit before building, without being asked.
 _Avoid_: handbook, craft, playbook
+
+**Tour**:
+A walk through part of the Studio an agent writes on the spot for what a person asked (`show_in_studio { tour }`): each step lights one control by its testID and says what it is for, played by the same pointer and cards as the onboarding; `studio_map` lists what it can point at, from the Studio's map (`studio/onboarding/features.yml`).
+_Avoid_: guide (that is a skill), walkthrough, Driver.js tour
 
 **Render**:
 Painting a composition's frames into a video file.

@@ -19,16 +19,13 @@ import { aspect, Offer } from './export-offer';
 import { CloudAction, cloudLine } from './export-cloud';
 import {
   clearFinished,
-  exportVia,
   formatOf,
   isTsx,
-  moreItems,
   openExport,
   openFrameExport,
   openLayerExport,
   patch,
   pct,
-  picked,
   pickedLayer,
   queue,
   renderNow,
@@ -39,6 +36,7 @@ import {
   type Entry,
 } from './export';
 import { exportFile, files, KIND, retryFrame, type FileEntry } from './export-files';
+import { exportVia, moreItems, picked } from './export-menu';
 import { framesOf } from './export-frame';
 
 /** The Exports panel: its top row renders the composition on screen (渲染当前合成, the menu half every other way
@@ -304,12 +302,20 @@ function Row(props: { e: Entry }) {
     const x = e();
     return [
       [tr('export.detail_what'), [x.title, x.part, x.lang ?? tr('export.source_lang')].join(' · ')],
-      [
-        tr('export.detail_picture'),
-        [`${x.width}×${x.height}`, `${x.fps} fps`, tr('export.frames', { n: x.frames }), x.quality === 'draft' ? tr('export.draft') : tr('export.final')].join(
-          ' · ',
-        ),
-      ],
+      // a sound by itself has no picture
+      ...(x.soundInput
+        ? []
+        : [
+            [
+              tr('export.detail_picture'),
+              [
+                `${x.width}×${x.height}`,
+                `${x.fps} fps`,
+                tr('export.frames', { n: x.frames }),
+                x.quality === 'draft' ? tr('export.draft') : tr('export.final'),
+              ].join(' · '),
+            ],
+          ]),
       [tr('export.detail_encoding'), x.encoding],
       [
         tr('export.detail_time'),

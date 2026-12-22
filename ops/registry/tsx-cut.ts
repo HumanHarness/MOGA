@@ -3,22 +3,23 @@
 // source taken out in one step (cut). core/tsx-cut.ts and core/quiet.ts do the work. Part of the operation registry (DP6).
 import fs from 'node:fs';
 import path from 'node:path';
-import { levelAt, levelsOf, quietLevel, quietRanges } from '../../core/quiet.ts';
+import { levelAt, quietLevel, quietRanges } from '../../core/quiet.ts';
 import { cutSource, sourceOf, type SourceRange } from '../../core/tsx-cut.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { clipOf, fpsOf, isTrackTree } from '../../core/tsx-tracks.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
 import type { Context } from '../context.ts';
-import { samplesOf } from '../media-read.ts';
+import { levelsFrom } from '../peaks.ts';
+import { ensurePeaks } from '../waveform.ts';
 import type { Operation } from '../operation.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { tsxOf } from './tsx-read.ts';
 import { checked } from './tsx-ops.ts';
+import { refused } from '../../core/error-code.ts';
 
 const COMPOSITION = { type: 'string', description: 'The track composition (compositions/<name>.tsx), by name' };
 const CLIP = { type: 'string', description: 'The clip, by id (<track>/<id> when two tracks hold that id)' };
-/** The sound is read at this rate and its level taken over windows of this many seconds. */
-const RATE = 8000;
+/** The level is taken over windows of this many seconds: two of the finest bins of a file's peaks (ops/waveform.ts). */
 const WINDOW = 0.02;
 
 /** The composition's file and tree, refused unless it is a track composition written in TSX. */
@@ -34,9 +35,9 @@ function trackFile(ctx: Context, i: { composition: string }, op: string): { rel:
 function played(ctx: Context, tree: TsxTree, name: string) {
   const { clip } = clipOf(tree, name);
   const f = findElement(tree, `${tree.root[0]!.id}/${clip.track}/${clip.id}`);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   const src = sourceOf(f.el);
-  if ('why' in src) throw new Error(src.why);
+  if ('why' in src) throw refused(src);
   const file = path.join(ctx.project.dir, src.file);
   if (!fs.existsSync(file)) throw new Error(`${src.file}, which \`${clip.id}\` plays, is not in the project`);
   const seconds = ((clip.to - clip.from) / fpsOf(tree)) * src.speed;
@@ -114,9 +115,10 @@ export const TRACK_CUT_OPERATIONS: Operation[] = [
       const p = played(ctx, tree, i.clip);
       const [min, pad] = [i.min ?? 0.5, i.pad ?? 0.1];
       if (!(min >= 0) || !(pad >= 0)) throw new Error('min and pad are seconds, 0 or more');
-      const pcm = await samplesOf(p.file, { rate: RATE, channels: 1, from: p.src.offset, seconds: p.seconds });
-      if (!pcm.length) throw new Error(`${p.src.file} has no sound where \`${p.clip.id}\` plays it`);
-      const levels = levelsOf(pcm, Math.round(RATE * WINDOW));
+      // the file's peaks, kept for the timeline's waveform too (ops/waveform.ts)
+      const peaks = await ensurePeaks(ctx.project.dir, p.file, 'asked');
+      const levels = peaks ? levelsFrom(peaks, p.src.offset, p.seconds, WINDOW) : new Float32Array(0);
+      if (!levels.length) throw new Error(`${p.src.file} has no sound where \`${p.clip.id}\` plays it`);
       const [noise, speech] = [levelAt(levels, 0.1), levelAt(levels, 0.9)];
       const o = { window: WINDOW, level: i.level ?? quietLevel(noise, speech), min, pad };
       const quiet = quietRanges(levels, o).map((r) => ({ from: +(p.src.offset + r.from).toFixed(3), to: +(p.src.offset + r.to).toFixed(3) }));

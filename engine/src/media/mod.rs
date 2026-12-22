@@ -45,6 +45,7 @@ mod craft;
     not(target_os = "android")
 ))]
 pub mod ffmpeg;
+mod inputs;
 #[cfg(all(
     feature = "libav",
     not(target_arch = "wasm32"),
@@ -70,6 +71,13 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl Error {
+    /// Whether the decode was given up ([`CANCELLED`]) rather than failed: the decoder is as good as before.
+    pub(crate) fn cancelled(&self) -> bool {
+        self.0.contains(CANCELLED)
+    }
+}
 
 pub(crate) fn err(s: impl Into<String>) -> Error {
     Error(s.into())
@@ -216,6 +224,9 @@ pub struct Picture {
     /// Every pixel's alpha is full, as its decoder knows (a frame from Y′CbCr without an alpha plane): then
     /// [`Picture::premultiplied`] need not look. False when it may not be, and it is looked at.
     pub opaque: bool,
+    /// Its bytes in the preview's memory ledger, while a video reader holds it or anything after it does
+    /// ([`crate::memory`]).
+    pub charge: Option<crate::memory::Charge>,
 }
 
 /// Pixel buffers kept for reuse: a 4K frame is 33 MB, and fresh memory costs a page fault per page as it is first
@@ -297,6 +308,7 @@ impl Picture {
             #[cfg(not(target_arch = "wasm32"))]
             staged: None,
             opaque: false,
+            charge: None,
         }
     }
 
@@ -417,6 +429,19 @@ pub struct Timing {
     pub end: f64,
 }
 
+impl Timing {
+    /// Frames a second, on average over the clip (30 when it cannot say).
+    pub fn rate(&self) -> f64 {
+        let n = self.times.len() as f64;
+        let span = self.end - self.times.first().copied().unwrap_or(0.0);
+        if n > 0.0 && span > 0.0 {
+            n / span
+        } else {
+            30.0
+        }
+    }
+}
+
 /// One open video clip, decoded by a platform's own decoder.
 pub trait Decoder {
     fn timing(&self) -> &Timing;
@@ -426,6 +451,12 @@ pub trait Decoder {
     /// goes to ffmpeg).
     fn backend(&self) -> Option<&'static str> {
         None
+    }
+    /// Whether a frame the playhead jumped away from is given up mid-decode. So for a decoder on the CPU, where it holds
+    /// up the frame jumped to for hundreds of milliseconds. Hardware finishes it soon, and a jump back into the same
+    /// group of pictures goes on from there: giving it up made such a jump slower (BEAR-PC, two 4K H.264 clips).
+    fn gives_up_on_jumps(&self) -> bool {
+        false
     }
     /// Frame `index` (in presentation order) of the clip. Asked in increasing order it decodes forward; asked for
     /// one behind, or far ahead, it seeks.
@@ -443,7 +474,7 @@ pub trait Decoder {
     }
 }
 
-/// What a decoder answers when its reader went while it decoded ([`Decoder::cancel_with`]).
+/// What a decoder answers when its reader went, or its playhead jumped away, while it decoded ([`Decoder::cancel_with`]).
 pub const CANCELLED: &str = "no longer wanted";
 
 /// A backend's copy of the flag [`Decoder::cancel_with`] hands it, checked between the frames it decodes forward.
@@ -647,6 +678,41 @@ pub fn still_frames(timing: &Timing, rate: Rate) -> Vec<usize> {
 
 /// The frame times and end of a clip from its samples' presentation times and durations, in any order: sorted, the
 /// last one lasting as long as its own duration, or as the gap before it when it has none.
+/// The planes a camera Log clip decoded by FFmpeg (the `ffmpeg` and `libav` backends) is handed on in, from its pixel
+/// format's name: Y′CbCr as recorded, its own range and sampling, which the renderer reads as code values
+/// (yuv::Planes::reading). 16 bits for a clip deeper than 8, whose samples swscale shifts into the top bits; an 8-bit
+/// clip stays 8-bit (NV12, NV16 or NV24), because swscale widens 8-bit 4:2:0 to 16 bits by repeating its bits
+/// (v·257, 4:2:2 and 4:4:4 by a shift), which read in 8-bit steps of 256 put chroma half a code off its centre: a
+/// tint on every neutral grey, grown by the Log curve.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn log_planes(
+    pix: &str,
+    even: bool,
+    matrix: YuvMatrix,
+    full_range: bool,
+) -> crate::yuv::Packed {
+    use crate::yuv::{Chroma, Packed, Planes, Sampling};
+    let sampling = if pix.contains("444") {
+        Sampling::S444
+    } else if pix.contains("422") && even {
+        Sampling::S422
+    } else {
+        Sampling::S420
+    };
+    Packed {
+        planes: Planes {
+            matrix,
+            // deeper formats are named for their byte order (yuv420p10le, p010le); 8-bit ones are not
+            sixteen: pix.ends_with("le") || pix.ends_with("be"),
+            full_range,
+            chroma: Chroma::Linear,
+            codes: false,
+        },
+        sampling,
+        alpha: false,
+    }
+}
+
 /// What a backend read from a file once without decoding it (its frames' times, a sample table), kept for the process
 /// and shared by every clip that opens the file again while it is unchanged (the same length and modification time).
 /// A preview opens a file once per element that shows it: eight tracks cutting between four 4K files opened them 104
@@ -724,8 +790,10 @@ pub enum Pace {
 /// How many frames are asked for ahead of the one drawn: the stage reads up to 6 at once.
 pub const AHEAD: usize = 6;
 
-/// The most bytes of frames the clips playing hold read ahead, shared among them.
-pub const AHEAD_BYTES: usize = 1 << 30;
+/// Frames of a clip the last draws still hold beside the one it shows: the painter keeps the picture drawn before
+/// (`Painter::held`), and the renderer a texture's source picture until it is replaced. They count in the ledger, so a
+/// reader's share leaves room for them: without, 16 tracks of 4K went 25-30 % past the budget (BEAR-PC).
+pub(super) const HELD_BY_DRAWS: usize = 2;
 
 /// A clip coming into view in real time shows a frame from the one it came in at for this many frames; past them (a
 /// jump), from the one drawn. As far as a native reader decodes forward rather than seek (ahead.rs `FORWARD`).
@@ -881,6 +949,19 @@ struct Clip {
     drawn: u64,
     /// in a real-time preview, the frame it came into view at while none from there is back yet
     entering: Option<usize>,
+    /// the frame it showed at its last draw, and since when it has shown it ([`Steadiness`])
+    showing: Option<(usize, crate::clock::Instant)>,
+}
+
+/// How steadily the clips drawn moved, for a bench (`moga-play`): the longest a clip in view held one picture, and how
+/// far each clip moved from one picture to the next, in its source frames. A preview that keeps up moves 1 at a
+/// time; one dropping frames evenly moves by a steady 2 or 3; one holding a picture until its decoder catches up
+/// holds long and then moves far.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Steadiness {
+    pub longest_hold_ms: f64,
+    /// moves of 1, 2, 3, 4 to 7, and 8 or more source frames (a move back, a jump, is not counted)
+    pub moves: [u64; 5],
 }
 
 /// Where `src` is: an absolute path that exists as it is, anything else under `root` (the project's folder).
@@ -900,7 +981,8 @@ fn path_in(root: &Path, src: &str) -> PathBuf {
 struct ProjectColours {
     /// when the table was written, as read; None when there is none
     modified: Option<std::time::SystemTime>,
-    by_path: HashMap<PathBuf, crate::colour::Source>,
+    /// a colour interpretation's id, or `ocio:` and a space of the project's config ([`inputs::Inputs::resolve`])
+    by_path: HashMap<PathBuf, String>,
 }
 
 impl ProjectColours {
@@ -916,20 +998,22 @@ impl ProjectColours {
                 .map_err(|e| eprintln!("moga-gpu: {}: {e}", file.display()))
         });
         if let Some(Ok(table)) = table {
-            for (id, e) in table {
-                let Some(colour) = e.colour.as_deref() else {
-                    continue;
-                };
-                match crate::colour::Source::interpret(colour) {
-                    Some(c) => {
-                        by_path.insert(path_in(root, &e.path), c);
-                    }
-                    None => eprintln!("moga-gpu: media {id}: no colour interpretation {colour}"),
+            for (_, e) in table {
+                if let Some(colour) = e.colour {
+                    by_path.insert(path_in(root, &e.path), colour);
                 }
             }
         }
         Self { modified, by_path }
     }
+}
+
+/// What a host said a file was recorded in.
+#[derive(Clone, Debug, PartialEq)]
+enum Said {
+    Source(crate::colour::Source),
+    /// a colour interpretation's id, or `ocio:` and a config's space, resolved through [`inputs::Inputs`]
+    Id(String),
 }
 
 /// The pictures and clips a project's frames draw, opened once and kept, with a backend to decode them.
@@ -946,8 +1030,10 @@ pub struct Media {
     requested: HashMap<Stream, (u64, crate::clock::Instant)>,
     retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
-    /// colour interpretations the host said ([`Media::interpret`]), by the file's path
-    interpretations: HashMap<PathBuf, crate::colour::Source>,
+    /// colour interpretations the host said ([`Media::interpret`], [`Media::interpret_id`]), by the file's path
+    interpretations: HashMap<PathBuf, Said>,
+    /// the project's colour configuration, for files read in one of its spaces
+    inputs: inputs::Inputs,
     /// The reference preview alone may bypass the project interpretation while a press lasts.
     original: Option<PathBuf>,
     /// the project's own, from its media table ([`ProjectColours`]); None until first read
@@ -971,6 +1057,11 @@ pub struct Media {
     entering: (usize, usize),
     /// how the clips drawn in the draw being drawn kept to the clock ([`Media::timeliness`])
     timely: Timeliness,
+    /// counted only for a bench that asks ([`Media::measure_steadiness`])
+    steady: Option<Steadiness>,
+    arrivals: Arc<ahead::Arrivals>,
+    /// what the clips' readers hold ahead counts here, and stays within its budget ([`crate::memory`])
+    ledger: Arc<crate::memory::Ledger>,
 }
 
 /// How the video clips of one draw kept to the clock: drawn at their own frame, drawn behind it (a frame from before,
@@ -1016,6 +1107,7 @@ impl Media {
             frame: 0,
             pictures: HashMap::new(),
             interpretations: HashMap::new(),
+            inputs: inputs::Inputs::default(),
             original: None,
             project_colours: None,
             given: HashMap::new(),
@@ -1027,7 +1119,22 @@ impl Media {
             real_time: false,
             entering: (0, 0),
             timely: Timeliness::default(),
+            steady: None,
+            arrivals: Arc::default(),
+            ledger: crate::memory::Ledger::shared(),
         }
+    }
+
+    /// Counts what the clips' readers hold in `ledger`, within its budget, rather than the process's shared one
+    /// (clips opened from now on).
+    pub fn with_ledger(mut self, ledger: Arc<crate::memory::Ledger>) -> Self {
+        self.ledger = ledger;
+        self
+    }
+
+    /// The ledger what the clips' readers hold is counted in.
+    pub fn ledger(&self) -> &Arc<crate::memory::Ledger> {
+        &self.ledger
     }
 
     pub fn backend(&self) -> &'static str {
@@ -1069,12 +1176,32 @@ impl Media {
             .map_err(|e| err(format!("cannot read original video {src}: {e}")))
     }
 
+    /// Whether `e`, the answer for a frame of video `src`, says no decoder draws it: not that its file is gone, nor that
+    /// its frame is still to come (a host decoding for the engine says what it cannot decode itself).
+    pub(crate) fn undecoded(&self, src: &str, e: &Error) -> bool {
+        !self.host_decodes()
+            && e.0 != PENDING
+            && !e.cancelled()
+            && self.require_original(src).is_ok()
+    }
+
     /// What `src` was recorded in when its tags do not say (a colour interpretation, `colour::camera`), or None to go
     /// by its tags again: its clips and picture open again with it, and frames the host decodes take it. The host says
     /// it for each file the project interprets, by any src that names the file (`media/x.mov`, `/media/x.mov`).
     pub fn interpret(&mut self, src: &str, colour: Option<crate::colour::Source>) {
+        self.said(src, colour.map(Said::Source));
+    }
+
+    /// [`Media::interpret`] by what the project writes (`library/media.json` `colour`): a colour interpretation's
+    /// id, or `ocio:` and a space of the project's colour configuration ([`Media::set_colour_config`]). An id that
+    /// names nothing draws the file by its tags.
+    pub fn interpret_id(&mut self, src: &str, id: Option<&str>) {
+        self.said(src, id.map(|i| Said::Id(i.to_owned())));
+    }
+
+    fn said(&mut self, src: &str, colour: Option<Said>) {
         let path = self.path(src);
-        let before = match colour {
+        let before = match colour.clone() {
             Some(c) => self.interpretations.insert(path.clone(), c),
             None => self.interpretations.remove(&path),
         };
@@ -1082,6 +1209,40 @@ impl Media {
             return;
         }
         self.forget_source(path);
+    }
+
+    /// The colour configuration files are read through when they name one of its spaces (`ocio:<space>`), with the
+    /// working space its conversions end in; None for MOGA's built-in colour management. For an engine that reads no
+    /// files (the web's): a native one reads the config its project's moga.json names. Every picture and clip is
+    /// opened again.
+    pub fn set_colour_config(&mut self, config: Option<(moga_format::ocio::Config, String)>) {
+        self.inputs.set(config);
+        self.forget_all();
+    }
+
+    /// What a layer said to be recorded in `id` (its `logPreset`) is drawn from, resolved as a file's own is.
+    pub(crate) fn resolve_colour(&mut self, id: &str) -> Option<crate::colour::Source> {
+        self.read_project_colours(false);
+        self.inputs.resolve(id)
+    }
+
+    /// The config's conversion from the working space into `space` (without `ocio:`), for a layer's colour space
+    /// transform ([`inputs::Inputs::target`]).
+    pub(crate) fn cst_target(&mut self, space: &str) -> Option<Arc<moga_format::ocio::Program>> {
+        self.read_project_colours(false);
+        self.inputs.target(space)
+    }
+
+    /// The config's input a picture's [`crate::colour::InputRef::program`] names.
+    pub(crate) fn input(&self, program: u64) -> Option<&Arc<moga_format::ocio::Input>> {
+        self.inputs.get(program)
+    }
+
+    fn forget_all(&mut self) {
+        self.clips.clear();
+        self.opening.clear();
+        self.pictures.clear();
+        self.given.clear();
     }
 
     pub(crate) fn preview_original(&mut self, src: &str, held: bool) {
@@ -1109,7 +1270,7 @@ impl Media {
     }
 
     /// `picture` in `src`'s colour interpretation, if it has one.
-    fn interpreted(&self, src: &str, mut picture: Picture) -> Picture {
+    fn interpreted(&mut self, src: &str, mut picture: Picture) -> Picture {
         if let Some(c) = self.colour_of(src) {
             picture.tags = Some(picture.colour);
             picture.colour = c;
@@ -1119,15 +1280,17 @@ impl Media {
 
     /// `src`'s colour interpretation: the one the host said ([`Media::interpret`]), else the project's
     /// ([`ProjectColours`]).
-    fn colour_of(&self, src: &str) -> Option<crate::colour::Source> {
+    fn colour_of(&mut self, src: &str) -> Option<crate::colour::Source> {
         let path = self.path(src);
         if self.original.as_ref() == Some(&path) {
             return None;
         }
-        self.interpretations.get(&path).copied().or_else(|| {
-            let colours = self.project_colours.as_ref()?;
-            colours.by_path.get(&path).copied()
-        })
+        let id = match self.interpretations.get(&path) {
+            Some(Said::Source(c)) => return Some(*c),
+            Some(Said::Id(id)) => id.clone(),
+            None => self.project_colours.as_ref()?.by_path.get(&path)?.clone(),
+        };
+        self.inputs.resolve(&id)
     }
 
     /// [`Media::colour_of`], with the project's media table read if it has not been yet.
@@ -1142,6 +1305,11 @@ impl Media {
     fn read_project_colours(&mut self, again: bool) {
         if self.backend.fed() || (self.project_colours.is_some() && !again) {
             return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.inputs.read(&self.root.clone()) && self.project_colours.is_some() {
+            // the config changed: every file naming one of its spaces reads again
+            self.forget_all();
         }
         let file = self.root.join("library").join("media.json");
         let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
@@ -1216,6 +1384,7 @@ impl Media {
             key,
             Ok(Clip {
                 entering: None,
+                showing: None,
                 drawn: self.frame,
                 decoder: Source::Fed(Fed {
                     timing,
@@ -1340,6 +1509,7 @@ impl Media {
     /// A new frame is being drawn: a clip not asked for in the one before comes back into view (after a cut) rather
     /// than playing on.
     pub fn next_frame(&mut self) {
+        self.arrivals.reset();
         self.frame += 1;
         self.read_project_colours(true);
         self.timely = Timeliness::default();
@@ -1445,7 +1615,7 @@ impl Media {
     fn stream_colour(&mut self, key: &Stream) -> Option<crate::colour::Source> {
         match key.reading.as_deref() {
             None => self.colour_for(&key.src),
-            Some(id) => crate::colour::Source::interpret(id),
+            Some(id) => self.inputs.resolve(id),
         }
     }
 
@@ -1459,8 +1629,20 @@ impl Media {
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
         let project = self.proxy_project(&path, &key);
         let colour = self.stream_colour(&key);
+        let (arrivals, ledger) = (self.arrivals.clone(), self.ledger.clone());
         let opening = move || {
-            let _ = done.send(ahead::Reader::open(backend, path, colour, project, overlap));
+            let reader = ahead::Reader::open(
+                backend,
+                path,
+                colour,
+                project,
+                overlap,
+                arrivals.clone(),
+                ledger,
+            );
+            if done.send(reader).is_ok() {
+                arrivals.notify();
+            }
         };
         // No thread available: open on first draw.
         if crate::parallel::spawn("moga-open".into(), opening).is_ok() {
@@ -1545,6 +1727,7 @@ impl Media {
                             plans: HashMap::new(),
                             last: None,
                             entering: None,
+                            showing: None,
                         });
                     self.clips.insert(key.clone(), got);
                 }
@@ -1741,7 +1924,8 @@ impl Media {
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
                 (_, Some(f)) => {
-                    ahead::Reader::frames(f.clone()).map(|r| Source::Ahead(Box::new(r)))
+                    ahead::Reader::frames(f.clone(), self.arrivals.clone(), self.ledger.clone())
+                        .map(|r| Source::Ahead(Box::new(r)))
                 }
                 (Pace::Asked, None) => self.backend.open_clip(&path, colour).map(Source::Asked),
                 _ => match self.opening.remove(key) {
@@ -1755,6 +1939,8 @@ impl Media {
                         colour,
                         self.proxy_project(&path, key),
                         false,
+                        self.arrivals.clone(),
+                        self.ledger.clone(),
                     ),
                 }
                 .map(|r| Source::Ahead(Box::new(r))),
@@ -1765,6 +1951,7 @@ impl Media {
                 plans: HashMap::new(),
                 last: None,
                 entering: None,
+                showing: None,
             });
             self.clips.insert(key.clone(), got);
         }
@@ -1785,6 +1972,53 @@ impl Media {
     /// How the clips drawn since [`Media::next_frame`] kept to the clock.
     pub fn timeliness(&self) -> Timeliness {
         self.timely
+    }
+
+    /// Counts how steadily the clips drawn from now on move ([`Media::steadiness`]).
+    pub fn measure_steadiness(&mut self) {
+        self.steady.get_or_insert_default();
+    }
+
+    /// How steadily the clips drawn moved since [`Media::measure_steadiness`].
+    pub fn steadiness(&self) -> Option<Steadiness> {
+        self.steady
+    }
+
+    /// Counts what clip `key` shows now in [`Steadiness`].
+    fn note_steadiness(&mut self, key: &Stream) {
+        let (Some(steady), Some(Ok(clip))) = (&mut self.steady, self.clips.get_mut(key)) else {
+            return;
+        };
+        let Some((index, _)) = clip.last else {
+            return;
+        };
+        let now = crate::clock::Instant::now();
+        match clip.showing {
+            Some((i, since)) if i == index => {
+                let ms = now.duration_since(since).as_secs_f64() * 1000.0;
+                steady.longest_hold_ms = steady.longest_hold_ms.max(ms);
+            }
+            Some((i, _)) if index > i => {
+                let bucket = match index - i {
+                    1 => 0,
+                    2 => 1,
+                    3 => 2,
+                    4..=7 => 3,
+                    _ => 4,
+                };
+                steady.moves[bucket] += 1;
+                clip.showing = Some((index, now));
+            }
+            _ => clip.showing = Some((index, now)),
+        }
+    }
+
+    /// After a paused draw, ask for one more draw when a reader makes progress
+    /// if any clip is still missing its picture. A new draw replaces the request.
+    pub fn redraw_when_ready(&self, wake: impl FnOnce() + Send + 'static) {
+        if self.timely.behind > 0 || self.timely.waiting > 0 {
+            self.arrivals.listen(wake);
+        }
     }
 
     pub(crate) fn still_for(
@@ -1810,7 +2044,11 @@ impl Media {
         if !self.frames.contains_key(src) {
             key.reading = reading.map(str::to_owned);
         }
+        let measured = self.steady.is_some().then(|| key.clone());
         let got = self.still_drawn(key, k, fps);
+        if let Some(key) = measured {
+            self.note_steadiness(&key);
+        }
         match &got {
             Ok((_, true)) => self.timely.exact += 1,
             Ok((_, false)) => self.timely.behind += 1,
@@ -1875,12 +2113,14 @@ impl Media {
                             plans: HashMap::new(),
                             last: None,
                             entering: None,
+                            showing: None,
                         });
                     self.clips.insert(key.clone(), got);
                 }
             }
         }
-        let readers = self.requested.len().max(1);
+        // each reader's share of the ledger's budget
+        let share = self.ledger.budget() as usize / self.requested.len().max(1);
         let clip = self.clip(&key)?;
         // in view on the frame drawn before this one (or this one): playing on, not coming back after a cut
         let in_view = clip.drawn + 1 >= frame && clip.last.is_some();
@@ -1943,7 +2183,8 @@ impl Media {
                     // becomes known on the first draw, before we release any of them.
                     let budget = clip.last.as_ref().map_or(AHEAD, |(_, p)| {
                         let bytes = p.layout.bytes(p.width, p.height).max(1);
-                        (AHEAD_BYTES / readers / bytes).max(1)
+                        // less the frame it shows and those the last draws still hold
+                        (share / bytes).saturating_sub(1 + HELD_BY_DRAWS).max(1)
                     });
                     depth = depth.min(r.live_depth(frame == 1 && clip.last.is_none(), budget));
                 }
@@ -2504,6 +2745,307 @@ mod tests {
         assert!(d.len() >= 48, "{d:?}");
     }
 
+    /// A stopped clock: only the decoder can ask for another draw.
+    fn wait_for_paused_picture(m: &mut Media, k: u8) {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+
+        let (wake, draws) = channel();
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let wake = wake.clone();
+            m.redraw_when_ready(move || wake.send(()).unwrap());
+            draws
+                .recv_timeout(until.saturating_duration_since(std::time::Instant::now()))
+                .expect("a paused preview never redrew");
+            m.next_frame();
+            if let Ok(p) = m.still("c.mp4", k.into(), 30.0)
+                && p.pixels[0] == k
+            {
+                break;
+            }
+        }
+        // Reading ahead after the requested frame must not keep a paused view drawing.
+        m.redraw_when_ready(move || wake.send(()).unwrap());
+        assert_eq!(
+            draws.recv_timeout(Duration::from_secs(1)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
+    }
+
+    #[test]
+    fn a_paused_seek_redraws_until_the_latest_picture_arrives() {
+        let (mut m, _) = counted(400, 10, Pace::Live);
+        m.next_frame();
+        assert_eq!(shown(&mut m, 0, 30.0), 0);
+        // Move again before the first seek finishes, then stop.
+        m.next_frame();
+        assert_eq!(shown(&mut m, 300, 30.0), 0);
+        m.next_frame();
+        assert_ne!(shown(&mut m, 53, 30.0), 53);
+        wait_for_paused_picture(&mut m, 53);
+    }
+
+    #[test]
+    fn a_paused_cut_redraws_when_the_clip_opens_and_its_picture_arrives() {
+        let (mut m, _) = counted(100, 10, Pace::Live);
+        m.set_real_time(true);
+        m.next_frame();
+        assert_eq!(m.still("c.mp4", 53, 30.0).unwrap_err().0, PENDING);
+        wait_for_paused_picture(&mut m, 53);
+    }
+
+    /// Playing, jumping back and on again: what the reader holds (read ahead, and ahead of where a jump back left)
+    /// stays within the ledger's budget, and the preview still reaches every frame it is sent to.
+    #[test]
+    fn a_preview_holds_no_more_than_its_ledger_allows() {
+        let (m, _) = counted(400, 1, Pace::Live);
+        // 4 bytes a frame: the frame shown and 4 more
+        let ledger = Arc::new(crate::memory::Ledger::new(20));
+        let mut m = m.with_ledger(ledger.clone());
+        let reach = |m: &mut Media, k: i64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while shown(m, k, 30.0) != k as u8 {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        };
+        for round in 0..3 {
+            for k in 0..30 {
+                m.next_frame();
+                reach(&mut m, k);
+            }
+            // back to the start, then far on and back again
+            for k in [2, 200, 5] {
+                m.next_frame();
+                reach(&mut m, k);
+            }
+            assert!(
+                ledger.peak() <= ledger.budget(),
+                "round {round}: peak {} of {}",
+                ledger.peak(),
+                ledger.budget()
+            );
+        }
+        drop(m);
+        assert_eq!(ledger.used(), 0, "every frame given back");
+    }
+
+    /// A clip's opening frames, pinned before anything was shown, are let go once the clock passes them without
+    /// showing one: a clip behind from its start holds them to the end otherwise.
+    #[test]
+    fn opening_frames_passed_unshown_are_let_go() {
+        let (m, _) = counted(400, 1, Pace::Live);
+        let ledger = Arc::new(crate::memory::Ledger::new(1 << 20));
+        let mut m = m.with_ledger(ledger.clone());
+        // the first call opens it off this thread; the next pins the opening
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let pinned = |m: &Media| {
+            m.clips.values().any(|c| {
+                matches!(c, Ok(Clip { decoder: Source::Ahead(r), .. }) if !r.pinned().is_empty())
+            })
+        };
+        assert!(pinned(&m), "the opening is pinned");
+        // the first picture back is already past the opening
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while shown(&mut m, 100, 30.0) != 100 {
+            assert!(std::time::Instant::now() < until, "never reached 100");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            m.next_frame();
+        }
+        assert!(!pinned(&m), "the opening is let go");
+    }
+
+    #[test]
+    fn a_jump_gives_up_the_frame_it_left() {
+        use std::time::{Duration, Instant};
+        // 60 frames a group, 10 ms each, as a long-GOP clip on a busy decoder
+        struct Group(Arc<std::sync::Mutex<Vec<usize>>>);
+        struct Clip(Timing, Stop, Arc<std::sync::Mutex<Vec<usize>>>);
+        impl Backend for Group {
+            fn name(&self) -> &'static str {
+                "group"
+            }
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                let clip = Clip(at(30.0, 200), Stop::default(), self.0.clone());
+                Ok(Box::new(clip))
+            }
+            fn turns(&self) -> Arc<ahead::Turns> {
+                ahead::Turns::new(1)
+            }
+        }
+        impl Decoder for Clip {
+            fn timing(&self) -> &Timing {
+                &self.0
+            }
+            fn gives_up_on_jumps(&self) -> bool {
+                true
+            }
+            fn cancel_with(&mut self, stop: Arc<std::sync::atomic::AtomicBool>) {
+                self.1.set(stop);
+            }
+            fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+                for _ in 0..=i % 60 {
+                    self.1.check()?;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                self.2.lock().unwrap().push(i);
+                Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
+            }
+        }
+        let decoded = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut m = Media::new(Box::new(Group(decoded.clone())), "/").pace(Pace::Live);
+        let reach = |m: &mut Media, k: u8| {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                m.next_frame();
+                if m.still("c.mp4", k.into(), 30.0).unwrap().pixels[0] == k {
+                    return;
+                }
+                assert!(Instant::now() < until, "never reached {k}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        reach(&mut m, 0);
+        // 179 is 600 ms from its key frame; let it start, then leave
+        m.next_frame();
+        m.still("c.mp4", 179, 30.0).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        m.next_frame();
+        m.still("c.mp4", 62, 30.0).unwrap();
+        reach(&mut m, 62);
+        assert!(!decoded.lock().unwrap().contains(&179), "{decoded:?}");
+        // given up, not failed: it decodes when asked for again
+        reach(&mut m, 179);
+    }
+
+    /// What others hold (another clip's frames, the pictures shown) leaves this reader less than its share: it asks
+    /// for as many as fit, still one at a time when nothing does, and plays on.
+    #[test]
+    fn a_reader_asks_only_for_what_the_ledger_has_room_for() {
+        let (m, _) = counted(400, 1, Pace::Live);
+        let ledger = Arc::new(crate::memory::Ledger::new(20));
+        let others = ledger.charge(crate::memory::Class::Ahead, 12);
+        let mut m = m.with_ledger(ledger.clone());
+        for k in 0..60 {
+            m.next_frame();
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while shown(&mut m, k, 30.0) != k as u8 {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        }
+        // 12 held by others, 4 a frame: the one shown and one asked past the budget at most
+        assert!(ledger.peak() <= 20 + 4, "peak {}", ledger.peak());
+        drop((m, others));
+        assert_eq!(ledger.used(), 0);
+    }
+
+    /// Clips whose decoders cannot keep up, all asking at once: the room each asks for is held as it asks, so they
+    /// never each count on the same room; the one frame each waits on fits in the room it set aside.
+    #[test]
+    fn readers_behind_at_once_stay_within_the_ledger() {
+        let (m, _) = counted(400, 15, Pace::Live);
+        // 4 bytes a frame, 16 clips: a share of 5 frames each
+        let ledger = Arc::new(crate::memory::Ledger::new(16 * 4 * 5));
+        let mut m = m.with_ledger(ledger.clone());
+        let names: Vec<String> = (0..16).map(|i| format!("{i}.mp4")).collect();
+        let clips: Vec<&str> = names.iter().map(String::as_str).collect();
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_millis(1500) {
+            m.next_frame();
+            // the clock runs at 60 frames a second, faster than the decoders
+            let k = (start.elapsed().as_secs_f64() * 60.0) as i64;
+            for c in &clips {
+                let _ = m.still(c, k, 30.0);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let most = ledger.budget();
+        assert!(ledger.peak() <= most, "peak {} past {most}", ledger.peak());
+        drop(m);
+        assert_eq!(ledger.used(), 0);
+    }
+
+    /// A clip whose decoder cannot keep up falls behind and catches up now and then: once it has timed a catch-up,
+    /// it lands about where the clock is when it gets there, not where the clock was when it left.
+    #[test]
+    fn a_lagging_clip_catches_up_to_where_the_clock_will_be() {
+        use std::time::{Duration, Instant};
+        // 30 ms a frame against the clock's 17 (60 frames a second); a seek (any frame but the next) 300 ms more
+        struct Slow;
+        struct SlowClip(Timing, Option<usize>);
+        impl Backend for Slow {
+            fn name(&self) -> &'static str {
+                "slow"
+            }
+            fn turns(&self) -> Arc<ahead::Turns> {
+                ahead::Turns::new(1)
+            }
+            fn open_clip(
+                &self,
+                _: &Path,
+                _: Option<crate::colour::Source>,
+            ) -> Result<Box<dyn Decoder>, Error> {
+                Ok(Box::new(SlowClip(at(60.0, 3000), None)))
+            }
+        }
+        impl Decoder for SlowClip {
+            fn timing(&self) -> &Timing {
+                &self.0
+            }
+            fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+                let seek = self.1.is_none_or(|j| i != j + 1);
+                std::thread::sleep(Duration::from_millis(if seek { 330 } else { 30 }));
+                self.1 = Some(i);
+                Ok(Picture::new(
+                    1,
+                    1,
+                    Layout::Rgba8,
+                    (i as u32).to_le_bytes().to_vec(),
+                    0,
+                ))
+            }
+        }
+        let mut m = Media::new(Box::new(Slow), "/").pace(Pace::Live);
+        m.set_real_time(true);
+        let start = Instant::now();
+        let (mut last, mut landed) = (0usize, Vec::new());
+        while start.elapsed() < Duration::from_secs(8) {
+            m.next_frame();
+            let k = (start.elapsed().as_secs_f64() * 60.0) as i64;
+            if let Ok(p) = m.still("c.mp4", k, 60.0) {
+                let shown = u32::from_le_bytes(p.pixels[..4].try_into().unwrap()) as usize;
+                // a catch-up landed: how far behind the clock it is
+                if shown >= last + 8 {
+                    landed.push(k - shown as i64);
+                }
+                last = shown;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        // the first catch-ups have nothing timed yet and land a seek behind (about 20 frames); the last two land
+        // within a few frames of the clock
+        assert!(
+            landed.len() >= 3,
+            "caught up {} times: {landed:?}",
+            landed.len()
+        );
+        assert!(
+            landed.iter().rev().take(2).all(|&lag| lag.abs() <= 5),
+            "behind the clock as each landed: {landed:?}"
+        );
+    }
+
     #[test]
     fn a_preview_never_waits_on_a_seek() {
         let (mut m, _) = counted(400, 80, Pace::Live);
@@ -2547,6 +3089,151 @@ mod tests {
         // and plays on from there
         m.next_frame();
         assert!(shown(&mut m, 201, 30.0) >= 200);
+    }
+
+    /// Frames shown from the frame cache in real time still tell their clips where the film is
+    /// (`Painter::follow_clips`): the frame painted after the stretch finds its clip's own picture, not a reader left
+    /// where the stretch began.
+    #[test]
+    fn clips_follow_the_clock_through_frames_shown_from_the_cache() {
+        let (mut m, _) = counted(400, 2, Pace::Live);
+        m.set_real_time(true);
+        let mut painter = crate::Painter::new(false);
+        painter.media = Some(m);
+        let frame = |k: i64| -> crate::scene::Frame {
+            serde_json::from_value(serde_json::json!({"width":4,"height":4,"items":[
+                {"kind":"video","place":{"x":0,"y":0},"w":4,"h":4,"src":"c.mp4","still":k,"fps":30.0}
+            ]}))
+            .unwrap()
+        };
+        let on_time = |painter: &mut crate::Painter, k: i64| {
+            painter.paint(&frame(k));
+            painter.media.as_ref().unwrap().timeliness().on_time()
+        };
+        for k in 0..10 {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !on_time(&mut painter, k) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+        // a stretch shown from the cache, at the clock's pace
+        for k in 10..60 {
+            painter.follow_clips(&frame(k));
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        assert!(on_time(&mut painter, 60), "the clip was left behind");
+    }
+
+    /// A play going round to the start finds the clip's opening cued and shows it, then plays on from there: the
+    /// reader asks for the frames after the opening, not for those after where the last round ended.
+    #[test]
+    fn a_clip_played_round_to_its_start_plays_on_past_its_opening() {
+        let (mut m, _) = counted(400, 2, Pace::Live);
+        m.set_real_time(true);
+        let reach = |m: &mut Media, k: i64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while m.still("c.mp4", k, 30.0).ok().map(|p| p.pixels[0]) != Some((k % 256) as u8) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        };
+        // cued as a player cues its playhead: the opening is kept for the next round
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        for k in (0..20).chain(370..400) {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+        // the round's end: the play starts again
+        m.restart();
+        for k in 0..30 {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+    }
+
+    /// A play going round whose first draws come a few frames late still finds the clip's opening: it shows the
+    /// opening's last frame while the reader reads on, rather than nothing until a seek comes back.
+    #[test]
+    fn a_round_that_comes_in_past_the_opening_shows_it_while_reading_on() {
+        let (mut m, _) = counted(400, 20, Pace::Live);
+        m.set_real_time(true);
+        let reach = |m: &mut Media, k: i64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while m.still("c.mp4", k, 30.0).ok().map(|p| p.pixels[0]) != Some((k % 256) as u8) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        };
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        for k in (0..5).chain(370..380) {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+        // the round starts again, its first draw 6 frames in
+        m.restart();
+        m.next_frame();
+        let shown = m.still("c.mp4", 6, 30.0).map(|p| p.pixels[0]);
+        assert!(
+            matches!(shown, Ok(0..=5)),
+            "shown {shown:?} instead of the opening"
+        );
+        for k in 7..30 {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+    }
+
+    /// A frame still decoding as a play goes round comes back after the round's first draw let the rest of the
+    /// run before go: the next draw lets it go too, rather than hold it until the clock gets there.
+    #[test]
+    fn a_frame_back_after_the_play_went_round_is_not_held() {
+        let (mut m, _) = counted(400, 30, Pace::Live);
+        m.set_real_time(true);
+        let reach = |m: &mut Media, k: i64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while m.still("c.mp4", k, 30.0).ok().map(|p| p.pixels[0]) != Some((k % 256) as u8) {
+                assert!(std::time::Instant::now() < until, "never reached {k}");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                m.next_frame();
+            }
+        };
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        m.preroll("c.mp4", 0, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        for k in (0..5).chain(370..380) {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+        m.restart();
+        m.next_frame();
+        let _ = m.still("c.mp4", 0, 30.0);
+        // what was decoding as the round turned comes back
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        for k in 0..12 {
+            m.next_frame();
+            reach(&mut m, k);
+        }
+        let held = match &m.clips.get(&Stream::file("c.mp4")) {
+            Some(Ok(Clip {
+                decoder: Source::Ahead(r),
+                ..
+            })) => r.held(),
+            _ => panic!("no reader"),
+        };
+        assert!(
+            held.iter().all(|&i| i < 300),
+            "frames from the round before held: {held:?}"
+        );
     }
 
     #[test]

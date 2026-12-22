@@ -13,16 +13,18 @@ import { CircularProgress, LinearProgress } from '../ui/progress';
 import { askFirst } from '../ui/ask';
 import type { MediaState, PendingMedia } from '../../core/library.ts';
 import { base, rpc } from '../api';
-import { info, launching, openTab, showLauncher, tellError } from '../store';
+import { info, launching, openTab, showLauncher, tellError, uiLocale } from '../store';
 import { bind, here, scoped, scopedComputed } from '../scope';
 import { requireSignIn } from './account';
 import { bring } from './media-state';
 import { size } from './imports';
 import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
-import { busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncAction, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
+import { localLine, localWord } from './local-copy';
+import { busy, cloudStatusNow, keepMine, lastLine, named, openTheirs, syncAction, syncStatus, waitSaid, type LiveStatus, type SyncStatus } from './cloud-sync';
 import { movedNow, readReason, toPlan } from './read-only';
 import { errorWords } from './error-words';
+import { carrying } from '../ui/carrying';
 
 /** A media file live sync has not got everywhere yet, as media_state says (only: on one device alone, and why). */
 type Waiting = Pick<MediaState, 'path' | 'size' | 'error' | 'only'> & (Pick<MediaState, 'phase' | 'kind'> | { phase: 'ready' });
@@ -50,8 +52,17 @@ function moving(s: SyncStatus | null): number | null {
   return total ? all.reduce((n, x) => n + x.done, 0) / total : 0;
 }
 
+/** The rail's word read as one line (it may break in two to fit the rail): Chinese, Japanese and Korean join without
+ * a space, other languages with one. */
+const spoken = (label: string) => label.replace('\n', /^(zh|ja|ko)\b/.test(uiLocale()) ? '' : ' ');
 /** The word under the rail's cloud: short, as the other switches' names are. */
-function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: boolean; warn?: boolean } {
+/** A word for the rail; wait: a change of this copy's the room does not have yet (待确认, 待上传), said only once it lasts
+ * (steady). */
+type Word = { label: string; icon: IconName; bad?: boolean; warn?: boolean; wait?: true };
+function word(s: SyncStatus | null): Word {
+  // a change only in this browser tab (full storage) comes first, signed in or not: closing the tab loses it
+  const tab = localWord(s);
+  if (tab) return tab;
   if (!s || !s.signedIn) return { label: tr('cloud.rail_cloud'), icon: 'cloud' };
   const l = s.liveSync;
   if (s.last?.state === 'conflict' && !on(l)) return { label: tr('cloud.rail_conflict'), icon: 'cloud-alert', bad: true };
@@ -67,7 +78,23 @@ function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: bool
   if (Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length) return { label: tr('cloud.rail_down'), icon: 'cloud-download' };
   if (l.state === 'connecting' || l.joining) return { label: tr('cloud.rail_syncing'), icon: 'cloud' };
   if (l.full || waiting().some((w) => w.only?.why === 'over-quota')) return { label: tr('cloud.rail_full'), icon: 'cloud-alert', warn: true };
+  // a file on this copy that is not whole is not sent: the rail says so, its tooltip which and why (lastLine)
+  if (l.held?.length) return { label: tr('cloud.rail_held'), icon: 'cloud-alert', warn: true };
+  // media of an end-to-end encrypted project waits for this device to hold its key: it goes only once unlocked, so it
+  // is said before what goes by itself (ops/sync-state.ts locked)
+  if (l.locked?.length) return { label: tr('cloud.rail_locked'), icon: 'lock', warn: true };
+  // synced only once the room has every change made here (#2051, formal/sync/Status.tla): one sent and not answered
+  // yet, or one saved here and not sent yet, says so
+  if (l.unconfirmed?.length) return { label: tr('cloud.rail_unconfirmed'), icon: 'cloud', wait: true };
+  if (l.pending?.length) return { label: tr('cloud.rail_pending'), icon: 'cloud-upload', wait: true };
+  if (l.fenced?.some((entry) => entry.review?.length)) return { label: tr('cloud.review'), icon: 'cloud-alert', warn: true };
   return { label: tr('cloud.rail_live'), icon: 'cloud-check' };
+}
+
+/** The rail's word with a change's waiting held back until it lasted (cloud-sync.tsx WAIT_SAY_MS): its plain name
+ * meanwhile, never 已同步. */
+function steady(x: Word): Word {
+  return x.wait && !waitSaid() ? { label: tr('cloud.rail_cloud'), icon: 'cloud' } : x;
 }
 
 /** What the panel asks while it is open: the files still to come or kept on one device, and the space. */
@@ -102,7 +129,7 @@ function loadMore(w = here()) {
 /** The rail's cloud: above Search, its word and icon say where this project's sync stands; pressed, the panel. */
 export function RailCloud() {
   const s = () => syncStatus();
-  const now = () => word(s());
+  const now = () => steady(word(s()));
   const pct = () => moving(s());
   let timer: ReturnType<typeof setTimeout> | undefined;
   const w = here();
@@ -133,10 +160,15 @@ export function RailCloud() {
             ref={spot('rail-cloud', () => () => toggle(true))}
             // the popover toggles itself on a press of its trigger (onOpenChange)
             selected={open()}
-            accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${now().label}` : tr('cloud.panel_title')}
+            accessibilityLabel={s() ? `${tr('cloud.panel_title')} · ${spoken(now().label)}` : tr('cloud.panel_title')}
             tooltip={
               open() ? undefined : (
-                <Tooltip placement="right" delay={600} class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)">
+                <Tooltip
+                  placement="right"
+                  delay={600}
+                  disabled={carrying()}
+                  class="max-w-md rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
+                >
                   <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
                     {s() ? lastLine(s()!) : tr('cloud.panel_title')}
                   </Text>
@@ -163,8 +195,9 @@ export function RailCloud() {
                 <View class="absolute right-(--space-3) top-(--space-1) h-2 w-2 rounded-(--radius-full) bg-destructive" testID="rail-cloud-alert" />
               </If>
             </View>
+            {/* a longer word (有文件暂不同步, Some files paused) wraps centred within the rail rather than past it */}
             <Text
-              class={`text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${now().bad ? 'text-destructive' : 'text-muted-foreground group-selected:text-foreground'}`}
+              class={`max-w-16 text-center text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${now().bad ? 'text-destructive' : 'text-muted-foreground group-selected:text-foreground'}`}
               testID="rail-cloud-word"
             >
               {now().label}
@@ -259,6 +292,7 @@ function onlyLine(w: Waiting, full?: string): string {
   if (!o) return full === w.path ? tr('cloud.only_here_full') : w.phase === 'failed' ? tr('cloud.file_failed') : tr('cloud.file_coming');
   if (o.why === 'kept') return tr('cloud.only_kept', { device: o.from });
   if (o.why === 'paused') return tr('cloud.only_paused', { device: o.from });
+  if (o.why === 'locked') return tr('cloud.only_locked', { device: o.from });
   return o.need ? tr('cloud.only_full_need', { device: o.from, need: size(o.need) }) : tr('cloud.only_full', { device: o.from });
 }
 
@@ -391,6 +425,9 @@ function CloudPanel() {
         <Text class="flex-1 text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{tr('cloud.panel_title')}</Text>
         <Button label={tr('cloud.all_projects')} variant="text" size="sm" onPress={() => (open.set(false), showLauncher())} testID="cloud-all-projects" />
       </View>
+      <If when={localLine(s())}>
+        <Head icon="cloud-alert" tone={localWord(s())?.bad ? 'bad' : 'plain'} title={tr('cloud.local_title')} body={localLine(s()) ?? ''} />
+      </If>
       {mode() === 'signed-out' ? (
         // signed out: what the cloud is for, and the way in
         <View class="gap-(--space-4)">
@@ -467,17 +504,49 @@ const atLimit = () => {
   return !!sp && !sp.org && sp.max != null && (sp.counted ?? 0) >= sp.max;
 };
 
+/** What of this copy's changes the room has not confirmed: waiting for the project's key, sent with no answer yet, then
+ * saved here and not sent (a file waiting for the key is said only there). */
+function waitingLines(x: Exclude<LiveStatus, { state: 'off' }>): string[] {
+  const u = x.unconfirmed ?? [];
+  const k = x.locked ?? [];
+  // refused: they stay here and go nowhere until the person can sync again
+  if (x.state === 'error') return x.pending?.length ? [tr('cloud.refused_body', { n: x.pending.length, files: named(x.pending) })] : [];
+  const p = (x.pending ?? []).filter((f) => !k.includes(f));
+  return [
+    ...(k.length ? [tr('cloud.locked_body', { n: k.length, files: named(k) })] : []),
+    ...(u.length ? [tr('cloud.unconfirmed_body', { n: u.length, files: named(u) })] : []),
+    ...(p.length ? [tr('cloud.pending_body', { n: p.length, files: named(p) })] : []),
+  ];
+}
+/** Whether 重新连接 may let this copy in again: access ended or another process owns this copy (live_sync_reconnect asks at once). */
+const rejoins = (x: { state: string; code?: string }) => x.state === 'error' && (x.code === 'sync/access_ended' || x.code === 'sync/copy_busy');
+/** A sync error in the person's language with its next step when the room gave it a code; its English otherwise. */
+export const syncError = (x: { error?: string; code?: string }) => (x.code ? errorWords({ code: x.code, args: {} }) : (x.error ?? ''));
+
 function LivePanel() {
   // the window this panel is drawn in, whichever has the focus when 重新连接 is pressed
   const w = here();
   const l = () => syncStatus()?.liveSync as Exclude<LiveStatus, { state: 'off' }>;
-  const head = (): { icon: IconName; title: string; body: string; tone?: 'bad' | 'good' } => {
+  /** said: how many of waitingLines the body already says (the rest show under it). */
+  const head = (): { icon: IconName; title: string; body: string; tone?: 'bad' | 'good'; said?: number } => {
     const x = l();
-    if (x.state === 'error') return { icon: 'cloud-alert', title: tr('cloud.status_error'), body: x.error ?? '', tone: 'bad' };
+    // turned away for access: it asks again by itself, and 重新连接 asks now (a member added back, sync.md#rejoin)
+    if (x.state === 'error')
+      return {
+        icon: 'cloud-alert',
+        title: tr('cloud.status_error'),
+        body: [syncError(x), ...(x.code === 'sync/access_ended' ? [tr('sync.access_again')] : [])].join('\n'),
+        tone: 'bad',
+      };
     if (x.state === 'offline') return { icon: 'cloud-off', title: tr('cloud.status_offline'), body: tr(x.paused ? 'sync.paused_body' : 'cloud.offline_body') };
     if (x.state === 'connecting' || x.joining) return { icon: 'cloud', title: tr('cloud.status_syncing'), body: tr('cloud.joining_body') };
     if (x.full) return { icon: 'cloud-alert', title: tr('cloud.status_full'), body: tr('cloud.full_body'), tone: 'bad' };
     if (x.read) return { icon: 'eye', title: tr('cloud.read_title'), body: readReason() };
+    if (x.locked?.length) return { icon: 'lock', title: tr('cloud.locked_title'), body: waitingLines(x)[0]!, said: 1 };
+    if (x.unconfirmed?.length) return { icon: 'cloud', title: tr('cloud.unconfirmed_title'), body: waitingLines(x)[0]!, said: 1 };
+    if (x.pending?.length) return { icon: 'cloud-upload', title: tr('cloud.pending_title'), body: waitingLines(x)[0]!, said: 1 };
+    const review = x.fenced?.flatMap((entry) => entry.review?.map((file) => entry.dir + '/' + file) ?? []);
+    if (review?.length) return { icon: 'cloud-alert', title: tr('cloud.review'), body: tr('cloud.review_body') + '\n' + review.join('\n') };
     return { icon: 'cloud-check', title: tr('cloud.live_title'), body: tr('cloud.live_body'), tone: 'good' };
   };
   // the files on their way, as one string: the list is made again only when a file joins or leaves it
@@ -493,10 +562,20 @@ function LivePanel() {
       ...fetching.map((p) => `down:${p}`),
     ].join('\n');
   });
+  // what of this copy's changes waits and the head does not say: all of it offline, joining or refused (the files stay
+  // here), the unconfirmed and pending files under a head that says the locked ones, the pending under the unconfirmed
+  const rest = () => waitingLines(l()).slice(head().said ?? 0);
   return (
     <View class="gap-(--space-4)">
       <Head icon={head().icon} title={head().title} body={head().body} tone={head().tone} />
-      <If when={l().state === 'offline' && l().paused}>
+      <If when={rest().length}>
+        <View class="gap-(--space-2)" testID="cloud-waiting">
+          <Each of={rest()} key={(t: string) => t}>
+            {(t: () => string) => <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{t()}</Text>}
+          </Each>
+        </View>
+      </If>
+      <If when={(l().state === 'offline' && l().paused) || rejoins(l())}>
         <View class="flex-row">
           <Button
             label={tr('sync.reconnect')}

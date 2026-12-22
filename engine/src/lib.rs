@@ -14,12 +14,17 @@ pub mod baked;
 pub use moga_format::boxes;
 pub mod colour;
 pub mod colr;
+pub mod effects;
 pub mod encode;
+pub mod loudness;
 pub mod mix;
 pub use moga_format::eval;
+pub mod changed;
 pub mod clock;
 pub mod files;
 pub mod fonts;
+pub mod frame_cache;
+pub mod layer_cache;
 pub use moga_format::format;
 pub mod gpu;
 pub use moga_format::html_page;
@@ -28,8 +33,11 @@ pub mod linux_gpu;
 #[cfg(all(feature = "libav", target_os = "linux"))]
 pub mod linux_surface;
 pub mod media;
+pub mod memory;
 pub mod parallel;
+pub mod playback;
 pub use moga_format::morph;
+pub use moga_format::ocio;
 pub mod outside;
 pub use moga_format::paint;
 pub mod protocol;
@@ -39,6 +47,7 @@ pub use moga_format::sounds;
 pub mod shapes;
 pub mod svg;
 pub mod tone;
+pub mod voice;
 pub use moga_format::time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -76,6 +85,8 @@ pub struct Prims {
     /// The frame's ground, premultiplied; transparent when the composition has none.
     pub ground: Rgba,
     pub blend_space: scene::BlendSpace,
+    /// the working space it is drawn in (the painter's, [`Painter::working`])
+    pub working: colour::Working,
     pub ops: Vec<Op>,
     /// Every path's and glyph's line segments, in frame pixels: x0, y0, x1, y1.
     pub segments: Vec<[f32; 4]>,
@@ -83,6 +94,15 @@ pub struct Prims {
     pub pictures: Vec<Arc<media::Picture>>,
     /// Pictures and clips it could not draw, and why: their box is drawn without them.
     pub missing: Vec<String>,
+    /// Of those, the videos whose file is there and no decoder draws (`src: why`). A preview shows the frame without
+    /// them; what is written to a file is not written ([`Prims::whole`]).
+    pub undecoded: Vec<String>,
+    /// the colour configuration's inputs its pictures are read through, each once (a [`colour::Source::input`]'s
+    /// program names one), for the renderer to keep their programs
+    pub inputs: Vec<Arc<moga_format::ocio::Input>>,
+    /// the configuration's conversions its colour space transforms end in, each once ([`LayerCst::target_program`]
+    /// names one), for the renderer to keep their programs
+    pub cst_targets: Vec<Arc<moga_format::ocio::Program>>,
     /// The colour look-up tables its grades use, each once ([`GradeOp::lut`] indexes it).
     pub luts: Vec<Arc<media::Cube>>,
     /// Its grades' levels-and-curve tables and gradient maps, [`tone::SAMPLES`] entries each ([`GradeOp::tone`] and
@@ -96,6 +116,18 @@ pub struct Prims {
     /// the pages its `<Html>` elements show, each asked of the outside renderer before the frame and drawn into a
     /// texture a [`PicturePrim`] then shows (`picture: OUTSIDE_PICTURE | i`)
     pub outside: Vec<OutsideJob>,
+}
+
+impl Prims {
+    /// Err, naming the videos, when a frame to keep (an export's, a still) would go without one no decoder draws.
+    pub fn whole(&self) -> Result<(), String> {
+        if self.undecoded.is_empty() {
+            return Ok(());
+        }
+        // on one line: a caller shows a failed run's last one, and ffprobe answers in several
+        let why = self.undecoded.join("; ").replace('\n', " ");
+        Err(format!("video not decoded: {why}"))
+    }
 }
 
 /// A [`PicturePrim::picture`] with this bit set shows [`Prims::shaders`]' job, not a picture.
@@ -137,6 +169,106 @@ pub struct FilterOp {
     pub shader: Arc<shader::Prepared>,
     pub time: f32,
     pub uniforms: Vec<(String, Vec<f64>)>,
+    /// the steps drawn before it, in order
+    pub steps: Vec<StepOp>,
+    /// the step each picture its shader names is, in [`shader::Prepared::pictures`]' order
+    pub reads: Vec<ShaderRead>,
+    /// how far it draws outside what its layer drew, in screen pixels
+    pub reach: f32,
+    /// how many screen pixels one of its layer's is (`uPx`)
+    pub px: f32,
+}
+
+/// A filter at a time, its shaders read: why not, when one of them does not compile or names a step it was not given.
+fn filter_op(
+    shaders: &mut shader::Cache,
+    f: &scene::Filter,
+    placed: Affine,
+    mut picture: impl FnMut(&str) -> Result<ShaderRead, String>,
+) -> Result<FilterOp, String> {
+    let mut read = |shader: &shader::Prepared,
+                    given: &[(String, usize)],
+                    files: &[(String, String)],
+                    above: usize| {
+        shader
+            .pictures
+            .iter()
+            .map(|name| {
+                if let Some((_, src)) = files.iter().find(|(n, _)| n == name) {
+                    if !scene::picture_path(src) {
+                        return Err(format!("invalid shader picture {src}"));
+                    }
+                    return picture(src);
+                }
+                given
+                    .iter()
+                    .find(|(n, i)| n == name && *i < above)
+                    .map(|(_, i)| ShaderRead::Step(*i))
+                    .ok_or_else(|| format!("`{name}` names no step before it"))
+            })
+            .collect::<Result<Vec<ShaderRead>, String>>()
+    };
+    let linear = f.linear;
+    let step_role = shader::Role {
+        filter: false,
+        step: true,
+        linear,
+    };
+    if f.steps.len() > scene::MAX_FILTER_STEPS {
+        return Err("more than 12 shader steps".into());
+    }
+    let mut steps = Vec::with_capacity(f.steps.len());
+    let mut pixels = 0;
+    for (i, s) in f.steps.iter().enumerate() {
+        if let Some([w, h]) = s.size {
+            if !(1..=scene::MAX_STEP_SIDE).contains(&w)
+                || !(1..=scene::MAX_STEP_SIDE).contains(&h)
+                || {
+                    pixels += w * h;
+                    pixels > scene::MAX_FIXED_PIXELS
+                }
+            {
+                return Err("fixed shader picture exceeds its limits".into());
+            }
+        }
+        let shader = shaders.get_as(&s.frag, step_role)?;
+        steps.push(StepOp {
+            reads: read(&shader, &s.reads, &s.files, i)?,
+            shader,
+            uniforms: s.uniforms.clone(),
+            size: s.size,
+            resolution: s.resolution as f32,
+        });
+    }
+    let role = shader::Role::final_shader(!steps.is_empty() || !f.files.is_empty(), linear);
+    let shader = shaders.get_as(&f.frag, role)?;
+    let k = placed.as_coeffs();
+    let px = (k[0] * k[3] - k[1] * k[2]).abs().sqrt();
+    Ok(FilterOp {
+        reads: read(&shader, &f.reads, &f.files, steps.len())?,
+        shader,
+        time: f.time as f32,
+        uniforms: f.uniforms.clone(),
+        steps,
+        reach: (f.reach * px) as f32,
+        px: px as f32,
+    })
+}
+
+#[derive(Clone, Copy)]
+pub enum ShaderRead {
+    Step(usize),
+    File { id: u64, size: [u32; 2] },
+}
+
+/// One step of a filter, drawn into a picture of its own that later steps read.
+pub struct StepOp {
+    pub shader: Arc<shader::Prepared>,
+    pub uniforms: Vec<(String, Vec<f64>)>,
+    pub reads: Vec<ShaderRead>,
+    pub size: Option<[u32; 2]>,
+    /// its picture's share of the filter's size
+    pub resolution: f32,
 }
 
 /// A layer's colour grade (core/grade.ts) as the shader applies it.
@@ -239,6 +371,8 @@ pub enum Op {
         /// a displacement map's reach (x, y, screen px): with `mask` Displace, how far the mask's red and green move
         /// the content
         displace: [f32; 2],
+        /// a steady element's layer (`layer_cache`): plain, kept by the renderer by its name
+        cached: Option<layer_cache::CachedLayer>,
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
@@ -272,9 +406,51 @@ pub struct LayerLog {
     pub strength: f32,
 }
 
+/// A colour space transform on a placement (colour.md, "A colour space transform on a layer"): each end's transfer and
+/// primaries ids ([`colour::Source::ids`]; 0, 0 for the working space; -1, 0 for a space of the project's colour
+/// configuration), and how much of it to mix in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerCst {
+    pub source: [f32; 2],
+    pub target: [f32; 2],
+    /// with a configuration's space as the target: the config's conversion into it from the working space
+    /// ([`Prims::cst_targets`], by [`ocio::Program::key`])
+    pub target_program: Option<u64>,
+    pub strength: f32,
+}
+
+impl LayerCst {
+    /// An end: the working space, a camera Log space as code values, or a space of the configuration (`ocio:`).
+    fn end(space: &str) -> Option<[f32; 2]> {
+        if space == "working" {
+            return Some([0., 0.]);
+        }
+        if space.starts_with(colour::CONFIG_SPACE) {
+            return Some([-1., 0.]);
+        }
+        colour::Source::interpret(space).map(|s| s.ids())
+    }
+
+    fn of(cst: &scene::Cst) -> Option<Self> {
+        Some(Self {
+            source: Self::end(&cst.source)?,
+            target: Self::end(&cst.target)?,
+            target_program: None,
+            strength: cst.strength.clamp(0., 1.) as f32,
+        })
+    }
+
+    /// The source is a camera's code values, or a configuration's space: the Log node decodes the file in it, in
+    /// place of its preset.
+    pub fn reads_codes(&self) -> bool {
+        self.source[0] >= 4. || self.source[0] < 0.
+    }
+}
+
 /// A box as [`BoxPrim`] draws it, with a picture inside its border, fitted and clipped to its rounded corners.
 pub struct PicturePrim {
     pub log: Option<LayerLog>,
+    pub cst: Option<LayerCst>,
     pub transform: Affine,
     pub size: [f32; 2],
     pub radius: f32,
@@ -292,6 +468,7 @@ pub struct PicturePrim {
     pub dest: [f32; 4],
 }
 
+#[derive(Clone)]
 pub struct PathPrim {
     /// The pixels it may touch: x0, y0, x1, y1.
     pub bounds: [f32; 4],
@@ -338,6 +515,7 @@ struct HeldPicture {
     picture: Arc<media::Picture>,
     original: Option<Arc<media::Picture>>,
     log: scene::Log,
+    cst: Option<LayerCst>,
 }
 
 #[derive(Clone)]
@@ -368,6 +546,16 @@ pub struct Painter {
     /// the characters the last frame drew with no face that has them (as boxes), each once
     no_glyph: String,
     unsupported_glyphs: Vec<String>,
+    /// The project's working space (`colour::Working`), which every frame it paints is drawn in: BT.709's unless
+    /// the host says otherwise (`working` in the protocol).
+    pub working: colour::Working,
+    /// the layers the renderer drawing its frames keeps (`layer_cache`, [`gpu::Renderer::kept_layers`]): a steady
+    /// element whose layer is kept is not painted
+    pub kept_layers: Option<Arc<layer_cache::KeptKeys>>,
+    /// faces added so far: a steady element sampled or kept with other faces is not the same
+    faces: u64,
+    /// the host's stamp for the project's files ([`Painter::set_stamp`]), in each cached layer's name
+    stamp: u128,
 }
 
 impl format::Lay for Painter {
@@ -377,6 +565,10 @@ impl format::Lay for Painter {
 
     fn outline(&mut self, item: &Item) -> BezPath {
         self.text_outline(item, None)
+    }
+
+    fn measured(&self) -> u64 {
+        self.faces
     }
 }
 
@@ -402,7 +594,32 @@ impl Painter {
             held: Default::default(),
             no_glyph: String::new(),
             unsupported_glyphs: vec![],
+            working: colour::Working::BT709,
+            kept_layers: None,
+            faces: 0,
+            stamp: 0,
         }
+    }
+
+    /// Paints for `gpu`: a steady element whose layer it keeps is not painted ([`gpu::Renderer::kept_layers`]), and
+    /// steady elements sampled on this thread from now on keep their items in its ledger.
+    pub fn draws_with(&mut self, gpu: &gpu::Renderer) {
+        // steady elements are sampled on this thread, into the renderer's ledger
+        format::set_steady_account(Some(gpu.steady_room()));
+        let kept = gpu.kept_layers();
+        if self
+            .kept_layers
+            .as_ref()
+            .is_none_or(|k| !Arc::ptr_eq(k, &kept))
+        {
+            self.kept_layers = Some(kept);
+        }
+    }
+
+    /// The host's stamp for the project's files (as a frame cache's content key takes it): a cached layer drawn under
+    /// another stamp is not laid down again, as a picture it shows may have changed.
+    pub fn set_stamp(&mut self, stamp: &str) {
+        self.stamp = xxhash_rust::xxh3::xxh3_128(stamp.as_bytes());
     }
 
     /// Adds a face (TTF, OTF or WOFF2), under `family` when given (an @font-face's own name) and only for the code
@@ -433,6 +650,7 @@ impl Painter {
         // falls back to its emoji font
         let colour = skrifa::FontRef::from_index(&data, 0)
             .is_ok_and(|f| skrifa::raw::TableProvider::colr(&f).is_ok());
+        self.faces += 1;
         let families = self
             .fonts
             .collection
@@ -631,7 +849,62 @@ impl Painter {
         &self.unsupported_glyphs
     }
 
+    /// A frame shown from elsewhere (a whole frame kept by `frame_cache`), in a real-time preview: its clips are
+    /// told where the film is, as painting it would tell them, so their readers play on with the clock. Nothing is
+    /// painted. Without it a stretch shown from the cache left every reader where the stretch began, and the clips of
+    /// the frame after it all waited on seeks at once (16 tracks of 4K: 300–460 frames drawn without their clips'
+    /// own, BEAR-PC). An exact preview is not told: it would wait for each clip's frame, which the frame shown
+    /// already has.
+    pub fn follow_clips(&mut self, frame: &Frame) {
+        let Some(m) = self.media.as_mut().filter(|m| m.real_time()) else {
+            return;
+        };
+        m.next_frame();
+        for item in &frame.items {
+            let Item::Video {
+                log,
+                cst,
+                id,
+                src,
+                still,
+                fps,
+                ..
+            } = item
+            else {
+                continue;
+            };
+            // read as painting reads it (`paint`), so it is the same reader
+            let scene_cst = cst.as_ref().filter(|c| c.strength > 0.);
+            let decoded = scene::Log {
+                preset: scene_cst.map(|c| c.source.clone()),
+                strength: 1.,
+            };
+            let log = if scene_cst
+                .and_then(LayerCst::of)
+                .is_some_and(|c| c.reads_codes())
+            {
+                &decoded
+            } else {
+                log
+            };
+            let reading = if log.strength == 0. {
+                Some("original")
+            } else {
+                log.preset.as_deref()
+            };
+            let _ = m.layer_frame(src, id, *still, *fps, reading);
+        }
+    }
+
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
+        self.paint_at(frame, None)
+    }
+
+    /// [`Painter::paint`], drawn at `size` (width, height) in place of the frame's own: the whole frame scaled to
+    /// fill it, each axis on its own, so a smaller film is drawn at its size rather than drawn whole and resized
+    /// (one pass, no second resampling). Everything the painter turns into screen pixels — outlines, strokes, blurs,
+    /// text, pictures, pages, shaders — follows the frame's matrix, as it follows a scaled layer's.
+    pub fn paint_at(&mut self, frame: &Frame, size: Option<(u32, u32)>) -> (Prims, Tally) {
         self.no_glyph.clear();
         self.unsupported_glyphs.clear();
         if let Some(m) = &mut self.media {
@@ -640,11 +913,20 @@ impl Painter {
         let [before, now] = &mut self.held;
         std::mem::swap(before, now);
         now.clear();
+        let (width, height) =
+            size.unwrap_or((frame.width.round() as u32, frame.height.round() as u32));
+        let root = match size {
+            Some((w, h)) if frame.width > 0.0 && frame.height > 0.0 => {
+                Affine::scale_non_uniform(f64::from(w) / frame.width, f64::from(h) / frame.height)
+            }
+            _ => Affine::IDENTITY,
+        };
         let mut out = Prims {
-            width: frame.width.round() as u32,
-            height: frame.height.round() as u32,
+            width,
+            height,
             blend_space: frame.blend_space,
             ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
+            working: self.working,
             ops: Vec::with_capacity(self.room.0.max(frame.items.len())),
             segments: Vec::with_capacity(self.room.1),
             ..Default::default()
@@ -668,11 +950,31 @@ impl Painter {
             std::hash::BuildHasherDefault<format::Fx>,
         > = HashMap::default();
         // the matrices pushed so far, innermost last, and whether each opened a layer to close with it
-        let mut stack: Vec<(Affine, bool)> = vec![(Affine::IDENTITY, false)];
+        let mut stack: Vec<(Affine, bool)> = vec![(root, false)];
         let locale = frame.lang.as_deref();
         // inside a push at no opacity: nothing up to its pop can show, so none of it is drawn (it would cost a layer)
         let mut unseen = 0usize;
-        for item in &frame.items {
+        // the items to paint, a steady element's inside its own layer: each run with the layer it closes, where that
+        // layer's push is in `ops` and how much was missing as it opened
+        type Run<'a> = (std::slice::Iter<'a, Item>, Option<(usize, usize)>);
+        let mut runs: Vec<Run> = vec![(frame.items.iter(), None)];
+        while let Some((run, _)) = runs.last_mut() {
+            let Some(item) = run.next() else {
+                if let Some((_, Some((push, missing)))) = runs.pop() {
+                    // a layer with something missing is drawn and not kept
+                    if out.missing.len() != missing
+                        && let Some(Op::Push {
+                            cached: Some(cached),
+                            ..
+                        }) = out.ops.get_mut(push)
+                    {
+                        cached.keep = false;
+                    }
+                    stack.pop();
+                    out.ops.push(Op::Pop);
+                }
+                continue;
+            };
             if unseen > 0 {
                 match item {
                     Item::Push { .. } => unseen += 1,
@@ -683,6 +985,41 @@ impl Painter {
             }
             let parent = stack.last().unwrap().0;
             match item {
+                Item::Steady { key, items } => {
+                    let key = layer_cache::key(
+                        *key,
+                        parent,
+                        [out.width, out.height],
+                        &self.working,
+                        out.blend_space,
+                        self.stamp ^ u128::from(self.faces),
+                    );
+                    let reuse = self.kept_layers.as_ref().is_some_and(|k| k.has(key));
+                    out.ops.push(Op::Push {
+                        opacity: 1.0,
+                        clip: None,
+                        grade: None,
+                        blend: scene::LayerBlend::Normal,
+                        blend_space: None,
+                        mask: None,
+                        streak: None,
+                        blur: 0.0,
+                        warp: None,
+                        filter: None,
+                        displace: [0.0; 2],
+                        cached: Some(layer_cache::CachedLayer {
+                            key,
+                            reuse,
+                            keep: true,
+                        }),
+                    });
+                    if reuse {
+                        out.ops.push(Op::Pop);
+                    } else {
+                        stack.push((parent, true));
+                        runs.push((items.iter(), Some((out.ops.len() - 1, out.missing.len()))));
+                    }
+                }
                 Item::Push {
                     matrix,
                     opacity,
@@ -709,19 +1046,38 @@ impl Painter {
                         [(x * k[0].hypot(k[1])) as f32, (y * k[2].hypot(k[3])) as f32]
                     });
                     // a filter's shader, read once; one that does not read is left out, and said
-                    let filter = filter
-                        .as_ref()
-                        .and_then(|f| match self.shaders.get(&f.frag) {
-                            Ok(shader) => Some(FilterOp {
-                                shader,
-                                time: f.time as f32,
-                                uniforms: f.uniforms.clone(),
-                            }),
+                    let filter = filter.as_ref().and_then(|f| {
+                        match filter_op(&mut self.shaders, f, m, |src| {
+                            let pic = self
+                                .media
+                                .as_mut()
+                                .ok_or_else(|| format!("no media for {src}"))?
+                                .picture(src)
+                                .map_err(|e| format!("{src}: {e}"))?;
+                            if [pic.width, pic.height]
+                                .iter()
+                                .any(|v| !(1..=8192).contains(v))
+                            {
+                                return Err(format!(
+                                    "{src}: shader pictures must be 1 to 8192 pixels on each side"
+                                ));
+                            }
+                            let read = ShaderRead::File {
+                                id: pic.id,
+                                size: [pic.width, pic.height],
+                            };
+                            if !out.pictures.iter().any(|p| p.id == pic.id) {
+                                out.pictures.push(pic);
+                            }
+                            Ok(read)
+                        }) {
+                            Ok(op) => Some(op),
                             Err(e) => {
                                 out.missing.push(format!("shader: {e}"));
                                 None
                             }
-                        });
+                        }
+                    });
                     // the turn, from the flat layer's frame pixels to where it is seen: m · H · m⁻¹
                     let warp = warp.map(|h| {
                         let a = m.as_coeffs();
@@ -793,6 +1149,7 @@ impl Painter {
                             warp,
                             filter,
                             displace,
+                            cached: None,
                         });
                     }
                     stack.push((m, opens));
@@ -1093,6 +1450,7 @@ impl Painter {
                     });
                     out.ops.push(Op::Picture(PicturePrim {
                         log: None,
+                        cst: None,
                         paint: None,
                         stroke_paint: None,
                         transform,
@@ -1153,6 +1511,7 @@ impl Painter {
                     });
                     out.ops.push(Op::Picture(PicturePrim {
                         log: None,
+                        cst: None,
                         paint: None,
                         stroke_paint: None,
                         transform,
@@ -1177,6 +1536,7 @@ impl Painter {
                 }
                 Item::Image {
                     log,
+                    cst,
                     place,
                     w,
                     h,
@@ -1189,6 +1549,7 @@ impl Painter {
                 }
                 | Item::Video {
                     log,
+                    cst,
                     place,
                     w,
                     h,
@@ -1241,8 +1602,42 @@ impl Painter {
                         );
                         continue;
                     }
+                    // A transform at strength 0 (or switched off) leaves the layer as its Log node draws it.
+                    let scene_cst = cst.as_ref().filter(|c| c.strength > 0.);
+                    let mut cst = scene_cst.and_then(LayerCst::of);
+                    // A configuration's target converts with the config's own program; one the project's config
+                    // cannot give leaves the layer without its transform (set_project_colour refuses that config).
+                    if cst.is_some()
+                        && let Some(space) =
+                            scene_cst.and_then(|c| c.target.strip_prefix(colour::CONFIG_SPACE))
+                    {
+                        let program = self.media.as_mut().and_then(|m| m.cst_target(space));
+                        cst = cst.zip(program).map(|(mut c, p)| {
+                            let k = p.key();
+                            if !out.cst_targets.iter().any(|q| q.key() == k) {
+                                out.cst_targets.push(p);
+                            }
+                            c.target_program = Some(k);
+                            c
+                        });
+                    }
+                    // A camera source, or a configuration's space, is decoded by the Log node from the decoder's own
+                    // codes, as a preset naming it is: the file's codes are decoded once, whatever its
+                    // interpretation or preset says, and the transform goes on from working light (colour.md, "A colour space transform on a layer").
+                    let decoded = scene::Log {
+                        preset: scene_cst.map(|c| c.source.clone()),
+                        strength: 1.,
+                    };
+                    let log = match &mut cst {
+                        Some(c) if c.reads_codes() => {
+                            c.source = [0., 0.];
+                            &decoded
+                        }
+                        _ => log,
+                    };
                     let mut original = None;
                     let mut held_log = None;
+                    let mut held_cst = cst;
                     let got = match (&mut self.media, item) {
                         (None, _) => Err(media::Error("no media to draw from".into())),
                         (
@@ -1286,6 +1681,7 @@ impl Painter {
                                             picture,
                                             original: raw,
                                             log: log.clone(),
+                                            cst,
                                         })
                                     });
                             // Hold both readings together when either decoder is waiting.
@@ -1299,6 +1695,7 @@ impl Painter {
                                 self.held[1].insert(hold, frame.clone());
                                 original = frame.original;
                                 held_log = Some(frame.log);
+                                held_cst = frame.cst;
                                 frame.picture
                             })
                         }
@@ -1314,6 +1711,11 @@ impl Painter {
                     let pic = match got {
                         Ok(p) => p,
                         Err(e) => {
+                            if matches!(item, Item::Video { .. })
+                                && self.media.as_ref().is_some_and(|m| m.undecoded(src, &e))
+                            {
+                                out.undecoded.push(format!("{src}: {e}"));
+                            }
                             out.missing.push(format!("{src}: {e}"));
                             if fill.is_some() || stroke.is_some() {
                                 out.ops.push(Op::Box(BoxPrim {
@@ -1336,11 +1738,22 @@ impl Painter {
                     let (uv, dest) =
                         fitted(&pic, fit.as_deref().unwrap_or("cover"), *w, *h, border);
                     let log = held_log.as_ref().unwrap_or(log);
-                    let source = log
-                        .preset
-                        .as_deref()
-                        .and_then(colour::Source::interpret)
-                        .unwrap_or(pic.colour);
+                    // a layer's own preset is resolved as a file's is (media::inputs), so a config's space reads
+                    // the same in either place
+                    let preset = match (&mut self.media, log.preset.as_deref()) {
+                        (Some(m), Some(id)) => m.resolve_colour(id),
+                        _ => None,
+                    };
+                    let source = preset.unwrap_or(pic.colour);
+                    if let Some(m) = &self.media {
+                        for k in [source.input, pic.colour.input].into_iter().flatten() {
+                            if let Some(i) = m.input(k.program)
+                                && !out.inputs.iter().any(|j| j.program.key() == k.program)
+                            {
+                                out.inputs.push(i.clone());
+                            }
+                        }
+                    }
                     let mut register = |p: std::sync::Arc<media::Picture>| {
                         if let Some(i) = out.pictures.iter().position(|q| q.id == p.id) {
                             return i as u32;
@@ -1349,14 +1762,16 @@ impl Painter {
                         (out.pictures.len() - 1) as u32
                     };
                     let index = register(pic);
-                    let log = (source.is_log() && (log.strength < 1. || log.preset.is_some()))
-                        .then(|| LayerLog {
-                            source,
-                            original: original.map(register).unwrap_or(index),
-                            strength: log.strength as f32,
-                        });
+                    let log = ((source.is_log() || source.input.is_some())
+                        && (log.strength < 1. || log.preset.is_some()))
+                    .then(|| LayerLog {
+                        source,
+                        original: original.map(register).unwrap_or(index),
+                        strength: log.strength as f32,
+                    });
                     out.ops.push(Op::Picture(PicturePrim {
                         log,
+                        cst: held_cst.filter(|c| c.strength > 0.),
                         paint,
                         stroke_paint,
                         transform,
@@ -1400,6 +1815,7 @@ impl Painter {
                     tabular,
                     stroke,
                     stroke_width,
+                    stroke_behind,
                     glyphs,
                     mark_line,
                     unit_origin_y,
@@ -1456,6 +1872,7 @@ impl Painter {
                         stretch: *stretch,
                         tabular: *tabular,
                         stroke: outlined.map(|c| (c, *stroke_width)),
+                        stroke_behind: *stroke_behind,
                         glyphs: glyphs.as_deref(),
                         mark_line: mark_line.unwrap_or(1.0),
                         unit_origin_y: *unit_origin_y,
@@ -1642,6 +2059,7 @@ impl Painter {
             stretch: *stretch,
             tabular: *tabular,
             stroke: None,
+            stroke_behind: false,
             glyphs: None,
             mark_line: 1.0,
             unit_origin_y: None,
@@ -1757,6 +2175,7 @@ impl Painter {
             stretch: *stretch,
             tabular: *tabular,
             stroke: None,
+            stroke_behind: false,
             glyphs: None,
             mark_line: 1.0,
             unit_origin_y: None,
@@ -1935,6 +2354,7 @@ impl Painter {
                 warp: None,
                 filter: None,
                 displace: [0.0; 2],
+                cached: None,
             });
         }
         // One paint space for the whole text, across glyphs and lines.
@@ -1942,6 +2362,27 @@ impl Painter {
         let along = along.map(|(path, offset)| Along::new(path, offset, alignment, box_w, &layout));
         // the blur of the layer the glyphs are going into now (0: none open)
         let mut soft = 0.0f32;
+        // an outline behind the words: every glyph's outline goes down first and the glyphs themselves wait here, so
+        // none covers its neighbour. Faded, the two fade as one picture, or the outline would show through
+        let behind = s.stroke_behind && s.stroke.is_some();
+        let mut faces: Vec<Op> = vec![];
+        let faded = behind && s.mark.is_none() && place.opacity < 1.0;
+        if faded {
+            out.ops.push(Op::Push {
+                opacity: place.opacity as f32,
+                clip: None,
+                grade: None,
+                blend: scene::LayerBlend::Normal,
+                blend_space: None,
+                mask: None,
+                streak: None,
+                blur: 0.0,
+                warp: None,
+                filter: None,
+                displace: [0.0; 2],
+                cached: None,
+            });
+        }
         for line in layout.lines() {
             // the white space a wrapped line ends with hangs past it, as CSS lets it: not aligned with the line
             let lw = (line.metrics().advance - line.metrics().hanging_advance) as f64;
@@ -2172,7 +2613,7 @@ impl Painter {
                         }
                         None => m * Affine::translate((g.x as f64 + dx + swap_dx, g.y as f64)),
                     };
-                    let mut opacity = place.opacity.min(1.0);
+                    let mut opacity = if faded { 1.0 } else { place.opacity.min(1.0) };
                     if let (Some(n), Some(&(byte, _))) = (typed, starts.get(gi)) {
                         let ci = char_at.get(byte).copied().unwrap_or(0) as f64;
                         if ci >= n.ceil() {
@@ -2237,6 +2678,7 @@ impl Painter {
                     }
                     // glyphs in a row as soft as one another share one blurred layer
                     if blur != soft {
+                        out.ops.append(&mut faces);
                         if soft > 0.0 {
                             out.ops.push(Op::Pop);
                         }
@@ -2253,6 +2695,7 @@ impl Painter {
                                 warp: None,
                                 filter: None,
                                 displace: [0.0; 2],
+                                cached: None,
                             });
                         }
                         soft = blur;
@@ -2299,6 +2742,7 @@ impl Painter {
                                 warp: None,
                                 filter: None,
                                 displace: [0.0; 2],
+                                cached: None,
                             });
                         }
                         let alpha = if layer { 1.0 } else { opacity as f32 };
@@ -2324,6 +2768,7 @@ impl Painter {
                                         warp: None,
                                         filter: None,
                                         displace: [0.0; 2],
+                                        cached: None,
                                     });
                                     continue;
                                 }
@@ -2415,7 +2860,7 @@ impl Painter {
                     if f.1 == 0 && sk.1 == 0 {
                         continue;
                     }
-                    out.ops.push(Op::Path(PathPrim {
+                    let glyph = PathPrim {
                         paint: glyph_paint,
                         stroke_paint,
                         bounds: bounds_of(&out.segments, &[f, sk]),
@@ -2426,11 +2871,28 @@ impl Painter {
                         opacity: opacity as f32,
                         text: true,
                         matrix: IDENTITY,
-                    }));
+                    };
+                    if behind && f.1 > 0 && sk.1 > 0 {
+                        faces.push(Op::Path(PathPrim {
+                            stroke: (0, 0),
+                            bounds: bounds_of(&out.segments, &[f]),
+                            ..glyph.clone()
+                        }));
+                        out.ops.push(Op::Path(PathPrim {
+                            fill: (0, 0),
+                            ..glyph
+                        }));
+                    } else {
+                        out.ops.push(Op::Path(glyph));
+                    }
                 }
             }
         }
+        out.ops.append(&mut faces);
         if soft > 0.0 {
+            out.ops.push(Op::Pop);
+        }
+        if faded {
             out.ops.push(Op::Pop);
         }
         // the caret (the stage's .caret): 0.07em wide and 1em tall, 0.04em after the text, its foot 0.12em under the
@@ -2625,6 +3087,7 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
                 warp: None,
                 filter: None,
                 displace: [0.0; 2],
+                cached: None,
             });
         }
         let opacity = if layer { 1.0 } else { b.opacity };
@@ -2755,6 +3218,8 @@ struct TextStyle<'a> {
     tabular: bool,
     /// its outline's colour and width
     stroke: Option<(Rgba, f64)>,
+    /// that outline drawn behind all the words, not over each
+    stroke_behind: bool,
     /// what a unit's `glyph` picks from
     glyphs: Option<&'a str>,
     /// the mark's underline thickness, times its own
@@ -3067,6 +3532,21 @@ pub fn fitted(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_filter_without_steps_or_uin_keeps_the_original_shader_output() {
+        let mut cache = shader::Cache::default();
+        let mut f: scene::Filter = serde_json::from_str(
+            r#"{"frag":"void main() { gl_FragColor = vec4(0.5, 0.25, 0.0, 1.0); }"}"#,
+        )
+        .unwrap();
+        let original = cache.get(&f.frag).unwrap();
+        let legacy = filter_op(&mut cache, &f, Affine::IDENTITY, |_| unreachable!()).unwrap();
+        assert_eq!(legacy.shader.wgsl, original.wgsl);
+        f.linear = true;
+        let linear = filter_op(&mut cache, &f, Affine::IDENTITY, |_| unreachable!()).unwrap();
+        assert_ne!(linear.shader.wgsl, original.wgsl);
+    }
+
     /// what edges cover, signed (the shoelace sum over them)
     fn area(segs: &[[f32; 4]]) -> f64 {
         segs.iter()
@@ -3176,6 +3656,52 @@ mod span_tests {
 mod outline_tests {
     use super::*;
 
+    /// Each path a text draws, in order: whether it fills and whether it strokes; and how many layers it opens.
+    fn drawn(attrs: &str) -> (Vec<(bool, bool)>, usize) {
+        let out = crate::format::compile(&format!(
+            r##"export default (<Composition id="film" width={{320}} height={{240}} fps={{30}} duration={{1}}>
+              <Text id="t" text="MOGA" x={{160}} y={{120}} size={{60}} color="#fff" stroke="#000" strokeWidth={{8}} {attrs} />
+            </Composition>);"##
+        ));
+        assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+        let mut painter = Painter::new(false);
+        let runtime = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let faces = fonts::stage_faces(&runtime).unwrap();
+        assert!(fonts::add_used(&mut painter, &faces, "MOGA").unwrap() > 0);
+        let frame = out.comp.unwrap().frame_lay(0.0, &mut painter);
+        let (prims, _) = painter.paint(&frame);
+        let paths = prims
+            .ops
+            .iter()
+            .filter_map(|o| match o {
+                Op::Path(p) => Some((p.fill.1 > 0, p.stroke.1 > 0)),
+                _ => None,
+            })
+            .collect();
+        (
+            paths,
+            prims
+                .ops
+                .iter()
+                // the layer a steady text is kept in (#2228) is not one the outline asks for
+                .filter(|o| matches!(o, Op::Push { cached: None, .. }))
+                .count(),
+        )
+    }
+
+    #[test]
+    fn an_outline_behind_a_text_is_under_every_glyph_and_fades_with_them() {
+        assert_eq!(drawn("").0, vec![(true, true); 4]);
+        let (paths, layers) = drawn("strokeBehind");
+        // every outline first, so no letter's covers the one before it
+        assert_eq!(
+            paths,
+            [vec![(false, true); 4], vec![(true, false); 4]].concat()
+        );
+        assert_eq!(layers, 0);
+        assert_eq!(drawn("strokeBehind opacity={0.5}").1, 1);
+    }
+
     /// #1728: an `<Outline>` sampled with the painter is the glyphs it draws, a ring's hole and all, where the text is.
     #[test]
     fn an_outline_is_the_text_s_glyphs_where_it_is_drawn() {
@@ -3184,7 +3710,7 @@ mod outline_tests {
         // the machine's own faces: the repository carries none
         let mut p = Painter::new(true);
         let frame = comp.frame_lay(0.0, &mut p);
-        let Some(Item::Geometry { path, .. }) = frame.items.first() else {
+        let Some(Item::Geometry { path, .. }) = frame.flat_items().first().copied() else {
             panic!("{:#?}", frame.items)
         };
         if path.elements().is_empty() {
@@ -3214,7 +3740,7 @@ mod outline_tests {
         let comp = out.comp.unwrap();
         let mut p = Painter::new(true);
         let frame = comp.frame_lay(0.0, &mut p);
-        let Some(path) = frame.items.iter().find_map(|i| match i {
+        let Some(path) = frame.flat_items().into_iter().find_map(|i| match i {
             Item::Geometry { path, .. } => Some(path.clone()),
             _ => None,
         }) else {

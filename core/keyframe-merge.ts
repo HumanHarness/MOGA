@@ -21,7 +21,7 @@ function keys(src: unknown): Key[] | undefined {
       (k, i) =>
         Number.isFinite(k.at) &&
         Number.isFinite(k.value) &&
-        k.at >= (stops[i - 1]?.at ?? 0) &&
+        (!i || k.at >= stops[i - 1]!.at) &&
         (k.ease === undefined || k.ease === 'hold' || k.ease === 'linear'),
     )
   )
@@ -41,7 +41,6 @@ function segments(v: unknown, prop: string): Segment[] | undefined {
         Number.isFinite(k.from) &&
         Number.isFinite(k.to) &&
         Number.isFinite(k.at + k.dur) &&
-        k.at >= 0 &&
         (!i || k.at >= v[i - 1].at + v[i - 1].dur) &&
         Object.keys(k).every((x) => ['prop', 'at', 'dur', 'from', 'to', 'ease'].includes(x)),
     )
@@ -68,41 +67,94 @@ function sameEdge(a: number, b: number) {
   return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 4 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
 }
 
-function span(a: Track, b: Track): Span | undefined {
-  let begin = 0,
-    end = a.length,
-    resume = b.length;
-  const same = (i: number, j: number) => JSON.stringify(a[i]) === JSON.stringify(b[j]);
-  while (begin < end && begin < resume && same(begin, begin)) begin++;
-  if (begin === end && begin === resume) return;
-  while (end > begin && resume > begin && same(end - 1, resume - 1)) {
-    end--;
-    resume--;
+type Step = { a?: number; b?: number };
+
+// Line two tracks up stop by stop. A stop left alone is the same object, at the same time, in both, so each group
+// of equal times is matched by itself (a longest common run) and the groups follow each other in time.
+function align(a: Track, b: Track): Step[] {
+  const out: Step[] = [];
+  const id = (x: Key | Segment) => JSON.stringify(x);
+  let i = 0,
+    j = 0;
+  while (i < a.length || j < b.length) {
+    const t = Math.min(a[i]?.at ?? Infinity, b[j]?.at ?? Infinity);
+    let ie = i,
+      je = j;
+    while (ie < a.length && a[ie].at === t) ie++;
+    while (je < b.length && b[je].at === t) je++;
+    const x = a.slice(i, ie).map(id),
+      y = b.slice(j, je).map(id);
+    const n = x.length,
+      m = y.length;
+    const l = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => 0));
+    for (let p = n - 1; p >= 0; p--) for (let q = m - 1; q >= 0; q--) l[p][q] = x[p] === y[q] ? l[p + 1][q + 1] + 1 : Math.max(l[p + 1][q], l[p][q + 1]);
+    let p = 0,
+      q = 0;
+    while (p < n || q < m) {
+      if (p < n && q < m && x[p] === y[q]) out.push({ a: i + p++, b: j + q++ });
+      else if (q >= m || (p < n && l[p + 1][q] >= l[p][q + 1])) out.push({ a: i + p++ });
+      else out.push({ b: j + q++ });
+    }
+    i = ie;
+    j = je;
   }
-  const lo = Math.min(a[begin]?.at ?? Infinity, b[begin]?.at ?? Infinity);
-  // Do not split a group of equal times, even if one incoming stop is unchanged.
-  while (begin && a[begin - 1].at === lo) begin--;
-  if ('dur' in a[0]) {
-    // Preserve the timing of both outer endpoints. The values inside can change,
-    // including by splitting a segment with an additional stop or joining two.
-    const old = a as Segment[],
-      next = b as Segment[];
-    if (begin >= end || begin >= resume || old[begin].at !== next[begin].at) return;
-    const x = old[end - 1],
-      y = next[resume - 1];
-    const hi = x.at + x.dur;
-    if (hi !== y.at + y.dur) return;
-    return { lo, hi };
-  }
-  const old = a as Key[],
-    next = b as Key[];
-  let hi = Math.max(end > begin ? old[end - 1].at : -Infinity, resume > begin ? next[resume - 1].at : -Infinity);
-  while (end < old.length && old[end].at === hi) end++;
-  // An ordinary key edit (unlike a recording) can change the interpolation on either side.
-  const start = sameEdge(edge(old, lo, true), edge(next, lo, true)) ? lo : (old[begin - 1]?.at ?? -Infinity);
-  if (!sameEdge(edge(old, hi, false), edge(next, hi, false))) hi = old[end]?.at ?? Infinity;
-  return { lo: start, hi };
+  return out;
 }
+
+/** The stretches of time where b differs from a: each run of stops not left alone, widened where an ordinary key edit
+ * changes the interpolation up to the next stop on that side. Overlapping or touching stretches are joined. undefined:
+ * the tracks are the same, or a segment track changed the timing of a stretch's outer edges. */
+function windows(a: Track, b: Track): Span[] | undefined {
+  const steps = align(a, b);
+  const out: Span[] = [];
+  for (let s = 0; s < steps.length;) {
+    if (steps[s].a !== undefined && steps[s].b !== undefined) {
+      s++;
+      continue;
+    }
+    const run: Step[] = [];
+    while (s < steps.length && (steps[s].a === undefined || steps[s].b === undefined)) run.push(steps[s++]);
+    const olds = run.flatMap((r) => (r.a === undefined ? [] : [a[r.a]])),
+      news = run.flatMap((r) => (r.b === undefined ? [] : [b[r.b]]));
+    const all = [...olds, ...news];
+    const add = (lo: number, hi: number) => {
+      const last = out.at(-1);
+      if (last && lo <= last.hi) last.hi = Math.max(last.hi, hi);
+      else out.push({ lo, hi });
+    };
+    if ('dur' in all[0]) {
+      // Preserve the timing of both outer endpoints. The values inside can change,
+      // including by splitting a segment with an additional stop or joining two.
+      const x = olds as Segment[],
+        y = news as Segment[];
+      if (!x.length || !y.length || x[0].at !== y[0].at || x.at(-1)!.at + x.at(-1)!.dur !== y.at(-1)!.at + y.at(-1)!.dur) return;
+      add(x[0].at, x.at(-1)!.at + x.at(-1)!.dur);
+      continue;
+    }
+    const old = a as Key[],
+      next = b as Key[];
+    // Two recordings with no stop left alone between them are still apart where each pins the old value at its
+    // edges: in the gap between them neither track has a stop, so both move between the same two values.
+    const times = [...new Set(all.map((k) => k.at))].sort((x, y) => x - y);
+    let from = times[0];
+    for (let k = 0; k < times.length; k++) {
+      const u = times[k],
+        v = times[k + 1];
+      if (v !== undefined && !(sameEdge(edge(old, u, false), edge(next, u, false)) && sameEdge(edge(old, v, true), edge(next, v, true)))) continue;
+      let lo = from,
+        hi = u;
+      // An ordinary key edit (unlike a recording) can change the interpolation on either side.
+      if (!sameEdge(edge(old, lo, true), edge(next, lo, true))) lo = old.findLast((k) => k.at < lo)?.at ?? -Infinity;
+      if (!sameEdge(edge(old, hi, false), edge(next, hi, false))) hi = old.find((k) => k.at > hi)?.at ?? Infinity;
+      add(lo, hi);
+      from = v;
+    }
+  }
+  return out.length ? out : undefined;
+}
+
+/** No stretch of one meets a stretch of the other, not even at one time: touching stretches stay apart. */
+const apart = (x: Span[], y: Span[]) => x.every((u) => y.every((v) => u.hi < v.lo || v.hi < u.lo));
 
 function track(file: string, path: string[], value: unknown) {
   const parent = path.at(-2);
@@ -115,60 +167,75 @@ export function curveSpan(file: string, path: string[], from: unknown, to: unkno
   if (typeof from === 'string' && typeof to === 'string' && !from.includes('[') && !to.includes('[')) return;
   const a = track(file, path, from);
   const b = a && track(file, path, to);
-  return a && b && span(a, b);
+  return a && b && windows(a, b);
 }
 
-// Compare each side of the incoming edit separately. Two people may already have
-// recorded on either side of it, including inside the same original linear move.
+// Split a track around a stretch: the stops before it, in it (its edges included), and after it.
 function split(keys: Track, { lo, hi }: Span) {
   const i = keys.findLastIndex((k) => k.at < lo) + 1;
   const j = keys.findLastIndex((k) => k.at <= hi) + 1;
   return { left: keys.slice(0, i), middle: keys.slice(i, j), right: keys.slice(j) };
 }
 
-function outside(window: Span, base: Track, peer: Track) {
-  const a = split(base, window);
-  const b = split(peer, window);
-  if (JSON.stringify(a.middle) !== JSON.stringify(b.middle)) return;
-  if (JSON.stringify(a.left) !== JSON.stringify(b.left)) {
-    const changed = [...b.left, ...a.middle, ...a.right];
-    const left = changed.length && span(base, changed);
-    if (!left || left.hi >= window.lo) return;
-  }
-  if (JSON.stringify(a.right) !== JSON.stringify(b.right)) {
-    const changed = [...a.left, ...a.middle, ...b.right];
-    const right = changed.length && span(base, changed);
-    if (!right || right.lo <= window.hi) return;
-  }
-  return b;
-}
-
+/** Two edits of one curve change stretches that never meet (each against the curve it was made on). */
 export function separate(file: string, path: string[], from: unknown, to: unknown, peerFrom: unknown, peerTo: unknown) {
   const a = track(file, path, from),
     b = track(file, path, to);
   const c = track(file, path, peerFrom),
     d = track(file, path, peerTo);
   if (!a || !b || !c || !d) return false;
-  const first = span(a, b),
-    second = span(c, d);
-  return !!(first && second && (outside(first, c, d) || outside(second, a, b)));
-}
-
-function insert(base: Track, inner: Track, outer: Track) {
-  const window = span(base, inner);
-  const peer = window && outside(window, base, outer);
-  if (window && peer) return [...peer.left, ...split(inner, window).middle, ...peer.right];
+  const first = windows(a, b),
+    second = windows(c, d);
+  return !!(first && second && apart(first, second));
 }
 
 // Only the room's current data and the ordinary replacement value supply output. The old
-// value is a comparison witness, never a source of content, ids, paths or birth stamps.
-export function mergeCurve(file: string, path: string[], from: unknown, to: unknown, current: unknown) {
+// value is a comparison witness, never a source of content, ids, paths or birth stamps:
+// outside every changed stretch both sides hold the same stops as it, so they are taken from them.
+// mine: where stretches of both sides meet, take this side's (putting a kept version back), else nothing is merged.
+function combine(file: string, path: string[], from: unknown, to: unknown, current: unknown, mine: boolean) {
   const base = track(file, path, from);
-  const mine = base && track(file, path, to);
+  const ours = base && track(file, path, to);
   const theirs = base && track(file, path, current);
-  if (!base || !mine || !theirs) return;
-  // An offline copy may have batched the outside recordings into a single write.
-  const merged = insert(base, mine, theirs) ?? insert(base, theirs, mine);
-  if (!merged?.length || merged[0].at === merged[1]?.at) return;
+  if (!base || !ours || !theirs) return;
+  // An offline copy may have batched several recordings into a single write: each is a stretch of its own, and
+  // the two sides' stretches may interleave (#2044) as long as none meets one of the other's.
+  const a = windows(base, ours) ?? [],
+    b = windows(base, theirs) ?? [];
+  if (!a.length) return;
+  // Stretches that meet, of either side, are one part; a part takes one side's stops whole.
+  const all = [...a.map((w) => ({ ...w, ours: true })), ...b.map((w) => ({ ...w, ours: false }))].sort((x, y) => x.lo - y.lo);
+  const parts: { lo: number; hi: number; ours: boolean; theirs: boolean }[] = [];
+  for (const w of all) {
+    const last = parts.at(-1);
+    if (last && w.lo <= last.hi) {
+      last.hi = Math.max(last.hi, w.hi);
+      if (w.ours) last.ours = true;
+      else last.theirs = true;
+    } else parts.push({ lo: w.lo, hi: w.hi, ours: w.ours, theirs: !w.ours });
+  }
+  if (!mine && parts.some((p) => p.ours && p.theirs)) return;
+  const merged: Track = [];
+  let rest: Track = theirs;
+  for (const p of parts) {
+    const here = split(rest, p);
+    merged.push(...here.left, ...split(p.ours ? ours : theirs, p).middle);
+    rest = here.right;
+  }
+  merged.push(...rest);
+  if (!merged.length || merged[0].at === merged[1]?.at) return;
+  // one side whole: its value as it was written
+  if (JSON.stringify(merged) === JSON.stringify(ours)) return to;
+  if (JSON.stringify(merged) === JSON.stringify(theirs)) return current;
   return 'dur' in base[0] ? merged : recordingSource(merged as Key[]).value;
+}
+
+export function mergeCurve(file: string, path: string[], from: unknown, to: unknown, current: unknown) {
+  return combine(file, path, from, to, current, false);
+}
+
+/** A kept curve (to, replaced whole by a change made on from) put back over the curve now: its stretches come back,
+ * over the other side's only where the two meet, and the other side's stretches elsewhere stay. undefined: not curves. */
+export function restoreCurve(file: string, path: string[], from: unknown, to: unknown, current: unknown) {
+  return combine(file, path, from, to, current, true);
 }

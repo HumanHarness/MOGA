@@ -1,17 +1,19 @@
 import { apply, type Pt } from '../../core/preview-boxes.ts';
+import { valueOf } from '../../core/tsx-values.ts';
 import { distance, lifted, movePart, onCurve, splitAt, toggleAnchor, transform, writeOutline, type Outline, type Part } from '../../core/pen-edit.ts';
-import { scoped, scopedComputed } from '../scope';
+import { here, scoped, scopedComputed } from '../scope';
 import { playhead, selection } from '../store';
 import type { Point } from '../ui/spot';
 import { tokenList } from './choices';
 import { tokenMap } from './curve-maths';
 import { DRAG_SLOP } from './double-press';
-import { held } from './held-param';
+import { held } from './held-stage';
 import { tsxHeld } from './held-tsx';
-import { penTarget, type PenTarget } from './pen-target';
+import { penTarget, type PenTarget, type WrittenPath } from './pen-target';
 import { followed } from './stage-follow';
 import { tsxOpen } from './tsx-open';
 import { tsxPick } from './tsx-picked';
+import { sameValue } from './value-tune';
 
 const selected = scoped<{ key: string; ids: number[] } | null>(null);
 export const pathPick = scopedComputed(() => {
@@ -21,12 +23,15 @@ export const pathPick = scopedComputed(() => {
   if (!open) return null;
   return pick.kind === 'node' || pick.kind === 'layer' ? pick : s?.scope === 'layer' ? { kind: 'layer' as const, layer: s.layer } : null;
 });
+/** The outline let go and on its way to the file: the stage draws it already, the tree has it once the write is back. */
+const written = scoped<(WrittenPath & { path: string }) | null>(null);
 const target = scopedComputed(() => {
   const p = pathPick(),
     open = tsxOpen();
   if (!p || !open) return null;
   const box = followed()?.boxes.find((b) => b.layer === p.layer)?.frame;
-  return penTarget(open.tree, p, playhead(), box, () => tokenMap(tokenList(open.path)));
+  const own = written();
+  return penTarget(open.tree, p, playhead(), box, () => tokenMap(tokenList(open.path)), own?.path === open.path ? own : null);
 });
 const key = (t: PenTarget) => JSON.stringify([tsxOpen()?.path, t.layer, t.node, t.at]);
 const picked = (t: PenTarget) => (selected()?.key === key(t) ? selected()!.ids.filter((i) => i < t.contour.points.length) : []);
@@ -38,10 +43,18 @@ const drag = scoped<Drag | null>(null);
 function adapter(t: PenTarget, source = t.source) {
   return tsxHeld({ layer: t.layer, node: t.node, attr: 'd', read: () => writeOutline(t.contour), source });
 }
+function commit(t: PenTarget, src: string, key: string) {
+  const w = here();
+  const mine = { path: tsxOpen()?.path ?? '', layer: t.layer, node: t.node, src };
+  written.set(mine);
+  void held()
+    .commit(key)
+    .then(() => w.run(() => written() === mine && written.set(null)));
+}
 function save(t: PenTarget, d: string, source = t.source) {
   const a = adapter(t, source);
   held().hold(a, d);
-  void held().commit(a.key);
+  commit(t, source(d), a.key);
 }
 export function cancelEdit() {
   const d = drag();
@@ -131,12 +144,13 @@ export function editRelease(cancel: boolean) {
   const d = drag();
   if (!d) return;
   const t = target();
-  if (cancel || !t || key(t) !== d.key || t.src !== d.target.src) {
+  // the file may write the same outline its own way
+  if (cancel || !t || key(t) !== d.key || !sameValue(valueOf(t.src), valueOf(d.target.src))) {
     cancelEdit();
     return;
   }
   drag.set(null);
-  if (d.next) void held().commit(adapter(d.target).key);
+  if (d.next) commit(d.target, d.target.source(writeOutline(d.next)), adapter(d.target).key);
   else if (d.alt && d.part === 'point' && !d.box) {
     const next = toggleAnchor(t.contour, d.index);
     save(t, writeOutline(next));

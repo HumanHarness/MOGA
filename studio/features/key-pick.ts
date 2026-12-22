@@ -31,13 +31,6 @@ export const pickedAfter = (picked: ReadonlySet<string>, by: number) =>
 export const keysInput = (picked: ReadonlySet<string>, fps: number) =>
   [...picked].map(keyOf).map((k) => ({ element: k.element, value: k.name, t: k.frame / fps }));
 
-/** How many frames the picked keyframes can move by when the hand has gone `by`: never earlier to before the element's
- * start (one already there, its start trimmed past it, moves only later). */
-export function clampMove(picked: ReadonlySet<string>, by: number): number {
-  const first = Math.min(...[...picked].map((id) => keyOf(id).frame));
-  return Math.max(by, -Math.max(0, first)) || 0;
-}
-
 /** A row of the timeline panel's lanes, top first, as a box drawn over them reads it: its height and, for a keyframe
  * row, its element, value, the element's start (composition seconds) and its keyframes' frames from that start; for a
  * layer or track row, its clips (composition seconds). */

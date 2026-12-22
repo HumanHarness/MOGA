@@ -8,6 +8,8 @@
 // and the island's lens with gradients; here the band keeps its gradient (one per finish), the buttons are the
 // finish's middle tone and the island is black. Its shadows are black at the opacity that darkens in linear light as
 // the stage's sRGB blend does. A transparent screen (the stage's `screen: transparent`) is not drawn yet.
+// prettier-ignore
+export const meta = {"preview":{"duration":6}};
 export const params = {
   src: { type: 'string', default: '', group: 'Screen' },
   srcW: { type: 'number', default: 1, min: 1, group: 'Screen' },

@@ -28,10 +28,19 @@ for (const platform of ['macos', 'ios'] as const)
     expect(app.shows('id:market-preview-handle')).toBe(true);
     expect(app.shows('text:0 s / 10 s')).toBe(true);
 
+    const bar = () => app.layout('id:market-preview-bar')!;
+    const left = bar().x;
+    const width = bar().width;
+    const stable = () => {
+      expect(bar().x).toBe(left);
+      expect(bar().width).toBe(width);
+    };
+
     // a quarter of the frame's width to the right, on the frame: a quarter of the clip
     await app.drag('id:market-preview-frame', { x: frame.width / 4, y: 0 });
     await app.waitUntil(() => Math.abs(at(app) - 2.5) < 0.1, { timeout: 3000 });
     expect(app.shows('text:paused')).toBe(true);
+    stable();
     // and back, on the room under the frame
     await app.touch([
       {
@@ -45,6 +54,8 @@ for (const platform of ['macos', 'ios'] as const)
       },
     ]);
     await app.waitUntil(() => at(app) < 0.1, { timeout: 3000 });
+
+    stable();
 
     // a tap plays, another pauses; the button says so too
     await tap(app, 2);

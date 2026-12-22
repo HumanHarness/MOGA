@@ -44,7 +44,7 @@ test('switching project during a fetch drops the remaining files and the readbac
   await app.keyboard.press('f7');
   await app.wait(850);
   const calls = app.requests().filter((r) => /fetch_media|media_state/.test(r.url));
-  expect(calls.map((r) => [r.url, JSON.parse(r.body!)])).toEqual([[base('editor') + 'fetch_media', { path }]]);
+  expect(calls.map((r) => [r.url, JSON.parse(r.body!)])).toEqual([[base('editor') + 'fetch_media', { path, background: true }]]);
   expect(app.shows('text:editor/file/unknown')).toBe(true);
 });
 
@@ -156,6 +156,7 @@ test('stop keeps the first live download id in the window that started it', asyn
 test('the preview retries two failed files once when pressed twice during an automatic fetch', async () => {
   const next = 'media/next.webp';
   const files = [path, next].map((path) => ({ ...file, path, phase: 'failed', preview: 'none', error: 'offline' }));
+  const background: boolean[] = [];
   const requests: string[] = [];
   const app = await open('./media-state-entry.tsx', {
     platform: 'macos',
@@ -165,7 +166,8 @@ test('the preview retries two failed files once when pressed twice during an aut
         return ok(files.filter((f) => !input.path || input.path === f.path));
       },
       ['POST ' + base('editor') + 'fetch_media']: (r) => {
-        const { path } = JSON.parse(r.body!);
+        const { path, background: later } = JSON.parse(r.body!);
+        background.push(later);
         requests.push(path);
         if (requests.length <= 2) return { body: { ok: false, error: 'offline', ref: 'E-1234' } };
         return ok([{ path, kind: 'image', name: path.split('/').pop() }], 600);
@@ -185,4 +187,40 @@ test('the preview retries two failed files once when pressed twice during an aut
   await app.waitUntil(() => requests.length >= 4);
   await app.wait(700);
   expect(requests).toEqual([path, next, path, next]);
+  expect(background).toEqual([true, true, false, false]);
+});
+
+test('an older progress snapshot cannot replace a paused download or lose its retained bytes', async () => {
+  let polls = 0;
+  const app = await open('./media-state-entry.tsx', {
+    platform: 'macos',
+    locale: 'zh-CN',
+    clock: {},
+    network: {
+      ['POST ' + base('editor') + 'fetch_media']: ok([], 60000),
+      ['POST ' + base('editor') + 'downloads']: () => {
+        const revision = ++polls === 1 ? 1 : polls === 2 ? 3 : 2;
+        return ok([
+          {
+            id: 'a',
+            url: 'later:' + path,
+            label: path,
+            revision,
+            status: revision === 2 ? 'downloading' : 'queued',
+            received: revision === 1 ? 0 : 45,
+            total: 100,
+            attempt: 1,
+          },
+        ]);
+      },
+    },
+  });
+  const clock = app.clock!;
+  clock.pause();
+  await app.keyboard.press('f1');
+  await clock.runFor(350);
+  expect(app.shows('text:排队中，先下载更急的')).toBe(true);
+  await clock.runFor(1000);
+  expect(polls >= 3).toBe(true);
+  expect(app.shows('text:已暂停，先下载更急的（已保留 45 B）')).toBe(true);
 });

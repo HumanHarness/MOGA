@@ -2,7 +2,9 @@
 // saving, taking in another computer's save, syncing now, the switch, and what the last sync did with how the live
 // copy stands; live sync turned on, reconnected and its overwritten values put back; one's cloud projects listed,
 // opened, moved to another space and deleted. The inputs the operation registry and the Studio's Hono client share, and what each answers.
+import type { Fenced } from './sync-ask.ts';
 import type { ProjectEntry } from './project-info.ts';
+import type { ErrorCode } from './error-code.ts';
 
 export const cloudInputs = {
   cloud_save: {
@@ -28,7 +30,13 @@ export const cloudInputs = {
       },
     },
   },
-  live_sync_restore: { type: 'object', properties: {} },
+  live_sync_restore: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', description: 'One kept value, as live_sync_status lists it under kept' },
+      ids: { type: 'array', items: { type: 'string' }, description: 'Several kept values: those live_sync_status counts under over.ids' },
+    },
+  },
   live_sync_seen: { type: 'object', properties: {} },
   live_sync_reconnect: { type: 'object', properties: {} },
   cloud_projects: { type: 'object', properties: { space: { type: 'string', description: 'An organization (org_…), or all' } } },
@@ -88,7 +96,22 @@ export type LiveSyncStatus = {
   state: SyncState;
   rev: number;
   joining?: true;
+  /** this copy's edits with no place left: another device deleted or moved what they changed (files kept under .moga/dropped/) */
   dropped?: number;
+  /** the latest undos and redos that did not take, since another device had changed those values since: the file, where
+   * in it (a TSX element's path of ids, `layer/bar`, or a JSON path) and the room's revision; not counted in dropped */
+  undoSkipped?: { file: string; at?: string; rev: number }[];
+  /** files held on this copy, not sent until they are whole again: one that does not parse, or empty where it was not */
+  held?: string[];
+  heldWhy?: Record<string, 'parse' | 'empty'>;
+  /** files written here, not sent yet */
+  pending?: string[];
+  /** files of the change sent with no answer from the room yet */
+  unconfirmed?: string[];
+  /** Interrupted ask files kept locally. Review names files with no proven writer. */
+  fenced?: Fenced[];
+  /** media changed here in an end-to-end encrypted project, waiting unsent for this device to hold its key */
+  locked?: string[];
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;
@@ -96,15 +119,33 @@ export type LiveSyncStatus = {
   away?: Record<string, number>;
   full?: string;
   error?: string;
+  /** the room's refusal as a code (core/error-code.ts) */
+  code?: ErrorCode;
   /** past the plan's limit: this copy only views the project and changes nothing, notes included */
   read?: string;
   /** values overwritten on reconnect: n of them, whose device names; mine: this device's values another copy overwrote */
-  over?: { n: number; by: string[]; mine: boolean };
+  over?: { n: number; by: string[]; mine: boolean; ids?: string[] };
 };
 /** How a project's live sync stands (ops/live-sync.ts liveSyncStatus): off (deleted: when its cloud project was), its
  * room, or, in a process that does not sync, its room with a note saying who does. */
 export type LiveState = LiveSyncStatus | { state: 'off'; deleted?: string } | (LiveSyncStatus & { here: false; note: string });
-/** What cloud_sync_status answers (ops/cloud-sync.ts syncStatus). */
+/** A project browser storage held at the last visit and no longer holds: its name, and its cloud project where it was
+ * live-synced (signed in, it opens again from there). maybeOpen: cleared while this tab was open, and never read into
+ * this tab, so another tab of this site may still have it open, which writes it back (this tab cannot know). */
+export type LostProject = { name: string; room?: string; maybeOpen?: boolean };
+/** What of a project in a browser tab is in the browser's storage (web/src/local-copy.ts, #2046). stored: all of it;
+ * pending: writes are still in progress in this tab; unsaved: storage refused some writes (full), so they are only in this tab: files (this project's, relative to it) and
+ * elsewhere (how many in other projects or the MOGA home); memory: the tab could not open browser storage at its start
+ * (why: the error's name), and nothing it does is stored this visit. lost: projects the browser cleared since the last
+ * visit or under the open tab. The desktop writes its files to disk as an operation runs, and says none of this. */
+export type LocalCopy = {
+  state: 'stored' | 'pending' | 'unsaved' | 'memory';
+  why?: string;
+  files?: string[];
+  elsewhere?: number;
+  lost?: LostProject[];
+};
+/** What cloud_sync_status answers (ops/cloud-sync.ts syncStatus). local: in the web version only. */
 export type CloudSyncStatus = {
   auto: boolean;
   liveSync: LiveState;
@@ -113,6 +154,7 @@ export type CloudSyncStatus = {
   snapshot: string | null;
   last: SyncReport | null;
   syncing: boolean;
+  local?: LocalCopy;
 };
 /** What cloud_pull answers: what it wrote, the cloud's opened beside this one, or nothing new. */
 export type Pulled =

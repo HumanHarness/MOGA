@@ -44,7 +44,6 @@ const PERSON_ONLY = new Set([
   'import_item',
   'update_original',
   'export_item',
-  'show_in_studio',
   // the conversation is this engine's own
   'new_chat',
   'chat_send',
@@ -62,6 +61,15 @@ const PERSON_ONLY = new Set([
   'add_model',
   'remove_model',
   'remove_provider',
+  // what an extension may do is the person's to say
+  'extensions',
+  'install_extension',
+  'enable_extension',
+  'disable_extension',
+  'uninstall_extension',
+  'open_panel',
+  'panel_event',
+  'close_panel',
 ]);
 
 type Schema = { properties?: Record<string, Record<string, unknown>> } & Record<string, unknown>;

@@ -10,6 +10,8 @@ import { mixHandlers } from './audio-mix.ts';
 import { pagesHandlers } from './pages-host.ts';
 import { registerServiceWorker } from './sw-register.ts';
 import { settingsText } from './words.ts';
+import { pageGuard } from './leave-guard.ts';
+import type { Heard } from './local-copy.ts';
 
 /** A request as serve.ts takes it; its answer streams on the port that comes with it. */
 export type EngineAsk = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
@@ -30,6 +32,12 @@ export async function startEngineWorker({ app = false, starting }: { app?: boole
   // this page's own log lines (a crash noticed at start, a stage's error) go to the engine, whose log a report sends
   addSink((e) => worker.postMessage({ moga: 'log', entry: e }));
   starting?.();
+  // a change only in the tab asks before the tab closes; the mark of what storage keeps stays for the next start
+  const guard = pageGuard();
+  worker.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as { moga?: string } & Heard;
+    if (d?.moga === 'local') guard.hear({ unsaved: d.unsaved, ...(d.kept !== undefined ? { kept: d.kept } : {}) });
+  });
   const started = new Promise<void>((ok, fail) => {
     const on = (e: MessageEvent) => {
       const d = e.data as { moga?: string; error?: string; hubUrl?: string };
@@ -43,7 +51,7 @@ export async function startEngineWorker({ app = false, starting }: { app?: boole
     worker.addEventListener('message', on);
     worker.addEventListener('error', (e) => fail(new WorkerUnavailable(e.message || 'the engine worker failed to start')), { once: true });
   });
-  worker.postMessage({ moga: 'start', search: location.search, settings: settingsText(), app });
+  worker.postMessage({ moga: 'start', search: location.search, settings: settingsText(), app, kept: guard.kept() });
   // the Studio's language, picked in Settings (its frame writes localStorage; this page hears it)
   addEventListener('storage', () => worker.postMessage({ moga: 'settings', settings: settingsText() }));
   await started;

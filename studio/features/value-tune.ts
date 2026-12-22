@@ -2,22 +2,32 @@
 // slider's float steps (sameValue). Written once as the hand lets go by held-value.ts. Kept free of the UI so the rules
 // can be tested alone (test/value-tune.test.ts).
 
-/** Says the latest value at most once per display frame: a value pushed while one waits replaces it, so an older value
- * never comes after a newer one; `drop` forgets the one waiting. */
+/** Post the latest value from the input event before paint. Waiting for the animation
+ * callback to post to the stage would give the overlay a head start. Further events
+ * share one pending value until the next frame. */
 export function frameGate<T>(send: (v: T) => void, frame: (f: () => void) => unknown) {
   let next: { v: T } | null = null;
   let waiting = false;
+  function flush() {
+    const n = next;
+    next = null;
+    if (n) send(n.v);
+  }
+  function tick() {
+    if (!next) {
+      waiting = false;
+      return;
+    }
+    frame(tick);
+    flush();
+  }
   return {
     push(v: T) {
       next = { v };
       if (waiting) return;
       waiting = true;
-      frame(() => {
-        waiting = false;
-        const n = next;
-        next = null;
-        if (n) send(n.v);
-      });
+      queueMicrotask(flush);
+      frame(tick);
     },
     drop() {
       next = null;

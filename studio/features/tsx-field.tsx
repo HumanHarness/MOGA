@@ -1,5 +1,5 @@
 import { t as tr } from 'nsh/i18n';
-import { interpretation } from '../../core/colour-interpretations.ts';
+import { CONFIG_SPACE, configSpaceOf, interpretation } from '../../core/colour-interpretations.ts';
 import { Picker } from '../ui/select';
 import { choices } from '../../core/tsx-inputs.ts';
 import { Text, View, signal, untracked } from 'nsh';
@@ -8,7 +8,7 @@ import type { propertyControl } from './tsx-keys';
 import { setParam, filtered, focusParam, params, shown, type Param } from './params';
 import { tsxState } from './tsx-open';
 import { findLayer } from './tsx-pick';
-import { mediaColour } from './media-colour';
+import { inputSpaces, mediaColour, targetSpaces } from './media-colour';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 import { keyAt, sourceOf, valueAt, valueOf, type Value } from '../../core/tsx-values.ts';
 import { holdTsx, setTsx, tsxDraft, type TsxValueAt } from './held-tsx';
@@ -25,6 +25,7 @@ import { ColorValue } from '../ui/color';
 import { ReferenceField } from './tsx-reference';
 import { attributeOffset } from '../../core/tool-bindings.ts';
 import { numberPrecision } from '../../core/number-precision.ts';
+import { errorWords } from './error-words';
 /** A number's held value: written as the number, or as a keyframe at the playhead when it has keyframes. */
 export function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Value, offset: number): TsxValueAt {
   const keys = v.kind === 'keys' ? v.stops : null;
@@ -32,12 +33,10 @@ export function numberAt(at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>, v: Val
     ...at,
     read: (src) => {
       const now = src === undefined ? undefined : valueOf(src);
-      return now?.kind === 'number' ? now.n : now?.kind === 'keys' && now.numeric ? valueAt(now.stops, Math.max(0, untracked(playhead) - offset)) : undefined;
+      return now?.kind === 'number' ? now.n : now?.kind === 'keys' && now.numeric ? valueAt(now.stops, untracked(playhead) - offset) : undefined;
     },
     source: (n) =>
-      sourceOf(
-        keys ? { kind: 'keys', stops: keyAt(keys, Math.max(0, untracked(playhead) - offset), n as number), numeric: true } : { kind: 'number', n: n as number },
-      ),
+      sourceOf(keys ? { kind: 'keys', stops: keyAt(keys, untracked(playhead) - offset, n as number), numeric: true } : { kind: 'number', n: n as number }),
   };
 }
 const colorAt = (at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>): TsxValueAt => ({
@@ -56,12 +55,32 @@ function logTitle(node: string, value: string) {
     const preset = file && file.kind === 'text' ? mediaColour(file.text) : undefined;
     return tr('attr.log_inherit') + (preset ? ' · ' + preset.name : '');
   }
+  const space = configSpaceOf(value);
+  if (space !== undefined) return `${space} · ${tr('library.log_config')}`;
   const preset = interpretation(value);
   return preset ? preset.maker + ' · ' + preset.name : value;
 }
 
+/** A colour space transform's end: the working space, a camera's Log codes, or a space of the project's configuration. */
+function spaceTitle(value: string) {
+  if (value === 'working') return tr('attr.cst_working');
+  if (value.startsWith('ocio:')) return value.slice(5);
+  const preset = interpretation(value);
+  return preset ? preset.maker + ' · ' + preset.name : value;
+}
+const SPACE_ATTRS = ['logPreset', 'cstSource', 'cstTarget'];
+// a space of the project's configuration (`ocio:<name>`) is listed beside the built-in ones while a layer names it
+const withCurrent = (list: string[], now: string) => (now && !list.includes(now) ? [...list, now] : list);
+/** A layer's logPreset choices: inherit and the built-in interpretations, then the project's colour configuration's
+ * spaces, and what it names now if none of them is it (a space the config no longer has). */
+const logChoices = (now: string) => withCurrent([...choices.logPreset!, ...inputSpaces().map((n) => CONFIG_SPACE + n)], now);
+/** A colour space transform's ends, the built-in ones then the configuration's: a source is read in (an input
+ * space), a target converted into and back (a space usable both ways). */
+const cstChoices = (name: string, now: string) =>
+  withCurrent([...choices[name]!, ...(name === 'cstTarget' ? targetSpaces() : inputSpaces()).map((n) => CONFIG_SPACE + n)], now);
+
 export function Field(props: {
-  engineValue: (node: string, name: string) => unknown;
+  engineValue: (name: string) => unknown;
   param?: Param;
   control: () => ReturnType<typeof propertyControl>;
   v: Value;
@@ -78,7 +97,7 @@ export function Field(props: {
     const focus = () => {
       if (props.param && filtered() !== props.param.name) focusParam(props.param.name);
     };
-    const local = () => Math.max(0, playhead() - offset);
+    const local = () => playhead() - offset;
     const held = numberAt(props.at, v, offset);
     const keys = v.kind === 'keys' ? v.stops : null;
     const precision = () => numberPrecision(name, props.control().declared?.step);
@@ -112,6 +131,7 @@ export function Field(props: {
           max={props.control().declared?.max ?? 1e6}
           step={precision().step}
           decimals={precision().decimals}
+          fits={props.control().slider ?? undefined}
           onChange={(n) => {
             focus();
             holdTsx(held, n);
@@ -154,13 +174,25 @@ export function Field(props: {
         testID={`${props.id}-switch`}
       />
     );
-  if ((props.param?.type === 'choice' || (name === 'logPreset' && v.kind === 'text')) && choices[name])
+  // a choice the value's own table lists (a sound effect's: an Eq's shape), else the format's for its name
+  const listed = props.param?.type === 'choice' ? props.param.options : undefined;
+  if ((props.param?.type === 'choice' || (SPACE_ATTRS.includes(name) && v.kind === 'text')) && (listed || choices[name]))
     return (
       <Picker
         label={name}
         size="sm"
         testID={props.id + '-choice'}
-        items={choices[name]!.map((value) => ({ title: name === 'logPreset' ? logTitle(props.at.node, value) : value, value }))}
+        wide={name === 'cstSource' || name === 'cstTarget'}
+        items={(name === 'logPreset'
+          ? logChoices
+          : name === 'cstSource' || name === 'cstTarget'
+            ? (now: string) => cstChoices(name, now)
+            : (now: string) => withCurrent(listed ?? choices[name]!, now))(!props.param && v.kind === 'text' ? v.text : String(read())).map((value) => ({
+          title: name === 'logPreset' ? logTitle(props.at.node, value) : SPACE_ATTRS.includes(name) ? spaceTitle(value) : value,
+          // the button names the curve and gamut alone, the menu its maker too
+          short: name === 'cstSource' || name === 'cstTarget' ? (interpretation(value)?.name ?? undefined) : undefined,
+          value,
+        }))}
         value={!props.param && v.kind === 'text' ? v.text : String(read())}
         onChange={(t) => (keyed ? write(t) : props.source(sourceOf({ kind: 'text', text: t })))}
       />
@@ -169,7 +201,7 @@ export function Field(props: {
   // text, and anything that is no kind of its own (an expression, keyframes of text): edited as written, with what the
   // engine works it out to at the playhead beside it
   const worked = () => {
-    const e = v.kind === 'text' ? null : props.engineValue(props.at.node, name);
+    const e = v.kind === 'text' ? null : props.engineValue(name);
     return e === null || e === undefined ? '' : `= ${typeof e === 'number' ? +e.toFixed(2) : String(e)}`;
   };
   return (
@@ -210,7 +242,7 @@ function SpeedField(props: { at: Pick<TsxValueAt, 'layer' | 'node' | 'attr'>; v:
         await w.run(refresh);
         return true;
       } catch (e) {
-        w.run(() => tell(String((e as Error)?.message ?? e)));
+        w.run(() => tell(errorWords(e)));
         return false;
       }
     },

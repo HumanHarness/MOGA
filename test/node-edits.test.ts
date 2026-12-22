@@ -14,11 +14,14 @@ import {
   aboutOf,
   addNode,
   broken,
+  chainAfter,
   deleteNodes,
   editTop,
   graphOf,
   isEffect,
   linkNodes,
+  lookAt,
+  lookShown,
   newLayer,
   orderDrawn,
   refsOf,
@@ -213,7 +216,44 @@ test('a section names what it holds: kept empty when they all go, its `of` writt
   assert.deepEqual(broken(empty.layer), []);
 });
 
-test('straight in the composition only notes and markers are written', () => {
+test('drawing keeps Draw and Output distinct from nodes in other layers and wired together', () => {
+  const comp = parseTsx(FIXTURE.replaceAll('badge-draw', 'rect1-draw').replaceAll('badge-out', 'rect1-out')).root[0]!;
+  const result = editTop(comp, { edit: 'add', node: { id: 'rect1', tag: 'Rect', attrs: { w: '{80}', h: '{50}' } } });
+  assert.ok(result.ok);
+  const layer = result.layer.children.at(-1)!;
+  const { draw, output } = graphOf(layer);
+  assert.notEqual(draw!.id, 'rect1-draw');
+  assert.notEqual(output!.id, 'rect1-out');
+  assert.deepEqual(broken(layer), []);
+});
+
+test('a shape with its own anchor or animated position keeps its placement on the node', () => {
+  const placements: Record<string, string>[] = [{ x: '{130}', anchorX: '{0}' }, { x: '{(t) => 130 + t}' }];
+  for (const placement of placements) {
+    const attrs = { ...placement, y: '{80}', w: '{40}', h: '{50}' };
+    const added = editTop(tree.root[0]!, { edit: 'add', node: { id: 'shape', tag: 'Rect', attrs } });
+    assert.ok(added.ok);
+    const layer = added.layer.children.at(-1)!;
+    assert.deepEqual(layer.attrs, {});
+    assert.deepEqual(graphOf(layer).nodes[0]!.attrs, attrs);
+  }
+});
+
+test('drawing requires a free layer id, a layer composition and no inputs', () => {
+  const comp = tree.root[0]!;
+  const node = { id: 'rect1', tag: 'Rect', attrs: { w: '{80}', h: '{50}' } };
+  for (const target of [
+    { ...comp, attrs: { ...comp.attrs, timeline: '"tracks"' }, children: [] },
+    { ...comp, children: [{ tag: 'Track', id: 'v1', attrs: {}, children: [] }] },
+  ])
+    assert.ok(!editTop(target, { edit: 'add', node }).ok);
+  for (const id of ['badge', 'bar']) assert.ok(!editTop(comp, { edit: 'add', node: { ...node, id } }).ok, id);
+  assert.ok(!editTop(comp, { edit: 'add', node, inputs: ['badge'] }).ok);
+  assert.ok(!editTop(comp, { edit: 'add', node: { ...node, attrs: { in: '{ref("badge")}' } } }).ok);
+  for (const tag of ['Layer', 'Text', 'Union', 'Glow', 'Draw', 'Output']) assert.ok(!editTop(comp, { edit: 'add', node: { id: 'x', tag } }).ok, tag);
+});
+
+test('notes and markers are written straight in the composition', () => {
   const comp = tree.root[0]!;
   const m = editTop(comp, { edit: 'add', node: { id: 'drop', tag: 'Marker', attrs: { at: '{1.5}', text: '"the beat"' } } });
   assert.ok(m.ok);
@@ -224,8 +264,7 @@ test('straight in the composition only notes and markers are written', () => {
     !editTop(m.layer, { edit: 'add', node: { id: 'x', tag: 'Note', attrs: { about: '{ref("bar")}' } } }).ok,
     'a node of a layer is not in the composition',
   );
-  assert.ok(!editTop(m.layer, { edit: 'add', node: { id: 'x', tag: 'Rect' } }).ok, 'a layer is not written here');
-  assert.ok(!editTop(m.layer, { edit: 'delete', nodes: ['badge'] }).ok, 'nor deleted');
+  assert.ok(!editTop(m.layer, { edit: 'delete', nodes: ['badge'] }).ok, 'a layer cannot be deleted here');
   const moved = editTop(n.layer, { edit: 'value', node: 'drop', attr: 'at', value: '{2}' });
   assert.ok(moved.ok);
   assert.equal(moved.layer.children.find((c) => c.id === 'drop')!.attrs.at, '{2}');
@@ -255,7 +294,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       const any = () => pick(ids) ?? 'none';
       // a node, or now and then a note: deleted and renamed as nodes are
       const anyOrNote = () => (r() < 0.25 && notes.length ? pick(notes)! : any());
-      const op = pick(['add', 'add', 'note', 'section', 'delete', 'rename', 'link', 'link', 'unlink', 'order', 'undraw', 'redraw'])!;
+      const op = pick(['add', 'add', 'note', 'section', 'delete', 'rename', 'link', 'link', 'unlink', 'order', 'chain', 'undraw', 'redraw'])!;
       let w: Written;
       let gone: string[] = [];
       let swap: [string, string] | null = null;
@@ -310,6 +349,10 @@ for (let seed = 1; seed <= SEEDS; seed++) {
         }
         case 'order':
           w = orderDrawn(layer, pick(g.drawn) ?? any(), Math.floor(r() * (g.drawn.length + 1)));
+          break;
+        case 'chain':
+          // an effect moved along the chain from Draw to Output, after Draw or another effect (or a node, refused)
+          w = chainAfter(layer, pick(g.effects.map((e) => e.id)) ?? any(), pick([...(g.draw ? [g.draw.id] : []), ...g.effects.map((e) => e.id), any()])!);
           break;
         case 'undraw':
           w = setDrawn(layer, pick(g.drawn) ?? any(), false);
@@ -395,4 +438,54 @@ test('an effect added goes after the last picture and Output shows it; one given
   );
   assert.ok(!addNode(glow.layer, { id: 'x', tag: 'Glow' }, ['bg']).ok, 'a shape is no picture an effect takes');
   assert.ok(!addNode(glow.layer, { id: 'x', tag: 'Glow' }, ['soft', 'shine']).ok, 'an effect takes one picture');
+});
+
+test('a step looked at alone: a node drawn by itself, or the chain cut after an effect, with nothing else changed', () => {
+  const title = layers.find((l) => l.id === 'title')!;
+  const before = JSON.stringify(title);
+  const ids = (l: TsxEl) => l.children.map((c) => c.id);
+  const inOf = (l: TsxEl, id: string) => refsOf(l.children.find((c) => c.id === id)!.attrs.in);
+  const plate = lookAt(title, 'plate');
+  assert.ok(plate.ok);
+  assert.deepEqual(ids(plate.layer), ['plate', 'words', 'title-draw', 'title-out']);
+  assert.deepEqual(inOf(plate.layer, 'title-draw'), ['plate']);
+  assert.deepEqual(inOf(plate.layer, 'title-out'), ['title-draw']);
+  const shadow = lookAt(title, 'title-shadow');
+  assert.ok(shadow.ok);
+  assert.deepEqual(ids(shadow.layer), ['plate', 'words', 'title-draw', 'title-shadow', 'title-out']);
+  assert.deepEqual(inOf(shadow.layer, 'title-out'), ['title-shadow']);
+  const draw = lookAt(title, 'title-draw');
+  assert.ok(draw.ok);
+  assert.deepEqual(inOf(draw.layer, 'title-out'), ['title-draw']);
+  assert.ok(!draw.layer.children.some((c) => c.id === 'title-glow'));
+  // what is not drawn is left out as by choice (N5): the rest holds
+  const all = new Set(ids(title));
+  for (const l of [plate.layer, shadow.layer, draw.layer]) assert.deepEqual(broken(l, all), []);
+  assert.equal(lookAt(title, 'nope').ok, false);
+  assert.equal(lookAt(title, 'title-out').ok, false);
+  assert.equal(JSON.stringify(title), before); // the layer given is not changed
+});
+
+test('an effect moved after Draw comes first in the chain, and what took it takes what it took', () => {
+  const title = layers.find((l) => l.id === 'title')!;
+  const w = chainAfter(title, 'title-glow', 'title-draw');
+  assert.ok(w.ok);
+  if (!w.ok) return;
+  const inOf = (id: string) => refsOf(w.layer.children.find((c) => c.id === id)!.attrs.in)?.[0];
+  assert.equal(inOf('title-glow'), 'title-draw');
+  assert.equal(inOf('title-shadow'), 'title-glow');
+  assert.equal(inOf('title-out'), 'title-shadow');
+  assert.deepEqual(broken(w.layer), []);
+  // its values stay
+  assert.equal(w.layer.children.find((c) => c.id === 'title-glow')!.attrs.color, title.children.find((c) => c.id === 'title-glow')!.attrs.color);
+  assert.equal(chainAfter(title, 'title-shadow', 'title-draw').ok, false, 'already there');
+  assert.equal(chainAfter(title, 'plate', 'title-draw').ok, false, 'not an effect');
+});
+
+test('what a step looked at shows: the node and what it takes, or the chain up to the effect', () => {
+  const badge = layers.find((l) => l.id === 'badge')!;
+  assert.deepEqual([...lookShown(badge, 'donut')!].sort(), ['badge-draw', 'badge-out', 'donut', 'hole', 'ring']);
+  const title = layers.find((l) => l.id === 'title')!;
+  assert.deepEqual([...lookShown(title, 'title-shadow')!].sort(), ['plate', 'title-draw', 'title-out', 'title-shadow', 'words']);
+  assert.equal(lookShown(title, 'nope'), null);
 });

@@ -13,7 +13,7 @@
 //! decoded is placed by its own time, so a decoder that drops or repeats a frame never shifts the ones after it.
 
 use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
-use crate::yuv::{Chroma, Packed, Planes, Sampling};
+use crate::yuv::Sampling;
 use ffmpeg_sys_next as ff;
 use std::ffi::{CStr, CString, c_int};
 use std::os::unix::ffi::OsStringExt;
@@ -441,24 +441,12 @@ impl Clip {
                     Some("bt2020nc" | "bt2020c") => YuvMatrix::Bt2020,
                     _ => matrix.unwrap_or(YuvMatrix::Bt709),
                 };
-                let sampling = if pix.contains("444") {
-                    Sampling::S444
-                } else if pix.contains("422") && even {
-                    Sampling::S422
-                } else {
-                    Sampling::S420
-                };
-                Some(Layout::Yuv(Packed {
-                    planes: Planes {
-                        matrix,
-                        sixteen: true,
-                        full_range: range.as_deref() == Some("pc"),
-                        chroma: Chroma::Linear,
-                        codes: false,
-                    },
-                    sampling,
-                    alpha: false,
-                }))
+                Some(Layout::Yuv(super::log_planes(
+                    pix,
+                    even,
+                    matrix,
+                    range.as_deref() == Some("pc"),
+                )))
             } else {
                 matrix
                     .filter(|_| {
@@ -804,10 +792,13 @@ impl Clip {
         let layout = self.layout();
         let (out, planes): (ff::AVPixelFormat, usize) = match layout {
             Layout::Nv12(_) => (ff::AVPixelFormat::AV_PIX_FMT_NV12, 2),
-            Layout::Yuv(p) => match p.sampling {
-                Sampling::S420 => (ff::AVPixelFormat::AV_PIX_FMT_P016LE, 2),
-                Sampling::S422 => (ff::AVPixelFormat::AV_PIX_FMT_P216LE, 2),
-                Sampling::S444 => (ff::AVPixelFormat::AV_PIX_FMT_P416LE, 2),
+            Layout::Yuv(p) => match (p.sampling, p.planes.sixteen) {
+                (Sampling::S420, true) => (ff::AVPixelFormat::AV_PIX_FMT_P016LE, 2),
+                (Sampling::S422, true) => (ff::AVPixelFormat::AV_PIX_FMT_P216LE, 2),
+                (Sampling::S444, true) => (ff::AVPixelFormat::AV_PIX_FMT_P416LE, 2),
+                (Sampling::S420, false) => (ff::AVPixelFormat::AV_PIX_FMT_NV12, 2),
+                (Sampling::S422, false) => (ff::AVPixelFormat::AV_PIX_FMT_NV16, 2),
+                (Sampling::S444, false) => (ff::AVPixelFormat::AV_PIX_FMT_NV24, 2),
             },
             Layout::Rgba16 => (ff::AVPixelFormat::AV_PIX_FMT_RGBA64LE, 1),
             _ => (ff::AVPixelFormat::AV_PIX_FMT_RGBA, 1),
@@ -1039,6 +1030,10 @@ impl Decoder for Clip {
         })
     }
 
+    fn gives_up_on_jumps(&self) -> bool {
+        self.hw.is_none()
+    }
+
     fn cancel_with(&mut self, stop: std::sync::Arc<std::sync::atomic::AtomicBool>) {
         self.stop.set(stop);
     }
@@ -1048,8 +1043,9 @@ impl Decoder for Clip {
         let got = unsafe { self.decode(index).and_then(|_| self.picture()) };
         match got {
             Ok(p) => Ok(p),
-            // a hardware decoder that failed mid-stream: this clip decodes in software from here on
-            Err(_) if self.hw.is_some() => {
+            // a hardware decoder that failed mid-stream: this clip decodes in software from here on. One given up has
+            // not failed.
+            Err(e) if self.hw.is_some() && !e.cancelled() => {
                 unsafe { self.open_decoder(false, false)? };
                 unsafe { self.decode(index)? };
                 unsafe { self.picture() }

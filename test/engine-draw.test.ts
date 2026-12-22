@@ -8,11 +8,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { REPO, tmpProject } from './helpers.ts';
+import { tmpProject } from './helpers.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { range, toFrame } from '../ops/registry/inputs.ts';
 import { ffmpeg } from '../ops/ffmpeg.ts';
+import { engineBinary } from '../ops/engine-render.ts';
 
 const film = `export default (
   <Composition id="film" width={320} height={180} fps={30} duration={4}>
@@ -23,6 +24,9 @@ const film = `export default (
   </Composition>
 );
 `;
+
+// Windows starts no script by its #! line; the tests with the real moga-gpu below run there
+const standIn = { skip: process.platform === 'win32' && 'the stand-in engine is a script with a #! line' };
 
 // the stand-in: --summary, --out (frames from..to by step), --encode (an MP4 of from..to)
 const fake = (dir: string) => {
@@ -109,7 +113,7 @@ test('times of a TSX composition come from its file: its fps, its length and an 
   assert.throws(() => range(ctx, { ...i, element: 'nothing' }), /not found/);
 });
 
-test('still, look, preview and render of a TSX composition go to the engine', async () => {
+test('still, look, preview and render of a TSX composition go to the engine', standIn, async () => {
   const { dir, ctx } = project();
   const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-'));
   await withGpu(fake(tools), async () => {
@@ -153,7 +157,7 @@ test('still, look, preview and render of a TSX composition go to the engine', as
   assert.match(calls, /--from 0 --to 29 --encode/);
 });
 
-test('render sends the HEVC speed hint only on request and keeps the chosen colour and rate', async () => {
+test('render sends the HEVC speed hint only on request and keeps the chosen colour and rate', standIn, async () => {
   const { ctx } = project();
   const tools = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-'));
   await withGpu(fake(tools), async () => {
@@ -175,7 +179,7 @@ test('render sends the HEVC speed hint only on request and keeps the chosen colo
   assert.doesNotMatch(calls[2], /--prioritize-speed/);
 });
 
-const real = process.env.MOGA_GPU ?? path.join(REPO, 'engine/target/release/moga-gpu');
+const real = engineBinary();
 test('the engine draws a TSX composition’s frame', { skip: !fs.existsSync(real) && 'moga-gpu is not built' }, async () => {
   const { dir, ctx } = project();
   await withGpu(real, async () => {
@@ -217,6 +221,19 @@ test('a TSX composition’s render carries its sounds, each faded out where it e
     // fading from 1 s to 0 at 1.5 s, where its file ends, not where the composition does
     assert.ok(Math.abs(rms(1.2, 1.3) / full - 0.5) < 0.1, `half way out: ${rms(1.2, 1.3) / full}`);
     assert.ok(rms(1.55, 1.95) < full / 50, `after it ends: ${rms(1.55, 1.95)}`);
+    // at half size: drawn at it and encoded once with its sound (moga-gpu --size, --sound), the sound as long as the
+    // picture
+    const half = (await registry.run('render', { composition: 'film', to: 2, scale: 0.5, out: 'out/half.mp4' }, ctx)) as { out: string; width: number };
+    assert.equal(half.width, 160);
+    const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height,duration', '-of', 'json', path.join(dir, half.out)], {
+      encoding: 'utf8',
+    });
+    const streams = (JSON.parse(probe.stdout) as { streams: { codec_type: string; width?: number; height?: number; duration: string }[] }).streams;
+    const video = streams.find((x) => x.codec_type === 'video')!;
+    const audio = streams.find((x) => x.codec_type === 'audio')!;
+    assert.deepEqual([video.width, video.height], [160, 90]);
+    // AAC ends on a whole frame of 1,024 samples (21 ms at 48 kHz)
+    assert.ok(Math.abs(Number(audio.duration) - Number(video.duration)) < 0.025, `sound ${audio.duration} s, picture ${video.duration} s`);
   });
 });
 

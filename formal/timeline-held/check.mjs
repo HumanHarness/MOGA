@@ -21,6 +21,8 @@ const EXPECT = process.env.ONLY
       // the code: one write with base as the hand lets go, refused when what it read changed since, the stage kept
       // until this copy has the write, a refused hold dropped
       TimelineHeld: 'pass',
+      MoveContent: 'pass',
+      ClockOnly: 'KeepReplacement violated',
       // no base check: a write replaces what another device or an agent set meanwhile
       NoBase: 'NoSilentOverwrite violated',
       // the held value let go as the answer comes back, before this copy has the write: the old times flash
@@ -51,7 +53,8 @@ const java = process.env.JAVA ?? 'java';
 let wrong = 0;
 for (const [cfg, want] of Object.entries(EXPECT)) {
   const meta = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tlc-'));
-  const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, 'TimelineHeld.tla'], {
+  const model = cfg === 'MoveContent' || cfg === 'ClockOnly' ? 'MoveContent.tla' : 'TimelineHeld.tla';
+  const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, model], {
     cwd: here,
     encoding: 'utf8',
   });

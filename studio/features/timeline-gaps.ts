@@ -11,6 +11,7 @@ import { here, scoped } from '../scope';
 import { refresh, selection, tell, timelineComposition } from '../store';
 import { magnetic } from './params';
 import { rows } from './timeline-rows';
+import { errorWords } from './error-words';
 
 /** A picked gap: the track it is on and its stretch, in seconds (null: none). */
 export const pickedGap = scoped<{ track: string; from: number; to: number } | null>(null);
@@ -43,7 +44,7 @@ export async function closeGaps(track: string, at?: number, w = here()) {
   try {
     await rpc('close_gaps', { composition: name, track, ...(at !== undefined ? { at } : {}), ...(v ? { base: v } : {}) }, w);
   } catch (e) {
-    return w.run(() => tell(String((e as Error)?.message ?? e)));
+    return w.run(() => tell(errorWords(e)));
   }
   w.run(() => pickedGap.set(null));
   await w.run(refresh);

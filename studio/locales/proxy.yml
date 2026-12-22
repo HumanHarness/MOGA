@@ -180,6 +180,16 @@ proxy.validating:
   de: 'Prüfung läuft'
   fr: 'Vérification'
   pt: 'Validando'
+proxy.transcribing:
+  en: 'Transcribing'
+  zh: '正在转写'
+  zh-Hant: '正在轉寫'
+  ja: '文字起こし中'
+  ko: '받아쓰는 중'
+  es: 'Transcribiendo'
+  de: 'Transkription läuft'
+  fr: 'Transcription'
+  pt: 'Transcrevendo'
 proxy.job_done:
   en: 'Completed'
   zh: '已完成'

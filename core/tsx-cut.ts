@@ -6,6 +6,7 @@
 // of the same takeOut and shiftAfter that overwrite and ripple are, so I4 to I7 hold as they do there. Pure:
 // ops/registry/tsx-cut.ts reads the file and writes the tree this answers.
 import { findElement } from './tsx-attr.ts';
+import { refused } from './error-code.ts';
 import { numberOf } from './tsx-time.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
@@ -29,7 +30,7 @@ export function sourceOf(el: TsxEl): Source | { why: string } {
 
 const elOf = (tree: TsxTree, c: Clip): TsxEl => {
   const f = findElement(tree, `${tree.root[0]!.id}/${c.track}/${c.id}`);
-  if ('why' in f) throw new Error(f.why);
+  if ('why' in f) throw refused(f);
   return f.el;
 };
 
@@ -65,7 +66,7 @@ export function cutSource(tree: TsxTree, name: string, ranges: SourceRange[], ri
   const { clip, lane } = clipOf(tree, name);
   unlocked(lane, clip.id, 'the cut');
   const src = sourceOf(elOf(tree, clip));
-  if ('why' in src) throw new Error(src.why);
+  if ('why' in src) throw refused(src);
   ranges.forEach((r, k) => {
     if (!Number.isFinite(r.from) || !Number.isFinite(r.to) || !(r.from < r.to))
       throw new Error(`range ${k + 1} (${r.from} to ${r.to}) is not a stretch of time: from comes before to`);

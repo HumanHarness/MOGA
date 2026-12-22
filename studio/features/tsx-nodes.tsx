@@ -1,5 +1,10 @@
 import { RightMenu } from '../ui/menu';
 import { layerMenu } from './layer-menu';
+import { isSoundEffect, soundEntries, soundKinds } from './sound-menu';
+import { EffectRow } from './effect-rows';
+import { EffectAdd } from './effect-add';
+import { LayerEffectAdd } from './layer-effect-add';
+import { EffectDropRow } from './effect-drop-cue';
 // Navigation and property disclosure are independent. Every editor reads the same file and draft.
 import { nearbyRows, RangeHeader } from './tab-range-header';
 import { seek } from './feedback';
@@ -19,7 +24,7 @@ import type { TsxEl } from '../../core/tsx-tree.ts';
 import { activeTab, playhead } from '../store';
 import { perScope, scoped, scopedComputed } from '../scope';
 import { Button, IconButton, RowSwitch } from '../ui/button';
-import { PropertyRow } from './param-rows';
+import { PropertyRow, TsxKeyButton } from './param-rows';
 import { Branch, NODE_HEIGHT } from './preview-branch';
 import { Row } from './tsx-tree-row';
 import { cameraMark, nodeIcon, nodeLabel } from './node-look';
@@ -33,8 +38,7 @@ import { rigControls } from '../../core/tsx-inputs.ts';
 import { RigField, showRig } from './rig-field';
 import { Field } from './tsx-field';
 import { valueOf } from '../../core/tsx-values.ts';
-import { byName, focusParam, lookOf, params, stopHere, toggleKey, type Param } from './params';
-import { PARAM_LOOK } from '../ui/param-look';
+import { byName, focusParam, params, type Param } from './params';
 import { attributes, keyCounts, layersOf, propertyControl } from './tsx-keys';
 import { CameraValues, showSection } from './camera-values';
 import { attrLabel, rotationLabel } from './attr-labels';
@@ -156,9 +160,6 @@ function GlobalValues(props: { inset?: boolean }) {
 export const tsxShown = () => activeTab()?.kind === 'tsx' && !iconsOnly();
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
-
-/** The engine's value of node/attr at the playhead for the rows open now (tsx-engine-values.ts). */
-const engineValue = (node: string, attr: string) => engineValueAt(node, attr, inspected());
 
 export function TsxNodes() {
   return (
@@ -482,11 +483,24 @@ function LayerRow(props: { layer: TsxEl }) {
           (x) => x.stops?.length && (x.owner === props.layer.id || (x.name.split('/').length === 2 && x.name.startsWith(props.layer.id + '/'))),
         )
       : opened().has(groupKey(props.layer.id));
-  const nodes = () => (props.layer.tag === 'Layer' ? props.layer.children : []);
+  // a clip's sound effects are its rows as a layer's nodes are (sound-menu.ts)
+  const sound = () => props.layer.tag === 'Audio' || props.layer.tag === 'Video';
+  const nodes = () =>
+    props.layer.tag === 'Layer' ? props.layer.children : sound() ? props.layer.children.filter((c) => isSoundEffect(c.tag, soundKinds())) : [];
   const visible = computed(() => (keys() ? nodes().filter((n) => count(props.layer.id + '/' + n.id)) : nodes()));
+  const composition = () => /^compositions\/(.+)\.tsx$/.exec(tsxState().path ?? '')?.[1];
+  // by its path where its id is also another's (the composition's own, often)
+  const clipName = () => {
+    const tree = tsxState().tree;
+    return tree && 'why' in findElement(tree, props.layer.id) ? `${tree.root[0]!.id}/${props.layer.id}` : props.layer.id;
+  };
+  const menu = () => [
+    ...layerMenu(props.layer.id),
+    ...(sound() && composition() && !viewOnlyNow() ? [{ type: 'separator' as const }, ...soundEntries(composition()!, clipName())] : []),
+  ];
   return (
-    <View>
-      <RightMenu items={() => layerMenu(props.layer.id)}>
+    <EffectDropRow layer={props.layer} show={reveal}>
+      <RightMenu items={menu}>
         <Row
           icon={props.layer.tag === 'Layer' ? 'layers' : nodeIcon(props.layer)}
           tone={props.layer.tag === 'Camera' ? cameraMark.tone : undefined}
@@ -495,15 +509,23 @@ function LayerRow(props: { layer: TsxEl }) {
           onKeys={() => showKeys(props.layer.id)}
           properties={!!own()}
           tools={
-            <If when={own() && !keys() && canSwitchDepth(props.layer)}>
-              <RowSwitch
-                icon="box"
-                on={deep()}
-                label={deep() ? tr('timeline.switch_flat') : tr('timeline.switch_depth')}
-                testID={'tsx-depth-' + props.layer.id}
-                onPress={() => void editTsx({ set: { element: props.layer.id, attr: 'threeD', value: deep() ? '{false}' : '{true}' } })}
-              />
-            </If>
+            <>
+              <If when={sound() && composition() && !viewOnlyNow() && !keys()}>
+                <EffectAdd id={props.layer.id} />
+              </If>
+              <If when={(props.layer.tag === 'Layer' || props.layer.tag === 'Text') && !viewOnlyNow() && !keys()}>
+                <LayerEffectAdd layer={props.layer} />
+              </If>
+              <If when={own() && !keys() && canSwitchDepth(props.layer)}>
+                <RowSwitch
+                  icon="box"
+                  on={deep()}
+                  label={deep() ? tr('timeline.switch_flat') : tr('timeline.switch_depth')}
+                  testID={'tsx-depth-' + props.layer.id}
+                  onPress={() => void editTsx({ set: { element: props.layer.id, attr: 'threeD', value: deep() ? '{false}' : '{true}' } })}
+                />
+              </If>
+            </>
           }
           toggleProperties={() => {
             if (keys()) return showKeys(props.layer.id);
@@ -550,6 +572,17 @@ function LayerRow(props: { layer: TsxEl }) {
         <List viewport="parent" each={visible()} keyExtractor={(n: TsxEl) => n.id} estimatedItemSize={NODE_HEIGHT}>
           {(n: () => TsxEl) => {
             const key = () => `${props.layer.id}/${n().id}`;
+            if (sound())
+              return (
+                <EffectRow
+                  clip={props.layer}
+                  effect={n()}
+                  last={visible().at(-1)?.id === n().id}
+                  only={keys()}
+                  tree={{ opened: (k) => opened().has(k), toggle, count, keysOnly: only, showKeys }}
+                  row={ValueRow}
+                />
+              );
             return (
               <Branch last={visible().at(-1)?.id === n().id}>
                 <Row
@@ -579,14 +612,13 @@ function LayerRow(props: { layer: TsxEl }) {
           }}
         </List>
       </If>
-    </View>
+    </EffectDropRow>
   );
 }
 
 function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: boolean }) {
   const transform = computed(() => (props.layer ? [] : transformOf(tsxState().tree, props.node)));
-  // its transform shown at the defaults it is drawn with where it does not write them (tsx-transform-3d.ts)
-  const sources = computed(() => ({ ...Object.fromEntries(transform()), ...attributes(props.node, tsxState().tree ?? undefined) }));
+  const sources = computed(() => attributes(props.node, tsxState().tree ?? undefined));
   const visibleNames = () => {
     const attrs = Object.keys(sources()).filter(
       (a) => visibleTransform(tsxState().tree, props.node, a) && a !== 'id' && (props.only || !Object.hasOwn(rigControls(props.node), a)),
@@ -597,7 +629,7 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
     return [...new Set([...own, ...attrs.filter((a) => !['start', 'duration', 'end', 'fps', 'src'].includes(a))])];
   };
   // scale, scaleX, scaleY and scaleZ as one row with a proportion lock (scale-row.tsx), where the first of them stands
-  const oneScale = computed(() => !props.layer && scaleRowFits(sources()));
+  const oneScale = computed(() => !props.layer && props.node.tag !== 'Text' && scaleRowFits(sources()));
   const names = computed(() => {
     const shown = visibleNames().filter((a) => !props.only || byName().get([props.layer, props.node.id, a].filter(Boolean).join('/'))?.stops?.length);
     if (!oneScale()) return shown;
@@ -659,13 +691,14 @@ function NodeValues(props: { only?: boolean; layer: string; node: TsxEl; more?: 
   );
 }
 
-export function ValueRow(props: RowProps & { graph?: boolean }) {
+export function ValueRow(props: RowProps & { graph?: boolean; nested?: boolean }) {
   const v = computed(() => (props.src === '' ? { kind: 'ref' as const, ids: [], list: false } : valueOf(props.src)));
   const id = () => `${props.graph ? 'graph' : 'tsx'}-value-${props.node}-${props.name}`;
   const at = { layer: props.layer, node: props.node, attr: props.name };
   const element = () => (props.layer ? props.layer + '/' + props.node : props.node);
-  const control = computed(() => propertyControl(tsxState().tree, element(), props.tag, props.name, v()));
+  const engineValue = (name: string) => engineValueAt(element(), name, inspected());
   const x = () => byName().get(element() + '/' + props.name);
+  const control = computed(() => propertyControl(tsxState().tree, element(), props.tag, props.name, v(), x()));
   const state = rows(),
     key = [props.graph && 'graph', props.layer, props.node, props.name].filter(Boolean).join('/');
   let ref: ViewRef | undefined;
@@ -677,7 +710,7 @@ export function ValueRow(props: RowProps & { graph?: boolean }) {
   const baking = signal(false);
   // Until the engine answers (or where it cannot), the preview says whether it is a number.
   const bakeable = () => {
-    const now = engineValue(props.node, props.name);
+    const now = engineValue(props.name);
     return !viewOnlyNow() && props.src.includes('=>') && (now === null || now === undefined || typeof now === 'number');
   };
   /** Source written as typed (an expression, keyframes of text): no draft, nothing on the stage. */
@@ -688,7 +721,7 @@ export function ValueRow(props: RowProps & { graph?: boolean }) {
         : { layer: props.layer, edit: { edit: 'value', node: props.node, attr: props.name, value: src } },
     );
   return (
-    <Branch nested={!!props.layer} last={props.last}>
+    <Branch nested={props.nested ?? !!props.layer} last={props.last}>
       <View
         class={(props.step ? 'ml-(--space-12)' : 'ml-(--space-8)') + ' py-(--space-1)'}
         ref={(r) => {
@@ -718,19 +751,7 @@ export function ValueRow(props: RowProps & { graph?: boolean }) {
             else={
               <>
                 <Field engineValue={engineValue} param={x()} control={control} v={v()} at={at} id={id()} source={source} />
-                <If when={x()?.keyable ? x() : null}>
-                  {(item) => (
-                    <IconButton
-                      size="sm"
-                      testID={id() + '-key'}
-                      icon={stopHere(params()!, item()) ? 'diamond-filled' : 'diamond-plus'}
-                      label={stopHere(params()!, item()) ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
-                      tone={PARAM_LOOK[lookOf(params()!, item().name)].ink}
-                      disabled={playhead() < (item().node?.offset ?? 0)}
-                      onPress={() => void toggleKey(params()!, item())}
-                    />
-                  )}
-                </If>
+                <TsxKeyButton x={x()} id={id() + '-key'} />
               </>
             }
           >

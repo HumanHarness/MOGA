@@ -2,21 +2,24 @@
 // (docs/decisions/gpu-engine.md, 1.0 item 1): the renderer of render.ts with its stills and videos of a TSX composition
 // taken by the engine; any other target draws through Chromium as before. The engine draws the file as it is: no
 // theme. A video's sound is the composition's `<Audio>` elements as the engine places them (moga_format::sounds,
-// in `--summary`), mixed by the render's mixer (ops/sound-mix.ts) under the picture. Frames come out at the
-// composition's own size; a scale below 1 shrinks the video afterwards with ffmpeg. Stills are drawn by the project's
-// engine kept running (ops/engine-session.ts), but for a composition with `<Html>` layers, drawn here.
+// in `--summary`), mixed by the engine's mixer (ops/sound-mix.ts mixFilm) and encoded by the same encoder and muxer as
+// the picture. A scale below 1 draws the frames at that size (`--size`): one draw and one encode, with no ffmpeg pass
+// after. Stills are drawn by the project's engine kept running (ops/engine-session.ts), but for a composition with
+// `<Html>` layers, drawn here.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
-import { ENCODE_DEFAULTS } from './encode.ts';
+import { holdCores, shareOf } from './cores.ts';
+import { audioCodecOf, audioCodecRefusal, ENCODE_DEFAULTS } from './encode.ts';
 import { engineCommand, engineEncodeArgs, hasPages } from './engine-render.ts';
-import { ffmpeg } from './ffmpeg.ts';
+import { projectWorking } from './project-working.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
+import { soundReport, type SoundMaster } from '../core/sound-track.ts';
 import { RATE, conformSound } from './sound-conform.ts';
-import { hasSound, mixSounds } from './sound-mix.ts';
+import { hasSound, mixFilm, muxFilmSound } from './sound-mix.ts';
 import type { Target } from './project.ts';
-import { RenderError, Renderer, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
+import { RenderError, Renderer, type EngineView, type Still, type StillOptions, type Theme, type VideoOptions, type VideoResult } from './render.ts';
 import { componentPixels } from './engine-page.ts';
 import { sessionStills } from './engine-session.ts';
 import type { Progress } from './render-jobs.ts';
@@ -38,7 +41,7 @@ const gpu = (args: string[], pages = false, project?: string): Promise<Ran> =>
   });
 const lastLine = (r: Ran) => (r.err || r.out).trim().split('\n').at(-1) ?? `exit ${r.code}`;
 
-type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[] };
+type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[]; master: SoundMaster };
 
 /** The composition's format, as the engine compiles it; an error names what does not compile. */
 async function formatOf(file: string): Promise<Format> {
@@ -51,6 +54,7 @@ async function formatOf(file: string): Promise<Format> {
       duration: number;
       elements?: { kind?: string }[];
       sounds?: PlacedSound[];
+      master?: SoundMaster;
     } | null;
     diagnostics: { message: string }[];
   };
@@ -69,6 +73,7 @@ async function formatOf(file: string): Promise<Format> {
     frames: Math.round(c.duration * c.fps),
     pages: hasPages(c.elements),
     sounds: c.sounds ?? [],
+    master: c.master ?? {},
   };
 }
 
@@ -81,7 +86,23 @@ function runsOf(frames: number[]): { from: number; to: number; step: number }[] 
 }
 
 /** PNGs of these frames of a TSX composition, named as the renderer names stills (f00012.png). */
-export async function engineStills(dir: string, rel: string, frames: number[], o: { theme?: Theme; outDir: string; transparent?: boolean }): Promise<Still[]> {
+/** The project's working space for moga-gpu (`--working`, ops/project-colour.ts), or nothing for BT.709's. */
+function workingArgs(dir: string): string[] {
+  const m = projectWorking(dir);
+  return m ? ['--working', m.flat().join(',')] : [];
+}
+
+/** The display and view the finished frame is drawn through (moga-gpu `--view`), or nothing for MOGA's own output. */
+function viewArgs(v: EngineView | undefined): string[] {
+  return v ? ['--view', JSON.stringify({ config: v.config, from: v.from, display: v.display, view: v.view })] : [];
+}
+
+export async function engineStills(
+  dir: string,
+  rel: string,
+  frames: number[],
+  o: { theme?: Theme; outDir: string; transparent?: boolean; view?: EngineView },
+): Promise<Still[]> {
   const file = path.join(dir, rel);
   const { fps, pages } = await formatOf(file);
   fs.mkdirSync(o.outDir, { recursive: true });
@@ -106,6 +127,8 @@ export async function engineStills(dir: string, rel: string, frames: number[], o
           '--out',
           tmp,
           ...(o.transparent ? ['--no-ground'] : []),
+          ...workingArgs(dir),
+          ...viewArgs(o.view),
         ],
         pages,
         dir,
@@ -129,6 +152,26 @@ export async function engineStills(dir: string, rel: string, frames: number[], o
   }
 }
 
+/** The bitrates Media Foundation's AAC encoder takes (engine/src/encode/windows.rs aac_bytes). */
+const MF_AAC_KBPS = [96, 128, 160, 192];
+
+/** Each sound as long as its file lets it play (a video's own sound, where its file has one). */
+const heard = (dir: string, sounds: PlacedSound[]) =>
+  heardFor(sounds, async (s) => {
+    const file = path.resolve(dir, s.src.replace(/^\//, ''));
+    if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
+    // a video's own sound: its file may have none
+    if (s.video && !hasSound(file)) return 0;
+    return (await conformSound(dir, file)).frames / RATE;
+  });
+
+/** A TSX composition's sound as the engine places it (its `<Audio>` elements and its videos' own sound, each heard
+ * until its file ends), with its master and frame rate: what export_sound mixes by itself (ops/sound-export.ts). */
+export async function engineSoundOf(dir: string, rel: string) {
+  const f = await formatOf(path.join(dir, rel));
+  return { sounds: await heard(dir, f.sounds), master: f.master, fps: f.fps, frames: f.frames };
+}
+
 /** A video of a TSX composition's range, drawn and encoded by the engine (H.264 or H.265 MP4). */
 export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): Promise<VideoResult> {
   const t0 = Date.now();
@@ -139,13 +182,32 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
   const e = o.encode ?? {};
   const codec = e.codec ?? d.codec;
   if (codec !== 'h264' && codec !== 'h265') throw new Error(`the engine writes H.264 or H.265: ${codec} is not one of them yet`);
+  const refused = audioCodecRefusal(e.audioCodec, codec);
+  if (refused) throw new Error(refused);
   if (path.extname(o.out).toLowerCase() !== '.mp4') throw new Error('the engine writes MP4: name out <name>.mp4');
   if (o.alpha || o.crop) throw new Error('transparency and crops are not drawn by the engine yet');
+  // Drawn at the film's size, not drawn whole and resized after: one draw, one encode (moga-gpu --size). Even sides,
+  // as 4:2:0 wants.
   const scale = o.scale ?? 1;
+  const size =
+    scale === 1
+      ? { w: f.width, h: f.height }
+      : { w: Math.max(2, Math.round((f.width * scale) / 2) * 2), h: Math.max(2, Math.round((f.height * scale) / 2) * 2) };
   // written beside its name and moved there once whole, as render.ts does
   const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, '.mp4')}.${process.pid}.engine.mp4`);
   const total = range.toFrame - range.fromFrame;
+  const kbps = e.audio ?? d.audio;
   fs.mkdirSync(path.dirname(o.out), { recursive: true });
+  // The sound is mixed first and handed to the same encoder and muxer as the picture (moga-gpu --sound): AAC by
+  // AVAssetWriter, Media Foundation's sink writer or ffmpeg, cut at the film's last frame. No pass after the encode.
+  // A film asked for without sound (audioCodec none) gets no track.
+  const sounds = audioCodecOf(codec, e) === 'none' ? [] : await heard(dir, f.sounds);
+  const mix = sounds.length ? await mixFilm(dir, sounds, range.fromFrame / f.fps, total / f.fps, kbps, f.master) : undefined;
+  // a software encoder runs on the export's share of the cores, not libx264's 1.5 a core (ops/cores.ts)
+  const cores = holdCores(shareOf());
+  // Media Foundation's AAC encoder takes 96, 128, 160 or 192 kbps only: any other rate is not snapped to one of them
+  // but encoded by ffmpeg beside the hardware's picture (its video copied, not encoded again)
+  const after = mix && process.platform === 'win32' && !MF_AAC_KBPS.includes(kbps);
   try {
     const r = await gpu(
       [
@@ -161,7 +223,13 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
         partial,
         '--encoder',
         'auto',
+        '--threads',
+        String(cores.n),
+        ...(scale === 1 ? [] : ['--size', `${size.w}x${size.h}`]),
+        ...(mix && !after ? ['--sound', mix.file, '--audio-bitrate', String(kbps)] : []),
         ...engineEncodeArgs(e, o.fast),
+        ...workingArgs(dir),
+        ...viewArgs(o.view),
       ],
       f.pages,
       dir,
@@ -170,44 +238,8 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
     if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);
     if (Number(m[1]) !== total) throw new Error(`moga-gpu wrote ${m[1]} frames, not ${total}`);
-    let size = { w: f.width, h: f.height };
-    if (scale !== 1) {
-      // even sides, as 4:2:0 wants
-      size = { w: Math.max(2, Math.round((f.width * scale) / 2) * 2), h: Math.max(2, Math.round((f.height * scale) / 2) * 2) };
-      const small = partial.replace(/\.mp4$/, '.small.mp4');
-      const s = await new Promise<number | null>((resolve) =>
-        spawn(
-          ffmpeg(),
-          [
-            '-y',
-            '-v',
-            'error',
-            '-i',
-            partial,
-            '-vf',
-            `scale=${size.w}:${size.h}`,
-            '-c:v',
-            codec === 'h265' ? 'libx265' : 'libx264',
-            '-crf',
-            String(e.crf ?? d.crf),
-            small,
-          ],
-          {
-            stdio: 'ignore',
-          },
-        ).on('close', resolve),
-      );
-      if (s) throw new Error(`ffmpeg could not scale the video (${s})`);
-      fs.renameSync(small, partial);
-    }
-    const sounds = await heardFor(f.sounds, async (s) => {
-      const file = path.resolve(dir, s.src.replace(/^\//, ''));
-      if (!fs.existsSync(file)) throw new Error(`sound ${s.src} not found`);
-      // a video's own sound: its file may have none
-      if (s.video && !hasSound(file)) return 0;
-      return (await conformSound(dir, file)).frames / RATE;
-    });
-    if (sounds.length) await mixSounds(dir, partial, sounds, range.fromFrame / f.fps, total / f.fps, e.audio ?? d.audio);
+    if (after) muxFilmSound(partial, mix.file, kbps);
+    const sound = soundReport(mix?.mixed);
     fs.renameSync(partial, o.out);
     o.onFrame?.(total, total);
     return {
@@ -220,10 +252,12 @@ export async function engineVideoOf(dir: string, rel: string, o: VideoOptions): 
       rendered: total,
       cached: 0,
       seconds: +((Date.now() - t0) / 1000).toFixed(1),
+      ...(sound && { sound }),
     };
   } finally {
+    cores.release();
+    mix?.dispose();
     fs.rmSync(partial, { force: true });
-    fs.rmSync(partial.replace(/\.mp4$/, '.small.mp4'), { force: true });
   }
 }
 
@@ -238,6 +272,7 @@ export class EngineRenderer extends Renderer {
     if (!rel) return super.stillsE(target, frames, o);
     const dir = this.project.dir;
     if (o.componentPage) {
+      if (o.view) return Effect.fail(new RenderError({ message: 'a component page is drawn without a display and view: ask for view none' }));
       const src = o.componentPage;
       return Effect.scoped(
         Effect.gen({ self: this }, function* () {
@@ -263,6 +298,9 @@ export class EngineRenderer extends Renderer {
         }),
       );
     }
+    // the kept engine draws MOGA's own output; a display and view is drawn by a run of its own until the engine
+    // protocol carries the config (docs/decisions/colour.md#views)
+    if (o.view) return attempt(() => engineStills(dir, rel, frames, o));
     return sessionStills(dir, rel, frames, o).pipe(
       Effect.mapError((e) => new RenderError({ message: e.message })),
       Effect.flatMap((drawn) => (drawn ? Effect.succeed(drawn) : attempt(() => engineStills(dir, rel, frames, o)))),

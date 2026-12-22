@@ -1,13 +1,15 @@
 // Colour configurations (OpenColorIO, docs/decisions/colour.md#ocio) read and evaluated by the engine's own code
-// (engine/format/src/ocio, in the compiler's Wasm that ops/tsx-compile.ts loads): a config file with the files it
+// (engine/format/src/ocio, in the Wasm that ops/format-full.ts loads): a config file with the files it
 // names, as one bundle, never anything else on the machine. Nothing here belongs to a project yet: the operations
 // take a config by its path. The Hub's Worker has no such Wasm (hub/engine/tsx-compile.ts says so).
 import fs from 'node:fs';
 import path from 'node:path';
-import { load } from './tsx-compile.ts';
+import { load } from './format-full.ts';
+import type { ColourConfigFault, ViewChoice, ViewOutput, WorkingSpace } from '../core/project-colour.ts';
 
-/** What went wrong in the engine's own words: a stable code and, when it is about one, the file and the colour space. */
-export type ColourConfigFault = { code: string; message: string; path?: string; space?: string };
+// What went wrong in the engine's own words (a stable code and, when it is about one, the file and the colour space),
+// and a working space: core/project-colour.ts, which the Studio reads too
+export type { ColourConfigFault, WorkingSpace };
 
 /** A colour space as a person picks it. */
 export type ColourSpaceInfo = {
@@ -22,6 +24,9 @@ export type ColourSpaceInfo = {
   inactive: boolean;
   /** MOGA can convert to and from it; else why not */
   usable: boolean;
+  /** MOGA can read media in it (interpret_media ocio:<space>): it holds colour and converts to the reference, as a
+   * camera's space defined one way only does without being usable. */
+  input: boolean;
   why?: string;
 };
 
@@ -68,12 +73,14 @@ export function configFile(projectDir: string, file: string): string {
   return at;
 }
 
-type Bundle = { config: string; paths: string[]; lengths: Uint32Array; data: Uint8Array };
+export type Bundle = { config: string; paths: string[]; lengths: Uint32Array; data: Uint8Array };
 
-/** The bundle: the config's text and the files it may name that exist, each inside the config's folder once links
+/** The bundle: the config's text and the files it may name that exist (`bring` gets each from the cloud first, for a
+ * project's own copy on a copy that leaves media there), each inside the config's folder once links
  * are followed. Which paths to read the engine says (`ocio_wants`), so a config beside a large folder reads only them. */
-async function bundle(file: string): Promise<Bundle> {
+export async function bundle(file: string, bring?: (rel: string) => Promise<unknown>): Promise<Bundle> {
   const m = await load();
+  await bring?.(path.basename(file));
   const config = fs.readFileSync(file, 'utf8');
   let wants: string[];
   try {
@@ -85,6 +92,8 @@ async function bundle(file: string): Promise<Bundle> {
   const root = fs.realpathSync(dir);
   const paths: string[] = [];
   const parts: Buffer[] = [];
+  // a copy that leaves media in the cloud (the web version) brings each file the config may name first
+  if (bring) await Promise.all(wants.map((rel) => bring(rel)));
   for (const rel of wants) {
     const at = path.join(dir, ...rel.split('/'));
     if (!fs.existsSync(at)) continue;
@@ -106,12 +115,7 @@ async function bundle(file: string): Promise<Bundle> {
 /** A colour configuration read and checked: its spaces, roles, displays and views, what MOGA cannot use and why, and its
  * fingerprint. Fails when a file it names is missing, leaves its folder or does not read. */
 export async function inspectColourConfig(file: string): Promise<ColourConfigInfo> {
-  const [m, b] = await Promise.all([load(), bundle(file)]);
-  try {
-    return JSON.parse(m.ocio_inspect(b.config, b.paths, b.lengths, b.data));
-  } catch (e) {
-    throw fault(e);
-  }
+  return inspectBundle(await bundle(file));
 }
 
 /** RGBA pixels (four numbers each) converted from one colour space of the config to another. */
@@ -119,6 +123,77 @@ export async function convertColour(file: string, from: string, to: string, pixe
   const [m, b] = await Promise.all([load(), bundle(file)]);
   try {
     return JSON.parse(m.ocio_convert(b.config, b.paths, b.lengths, b.data, from, to, Float32Array.from(pixels), alpha));
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+/** A working space: linear light, and the matrices (rows) between its RGB and the engine's own (linear BT.709, D65). */
+/** Every colour space as a working-space choice: its matrices, or why it cannot be one. */
+export type WorkingChoice = { name: string; working?: WorkingSpace; error?: ColourConfigFault };
+
+/** The named working space checked (or, without a name, every space as a choice), with the config's fingerprint.
+ * A working space must be linear light tied to the engine's colours through the config's aces_interchange role. */
+export async function workingSpaces(b: Bundle, name = ''): Promise<{ config: string; choices: WorkingChoice[] }> {
+  const m = await load();
+  try {
+    return JSON.parse(m.ocio_working(b.config, b.paths, b.lengths, b.data, name));
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+/** A file recorded in one of a config's spaces, read into the working space: the space's own name, whether it is a
+ * camera's encoding (a video read as its code values, code / 1023, and its light rolled off in an SDR film), and the
+ * look stills are drawn with (a `.cube` of `size` points a side: the file's values in, unclipped linear sRGB out). */
+export type InputLook = { space: string; fingerprint: string; camera: boolean; cube: string };
+
+/** How a file recorded in `space` (a name, alias or role) reads into the working space `working`; fails with the
+ * config's fault (`ocio/unknown-space`, `ocio/not-input` for a data space, `ocio/not-working`). */
+export async function inputLook(b: Bundle, space: string, working: string, size = 37): Promise<InputLook> {
+  const m = await load();
+  try {
+    return JSON.parse(m.ocio_input(b.config, b.paths, b.lengths, b.data, space, working, size));
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+/** inspectColourConfig on a bundle already read. */
+export async function inspectBundle(b: Bundle): Promise<ColourConfigInfo> {
+  const m = await load();
+  try {
+    return JSON.parse(m.ocio_inspect(b.config, b.paths, b.lengths, b.data));
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+/** Every display and view of the config as a choice from the working space `from`, with the config's fingerprint. */
+export async function viewChoices(b: Bundle, from: string): Promise<{ config: string; views: ViewChoice[] }> {
+  const m = await load();
+  try {
+    const r = JSON.parse(m.ocio_views(b.config, b.paths, b.lengths, b.data, from)) as { config: string; views: (ViewChoice & { encoding: string })[] };
+    return { config: r.config, views: r.views.map(({ encoding, ...v }) => ({ ...v, ...(encoding ? { encoding } : {}) })) };
+  } catch (e) {
+    throw fault(e);
+  }
+}
+
+export type ViewConverted = Converted & { output: ViewOutput };
+
+/** RGBA pixels (four numbers each) from a space to what one display shows through one of its views. */
+export async function viewConvert(
+  b: Bundle,
+  from: string,
+  display: string,
+  view: string,
+  pixels: number[],
+  alpha: 'straight' | 'premultiplied',
+): Promise<ViewConverted> {
+  const m = await load();
+  try {
+    return JSON.parse(m.ocio_view_convert(b.config, b.paths, b.lengths, b.data, from, display, view, Float32Array.from(pixels), alpha));
   } catch (e) {
     throw fault(e);
   }

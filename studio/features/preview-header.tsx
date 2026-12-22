@@ -11,8 +11,9 @@ import { SourceButton } from './source-button';
 import { layerFocus } from './layer-focus';
 import { PanelHeader } from '../ui/panel';
 import { PREVIEW } from '../panels';
-import { ExportButton, ExportProgress } from './export';
+import { ExportButton, ExportProgress } from './export-menu';
 import { PreviewQuality, PreviewMotion, PreviewRatio } from './preview-quality-menu';
+import { hasMonitorView, MonitorView } from './monitor-view';
 import { CompareScope, comparing } from './compare';
 import { CheckCount } from './inbox';
 import { StageRefresh } from './stage-refresh';
@@ -23,8 +24,12 @@ import { PreviewToolOptions, PreviewTools } from './preview-tools';
 import { others, PresenceStack } from './presence';
 import { followedNow, FollowChip } from './follow';
 import { hasCamera } from './camera-tool';
+import { seeing, viewable } from './viewpoint';
+import { ViewpointChip } from './viewpoint-view';
 import { t as tr } from 'nsh/i18n';
 import { MediaChip } from './preview-media';
+import { LookNote } from './graph-look';
+import { lookingAt } from './held-mapping';
 import { tsxShown } from './stage-page';
 import { failed, refreshSlow, ready } from './preview-stage';
 
@@ -89,6 +94,7 @@ export function Toolbar(props: { still: () => boolean }) {
           menu: () => <PreviewToolOptions on={picking()} folded />,
           compact: { width: 142, render: () => <PreviewTools on={picking()} compact /> },
         },
+        { leading: true, pinned: true, priority: 19, when: () => viewable() && seeing() !== 'camera', render: () => <ViewpointChip /> },
         { leading: true, priority: 2, when: () => !!composition() && uses().length > 0, render: () => <UsedIn /> },
         { leading: true, priority: 12, when: () => ready() && (failed() || refreshSlow()), render: () => <StageRefresh /> },
         {
@@ -99,6 +105,7 @@ export function Toolbar(props: { still: () => boolean }) {
           compact: { width: 32, render: () => <MediaChip compact /> },
         },
         { leading: true, priority: 3, when: () => !!followedNow(), render: () => <FollowChip /> },
+        { leading: true, pinned: true, priority: 18, when: () => !!lookingAt(), render: () => <LookNote /> },
         { leading: true, priority: 11, when: readerNow, render: () => <ReadOnlyChip />, compact: { width: 32, render: () => <ReadOnlyChip compact /> } },
         { priority: 10, when: () => !!activeSource()?.colour, render: () => <HoldOriginal /> },
         { priority: 9, when: () => !!activeSource(), render: () => <ColourPicker /> },
@@ -118,6 +125,12 @@ export function Toolbar(props: { still: () => boolean }) {
           when: frame,
           render: () => <PreviewQuality />,
           compact: { width: 32, render: () => <PreviewQuality compact /> },
+        },
+        {
+          priority: 12,
+          when: () => frame() && hasMonitorView(),
+          render: () => <MonitorView />,
+          compact: { width: 32, render: () => <MonitorView compact /> },
         },
         { priority: 9, when: frame, render: () => <PreviewMotion /> },
         { priority: 8, when: () => frame() && !!previewFormat(), render: () => <PreviewRatio /> },

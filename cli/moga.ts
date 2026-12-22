@@ -7,7 +7,8 @@ import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
 import { asks, host as liveHost, isLive, keepLive } from '../ops/live-sync.ts';
-import { writeFileAtomic } from '../ops/write-atomic.ts';
+import { runAsk } from '../agent/ask-turn.ts';
+import { keepNative } from '../ops/live-owner.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
 import { endPages } from '../server/pages.ts';
 import { idOf, listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
@@ -133,6 +134,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     const exe = process.platform === 'win32' ? '.exe' : '';
     if (!process.env.MOGA_GPU && fs.existsSync(path.join(bin, `moga-gpu${exe}`))) process.env.MOGA_GPU = path.join(bin, `moga-gpu${exe}`);
     if (!process.env.MOGA_GPU_PAGES && fs.existsSync(path.join(bin, `moga-gpu-cef${exe}`))) process.env.MOGA_GPU_PAGES = path.join(bin, `moga-gpu-cef${exe}`);
+    // and the program that takes a sound's noise out (ops/denoise.ts)
+    if (!process.env.MOGA_DENOISE && fs.existsSync(path.join(bin, `moga-denoise${exe}`))) process.env.MOGA_DENOISE = path.join(bin, `moga-denoise${exe}`);
     const cef = path.join(bin, '..', 'cef');
     if (!process.env.MOGA_CEF_PATH && fs.existsSync(path.join(cef, '.complete'))) process.env.MOGA_CEF_PATH = path.resolve(cef);
     // it ends with the app, even one that quit without ending it (killed, crashed): an old MOGA left answering would
@@ -200,10 +203,20 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
       if (!askers.has(d)) askers.set(d, { ...createContext(d, { opened: true }), surface: 'cli' as const });
       return askers.get(d)!;
     };
-    asks.run = async (dir, chat, input) => void (await registry.run('chat_send', { ...input, chat, queue: true }, askerOf(dir)));
+    // the ask's id is the person's message's: a conversation that answered it already runs no turn for it again; queued
+    // behind a turn running in the chat, it is done once its own turn ended (agent/ask-turn.ts runAsk)
+    asks.run = (dir, chat, input, id) =>
+      runAsk(
+        dir,
+        (i) => registry.run('chat_send', { ...i, chat }, askerOf(dir)),
+        () => askerOf(dir).chats.get(chat),
+        input,
+        id,
+        (message) => askerOf(dir).chats.held.moving(chat, message),
+      );
     asks.stop = (dir, chat) => void askerOf(dir).chats.stop(chat);
     // this computer's one copy of each project keeps who it is to its room across a restart (sync.md#reconnect)
-    liveHost.keep = async (file, text) => writeFileAtomic(file, text);
+    liveHost.keep = keepNative;
     keepLive(opened);
     // auto sync: this project and every other one opened here, unless it is live
     keepSynced(() => opened().filter((d) => !isLive(d)));
