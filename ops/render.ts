@@ -144,7 +144,7 @@ export class Renderer extends JobRunner {
         if (this.launched === b) {
           this.launched = null;
           this.starting = null;
-          for (const k of [...this.warm.keys()]) this.takeKept(k); // its kept pages went with it
+          for (const k of this.warm.keys()) this.takeKept(k); // its kept pages went with it
         }
       });
       this.launched = b;
@@ -273,9 +273,8 @@ export class Renderer extends JobRunner {
     return w.page;
   }
   private async closeKept(key: string): Promise<void> {
-    await this.takeKept(key)
-      ?.close()
-      .catch(() => {});
+    const page = this.takeKept(key);
+    await page?.close().catch(() => {});
   }
   /** How many stage pages are open, kept for the next call. */
   get keptPages(): number {

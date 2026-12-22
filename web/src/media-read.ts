@@ -31,6 +31,9 @@ import type { Look } from '../../ops/input-look.ts';
 
 export type { MediaProbe, StillOptions };
 
+/** As on the desktop: the file itself is unreadable, not merely unread so far. */
+export class UnreadableMedia extends Error {}
+
 /** Only the desktop referenceFrame builds an ffmpeg graph. The tab uses mediaStill instead. */
 export function logLook(): never {
   throw new Error('ffmpeg filters are unavailable in a browser');
@@ -118,7 +121,7 @@ export function probeMedia(file: string): MediaProbe {
   const f = path.resolve(file);
   const hit = probed.get(f);
   if (!hit || hit.mtime !== fs.statSync(f).mtimeMs) throw new Error(`${path.basename(f)} has not been read in this tab`);
-  if (!hit.probe) throw new Error(`${path.basename(f)}: this browser cannot read it`);
+  if (!hit.probe) throw new UnreadableMedia(`${path.basename(f)}: this browser cannot read it`);
   return hit.probe;
 }
 
