@@ -46,7 +46,7 @@ use crate::memory::{Charge, Class, Ledger};
 pub const HEADROOM: u64 = 8;
 
 /// What a kept frame's content key covers beyond the frame: raise it when the same frame would draw differently.
-const KEY_VERSION: &str = "moga-frame-cache-1";
+const KEY_VERSION: &str = "moga-frame-cache-2";
 
 /// Compositions shown before whose places are kept ([`FrameCache::set_edit`]): a run of undos, or solo and hide
 /// turned on and off, finds them. Each holds one key per place found (a few dozen bytes a frame).

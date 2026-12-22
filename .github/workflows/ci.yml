@@ -187,7 +187,7 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       - if: matrix.target == 'native'
-        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --manifest-path engine/Cargo.toml
+        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
         run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:
@@ -458,13 +458,15 @@ jobs:
       # see the Studio's code
       - name: nsh check (Studio)
         working-directory: studio
-        # it checks moga-native too, whose font and sound crates need fontconfig and ALSA (Wayland is opened at run time);
-        # its stage tests below draw on lavapipe
+        # it checks moga-native too, whose font and sound crates need fontconfig and ALSA (Wayland is opened at run time)
         run: |
-          sh ../scripts/ci-apt.sh --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev libasound2-dev pkg-config
+          sh ../scripts/ci-apt.sh --no-install-recommends libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers
           nsh check
-      - name: Test native stage playback and cleanup
-        run: cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage::tests -- --test-threads=1
+      # some of them draw, on lavapipe; it goes after them, so that the browser below draws as it did without it
+      - name: Test native stage playback, cleanup and memory given back
+        run: |
+          cargo test --locked --manifest-path studio/ext/moga-native/Cargo.toml --lib stage:: -- --test-threads=1
+          sudo rm /usr/share/vulkan/icd.d/lvp_icd*.json
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
