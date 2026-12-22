@@ -776,10 +776,24 @@ export function jsonDocument(path: string): boolean {
   return path.endsWith('.json') && !inPackage(path) && !branchHash(path.slice(path.lastIndexOf('/.branches/') + 1));
 }
 
+/** A tree as sync compares and sends it: what the file says, without what the reader works out from it (`TsxTop.shared`,
+ * a shared value's place and canonical text). A copy that does not work it out (an older MOGA) would drop it on every
+ * edit and another add it back, and editing a const would send its place and value besides its text. */
+function synced(tree: TsxTree): TsxTree {
+  if (!tree.tops.some((t) => t.shared)) return tree;
+  return {
+    ...tree,
+    tops: tree.tops.map((t) => {
+      const { shared, ...rest } = t;
+      return shared ? rest : t;
+    }),
+  };
+}
+
 export function parseFile(path: string, text: string): unknown {
   if (isTsxPath(path) && tsxParser) {
     try {
-      return tsxParser(text);
+      return synced(tsxParser(text));
     } catch {
       return text;
     }

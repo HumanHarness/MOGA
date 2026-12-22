@@ -15,6 +15,7 @@ import { freezeFrame } from '../core/tsx-freeze.ts';
 import { setSpeed } from '../core/tsx-speed.ts';
 import { literalKeys } from '../core/tsx-values.ts';
 import { savePreset } from '../ops/tsx-presets.ts';
+import { applyAll, diff, parseFile } from '../core/sync-patch.ts';
 import { resolvedSource, sharedValues } from '../core/tsx-shared.ts';
 import type { TsxTree } from '../core/tsx-tree.ts';
 import { compile, initSync } from '../engine/format/dist/full/moga_format.js';
@@ -282,4 +283,36 @@ test('a saved preset holds the shared keys its layer names, not the name of a co
   const { text } = savePreset(dir, rel, 'look', 'faded');
   assert.doesNotMatch(text, /\{fade\}/);
   assert.equal(text.match(/\{\[\{at: 0, value: 0\}, \{at: 2, value: 1\}\]\}/g)?.length, 2, text);
+});
+
+test('live sync reads a tree without the shared values the reader works out, so an older copy and a newer one agree', () => {
+  const file = 'compositions/film.tsx';
+  const read = (text: string) => parseFile(file, text) as TsxTree;
+  // an older MOGA reads no `shared` at all
+  const older = (text: string): TsxTree => {
+    const t = read(text);
+    return {
+      ...t,
+      tops: t.tops.map((top) => {
+        const copy = { ...top };
+        delete copy.shared;
+        return copy;
+      }),
+    };
+  };
+  assert.ok(read(TWO).tops.every((t) => t.shared === undefined));
+  // editing the const is one change, of its text
+  const faster = TWO.replace('{ at: 2, value: 1 }', '{ at: 1, value: 1 }');
+  const one = diff(file, read(TWO), read(faster));
+  assert.equal(one.length, 1, JSON.stringify(one));
+  assert.equal(one[0]!.path.at(-1), 'src', JSON.stringify(one));
+  // a newer copy edits the const while an older one edits an element: both changes apply, none is dropped
+  const moved = TWO.replace('<Rect id="b" w={40}', '<Rect id="b" x={12} w={40}');
+  const changes = [...diff(file, read(TWO), read(faster)), ...diff(file, older(TWO), older(moved))];
+  const files = { [file]: read(TWO) };
+  const applied = applyAll(files, changes);
+  assert.equal(applied.length, changes.length, JSON.stringify(changes));
+  const merged = files[file] as TsxTree;
+  assert.equal(el(merged, 'b').attrs.x, '{12}');
+  assert.match(merged.tops.find((t) => t.src.includes('fade'))!.src, /at: 1, value: 1/);
 });
