@@ -22,14 +22,14 @@ CPU and GPU time per frame, p95 in ms, base → this PR: first play 38.0 → 38.
 
 It fails on two points: the first play skips about 7 frames more, and the second play's p95 is worse. For a light picture the medians are 0–4 for all three, with single runs of 49 and 12 for this PR against 11 at most for the base. Another process used a full core throughout, so only the differences count.
 
-**What is verified.** Before the last trunk merge: 367 engine library tests passed, 5 ignored. The models in `formal/frame-disk` gave the expected result in 30 of 30 configurations. With the writer blocked, an export of 30 frames does not wait, its pictures are unchanged and memory stays within the limit. A bake is reported only once its file is written.
+**What is verified.** With trunk `898bc4cf0` merged in, 43 native preview tests passed and 3 manual ones were skipped. One engine library test, `an_export_encodes_on_the_gpu…`, failed when run alone on a Linux machine and passed in the full check of `0491cc09f`; the cause is unknown. The models in `formal/frame-disk` gave the expected result in 30 of 30 configurations. With the writer blocked, an export of 30 frames does not wait, its pictures are unchanged and memory stays within the limit. A bake is reported only once its file is written.
 
 **Not verified.** Studio's real path over HTTP, and the Windows case where compressing one page frame took about 47 ms.
 
 **What is left, in order.**
 
-1. Make the first play and the second play's p95 no worse than the base, or get the owner's word that this trade is acceptable. "Write when the GPU is free" was tried and is worse.
-2. Compare again on an idle Apple Silicon Mac.
+1. Keep the gain of the third play and after reopening, and remove the extra cost of the first and second play, or get the owner's word that this trade is acceptable. "Write when the GPU is free" was tried and is worse; it was throwaway code and is not on the branch.
+2. Compare again on an idle Apple Silicon Mac, through Studio's real path, against the newest `feature/wgpu`.
 3. Independent review, CI, merge.
 4. Later: GPU timing, and choosing every frame's source by total cost. Today's choice covers simple frames only and does not see GPU time.
 
@@ -46,16 +46,17 @@ It fails on two points: the first play skips about 7 frames more, and the second
 
 **State.** Not on the remote yet: it waits for the full pre-push check on the push machine. The commit is `e06b857e3`. It compiles. There is no pull request.
 
-**What is verified.** At `e06b857e3`: 53 native preview tests pass; 365 engine tests pass and 3 fail on the author's Mac. All 3 concern fonts, and the checkout there had no front-end dependencies, which probably explains them; the same tests passed on Linux before the last trunk merge. On an earlier commit, several copies of one page shared one browser: a four-card export opened 1 instead of 92 and took 55 ms a frame instead of 172 (one run each).
+**What is verified.** At `e06b857e3`: 53 native preview tests pass, 3 skipped, `pages::tests` included; 365 engine tests pass and 3 fail on the author's Mac. All 3 concern fonts, and the checkout there had no front-end dependencies, which probably explains them; the same tests passed on Linux before the last trunk merge. On an earlier commit, several copies of one page shared one browser: a four-card export opened 1 instead of 92 and took 55 ms a frame instead of 172 (one run each).
 
 **What is left, in order.**
 
-1. Tests that fail first, for `pages.rs`: a failed page beside good ones, a late picture, retry limits, memory returned when a page leaves.
-2. After stopping, look on disk before filling a frame again. Not written.
-3. A page whose folder hash is not ready within 500 ms is drawn but not kept until the next load. Adding the hash later is not written.
-4. In `moga-gpu --pages`, a request asks once and then waits. A late picture can be lost, and a texture never drawn can be sent back, which may flash empty.
-5. Run `pages::tests` in CI, extend the Sequence model, add a seeded random test, update the docs, measure, open the PR.
-6. Not started: F14 (the renderer's version in frame names) and the rest of F24 (the export check, dropping frames when a page is seen using the network).
+1. Run the real CEF tests again at this head. They last ran on an earlier commit.
+2. Tests that fail first, for `pages.rs`: a failed page beside good ones, a late picture, retry limits, memory returned when a page leaves.
+3. After stopping, look on disk before filling a frame again. Not written.
+4. A page whose folder hash is not ready within 500 ms is drawn but not kept until the next load. Adding the hash later is not written.
+5. In `moga-gpu --pages`, a request asks once and then waits. A late picture can be lost, and a texture never drawn can be sent back, which may flash empty.
+6. Run `pages::tests` in CI, extend the Sequence model, add a seeded random test, update the docs, measure, open the PR.
+7. Not started: F14 (the renderer's version in frame names) and the rest of F24 (the export check, dropping frames when a page is seen using the network).
 
 **Traps.**
 
@@ -63,6 +64,8 @@ It fails on two points: the first play skips about 7 frames more, and the second
 - `split/disk` reverts commits that this branch applies again. Merge; do not rebase.
 
 ## 3. Measuring
+
+The method, patches, scripts and data are in https://github.com/HumanHarness/MOGA/issues/2385#issuecomment-7972028227. The runs against the base were allowed to start at a load of up to 5.5, earlier runs only up to 3, so absolute numbers of the two sets cannot be compared.
 
 A release-build test plays an 8 s, 30 fps, 3840×2160 composition (240 frames) through the native stage with a 1 GiB memory budget: 16 blurred cards (heavy) or 4 (light). It draws off screen, ticks at 60 Hz and waits for the GPU after each draw. Alternate the ways in each round on a 10-core, 32 GB Apple Silicon Mac, and check that nothing else is busy.
 
