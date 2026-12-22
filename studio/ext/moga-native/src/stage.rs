@@ -1833,6 +1833,10 @@ impl GpuRenderer for Stage {
                     && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
+                // too much for one of the GPU's tables: nothing was drawn, and the stage says why
+                if let Some(why) = gpu.refused_frame() {
+                    events.push(("error", json!({ "message": why })));
+                }
                 Some(prims)
             }
         };
