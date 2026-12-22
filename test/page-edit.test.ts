@@ -24,7 +24,8 @@ const rate = { num: 10, den: 1 };
 type Bitmap = ImageBitmap & { text: string };
 
 /** A project with one page, `src`, shown on every frame, and the preview on it. */
-async function preview(t: TestContext, src: string, frames: number, draws = true) {
+/** `film`: an export instead, with no canvas, whose drawer reads the page once and does not say from which folder. */
+async function preview(t: TestContext, src: string, frames: number, draws = true, film = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-page-edit-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, src);
@@ -89,7 +90,7 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
       if (q.op === 'key')
         return folder ? say({ key: frame.toString(16).padStart(4, '0') + folder.slice(4), pages: { [src]: folder } }) : say({ unhashed: [src] });
       if (q.op === 'draw') return say({ pages: [page(frame)] });
-      if (q.op === 'pixels') return say({ width: 1, pages: [page(frame)] }, new TextEncoder().encode(held?.text ?? 'none'));
+      if (q.op === 'pixels' || q.op === 'planes') return say({ width: 1, pages: [page(frame)] }, new TextEncoder().encode(held?.text ?? 'none'));
       if (q.op === 'encode' || q.op === 'encodePage') return say({}, bytes);
       if (q.op === 'outsideKept') held = { frame: q.frame, text: new TextDecoder().decode(bytes) };
       if (q.op === 'show') shown.push(new TextDecoder().decode(bytes));
@@ -104,11 +105,21 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
   /** While set, the page's file holds this just as the page is read, and what it held before again after. */
   const swap = { to: '' };
   const seen: string[] = [];
+  /** An export's page, open until the next export. */
+  let open: { text: string } | null = null;
   const server = await serveEngine(
-    {} as HTMLCanvasElement,
+    film ? undefined : ({} as HTMLCanvasElement),
     () => {},
     { pages: 'canvas' },
     async (pages: PageWanted[]) => {
+      if (film) {
+        if (!open) {
+          loads++;
+          open = { text: fs.readFileSync(file, 'utf8') };
+        }
+        const { text } = open;
+        return { drawn: pages.map(({ key, frame }) => ({ key, frame, bitmap: { text, width: 1, height: 1, close() {} } as Bitmap })), errors: [] };
+      }
       loads += pages.length;
       const kept = swap.to ? fs.readFileSync(file, 'utf8') : '';
       if (swap.to) write(swap.to);
@@ -124,7 +135,21 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
   );
   t.after(() => server.ask({ op: 'load' }));
   const still = (frame: number) => server.ask({ op: 'draw', at: { frame, rate } });
-  return { server, still, write, baked, shown, seen, swap, loads: () => loads };
+  /** Every frame read back, as an export reads them; `each` runs before each. */
+  const whole = async (each: (frame: number) => unknown = () => {}) => {
+    open = null;
+    await server.ask({ op: 'load' });
+    const out: string[] = [];
+    for (let frame = 0; frame < frames; frame++) {
+      await each(frame);
+      out.push(new TextDecoder().decode((await server.ask({ op: 'planes', at: { frame, rate } })).bytes));
+    }
+    await sleep(100);
+    return out;
+  };
+  const beside = (text: string) => fs.writeFileSync(path.join(path.dirname(file), 'beside.css'), text);
+  const hash = () => pageFolderHash(dir, src);
+  return { server, still, write, beside, hash, film: whole, baked, shown, seen, swap, loads: () => loads };
 }
 
 for (const src of ['pages/card.html', 'packages/@you/cards/pages/card.html'])
@@ -196,3 +221,26 @@ test('a page swapped while its frame is baked, then put back, leaves nothing kep
   assert.ok([...p.baked.keys()].some((name) => name.startsWith('/baked/pages/')));
   assert.ok([...p.baked.keys()].some((name) => name.startsWith('/baked/engine/')));
 });
+
+for (const wait of [0, 30])
+  for (const what of ['the page', 'a file beside it'])
+    test(`an export shows a page as it was when it began, ${what} edited on the way, a frame every ${wait} ms`, async (t) => {
+      const p = await preview(t, 'pages/card.html', 30, true, true);
+      const was = (await p.hash())!;
+      const frames = await p.film(async (frame) => {
+        await sleep(wait);
+        if (frame === 10) (what === 'the page' ? p.write : p.beside)('new');
+      });
+      assert.deepEqual(frames, Array(30).fill('old'), 'one picture of the page from beginning to end');
+      const now = (await p.hash())!;
+      assert.notEqual(now, was);
+      const under = (hash: string) => [...p.baked].filter(([name]) => name.includes(hash.slice(4))).map(([, b]) => new TextDecoder().decode(b));
+      assert.deepEqual(under(now), [], 'no frame is kept as the page it became');
+      assert.ok(under(was).every((text) => text === 'old'));
+      if (wait) assert.ok(under(was).length > 0, 'those before the edit are kept');
+
+      const next = what === 'the page' ? 'new' : 'old';
+      assert.deepEqual(await p.film(() => sleep(wait)), Array(30).fill(next), 'the next export is of the page as it is now');
+      assert.ok(under(now).length > 0 && under(now).every((text) => text === next));
+      assert.equal(p.loads(), 2);
+    });

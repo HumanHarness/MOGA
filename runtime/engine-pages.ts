@@ -6,7 +6,7 @@
 // loads is read here and goes in with it (runtime/page-files.ts). Only the page's thread can do this: the engine worker
 // asks it (runtime/engine-worker.ts).
 
-import { FAILED, framed, LATE, MARKER, pageDocument, PROJECT } from './page-document.ts';
+import { FAILED, framed, LATE, MARKER, pageDocument, PROJECT, type PageParts } from './page-document.ts';
 import { pageFiles, readPage } from './page-files.ts';
 
 /** A page the engine wants drawn: engine/src/outside/handed.rs `Wanted`, as a draw answers it. */
@@ -32,7 +32,8 @@ export type PageWanted = {
 /** The pages drawn, and those that could not be, with why. */
 export type PagesDrawn = {
   /** `folder`: the hash of the page's folder when the page was read, where the drawer can ask for it */
-  drawn: { key: string; frame: number; bitmap: ImageBitmap; folder?: string | null }[];
+  /** `missing`: files the page names that the project does not have, which it was drawn without */
+  drawn: { key: string; frame: number; bitmap: ImageBitmap; folder?: string | null; missing?: string[] }[];
   errors: { key: string; error: string }[];
 };
 
@@ -109,6 +110,9 @@ export const transfersPages = () =>
 
 /** The error of a page this browser cannot draw, at any frame: asking again before its files change is no use. */
 export const unsupported = 'page capture unsupported';
+/** The error of a frame the page drew without handing its picture over: the next one may come. */
+export const unpresented = 'the page did not present this frame';
+
 // Installed before author code. The author supplies the complete surface on every frame.
 // Restrict the visual tree to that surface and transparent wrappers. Never guess by selector.
 function captureDocument(html: string, shim: string, nonce: string) {
@@ -154,27 +158,46 @@ function captureDocument(html: string, shim: string, nonce: string) {
       if (e.source !== parent || e.origin !== 'null' || e.data !== '${nonce}' || e.ports.length !== 1) return;
       removeEventListener('message', connect);
       const port = e.ports[0];
+      // the frame asked for last: asked again while it draws, or once it is drawn, it is not drawn anew
+      let job;
+      const answer = (job) => {
+        const {generation,frame,width,height} = job.data;
+        const fail = error => { job.over = true; port.postMessage({generation,frame,error}); };
+        try {
+          if (presented !== frame) return fail('${unpresented}');
+          if (!complete(surface)) return fail('${unsupported}');
+          active = false;
+          job.drawn = true;
+          const target = new OffscreenCanvas(width,height);
+          const g = target.getContext('2d');
+          g.globalAlpha = Number(getComputedStyle(surface).opacity);
+          g.drawImage(surface,0,0,surface.width,surface.height*(innerHeight-${MARKER})/innerHeight,0,0,width,height);
+          const bitmap = target.transferToImageBitmap();
+          try { port.postMessage({generation,frame,width,height,bitmap},[bitmap]); }
+          catch (error) { bitmap.close(); throw error; }
+        } catch { fail('page capture failed'); }
+      };
       port.onmessage = ({data}) => {
-        const {generation,frame,fps,state,width,height} = data;
-        const fail = error => port.postMessage({generation,frame,error});
+        const {frame,fps,state} = data;
+        const key = JSON.stringify([frame,fps,state,innerWidth,innerHeight]);
+        if (job && !job.over && job.key === key) {
+          job.data = data;
+          if (job.drawn) answer(job);
+          return;
+        }
+        const mine = job = {key,data};
+        const fail = error => { mine.over = true; port.postMessage({generation:mine.data.generation,frame,error}); };
         active = false;
         surface = presented = undefined;
         try { clock.goto(frame,fps,state); } catch { return fail('page clock failed'); }
         tick(function check() {
+          if (job !== mine) return;
           try {
             const shown = clock.shown();
             if (shown === ${FAILED} || shown === ${LATE}) return fail('page clock failed');
             if (shown !== frame + 1 || clock.frame() !== frame) return tick(check);
-            if (presented !== frame || !complete(surface)) return fail('${unsupported}');
-            active = false;
-            const target = new OffscreenCanvas(width,height);
-            const g = target.getContext('2d');
-            g.globalAlpha = Number(getComputedStyle(surface).opacity);
-            g.drawImage(surface,0,0,surface.width,surface.height*(innerHeight-${MARKER})/innerHeight,0,0,width,height);
-            const bitmap = target.transferToImageBitmap();
-            try { port.postMessage({generation,frame,width,height,bitmap},[bitmap]); }
-            catch (error) { bitmap.close(); throw error; }
-          } catch { fail('page capture failed'); }
+          } catch { return fail('page capture failed'); }
+          answer(mine);
         });
       };
     });
@@ -195,6 +218,8 @@ export type DrawerOptions = {
   /** Answers the hash of a page's folder now, for a caller that keeps frames: each frame drawn says the one its page
    * was read from, and a page read from another is read again. */
   folder?: (src: string) => Promise<string | null>;
+  /** For an export: a page read once is that page to the end, wherever it is shown, though its files change. */
+  fixed?: boolean;
   /** Hosts that are MOGA's own, beside this page's: a page's files never come from them as the web. */
   own?: string[];
   /** The web's fetch: another one in tests. */
@@ -229,9 +254,14 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     shown: boolean;
     failed?: string;
     folder?: string | null;
+    missing: Set<string>;
     release: () => void;
   };
   const pages = new Map<string, Page>();
+  type Read = { html: string; from: URL; files?: ReturnType<typeof pageFiles>; parts?: Promise<PageParts>; folder?: string | null };
+  /** The pages an export has read (`fixed`), by src. */
+  const kept = new Map<string, Promise<Read>>();
+  const over = new AbortController();
   let chain: Promise<unknown> = Promise.resolve();
 
   const own = () => {
@@ -260,6 +290,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       at: -1,
       onward: typeof device === 'string',
       shown: false,
+      missing: new Set(),
       release: () => {
         controller.abort();
         iframe.onload = null;
@@ -288,7 +319,11 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       const job = p.job;
       if (typeof data?.ask === 'string' && files) {
         const answer = data.ask;
-        void files.later(answer).then((blob) => !controller.signal.aborted && p.port.postMessage({ answer, blob }));
+        void files.later(answer).then((blob) => {
+          if (controller.signal.aborted) return;
+          if (!blob && answer.startsWith(PROJECT)) p.missing.add(decodeURIComponent(new URL(answer).pathname.slice(1)));
+          p.port.postMessage({ answer, blob });
+        });
         return;
       }
       // the adapter of the published device page knows no job numbers: it answers one frame at a time
@@ -310,35 +345,42 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       show(deviceDocument(w.src, device, shim), null);
       return p;
     }
-    p.ready = (async () => {
+    const read = async (signal: AbortSignal): Promise<Read> => {
       const at = /^https?:/i.test(w.src) ? new URL(w.src) : new URL(w.src.replace(/^\.?\//, ''), PROJECT);
-      let html: string,
-        from = at;
       if (device) {
-        if (device.src !== w.src || !device.html) throw new Error('page source denied');
-        html = device.html;
-      } else {
-        // asked before the page is read: files changed since fail the check before a frame is kept (`same`), while a
-        // hash asked after could name the page read before them
-        p.folder = await o.folder?.(w.src).catch(() => undefined);
-        if (controller.signal.aborted) throw new Error('closed');
-        files = pageFiles({ read: local, three: o.three ?? '', own: own(), signal: controller.signal, web: o.web });
-        const page = await files.file(at);
-        if (!page) throw new Error(`${w.src}: 404`);
-        html = await page.blob.text();
-        from = page.url;
+        if (typeof device === 'string' || device.src !== w.src || !device.html) throw new Error('page source denied');
+        return { html: device.html, from: at };
       }
+      // asked before the page is read: files changed since fail the check before a frame is kept (`same`), while a
+      // hash asked after could name the page read before them
+      const folder = await o.folder?.(w.src).catch(() => undefined);
+      if (signal.aborted) throw new Error('closed');
+      const files = pageFiles({ read: local, three: o.three ?? '', own: own(), signal, web: o.web });
+      const page = await files.file(at);
+      if (!page) throw new Error(`${w.src}: 404`);
+      return { html: await page.blob.text(), from: page.url, files, folder };
+    };
+    p.ready = (async () => {
+      let reading = o.fixed ? kept.get(w.src) : undefined;
+      if (!reading) {
+        reading = read(o.fixed ? over.signal : controller.signal);
+        if (o.fixed) kept.set(w.src, reading);
+      }
+      const r = await reading;
+      p.folder = r.folder;
+      files = r.files;
       if (controller.signal.aborted) throw new Error('closed');
-      if (html.startsWith(captureHeader)) {
+      if (r.html.startsWith(captureHeader)) {
         if (!transfersPages()) throw new Error(unsupported);
         const nonce = crypto.getRandomValues(new Uint32Array(4)).join('-');
         p.onward = true;
-        show(framed(captureDocument(html, shim, nonce)), nonce);
+        show(framed(captureDocument(r.html, shim, nonce)), nonce);
         return;
       }
       if (device || !drawsPages()) throw new Error(unsupported);
-      const parts = await readPage(html, from, shim, files!);
+      const parts = await (r.parts ??= readPage(r.html, r.from, shim, r.files!));
       if (controller.signal.aborted) throw new Error('closed');
+      for (const name of parts.missing) p.missing.add(name);
       p.port.postMessage({ parts });
       show(framed(pageDocument()), null);
     })();
@@ -473,6 +515,12 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
     }
   };
 
+  /** The files the page was drawn without. */
+  const without = (key: string) => {
+    const missing = pages.get(key)?.missing;
+    return missing?.size ? { missing: [...missing] } : {};
+  };
+
   /** Draws each page whose frame is owed, within `budget` ms each; pages no longer wanted are let go. */
   const draw = (wanted: PageWanted[], budget: number): Promise<PagesDrawn> => {
     const run = chain.then(async () => {
@@ -482,7 +530,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         try {
           const bitmap = await one(w, budget);
           if (disposed) bitmap.close();
-          else out.drawn.push({ key: w.key, frame: w.frame, bitmap, ...(o.folder ? { folder: pages.get(w.key)?.folder } : {}) });
+          else out.drawn.push({ key: w.key, frame: w.frame, bitmap, ...(o.folder ? { folder: pages.get(w.key)?.folder } : {}), ...without(w.key) });
         } catch (e) {
           const error = e instanceof Error ? e.message : String(e);
           // a frame that failed or came late leaves its page open for the next; one that did not load says so again
@@ -502,6 +550,8 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
   /** Lets every page go. */
   const dispose = () => {
     disposed = true;
+    over.abort();
+    kept.clear();
     for (const key of pages.keys()) close(key);
     holder.remove();
   };

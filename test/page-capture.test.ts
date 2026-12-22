@@ -124,7 +124,10 @@ test('canvas-v1 checks the whole surface, frame identity, opaque origin and pixe
   assert.notDeepEqual(result.a[1], result.a[2]);
   assert.deepEqual(result.a[1]?.slice(1), [2500, 255, 0]);
   assert.deepEqual(result.blue[0]?.slice(1), [2500, 0, 255]);
-  assert.deepEqual(result.failures, Array(6).fill('page capture unsupported'));
+  const failures = Array(6).fill('page capture unsupported');
+  // a frame not handed over says nothing of the next one
+  failures[4] = 'the page did not present this frame';
+  assert.deepEqual(result.failures, failures);
   assert.deepEqual(result.denied, ['page source denied']);
   assert.deepEqual(result.unavailable, ['page capture unsupported']);
 });
@@ -280,4 +283,70 @@ test('a page edited just after it was read is read again, not kept as the page i
     { shim: read('engine/src/outside/shim.js'), header: captureHeader },
   );
   assert.deepEqual(result, ['red as red', 'blue as blue', 'blue as blue', 2]);
+});
+
+test('a declared page slower than one asking is asked again until it draws, and is never taken for one that cannot', async (t) => {
+  const browser = await launchChromium();
+  t.after(() => browser.close());
+  const p = await browser.newPage();
+  const read = (file: string) => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  await p.addScriptTag({ content: drawerScript() });
+  const result = await p.evaluate(
+    async ({ shim, header }) => {
+      // each frame takes 200 ms of the browser's own time, which the page's timers do not follow
+      const html = `${header}<style>html,body,canvas{height:100%;width:100%;margin:0;display:block}</style><canvas width="64" height="64"></canvas><script>
+        const c=document.body.firstElementChild,g=c.getContext('2d');let runs=0;
+        const passed=(ms)=>new Promise(r=>{const a=document.timeline,from=a.currentTime,m=new MessageChannel();m.port1.onmessage=()=>a.currentTime-from<ms?m.port2.postMessage(0):r();m.port2.postMessage(0)});
+        moga.onFrame(async()=>{const n=moga.frame;runs++;await passed(200);if(n===9)return;g.fillStyle=n%2?'red':'blue';g.fillRect(0,0,64,64);g.fillStyle='rgb(0,'+runs+',0)';g.fillRect(0,0,8,8);moga.present(c)})</script>`;
+      const plain = window.fetch;
+      let loads = 0;
+      window.fetch = async () => (loads++, new Response(html));
+      const d = pageDrawer((src) => 'https://fixture.invalid' + src, shim);
+      const ask = async (frame: number) => {
+        const r = await d.draw(
+          [{ key: 'x', src: '/slow.html', width: 64, height: 64, scale: 1, css: [64, 64], fps: 30, t: frame / 30, frame, owed: true }],
+          120,
+        );
+        const b = r.drawn[0]?.bitmap;
+        if (!b) return r.errors[0]!.error;
+        const g = new OffscreenCanvas(64, 64).getContext('2d')!;
+        g.drawImage(b, 0, 0);
+        b.close();
+        const [red, , blue] = g.getImageData(32, 32, 1, 1).data;
+        return { colour: red ? 'red' : blue ? 'blue' : 'none', runs: g.getImageData(2, 2, 1, 1).data[1]! };
+      };
+      try {
+        const rows = [];
+        for (const frame of [3, 4, 9, 11]) {
+          const errors: string[] = [];
+          let got: Awaited<ReturnType<typeof ask>> = '';
+          for (let i = 0; i < 20; i++) {
+            got = await ask(frame);
+            if (typeof got !== 'string') break;
+            errors.push(got);
+            await new Promise((r) => setTimeout(r, 30));
+          }
+          rows.push({ frame, got, errors });
+        }
+        return { rows, loads };
+      } finally {
+        d.dispose();
+        window.fetch = plain;
+      }
+    },
+    { shim: read('engine/src/outside/shim.js'), header: captureHeader },
+  );
+  t.diagnostic(JSON.stringify(result));
+  const [three, four, nine, eleven] = result.rows;
+  for (const [row, colour] of [
+    [three, 'red'],
+    [four, 'blue'],
+    [eleven, 'red'],
+  ] as const) {
+    assert.equal(typeof row!.got === 'string' ? row!.got : row!.got.colour, colour, `frame ${row!.frame}`);
+    assert.ok(row!.errors.length > 0, 'it took more than one asking');
+  }
+  assert.ok(result.rows.every((r) => !r.errors.includes('page capture unsupported')));
+  assert.equal(nine!.got, 'the page did not present this frame');
+  assert.equal(result.loads, 1, 'it is opened once');
 });

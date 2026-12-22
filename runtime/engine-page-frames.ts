@@ -29,8 +29,15 @@ export async function pageFolder(src: string, base: string, drawn = false): Prom
   return hash && drawn ? (BigInt(`0x${hash}`) ^ DRAWN).toString(16).padStart(32, '0') : hash;
 }
 
-/** `changed`: the files of a page known here are others now; the engine has been told. */
-export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, base: string, ownMode = false, changed: () => void = () => {}) {
+/** `changed`: the files of a page known here are others now; the engine has been told. `fixed`: for an export, which
+ * shows each page as it was when it began: files that change meanwhile only stop its frames from being kept. */
+export function pageFrames(
+  ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>,
+  base: string,
+  ownMode = false,
+  changed: () => void = () => {},
+  fixed = false,
+) {
   const url = (p: string) => new URL(p, base).href;
   /** Each page's folder told to the engine, by src. */
   const told = new Map<string, Promise<void>>();
@@ -38,6 +45,10 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
   const folders = new Map<string, string | null>();
   /** The folder each page handed to the engine was read from. */
   const handed = new Map<string, string | null>();
+  /** The folder of each page whose drawer does not say which it read, as it was known when the page was first drawn. */
+  const first = new Map<string, string | null>();
+  /** Pages of an export whose files changed since it began: no frame of them is kept. */
+  const stale = new Set<string>();
   /** Pages this browser cannot draw, with the folder they were found so in (undefined until it is known). */
   const refused = new Map<string, string | null | undefined>();
   /** Names found not kept: not asked for again until one is written. */
@@ -68,6 +79,7 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
 
   /** Asks for the folder of every page known again; whether any page's files changed. */
   const refresh = async (): Promise<boolean> => {
+    if (fixed) return false;
     const at = epoch;
     const all = await Promise.all(
       [...folders.keys()].map(async (src) => {
@@ -84,14 +96,22 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
   const same = async (pages: Record<string, string>): Promise<boolean> => {
     const now = await Promise.all(Object.keys(pages).map((src) => pageFolder(src, base, ownMode).catch(() => undefined)));
     if (Object.values(pages).every((hash, i) => hash === now[i])) return true;
+    if (fixed) Object.entries(pages).forEach(([src, hash], i) => hash !== now[i] && stale.add(src));
     void refresh();
     return false;
   };
 
   /** A page just drawn: whether the engine may have it. One read from other files than its names say tells of them. */
   const take = async (w: PageWanted, folder: string | null | undefined): Promise<boolean> => {
-    if (folder === undefined) return true;
+    if (folder === undefined) {
+      if (!first.has(w.src)) first.set(w.src, folders.get(w.src) ?? w.folder ?? null);
+      return true;
+    }
     if (w.folder && folder !== w.folder) {
+      if (fixed) {
+        stale.add(w.src);
+        return true;
+      }
       if (await learn(w.src, folder)) changed();
       return false;
     }
@@ -148,6 +168,7 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
 
   const put = async (name: string, w: PageWanted, px: Pixels, signal?: AbortSignal) => {
     const at = epoch;
+    if (stale.has(w.src)) return false;
     if (px.folder !== undefined && w.folder && px.folder !== w.folder) return false;
     keeping++;
     try {
@@ -182,7 +203,7 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
     if (keeping >= KEEPING || /^https?:/i.test(w.src)) return;
     const px = pixels(bitmap);
     if (!px) return;
-    px.folder = folder;
+    px.folder = folder === undefined ? first.get(w.src) : folder;
     const name = w.names?.[w.names.length - 1];
     if (name) return void put(name, w, px);
     held.set(identity(w), px);
@@ -205,20 +226,28 @@ export function pageFrames(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answer
   const bake = async (name: string, w: PageWanted, bitmap: ImageBitmap, folder?: string | null, signal?: AbortSignal) => {
     const px = pixels(bitmap);
     if (!px) return false;
-    px.folder = folder;
+    px.folder = folder === undefined ? first.get(w.src) : folder;
     return put(name, w, px, signal);
   };
 
   /** This browser cannot draw the page: it is not asked for again until its files change or another document loads. */
   const refuse = (w: PageWanted) => void refused.set(w.src, w.folder ?? folders.get(w.src));
   const refuses = (src: string) => refused.has(src);
-  /** A page wanted before its folder was known, with the folder as it is known now. */
-  const placed = (w: PageWanted): PageWanted => (w.folder ? w : { ...w, folder: folders.get(w.src) ?? undefined });
+  /** A page wanted before its folder was known, or named by the one it had before, with the folder as it is known now. */
+  const placed = (w: PageWanted): PageWanted => {
+    const known = folders.get(w.src);
+    if (!known || w.folder === known) return w;
+    return { ...w, folder: known, ...(w.folder ? { names: [] } : {}) };
+  };
 
   /** What frames draw changed: folders are hashed again. `loaded`: another document, whose pages are all tried. */
   const forget = (loaded = false) => {
     epoch++;
-    if (loaded) refused.clear();
+    if (loaded) {
+      refused.clear();
+      first.clear();
+      stale.clear();
+    } else if (fixed) return;
     folders.clear();
     handed.clear();
     absent.clear();

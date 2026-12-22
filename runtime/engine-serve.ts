@@ -23,7 +23,8 @@ export type At = { frame: number; rate: Rate };
 export type PlayEvent =
   | { moga: 'time'; playId?: number; frame: number; boxes?: unknown; decodedSamples?: number; decodeLate?: number }
   | { moga: 'ended'; playId?: number; frame: number }
-  | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean };
+  /** `missing`: an `<Html>` page drawn, but without this file, which the project does not have */
+  | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean; missing?: string };
 /** The composition loaded, as `meta` answers it. */
 export type Meta = {
   width: number;
@@ -127,7 +128,7 @@ export async function serveEngine(
   // (and by the page server's cache, --page-cache, on the desktop: these name its frames for the bake)
   const kept =
     (opts.pages === 'canvas' && drawPages) || (opts.pages ?? 'server') === 'server'
-      ? pageFrames(ask, originBase(), opts.pages === 'canvas', () => filesChanged())
+      ? pageFrames(ask, originBase(), opts.pages === 'canvas', () => filesChanged(), !target)
       : null;
   /** The page server's frames for `list`, handed in; the pages that came. */
   const fromServer = async (list: PageWanted[], budget: number) => {
@@ -163,6 +164,8 @@ export async function serveEngine(
   /** This browser's frames for `list` (HTML-in-Canvas), handed in as they are, on the GPU. `whole`: for a read back,
    * where a page that cannot be drawn is an error every time, not a frame without it. */
   const fromCanvas = async (all: PageWanted[], budget: number, signal?: AbortSignal, whole = false) => {
+    // an export's pages are those of its beginning: their folders are known before any of them is read
+    if (kept && !target) await kept.tell(all.map((w) => w.src));
     const list = kept ? all.filter((w) => whole || !kept.refuses(w.src)).map(kept.placed) : all;
     if (!list.length) return [];
     const epoch = pageEpoch;
@@ -182,7 +185,9 @@ export async function serveEngine(
         if (signal?.aborted || epoch !== pageEpoch || !w || d.frame !== w.frame || d.bitmap.width !== w.width || d.bitmap.height !== w.height) return [];
         if (kept && !(await kept.take(w, d.folder))) return [];
         if (signal?.aborted || epoch !== pageEpoch) return [];
-        if (!got.errors.length) kept?.keep(w, d.bitmap, d.folder);
+        pageWithout(w.src, d.missing);
+        // a frame without a file is not kept: read back, it would say nothing of it
+        if (!got.errors.length && !d.missing) kept?.keep(w, d.bitmap, d.folder);
         const run = queue.then(() => {
           if (!signal?.aborted && epoch === pageEpoch) {
             engine.handPage(d.key, d.frame, d.bitmap);
@@ -221,6 +226,7 @@ export async function serveEngine(
           !d ||
           got.errors.length ||
           got.drawn.length !== 1 ||
+          d.missing ||
           d.key !== w.key ||
           d.frame !== w.frame ||
           d.bitmap.width !== w.width ||
@@ -262,6 +268,16 @@ export async function serveEngine(
     if (failedSaid.has(src + '\n' + error)) return;
     failedSaid.add(src + '\n' + error);
     emit({ moga: 'unplayable', src, error, html: true, failed: true });
+  };
+  /** A page drawn without files it names: each said once for the document. */
+  const pageWithout = (src: string, missing: string[] | undefined) => {
+    for (const file of missing ?? []) {
+      const error = `${file} is not in the project: the page is drawn without it`;
+      if (failedSaid.has(src + '\n' + error)) continue;
+      failedSaid.add(src + '\n' + error);
+      console.warn(`moga: html ${src}: ${error}`);
+      emit({ moga: 'unplayable', src, error, html: true, missing: file });
+    }
   };
   /** The frames of the pages in `list` drawn and handed in, by whoever draws them here; the pages that came. */
   const bring = (list: PageWanted[], budget: number, signal?: AbortSignal, whole = false): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
@@ -578,6 +594,7 @@ export async function serveEngine(
           playingNow = false;
           restRate = null;
           market = req.market === true;
+          failedSaid.clear();
         }
         lastAt = null;
         bake?.forget();
