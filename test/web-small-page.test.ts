@@ -3,11 +3,13 @@
 // it back. Builds the tab like web-boot.test.ts (MOGA_WEB_DIST reuses one, built with engine/pkg).
 import { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import type { Page } from 'playwright';
+import { ffmpeg } from '../ops/ffmpeg.ts';
 import { test } from './slow-test.ts';
 import { launchChromium } from './web-chromium.ts';
 
@@ -34,44 +36,43 @@ const op = (page: Page, name: string, body: object) =>
   );
 const started = (page: Page) => page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
 
-/** The pixels at `points` in each frame of a film the tab wrote, and its size; the file is in browser storage within a second or two. */
-const filmed = (page: Page, name: string, frames: number, points: [number, number][]) =>
-  page.evaluate(
-    async ({ name, frames, points }) => {
-      let file: File | null = null;
-      for (let i = 0; i < 100 && !file?.size; i++) {
-        await new Promise((r) => setTimeout(r, 100));
-        try {
-          let d = await navigator.storage.getDirectory();
-          for (const p of ['moga', 'project', 'out']) d = await d.getDirectoryHandle(p);
-          file = await (await d.getFileHandle(name)).getFile();
-        } catch {}
-      }
-      if (!file?.size) throw new Error(`${name} never reached browser storage`);
-      const video = document.createElement('video');
-      const when = (event: string) =>
-        new Promise<void>((resolve, reject) => {
-          video.addEventListener(event, () => resolve(), { once: true });
-          video.addEventListener('error', () => reject(new Error(`${name}: ${video.error?.message}`)), { once: true });
-        });
-      const loaded = when('loadeddata');
+/** A film the tab wrote, which is in browser storage within a second or two: its size and length as the browser opens
+ * it, and the pixels at `points` in each frame. The frames are decoded by ffmpeg: a <video> says `seeked` before the
+ * frame sought can be drawn, and now and then gives another (11 of 120 readings of right files, on a busy machine). */
+async function filmed(page: Page, name: string, points: [number, number][]) {
+  const { size, length, bytes } = await page.evaluate(async (name) => {
+    let file: File | null = null;
+    for (let i = 0; i < 100 && !file?.size; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      try {
+        let d = await navigator.storage.getDirectory();
+        for (const p of ['moga', 'project', 'out']) d = await d.getDirectoryHandle(p);
+        file = await (await d.getFileHandle(name)).getFile();
+      } catch {}
+    }
+    if (!file?.size) throw new Error(`${name} never reached browser storage`);
+    const bytes = await file.arrayBuffer();
+    const video = document.createElement('video');
+    await new Promise<void>((resolve, reject) => {
+      video.onloadeddata = () => resolve();
+      video.onerror = () => reject(new Error(`${name}: ${video.error?.message}`));
       video.muted = true;
-      video.src = URL.createObjectURL(new Blob([await file.arrayBuffer()], { type: 'video/mp4' }));
-      await loaded;
-      const size = [video.videoWidth, video.videoHeight];
-      const g = new OffscreenCanvas(size[0]!, size[1]!).getContext('2d', { willReadFrequently: true })!;
-      const rows: number[][][] = [];
-      for (let f = 0; f < frames; f++) {
-        const sought = when('seeked');
-        video.currentTime = (f + 0.5) / 30;
-        await sought;
-        g.drawImage(video, 0, 0);
-        rows.push(points.map(([x, y]) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3)));
-      }
-      return { size, length: video.duration, rows };
-    },
-    { name, frames, points },
+      video.src = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
+    });
+    return { size: [video.videoWidth, video.videoHeight] as const, length: video.duration, bytes: Array.from(new Uint8Array(bytes)) };
+  }, name);
+  const file = path.join(tmp, name);
+  fs.writeFileSync(file, Uint8Array.from(bytes));
+  const raw = execFileSync(ffmpeg(), ['-v', 'error', '-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 });
+  const frame = size[0] * size[1] * 3;
+  const rows = Array.from({ length: raw.length / frame }, (_, f) =>
+    points.map(([x, y]) => {
+      const at = f * frame + (y * size[0] + x) * 3;
+      return [...raw.subarray(at, at + 3)];
+    }),
   );
+  return { size, length, rows };
+}
 
 const colour = ([red, green, blue]: number[]) =>
   blue! > 150 && red! < 110 ? 'blue' : red! > 200 && green! > 160 && blue! < 80 ? 'yellow' : red! < 60 && blue! < 60 ? 'ground' : `${red},${green},${blue}`;
@@ -129,9 +130,10 @@ test('an <Html> layer under 64 px is in the exported film, at full size and in a
       [400, 200],
       [20, 300],
     ].map(([x, y]) => [x! * scale, y! * scale] as [number, number]);
-    const got = await filmed(page, out, 6, points);
+    const got = await filmed(page, out, points);
     assert.deepEqual(got.size, [640 * scale, 360 * scale]);
     assert.ok(Math.abs(got.length - 0.2) < 0.02, `${got.length} s`);
+    assert.equal(got.rows.length, 6);
     for (const [f, row] of got.rows.entries()) {
       const want = f % 2 ? 'blue' : 'yellow';
       assert.deepEqual(row.map(colour), [want, want, 'ground'], `scale ${scale}, frame ${f}`);
