@@ -1,0 +1,101 @@
+// The 2.0 → 3.0 step draws the same pictures (core/tsx-migrate.ts migrateTree3, docs/decisions/tsx-format.md#versions):
+// each case of the step's space, drawn by the engine of format 2.0 as written and by today's engine once migrated,
+// gives the same pixels. The display lists are not compared: a migrated text carries the anchor 3.0 reads, so its
+// items say the same place another way. Needs both engines built, so it is run by hand:
+//   git worktree add /tmp/moga-2.0 <the commit before format 3.0>
+//   (cd /tmp/moga-2.0/engine && cargo build --release --bin moga-gpu)
+//   (cd engine && cargo build --release --bin moga-gpu)
+//   MOGA_2=/tmp/moga-2.0 node --test test/tsx-migrate3-frames.test.ts
+// MOGA_GPU_2 names another build of 2.0's moga-gpu, MOGA_GPU another of today's.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { PNG } from "pngjs";
+import { parseTsx } from "../ops/tsx-parse.ts";
+import { printTree } from "../core/tsx-tree.ts";
+import { migrateTree3 } from "../core/tsx-migrate.ts";
+import { engineBinary } from "../ops/engine-render.ts";
+
+const now = engineBinary();
+const old = process.env.MOGA_2 ?? "";
+const then =
+  process.env.MOGA_GPU_2 ?? path.join(old, "engine/target/release/moga-gpu");
+const skip = !fs.existsSync(now)
+  ? `no ${now}`
+  : !old || !fs.existsSync(then)
+    ? "MOGA_2 names no checkout of format 2.0 with its engine built"
+    : false;
+
+const comp = (body: string) =>
+  `export default (\n  <Composition id="c" width={480} height={270} fps={10} duration={1} background="#000">\n${body}\n  </Composition>\n);\n`;
+
+/** The first frame of `file` drawn by `bin`, as RGBA. */
+function drawn(bin: string, file: string, out: string): Buffer {
+  fs.mkdirSync(out, { recursive: true });
+  const r = spawnSync(
+    bin,
+    [
+      "--source",
+      file,
+      "--from",
+      "0",
+      "--to",
+      "0",
+      "--out",
+      out,
+      "--device-fonts",
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(r.status, 0, `${file}: ${r.stderr.slice(0, 600)}`);
+  return PNG.sync.read(fs.readFileSync(path.join(out, "00000.png"))).data;
+}
+
+const word = `font="DejaVu Sans" size={28} color="#fff"`;
+/** The step's space: a text with each align, on one line and on several, with and without a width or an anchor of
+ * its own, along a path, turned and scaled, in a row, split into units and outlined. */
+const CASES: Record<string, string> = {
+  left: `<Text id="t" text="Left words" x={240} y={60} align="left" ${word} />`,
+  right: `<Text id="t" text="Right words" x={240} y={60} align="right" ${word} />`,
+  center: `<Text id="t" text="Centre" x={240} y={60} align="center" ${word} />`,
+  "two-lines-left": `<Text id="t" text={"Two\\nlines here"} x={240} y={120} align="left" ${word} />`,
+  "two-lines-right": `<Text id="t" text={"Two\\nlines here"} x={240} y={120} align="right" ${word} />`,
+  boxed: `<Text id="t" text="Boxed" x={240} y={60} w={300} align="left" ${word} />`,
+  anchored: `<Text id="t" text="Anchored" x={240} y={60} anchorX={0} align="right" ${word} />`,
+  turned: `<Text id="t" text="Turned" x={240} y={120} rotate={30} scale={1.5} align="left" ${word} />`,
+  keyed: `<Text id="t" text="Moving" x={[{ at: 0, value: 100 }, { at: 1, value: 300 }]} y={60} align="right" ${word} />`,
+  "on-a-path": `<Layer id="l"><Path id="line" d="M40 200 L440 120" /><Text id="t" text="Along" path={ref("line")} align="left" ${word} /><Draw id="draw" in={[ref("t")]} /><Output id="out" in={ref("draw")} /></Layer>`,
+  row: `<Row id="r" x={240} y={120} gap={8}><Rect id="a" w={40} h={20} fill="#f80" /><Text id="t" text="In a row" align="left" ${word} /></Row>`,
+  outline: `<Outline id="o" fill="#fff"><Text id="t" text="Outlined" x={240} y={120} align="right" ${word} /></Outline>`,
+  "group-scaled": `<Group id="g" x={20} scale={0.8}><Text id="t" text={"Several\\nlines"} x={240} y={120} align="right" ${word} /></Group>`,
+};
+
+test(
+  "every case of the 2.0 → 3.0 step draws the same picture in both formats",
+  { skip },
+  () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "moga-migrate3-"));
+    const differ: string[] = [];
+    try {
+      for (const [name, body] of Object.entries(CASES)) {
+        const src = comp(`    ${body}`);
+        const a = path.join(dir, `${name}.tsx`);
+        const b = path.join(dir, `${name}-3.tsx`);
+        fs.writeFileSync(a, src);
+        fs.writeFileSync(b, printTree(migrateTree3(parseTsx(src)).tree));
+        const x = drawn(then, a, path.join(dir, name));
+        const y = drawn(now, b, path.join(dir, `${name}-3`));
+        let worst = 0;
+        for (let i = 0; i < x.length; i++)
+          worst = Math.max(worst, Math.abs(x[i]! - y[i]!));
+        if (worst > 1) differ.push(`${name}: off by ${worst}`);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    assert.deepEqual(differ, []);
+  },
+);

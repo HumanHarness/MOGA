@@ -6,21 +6,29 @@
 //   { "@moga/callouts": { name, version, hash, url? } }
 // The copy is pinned by its hash: a render never fetches it, and a copy changed here is the project's from then on
 // (an import over it needs replace).
-import fs from 'node:fs';
-import path from 'node:path';
-import { checkFileType, contentHash, readAny, sha, SOURCE_COMPONENT, zipPackage, type SourceManifest } from './package-format.ts';
-import { checkLicense } from './package-format.ts';
-import { folderFiles, type PackageRecord } from './packages.ts';
-import type { Project } from './project.ts';
+import fs from "node:fs";
+import path from "node:path";
+import {
+  checkFileType,
+  contentHash,
+  readAny,
+  sha,
+  SOURCE_COMPONENT,
+  zipPackage,
+  type SourceManifest,
+} from "./package-format.ts";
+import { checkLicense } from "./package-format.ts";
+import { folderFiles, type PackageRecord } from "./packages.ts";
+import type { Project } from "./project.ts";
 
 // the format version source packages are written in today (moga.json "format")
-import { before2, formatOf, FORMAT, migrateTree } from '../core/tsx-migrate.ts';
-import { printTree } from '../core/tsx-tree.ts';
-import { tsxReader } from '../core/tsx-reader.ts';
-import { jsonText, sortedKeys } from '../core/json-tables.ts';
+import { behind, formatOf, FORMAT, migrateFrom } from "../core/tsx-migrate.ts";
+import { printTree } from "../core/tsx-tree.ts";
+import { tsxReader } from "../core/tsx-reader.ts";
+import { jsonText, sortedKeys } from "../core/json-tables.ts";
 
 /** A component file written in today's format; one that does not parse is left for the engine's check to name. */
-function migrated(bytes: Uint8Array): Uint8Array {
+function migrated(bytes: Uint8Array, format: string): Uint8Array {
   const reader = tsxReader();
   let tree;
   try {
@@ -28,28 +36,39 @@ function migrated(bytes: Uint8Array): Uint8Array {
   } catch {
     return bytes;
   }
-  const m = migrateTree(tree);
-  return JSON.stringify(m.tree) === JSON.stringify(tree) ? bytes : new TextEncoder().encode(printTree(m.tree));
+  const m = migrateFrom(tree, format);
+  return JSON.stringify(m.tree) === JSON.stringify(tree)
+    ? bytes
+    : new TextEncoder().encode(printTree(m.tree));
 }
 
 /** Where a source package lives in a project: packages/@scope/name/. */
-export const sourceDir = (projectDir: string, name: string) => path.join(projectDir, 'packages', ...name.split('/'));
+export const sourceDir = (projectDir: string, name: string) =>
+  path.join(projectDir, "packages", ...name.split("/"));
 
-const isSource = (key: string) => key.startsWith('@');
+const isSource = (key: string) => key.startsWith("@");
 
 /** The source packages recorded in moga.json, by name. */
 export const sourceRecords = (p: Project): Record<string, PackageRecord> =>
-  Object.fromEntries(Object.entries((p.config as { packages?: Record<string, PackageRecord> }).packages ?? {}).filter(([k]) => isSource(k)));
+  Object.fromEntries(
+    Object.entries(
+      (p.config as { packages?: Record<string, PackageRecord> }).packages ?? {},
+    ).filter(([k]) => isSource(k)),
+  );
 
-function setSourceRecord(p: Project, name: string, rec: PackageRecord | undefined): void {
-  const file = path.join(p.dir, 'moga.json');
-  const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+function setSourceRecord(
+  p: Project,
+  name: string,
+  rec: PackageRecord | undefined,
+): void {
+  const file = path.join(p.dir, "moga.json");
+  const json = JSON.parse(fs.readFileSync(file, "utf8"));
   const all = { ...json.packages };
   if (rec) all[name] = rec;
   else delete all[name];
   if (Object.keys(all).length) json.packages = sortedKeys(all);
   else delete json.packages;
-  fs.writeFileSync(file, jsonText('moga.json', json));
+  fs.writeFileSync(file, jsonText("moga.json", json));
   (p.config as { packages?: unknown }).packages = json.packages;
 }
 
@@ -57,19 +76,37 @@ function setSourceRecord(p: Project, name: string, rec: PackageRecord | undefine
 export function sourceHash(projectDir: string, name: string): string | null {
   const dir = sourceDir(projectDir, name);
   if (!fs.existsSync(dir)) return null;
-  return contentHash(Object.fromEntries(Object.entries(folderFiles(dir)).map(([rel, b]) => [rel, sha(b)])));
+  return contentHash(
+    Object.fromEntries(
+      Object.entries(folderFiles(dir)).map(([rel, b]) => [rel, sha(b)]),
+    ),
+  );
 }
 
-export type SourceStatus = PackageRecord & { modified: boolean; missing: boolean };
+export type SourceStatus = PackageRecord & {
+  modified: boolean;
+  missing: boolean;
+};
 /** Every source package here: what it is and whether it was changed here since (modified) or its folder is gone. */
 export function sourceStatus(p: Project): SourceStatus[] {
   return Object.values(sourceRecords(p)).map((r) => {
     const now = sourceHash(p.dir, r.name);
-    return { ...r, modified: now !== null && now !== r.hash, missing: now === null };
+    return {
+      ...r,
+      modified: now !== null && now !== r.hash,
+      missing: now === null,
+    };
   });
 }
 
-export type SourceMeta = { name: string; version: string; title: string; description: string; license?: string; tags?: string[] };
+export type SourceMeta = {
+  name: string;
+  version: string;
+  title: string;
+  description: string;
+  license?: string;
+  tags?: string[];
+};
 
 /**
  * A folder packed as a source package: each top-level .tsx is a component, and every other file the package may hold
@@ -80,25 +117,36 @@ export function packSource(
   meta: SourceMeta,
   o: { skip?: string[]; previews?: Record<string, Uint8Array> } = {},
 ): { bytes: Uint8Array; manifest: SourceManifest } {
-  if (!meta.name.startsWith('@')) throw new Error(`a source package is named @scope/name, as a composition imports it: ${meta.name}`);
+  if (!meta.name.startsWith("@"))
+    throw new Error(
+      `a source package is named @scope/name, as a composition imports it: ${meta.name}`,
+    );
   const skip = new Set(o.skip ?? []);
-  const files = Object.fromEntries(Object.entries(folderFiles(dir)).filter(([rel]) => !skip.has(rel.split('/')[0]!)));
-  for (const rel of Object.keys(files)) checkFileType(rel, rel.startsWith('media/'));
+  const files = Object.fromEntries(
+    Object.entries(folderFiles(dir)).filter(
+      ([rel]) => !skip.has(rel.split("/")[0]!),
+    ),
+  );
+  for (const rel of Object.keys(files))
+    checkFileType(rel, rel.startsWith("media/"));
   const components = Object.keys(files)
-    .filter((rel) => !rel.includes('/') && rel.endsWith('.tsx'))
+    .filter((rel) => !rel.includes("/") && rel.endsWith(".tsx"))
     .map((rel) => rel.slice(0, -4))
     .filter((c) => SOURCE_COMPONENT.test(c))
     .sort();
-  if (!components.length) throw new Error(`${dir} has no components (.tsx files at its top)`);
-  const hashes = Object.fromEntries(Object.entries(files).map(([rel, b]) => [rel, sha(b)]));
+  if (!components.length)
+    throw new Error(`${dir} has no components (.tsx files at its top)`);
+  const hashes = Object.fromEntries(
+    Object.entries(files).map(([rel, b]) => [rel, sha(b)]),
+  );
   const manifest: SourceManifest = {
     format: 1,
-    kind: 'source',
+    kind: "source",
     name: meta.name,
     version: meta.version,
     title: meta.title,
     description: meta.description,
-    license: checkLicense(meta.license ?? 'MIT'),
+    license: checkLicense(meta.license ?? "MIT"),
     engine: FORMAT,
     components,
     ...(meta.tags?.length ? { tags: meta.tags } : {}),
@@ -126,17 +174,34 @@ export type SourceImport = {
  * another version replaces the one here when it was not changed here since, else only with replace. (The engine's
  * check of every file before it comes in is tsx-format.md#gate, not built yet.)
  */
-export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boolean; url?: string } = {}): SourceImport {
+export function importSource(
+  p: Project,
+  bytes: Uint8Array,
+  o: { replace?: boolean; url?: string } = {},
+): SourceImport {
   const { manifest: m, files } = readAny(bytes);
-  if (m.kind !== 'source') throw new Error(`this package is a ${m.kind}, not a source package`);
+  if (m.kind !== "source")
+    throw new Error(`this package is a ${m.kind}, not a source package`);
   const dir = sourceDir(p.dir, m.name);
   const rec = sourceRecords(p)[m.name];
-  const base = { name: m.name, version: m.version, hash: m.hash, folder: path.relative(p.dir, dir).split(path.sep).join('/'), components: m.components };
-  let replaced: SourceImport['replaced'];
+  const base = {
+    name: m.name,
+    version: m.version,
+    hash: m.hash,
+    folder: path.relative(p.dir, dir).split(path.sep).join("/"),
+    components: m.components,
+  };
+  let replaced: SourceImport["replaced"];
   if (fs.existsSync(dir)) {
     const now = sourceHash(p.dir, m.name);
     if (now === m.hash) {
-      if (!rec || rec.version !== m.version || rec.hash !== m.hash) setSourceRecord(p, m.name, { ...rec, name: m.name, version: m.version, hash: m.hash });
+      if (!rec || rec.version !== m.version || rec.hash !== m.hash)
+        setSourceRecord(p, m.name, {
+          ...rec,
+          name: m.name,
+          version: m.version,
+          hash: m.hash,
+        });
       return { ...base, already: true };
     }
     const modified = !rec || now !== rec.hash;
@@ -152,15 +217,21 @@ export function importSource(p: Project, bytes: Uint8Array, o: { replace?: boole
   const next = `${dir}.importing-${process.pid}`;
   fs.rmSync(next, { recursive: true, force: true });
   // written in a format before today's: its components come in written in today's (core/tsx-migrate.ts)
-  const behind = m.engine !== FORMAT && before2(formatOf(m.engine));
+  const from = formatOf(m.engine);
+  const old = behind(from);
   for (const [rel, written] of Object.entries(files)) {
-    const b = behind && rel.endsWith('.tsx') ? migrated(written) : written;
-    const f = path.join(next, ...rel.split('/'));
+    const b = old && rel.endsWith(".tsx") ? migrated(written, from) : written;
+    const f = path.join(next, ...rel.split("/"));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, b);
   }
   fs.rmSync(dir, { recursive: true, force: true });
   fs.renameSync(next, dir);
-  setSourceRecord(p, m.name, { name: m.name, version: m.version, hash: m.hash, ...(o.url ? { url: o.url } : {}) });
+  setSourceRecord(p, m.name, {
+    name: m.name,
+    version: m.version,
+    hash: m.hash,
+    ...(o.url ? { url: o.url } : {}),
+  });
   return { ...base, ...(replaced ? { replaced } : {}) };
 }
