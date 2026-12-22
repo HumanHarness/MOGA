@@ -1,5 +1,5 @@
-// Every clip of a track composition is reached from the keyboard (#2439, docs/decisions/timeline.md §7.6): under MOGA's
-// keys Ctrl/⌘+← → step the pick along a track and Alt+↑ ↓ to the nearest clip on the track above or below, and each
+// Every clip of a track composition is reached from the keyboard (#2439, docs/decisions/timeline.md §7.6): under the
+// keys track compositions start on (剪映's preset), Ctrl/⌘+← → step the pick along a track and Alt+↑ ↓ to the nearest clip on the track above or below, and each
 // clip tells a screen reader its name, track and time, and whether it is picked.
 // Against `moga serve --project <a copy of examples/tobs with engine/fixture/source/tracks.tsx as compositions/tracks.tsx>`
 // on its default port: nsh test --target web test/timeline-step.test.tsx
@@ -7,7 +7,6 @@ import { expect, open, test } from 'nsh/test';
 
 const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const EN = JSON.stringify({ ui: 'en' });
-const MOGA_KEYS = JSON.stringify({ tracks: 'moga' });
 
 test('the keys step the pick from clip to clip and track to track, and each clip says what it is', async () => {
   const app = await open('../App.tsx', {
@@ -15,7 +14,7 @@ test('the keys step the pick from clip to clip and track to track, and each clip
     width: 1600,
     height: 1000,
     network: 'live',
-    storage: { 'moga.server': SERVER, 'moga.keys.presets': MOGA_KEYS, 'moga.ask-analytics': 'off', 'moga.settings': EN, 'moga.launcher': 'off' },
+    storage: { 'moga.server': SERVER, 'moga.ask-analytics': 'off', 'moga.settings': EN, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:rail-chat', { timeout: 60000 });
   await app.keyboard.press('mod+k');

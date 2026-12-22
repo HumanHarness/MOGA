@@ -701,8 +701,12 @@ compositions 剪映's is the default ([below](#key-scopes)).
 **Every clip by keyboard, and said** (_#2439, 2026-12-22_). The pick steps one clip at a time: to the clip before or
 after on its track, or to the nearest clip (by the picked one's start) on the next track up or down that has one; with
 nothing picked it starts from the playhead on track 1. The playhead goes to the newly picked clip's start, so the preview
-shows it, and a locked track is passed over (`studio/features/timeline-step.ts`). Only MOGA's preset binds these keys;
-the other presets leave them unbound, since none of their published defaults was confirmed to have them. For a screen
+shows it, and a locked track is passed over (`studio/features/timeline-step.ts`). MOGA's preset and 剪映's bind them to
+⌘/Ctrl+← → and Alt+↑ ↓. 剪映 has no key to pick one clip, but its preset is where track compositions start, so it keeps
+MOGA's keys here (said in its `notes`), the one place it takes a key 剪映 does not have: without them a person on the
+keyboard could not reach a clip at all. Premiere Pro, DaVinci Resolve and Final Cut Pro leave them unbound: Premiere moves the picked clip to the track
+above or below on Alt+↑ ↓, and the other two were not confirmed to leave these keys free, so a person coming from them
+keeps what their hands expect and sets the keys in Settings. For a screen
 reader each clip is named by its name, track and time, with what is off about it (hidden, own sound off, locked), and is
 `selected` while picked (`clipWords`, `timeline-looks.ts`). A key that changes what a person cannot otherwise hear says
 it, through NSH's `announce` and only while a screen reader runs: the clip it picked, snapping on or off, the tool it
