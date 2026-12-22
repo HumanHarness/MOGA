@@ -209,7 +209,7 @@ features:
     panel: preview
     en: { title: 'History', what: 'Every version of the composition, what changed and why; go back to one.' }
     zh: { title: '历史版本', what: '合成的每个版本、改了什么、为什么改；可以回到任意一个版本。' }
-    controls: [history-open, history-popup]
+    controls: [history-open, history-popup, notice-close]
     keywords: [版本, 回退, undo]
   - id: preview-tabs
     panel: preview

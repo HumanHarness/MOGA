@@ -13,8 +13,8 @@ import { jsonDocument, parseFile } from '../core/sync-patch.ts';
 import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { unreadable, unsound } from '../core/unsound.ts';
 import './tsx-parse.ts'; // reads compositions' TSX here (core/sync-patch.ts parseFile)
-import type { Commit } from '../core/history.ts';
-import { checkpoint, exclusiveAfter, hash, head, OUTSIDE, record, tracked } from './history.ts';
+import type { Commit, OutsideTrouble } from '../core/history.ts';
+import { brokenNow, checkpoint, exclusiveAfter, hash, head, OUTSIDE, record, tracked } from './history.ts';
 import { keeps } from './history-files.ts';
 import { livePaths } from './live-files.ts';
 import { lookPause, type SharedLooks, type Stamps, type Taken } from './live-stamps.ts';
@@ -43,6 +43,8 @@ export type Follower = {
   taken?: (t: Taken) => void;
   /** The system's own notice of a path in the project, as it came: for what is not a project's document (out/). */
   notice?: (rel: string) => void;
+  /** What a person has to know changed: a file does not parse, or does again, or a git lock is left or gone. */
+  trouble?: (t: OutsideTrouble) => void;
   /** After each look made because it was time. */
   looked?: () => void;
 };
@@ -90,6 +92,8 @@ export class ProjectWatch implements SharedLooks {
   private last = 0;
   private took = 0;
   private gitSaid = false;
+  /** The trouble last said to the followers, as JSON. */
+  private said = '';
   /** The last taking failed (a full disk): tried again at the next timed look, not at every settling one. */
   private failed = false;
   private taking: Promise<void> | null = null;
@@ -105,6 +109,7 @@ export class ProjectWatch implements SharedLooks {
     this.now = o.now ?? Date.now;
     this.seen = this.observed();
     this.compare();
+    this.said = JSON.stringify(this.trouble());
     if (o.follow !== false) this.follow();
   }
 
@@ -112,6 +117,17 @@ export class ProjectWatch implements SharedLooks {
   on(f: Follower): () => void {
     this.followers.add(f);
     return () => void this.followers.delete(f);
+  }
+  /** What a person has to know of the files changed outside MOGA, as it is now. */
+  trouble(): OutsideTrouble {
+    return { broken: [...brokenNow(this.project)].map(([file, h]) => ({ file, hash: h })), gitLock: this.gitSaid };
+  }
+  private say() {
+    const t = this.trouble();
+    const now = JSON.stringify(t);
+    if (now === this.said) return;
+    this.said = now;
+    for (const f of this.followers) f.trouble?.(t);
   }
   /** `on` for a live copy that syncs these files: a composition is then recorded in the bytes sync writes it in. */
   synced(taken: (t: Taken) => void): () => void {
@@ -179,9 +195,11 @@ export class ProjectWatch implements SharedLooks {
       for (const w of this.waiting.values()) w.timed++;
       this.failed = false;
     }
+    if (this.gitSaid && !this.gitLocked()) this.gitSaid = false;
     this.known();
     if (this.waiting.size) this.settle(now, newer);
     else this.first = 0;
+    this.say();
     this.whole.clear();
     this.again();
   }
@@ -269,19 +287,18 @@ export class ProjectWatch implements SharedLooks {
     this.give({ files, broken });
   }
 
+  private gitLocked = () => fs.existsSync(path.join(this.dir, '.git', 'index.lock'));
+
   /** Takes the waiting set when this look found nothing newer, or what has settled of it when it has waited too long. */
   private settle(now: number, newer: boolean) {
     if (this.taking || this.failed) return;
     const waited = now - this.first;
-    if (fs.existsSync(path.join(this.dir, '.git', 'index.lock'))) {
+    if (this.gitLocked()) {
       const quiet = now - this.last >= GIT_QUIET_MS;
       if (!quiet && waited < GIT_MAX_MS) return;
       if (quiet && !this.gitSaid) log('warn', 'watch.git_lock', { data: { waited } });
       this.gitSaid ||= quiet;
-    } else {
-      this.gitSaid = false;
-      if (newer && waited < SET_MS) return;
-    }
+    } else if (newer && waited < SET_MS) return;
     const all = [...this.waiting];
     const ripe = all.filter(([, w]) => now - w.since >= SETTLE_MS && (!w.broken || w.timed >= 2));
     const resting = all.every(([, w]) => w.broken || now - w.since >= SETTLE_MS);
@@ -368,6 +385,7 @@ export class ProjectWatch implements SharedLooks {
     // after the look or the taking that found it: a follower may ask for a look of its own
     queueMicrotask(() => {
       for (const f of this.followers) f.taken?.(t);
+      this.say();
     });
   }
 
@@ -443,7 +461,7 @@ export class ProjectWatch implements SharedLooks {
   /** Files waiting to settle are looked at again; one that does not parse waits for the timed looks. */
   private again() {
     if (!this.ends.length || this.taking || this.failed || ![...this.waiting.values()].some((w) => !w.broken)) return;
-    this.sooner(Math.max(fs.existsSync(path.join(this.dir, '.git', 'index.lock')) ? GIT_LOOK_MS : SETTLE_MS, this.took * 5));
+    this.sooner(Math.max(this.gitLocked() ? GIT_LOOK_MS : SETTLE_MS, this.took * 5));
   }
 }
 

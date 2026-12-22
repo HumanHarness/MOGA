@@ -41,6 +41,10 @@ export type Commit = {
   names?: { commit: string; files: string[] };
 };
 
+/** What a person has to know of the files changed outside MOGA now: those whose version does not parse, each with its
+ * hash, and whether git left its lock behind, so changes are taken late (ops/project-watch.ts). */
+export type OutsideTrouble = { broken: { file: string; hash: string }[]; gitLock: boolean };
+
 export type ListedCommit = Omit<Commit, 'tree'>;
 
 /** A picture in an ordered Studio comparison. A branch always names a retained version. Only a working composition can be 'now'. */

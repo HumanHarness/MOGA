@@ -101,7 +101,7 @@ function NoticeSnack() {
   return (
     <If when={n()}>
       <View
-        class={`min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-full) bg-tertiary-container py-(--space-2) pl-(--space-4) shadow-lg ${n()!.action ? 'pr-(--space-2)' : 'pr-(--space-5)'}`}
+        class={`min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-full) bg-tertiary-container py-(--space-2) pl-(--space-4) shadow-lg ${n()!.action || n()!.close ? 'pr-(--space-2)' : 'pr-(--space-5)'}`}
         // a long message (an import's why) wraps to two lines inside the window, never under its action
         style={{ ...style, maxWidth: snackMax() }}
         testID="notice"
@@ -122,6 +122,17 @@ function NoticeSnack() {
             testID="notice-action"
           >
             <Text class={`${LABEL} font-semibold text-tertiary-container`}>{n()!.action!.label}</Text>
+          </Press>
+        </If>
+        <If when={n()!.close}>
+          <Press
+            class="h-10 w-10 items-center justify-center rounded-(--radius-full) hover:bg-on-tertiary-container/10"
+            accessibilityLabel={tr('diagnostics.notice_close')}
+            tooltip={<Hint>{tr('diagnostics.notice_close')}</Hint>}
+            onPress={() => notice.set(null)}
+            testID="notice-close"
+          >
+            <Icon name="x" size={20} tone="on-tertiary-container" />
           </Press>
         </If>
       </View>
