@@ -88,7 +88,7 @@ test('only a whole MOG2 frame of the current project is kept, and an old GET is 
     assert.equal((await keepFrame(url, bytes, 1)).status, 403);
     // the host does not take the stage's word for it
     let status = 0;
-    answerFrame({ id: 1, url, data: bytes.toString('base64') }, server, (r) => (status = (r as { status: number }).status));
+    answerFrame({ id: 1, url, data: bytes.toString('base64') }, server, (r) => (status = r.status));
     assert.equal(status, 403);
   }
   assert.deepEqual(asked, []);
@@ -113,7 +113,7 @@ test('at most four frames are written at once', async (t) => {
   const file = '1'.repeat(32) + '.rgba.z';
   const data = (await encodeFrame(file, Buffer.alloc(4096), 32)).toString('base64');
   const said: number[] = [];
-  const keep = (id: number) => answerFrame({ id, url: 'baked/engine/' + file, data }, '', (r) => said.push((r as { status: number }).status));
+  const keep = (id: number) => answerFrame({ id, url: 'baked/engine/' + file, data }, '', (r) => said.push(r.status));
   for (let i = 1; i <= 5; i++) keep(i);
   assert.equal(open.length, 4);
   assert.deepEqual(said, [429]);

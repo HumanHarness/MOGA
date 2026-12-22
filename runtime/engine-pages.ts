@@ -264,7 +264,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
         isolated(captureDocument(html, shim, nonce), nonce);
         return;
       }
-      if (device || window.origin === 'null' || !drawsPages()) throw new Error(unsupported);
+      if (device || !drawsPages()) throw new Error(unsupported);
       const loaded = new Promise<void>((resolve, reject) => {
         controller.signal.addEventListener('abort', () => reject(new Error('closed')), { once: true });
         iframe.addEventListener('load', () => resolve(), { once: true });
@@ -272,6 +272,14 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       iframe.srcdoc = withShim(html, shim, href);
       canvas.appendChild(iframe);
       await loaded;
+      // in a sandboxed stage every frame has an origin of its own: the page's clock is out of reach, so no frame of
+      // it can be known to be the one asked for
+      try {
+        void (iframe.contentWindow as { __moga?: Shim }).__moga;
+      } catch {
+        iframe.remove();
+        throw new Error(unsupported);
+      }
     })();
     p.ready.catch(() => {});
     return p;

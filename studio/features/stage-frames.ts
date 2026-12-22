@@ -19,9 +19,14 @@ export const fromHost = (host: FrameHost | null, now: { source: unknown; server:
 
 /** Keeps the frame at `server` and says so only once storage confirmed these bytes (204). Never forwards a method,
  * a header or another path. */
-export function answerFrame(m: { id?: unknown; url?: unknown; data?: unknown }, server: string, post: (m: object) => void) {
+export function answerFrame(
+  m: { id?: unknown; url?: unknown; data?: unknown },
+  server: string,
+  post: (m: { type: 'fetched'; id: number; status: number }) => void,
+) {
   if (!Number.isSafeInteger(m.id)) return;
-  const reply = (status: number) => post({ type: 'fetched', id: m.id, status });
+  const id = m.id as number;
+  const reply = (status: number) => post({ type: 'fetched', id, status });
   if (typeof m.url !== 'string' || !FRAME.test(m.url) || typeof m.data !== 'string' || m.data.length > Math.ceil(MOST / 3) * 4) return reply(403);
   if (writing >= WRITING) return reply(429);
   let bytes: Uint8Array<ArrayBuffer>;
