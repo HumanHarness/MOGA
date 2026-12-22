@@ -60,6 +60,7 @@
     "verify:frame-disk": "node formal/frame-disk/check.mjs",
     "verify:frame-plan": "node formal/frame-plan/check.mjs",
     "verify:frame-supply": "node formal/frame-supply/check.mjs",
+    "verify:shared-serve": "node formal/shared-serve/check.mjs",
     "verify:gpu-slots": "node formal/gpu-slots/check.mjs",
     "verify:keys": "node formal/keys/check.mjs",
     "verify:held": "node formal/held/check.mjs",
