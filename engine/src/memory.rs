@@ -5,7 +5,7 @@
 //! The budget is meant to be the preview's share of MOGA's one memory account (the person's cap in Settings, else half
 //! the machine: `ops/memory.ts`), which the process owning that account hands this one (#2102,
 //! `docs/decisions/resources.md`) through [`Ledger::set_budget`]. Until then, and in a player with no Studio around
-//! it (`moga-play`, an export), it is [`DEFAULT_BUDGET`].
+//! it (`moga-play`, a standalone export), it is [`DEFAULT_BUDGET`].
 //!
 //! Each charge has a priority [`Class`]. Past the budget, holders of the lowest class holding anything give back
 //! first ([`Ledger::sheds`]); a higher class never waits on a lower one.
@@ -55,6 +55,7 @@ pub(crate) struct RoomWake {
 pub struct Ledger {
     budget: AtomicU64,
     used: AtomicU64,
+    uncovered: AtomicU64,
     /// bytes held by each class, by [`Class`] as an index
     by_class: [AtomicU64; CLASSES],
     peak: AtomicU64,
@@ -75,6 +76,7 @@ impl Ledger {
         Self {
             budget: AtomicU64::new(budget),
             used: AtomicU64::new(0),
+            uncovered: AtomicU64::new(0),
             by_class: Default::default(),
             peak: AtomicU64::new(0),
             aside: AtomicU64::new(0),
@@ -127,6 +129,11 @@ impl Ledger {
 
     pub fn budget(&self) -> u64 {
         self.budget.load(Ordering::Relaxed)
+    }
+
+    /// Charges made beyond the current allowance stay separate until their own drop.
+    pub fn uncovered(&self) -> u64 {
+        self.uncovered.load(Ordering::Relaxed)
     }
 
     /// Bytes held now.
@@ -195,10 +202,13 @@ impl Ledger {
     pub fn charge(self: &Arc<Self>, class: Class, bytes: u64) -> Charge {
         self.by_class[class as usize].fetch_add(bytes, Ordering::Relaxed);
         let used = self.used.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        let uncovered = used.saturating_sub(self.budget()).min(bytes);
+        self.uncovered.fetch_add(uncovered, Ordering::Relaxed);
         self.peak.fetch_max(used, Ordering::Relaxed);
         Charge {
             ledger: self.clone(),
             class,
+            uncovered,
             bytes,
         }
     }
@@ -223,6 +233,7 @@ impl Drop for Aside {
 pub struct Charge {
     ledger: Arc<Ledger>,
     class: Class,
+    uncovered: u64,
     bytes: u64,
 }
 
@@ -234,6 +245,9 @@ impl Charge {
 
 impl Drop for Charge {
     fn drop(&mut self) {
+        self.ledger
+            .uncovered
+            .fetch_sub(self.uncovered, Ordering::Relaxed);
         self.ledger.by_class[self.class as usize].fetch_sub(self.bytes, Ordering::Relaxed);
         self.ledger.used.fetch_sub(self.bytes, Ordering::Relaxed);
         self.ledger.released();

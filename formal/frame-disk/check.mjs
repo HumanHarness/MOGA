@@ -37,6 +37,8 @@ check(here, 'FrameDisk', EXPECT, [
       // the budget grew and nobody was told
       SilentGrowth: 'temporal violated',
       LatePaused: 'NoStale violated',
+      // read, refused by the cache and read again, for as long as memory stays short
+      ReadInVain: 'NotInVain violated',
     },
   },
   {
@@ -47,6 +49,8 @@ check(here, 'FrameDisk', EXPECT, [
       PolledWrite: 'Rests violated',
       SilentWriter: 'temporal violated',
       LateWait: 'temporal violated',
+      // woken in vain too often, and never tried again
+      GivenUpWrite: 'temporal violated',
     },
   },
   { module: 'FrameWindow', expect: { FrameWindow: 'pass', FrozenWindow: 'Current violated', StaleUpload: 'Current violated', LostGrant: 'Bounded violated' } },

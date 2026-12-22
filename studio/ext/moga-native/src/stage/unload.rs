@@ -28,6 +28,7 @@ impl Store for HeldWrite {
 
 #[test]
 fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
+    let _account = give_back::account();
     let instance = wgpu::Instance::default();
     let (_, device, queue) = pollster::block_on(moga_gpu::gpu::device(&instance, None)).unwrap();
     let format = wgpu::TextureFormat::Rgba8Unorm;
@@ -76,34 +77,44 @@ fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
             finished,
         });
         let weak = Arc::downgrade(&store);
-        let cache = stage
-            .cache
+        let held = stage.shelf.clone();
+        let mut shelf = open(&held);
+        let cache = shelf
+            .frames
             .insert(FrameCache::new(moga_gpu::memory::Ledger::shared()));
         stage.disk.attach(cache, || store, "first");
+        drop(shelf);
         stage.stamp = "first".into();
         stage.edited();
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let mut events = vec![];
-        stage.render(&mut GpuFrame::new(GpuFrameParts::new(
-            &device,
-            &queue,
-            &view,
-            format,
-            (64, 64),
-            1.,
-            Duration::ZERO,
-            &mut encoder,
-            &mut events,
-        )));
-        queue.submit([encoder.finish()]);
-        pending.recv_timeout(Duration::from_secs(10)).unwrap();
+        // drawn again as its waker has it, once the reader said the store does not hold the frame
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let mut events = vec![];
+            stage.render(&mut GpuFrame::new(GpuFrameParts::new(
+                &device,
+                &queue,
+                &view,
+                format,
+                (64, 64),
+                1.,
+                Duration::ZERO,
+                &mut encoder,
+                &mut events,
+            )));
+            queue.submit([encoder.finish()]);
+            if pending.recv_timeout(Duration::from_millis(20)).is_ok() {
+                break;
+            }
+            assert!(Instant::now() < until, "never written");
+        }
         assert_eq!(handed.strong_count(), 2);
         (stage, handed, release, result, weak)
     };
     let (mut stage, handed, release, result, weak) = draw();
     let (other, pages, resume, finished, store) = draw();
     stage.set_prop("load", None);
-    assert!(handed.upgrade().is_none() && stage.cache.is_none());
+    assert!(handed.upgrade().is_none() && open(&stage.shelf).frames.is_none());
     drop(stage);
     drop(first);
     drop(other);
@@ -111,9 +122,11 @@ fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
 
     // Neither a replacement view nor a new surface may start a pair while either drains.
     let rebuild = || {
-        let mut next = Stage::new();
-        let cache = next
-            .cache
+        let next = Stage::new();
+        let held = next.shelf.clone();
+        let mut shelf = open(&held);
+        let cache = shelf
+            .frames
             .insert(FrameCache::new(moga_gpu::memory::Ledger::shared()));
         next.disk
             .attach(cache, || panic!("overlapping worker pair"), "next");
@@ -129,12 +142,14 @@ fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
     }
     release.send(()).unwrap();
     assert!(result.recv_timeout(Duration::from_secs(2)).unwrap());
-    let mut stage = rebuild();
+    let stage = rebuild();
     resume.send(()).unwrap();
     assert!(finished.recv_timeout(Duration::from_secs(2)).unwrap());
     let deadline = Instant::now() + Duration::from_secs(2);
-    let cache = stage
-        .cache
+    let held = stage.shelf.clone();
+    let mut shelf = open(&held);
+    let cache = shelf
+        .frames
         .insert(FrameCache::new(moga_gpu::memory::Ledger::shared()));
     let mut resumed = false;
     while !resumed {
@@ -150,6 +165,8 @@ fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
         std::thread::yield_now();
     }
     assert!(weak.upgrade().is_none() && store.upgrade().is_none());
+    drop(shelf);
+    drop(held);
     let account = Arc::downgrade(&stage.disk);
     drop(stage);
     assert!(account.upgrade().is_some());

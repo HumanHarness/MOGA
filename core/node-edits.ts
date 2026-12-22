@@ -8,6 +8,7 @@
 
 import { canonValue, freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { idsIn, isTrackTree } from './tsx-tracks.ts';
+import { valueOf } from './tsx-values.ts';
 
 /** What a node of each kind takes in `in`: its least and most inputs, all Paths, (`any`) any node that is drawn, as a
  * copy or a layout takes it, or (`points`) particles, an `<Emitter>`'s or a `<Solver>`'s. */
@@ -656,7 +657,17 @@ export function editTop(comp: TsxEl, e: NodeEdit): Written {
         if (taken.has(e.node.id)) return refuse('That layer id is taken');
         const { start, ...attrs } = e.node.attrs ?? {};
         if (attrs.in !== undefined) return refuse(`<${e.node.tag}> takes no inputs`);
-        const layer = newLayer(e.node.id, start ? { start } : {}, taken);
+        // The selected layer turns about its own origin. Place it at the centre of the
+        // drag and draw the primitive there in local coordinates. Keep node animation local.
+        const placement: Record<string, string> = start ? { start } : {};
+        const centred = e.node.tag !== 'Path' && !attrs.position && !attrs.anchorX && !attrs.anchorY;
+        if (centred && attrs.x && attrs.y && valueOf(attrs.x).kind === 'number' && valueOf(attrs.y).kind === 'number') {
+          placement.x = attrs.x;
+          placement.y = attrs.y;
+          delete attrs.x;
+          delete attrs.y;
+        }
+        const layer = newLayer(e.node.id, placement, taken);
         // Frame boxes are indexed by node id even across layers.
         const id = freeId(e.node.tag === 'Path' ? 'outline' : `${layer.id}-shape`, taken.add(layer.id));
         const added = addNode(layer, { tag: e.node.tag, id, attrs }, e.inputs);

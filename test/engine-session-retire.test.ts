@@ -1,13 +1,16 @@
 // Exercise the real engine. Only the order in which Node reports a dead pipe or a late close is controlled.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { channel } from 'node:diagnostics_channel';
+import { sessionChildren } from './session-children.ts';
 import { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Effect, Fiber } from 'effect';
 import { PNG } from 'pngjs';
-import { engineBinary } from '../ops/engine-render.ts';
+import { memoryCap, setMemoryCap } from '../ops/memory.ts';
+import { others } from '../ops/memory-ledger.ts';
+import { home } from '../ops/projects.ts';
+import { engineBinary, engineMemoryArgs } from '../ops/engine-render.ts';
 import { sessionStills, keptEngines, letGoOfEngine } from '../ops/engine-session.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -21,31 +24,25 @@ function project(t: TestContext, source = film) {
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
   fs.writeFileSync(path.join(dir, rel), source);
   const before = keptEngines();
-  const children: ChildProcess[] = [];
-  const starts = channel('child_process');
-  const observe = (msg: unknown) => {
-    if (!msg || typeof msg !== 'object' || !('process' in msg) || !(msg.process instanceof ChildProcess)) return;
-    const child = msg.process;
-    child.once('spawn', () => {
-      if (child.spawnargs.includes('--serve') && child.spawnargs.includes(dir)) children.push(child);
-    });
-  };
-  starts.subscribe(observe);
+  const children = sessionChildren(t, dir);
   const release = async () => {
     letGoOfEngine(dir);
     await t.waitFor(
       () => {
         assert.equal(keptEngines(), before);
+        const peers = others();
         for (const c of children) {
           assert.ok(c.pid);
           assert.throws(() => process.kill(c.pid!, 0), { code: 'ESRCH' });
+          assert.ok(!peers.some((peer) => peer.pid === c.pid));
+          const dir = path.join(home(), 'memory');
+          if (fs.existsSync(dir)) assert.ok(!fs.readdirSync(dir).some((file) => file.startsWith(c.pid + '.')));
         }
       },
       { timeout: 10000 },
     );
   };
   t.after(async () => {
-    starts.unsubscribe(observe);
     await release();
   });
   const draw = (width: number, frames = [0]) => sessionStills(dir, rel, frames, { outDir: path.join(dir, 'out', String(width)), width });
@@ -105,6 +102,61 @@ test('EPIPE before exit on a reused engine restarts once and directs queued work
   await still(120);
   breakPipe(t, children[0]!);
   await Promise.all([still(160), still(180)]);
+  assert.equal(children.length, 2);
+});
+
+test('a late close after a pool switch leaves the replacement and its pipe retry on the new budget', { skip, timeout: 45000 }, async (t) => {
+  const initial = memoryCap();
+  t.after(() => {
+    setMemoryCap(initial);
+  });
+  const { children, still } = project(t);
+  setMemoryCap(4);
+  await still(120);
+  const old = children[0]!;
+  assert.deepEqual(old.spawnargs.slice(-3), engineMemoryArgs(4));
+  const emit = old.emit.bind(old);
+  let close: (() => void) | undefined;
+  t.mock.method(old, 'emit', (name: string, ...args: unknown[]) => {
+    if (name !== 'close') return emit(name, ...args);
+    close = () => emit(name, ...args);
+    return true;
+  });
+  setMemoryCap(3);
+  await still(140);
+  await t.waitFor(() => assert.ok(close));
+  assert.equal(children.length, 2);
+  const next = children[1]!;
+  assert.deepEqual(next.spawnargs.slice(-3), engineMemoryArgs(3));
+  close!();
+  await still(160);
+  assert.equal(children.length, 2);
+  breakPipe(t, next);
+  await still(180);
+  assert.equal(children.length, 3);
+  assert.deepEqual(children[2]!.spawnargs.slice(-3), engineMemoryArgs(3));
+  t.diagnostic(JSON.stringify(children.map((c) => [c.pid, ...c.spawnargs.slice(-3)])));
+});
+
+test('interrupting a still before a delayed pipe failure does not replay it', { skip, timeout: 30000 }, async (t) => {
+  const { children, still, draw, dir } = project(t);
+  await still(120);
+  const child = children[0]!;
+  const input = child.stdin!;
+  let pending = false;
+  t.mock.method(input, 'write', () => {
+    pending = true;
+    return false;
+  });
+  const work = Effect.runFork(draw(160));
+  await t.waitFor(() => assert.ok(pending));
+  await Effect.runPromise(Fiber.interrupt(work));
+  input.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+  assert.ok(child.kill('SIGKILL'));
+  await t.waitFor(() => assert.ok(child.signalCode));
+  assert.equal(children.length, 1);
+  assert.ok(!fs.existsSync(path.join(dir, 'out', '160', 'f00000.png')));
+  await still(180);
   assert.equal(children.length, 2);
 });
 

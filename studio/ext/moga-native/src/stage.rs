@@ -712,35 +712,54 @@ struct Ticker {
     due: Arc<(Mutex<Due>, Condvar)>,
 }
 
-/// When to wake the view next (`None`: not until asked), and whether the stage is gone.
-type Due = (Option<Instant>, bool);
+#[derive(Default)]
+struct Due {
+    /// when to wake the view next (`None`: not until asked)
+    at: Option<Instant>,
+    /// the least budget seen since a fill found no room: the view is woken once there is more
+    full: Option<u64>,
+    /// the stage is gone
+    gone: bool,
+}
+
+/// How often a full cache looks whether its budget grew.
+const GROWN: Duration = Duration::from_secs(1);
 
 impl Ticker {
     fn new(waker: GpuWaker) -> Self {
-        let due = Arc::new((Mutex::new((None, false)), Condvar::new()));
+        let due = Arc::new((Mutex::new(Due::default()), Condvar::new()));
         let shared = due.clone();
         let _ = std::thread::Builder::new()
             .name("moga-stage-ticker".into())
             .spawn(move || {
                 let (lock, changed) = &*shared;
                 let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
-                loop {
-                    match *state {
-                        (_, true) => return,
-                        (None, _) => state = changed.wait(state).unwrap_or_else(|e| e.into_inner()),
-                        (Some(at), _) => {
-                            let now = Instant::now();
-                            if at <= now {
-                                state.0 = None;
-                                waker.wake();
-                            } else {
-                                state = changed
-                                    .wait_timeout(state, at - now)
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .0;
-                            }
+                while !state.gone {
+                    let now = Instant::now();
+                    if state.at.is_some_and(|at| at <= now) {
+                        state.at = None;
+                        waker.wake();
+                    }
+                    if let Some(least) = state.full {
+                        let budget = moga_gpu::memory::Ledger::shared().budget();
+                        if budget > least {
+                            state.full = None;
+                            waker.wake();
+                        } else {
+                            state.full = Some(budget);
                         }
                     }
+                    let next = state.at.map(|at| at - now);
+                    let look = state.full.map(|_| GROWN);
+                    state = match next.into_iter().chain(look).min() {
+                        None => changed.wait(state).unwrap_or_else(|e| e.into_inner()),
+                        Some(wait) => {
+                            changed
+                                .wait_timeout(state, wait)
+                                .unwrap_or_else(|e| e.into_inner())
+                                .0
+                        }
+                    };
                 }
             });
         Self { due }
@@ -750,24 +769,70 @@ impl Ticker {
     fn by(&self, at: Instant) {
         let (lock, changed) = &*self.due;
         let mut due = lock.lock().unwrap_or_else(|e| e.into_inner());
-        due.0 = Some(due.0.map_or(at, |old| old.min(at)));
+        due.at = Some(due.at.map_or(at, |old| old.min(at)));
         changed.notify_one();
     }
 
     /// Wakes the view at `at`, in place of any time asked before.
     fn at(&self, at: Instant) {
         let (lock, changed) = &*self.due;
-        lock.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(at);
+        lock.lock().unwrap_or_else(|e| e.into_inner()).at = Some(at);
         changed.notify_one();
+    }
+
+    /// Wakes the view once the budget is past `least`, or past what it falls to meanwhile.
+    fn grown(&self, least: u64) {
+        let (lock, changed) = &*self.due;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).full = Some(least);
+        changed.notify_one();
+    }
+
+    /// Whether [`Ticker::grown`] still waits.
+    fn full(&self) -> bool {
+        let (lock, _) = &*self.due;
+        lock.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .full
+            .is_some()
     }
 }
 
 impl Drop for Ticker {
     fn drop(&mut self) {
         let (lock, changed) = &*self.due;
-        lock.lock().unwrap_or_else(|e| e.into_inner()).1 = true;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).gone = true;
         changed.notify_one();
     }
+}
+
+/// What the preview keeps for later on the GPU, which the account's thread lets go of when another process waits for
+/// memory: NSH draws no view that is out of sight (a hidden or minimized window), so that cannot wait for a draw. Held
+/// for the whole of a draw: a frame is painted by what is kept.
+#[derive(Default)]
+struct Shelf {
+    /// whole frames drawn, kept by what they show and drawn again from there (made with the first frame drawn)
+    frames: Option<FrameCache>,
+    layers: Option<moga_gpu::layer_cache::LayerShed>,
+}
+
+impl Shelf {
+    /// Whether anything went.
+    fn give_back(&mut self) -> bool {
+        let ledger = moga_gpu::memory::Ledger::shared();
+        let before = ledger.used();
+        if let Some(layers) = &self.layers {
+            layers.give_back();
+        }
+        if let Some(frames) = &mut self.frames {
+            frames.give_way();
+            frames.give_back_reads();
+        }
+        ledger.used() < before
+    }
+}
+
+fn open(shelf: &Mutex<Shelf>) -> std::sync::MutexGuard<'_, Shelf> {
+    shelf.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The `moga/stage` renderer.
@@ -778,6 +843,8 @@ pub struct Stage {
     waker: Option<GpuWaker>,
     /// wakes the view once it has rested long enough to fill the cache
     ticker: Option<Ticker>,
+    /// gives back what is kept while the device's other jobs leave this process less than it holds
+    shed: Option<std::sync::Arc<moga_gpu::memory::device::Shed>>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
     /// why the device would not make the renderer for that format (a shader its backend refused): said as each load's
@@ -844,6 +911,8 @@ pub struct Stage {
     paused_read: PausedRead,
     /// fills that kept nothing since the preview began to rest: past [`FILL_TRIES`] it stops filling
     fill_failures: u32,
+    /// it stopped because the cache was full: it goes on once the budget grows ([`Ticker::grown`])
+    filled_up: bool,
     /// the composition whose seconds `heavy` counts
     heavy_of: String,
     /// the protocol requests the Studio asked (`asks`), and the newest id answered
@@ -878,8 +947,7 @@ pub struct Stage {
     compiled_tuned: bool,
     /// a tune set in place since the last frame: the next frame drawn answers it with `tuned`, as the loader's are
     tuned_here: bool,
-    /// whole frames drawn, kept by what they show and drawn again from there (made with the first frame drawn)
-    cache: Option<FrameCache>,
+    shelf: Arc<Mutex<Shelf>>,
     disk: Arc<DiskSlot>,
     /// the composition as the cache last took it ([`Stage::edited`]): an edit compares the next with it
     print: Option<Fingerprint>,
@@ -949,7 +1017,7 @@ impl Stage {
         }
         self.attached = 0;
         self.pages = None;
-        self.cache = None;
+        open(&self.shelf).frames = None;
         self.print = None;
         self.paused_read = PausedRead::default();
         self.loading_strip = None;
@@ -968,7 +1036,7 @@ impl Stage {
             .print
             .as_ref()
             .map_or(Frames::All, |before| now.changed(before));
-        if let Some(cache) = &mut self.cache {
+        if let Some(cache) = &mut open(&self.shelf).frames {
             cache.set_edit(now.identity(), |film| changed.contains(film));
         }
         self.print = Some(now);
@@ -1038,7 +1106,7 @@ impl Stage {
                 }
                 Fetched::Stamp(stamp) => {
                     if stamp != self.stamp {
-                        if let Some(cache) = &mut self.cache {
+                        if let Some(cache) = &mut open(&self.shelf).frames {
                             cache.clear();
                             if !self.origin.is_empty() {
                                 self.disk.attach(cache, || baked_store(&self.origin), &stamp);
@@ -1465,6 +1533,19 @@ impl GpuRenderer for Stage {
         self.device = Some((cx.device().clone(), cx.queue().clone()));
         self.waker = Some(cx.waker());
         self.ticker = Some(Ticker::new(cx.waker()));
+        let (waker, device, shelf) = (cx.waker(), cx.device().clone(), self.shelf.clone());
+        let shed: Arc<moga_gpu::memory::device::Shed> = Arc::new(move || {
+            // held by a draw, which is not waited for: asked again in a moment
+            if shelf.try_lock().is_ok_and(|mut s| s.give_back()) {
+                // the Studio's strip of kept frames follows
+                waker.wake();
+            }
+            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. On a
+            // lost device this panics (Vulkan): the account then calls it no more, and a new device prepares again
+            let _ = device.poll(wgpu::PollType::Poll);
+        });
+        moga_gpu::memory::device::on_over(&shed);
+        self.shed = Some(shed);
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
@@ -1637,10 +1718,12 @@ impl GpuRenderer for Stage {
         if self.gpu.as_ref().is_none_or(|(f, _)| *f != format)
             && self.refused.as_ref().is_none_or(|(f, _)| *f != format)
         {
+            open(&self.shelf).layers = None;
             self.gpu = None;
             // native wgpu answers its error scopes as they pop: nothing here waits on the GPU
             match pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)) {
                 Ok(renderer) => {
+                    open(&self.shelf).layers = Some(renderer.layer_shed());
                     self.gpu = Some((format, renderer));
                     self.refused = None;
                 }
@@ -1693,6 +1776,8 @@ impl GpuRenderer for Stage {
                 log::info!("{line}");
             }
         }
+        let shelf = self.shelf.clone();
+        let mut shelf = open(&shelf);
         let Some((_, gpu)) = self.gpu.as_mut() else {
             clear(frame);
             for (name, data) in events {
@@ -1745,7 +1830,7 @@ impl GpuRenderer for Stage {
                             gpu.draw(prims, frame.target());
                             true
                         }
-                        None => self.cache.as_mut().is_some_and(|cache| {
+                        None => shelf.frames.as_mut().is_some_and(|cache| {
                             cache.show_place(
                                 gpu,
                                 place_of(film, (width, height), self.placed, self.seen_n),
@@ -1785,7 +1870,7 @@ impl GpuRenderer for Stage {
         // film frame, its place in the view), nothing is sampled, hashed or painted for it; else found by what it
         // shows, nothing painted
         // and kept on disk too, through the server the load came from: read back ahead of the frames played next
-        let cache = self.cache.get_or_insert_with(|| {
+        let cache = shelf.frames.get_or_insert_with(|| {
             let mut cache = FrameCache::new(moga_gpu::memory::Ledger::shared());
             if let Some(print) = &self.print {
                 cache.set_edit(print.identity(), |_| true);
@@ -1803,6 +1888,11 @@ impl GpuRenderer for Stage {
         }
         cache.verify_writes();
         cache.playhead(film, (film + (fps * PREROLL).ceil() as i64).min(ends - 1));
+        // read before anything is tried: what grows after it is seen by the ticker
+        let budget = moga_gpu::memory::Ledger::shared().budget();
+        // the frame drawn found no room to be kept
+        let mut refused = false;
+        gpu.layer_shed().give_back();
         cache.give_way();
         cache.tend(gpu);
         let redraw = Instant::now();
@@ -1855,6 +1945,7 @@ impl GpuRenderer for Stage {
                 } else {
                     cache.end_simple_draws();
                 }
+                refused = whole && !cache.holds(key);
                 Some(prims)
             }
         };
@@ -1894,7 +1985,7 @@ impl GpuRenderer for Stage {
             self.playback.read_ahead(&mut session.painter, comp, t);
         }
         // A paused preview also asks for the playhead itself if the draw didn't keep it.
-        if let Some(cache) = &mut self.cache {
+        if let Some(cache) = &mut shelf.frames {
             let fps = rate.num as f64 / rate.den.max(1) as f64;
             let format = frame.target().texture().format();
             let paused = (!self.playback.playing()).then(|| cache.place_key(place));
@@ -1920,7 +2011,8 @@ impl GpuRenderer for Stage {
             let ahead = (film + 1..=film + (fps * PREROLL).ceil() as i64)
                 .take_while(|&f| f < ends)
                 .map(|f| {
-                    self.cache
+                    shelf
+                        .frames
                         .as_ref()
                         .is_some_and(|c| c.holds_place(place_of(f, view, placed, seen)))
                 });
@@ -1940,23 +2032,36 @@ impl GpuRenderer for Stage {
         // resting, the frames of the heavy seconds nearest the playhead are filled into the cache, one a draw
         let resting = !self.playback.playing() && self.request.is_none();
         if resting
-            && let Some(cache) = &mut self.cache
-            && cache.maintain(gpu)
+            && let Some(cache) = &mut shelf.frames
+            && let Some(wait) = cache.maintain(gpu)
             && let Some(ticker) = &self.ticker
         {
-            ticker.at(Instant::now() + Duration::from_millis(30));
+            ticker.at(Instant::now() + wait);
+        }
+        if self.filled_up && self.ticker.as_ref().is_some_and(|t| !t.full()) {
+            self.filled_up = false;
+            self.fill_failures = 0;
+        }
+        if refused && !self.playback.playing() {
+            // giving back lets the frame shown last go first, which is this one: nothing is filled while it is not kept
+            wait_for_room(
+                &self.ticker,
+                budget,
+                &mut self.fill_failures,
+                &mut self.filled_up,
+            );
         }
         if !resting {
             self.rested = None;
         }
-        if !self.playback.playing() && self.cache.as_ref().is_some_and(FrameCache::reading_back) {
+        if !self.playback.playing() && shelf.frames.as_ref().is_some_and(FrameCache::reading_back) {
             // The reader wakes the view after posting its result.
             if resting {
                 self.rested.get_or_insert(begun);
             }
         } else if resting
             && self.fill_failures < FILL_TRIES
-            && let Some(cache) = &mut self.cache
+            && let Some(cache) = &mut shelf.frames
             && session.comp.is_some()
         {
             let size = (width, height, frame.target().texture().format());
@@ -2002,8 +2107,13 @@ impl GpuRenderer for Stage {
                             waker.wake();
                         }
                     } else if whole {
-                        // no room: the cache is full
-                        self.fill_failures = FILL_TRIES;
+                        // no room: the cache is full, until its budget grows
+                        wait_for_room(
+                            &self.ticker,
+                            budget,
+                            &mut self.fill_failures,
+                            &mut self.filled_up,
+                        );
                     } else {
                         // a clip or picture not there yet: tried again once it is
                         self.fill_failures += 1;
@@ -2019,7 +2129,7 @@ impl GpuRenderer for Stage {
         }
         // A complete replacement around the playhead. Never walk the place map or touch the
         // store here. Only place keys are discoverable by playback after reopening.
-        if let (Some(seq), Some(cache), Some(comp)) = (self.strip, &self.cache, &session.comp)
+        if let (Some(seq), Some(cache), Some(comp)) = (self.strip, &shelf.frames, &session.comp)
             && self
                 .reported
                 .is_none_or(|last| begun.duration_since(last) >= Duration::from_millis(300))
@@ -2083,6 +2193,15 @@ impl GpuRenderer for Stage {
         for (name, data) in events {
             frame.emit(name, data);
         }
+    }
+}
+
+/// The cache had no room for a frame at `budget`: resting, the preview stops filling until there is more.
+fn wait_for_room(ticker: &Option<Ticker>, budget: u64, failures: &mut u32, filled_up: &mut bool) {
+    *failures = FILL_TRIES;
+    if let Some(ticker) = ticker {
+        ticker.grown(budget);
+        *filled_up = true;
     }
 }
 
@@ -2249,10 +2368,13 @@ mod tests {
             rate: RateIn { num: 30, den: 1 },
             tracks: true,
         });
-        stage.cache = Some(FrameCache::new(ledger.clone()));
+        open(&stage.shelf).frames = Some(FrameCache::new(ledger.clone()));
         stage.edited();
-        let cache = stage.cache.as_mut().unwrap();
-        cache.keep_on_disk(Arc::new(Empty), "short");
+        open(&stage.shelf)
+            .frames
+            .as_mut()
+            .unwrap()
+            .keep_on_disk(Arc::new(Empty), "short");
         let view = gpu.target(size.0, size.1).create_view(&Default::default());
         stage.gpu = Some((format, gpu));
         let until = |stage: &mut Stage, end: Instant| {
@@ -2285,12 +2407,12 @@ mod tests {
         };
         let block = ledger.charge(Class::Now, raw * 12);
         let draws = until(&mut stage, Instant::now() + time);
-        let stats = stage.cache.as_ref().unwrap().stats();
+        let stats = open(&stage.shelf).frames.as_ref().unwrap().stats();
         assert_eq!((stats.frames, stats.disk.written), (1, 0), "{stats:?}");
         assert_eq!(stats.disk.deferred, 1, "{stats:?}");
         drop(block);
         until(&mut stage, Instant::now() + Duration::from_secs(2));
-        let stats = stage.cache.as_ref().unwrap().stats().disk;
+        let stats = open(&stage.shelf).frames.as_ref().unwrap().stats().disk;
         assert_eq!(stats.deferred, 0);
         drop(stage);
         assert_eq!(ledger.used(), 0);
@@ -2382,10 +2504,10 @@ mod tests {
             rate: RateIn { num: 30, den: 1 },
             tracks: true,
         });
-        stage.cache = Some(FrameCache::new(ledger.clone()));
+        open(&stage.shelf).frames = Some(FrameCache::new(ledger.clone()));
         stage.edited();
-        stage
-            .cache
+        open(&stage.shelf)
+            .frames
             .as_mut()
             .unwrap()
             .keep_on_disk(Arc::new(Saved), "paused");
@@ -2412,16 +2534,33 @@ mod tests {
         let block = ledger.charge(Class::Now, ledger.budget() - 512);
         render(&mut stage);
         assert!(rx.try_recv().is_err());
-        assert_eq!(stage.cache.as_ref().unwrap().stats().disk.pending_reads, 16);
+        assert_eq!(
+            open(&stage.shelf)
+                .frames
+                .as_ref()
+                .unwrap()
+                .stats()
+                .disk
+                .pending_reads,
+            16
+        );
         drop(block);
         for _ in 0..20 {
             rx.recv_timeout(Duration::from_secs(2)).unwrap();
             render(&mut stage);
-            if stage.cache.as_ref().unwrap().stats().disk.pending_reads == 0 {
+            if open(&stage.shelf)
+                .frames
+                .as_ref()
+                .unwrap()
+                .stats()
+                .disk
+                .pending_reads
+                == 0
+            {
                 break;
             }
         }
-        let stats = stage.cache.as_ref().unwrap().stats().disk;
+        let stats = open(&stage.shelf).frames.as_ref().unwrap().stats().disk;
         assert_eq!(stats.pending_reads, 0);
         assert_eq!(stats.read, 16);
         assert!(stats.uploaded >= 15);
@@ -2842,6 +2981,9 @@ mod tests {
 
 #[cfg(test)]
 mod unload;
+
+#[cfg(test)]
+mod give_back;
 
 #[cfg(test)]
 mod forward;

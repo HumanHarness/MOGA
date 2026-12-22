@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { Sort, Order } from '../core/library.ts';
-import { probeMedia, readAhead } from './media-read.ts';
+import { probeMedia, readAhead, UnreadableMedia } from './media-read.ts';
 import { transcribedPaths } from './transcripts.ts';
 export { SORT_INPUT, SORTS, type Sort, type Order } from '../core/library.ts';
 
@@ -76,7 +76,9 @@ function soundLength(f: string): number | undefined {
   let duration: number | undefined;
   try {
     duration = probeMedia(f).duration;
-  } catch {
+  } catch (e) {
+    // no memory, or no ffprobe, for now: asked again next time
+    if (!(e instanceof UnreadableMedia)) return undefined;
     // unreadable: no length
   }
   heard.set(f, { mtime, duration });
