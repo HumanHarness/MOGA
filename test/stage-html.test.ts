@@ -25,6 +25,7 @@ function windowStage() {
   const address = scoped('one');
   const base = Object.assign(address, { of: () => address });
   const activeTab = scoped({ kind: 'ordinary', name: 'poster' });
+  const previewRevision = scoped(0);
   const tasks: (() => void)[] = [];
   const requests: { url: string; finish: (body: string) => void; fail: () => void }[] = [];
   const noop = () => undefined;
@@ -34,7 +35,7 @@ function windowStage() {
   const win = { run: (fn: () => void) => fn() };
   type Effect = () => void | (() => void);
   const effects = new Map<string, Effect>();
-  const stage = runInNewContext(source + '\n;({stageHtml,attachStage,releaseStage,retry,onMessage,st,ready,trace,HELLO_MS})', {
+  const stage = runInNewContext(source + '\n;({stageHtml,attachStage,releaseStage,retry,onMessage,st,ready,trace,HELLO_MS,stageLoads})', {
     scoped,
     scopedComputed: (fn: unknown) => fn,
     perScope: (init: () => unknown) => scoped(init()),
@@ -43,6 +44,7 @@ function windowStage() {
     here: () => win,
     base,
     activeTab,
+    previewRevision,
     WEB: true,
     supportsNativePreview: false,
     enginePreview: noop,
@@ -60,12 +62,17 @@ function windowStage() {
       tick = undefined;
     },
     note: noop,
+    noteError: noop,
+    tellError: noop,
+    tr: noop,
     noteStageFormat: noop,
     proxyFeedback: noop,
     stopStageSound: noop,
     composition: noop,
     asset: noop,
     reference: noop,
+    playing: noop,
+    playhead: noop,
     lang: noop,
     tsxOpen: noop,
     clearTimeout,
@@ -80,8 +87,9 @@ function windowStage() {
     attachStage: (view: object) => void;
     releaseStage: (view: object) => void;
     retry: () => void;
+    stageLoads: () => { afterWrite: (done: () => void) => void };
     onMessage: (data: string) => void;
-    st: () => { web: object | null; helloAt: number };
+    st: () => { web: object | null; helloAt: number; loadSeq: number };
     ready: ReturnType<typeof scoped<boolean>>;
   };
   let cleanup: ReturnType<Effect> = undefined;
@@ -101,8 +109,46 @@ function windowStage() {
     stop?.();
     assert.equal(tick, undefined);
   }
-  return { ...stage, show, tasks, requests, held, silence };
+  return { ...stage, show, tasks, requests, held, silence, previewRevision };
 }
+
+test('only a frame containing the write removes its overlay, including when two writes share a redraw', () => {
+  const s = windowStage();
+  const removed: string[] = [];
+  const loaded = (seq: number) => s.onMessage(JSON.stringify({ type: 'loaded', seq }));
+  s.attachStage({ postMessage() {} });
+  s.retry();
+  const old = s.st().loadSeq;
+  s.previewRevision.set(1);
+  s.stageLoads().afterWrite(() => removed.push('first'));
+  loaded(old);
+  assert.equal(removed.length, 0);
+  s.retry();
+  const first = s.st().loadSeq;
+  s.previewRevision.set(2);
+  s.retry();
+  s.stageLoads().afterWrite(() => removed.push('second'));
+  loaded(first);
+  assert.equal(removed.length, 0, 'ignore a superseded frame');
+  loaded(s.st().loadSeq);
+  assert.deepEqual(removed, ['first', 'second']);
+  s.stageLoads().afterWrite(() => removed.push('already drawn'));
+  assert.deepEqual(removed, ['first', 'second', 'already drawn']);
+});
+
+test('a failed refresh clears its overlays without waiting for a retry', () => {
+  const s = windowStage();
+  s.retry();
+  const seq = s.st().loadSeq;
+  s.trace.set({ seq, steps: [] });
+  let removed = 0;
+  s.stageLoads().afterWrite(() => removed++);
+  assert.equal(removed, 0);
+  s.onMessage(JSON.stringify({ type: 'error', seq, message: 'fixture failure' }));
+  assert.equal(removed, 1);
+  s.stageLoads().afterWrite(() => removed++);
+  assert.equal(removed, 2);
+});
 
 test('the first TSX frame waits for engine HTML and switching back waits for DOM HTML', async () => {
   const s = windowStage();

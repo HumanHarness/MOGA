@@ -20,6 +20,7 @@ import {
   remountStage,
   stageAddress,
   stageHtml,
+  stageLoads,
   stagePage,
   tsxShown,
   unplayable,
@@ -323,6 +324,7 @@ export function fail(seq: number, step: 'document' | 'stage', message: string) {
     ms: Date.now() - st().loadAt,
   });
   trace.set({ ...t, error: { step, message, ref } });
+  stageLoads().finish(seq);
   tellError(
     tr('preview.failed_toast', { why: tr(`preview.step.${step}`) }),
     Object.assign(new Error(message || 'the stage could not load'), { ref }),
@@ -495,6 +497,7 @@ export function onMessage(data: string) {
     if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
     drawnRevision.set(st().loadSeq);
+    stageLoads().finish(st().loadSeq);
     if (reference() && showingOriginal()) post({ type: 'previewOriginal', held: true });
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
@@ -572,6 +575,7 @@ export function load() {
   const w = here();
   st().geometry.reset();
   const seq = ++st().loadSeq;
+  stageLoads().start(seq);
   st().loadAt = Date.now();
   note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
   const l = lang() ? { lang: lang() } : {};

@@ -7,11 +7,13 @@ type Bounds = { x: number; y: number; w: number; h: number };
 export type ShapeDraft = { file: string; tag: 'Rect' | 'Ellipse' | 'Polygon' | 'Star'; start: number; x: number; y: number; bounds: Bounds | null };
 
 /** What a release writes. An escaped drag, a click or a change of tab writes nothing. */
-export function shapeEdit(d: ShapeDraft | null, file: string | null, tree: TsxTree | undefined, style: PenStyle) {
+export function shapeEdit(d: ShapeDraft | null, file: string | null, tree: TsxTree | undefined, style: PenStyle, reserved: string[] = []) {
   if (!tree?.root[0] || !d?.bounds || d.file !== file) return null;
   const { x, y, w, h } = d.bounds;
   const tag = d.tag;
-  const id = newId(tag, idsIn(tree));
+  const taken = idsIn(tree);
+  for (const id of reserved) taken.add(id);
+  const id = newId(tag, taken);
   const number = (n: number) => '{' + +n.toFixed(4) + '}';
   const attrs: Record<string, string> = { x: number(x), y: number(y), start: '{' + d.start + '}', ...paintAttrs(true, style) };
   if (tag === 'Rect' || tag === 'Ellipse') {

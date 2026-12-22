@@ -22,6 +22,26 @@ type Action = Shape | 'draw' | 'cancel' | 'commit' | 'undo';
 const seed = Number(process.env.SEED ?? 2306);
 const steps = Number(process.env.STEPS ?? 240);
 
+test('two releases before a write returns add distinct shapes to the same document', async (t) => {
+  const dir = tmpProject();
+  const file = 'compositions/quick.tsx';
+  const abs = path.join(dir, file);
+  fs.writeFileSync(abs, 'export default (<Composition id="quick" width={640} height={480} duration={3} fps={30} />);');
+  const ctx = createContext(dir);
+  t.after(() => ctx.renderer.close());
+  const tree = parseTsx(fs.readFileSync(abs, 'utf8'));
+  const first: ShapeDraft = { file, tag: 'Rect', start: 0, x: 110, y: 55, bounds: { x: 130, y: 80, w: 40, h: 50 } };
+  const a = shapeEdit(first, file, tree, defaultPen);
+  assert.ok(a);
+  const b = shapeEdit({ ...first, bounds: { x: 300, y: 160, w: 80, h: 20 } }, file, tree, defaultPen, [a.edit.node.id]);
+  assert.ok(b);
+  for (const edit of [a, b]) await registry.run('write_tsx_nodes', { path: file, ...edit }, ctx);
+  const saved = () => parseTsx(fs.readFileSync(abs, 'utf8')).root[0]!.children.map((layer) => layer.attrs.x);
+  assert.deepEqual(saved(), ['{130}', '{300}']);
+  await registry.run('undo', {}, ctx);
+  assert.deepEqual(saved(), ['{130}']);
+});
+
 test(`preview shapes and undo, seed ${seed}`, async (t) => {
   const dir = tmpProject();
   const file = 'compositions/shapes.tsx';

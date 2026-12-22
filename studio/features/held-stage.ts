@@ -1,5 +1,7 @@
 // The Studio entry for edits under the hand. See docs/decisions/studio.md#held-values.
-import { here, perScope, scoped } from '../scope';
+import { here, perScope, scoped, scopedLinked } from '../scope';
+import { base } from '../api';
+import { stageLoads, tsxShown } from './stage-page';
 import { holder, pictures, type Adapter as Implementation, type PictureEdit, type Overrides } from './held-value';
 import { mappingDraft, saveMapping } from './held-mapping';
 import { tune, tuneAll, untune } from './preview-stage';
@@ -51,10 +53,36 @@ export function removeHeld(key: string, remove: () => Promise<boolean>) {
   stage().remove(key, remove());
 }
 
+/** A released drawing is no longer editable, but stays on the canvas until its
+ * document reaches the stage. Several releases may share the same redraw. */
+function releasedDrawings<T>(write: (value: T) => Promise<boolean>) {
+  const pending = scopedLinked<T[]>(() => (base(), tsxShown(), []));
+  return {
+    values: () => pending(),
+    async save(value: T) {
+      const w = here();
+      const remove = () => w.run(() => pending.update((all) => all.filter((d) => d !== value)));
+      pending.update((all) => [...all, value]);
+      let ok = false;
+      try {
+        ok = await write(value);
+        return ok;
+      } finally {
+        w.run(() => {
+          if (!pending().includes(value)) return;
+          if (ok) stageLoads().afterWrite(remove);
+          else remove();
+        });
+      }
+    },
+  };
+}
+
 /** A new path or shape has no element to tune yet. A mapping must remain live across seeks.
  * These previews are drawn from the draft itself and finish explicitly, never on focus change. */
 export function overlay<T extends object>(key: 'pen' | 'shape' | 'mapping', write: (value: T) => Promise<boolean>, draft = scoped<T | null>(null)) {
   const session = perScope(() => holder());
+  const released = key === 'shape' ? releasedDrawings(write) : null;
   function hold(value: T) {
     const a = stage().picture({
       key,
@@ -63,7 +91,7 @@ export function overlay<T extends object>(key: 'pen' | 'shape' | 'mapping', writ
         draft.set(v as T);
         return null;
       },
-      write: (v) => write(v as T),
+      write: (v) => (released ? released.save(v as T) : write(v as T)),
       drop: () => draft.set(null),
       undraw: () => draft.set(null),
     });
@@ -71,6 +99,7 @@ export function overlay<T extends object>(key: 'pen' | 'shape' | 'mapping', writ
   }
   return {
     draft: () => draft(),
+    released: () => released?.values() ?? [],
     hold,
     commit: () => {
       const pending = session().commit(key);
@@ -78,7 +107,11 @@ export function overlay<T extends object>(key: 'pen' | 'shape' | 'mapping', writ
       if (key !== 'mapping') draft.set(null);
       return pending;
     },
-    cancel: () => session().cancel(key),
+    cancel: () => {
+      session().cancel(key);
+      // A cancelled second drag must not reactivate the first one's pending write.
+      if (released) draft.set(null);
+    },
   };
 }
 
