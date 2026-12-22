@@ -10,6 +10,8 @@
 //   ops/proxy-jobs.ts and engine/src/memory/device.rs.
 // - Quality.tla: one frame kept at a preview's resolutions and an export's. It stands for engine/src/outside/mod.rs
 //   frame_name, engine/src/frame_cache/disk.rs name, engine/src/outside/handed.rs and studio/features/preview-quality.ts.
+// - Broker.tla: the same account lent by one broker process (the long run of decision D1). No broker is built; it stands
+//   for the design in docs/decisions/frame-supply.md#broker.
 // TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,7 +69,41 @@ const QUALITY = {
   BothWays: 'ExportSharp violated',
 };
 
+const BROKER = {
+  // the design
+  Broker: 'pass',
+  // a broker started without the lock: two at once
+  TwoBrokers: 'OneBroker violated',
+  // a new broker lends before the clients said what they hold: the budget is lent twice
+  LendUnheard: 'NoOverLend or BookCovers violated',
+  // a grant from a broker that died, taken after connecting to the next one: held and never counted
+  LateGrant: 'BookCovers or NoOverLend violated',
+  // what was asked back is lent again before it is given
+  LendBeforeGiven: 'BookCovers or NoOverLend violated',
+  // a client with no broker takes all it needs
+  AloneTakesAll: 'NoOverLend violated',
+  // a dead client's holding returned by nobody: a job a person asked for waits for good
+  NoHangup: 'temporal',
+};
+
+const WINDOWS = {
+  // the design
+  Windows: 'pass',
+  // the focused window may take the frame another shown window shows: that window goes black
+  NoFloor: 'ShownKept violated',
+  // the focus gives no right: a window that read ahead first keeps it, and the one being watched gets none
+  EqualShare: 'temporal',
+  // a window that is closed, or unloaded into the tray, keeps what it held
+  KeepOnUnload: 'GoneHoldsNothing violated',
+  // minimising throws away what was read, needed or not: coming back waits for it again
+  ThrowOnMinimise: 'KeptUntilNeeded violated',
+  // a minimised window goes on reading frames nobody sees
+  ReadsMinimised: 'MinReadsNothing violated',
+};
+
 check(here, 'FrameSupply', FRAMES, [
   { module: 'Lending', expect: LENDING },
   { module: 'Quality', expect: QUALITY },
+  { module: 'Broker', expect: BROKER },
+  { module: 'Windows', expect: WINDOWS },
 ]);

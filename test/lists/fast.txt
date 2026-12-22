@@ -24,6 +24,7 @@ test/billing-rpc.test.ts
 test/blur-steps.test.ts
 test/branch-sync.test.ts
 test/branches.test.ts
+test/broker-monkey.test.ts
 test/bundles.test.ts
 test/cache-store.test.ts
 test/call-touches.test.ts
@@ -421,6 +422,7 @@ test/sfx.test.ts
 test/shape-tool-monkey.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts
+test/shared-serve-monkey.test.ts
 test/sound-heard.test.ts
 test/source-covers.test.ts
 test/source-packages.test.ts
@@ -553,4 +555,5 @@ test/web-local-copy.test.ts
 test/web-resample.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
+test/windows-monkey.test.ts
 test/write-signal.test.ts
