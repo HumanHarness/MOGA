@@ -192,8 +192,32 @@ A serve can die, and a connection can close while both ends live. What holds:
 | (b) whenever the serve does not answer in time           | an agent is never stopped                                                                   | a serve that is slow, not dead, gets a second process working in the same projects: two renderers, a watch that one of them does not run, and a failure nobody hears of                                  |
 | (c) only when no serve lives **and** none can be started | an agent goes on in the one case nothing else can help (a serve that will not start at all) | two code paths to keep; edits stay safe (the project's lock is across processes, and a second copy in a room is refused, `SyncBusy`), but that agent's direct edits are seen only as they are today (S2) |
 
-**Recommended: (c)**, said once in the tool's answer ("working without the shared server: …"), and never while
-the lock is held: a serve that lives and does not answer is waited for and then reported, not worked around.
+**Settled 2026-12-23: (a).** `moga mcp` forwards and does nothing else. With no serve it starts one
+([§3](#life)), which is what "an agent works with no app open" needs; when one cannot be started it says so, with
+the reason the start gave, and a serve that lives and does not answer is waited for and then reported. It does not
+work around either. (c) was the first recommendation and is not taken: the one case it adds is a serve that will
+not start at all, and the work it would then do itself is the same code on the same device, likely to fail for the
+same reason, at the price of a second way of working kept for good. So the operations, the renderer, the browser,
+the worker threads and the speech **leave `moga mcp`** and live in the serve alone.
+
+**Two ways to a project, and no third.** <a id="ways"></a> Where a project's state is kept decides where an agent
+connects:
+
+|                         | A cloud project                                                                   | A project in a folder on this device                                                    |
+| ----------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Who holds it            | its room on the Hub                                                               | the shared serve                                                                        |
+| An agent connects to    | the Hub's signed-in MCP server (`/mcp/projects`, `sync.md#remote-mcp`), over HTTP | the serve: the Studio's own agent directly, an outside agent through `moga mcp`         |
+| A local serve is needed | **no**                                                                            | yes, started by whoever needs it                                                        |
+| Edits                   | MOGA's operations, by the same names and schemas, run by the Hub's engine         | MOGA's operations, run by the serve; and files written directly, watched ([§7](#watch)) |
+| A frame, a render       | not there: `open_in_moga` gives a link to the browser or the app                  | there: the engine, the decoders and an export are on the device                         |
+| Media                   | its bytes are not sent to the agent                                               | read where it lies                                                                      |
+
+The left column is `hub/mcp-projects.ts` as read at `b3f4c5588` (its opening comment and `PROJECT_TOOLS`), not
+run. What this asks of both: **an operation is one piece of code with one result**, whichever of the two runs it
+(the Hub loads an engine of its own for this, `hub/engine.ts`; that the two give the same result was not checked
+here), and an agent is told at the start which of the two it is on and what is not there, not by a call that
+fails. A project in a folder that is also in a room can be changed from both sides; which change stands is
+`sync.md`'s, with the serve as this device's one copy ([§9](#sync)).
 
 ## 5. Who may connect, and versions
 
@@ -217,8 +241,8 @@ serve it finds.
   and the operations are the serve's. So an old forwarder with a new serve offers the new tools, and a new
   forwarder with an old serve the old ones, and neither needs the other's code.
 - **The protocol has a version** settled in the hello; fields a reader does not know are ignored and none is given
-  a new meaning. No version in common: the forwarder is refused with both versions named, and [§4](#loss)'s choice
-  decides what it does next.
+  a new meaning. No version in common: the forwarder is refused with both versions named, and says so to its
+  agent ([§4](#loss)).
 - **Nothing before the shared serve is carried over** (settled 2026-12-22): a serve of today's kind is not found,
   not handed over and not spoken to. The rules below are between versions that both have the shared serve.
 - **A newer program does not stop a serve that others are using.** It asks for a handover: the serve takes no new
@@ -442,9 +466,9 @@ can be why it is running.
   about every 30 s.
 - **One connection for the device** is kept twice over: one serve for a MOGA home ([§3](#life)), and the lock for
   each folder that exists now (`ops/live-owner.ts`), which still refuses a stray second process (an old
-  `moga serve`, a `moga mcp` working alone under [§4](#loss)'s option (c)).
+  `moga serve`, an old `moga mcp` that still works alone).
 - The snapshots a lone `moga mcp` saves (`keepSynced`, `mcp/server.ts:480`) are the serve's work once the
-  forwarder does none of its own; they stay only for a `moga mcp` working alone.
+  forwarder does none of its own, and go from `moga mcp` with the rest ([§4](#loss)).
 - **The serve does not leave with something unsent** ([§3](#life)); what a dead serve had not sent is found at
   the next start by the comparison that exists (`sync/<room>.json`).
 - What a look takes ([§7](#watch)) is what is sent: live sync stops keeping stamps of its own and is given the
@@ -454,16 +478,16 @@ can be why it is running.
 
 <a id="decisions"></a>
 
-|         | Question                                                                                   | Options                                                                           | Recommended                                                                                                               |
-| ------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| **S-A** | When does the shared serve leave? ([§3](#life))                                            | when idle some minutes · never · with its last connection                         | **when idle**: at once when the app quits and nothing else uses it, else after ten minutes; settled 2026-12-22            |
-| **S-B** | May `moga mcp` work alone when no serve can be had? ([§4](#loss))                          | never · whenever the serve is slow · only when none lives and none starts         | **only when none lives and none starts**, and said                                                                        |
-| **S-C** | Addresses already given to agents, once a secret is needed ([§5](#door))                   | refuse at once · accept for one release with a warning                            | **refuse at once**, settled 2026-12-22: nobody uses them yet                                                              |
-| **S-D** | A newer app finds an older serve with an export running ([§5](#door))                      | wait for the job · ask the person · stop the job                                  | **wait, and say so**, between versions that both have the shared serve; nothing older is carried over, settled 2026-12-22 |
-| **S-E** | A direct change with one agent session on the project ([§7.5](#watch))                     | outside unless it says `wrote` · that session, marked "probably"                  | **outside unless said**, settled 2026-12-22: the rule is not to guess                                                     |
-| **S-F** | Two agents in one project by default ([§7.6](#bounds))                                     | one folder, through MOGA, direct writes watched · a copy each, joined after       | **one folder** and no copies at all, settled 2026-12-22: agents write the files as coding agents do                       |
-| **S-G** | Which program is the forwarder's channel: socket and pipe, or HTTP with the secret for all | a channel only the user can open · the one HTTP port                              | **the channel**, settled 2026-12-22: nothing listens that another user can reach                                          |
-| **S-H** | What closing the last window does ([§3](#tray))                                            | always quit · always to the tray · to the tray only while something is being done | **only while something is being done**, decided 2026-12-22                                                                |
+|         | Question                                                                                   | Options                                                                           | Recommended                                                                                                                                                    |
+| ------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **S-A** | When does the shared serve leave? ([§3](#life))                                            | when idle some minutes · never · with its last connection                         | **when idle**: at once when the app quits and nothing else uses it, else after ten minutes; settled 2026-12-22                                                 |
+| **S-B** | May `moga mcp` work alone when no serve can be had? ([§4](#loss))                          | never · whenever the serve is slow · only when none lives and none starts         | **never**, settled 2026-12-23: it forwards, starts a serve when there is none, and says why when it cannot. A cloud project needs no local serve ([§4](#ways)) |
+| **S-C** | Addresses already given to agents, once a secret is needed ([§5](#door))                   | refuse at once · accept for one release with a warning                            | **refuse at once**, settled 2026-12-22: nobody uses them yet                                                                                                   |
+| **S-D** | A newer app finds an older serve with an export running ([§5](#door))                      | wait for the job · ask the person · stop the job                                  | **wait, and say so**, between versions that both have the shared serve; nothing older is carried over, settled 2026-12-22                                      |
+| **S-E** | A direct change with one agent session on the project ([§7.5](#watch))                     | outside unless it says `wrote` · that session, marked "probably"                  | **outside unless said**, settled 2026-12-22: the rule is not to guess                                                                                          |
+| **S-F** | Two agents in one project by default ([§7.6](#bounds))                                     | one folder, through MOGA, direct writes watched · a copy each, joined after       | **one folder** and no copies at all, settled 2026-12-22: agents write the files as coding agents do                                                            |
+| **S-G** | Which program is the forwarder's channel: socket and pipe, or HTTP with the secret for all | a channel only the user can open · the one HTTP port                              | **the channel**, settled 2026-12-22: nothing listens that another user can reach                                                                               |
+| **S-H** | What closing the last window does ([§3](#tray))                                            | always quit · always to the tray · to the tray only while something is being done | **only while something is being done**, decided 2026-12-22                                                                                                     |
 
 ## 11. Checking it
 
