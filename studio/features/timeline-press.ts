@@ -22,9 +22,12 @@ export function timelinePresses() {
       },
       release: () => finish(handlers.release),
       terminate,
+      /** Whether a press was under way on it, which this ended. */
       dispose() {
+        const pressed = current === terminate;
         disposed = true;
         terminate();
+        return pressed;
       },
     };
   };

@@ -14,6 +14,7 @@ import {
   asked,
   calls,
   cancelMove,
+  clipPress,
   drafts,
   dropMove,
   dropPicked,
@@ -41,7 +42,9 @@ import {
   rows,
   rowsAt,
   tokenList,
+  told,
   tsxWritten,
+  unmounts,
   watch,
 } from './panel-rig.ts';
 
@@ -478,3 +481,31 @@ test('a read overtaken by another is done when the newest is', async () => {
   await turn();
   assert.equal(done, true);
 });
+
+for (const moved of [true, false])
+  test(`a clip taken again as its lane is drawn anew ${moved ? 'says its second drag is not kept' : 'says nothing when it was only pressed'}`, async () => {
+    await open(1);
+    told.length = unmounts.length = 0;
+    holdMove(drag, { by: 2, track: null, dy: 0 });
+    const done = dropMove(drag);
+    const press = clipPress({
+      grant() {},
+      move: (by: number) => holdMove(drag, { by, track: null, dy: 0 }),
+      release: () => void dropMove(drag),
+      terminate: () => cancelMove(drag),
+    } as never);
+    press.grant(undefined as never);
+    if (moved) press.move(1 as never);
+    await answer('move_elements', {});
+    await answer('timeline_rows', rowsAt(3));
+    await answer('element_params', paramsAt(3));
+    // the row changed, so the lane the hand is on is taken away
+    for (const gone of unmounts.splice(0)) gone();
+    press.release();
+    loadSent();
+    await done;
+    await turn();
+    assert.deepEqual(told, moved ? ['error.timeline_changed'] : []);
+    assert.equal(calls.filter((c) => c.name === 'move_elements').length, 0);
+    assert.equal(clipAt(), 3);
+  });
