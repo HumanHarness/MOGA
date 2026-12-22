@@ -22,7 +22,7 @@ function clock() {
   };
 }
 
-test('a frame hears the latest value pushed during it, once', () => {
+test('a drag reaches the stage before the overlay paints, with at most one update per frame', async () => {
   const c = clock();
   const sent: number[] = [];
   const g = frameGate<number>((v) => sent.push(v), c.frame);
@@ -30,17 +30,23 @@ test('a frame hears the latest value pushed during it, once', () => {
   g.push(2);
   g.push(3);
   assert.equal(c.pending, 1, 'one frame asked for, however many pushes');
-  assert.deepEqual(sent, [], 'nothing before the frame');
-  c.tick();
-  assert.deepEqual(sent, [3]);
-  c.tick();
-  assert.deepEqual(sent, [3], 'nothing pushed: nothing said');
+  await Promise.resolve();
+  assert.deepEqual(sent, [3], 'send the latest position before the first animation frame');
   g.push(4);
-  c.tick();
   g.push(5);
-  g.push(6);
+  await Promise.resolve();
+  assert.deepEqual(sent, [3], 'extra pointer events do not flood the engine');
   c.tick();
-  assert.deepEqual(sent, [3, 4, 6]);
+  assert.deepEqual(sent, [3, 5]);
+  c.tick();
+  assert.deepEqual(sent, [3, 5], 'nothing pushed: nothing said');
+  g.push(6);
+  await Promise.resolve();
+  assert.deepEqual(sent, [3, 5, 6]);
+  g.push(7);
+  g.drop();
+  c.tick();
+  assert.deepEqual(sent, [3, 5, 6], 'Escape discards the last pending position');
 });
 
 test('a dropped value is never said, and the gate takes pushes again after', () => {

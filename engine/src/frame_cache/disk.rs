@@ -13,7 +13,7 @@ use crate::memory::{Charge, Class, Ledger, RoomWake};
 type Wake = Arc<dyn Fn() + Send + Sync>;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -100,6 +100,13 @@ impl Store for Folder {
 /// Frames copied back from the GPU or queued to be written, at most: each holds a frame's pixels (33 MB at 4K).
 pub const IN_FLIGHT: usize = 3;
 
+/// How often room coming back wakes a paused view for a write that then still finds none: past it the write is tried
+/// every [`WRITE_LATER`]. A draw's own memory, given back as it ends, would otherwise wake the view for good.
+const WRITE_TRIES: usize = 8;
+const WRITE_LATER: Duration = Duration::from_secs(5);
+/// When a host that nothing wakes tries a write again.
+pub(super) const WRITE_AGAIN: Duration = Duration::from_millis(30);
+
 /// The names [`Disk`] remembers as on disk at most (about 3 MB of them): far more frames than a bake budget holds.
 const WRITTEN_MOST: usize = 1 << 16;
 
@@ -174,6 +181,12 @@ pub(crate) struct Disk {
     paused: Option<u128>,
     notify: Arc<Mutex<Option<Wake>>>,
     waiting: Option<Arc<RoomWake>>,
+    /// the wait of a deferred write for room, while paused ([`Disk::rest`])
+    write_room: Option<Arc<RoomWake>>,
+    /// waits a paused view spent on one deferred write, at most [`WRITE_TRIES`]
+    write_tries: usize,
+    /// a paused view waits for the writer to finish one
+    write_slot: Arc<AtomicBool>,
     epoch: Arc<AtomicUsize>,
     generation: Arc<AtomicUsize>,
     pub retry: HashSet<u128>,
@@ -194,6 +207,8 @@ pub(crate) struct Disk {
     /// reads asked and not yet answered
     pending: usize,
     pub read_bytes: u64,
+    /// what the cache would let go of for a frame read, as it last looked ([`Disk::grant`])
+    pub gives: u64,
     pub stats: DiskStats,
     // Keep last so the channels close before a synchronous drop waits for writes.
     workers: Workers,
@@ -243,6 +258,11 @@ impl DiskSlot {
         store: impl FnOnce() -> Arc<dyn Store>,
         stamp: &str,
     ) {
+        // without a stamp nothing says which files a frame shows: read back once one is replaced, it would be the old one
+        if stamp.is_empty() {
+            cache.disk = None;
+            return;
+        }
         if cache.disk.is_some() {
             cache.update_stamp(stamp);
             return;
@@ -273,8 +293,11 @@ impl Disk {
         let current = epoch.clone();
         let generation = Arc::new(AtomicUsize::new(0));
         let source = generation.clone();
+        let notify = Arc::new(Mutex::new(None::<Wake>));
+        let write_slot = Arc::new(AtomicBool::new(false));
         let writer = {
             let (store, in_flight) = (store.clone(), in_flight.clone());
+            let (slot, ended) = (write_slot.clone(), notify.clone());
             // sched: later via disk (the files go to the preview's bake budget, out/baked/engine/)
             std::thread::Builder::new()
                 .name("moga frame cache write".into())
@@ -288,13 +311,18 @@ impl Disk {
                             });
                         drop(w.buffer);
                         drop(w.reservation);
-                        in_flight.fetch_sub(1, Ordering::Relaxed);
                         let _ = put_tx.send((w.name, kept));
+                        in_flight.fetch_sub(1, Ordering::SeqCst);
+                        if slot.swap(false, Ordering::SeqCst) {
+                            let wake = ended.lock().unwrap().clone();
+                            if let Some(wake) = wake {
+                                wake();
+                            }
+                        }
                     }
                 })
                 .ok()
         };
-        let notify = Arc::new(Mutex::new(None::<Wake>));
         let complete = notify.clone();
         // sched: ahead via ledger (dispatch reserves the file and decoded pixels until upload)
         let reader = std::thread::Builder::new()
@@ -353,6 +381,9 @@ impl Disk {
             notify,
             paused: None,
             waiting: None,
+            write_room: None,
+            write_tries: 0,
+            write_slot,
             retry: HashSet::new(),
             ledger: Ledger::shared(),
             loaded,
@@ -365,6 +396,7 @@ impl Disk {
             put,
             pending: 0,
             read_bytes: 0,
+            gives: 0,
             stats: DiskStats::default(),
             workers: Workers { writer, reader },
             owner: None,
@@ -416,7 +448,9 @@ impl Disk {
             if self.queue.is_empty() {
                 self.want(key, None, 0, (width, height, format));
             }
-            if !self.asked.contains(&name) {
+            // Reads that wait for more room than there is hold up the check, but not a write that fits: it is made
+            // unchecked, a file written over itself at worst.
+            if !self.asked.contains(&name) && self.waiting.is_none() {
                 self.retry.insert(key);
                 return;
             }
@@ -429,7 +463,8 @@ impl Disk {
             * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         // Map, unpadded pixels, predictor, compressed bands and assembled file.
         let bytes = Self::write_bytes(width, height);
-        if self.in_flight.load(Ordering::Relaxed) >= IN_FLIGHT || !self.admit(bytes) {
+        if self.in_flight.load(Ordering::Relaxed) >= IN_FLIGHT || !Self::admits(&self.ledger, bytes)
+        {
             self.retry.insert(key);
             self.stats.skipped += 1;
             return;
@@ -438,6 +473,7 @@ impl Disk {
         if self.retry.remove(&key) {
             self.stats.retried += 1;
         }
+        self.write_tries = 0;
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("moga frame cache to disk"),
             size: u64::from(padded) * u64::from(height),
@@ -562,15 +598,60 @@ impl Disk {
 
     pub fn cancel(&mut self) {
         self.waiting = None;
+        self.write_room = None;
+        self.write_tries = 0;
+        self.write_slot.store(false, Ordering::SeqCst);
         self.epoch.fetch_add(1, Ordering::AcqRel);
         self.queue.clear();
         self.active.clear();
         self.asked.clear();
     }
 
-    fn admit(&self, bytes: u64) -> bool {
-        self.ledger.used().saturating_add(bytes) <= self.ledger.budget()
-            && self.ledger.room_beside(Class::Later, bytes)
+    fn admits(ledger: &Ledger, bytes: u64) -> bool {
+        ledger.used().saturating_add(bytes) <= ledger.budget()
+            && ledger.room_beside(Class::Later, bytes)
+    }
+
+    /// Whether a write a paused view put off is waited for: nothing to try until the view is woken.
+    pub fn write_waits(&self) -> bool {
+        self.write_slot.load(Ordering::SeqCst)
+            || self
+                .write_room
+                .as_ref()
+                .is_some_and(|w| !w.ready.load(Ordering::Acquire))
+    }
+
+    /// The write of a frame this size was just put off: has the paused view woken once it can go, and answers None, or
+    /// when to try again: it can go now, nothing would wake the view (a host that polls), or it was woken in vain
+    /// [`WRITE_TRIES`] times.
+    pub fn rest(&mut self, width: u32, height: u32) -> Option<Duration> {
+        // The reader wakes the view with its answer. A read that waits for room itself says nothing of a write.
+        if self.paused.is_some() && self.reading() {
+            return None;
+        }
+        let Some(wake) = self.notify.lock().unwrap().clone() else {
+            return Some(WRITE_AGAIN);
+        };
+        if self.in_flight.load(Ordering::SeqCst) >= IN_FLIGHT {
+            self.write_slot.store(true, Ordering::SeqCst);
+            // the last of them may have ended before the flag stood
+            let woken = self.in_flight.load(Ordering::SeqCst) > 0
+                || !self.write_slot.swap(false, Ordering::SeqCst);
+            return (!woken).then_some(WRITE_AGAIN);
+        }
+        if self.write_tries >= WRITE_TRIES {
+            return Some(WRITE_LATER);
+        }
+        self.write_tries += 1;
+        let bytes = Self::write_bytes(width, height);
+        let waiter = Arc::new(RoomWake {
+            ready: Default::default(),
+            fits: Box::new(move |ledger| Self::admits(ledger, bytes)),
+            wake: Box::new(move || wake()),
+        });
+        self.ledger.when_room(&waiter);
+        self.write_room = Some(waiter);
+        None
     }
 
     pub fn retry_paused(&mut self, loaded: Loaded) {
@@ -588,8 +669,15 @@ impl Disk {
         }
     }
 
-    fn grant(ledger: &Ledger, raw: u64) -> Option<u64> {
-        let free = ledger.budget().saturating_sub(ledger.used());
+    /// What a read of `raw` bytes may take. One to show ends as a frame the cache keeps, so it takes no more than the
+    /// cache fills the ledger to once it lets go of `gives`. In the headroom past that, the read made the cache give
+    /// back frames of the same window, and a host that asked for them again never stopped reading.
+    fn grant(ledger: &Ledger, raw: u64, gives: Option<u64>) -> Option<u64> {
+        let mut free = ledger.budget().saturating_sub(ledger.used());
+        if let Some(gives) = gives {
+            let held = ledger.used().saturating_sub(ledger.below(Class::Later));
+            free = free.min((super::limit(ledger) + gives).saturating_sub(held));
+        }
         let bytes = raw.saturating_mul(3).saturating_add(512).min(free);
         (bytes >= raw.saturating_mul(2)
             && ledger.used().saturating_add(bytes) <= ledger.budget()
@@ -610,14 +698,15 @@ impl Disk {
             let raw = u64::from(r.size.0)
                 .saturating_mul(u64::from(r.size.1))
                 .saturating_mul(4);
-            let Some(bytes) = Self::grant(&self.ledger, raw) else {
+            let gives = r.place.map(|_| self.gives);
+            let Some(bytes) = Self::grant(&self.ledger, raw, gives) else {
                 if self.pending > 0 {
                     break;
                 }
                 if let Some(wake) = self.notify.lock().unwrap().clone() {
                     let waiter = Arc::new(RoomWake {
                         ready: Default::default(),
-                        fits: Box::new(move |ledger| Self::grant(ledger, raw).is_some()),
+                        fits: Box::new(move |ledger| Self::grant(ledger, raw, gives).is_some()),
                         wake: Box::new(move || wake()),
                     });
                     self.ledger.when_room(&waiter);
@@ -647,10 +736,6 @@ impl Disk {
 
     pub fn prefetching(&self) -> bool {
         self.active.values().any(Option::is_some)
-    }
-
-    pub fn wakes_for_reads(&self) -> bool {
-        self.paused.is_some() && (self.waiting.is_some() || self.reading())
     }
 
     pub fn reading(&self) -> bool {

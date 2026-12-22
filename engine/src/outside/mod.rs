@@ -193,6 +193,12 @@ pub trait OutsideRenderer {
     /// Forget a browser whose files or clock inputs have changed.
     fn invalidate_page(&mut self, _src: &str) {}
 
+    /// Whether every frame kept since this was last asked is on disk now, waiting for its writing. False when none are
+    /// kept there.
+    fn saved(&mut self) -> bool {
+        false
+    }
+
     /// Finish any queued writes before the page server exits without dropping CEF on Windows.
     fn finish_writes(&mut self) {}
 

@@ -11,6 +11,7 @@ import { NumberField } from '../ui/scrub';
 import { editTsx, tsxFormat, tsxState } from './tsx-open';
 import { lensPx, optics, orientationEdit, type Facing } from './tsx-transform-3d';
 import { CameraFocus } from './camera-focus';
+import { handDraft } from './hand-draft';
 import { CameraFollow } from './camera-follow';
 
 export function showSection(next: Set<string>, id: string, attr: string) {
@@ -120,6 +121,7 @@ function LensUnits(props: { node: TsxEl; name: string; src: string }) {
   });
   const unit = (label: string, value: number, convert: (n: number) => number) => {
     const draft = signal<number | null>(null);
+    const hand = handDraft(draft.set);
     return (
       <View class="flex-row items-center gap-(--space-1)">
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{label}</Text>
@@ -131,12 +133,12 @@ function LensUnits(props: { node: TsxEl; name: string; src: string }) {
           step={0.01}
           decimals={numberPrecision(label === '°' ? 'angle' : 'lens').decimals}
           onChange={(n) => {
-            draft.set(n);
+            hand.move(n);
             if (n > 0) holdTsx(target(), convert(n));
           }}
           onEnd={(n) => {
-            draft.set(null);
-            if (n > 0) void setTsx(target(), convert(n));
+            hand.move(n);
+            hand.release(n > 0 ? setTsx(target(), convert(n)) : Promise.resolve());
           }}
           label={label}
           testID={`camera-${props.node.id}-${label}`}

@@ -21,7 +21,7 @@ import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { Effect, Semaphore, type Scope } from 'effect';
 import type { PageWanted } from '../runtime/engine-pages.ts';
-import { engineBinary } from './engine-render.ts';
+import { engineBinary, engineMemoryArgs, ENGINE_MEMORY_UPGRADE } from './engine-render.ts';
 import { sourceFiles } from './engine-preview.ts';
 import { partReader } from './parts.ts';
 import { writePng } from './png-work.ts';
@@ -38,6 +38,7 @@ export type SessionStill = { frame: number; t: number; file: string; noGlyph?: s
 
 /** A running `moga-gpu --serve`: asked in order, answered in order. */
 type Engine = {
+  pool: string;
   ask(req: object, bytes?: Buffer): Effect.Effect<Answer, Error>;
   permit: Semaphore.Semaphore;
   loaded: Loaded | null;
@@ -57,8 +58,8 @@ const frame = (b: Buffer) => {
 
 class Retired extends Error {}
 
-function start(dir: string): Engine {
-  const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir], {
+function start(dir: string, memory: string[]): Engine {
+  const p: ChildProcessByStdio<Writable, Readable, Readable> = spawn(engineBinary(), ['--serve', '--media', dir, ...memory], {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const waiting: ((a: Answer | Error) => void)[] = [];
@@ -73,6 +74,7 @@ function start(dir: string): Engine {
   };
   hold(false);
   const engine: Engine = {
+    pool: memory[1]!,
     permit: Semaphore.makeUnsafe(1),
     loaded: null,
     retired: false,
@@ -130,7 +132,12 @@ const engineOf = (dir: string) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       let e = kept.get(dir);
-      if (!e) kept.set(dir, (e = start(dir)));
+      const memory = engineMemoryArgs();
+      if (e && !e.users && e.pool !== memory[1]) {
+        letGoOfEngine(dir);
+        e = undefined;
+      }
+      if (!e) kept.set(dir, (e = start(dir, memory)));
       clearTimeout(e.idle);
       e.users++;
       return e;
@@ -173,6 +180,10 @@ const load = (e: Engine, dir: string, rel: string) =>
     if (e.loaded?.key === key) return e.loaded;
     e.loaded = null;
     const checked = yield* fail(`load ${rel}`, yield* e.ask({ op: 'load', entry: src.entry, files: src.files }));
+    if (checked.json.memoryProtocol !== 1) {
+      e.close();
+      return yield* Effect.fail(new Error(ENGINE_MEMORY_UPGRADE));
+    }
     const diagnostics = (checked.json.diagnostics ?? []) as { severity: string; line: number; column: number; message: string }[];
     const errors = diagnostics.filter((d) => d.severity === 'error');
     if (errors.length)

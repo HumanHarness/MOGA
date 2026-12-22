@@ -46,7 +46,7 @@ use crate::memory::{Charge, Class, Ledger};
 pub const HEADROOM: u64 = 8;
 
 /// What a kept frame's content key covers beyond the frame: raise it when the same frame would draw differently.
-const KEY_VERSION: &str = "moga-frame-cache-1";
+const KEY_VERSION: &str = "moga-frame-cache-2";
 
 /// Compositions shown before whose places are kept ([`FrameCache::set_edit`]): a run of undos, or solo and hide
 /// turned on and off, finds them. Each holds one key per place found (a few dozen bytes a frame).
@@ -170,6 +170,12 @@ pub struct FrameCache {
     disk: Option<disk::Disk>,
 }
 
+/// The most a cache fills its ledger to: [`HEADROOM`] short of the budget.
+fn limit(ledger: &Ledger) -> u64 {
+    let budget = ledger.budget();
+    budget - budget / HEADROOM
+}
+
 impl FrameCache {
     pub fn new(ledger: Arc<Ledger>) -> Self {
         Self {
@@ -252,6 +258,45 @@ impl FrameCache {
             d.advance(film, last);
         }
         self.window = Some((film, last));
+        self.look();
+    }
+
+    /// Tells the disk tier what [`FrameCache::room`] would let go of for a frame read.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn look(&mut self) {
+        let window = self.window;
+        if let Some(d) = &mut self.disk {
+            d.gives = self
+                .kept
+                .values()
+                .filter(|k| {
+                    disk::Disk::takes(k.texture.format())
+                        && !window
+                            .is_some_and(|(a, b)| k.film.is_some_and(|f| (a..=b).contains(&f)))
+                        || self.full.is_none() && k.edit != self.edit
+                })
+                .map(|k| k.charge.bytes())
+                .sum();
+        }
+    }
+
+    /// Gives back what frames read and not yet shown hold while the ledger is past its budget, for a host that draws
+    /// nothing now. A paused view reads them again once there is room.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn give_back_reads(&mut self) {
+        let Some(d) = &mut self.disk else {
+            return;
+        };
+        if !self.ledger.over() {
+            return;
+        }
+        for l in d.take_loaded() {
+            if l.px.is_some() && l.place.is_some() {
+                d.stats.yielded += 1;
+                d.retry_paused(l);
+            }
+        }
+        d.dispatch();
     }
 
     /// Only simple frames have a reliable CPU redraw estimate. Draws with media
@@ -303,26 +348,29 @@ impl FrameCache {
         self.reuse_cost.is_some_and(|reuse| cost < reuse)
     }
 
-    /// Give a resident frame skipped under backpressure one more turn per idle tick.
+    /// Gives a resident frame whose write was put off one more turn, and answers when to come back if nothing else
+    /// draws. None with writes still put off: the cache wakes the host ([`FrameCache::pause_reads`]) once one can go.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn maintain(&mut self, gpu: &Renderer) -> bool {
+    pub fn maintain(&mut self, gpu: &Renderer) -> Option<std::time::Duration> {
         let Some(d) = &mut self.disk else {
-            return false;
+            return None;
         };
         d.settle();
-        if let Some(key) = d.retry.iter().next().copied() {
-            if let Some(k) = self.kept.get(&key) {
-                if disk::Disk::write_bytes(k.texture.width(), k.texture.height())
-                    > self.ledger.budget()
-                {
-                    return false;
-                }
-                d.keep(gpu, key, &k.texture);
-            } else {
-                d.retry.remove(&key);
-            }
+        if d.write_waits() {
+            return None;
         }
-        !d.retry.is_empty() && !d.wakes_for_reads()
+        while let Some(key) = d.retry.iter().next().copied() {
+            let Some(k) = self.kept.get(&key) else {
+                d.retry.remove(&key);
+                continue;
+            };
+            d.keep(gpu, key, &k.texture);
+            if d.retry.contains(&key) {
+                return d.rest(k.texture.width(), k.texture.height());
+            }
+            break;
+        }
+        (!d.retry.is_empty()).then_some(disk::WRITE_AGAIN)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -368,6 +416,7 @@ impl FrameCache {
     /// Takes in the frames read from disk since the last call, where there is room for them and the composition
     /// still stands as it did when they were asked for. A host calls it once a frame, before it shows one.
     pub fn tend(&mut self, gpu: &Renderer) {
+        self.look();
         let Some(d) = &mut self.disk else {
             return;
         };
@@ -411,7 +460,10 @@ impl FrameCache {
                 continue;
             }
             if !self.room(bytes, l.size, true, credit) {
-                self.disk.as_mut().unwrap().stats.yielded += 1;
+                // the budget fell, or a frame drawn took the room, while it was read
+                let d = self.disk.as_mut().unwrap();
+                d.stats.yielded += 1;
+                d.retry_paused(l);
                 continue;
             }
             let texture = new_texture(gpu, width, height, format);
@@ -444,6 +496,7 @@ impl FrameCache {
                 },
             );
         }
+        self.look();
         self.disk.as_mut().unwrap().dispatch();
     }
 
@@ -750,10 +803,8 @@ impl FrameCache {
             .saturating_mul(u64::from(format.block_copy_size(None).unwrap_or(4)))
     }
 
-    /// The most the cache fills the ledger to: [`HEADROOM`] short of its budget.
     fn limit(&self) -> u64 {
-        let budget = self.ledger.budget();
-        budget - budget / HEADROOM
+        limit(&self.ledger)
     }
 
     /// Makes room for a frame of `bytes` in a view of `size` by letting go of frames that will not be shown again as

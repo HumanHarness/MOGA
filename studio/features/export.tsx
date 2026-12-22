@@ -415,8 +415,9 @@ async function runEntry(e: Entry): Promise<Entry> {
       p({ done: j.done, total: j.total });
     }
     if (j.status !== 'done') {
-      p({ status: j.status, error: j.error });
-      if (j.status === 'failed') failed(e, j.error);
+      const error = j.code ? errorWords(j) : j.error;
+      p({ status: j.status, error });
+      if (j.status === 'failed') failed(e, error);
     } else {
       // a finished render job holds what render answers: its video, or one a language
       const result = j.result as RenderedVideo[] | RenderedVideo | undefined;
@@ -436,8 +437,9 @@ async function runEntry(e: Entry): Promise<Entry> {
       afterRender(w, queue.of(w)(), e.key, out, patch);
     }
   } catch (err) {
-    p({ status: 'failed', error: (err as Error).message });
-    failed(e, (err as Error).message);
+    const error = errorWords(err);
+    p({ status: 'failed', error });
+    failed(e, error);
   }
   return (
     queue

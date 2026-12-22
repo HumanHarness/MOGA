@@ -10,16 +10,35 @@
 //!
 //! Frames are MOG2 files (crate::baked), `<dir>/<name>.rgba.z`, written on a thread of their own. Past the budget
 //! the frames used longest ago go first, down to four fifths of it, as the other caches of out/baked/ do.
+//!
+//! Drawing never waits for that thread: a frame is not kept when [`QUEUE`] others wait to be written or the memory
+//! account ([`crate::memory`]) has no room for its copies. It is drawn again the next time it is asked for.
 
 use super::{Got, Mode, OutsideRenderer, Request};
+use crate::memory::{Charge, Class, Ledger};
 use std::cell::LazyCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime};
 
-/// A frame to keep: its name, its pixels, and its width.
-type Keep = (String, Vec<u8>, u32, Option<crate::memory::Charge>);
+/// A frame to keep: its name, its pixels, its width, and what its copies take of the memory account.
+type Keep = (String, Vec<u8>, u32, Charge);
+
+/// What the writer is handed.
+enum Write {
+    Frame(Keep),
+    /// say whether every frame handed over since this was last asked is on disk
+    Saved(mpsc::Sender<bool>),
+}
+
+/// How long [`OutsideRenderer::saved`] waits for the writer: past it the frames are not said to be on disk, so a disk
+/// that hangs does not hold up the pages a preview asks for next.
+const SAVED: Duration = Duration::from_secs(2);
+
+/// Frames waiting for the writer, at most: enough for the pages of one frame, handed over together. The end of a run
+/// waits for no more than these and the one being written.
+const QUEUE: usize = 4;
 
 pub(crate) const SUFFIX: &str = ".rgba.z";
 /// Past its budget the folder drops to this share of it, so a long run does not drop a frame for every one it keeps.
@@ -32,8 +51,10 @@ pub struct Counts {
     pub kept: usize,
     /// asked of the renderer
     pub drawn: usize,
-    /// submitted to the writer (not a durable-write acknowledgement)
+    /// drawn and handed to the writer
     pub written: usize,
+    /// drawn and not kept: the writer was behind, or memory had no room for the copies
+    pub skipped: usize,
 }
 
 /// A frame drawn exactly, being copied back to be kept.
@@ -42,7 +63,7 @@ struct Copy {
     width: u32,
     height: u32,
     buffer: wgpu::Buffer,
-    charge: Option<crate::memory::Charge>,
+    charge: Charge,
 }
 
 /// A file of a page's folder, hashed: again only when its size or time changes.
@@ -72,10 +93,11 @@ pub struct Cached {
     copies: Vec<Copy>,
     /// whether a frame since the last pump was asked of the renderer: a frame whose pages were all kept waits for none
     asked: bool,
-    writer: Option<(mpsc::SyncSender<Keep>, std::thread::JoinHandle<()>)>,
+    writer: Option<(mpsc::SyncSender<Write>, std::thread::JoinHandle<()>)>,
     /// the device frames are drawn on: the copies back are waited for on it once a frame is done
     device: Option<wgpu::Device>,
     counts: std::rc::Rc<std::cell::Cell<Counts>>,
+    ledger: Arc<Ledger>,
 }
 
 impl Cached {
@@ -89,7 +111,7 @@ impl Cached {
     ) -> Result<Self, String> {
         let dir = dir.into();
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let (send, take) = mpsc::sync_channel::<Keep>(1);
+        let (send, take) = mpsc::sync_channel(QUEUE);
         let at = dir.clone();
         let writer = std::thread::Builder::new()
             .name("moga page frames".into())
@@ -109,6 +131,7 @@ impl Cached {
             writer: Some((send, writer)),
             device: None,
             counts: Default::default(),
+            ledger: Ledger::shared(),
         })
     }
 
@@ -266,7 +289,8 @@ impl Cached {
         true
     }
 
-    /// Starts copying `target` back, to be kept as `name` once the frame is done ([`OutsideRenderer::end_frame`]).
+    /// Starts copying `target` back, to be kept as `name` once the frame is done ([`OutsideRenderer::end_frame`]),
+    /// if memory has room for it.
     fn keep(
         &mut self,
         device: &wgpu::Device,
@@ -276,19 +300,13 @@ impl Cached {
     ) {
         let (width, height) = (target.width(), target.height());
         let padded = (width * 4).div_ceil(256) * 256;
-        // The native preview is best effort. Charge the padded map, CPU pixels and
-        // encoded output until the writer finishes, including the queued copy.
-        let charge = if self.preview_cache.is_some() {
-            let ledger = crate::memory::Ledger::shared();
-            let bytes = u64::from(padded) * u64::from(height) * 3;
-            let class = crate::memory::Class::Later;
-            if !ledger.room_for(class, bytes) {
-                return;
-            }
-            Some(ledger.charge(class, bytes))
-        } else {
-            None
-        };
+        // the mapped copy, its pixels and at worst as much encoded, until it is written
+        let bytes = u64::from(padded) * u64::from(height) * 3;
+        if !self.ledger.room_for(Class::Later, bytes) {
+            self.count(|c| c.skipped += 1);
+            return;
+        }
+        let charge = self.ledger.charge(Class::Later, bytes);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("moga-gpu page frame kept"),
             size: (padded * height) as u64,
@@ -344,17 +362,15 @@ impl Cached {
                 px.extend_from_slice(&data[y * padded..y * padded + row]);
             }
             drop(data);
-            if let Some((send, _)) = &self.writer {
-                let keep = (c.name, px, c.width, c.charge);
-                if self.preview_cache.is_some() {
-                    if send.try_send(keep).is_err() {
-                        continue;
-                    }
+            let keep = Write::Frame((c.name, px, c.width, c.charge));
+            let sent = (self.writer.as_ref()).is_some_and(|(send, _)| send.try_send(keep).is_ok());
+            self.count(|c| {
+                if sent {
+                    c.written += 1;
                 } else {
-                    let _ = send.send(keep);
+                    c.skipped += 1;
                 }
-            }
-            self.count(|c| c.written += 1);
+            });
         }
     }
 }
@@ -441,6 +457,12 @@ impl OutsideRenderer for Cached {
         self.asked = false;
     }
 
+    fn saved(&mut self) -> bool {
+        let (say, said) = mpsc::channel();
+        (self.writer.as_ref()).is_some_and(|(send, _)| send.try_send(Write::Saved(say)).is_ok())
+            && said.recv_timeout(SAVED).unwrap_or(false)
+    }
+
     fn finish_writes(&mut self) {
         if let Some((send, writer)) = self.writer.take() {
             drop(send);
@@ -469,9 +491,17 @@ impl Drop for Cached {
 
 /// The writer's thread: each frame as MOG2, written to a part file and renamed (a reader never sees half of one),
 /// then the folder brought within `budget`.
-fn write_frames(dir: &Path, budget: u64, take: mpsc::Receiver<Keep>) {
+fn write_frames(dir: &Path, budget: u64, take: mpsc::Receiver<Write>) {
     let mut bytes = folder_bytes(dir);
-    while let Ok((name, px, width, _charge)) = take.recv() {
+    let mut saved = true;
+    while let Ok(write) = take.recv() {
+        let (name, px, width, _charge) = match write {
+            Write::Frame(keep) => keep,
+            Write::Saved(say) => {
+                let _ = say.send(std::mem::replace(&mut saved, true));
+                continue;
+            }
+        };
         let file = format!("{name}{SUFFIX}");
         let path = dir.join(&file);
         if path.exists() {
@@ -481,6 +511,7 @@ fn write_frames(dir: &Path, budget: u64, take: mpsc::Receiver<Keep>) {
         let part = dir.join(format!("{file}.{}.part", std::process::id()));
         if std::fs::write(&part, &data).is_err() || std::fs::rename(&part, &path).is_err() {
             let _ = std::fs::remove_file(&part);
+            saved = false;
             continue;
         }
         bytes += data.len() as u64;
@@ -593,6 +624,7 @@ mod tests {
             writer: None,
             device: None,
             counts: Default::default(),
+            ledger: Arc::default(),
         };
         c.keep(device, queue, String::new(), t);
         let copy = c.copies.pop().unwrap();
@@ -625,6 +657,13 @@ mod tests {
         })
     }
 
+    /// Until every frame handed over is on disk: its memory is given back only then.
+    fn written(cache: &Cached) {
+        while cache.ledger.held(Class::Later) > 0 {
+            std::thread::yield_now();
+        }
+    }
+
     #[test]
     fn page_texture_monkey_releases_each_batch_and_reuses_a_second_ask() {
         let instance = wgpu::Instance::default();
@@ -640,6 +679,7 @@ mod tests {
             1 << 30,
         )
         .unwrap();
+        cache.ledger = Arc::default();
         let mut seed = 0x12ce_f00du32;
         let mut random = || {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -689,6 +729,7 @@ mod tests {
                 assert_eq!(cache.counts().get(), before, "second ask at step {step}");
             }
             cache.end_frame();
+            written(&cache);
             assert!(cache.holds.is_empty(), "retained textures at step {step}");
             for (target, _, frame) in batch {
                 assert_eq!(read_back(&device, &queue, &target)[0], frame as u8);
@@ -764,7 +805,8 @@ mod tests {
             Counts {
                 kept: 0,
                 drawn: 2,
-                written: 2
+                written: 2,
+                skipped: 0
             }
         );
         // the same export again draws none, and shows the same pixels; a preview takes the export's frames too
@@ -855,6 +897,127 @@ mod tests {
         assert_ne!(native(true).1.as_deref(), Some(exact.as_str()));
         std::fs::write(project.join("pages/box/box.css"), "p{color:red}").unwrap();
         assert_eq!(native(true).0.kept, 1);
+        let _ = std::fs::remove_dir_all(&project);
+    }
+
+    /// The writer held up from the start: every frame is still drawn, none waits, and what is held stays bounded, by
+    /// the queue and by the memory account.
+    #[test]
+    fn a_blocked_writer_neither_holds_up_an_export_nor_changes_its_picture() {
+        let instance = wgpu::Instance::default();
+        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        };
+        let project = tempdir("blocked");
+        let dir = project.join("out/baked/pages");
+        // one 40x20 frame: rows padded to 256 bytes, three copies
+        let one = 256 * 20 * 3;
+        for (budget, kept) in [(1 << 30, QUEUE), (one * 2 + 1, 2)] {
+            let mut cache = Cached::new(
+                || Ok(Box::new(Flat(Default::default()))),
+                &project,
+                &dir,
+                1 << 30,
+            )
+            .unwrap();
+            cache.finish_writes();
+            // nothing is taken from the queue until the export is over
+            let (send, take) = mpsc::sync_channel(QUEUE);
+            let (go, wait) = mpsc::channel::<()>();
+            let at = dir.clone();
+            let writer = std::thread::spawn(move || {
+                let _ = wait.recv();
+                write_frames(&at, 1 << 30, take);
+            });
+            cache.writer = Some((send, writer));
+            cache.ledger = Arc::new(Ledger::new(budget));
+            let request = |frame: u32| Request {
+                src: "pages/box/index.html",
+                t: f64::from(frame) / 30.0,
+                fps: 30.0,
+                css: [20, 10],
+                scale: 2.0,
+                params: &[],
+                duration: 2.0,
+                mode: Mode::Export,
+            };
+            for frame in 0..30 {
+                let target = texture(&device, 40, 20);
+                assert_eq!(
+                    cache.frame(&device, &queue, &request(frame), &target),
+                    Ok(Got::Fresh)
+                );
+                cache.end_frame();
+                let want: Vec<u8> = (0..40 * 20)
+                    .flat_map(|i| [frame as u8, (i % 251) as u8, 7, 255])
+                    .collect();
+                assert_eq!(read_back(&device, &queue, &target), want, "frame {frame}");
+            }
+            assert_eq!(
+                cache.counts().get(),
+                Counts {
+                    kept: 0,
+                    drawn: 30,
+                    written: kept,
+                    skipped: 30 - kept
+                }
+            );
+            // the writer has not said they are on disk
+            assert!(kept < QUEUE || !cache.saved());
+            // the frame being handed over is counted before the queue turns it away
+            assert!(cache.ledger.peak() <= budget.min(one * (QUEUE as u64 + 1)));
+            go.send(()).unwrap();
+            cache.finish_writes();
+            assert_eq!(cache.ledger.used(), 0);
+            assert_eq!(frames(&dir).len(), kept);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&project);
+    }
+
+    #[test]
+    fn a_frame_the_disk_refuses_is_not_said_to_be_saved() {
+        let instance = wgpu::Instance::default();
+        let Ok((_, device, queue)) = pollster::block_on(crate::gpu::device(&instance, None)) else {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        };
+        let project = tempdir("refused");
+        let dir = project.join("out/baked/pages");
+        let mut cache = Cached::new(
+            || Ok(Box::new(Flat(Default::default()))),
+            &project,
+            &dir,
+            1 << 30,
+        )
+        .unwrap();
+        let mut draw = |frame: u32| {
+            let target = texture(&device, 40, 20);
+            let request = Request {
+                src: "pages/box/index.html",
+                t: f64::from(frame) / 30.0,
+                fps: 30.0,
+                css: [20, 10],
+                scale: 2.0,
+                params: &[],
+                duration: 2.0,
+                mode: Mode::Export,
+            };
+            assert_eq!(
+                cache.frame(&device, &queue, &request, &target),
+                Ok(Got::Fresh)
+            );
+            cache.end_frame();
+            cache.saved()
+        };
+        assert!(draw(0));
+        // the folder is gone: nothing can be written
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!draw(1));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(draw(1), "drawn and written once the folder is back");
+        drop(cache);
         let _ = std::fs::remove_dir_all(&project);
     }
 
