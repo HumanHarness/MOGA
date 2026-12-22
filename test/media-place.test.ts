@@ -63,7 +63,7 @@ test('a device short of free memory still runs one', async (t) => {
   );
   t.after(() => (free.mock.restore(), info.mock.restore()));
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 5000 });
-  assert.equal(holdMemory(0.1), undefined);
+  assert.equal(holdMemory(0.1, { ask: false }), undefined);
   // left by a process that crashed: nothing scans the claims for it when memory is short
   fs.mkdirSync(ledger(), { recursive: true });
   fs.writeFileSync(path.join(ledger(), `${2 ** 22 + 7}.512.d-${crypto.randomUUID()}.claim`), '');

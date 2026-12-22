@@ -281,7 +281,7 @@ class SpeechProcess {
   /** Keeps the process a while for another file, as memory anything else may have back. */
   private keep() {
     if (!this.alive) return;
-    this.letGo = kept ? undefined : holdMemory(SPEECH_GIB, { class: 'later', giveBack: this.stop });
+    this.letGo = kept ? undefined : holdMemory(SPEECH_GIB, { class: 'later', giveBack: this.stop, ask: false });
     if (!this.letGo) return this.stop();
     keepOne(this);
     this.hold(false);

@@ -14,7 +14,20 @@
 //   from a small reserve past the pool rather than refused. A process borrows for the children it starts: their memory
 //   is its own holding.
 import { availableGiB, COST, MIB_PER_GIB, NOW_RESERVE_GIB, memoryBudget, reserveGiB, UI_GIB, type PageKind } from './memory.ts';
-import { claimMiB, countedMiB, holdingNow, others, othersMiB, reserveChild, reservedMiB, reservePlace } from './memory-ledger.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  claimMiB,
+  countedMiB,
+  grantedMiB,
+  holdingNow,
+  others,
+  othersMiB,
+  reserveChild,
+  reservedMiB,
+  reservePlace,
+  wantBriefly,
+  wantMemory,
+} from './memory-ledger.ts';
 
 const mib = (gib: number) => Math.max(0, Math.round(gib * MIB_PER_GIB));
 
@@ -34,6 +47,29 @@ function tryTake(n: number, budget = memoryBudget()) {
     withdraw();
     hold(-n);
   };
+}
+
+/** What the Studio's window makes room for while another process waits (engine/src/memory/device/admission.rs LANDING):
+ * waiting for more is waiting for nothing. */
+const landingMiB = () => Math.min(2048, mib(memoryBudget()) / 4);
+const ROOM_MS = 1500;
+/** Waits a moment for `cost` GiB, or as much of it as the window gives back, before a job that decides once how many
+ * pages it draws with. It takes nothing and refuses nothing: a job goes on with what there is. */
+export async function askForRoom(cost: number, signal?: AbortSignal): Promise<void> {
+  const need = Math.min(mib(cost), landingMiB());
+  // only for what another process holds for later: a job's own memory comes back when that job ends
+  const short = () => {
+    const granted = grantedMiB();
+    return mib(memoryBudget() - UI_GIB) - held - reservedMiB() - granted < need && granted > countedMiB(others());
+  };
+  if (!short()) return;
+  const until = Date.now() + ROOM_MS;
+  const enough = wantMemory();
+  try {
+    while (short() && Date.now() < until) await sleep(50, undefined, { signal });
+  } finally {
+    enough();
+  }
 }
 
 /** Priority classes, most pressing first (docs/decisions/resources.md#classes). */
@@ -71,8 +107,10 @@ export function keepForLater(cost: number, giveBack: () => void): () => void {
  * `class` says how pressing it is (default `asked`), and `giveBack` how it lets go when a more pressing borrowing needs
  * the room (it then calls the release it was given). Answers the release, or undefined when there is no room now:
  * lower classes that can give back have been asked to, so a later try may succeed. A `now` borrowing past the pool
- * takes from NOW_RESERVE_GIB instead. */
-export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: () => void } = {}): (() => void) | undefined {
+ * takes from NOW_RESERVE_GIB instead. A refusal also tells the device's other processes for a few seconds, so what they
+ * keep for later is gone when the caller tries again; `ask: false` for a borrowing that has another way on, or is
+ * itself only kept in case. */
+export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: () => void; ask?: boolean } = {}): (() => void) | undefined {
   const cls = o.class ?? 'asked';
   const n = mib(cost);
   const free = availableGiB();
@@ -81,7 +119,10 @@ export function holdMemory(cost: number, o: { class?: MemoryClass; giveBack?: ()
   let emergency: (() => void) | undefined;
   if (!fromPool) {
     askBack(cls, n);
-    if (cls !== 'now' || beyond + n > mib(NOW_RESERVE_GIB)) return;
+    if (cls !== 'now' || beyond + n > mib(NOW_RESERVE_GIB)) {
+      if (cls !== 'upkeep' && o.ask !== false) wantBriefly();
+      return;
+    }
     beyond += n;
     emergency = reserveChild(n);
   }

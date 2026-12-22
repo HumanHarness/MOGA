@@ -112,9 +112,55 @@ pub struct LayerStats {
     pub bytes: u64,
 }
 
+/// The layers kept, by name.
+type Shelf = Mutex<HashMap<u128, Kept>>;
+
+fn open(shelf: &Shelf) -> std::sync::MutexGuard<'_, HashMap<u128, Kept>> {
+    shelf.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Lets a renderer's kept layers go from another thread, while nothing is painted or drawn with them: a preview in a
+/// hidden window draws nothing, and another process may wait for their memory.
+pub struct LayerShed {
+    kept: Arc<Shelf>,
+    keys: Arc<KeptKeys>,
+    ledger: Arc<Ledger>,
+}
+
+impl LayerShed {
+    /// As a frame does once drawn: the least recently drawn first, while the ledger holds more than it is filled to, and
+    /// never the last frame's, which may be drawn again as it was painted.
+    pub fn give_back(&self) {
+        let mut kept = open(&self.kept);
+        if let Some(last) = kept.values().map(|k| k.drawn).max() {
+            shed(&mut kept, &self.keys, &self.ledger, last);
+        }
+    }
+}
+
+/// How many layers went.
+fn shed(kept: &mut HashMap<u128, Kept>, keys: &KeptKeys, ledger: &Ledger, frame: u64) -> u64 {
+    let limit = limit(ledger);
+    let mut gone = 0;
+    while ledger.used() > limit {
+        let Some(key) = kept
+            .iter()
+            .filter(|(_, k)| k.drawn != frame)
+            .min_by_key(|(_, k)| k.drawn)
+            .map(|(key, _)| *key)
+        else {
+            break;
+        };
+        kept.remove(&key);
+        keys.set(key, false);
+        gone += 1;
+    }
+    gone
+}
+
 /// The layers a renderer keeps.
 pub(crate) struct Layers {
-    kept: HashMap<u128, Kept>,
+    kept: Arc<Shelf>,
     pub keys: Arc<KeptKeys>,
     ledger: Arc<Ledger>,
     /// the room steady elements' items take, handed to the thread that samples by [`crate::Painter::draws_with`]
@@ -126,7 +172,7 @@ impl Layers {
     pub fn new(ledger: Arc<Ledger>) -> Self {
         Self {
             steady: Arc::new(SteadyRoom(ledger.clone())),
-            kept: HashMap::new(),
+            kept: Arc::default(),
             keys: Arc::default(),
             ledger,
             stats: LayerStats::default(),
@@ -139,27 +185,38 @@ impl Layers {
         self.ledger = ledger;
     }
 
-    pub fn get(&self, key: u128) -> Option<&Kept> {
-        self.kept.get(&key)
+    /// What lets these layers go from another thread.
+    pub fn shed(&self) -> LayerShed {
+        LayerShed {
+            kept: self.kept.clone(),
+            keys: self.keys.clone(),
+            ledger: self.ledger.clone(),
+        }
+    }
+
+    /// The layers kept, held still while a frame is drawn from them.
+    pub fn open(&self) -> std::sync::MutexGuard<'_, HashMap<u128, Kept>> {
+        open(&self.kept)
     }
 
     pub fn has(&self, key: u128) -> bool {
-        self.kept.contains_key(&key)
+        self.open().contains_key(&key)
     }
 
-    /// Marks `key` drawn in `frame`; its kept layer, if there is one.
-    pub fn touch(&mut self, key: u128, frame: u64) -> Option<&Kept> {
-        let k = self.kept.get_mut(&key)?;
+    /// Marks `key` drawn in `frame`; its kept layer's size, origin and area, if there is one.
+    pub fn touch(&mut self, key: u128, frame: u64) -> Option<([u32; 2], [f32; 2], [f32; 4])> {
+        let mut kept = open(&self.kept);
+        let k = kept.get_mut(&key)?;
         k.drawn = frame;
         self.stats.reused += 1;
-        Some(k)
+        Some((k.size, k.origin, k.area))
     }
 
     /// Whether a layer of `bytes` would find room in `frame`: what the frame cache and everything above it leave,
     /// counting the layers not drawn in it as room ([`Layers::give_way`] lets them go once it is drawn).
     pub fn room(&self, bytes: u64, frame: u64) -> bool {
         let spare: u64 = self
-            .kept
+            .open()
             .values()
             .filter(|k| k.drawn != frame)
             .map(|k| self::bytes(k.size))
@@ -178,7 +235,7 @@ impl Layers {
         frame: u64,
     ) {
         let charge = self.ledger.charge(Class::Layers, bytes(size));
-        self.kept.insert(
+        self.open().insert(
             key,
             Kept {
                 surface,
@@ -196,33 +253,17 @@ impl Layers {
     /// Gives back, least recently drawn first, while the ledger holds more than the frame cache fills it to; never a
     /// layer drawn in `frame` (it would be drawn again by the next).
     pub fn give_way(&mut self, frame: u64) {
-        let limit = limit(&self.ledger);
-        while self.ledger.used() > limit {
-            let Some(&key) = self
-                .kept
-                .iter()
-                .filter(|(_, k)| k.drawn != frame)
-                .min_by_key(|(_, k)| k.drawn)
-                .map(|(key, _)| key)
-            else {
-                break;
-            };
-            self.evict(key);
-        }
-        self.stats.layers = self.kept.len();
+        let mut kept = open(&self.kept);
+        self.stats.evicted += shed(&mut kept, &self.keys, &self.ledger, frame);
+        self.stats.layers = kept.len();
         self.stats.bytes = self.ledger.held(Class::Layers);
-    }
-
-    fn evict(&mut self, key: u128) {
-        self.kept.remove(&key);
-        self.keys.set(key, false);
-        self.stats.evicted += 1;
     }
 
     /// Lets go of every kept layer.
     pub fn clear(&mut self) {
-        for key in self.kept.keys().copied().collect::<Vec<_>>() {
-            self.evict(key);
+        for (key, _) in open(&self.kept).drain() {
+            self.keys.set(key, false);
+            self.stats.evicted += 1;
         }
     }
 }

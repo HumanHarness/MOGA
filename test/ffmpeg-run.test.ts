@@ -144,11 +144,15 @@ test('a stream that fails says so after what it gave', async () => {
   assert.equal(Buffer.concat(got).toString(), 'partial');
 });
 
-test.afterEach(() => {
+test.afterEach(async () => {
   assert.equal(reservedMiB(), 0);
   assert.equal(poolState().held, 0);
   const ledger = path.join(home(), 'memory');
-  if (fs.existsSync(ledger)) assert.deepEqual(fs.readdirSync(ledger), []);
+  if (!fs.existsSync(ledger)) return;
+  // a refused borrower says for a few seconds that it waits (`wantBriefly`)
+  const end = Date.now() + 5000;
+  while (fs.readdirSync(ledger).some((n) => n.endsWith('.want')) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(fs.readdirSync(ledger), []);
 });
 
 test('independent calls overlap a prepaid decoder and release on close or failed start', async () => {

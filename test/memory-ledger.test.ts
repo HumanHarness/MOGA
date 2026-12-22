@@ -67,6 +67,23 @@ test("another process's holding shrinks this process's pool, and stale live owne
   a.release();
 });
 
+test('a request of a process that died goes, and a live one stays', async () => {
+  const b = another();
+  fs.mkdirSync(dir(), { recursive: true });
+  const live = path.join(dir(), `${b.pid}.want`);
+  try {
+    fs.writeFileSync(live, '');
+    forgetOthers();
+    others();
+    assert.ok(fs.existsSync(live));
+  } finally {
+    await b.stop();
+  }
+  forgetOthers();
+  others();
+  assert.equal(fs.existsSync(live), false);
+});
+
 test("the Studio's window counts only past what every pool keeps for it, and nobody's later holding counts", () => {
   const at = Date.now();
   const h = (what: string, mib: number, later?: number) => ({ pid: 1, mib, what, at, ...(later === undefined ? {} : { later }) });

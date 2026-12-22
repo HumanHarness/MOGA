@@ -122,13 +122,19 @@ fn alive(pid: u32) -> bool {
     }
 }
 
-/// What a view does when its process holds more than the others leave it.
+/// How often a window looks whether another process waits for memory: a synchronous call there waits two seconds.
+const LOOK: Duration = Duration::from_millis(250);
+/// How soon it reads again while it owes a grant, once what it covered is given back.
+const SOON: Duration = Duration::from_millis(100);
+
+/// What a view does when its process holds more than the others leave it: it lets go of what it keeps for later, and
+/// polls its device so that the memory is free before the grant is.
 pub type Shed = dyn Fn() + Send + Sync;
 static SHED: Mutex<Vec<Weak<Shed>>> = Mutex::new(Vec::new());
 
-/// Has `shed` called, from the account's thread, while this process's shared ledger is over its budget: a preview at
-/// rest draws nothing, so its cache would never look, and a job elsewhere would wait on frames nobody is watching. It
-/// is called for as long as the caller keeps it.
+/// Has `shed` called, from the account's thread, while this process owes some of its grant: a preview at rest or in a
+/// hidden window draws nothing, so its cache would never look, and a job elsewhere would wait on frames nobody is
+/// watching. It must not wait for a draw. It is called for as long as the caller keeps it.
 pub fn on_over(shed: &Arc<Shed>) {
     let mut all = SHED.lock().unwrap_or_else(|e| e.into_inner());
     all.retain(|s| s.strong_count() > 0);
@@ -276,12 +282,22 @@ fn run(
 ) {
     let pid = std::process::id();
     let file = dir.join(format!("{pid}.json"));
+    let want = dir.join(format!("{pid}.want"));
+    let mut wants = false;
     let mut said: Option<Holding> = None;
     loop {
         let now = now_ms();
         grants.refresh(ledger, dir, shared.budget.load(Ordering::Relaxed), window);
-        if window.is_none() && ledger.over() {
+        if window.is_none() && (grants.owes() || ledger.over()) {
             shed();
+        }
+        if grants.short() != wants {
+            // written first, so the window sees it while this waits
+            wants = if wants {
+                std::fs::remove_file(&want).is_err() && want.exists()
+            } else {
+                std::fs::write(&want, []).is_ok()
+            };
         }
         let mib = ledger.used().div_ceil(MIB);
         let later = (ledger.held(Class::Later) + ledger.held(Class::Upkeep)) / MIB;
@@ -304,10 +320,17 @@ fn run(
         if due && write(dir, &file, &holding).is_ok() {
             said = Some(holding);
         }
+        let every = if grants.owes() {
+            SOON
+        } else if wants || (window.is_none() && ledger.budget() > DEFAULT_BUDGET) {
+            LOOK
+        } else {
+            EVERY
+        };
         let stop = shared.stop.lock().unwrap_or_else(|e| e.into_inner());
         let (stop, _) = shared
             .wake
-            .wait_timeout_while(stop, EVERY, |s| !*s)
+            .wait_timeout_while(stop, every, |s| !*s)
             .unwrap_or_else(|e| e.into_inner());
         if *stop {
             break;
@@ -315,6 +338,9 @@ fn run(
     }
     ledger.set_budget(0);
     let _ = std::fs::remove_file(&file);
+    if wants {
+        let _ = std::fs::remove_file(&want);
+    }
 }
 
 /// Writes `holding` whole: to a file of its own beside it, then renamed over it, so a reader never sees half.
@@ -383,9 +409,35 @@ mod tests {
         }
     }
 
+    /// Another live process: this test's parent, or where that cannot be named a child that ends with the guard.
+    struct Other(u32, Option<std::process::Child>);
+    impl Other {
+        fn new() -> Self {
+            #[cfg(unix)]
+            return Self(std::os::unix::process::parent_id(), None);
+            #[cfg(not(unix))]
+            {
+                let child = std::process::Command::new("cmd")
+                    .args(["/c", "pause"])
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap();
+                Self(child.id(), Some(child))
+            }
+        }
+    }
+    impl Drop for Other {
+        fn drop(&mut self) {
+            if let Some(child) = &mut self.1 {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
     #[test]
-    #[cfg(unix)]
-    fn a_filling_frame_cache_pushes_the_window_past_its_first_gib_and_leaves_room_for_a_job() {
+    fn a_filling_frame_cache_takes_the_whole_window_and_leaves_room_while_a_job_waits() {
         const GIB: u64 = 1024 * MIB;
         let home = temp();
         let dir = home.join("memory");
@@ -405,21 +457,51 @@ mod tests {
             tick(&ledger, &mut frames);
         }
         let full = ledger.used();
-        assert!(full > 11 * GIB, "the cache stopped at {} MiB", full / MIB);
+        assert!(
+            full > pool - pool / 8 - 64 * MIB,
+            "the cache stopped at {} MiB",
+            full / MIB
+        );
+        // another process waits for memory
+        let other = Other::new();
+        let want = dir.join(format!("{}.want", other.0));
+        std::fs::write(&want, []).unwrap();
+        for _ in 0..3 {
+            tick(&ledger, &mut frames);
+        }
         assert!(
             tick(&ledger, &mut frames) <= pool - 2 * GIB,
-            "a job finds room at once"
+            "a job finds room"
         );
-        // another process holds 6 GiB: the cache sheds, and the claims go with it
-        let other = std::os::unix::process::parent_id();
-        let claim = dir.join(format!("{other}.6144.abc.claim"));
+        // it takes 6 GiB: the cache sheds as much, and the room is there again for its next step
+        let claim = dir.join(format!("{}.6144.abc.claim", other.0));
         std::fs::write(&claim, []).unwrap();
+        std::fs::remove_file(&want).unwrap();
+        let held = ledger.used();
+        for _ in 0..2 {
+            // the frames go in the first, and the GPU may still be reading them at the second
+            assert!(
+                tick(&ledger, &mut frames) >= held,
+                "a grant went with its frames"
+            );
+        }
         for _ in 0..4 {
             tick(&ledger, &mut frames);
         }
         assert!(tick(&ledger, &mut frames) <= pool - 8 * GIB);
         // and it fills again once that process is done
         std::fs::remove_file(&claim).unwrap();
+        for _ in 0..8 {
+            tick(&ledger, &mut frames);
+        }
+        assert!(ledger.used() < full, "the room stays a little while");
+        drop(tick);
+        grants.nobody_asked();
+        let mut tick = |ledger: &Arc<Ledger>, frames: &mut Vec<_>| {
+            grants.refresh(ledger, &dir, pool, None);
+            fill(ledger, frames);
+            grants.total()
+        };
         for _ in 0..8 {
             tick(&ledger, &mut frames);
         }
@@ -492,8 +574,163 @@ mod tests {
         assert_eq!(grants.total(), DEFAULT_BUDGET);
     }
 
+    /// What plays is not let go, so the grant that covers its last bytes cannot go whole.
     #[test]
-    #[cfg(unix)]
+    fn a_grant_half_in_use_goes_back_in_part() {
+        let home = temp();
+        let dir = home.join("memory");
+        let other = Other::new();
+        let ledger = Arc::new(Ledger::new(0));
+        let mut grants = Grants::default();
+        let mut playing = Vec::new();
+        for _ in 0..12 {
+            grants.refresh(&ledger, &dir, 4096 * MIB, None);
+            while ledger.used() < 2900 * MIB && ledger.used() + 100 * MIB <= ledger.budget() {
+                playing.push(ledger.charge(Class::Ahead, 100 * MIB));
+            }
+        }
+        assert_eq!((ledger.used(), grants.total()), (2900 * MIB, 4096 * MIB));
+        std::fs::write(dir.join(format!("{}.100.a.claim", other.0)), []).unwrap();
+        std::fs::write(dir.join(format!("{}.want", other.0)), []).unwrap();
+        for _ in 0..3 {
+            grants.refresh(&ledger, &dir, 4096 * MIB, None);
+        }
+        assert_eq!(grants.total(), (4096 - 100 - 1024) * MIB);
+        assert!(!grants.owes());
+        drop(grants);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_small_machine_always_leaves_room() {
+        let home = temp();
+        let dir = home.join("memory");
+        let pool = 2048 * MIB;
+        let ledger = Arc::new(Ledger::new(0));
+        let mut grants = Grants::default();
+        let mut frames = Vec::new();
+        for _ in 0..8 {
+            grants.refresh(&ledger, &dir, pool, None);
+            fill(&ledger, &mut frames);
+        }
+        assert_eq!(grants.total(), pool - 512 * MIB);
+        drop(grants);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn requests_jobs_and_budgets_in_any_order_never_share_a_byte_and_never_starve() {
+        const GIB: u64 = 1024 * MIB;
+        let home = temp();
+        let dir = home.join("memory");
+        let other = Other::new();
+        let mut seed = 2358u32;
+        let mut pick = move |n: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) % n
+        };
+        let ledger = Arc::new(Ledger::new(0));
+        let mut grants = Grants::default();
+        let mut frames = Vec::new();
+        let mut pool = 8 * GIB;
+        let want = dir.join(format!("{}.want", other.0));
+        let mut jobs: Vec<(PathBuf, u64)> = Vec::new();
+        // one request at a time, by how many refreshes it has waited
+        let mut waiting: Option<(u64, u32)> = None;
+        let (mut served, mut longest) = (0, 0);
+        for step in 0..4000 {
+            match pick(12) {
+                0..3 if waiting.is_none() && jobs.len() < 3 => {
+                    waiting = Some((256 * (1 + u64::from(pick(4))) * MIB, 0));
+                    std::fs::write(&want, []).unwrap();
+                }
+                // withdrawn, or its process died
+                3 if waiting.is_some() && pick(3) == 0 => {
+                    waiting = None;
+                    std::fs::remove_file(&want).unwrap();
+                }
+                4 | 5 if !jobs.is_empty() => {
+                    let (file, _) = jobs.swap_remove(pick(jobs.len() as u32) as usize);
+                    std::fs::remove_file(file).unwrap();
+                }
+                6 if pick(8) == 0 => pool = (5 + u64::from(pick(6))) * GIB,
+                7 if pick(8) == 0 => grants.nobody_asked(),
+                _ => {}
+            }
+            grants.refresh(&ledger, &dir, pool, None);
+            fill(&ledger, &mut frames);
+            assert!(ledger.used() <= grants.total(), "step {step}");
+            let held = |jobs: &[(PathBuf, u64)]| jobs.iter().map(|j| j.1).sum::<u64>();
+            if let Some((bytes, waited)) = &mut waiting {
+                // as claimMiB: published, then checked against every grant there is
+                if grants.total() + held(&jobs) + *bytes <= pool {
+                    let file = dir.join(format!("{}.{}.{step:x}.claim", other.0, *bytes / MIB));
+                    std::fs::write(&file, []).unwrap();
+                    std::fs::remove_file(&want).unwrap();
+                    jobs.push((file, *bytes));
+                    served += 1;
+                    longest = longest.max(*waited);
+                    waiting = None;
+                } else {
+                    // jobs that hold the pool themselves are waited for; the frames are not
+                    *waited = if held(&jobs) + *bytes + 2 * GIB <= pool {
+                        *waited + 1
+                    } else {
+                        0
+                    };
+                    assert!(*waited <= 5, "step {step}: a job starved beside frames");
+                }
+            }
+        }
+        assert!(served > 300, "{served}");
+        for (file, _) in jobs {
+            std::fs::remove_file(file).unwrap();
+        }
+        let _ = std::fs::remove_file(&want);
+        grants.nobody_asked();
+        for _ in 0..10 {
+            grants.refresh(&ledger, &dir, pool, None);
+            fill(&ledger, &mut frames);
+        }
+        assert_eq!(grants.total(), pool, "the cache has it all again");
+        println!("{served} jobs, at most {longest} refreshes");
+        frames.clear();
+        drop(grants);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn an_engine_without_its_least_grant_asks_until_it_has_it() {
+        let home = temp();
+        let dir = home.join("memory");
+        let other = Other::new();
+        let claim = dir.join(format!("{}.512.a-1.claim", other.0));
+        std::fs::write(&claim, []).unwrap();
+        let ledger = Arc::new(Ledger::new(0));
+        let want = dir.join(format!("{}.want", std::process::id()));
+        let soon = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while !done() {
+                assert!(std::time::Instant::now() < deadline, "{what}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let device = Device::start_account(ledger.clone(), &home, 512 * MIB, "engine", Some(0));
+        soon("it never asked", &|| want.exists());
+        assert_eq!(ledger.budget(), 0);
+        std::fs::remove_file(&claim).unwrap();
+        soon("it never got it", &|| ledger.budget() >= 128 * MIB);
+        soon("it asks on", &|| !want.exists());
+        std::fs::write(&claim, []).unwrap();
+        device.set_budget(0);
+        soon("it does not ask again", &|| want.exists());
+        drop(device);
+        assert!(!want.exists(), "a request outlived its process");
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn an_account_that_moves_while_it_is_read_keeps_the_grant() {
         let home = temp();
         let dir = home.join("memory");
@@ -503,9 +740,11 @@ mod tests {
         let had = ledger.budget();
         assert_eq!(had, DEFAULT_BUDGET);
         // a report listed and gone before it is read
-        let other = std::os::unix::process::parent_id();
+        let live = Other::new();
+        let other = live.0;
         let report = dir.join(format!("{other}.json"));
-        std::os::unix::fs::symlink(dir.join("gone"), &report).unwrap();
+        // a directory reads as an error on every platform, as a file gone or open elsewhere does
+        std::fs::create_dir(&report).unwrap();
         grants.refresh(&ledger, &dir, 8 * DEFAULT_BUDGET, None);
         assert_eq!(ledger.budget(), had);
         // it still cannot grow on what it cannot read
@@ -515,7 +754,7 @@ mod tests {
         // a smaller account still holds
         grants.refresh(&ledger, &dir, 128 * MIB, None);
         assert_eq!(ledger.budget(), 128 * MIB);
-        std::fs::remove_file(&report).unwrap();
+        std::fs::remove_dir(&report).unwrap();
         drop(_frames);
         // other processes borrowing and giving back all the while never read as a lost account
         let stop = std::sync::atomic::AtomicBool::new(false);

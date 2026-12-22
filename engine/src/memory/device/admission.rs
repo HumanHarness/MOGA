@@ -6,6 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 // sched: ahead via ledger
 const BLOCK: u64 = 64 * MIB;
@@ -14,11 +15,17 @@ const BLOCK: u64 = 64 * MIB;
 const GRANT: u64 = 4 * BLOCK;
 /// What the Node processes keep of the budget for the window already (`ops/memory.ts` `UI_GIB`).
 const UI: u64 = 1536 * MIB;
-/// What a window past [`UI`] leaves unclaimed: a video's encoder and three drawing pages, or a few engines. Its frames
-/// are kept for later, but a grant counts in full until it is unlinked, so without this a full cache would refuse
-/// every job. On a small machine it is a quarter of the budget: an encoder then lands beside the device's one emergency
-/// page (`ops/memory-ledger.ts` `reservePlace`), and a fixed 2 GiB would be half of an 8 GB machine's. Once a job takes the room, the window gives up as much of its own and the room is there again.
+/// What a window past [`UI`] leaves unclaimed while another process waits for memory (its `.want` file): a video's
+/// encoder and three drawing pages, or a few engines, and at most a quarter of the budget. Its frames are kept for
+/// later, but a grant counts in full until it is unlinked, so a full cache would refuse every job. Once a job takes the
+/// room, the window gives up as much of its own and the room is there again. With nobody waiting the cache has it all.
 const LANDING: u64 = 2048 * MIB;
+/// How long the room stays after the last process stopped waiting: a job's next step finds it, and the frames are not
+/// dropped and drawn again for each.
+const LINGER: Duration = Duration::from_secs(10);
+/// A budget this small (a 4 GB machine's) always leaves the room: its places past the pool (`ops/memory-ledger.ts`
+/// `reservePlace`) beside a full cache would plan more than the whole machine.
+const SMALL: u64 = 2048 * MIB;
 /// How often one refresh reads the account again because it moved while it was read.
 const RESCANS: usize = 8;
 
@@ -130,6 +137,28 @@ fn snapshot(dir: &Path, own: u32, pending: &[Claim]) -> io::Result<Vec<Holding>>
     Ok(all)
 }
 
+/// Whether another live process waits for memory (`wantMemory` in `ops/memory-ledger.ts`).
+fn wanted(dir: &Path, own: u32) -> bool {
+    let Ok(names) = fs::read_dir(dir) else {
+        return false;
+    };
+    names.flatten().any(|e| {
+        let name = e.file_name();
+        let Some(pid) = name.to_str().and_then(|n| n.strip_suffix(".want")) else {
+            return false;
+        };
+        match pid.parse::<u32>() {
+            Ok(pid) if pid == own => false,
+            Ok(pid) if alive(pid) => true,
+            Ok(_) => {
+                let _ = fs::remove_file(e.path());
+                false
+            }
+            Err(_) => false,
+        }
+    })
+}
+
 struct Claim {
     file: PathBuf,
     bytes: u64,
@@ -145,12 +174,23 @@ impl Drop for Claim {
 pub(super) struct Grants {
     claims: Vec<Claim>,
     total: u64,
+    /// when another process was last seen waiting
+    asked: Option<Instant>,
+    /// what was held at the refresh before this one
+    before: u64,
+    owes: bool,
+    short: bool,
 }
 
 impl Grants {
     #[cfg(test)]
     pub(super) fn total(&self) -> u64 {
         self.total
+    }
+
+    #[cfg(test)]
+    pub(super) fn nobody_asked(&mut self) {
+        self.asked = None;
     }
 
     pub(super) fn names(&self) -> Vec<String> {
@@ -160,7 +200,20 @@ impl Grants {
             .collect()
     }
 
+    /// More is granted than this process is to keep: it goes once what it covered is given back.
+    pub(super) fn owes(&self) -> bool {
+        self.owes
+    }
+
+    /// An engine without even its least grant: it waits for the window to make room.
+    pub(super) fn short(&self) -> bool {
+        self.short
+    }
+
     pub(super) fn refresh(&mut self, ledger: &Ledger, dir: &Path, pool: u64, window: Option<u64>) {
+        if window.is_none() && wanted(dir, std::process::id()) {
+            self.asked = Some(Instant::now());
+        }
         match self.resize(ledger, dir, pool, window) {
             Ok(()) => {}
             // Never quiet long enough to read. What is granted stays granted, and nothing is added.
@@ -168,6 +221,8 @@ impl Grants {
             // A disconnected account cannot authorize growth. The first frame can still proceed.
             Err(_) => ledger.set_budget(ledger.budget().min(pool).min(BLOCK).min(self.total)),
         }
+        self.before = ledger.used();
+        self.short = window.is_some() && ledger.budget() < 2 * BLOCK;
     }
 
     fn resize(
@@ -187,12 +242,17 @@ impl Grants {
             }
         }
         self.total = self.claims.iter().map(|c| c.bytes).sum();
+        let landing = if pool <= SMALL || self.asked.is_some_and(|at| at.elapsed() < LINGER) {
+            LANDING.min(pool / 4)
+        } else {
+            0
+        };
         let left = |pending: &[Claim]| {
             settled(dir, pid, pending).map(|all| {
                 let left = available(pool, window, &all) / MIB * MIB;
                 match window {
                     Some(_) => left,
-                    None => left.min(UI.max(left.saturating_sub(LANDING.min(pool / 4)))),
+                    None => left.min(UI.max(left.saturating_sub(landing))),
                 }
             })
         };
@@ -213,41 +273,57 @@ impl Grants {
             .max(floor)
             .min(left(&[])?.saturating_sub(extra));
         ledger.set_budget(target.min(self.total));
+        // A texture let go still takes its memory until the GPU has finished with it, so a grant stays until the
+        // refresh after the one that found its bytes gone ([`super::on_over`] polls the device in between).
+        let used = |ledger: &Ledger| ledger.used().max(self.before);
         while self.total > target {
             let last = self.claims.last().unwrap();
             let remaining = self.total - last.bytes;
-            if remaining < ledger.used() {
+            if remaining < used(ledger) {
                 break;
             }
             // A large idle grant may need replacing with a smaller one. Withdraw local
             // permission first, then publish the replacement like any competing request.
             ledger.set_budget(remaining.min(target));
-            if remaining < ledger.used() {
+            if remaining < used(ledger) {
                 break;
             }
             self.total = remaining;
             self.claims.pop();
         }
-        if target <= self.total {
-            return Ok(());
-        }
-        let bytes = (target - self.total).div_ceil(MIB) * MIB;
         static NEXT: AtomicU64 = AtomicU64::new(0);
         // Prefixes outside the UUID layout distinguish engine and window from Node claims.
         let tag = if window.is_some() { "e" } else { "a" };
-        let mut pending = Vec::new();
-        let mut rest = bytes;
-        while rest > 0 {
-            let bytes = rest.min(GRANT);
+        let publish = |bytes: u64| {
             let serial = NEXT.fetch_add(1, Ordering::Relaxed);
             let file = dir.join(format!(
                 "{pid}.{}.{tag}-{:x}-{serial:x}.claim",
                 bytes / MIB,
                 now_ms()
             ));
-            fs::File::create_new(&file)?;
-            pending.push(Claim { file, bytes });
-            rest -= bytes;
+            fs::File::create_new(&file).map(|_| Claim { file, bytes })
+        };
+        // The last grant covers bytes still held, and more than it may: a smaller one stands in for it. That one is
+        // there first, so the others count both for a moment and never neither.
+        if self.total > target && used(ledger) <= target {
+            let last = self.claims.last().unwrap();
+            let rest = self.total - last.bytes;
+            let smaller = publish(target - rest)?;
+            *self.claims.last_mut().unwrap() = smaller;
+            self.total = target;
+            ledger.set_budget(target);
+        }
+        self.owes = self.total > target;
+        if target <= self.total {
+            return Ok(());
+        }
+        let bytes = (target - self.total).div_ceil(MIB) * MIB;
+        let mut pending = Vec::new();
+        let mut rest = bytes;
+        while rest > 0 {
+            let claim = publish(rest.min(GRANT))?;
+            rest -= claim.bytes;
+            pending.push(claim);
         }
         // The last publisher sees all earlier outstanding claims. Both may lose, never both win.
         if self.total + bytes

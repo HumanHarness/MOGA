@@ -33,6 +33,8 @@ export async function withFfmpegBudget<T>(run: () => Promise<T>): Promise<T> {
 // sched: asked via memory
 const PROBE_MIB = Math.round(0.1 * 1024);
 const FFMPEG_MIB = 512;
+// sched: asked via memory
+export const FFMPEG_GIB = FFMPEG_MIB / 1024;
 const placeOf = (cmd: string) => (/ffprobe(\.exe)?$/i.test(cmd) ? 'ffprobe' : 'ffmpeg');
 /** The job's own place, room in the pool, or the device's one place past it (ops/memory-ledger.ts PLACES): a machine
  * whose pool is smaller than one ffmpeg, or short of free memory, still encodes and reads, one at a time. */
@@ -47,7 +49,8 @@ function tryReserve(cmd: string, background = false): (() => void) | undefined {
   }
   const place = placeOf(cmd);
   const cost = place === 'ffprobe' ? PROBE_MIB : FFMPEG_MIB;
-  return holdMemory(cost / 1024) ?? reservePlace(background ? 'background' : place, cost);
+  // refused both, the caller asks the other processes for as long as it waits (reserveSoon, reserveNow)
+  return holdMemory(cost / 1024, { ask: false }) ?? reservePlace(background ? 'background' : place, cost);
 }
 const refused = (cmd: string) => new FfmpegMemoryError(cmd, 'Not enough memory to start media work. Try again after another job finishes.');
 function reserve(cmd: string) {

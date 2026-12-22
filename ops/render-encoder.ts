@@ -4,9 +4,9 @@ import path from 'node:path';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { Effect, type Scope } from 'effect';
 import { errorCode } from '../core/error-code.ts';
-import { ffmpeg, holdFfmpeg, startFfmpeg, type FfmpegJob } from './ffmpeg.ts';
+import { ffmpeg, FFMPEG_GIB, holdFfmpeg, startFfmpeg, type FfmpegJob } from './ffmpeg.ts';
 import { imagePipeArgs, type Crop, type Encode } from './encode.ts';
-import { holdPages, retryForMemory } from './memory-lease.ts';
+import { holdPages, retryForMemory, roomForPages } from './memory-lease.ts';
 import { RenderError } from './render-jobs.ts';
 
 type Encoder = ChildProcessWithoutNullStreams & {
@@ -62,5 +62,5 @@ export function encoderR(
         ff.media.release();
       }),
   );
-  return retryForMemory(take);
+  return Effect.andThen(roomForPages('page', o.workers ?? 1, FFMPEG_GIB), retryForMemory(take));
 }

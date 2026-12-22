@@ -128,14 +128,21 @@ every media step there would report a full memory that is not full, and MOGA ran
 account. The cost is that the other processes do not see what it holds.
 
 <a id="window-grant"></a>
-**The window's grant.** The frame cache stops an eighth short of its budget, so the budget grows to twice what is held
-(at least 64 MiB more) at each one-second read: a fixed step smaller than that eighth would never be reached past
-512 MiB. A grant counts in full until its marker goes, even where the frames in it are kept for later, so past the
-1.5 GiB every pool keeps for it the window leaves 2 GiB unclaimed, or a quarter of a smaller budget: an encoder and
-three pages, or a few engines, find room at once. In a quarter of an 8 GB machine's budget (1 GiB) an encoder does,
-beside the emergency page. When a job takes it, the window's budget shrinks by as much and the room is there again. Grants are at
-most 256 MiB each, since one goes back whole. A preview at rest is woken while it is over its budget, or nothing would
-look. `formal/device-memory/Window.tla` checks that every job lands, and that with no such room none does.
+**The window's grant.** While nobody waits the window's frame cache may take the whole pool, in grants of at most
+256 MiB, since one goes back whole. A grant counts in full until its marker goes, even where the frames in it are kept
+for later, so a process refused room says that it waits: it writes `<pid>.want`, which the window looks for every
+250 ms. The window then leaves 2 GiB unclaimed, or a quarter of a smaller budget: an encoder and three pages, or a few
+engines. The room stays 10 seconds after the last request, so work that comes in a row does not empty and fill the
+cache each time. A pool of 2 GiB or less (a 4 GB machine) leaves its quarter at all times: the places past the pool
+weigh most there, and a full cache beside them would pass the memory the machine has. An engine that has less than its
+least grant (128 MiB) asks the same way.
+
+Memory goes back in one order: the budget goes down, the frames and layers go, the GPU finishes with them, and only
+then is the marker removed. The account's own thread does it, every 100 ms while something is owed. It asks for a draw
+as well but waits for none, since the system draws no window that is minimised or covered. A preview that stopped
+filling for want of room looks once a second whether its budget grew, and goes on.
+`formal/device-memory/Window.tla` checks that every job is served and that the cache then fills the pool; without the
+request no job is, and without waiting for the GPU the memory in use passes what is granted.
 An unconnected process starts without shared permits. Older JSON reports without coverage count
 in full alongside markers. Old readers that ignore claims cannot provide mutual exclusion. Upgrade
 all participants together. A kept engine must acknowledge protocol 1 when loading a composition.
@@ -163,8 +170,11 @@ class and the largest first); the borrowing is refused this time and tries again
 person's hand waits on (an extension panel opening), is granted from a small reserve past the pool (`NOW_RESERVE_GIB`,
 0.25 GiB) rather than refused. A renderer's pages
 kept for the next still are such a holding (`keepForLater`), and are closed when a job in the process finds no room. A
-job that waits writes `<pid>.want` beside the claims until it stops waiting. It grants nothing and admission does not
-read it; a process with kept pages looks for one every quarter second and closes them. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
+job that waits writes `<pid>.want` beside the claims until it stops waiting, and any other refused borrowing writes it
+for three seconds, so what retries by itself is heard too. Upkeep asks for nothing. It grants nothing: a process with
+kept pages looks for one every quarter second and closes them, and the window leaves room (above). Pages and the
+encoder of a Chromium export ask before their number is settled, for at most 1.5 seconds, or a full cache would leave
+the export one page. A process borrows for the children it starts (an extension's guest process, ffmpeg, the
 speech process). The Node entry reports budget reservations. Resident memory can differ.
 FFmpeg and ffprobe have no MOGA ledger interface. For independent media work the parent claims
 512 MiB for FFmpeg or 102 MiB for ffprobe through holdMemory before starting the child.
@@ -175,8 +185,9 @@ claims whose nonce starts with `d-` and `c-`), as it has one emergency page. A 4
 FFmpeg, and a device short of free memory grants nothing, yet both encoded before. The ffprobe has its own, so facts
 are still read beside a long encode. Background runs share one more place (`b-`), whichever of the two they are: the
 system may leave them without a core for minutes, and what a person asked for never waits on them. The most this takes
-past the budget is 614 MiB, and 512 more while a background run has its place. Asynchronous work waits for room
-or a place, up to its stall limit, and can be stopped meanwhile. A synchronous call holds up its thread, so it waits at
+past the budget is 614 MiB, and 512 more while a background run has its place; with the emergency page (973 MiB) the
+worst is about 2.05 GiB. An asynchronous FFmpeg waits for room or a place up to its stall limit, 60 seconds by
+default, and can be stopped meanwhile. Pages and a Chromium export wait about five seconds. A synchronous call holds up its thread, so it waits at
 most two seconds and not at all for a place its own process holds. After that it is refused before spawn with a
 retryable `media/memory`, which is never kept as a fact about the file. An export keeps its encoder's reservation until
 its sound is written (`holdFfmpeg`), and one whose sound is written by a separate FFmpeg takes that memory before it

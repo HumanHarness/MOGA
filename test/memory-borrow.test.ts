@@ -49,6 +49,13 @@ for await (const op of createInterface({input: process.stdin})) {
 }
 `;
 
+/** Nothing is left of any holding, once a refused borrower stops saying that it waits (a few seconds, `wantBriefly`). */
+async function empty(dir: string) {
+  const end = Date.now() + 5000;
+  while (fs.readdirSync(dir).some((n) => n.endsWith('.want')) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(fs.readdirSync(dir), []);
+}
+
 function borrower(home: string) {
   const p = spawn(process.execPath, ['--max-old-space-size=96', '--input-type=module', '-e', worker], {
     windowsHide: true,
@@ -117,7 +124,7 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
       assert.equal((await second.run('resume')).granted, mediaFirst ? !wins : false);
       assert.equal(fs.readdirSync(dir).filter((name) => name.endsWith('.claim')).length, 1);
       await Promise.all([a.run('release'), b.run('release')]);
-      assert.deepEqual(fs.readdirSync(dir), []);
+      await empty(dir);
     }
     // A live probe's claim and report must leave exactly 64 MiB, even across processes.
     cap(166);
@@ -125,7 +132,7 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, b.pid + '.json'), 'utf8')).mib, 102);
     assert.equal((await a.run('take')).granted, true);
     await Promise.all([a.run('release'), b.run('release')]);
-    assert.deepEqual(fs.readdirSync(dir), []);
+    await empty(dir);
     cap(64);
     // The old JSON alone still takes room, even with a warm display cache.
     const legacy = path.join(dir, process.pid + '.json');
@@ -153,7 +160,7 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     await a.run('release');
     assert.equal((await b.run('take')).granted, true);
     await b.run('release');
-    assert.deepEqual(fs.readdirSync(dir), []);
+    await empty(dir);
     // Reverse validation order so both snapshots change. Each is read again while its claim stands.
     await a.pause('published');
     await b.pause('published');
@@ -161,7 +168,7 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     assert.equal((await b.run('resume')).granted, true); // A withdrew during B's scan: B reads again
     assert.equal((await a.run('take')).granted, false);
     await b.run('release');
-    assert.deepEqual(fs.readdirSync(dir), []);
+    await empty(dir);
 
     // Remove only the compatibility report. The outstanding page claims still cover both pages.
     cap(973 + 205);
@@ -169,7 +176,7 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     fs.rmSync(path.join(dir, a.pid + '.json'));
     assert.equal((await b.run('take')).granted, false);
     await a.run('release');
-    assert.deepEqual(fs.readdirSync(dir), []);
+    await empty(dir);
     cap(64);
 
     let seed = 2102;
@@ -194,13 +201,13 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     }
     assert.deepEqual(seen, new Set(actions));
     await Promise.all([a.run('release'), b.run('release')]);
-    assert.deepEqual(fs.readdirSync(dir), []);
+    await empty(dir);
     cap(64);
     assert.equal((await b.run('take')).granted, true);
     await b.stop();
     assert.equal((await a.run('take')).granted, true);
     await a.run('release');
-    assert.deepEqual(fs.readdirSync(dir), []);
+    await empty(dir);
     await a.pause('published');
     assert.equal(fs.readdirSync(dir).length, 1);
     await a.stop();
@@ -208,7 +215,7 @@ test('two borrowers read the last 64 MiB before either takes it (seed 2102)', { 
     try {
       assert.equal((await replacement.run('take')).granted, true);
       await replacement.run('release');
-      assert.deepEqual(fs.readdirSync(dir), []);
+      await empty(dir);
     } finally {
       await replacement.stop();
     }
@@ -260,7 +267,7 @@ test('a real native session and Node contend for the last 64 MiB and recover aft
   assert.equal((await peer.run('resume')).granted, false);
   first.p.stdin.end();
   assert.equal((await first.closed)[0], 0);
-  assert.deepEqual(fs.readdirSync(dir), []);
+  await empty(dir);
   // Reverse the winner. The engine retries after a release and its immutable claim survives a crash.
   assert.equal((await peer.run('take')).granted, true);
   const second = start();
@@ -272,7 +279,7 @@ test('a real native session and Node contend for the last 64 MiB and recover aft
   await second.closed;
   assert.equal((await peer.run('take')).granted, true);
   await peer.run('release');
-  assert.deepEqual(fs.readdirSync(dir), []);
+  await empty(dir);
 });
 
 test('one emergency page across processes, including a stale owner, crash and replacement', async () => {
@@ -292,7 +299,7 @@ test('one emergency page across processes, including a stale owner, crash and re
     await owner.stop();
     assert.ok((await other.run('pages')).granted);
     await other.run('release');
-    assert.deepEqual(fs.readdirSync(dir), []);
+    await empty(dir);
   } finally {
     await Promise.all(peers.map((p) => p.stop()));
     fs.rmSync(home, { recursive: true, force: true });

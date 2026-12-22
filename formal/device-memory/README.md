@@ -47,8 +47,10 @@ Check OneEmergency, OneEncoder, NoWaitHolding and eventual cleanup under fair st
 and cancellation. PerCall admits multiple emergency pages and must fail OneEmergency.
 Termination includes explicit refusal. This does not prove starvation freedom or RSS bounds.
 
-Window models the preview's frame cache beside two jobs of one unit, in units past the share every pool keeps for the
-window. The cache fills what it is granted and its grant doubles. Within checks that grants fit the pool. Served checks
-that every job lands and the cache then fills what they leave, given weak fairness for growing, filling, shedding,
-returning and taking. Hoard leaves no landing room and must fail Served: the cache takes the whole pool first and no
-job is ever granted.
+Window models the preview's frame cache beside three jobs of one unit, in units past the share every pool keeps for
+the window. The cache takes the whole pool while nobody waits. A refused job asks, the window then leaves one unit
+free and keeps it so a while after the last request. Frames that go stay with the GPU until it has finished, and only
+then is the grant returned; no step waits for a draw. One waiting process may die. Within checks that the grants fit
+the pool and that the GPU holds no more than is granted. Served checks that every job is served and the cache then
+fills the whole pool, under weak fairness, and strong fairness for a job's tries. Unheard removes the request and must
+fail Served. Early returns a grant without waiting for the GPU and must fail Within.

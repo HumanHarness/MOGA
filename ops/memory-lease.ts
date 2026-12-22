@@ -1,9 +1,9 @@
 // Bind page reservations from the shared memory pool to render lifetimes.
 import { Effect, Schedule, type Scope } from 'effect';
 import { coded, errorCode } from '../core/error-code.ts';
-import type { PageKind } from './memory.ts';
+import { COST, type PageKind } from './memory.ts';
 import { wantMemory } from './memory-ledger.ts';
-import { takePages } from './memory-pool.ts';
+import { askForRoom, takePages } from './memory-pool.ts';
 import { RenderError } from './render-jobs.ts';
 export { NOW_RESERVE_GIB } from './memory.ts';
 export { CLASSES, holdMemory, keepForLater, poolState, type MemoryClass } from './memory-pool.ts';
@@ -28,11 +28,19 @@ export const retryForMemory = <A, R>(take: Effect.Effect<A, RenderError, R>): Ef
     );
   });
 
+/** Before a job that draws with `want` pages at once, and `beside` GiB next to them, counts what it gets: a full preview
+ * cache leaves only the one page past the pool, and the whole job would then draw with one. */
+export const roomForPages = (kind: PageKind, want: number, beside = 0): Effect.Effect<void> =>
+  want > 1 ? Effect.promise((signal) => askForRoom(beside + COST[kind].base + want * COST[kind].each, signal).catch(() => {})) : Effect.void;
+
 export const leasePages = (kind: PageKind, want: number, budget?: number): Effect.Effect<number, RenderError, Scope.Scope> =>
-  retryForMemory(
-    Effect.acquireRelease(
-      Effect.try({ try: () => holdPages(kind, want, budget), catch: (e) => new RenderError({ ...errorCode(e), message: String(e) }) }),
-      (lease) => Effect.sync(lease.release),
+  Effect.andThen(
+    roomForPages(kind, want),
+    retryForMemory(
+      Effect.acquireRelease(
+        Effect.try({ try: () => holdPages(kind, want, budget), catch: (e) => new RenderError({ ...errorCode(e), message: String(e) }) }),
+        (lease) => Effect.sync(lease.release),
+      ),
     ),
   ).pipe(Effect.map(({ n }) => n));
 

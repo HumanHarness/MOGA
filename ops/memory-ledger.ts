@@ -133,13 +133,14 @@ function scan(now: number, admission: boolean): Holding[] {
       }
       continue;
     }
-    const pid = Number(/^(\d+)\.json$/.exec(name)?.[1]);
+    const pid = Number(/^(\d+)\.(?:json|want)$/.exec(name)?.[1]);
     if (!pid || pid === process.pid) continue;
     const file = path.join(dir(), name);
     if (!alive(pid)) {
       withdraw(file);
       continue;
     }
+    if (name.endsWith('.want')) continue;
     try {
       const h = JSON.parse(fs.readFileSync(file, 'utf8')) as Holding;
       if (admission && (!Number.isSafeInteger(h.mib) || h.mib < 0 || !Number.isFinite(h.at))) throw Error('invalid holding');
@@ -170,6 +171,15 @@ function scan(now: number, admission: boolean): Holding[] {
     } else out.push(claim);
   }
   return out;
+}
+
+/** MiB of this process's pool that the others' grants cover right now, theirs for later included: what a claim meets. */
+export function grantedMiB(): number {
+  try {
+    return countedMiB(scan(Date.now(), true));
+  } catch {
+    return countedMiB(others());
+  }
 }
 
 /** What `holdings` take from this process's pool, in MiB: what each holds less what it holds for later (it gives that
@@ -265,7 +275,7 @@ export function reservePlace(place: Place, mib: number): (() => void) | undefine
 
 // ---- asking other processes to give back. A `<pid>.want` file says this process waits for room, for as long as it
 // waits. It grants nothing and admission does not read it: a process that keeps something only for later (a renderer's
-// warm pages) looks for one and lets go.
+// warm pages, the Studio's window its preview's frames) looks for one and lets go.
 let wants = 0;
 const wantFile = () => path.join(dir(), `${process.pid}.want`);
 /** Says this process waits for memory, until the function it answers is called. */
@@ -284,6 +294,19 @@ export function wantMemory(): () => void {
     live = false;
     if (!--wants) unwant();
   };
+}
+/** How long a caller that is refused, and asks again on its own time, is said to wait: past its next try. */
+const BRIEF_MS = 3000;
+let brief: { timer: NodeJS.Timeout; end: () => void } | undefined;
+export function wantBriefly(): void {
+  if (brief) return void brief.timer.refresh();
+  const end = wantMemory();
+  const timer = setTimeout(() => {
+    brief = undefined;
+    end();
+  }, BRIEF_MS);
+  timer.unref();
+  brief = { timer, end };
 }
 function unwant() {
   try {
