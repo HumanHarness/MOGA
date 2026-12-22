@@ -122,7 +122,7 @@ After(m) ==
           THEN IF m.o = h.cur /\ h.gift = "no" /\ m.at >= h.at
                THEN [ended EXCEPT !.st = "suspended", !.ren = FALSE, !.at = m.at]
                ELSE IF m.o = h.cur /\ h.gift # "no" /\ m.at >= h.at THEN [ended EXCEPT !.ren = FALSE] ELSE ended
-          ELSE IF Applies(m) /\ m.o = h.cur 
+          ELSE IF Applies(m) /\ m.o = h.cur
                \* before: news of a failed charge after it stopped was kept as a canceled subscription
                THEN [h EXCEPT !.at = m.at, !.due = TRUE, !.ren = F("failing") \/ State(h,clock) # "suspended"] ELSE h
      ELSE IF key \in h.held \/ (key \in h.rec /\ NeedsReceipt(m)) \/ (F("once") /\ m.k # "change" /\ m.n <= h.til[m.o]) THEN h

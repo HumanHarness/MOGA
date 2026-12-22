@@ -170,3 +170,14 @@ test('a charge told after the end of its order, which D1 never heard of, does no
   assert.equal(await o.send('subscription.renewed', 'sub', o.first, 2, 2), 'review');
   assert.equal(orgStateOf(await o.org()), 'suspended');
 });
+
+test('a first payment D1 did not hear of, whose order a seat change then replaced, is told once redelivered', async () => {
+  const o = await owner('told');
+  const activate = () => o.send('subscription.activated', 'one', o.first, 0, 1);
+  assert.ok(Number(await refusing('status', activate)) >= 500);
+  // Waffo has a change open an order of its own
+  assert.equal(await o.send('subscription.plan_changed', 'two', await o.checkout({ seats: 3 }), 1, 1), 'applied');
+  assert.deepEqual([(await o.org()).sub!.orderId, await o.status(o.first)], ['told_two', 'pending']);
+  assert.equal(await activate(), 'duplicate');
+  assert.deepEqual([await o.status(o.first), (await o.org()).seats, await o.flagged()], ['active', 3, false]);
+});

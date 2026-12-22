@@ -30,7 +30,7 @@ fs.mkdirSync(dir, { recursive: true });
 const id = `user_${NAME}`;
 fs.writeFileSync(path.join(dir, 'hub.json'), JSON.stringify({ hub: url, token: tokenOf(id), user: { id, name: NAME } }));
 
-const does: Record<string, () => unknown> = {
+const does: Record<string, (() => unknown) | undefined> = {
   over: () => (standing.orders.set(`${NAME}_${order}`, 'canceled'), news('subscription.canceled')),
   lost: () => void standing.orders.set(`${NAME}_${order}`, 'canceled'),
   recover: () => (standing.orders.set(`${NAME}_${order}`, 'active'), news('subscription.recovered', ++months)),
