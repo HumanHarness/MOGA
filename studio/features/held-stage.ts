@@ -82,7 +82,8 @@ function releasedDrawings<T>(write: (value: T) => Promise<boolean>) {
  * These previews are drawn from the draft itself and finish explicitly, never on focus change. */
 export function overlay<T extends object>(key: 'pen' | 'shape' | 'mapping', write: (value: T) => Promise<boolean>, draft = scoped<T | null>(null)) {
   const session = perScope(() => holder());
-  const released = key === 'shape' ? releasedDrawings(write) : null;
+  // A mapping stays editable until its source loads. Every other drawing is handed over to the stage.
+  const released = key === 'mapping' ? null : releasedDrawings(write);
   function hold(value: T) {
     const a = stage().picture({
       key,
@@ -103,8 +104,7 @@ export function overlay<T extends object>(key: 'pen' | 'shape' | 'mapping', writ
     hold,
     commit: () => {
       const pending = session().commit(key);
-      // A mapping stays visible until the updated source supplies it. A finished shape no longer takes pointer events.
-      if (key !== 'mapping') draft.set(null);
+      if (released) draft.set(null);
       return pending;
     },
     cancel: () => {

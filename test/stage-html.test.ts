@@ -4,6 +4,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
+import { stageTune } from '../studio/features/stage-tune.ts';
 
 // Run both Studio modules in one window. Supply the imported host bindings below and drive just the page effect.
 // The tab is in front before read_tsx returns, so tsxOpen stays empty throughout.
@@ -49,7 +50,7 @@ function windowStage() {
     supportsNativePreview: false,
     enginePreview: noop,
     inAppStage: noop,
-    frameGate: noop,
+    stageTune,
     geometryQueries: () => ({ reset: noop }),
     comparing: noop,
     holdWhile: (check: () => boolean) => {

@@ -41,7 +41,7 @@ import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
 import { hoverPick, pickedNow } from './frame-pick';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
-import { frameGate } from './value-tune';
+import { stageTune, type Tuned } from './stage-tune';
 
 export type { Hit, Near, Picked } from './geometry-queries';
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
@@ -133,84 +133,19 @@ const fromHere = (m: SoundMsg): SoundMsg =>
     ? { ...m, voices: m.voices.map((v) => (v.url.startsWith('media/') ? { ...v, url: `${base()}/${v.url.split('/').map(encodeURIComponent).join('/')}` } : v)) }
     : m;
 
-/** Values tuned by hand and not yet written, by element and prop: the stage draws them in place of the document's own
- * (the host's `tune`). */
-type Tuned = Record<string, Record<string, unknown>>;
-const frame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
-const tuneOf = perScope((w) => ({
-  over: null as Tuned | null,
-  on: '', // what the stage showed when it was tuned (loadWhat)
-  /** What was tuned is written: the next load carries none (until then the stage keeps drawing it). */
-  ends: false,
-  gate: frameGate<Tuned | null>((over) => w.run(() => post({ type: 'tune', tune: over })), frame),
-  /** Who waits for the stage to draw the document's own values again (untune). */
-  back: [] as (() => void)[],
-}));
-/** The stage draws the document's own values again: whoever waited for it hears so. */
-const backNow = (s: ReturnType<typeof tuneOf>) => {
-  const b = s.back;
-  s.back = [];
-  for (const f of b) f();
-};
-const untuneNow = (s: ReturnType<typeof tuneOf>) => {
-  s.over = null;
-  s.ends = false;
-  s.gate.drop();
-  post({ type: 'tune', tune: null });
-  backNow(s);
-};
-/** A value of an element drawn on the stage as tuned, before anything is written: once a display frame at most. */
-export function tune(element: string, prop: string, value: unknown) {
-  tuneAll({ [element]: { ...tuneOf().over?.[element], [prop]: value } });
-}
-/** Several elements' values drawn as tuned (the transform box's drag), in place of any tuned before. */
-export function tuneAll(over: Tuned) {
-  const s = tuneOf();
-  s.on = JSON.stringify(untracked(loadWhat));
-  s.ends = false;
-  s.gate.push((s.over = over));
-}
-/** The stage draws the document's own values again: at once, or, with `written` (the write of what was tuned; false
- * when it failed), once the stage has loaded what was written, so the old value never shows in between. */
-export function untune(written?: Promise<boolean>): Promise<void> {
-  const s = tuneOf();
-  const over = s.over;
-  if (!over) return Promise.resolve();
-  if (!written) {
-    untuneNow(s);
-    return Promise.resolve();
-  }
-  const w = here();
-  const r = untracked(loadRevision);
-  return new Promise<void>((back) => {
-    void written.then((ok) =>
-      w.run(() => {
-        // tuned again meanwhile: that is what shows now, and this tune is over
-        if (s.over !== over) return back();
-        s.back.push(back);
-        const own = st();
-        // the write's reload is already with the stage (it carried this tune): the document now says the same
-        if (!ok || (untracked(loadRevision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
-        s.ends = true;
-        // a write that reloads nothing here (another composition's file) still lets the stage go back to the document
-        setTimeout(() => w.run(() => (s.ends && s.over === over ? untuneNow(s) : back())), 3000);
-      }),
-    );
-  });
-}
-/** What a load carries: the values tuned, or none once what was tuned is written; none into another composition (a copy
- * has the same ids), where a tune waiting for its frame is not posted either (formal/frame-gesture DrawnOnFront). */
-function tuneForLoad(): Tuned | null {
-  const s = tuneOf();
-  if (s.ends) {
-    s.over = null;
-    s.ends = false;
-    s.gate.drop();
-    backNow(s);
-  }
-  // tuned on another composition: not carried, nor posted when its frame comes
-  return s.over && s.on !== JSON.stringify(untracked(loadWhat)) ? (s.gate.drop(), null) : s.over;
-}
+const tuning = perScope((w) =>
+  stageTune({
+    post: (over) => w.run(() => post({ type: 'tune', tune: over })),
+    frame: (f) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16)),
+    shows: () => w.run(() => JSON.stringify(untracked(loadWhat))),
+    revision: () => w.run(() => untracked(loadRevision)),
+    sent: () => w.run(() => st().sentSeq === st().loadSeq),
+    drawn: (done) => w.run(() => stageLoads().afterWrite(done)),
+  }),
+);
+export const tune = (element: string, prop: string, value: unknown) => tuning().tuneProp(element, prop, value);
+export const tuneAll = (over: Tuned) => tuning().tuneAll(over);
+export const untune = (written?: Promise<boolean>) => tuning().untune(written);
 
 export const ready = scoped(false);
 /** The document load the current stage has finished drawing. Its measurements belong to this load. */
@@ -242,6 +177,7 @@ function forget() {
   refreshing.set(false);
   refreshSlow.set(false);
   ready.set(false);
+  tuning().endWritten();
 }
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
 export const playbackFps = scoped<number | null>(null);
@@ -615,7 +551,7 @@ export function load() {
     // posted earlier would reach whatever page the web view still holds, such as the DOM stage on its way out while the
     // engine's page for a TSX file is fetched. The page's hello loads again.
     if (seq !== own.loadSeq || !own.helloAt) return;
-    post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuneForLoad(), group: untracked(openGroup) ?? '' });
+    post({ ...m, tune: (tsxShown() && untracked(previewMapping)) || tuning().forLoad(), group: untracked(openGroup) ?? '' });
     own.sentSeq = seq;
     own.sentAt = now();
     mark(seq, 'sent');

@@ -8,8 +8,9 @@ import { colorOf } from './choices';
 import { DRAG_SLOP } from './double-press';
 import { shapeTag } from './shape-menu';
 import { tsxShown } from './stage-page';
-import { editOrigin, editTsx, tsxOpen, tsxState } from './tsx-open';
+import { addedIds, editOrigin, editTsx, tsxOpen, tsxState } from './tsx-open';
 
+type CanvasContext = Parameters<NonNullable<Parameters<typeof Canvas>[0]['draw']>>[0];
 type Draft = ShapeDraft & { style: PenStyle };
 const shape = overlay<Draft>('shape', addShape);
 const draft = shape.draft;
@@ -55,10 +56,25 @@ export function shapeRelease() {
 }
 async function addShape(d: Draft) {
   // A second release may precede the first write's reply and still see the old tree.
-  const { flight, queue, origin } = tsxState();
-  const reserved = [flight, ...queue].flatMap((e) => (e && 'edit' in e && e.edit.edit === 'add' ? [e.edit.node.id] : []));
-  const edit = shapeEdit(d, tsxShown(), origin, tsxOpen()?.tree, d.style, reserved);
+  const edit = shapeEdit(d, tsxShown(), tsxState().origin, tsxOpen()?.tree, d.style, addedIds());
   return edit ? editTsx(edit) : false;
+}
+/** Fill and stroke the current path as `paintAttrs` will save it. */
+export function paintDraft(cx: CanvasContext, s: PenStyle, closed: boolean, k: number) {
+  const paint = (v: string, fallback: 'primary' | 'primary-container') => {
+    const css = colorOf(v, composition());
+    return css === 'transparent' && v.startsWith('{') ? (token(fallback) as string) : css;
+  };
+  const filled = closed && s.fillOn;
+  if (filled) {
+    cx.fillStyle = paint(s.fill, 'primary-container');
+    cx.fill();
+  }
+  if ((!filled || s.strokeOn) && s.strokeWidth > 0) {
+    cx.strokeStyle = paint(s.stroke, 'primary');
+    cx.lineWidth = s.strokeWidth * k;
+    cx.stroke();
+  }
 }
 export function ShapeOverlay(props: { k: number; ax: number; ay: number }) {
   const drawings = () => {
@@ -99,20 +115,7 @@ export function ShapeOverlay(props: { k: number; ax: number; ay: number }) {
               }
               cx.closePath();
             }
-            const s = d.style;
-            const paint = (v: string, fallback: 'primary' | 'primary-container') => {
-              const css = colorOf(v, composition());
-              return css === 'transparent' && v.startsWith('{') ? (token(fallback) as string) : css;
-            };
-            if (s.fillOn) {
-              cx.fillStyle = paint(s.fill, 'primary-container');
-              cx.fill();
-            }
-            if (s.strokeOn && s.strokeWidth > 0) {
-              cx.strokeStyle = paint(s.stroke, 'primary');
-              cx.lineWidth = s.strokeWidth * k;
-              cx.stroke();
-            }
+            paintDraft(cx, d.style, true, k);
           }
         }}
       />

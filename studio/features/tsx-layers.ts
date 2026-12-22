@@ -31,6 +31,16 @@ export function sharedTransform(layers: TsxEl[]): Shared[] {
   return out;
 }
 
+/** The number the layers agree on, 0 when they do not. */
+const baseOf = (s: Shared) => (s.same ? s.values[0]!.n : 0);
+
+/** What is held on a shared value: an amount added (a drag) or a number set (typed), and the number it was drawn from. */
+export type LayersDraft = { mode: 'add' | 'set'; v: number; from: number };
+export const layersDraft = (s: Shared, mode: 'add' | 'set', v: number): LayersDraft => ({ mode, v, from: baseOf(s) });
+
+/** The number the row shows. An amount counts from where the drag had it: the file has the write before the draft goes. */
+export const sharedNow = (s: Shared, d: LayersDraft | undefined) => (!d ? baseOf(s) : d.mode === 'set' ? d.v : d.from + d.v);
+
 /** A number as the file writes it: no float noise from adding. */
 const tidy = (n: number) => +n.toFixed(4);
 

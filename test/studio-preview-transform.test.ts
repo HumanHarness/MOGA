@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import type { Frame, Page } from 'playwright';
 import { PNG } from 'pngjs';
 import { launch, openStudio, serve } from '../scripts/ui-perf/studio.ts';
 
@@ -29,13 +30,9 @@ async function preview(t: TestContext) {
   return openStudio(browser, base, { engine: 'chromium', project });
 }
 
-test('a released shape stays visible until the stage draws the write, even during another drag', { timeout: 90_000 }, async (t) => {
-  const { page, stage, takeOps, errors } = await preview(t);
-  const frame = await page.getByTestId('stage-zoomed').boundingBox();
-  const engine = stage();
-  assert.ok(frame && engine);
-  // Hold actual load messages so the write succeeds but the old picture remains on screen.
-  const loads = await engine.evaluateHandle(() => {
+/** Holds actual load messages, so a write succeeds while the old picture remains on screen. */
+const holdLoads = (engine: Frame) =>
+  engine.evaluateHandle(() => {
     const queue: string[] = [];
     const pause = (e: MessageEvent) => {
       if (typeof e.data === 'string' && e.data.startsWith('{') && JSON.parse(e.data).type === 'load') {
@@ -52,12 +49,50 @@ test('a released shape stays visible until the stage draws the write, even durin
       },
     };
   });
+
+async function pixelAt(page: Page, x: number, y: number) {
+  const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
+  return [...PNG.sync.read(png).data];
+}
+
+test('a finished path stays visible until the stage draws the write', { timeout: 90_000 }, async (t) => {
+  const { page, stage, takeOps, errors } = await preview(t);
+  const frame = await page.getByTestId('stage-zoomed').boundingBox();
+  const engine = stage();
+  assert.ok(frame && engine);
   const x = Math.round(frame.x + frame.width * 0.16);
   const y = Math.round(frame.y + frame.height * 0.3);
-  async function pixel() {
-    const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
-    return [...PNG.sync.read(png).data];
-  }
+  const background = await pixelAt(page, x, y);
+  const loads = await holdLoads(engine);
+  await page.keyboard.press('g');
+  // The left edge crosses the point read, so an open or unfilled path shows there too.
+  const corners = [
+    [x, y - 40],
+    [x, y + 40],
+    [x + 60, y + 40],
+  ] as const;
+  for (const [cx, cy] of corners) await page.mouse.click(cx, cy);
+  await page.getByTestId('pen-draft').waitFor();
+  await page.mouse.click(...corners[0]);
+  await engine.waitForFunction((held) => held.queue.length > 0, loads, { timeout: 10000 });
+  assert.notDeepEqual(await pixelAt(page, x, y), background, 'no gap between the write and the first frame');
+  await loads.evaluate((held) => held.resume());
+  await loads.dispose();
+  await page.getByTestId('pen-released').waitFor({ state: 'detached', timeout: 15000 });
+  assert.notDeepEqual(await pixelAt(page, x, y), background, 'the stage now draws the path itself');
+  assert.equal(takeOps().write_tsx_nodes, 1);
+  assert.deepEqual(errors, []);
+});
+
+test('a released shape stays visible until the stage draws the write, even during another drag', { timeout: 90_000 }, async (t) => {
+  const { page, stage, takeOps, errors } = await preview(t);
+  const frame = await page.getByTestId('stage-zoomed').boundingBox();
+  const engine = stage();
+  assert.ok(frame && engine);
+  const loads = await holdLoads(engine);
+  const x = Math.round(frame.x + frame.width * 0.16);
+  const y = Math.round(frame.y + frame.height * 0.3);
+  const pixel = () => pixelAt(page, x, y);
   const background = await pixel();
   await page.keyboard.press('q');
   const drag = async (cy: number) => {
