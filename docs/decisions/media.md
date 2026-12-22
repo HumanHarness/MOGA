@@ -572,10 +572,17 @@ track's; a file not transcribed yet is transcribed first and the captions follow
 refuses and names such a file, so an agent transcribes it as a job it can follow. `nest_elements` turns the captions'
 track into one clip, moved, scaled or given an effect as a whole.
 
+Each caption keeps its own look, and `apply_look` gives one caption's look to more of them in one write and one undo
+step, as a slide transition is set on one slide and applied to the rest: the texts named, its track (its group in a
+layer composition), every track of only texts in its composition, or, for a font and the like, the attributes named on
+every text in the project. A look is every attribute but the words, the time, the name and the switches, so an
+entrance (split, stagger, unit keyframes counted from each text's own start) moves with it. A locked text is passed over
+and named, and refused when named on its own.
+
 Why: a caption element that read the transcript as it drew would follow the cut by itself, but one line could not be
 corrected, moved or styled, and an agent could not see its words in the file.
 
-Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`.
+Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`.
 
 <a id="loudness"></a>
 
