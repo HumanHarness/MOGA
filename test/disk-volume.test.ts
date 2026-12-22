@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { reserveCache, volumeUsage } from '../ops/volume-cache.ts';
 import { MIB } from '../ops/disk-budget.ts';
-import { frameCache } from '../ops/cache-store.ts';
+import { frameCache, sweepFolder } from '../ops/cache-store.ts';
 
 test('a killed writer lends back only the bytes not already on disk', { timeout: 20000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'volume-'));
@@ -186,5 +186,114 @@ test('two independent file systems have independent reservations', (t) => {
     assert.equal(volumeUsage(second).pending, 0);
   } finally {
     release();
+  }
+});
+
+test('two processes writing at once, one killed and started again, stay within one total', { timeout: 60000 }, async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'race-'));
+  const before = process.env.MOGA_CACHE_TOTAL_MB;
+  process.env.MOGA_CACHE_TOTAL_MB = '1';
+  t.after(() => {
+    if (before === undefined) delete process.env.MOGA_CACHE_TOTAL_MB;
+    else process.env.MOGA_CACHE_TOTAL_MB = before;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const projects = ['a', 'b'].map((name) => path.join(root, name));
+  const caches = projects.map((dir) => frameCache(dir));
+  for (const [i, dir] of projects.entries()) {
+    await caches[i]!.put('playing', Buffer.alloc(MIB / 8));
+    fs.writeFileSync(path.join(dir, 'original.mov'), 'untouched');
+  }
+  // What the folders hold, read from the disk and not through the account.
+  const onDisk = () =>
+    caches.reduce((sum, c) => {
+      const folder = path.dirname(c.file('x'));
+      return sum + fs.readdirSync(folder).reduce((n, name) => n + fs.statSync(path.join(folder, name)).size, 0);
+    }, 0);
+  const writer = (dir: string, seed: number, count: number) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+ import fs from 'node:fs';
+ import {frameCache} from '${new URL('../ops/cache-store.ts', import.meta.url).href}';
+ const [,dir,start,count]=process.argv;
+ const cache=frameCache(dir);
+ let seed=Number(start);
+ const draw=()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0);
+ for(let i=0;i<Number(count);i++){
+  const key=start+'-'+i;
+  let said='kept';
+  try{
+   await cache.put(key,Buffer.alloc(1+(draw()>>>8)%${MIB / 2}));
+   try{fs.utimesSync(cache.file(key),0,0)}catch(e){if(e.code!=='ENOENT')throw e}
+  }catch(e){
+   if(!/Insufficient cache disk space/.test(String(e)))throw e;
+   said='refused';
+  }
+  process.stdout.write(said+'\\n');
+ }`,
+        dir,
+        String(seed),
+        String(count),
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    t.after(() => {
+      if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL');
+    });
+    const said = { kept: 0, refused: 0 };
+    child.stdout.setEncoding('utf8').on('data', (text: string) => {
+      for (const line of text.split('\n')) if (line === 'kept' || line === 'refused') said[line]++;
+    });
+    return { child, said, exit: once(child, 'exit') };
+  };
+  let ended = false,
+    samples = 0,
+    peak = 0;
+  const watch = (async () => {
+    while (!ended) {
+      const { held, pending } = volumeUsage(path.join(projects[0]!, 'out'));
+      assert.ok(held + pending <= MIB, `${held} held and ${pending} reserved`);
+      peak = Math.max(peak, held + pending);
+      samples++;
+      await new Promise((done) => setTimeout(done, 5));
+    }
+  })();
+  const other = writer(projects[1]!, 2381, 120);
+  const killed = writer(projects[0]!, 2380, 1e6);
+  while (killed.said.kept < 20 && killed.child.exitCode === null) await once(killed.child.stdout, 'data');
+  killed.child.kill('SIGKILL');
+  assert.deepEqual(await killed.exit, [null, 'SIGKILL']);
+  const again = writer(projects[0]!, 2382, 120);
+  assert.deepEqual(await Promise.all([other.exit, again.exit]), [
+    [0, null],
+    [0, null],
+  ]);
+  ended = true;
+  await watch;
+  for (const { said } of [other, again]) assert.ok(said.kept > 0);
+
+  const full = volumeUsage(path.join(projects[0]!, 'out'));
+  assert.equal(full.pending, 0);
+  assert.equal(full.held, onDisk());
+  // A writer killed between naming its file and recording it leaves one the account never evicts: its project's sweep does.
+  const folder = path.dirname(caches[0]!.file('x'));
+  for (const name of fs.readdirSync(folder)) if (name.startsWith('2380-')) fs.utimesSync(path.join(folder, name), 0, 0);
+  sweepFolder(folder, 0, { match: (name) => name.startsWith('2380-') });
+  await caches[0]!.put('next', Buffer.alloc((3 * MIB) / 4));
+  const after = volumeUsage(path.join(projects[1]!, 'out'));
+  t.diagnostic(
+    `writers ${JSON.stringify([killed.said, other.said, again.said])}, ${samples} counts, peak ${peak} of ${MIB}; ` +
+      `before cleanup ${full.held}, after ${after.held}`,
+  );
+  // Every cold frame went to make room; the frames being played and the originals stayed.
+  assert.equal(after.held, MIB);
+  assert.equal(onDisk(), MIB);
+  for (const [i, cache] of caches.entries()) {
+    assert.ok(cache.has('playing'));
+    assert.equal(fs.readFileSync(path.join(projects[i]!, 'original.mov'), 'utf8'), 'untouched');
   }
 });
