@@ -119,6 +119,8 @@ export const transfersPages = () =>
 
 /** The error of a page this browser cannot draw, at any frame: asking again before its files change is no use. */
 export const unsupported = 'page capture unsupported';
+/** The error of a frame the page drew without handing its picture over: the next one may come. */
+export const unpresented = 'the page did not present this frame';
 /** The marker's cells, read back from a paint this wide at least. */
 const CELLS = 64;
 /** Paints asked for one frame before a marker that does not match means the page is not painted at all. */
@@ -169,27 +171,46 @@ function captureDocument(html: string, shim: string, nonce: string) {
       if (e.source !== parent || e.origin !== ${JSON.stringify(window.origin)} || e.data !== '${nonce}' || e.ports.length !== 1) return;
       removeEventListener('message', connect);
       const port = e.ports[0];
+      // the frame asked for last: asked again while it draws, or once it is drawn, it is not drawn anew
+      let job;
+      const answer = (job) => {
+        const {generation,frame,width,height} = job.data;
+        const fail = error => { job.over = true; port.postMessage({generation,frame,error}); };
+        try {
+          if (presented !== frame) return fail('${unpresented}');
+          if (!complete(surface)) return fail('${unsupported}');
+          active = false;
+          job.drawn = true;
+          const target = new OffscreenCanvas(width,height);
+          const g = target.getContext('2d');
+          g.globalAlpha = Number(getComputedStyle(surface).opacity);
+          g.drawImage(surface,0,0,surface.width,surface.height*(innerHeight-${MARKER})/innerHeight,0,0,width,height);
+          const bitmap = target.transferToImageBitmap();
+          try { port.postMessage({generation,frame,width,height,bitmap},[bitmap]); }
+          catch (error) { bitmap.close(); throw error; }
+        } catch { fail('page capture failed'); }
+      };
       port.onmessage = ({data}) => {
-        const {generation,frame,fps,state,width,height} = data;
-        const fail = error => port.postMessage({generation,frame,error});
+        const {frame,fps,state} = data;
+        const key = JSON.stringify([frame,fps,state,innerWidth,innerHeight]);
+        if (job && !job.over && job.key === key) {
+          job.data = data;
+          if (job.drawn) answer(job);
+          return;
+        }
+        const mine = job = {key,data};
+        const fail = error => { mine.over = true; port.postMessage({generation:mine.data.generation,frame,error}); };
         active = false;
         surface = presented = undefined;
         try { clock.goto(frame,fps,state); } catch { return fail('page clock failed'); }
         tick(function check() {
+          if (job !== mine) return;
           try {
             const shown = clock.shown();
             if (shown === ${FAILED} || shown === ${LATE}) return fail('page clock failed');
             if (shown !== frame + 1 || clock.frame() !== frame) return tick(check);
-            if (presented !== frame || !complete(surface)) return fail('${unsupported}');
-            active = false;
-            const target = new OffscreenCanvas(width,height);
-            const g = target.getContext('2d');
-            g.globalAlpha = Number(getComputedStyle(surface).opacity);
-            g.drawImage(surface,0,0,surface.width,surface.height*(innerHeight-${MARKER})/innerHeight,0,0,width,height);
-            const bitmap = target.transferToImageBitmap();
-            try { port.postMessage({generation,frame,width,height,bitmap},[bitmap]); }
-            catch (error) { bitmap.close(); throw error; }
-          } catch { fail('page capture failed'); }
+          } catch { return fail('page capture failed'); }
+          answer(mine);
         });
       };
     });
@@ -378,7 +399,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
           else {
             data?.bitmap?.close?.();
             if (page.exact && Number.isSafeInteger(data?.generation) && data.generation < id) return;
-            finish(undefined, page.exact ? (data?.error === unsupported ? unsupported : 'page capture failed') : undefined);
+            finish(undefined, page.exact ? (data?.error === unsupported || data?.error === unpresented ? data.error : 'page capture failed') : undefined);
           }
         };
         try {

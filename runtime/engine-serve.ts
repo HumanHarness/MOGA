@@ -127,7 +127,7 @@ export async function serveEngine(
   // (and by the page server's cache, --page-cache, on the desktop: these name its frames for the bake)
   const kept =
     (opts.pages === 'canvas' && drawPages) || (opts.pages ?? 'server') === 'server'
-      ? pageFrames(ask, originBase(), opts.pages === 'canvas', () => filesChanged())
+      ? pageFrames(ask, originBase(), opts.pages === 'canvas', () => filesChanged(), !target)
       : null;
   /** The page server's frames for `list`, handed in; the pages that came. */
   const fromServer = async (list: PageWanted[], budget: number) => {
@@ -160,6 +160,8 @@ export async function serveEngine(
   let shim = '';
   /** This browser's frames for `list` (HTML-in-Canvas), handed in as they are, on the GPU. */
   const fromCanvas = async (all: PageWanted[], budget: number, signal?: AbortSignal) => {
+    // an export's pages are those of its beginning: their folders are known before any of them is read
+    if (kept && !target) await kept.tell(all.map((w) => w.src));
     const list = kept ? all.filter((w) => !kept.refuses(w.src)).map(kept.placed) : all;
     if (!list.length) return [];
     const epoch = pageEpoch;
