@@ -334,6 +334,7 @@ test/org-life.test.ts
 test/org-rpc.test.ts
 test/packages.test.ts
 test/page-bake.test.ts
+test/page-edit.test.ts
 test/page-frames.test.ts
 test/pages-relay.test.ts
 test/panel-events.test.ts
@@ -552,6 +553,7 @@ test/web-buffer-utf8.test.ts
 test/web-crypto.test.ts
 test/web-handles.test.ts
 test/web-local-copy.test.ts
+test/web-opfs-baked.test.ts
 test/web-resample.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
