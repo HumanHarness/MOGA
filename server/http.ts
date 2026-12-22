@@ -601,7 +601,7 @@ export function createHandler(
         if (f.startsWith(ctx.outDir) && sendFile(res, f)) return;
       }
       const f = path.join(appDir, path.normalize(u.pathname));
-      if (u.pathname !== '/' && f.startsWith(appDir + path.sep) && sendFile(res, f)) return;
+      if (u.pathname !== '/' && f.startsWith(appDir + path.sep) && sendFile(res, f, undefined, false, true)) return;
       if (u.pathname === '/' || u.pathname === '/index.html') return sendStudio(res, appDir);
       res.writeHead(404).end('not found');
     } catch (e) {
