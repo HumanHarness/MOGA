@@ -34,7 +34,11 @@ const gpu = (args: string[], pages = false, project?: string, signal?: AbortSign
   new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const run = engineCommand(pages, project);
-    const p = spawn(run.bin, [...args, ...run.outside, ...(project ? engineMemoryArgs() : [])], { stdio: ['ignore', 'pipe', 'pipe'], env: run.env });
+    const p = spawn(run.bin, [...args, ...run.outside, ...(project ? engineMemoryArgs() : [])], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: run.env,
+      windowsHide: true,
+    });
     const abort = () => {
       p.kill('SIGKILL');
     };
