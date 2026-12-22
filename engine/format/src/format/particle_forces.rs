@@ -175,6 +175,11 @@ impl Forces {
         for ((p, mark), whole) in particles.iter().zip(marks).zip(whole) {
             flights.keep(p.index, mark, whole);
         }
+        // Flights born after the last living one were kept from a later frame, integrated against inputs past the
+        // ones just checked (a seek back keeps only the table up to now): a key changed after now would not drop
+        // them. Every flight kept from here on has flown no further than now.
+        let last = particles.iter().map(|p| p.index).max().unwrap_or(0);
+        flights.flights.truncate(last + 1 - flights.base);
         FLIGHTS.set(kept);
     }
 
@@ -327,6 +332,8 @@ impl Forces {
             if age >= p.age {
                 break;
             }
+            #[cfg(test)]
+            STEPS.set(STEPS.get() + 1);
             let h = (p.age - age).min(full);
             let amplitude = self.turbulence.at(birth + age);
             let half = wind::Motion::over(drag, h / 2.);
@@ -408,6 +415,12 @@ struct Flights {
 
 thread_local! {
     static FLIGHTS: std::cell::Cell<Vec<Flights>> = std::cell::Cell::default();
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Steps integrated on this thread, for tests of how much a frame integrates.
+    static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether two runs of samples agree wherever both have one.
@@ -539,5 +552,58 @@ mod tests {
                 .all(|(a, b)| (a.done, a.offset, a.velocity) == (b.done, b.offset, b.velocity))
         );
         assert_eq!(a.len(), 3000);
+    }
+
+    /// Playing through, a frame integrates each living flight only from where the frame before left it: at most the
+    /// whole steps since then and one partial step each, where a cold seek integrates every flight from birth.
+    #[test]
+    fn a_frame_played_through_integrates_only_the_steps_since_the_last() {
+        let src = r##"export default (
+          <Composition id="r" width={640} height={360} fps={30} duration={6} background="#000">
+            <Layer id="f">
+              <Emitter id="e" rate={60} seed={7} angle={0} spread={20} speed={100} life={2} />
+              <Solver id="s" in={ref("e")} turbulence={[{at:0,value:100},{at:3,value:200}]} />
+              <Rect id="dot" w={4} h={4} fill="#fff" />
+              <Instances id="copies" in={ref("s")} of={ref("dot")} />
+              <Draw id="draw" in={[ref("copies")]} />
+              <Output id="out" in={ref("draw")} />
+            </Layer>
+          </Composition>
+        );"##;
+        std::thread::spawn(move || {
+            let comp = crate::format::compile(src).comp.unwrap();
+            fn find(nodes: &[Node]) -> Option<&Node> {
+                nodes.iter().find_map(|n| {
+                    if n.id == "s" {
+                        Some(n)
+                    } else {
+                        find(&n.children)
+                    }
+                })
+            }
+            let solver = find(&comp.nodes).unwrap();
+            let at = |t: f64| crate::format::At {
+                t,
+                ..crate::format::At::default()
+            };
+            let paths = crate::format::PathCache::default();
+            let steps = |t: f64| {
+                STEPS.set(0);
+                let n = crate::format::particles(solver, at(t), &paths).len() as u64;
+                (n, STEPS.get())
+            };
+            for f in 0..90 {
+                steps(f as f64 / 30.);
+            }
+            // 120 Hz steps, 30 frames a second: four whole steps since the last frame, and a partial one
+            let (living, played) = steps(3.);
+            assert!(living > 100, "{living} living");
+            assert!(played <= living * 5, "{played} steps for {living} flights");
+            FLIGHTS.take();
+            let (_, cold) = steps(3.);
+            assert!(cold > living * 100, "a cold seek integrates {cold} steps");
+        })
+        .join()
+        .unwrap();
     }
 }

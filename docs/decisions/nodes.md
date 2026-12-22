@@ -400,7 +400,9 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     frame on a 4-core CPU), and gives bit for bit the flight a cold seek integrates from birth. A change to
     the emitter's shared inputs (seed, rate, gravity, drag, attractor, a fixed turbulence) picks another
     entry; a changed turbulence sample or wind history where both runs have one, a new wind origin, or a seek
-    back drops the kept flights. Unlike a whole-system simulation (EffectCraft's `SimCache`, After Effects'
+    back to before the oldest living birth drops the kept flights. A frame keeps no flight born after its last
+    living one: a seek back checks the inputs only up to then, so a flight kept from later would survive a key
+    changed after then (`a_key_changed_after_a_seek_back_bends_every_flight_as_a_cold_seek_does`). Unlike a whole-system simulation (EffectCraft's `SimCache`, After Effects'
     particle plug-ins), particles here never act on each other, so a cold seek costs at most the longest life,
     not the time since the layer began: no periodic checkpoints are kept for seeks. Check with
     `cargo test --manifest-path engine/Cargo.toml -p moga-format --test particle_forces`.

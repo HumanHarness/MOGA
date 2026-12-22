@@ -285,3 +285,37 @@ fn a_keyed_turbulence_bends_a_flight_only_from_when_it_changes() {
     let steady = cold(&src("{300}"), 1.5)[0];
     assert_ne!((at.x, at.y), (steady.x, steady.y));
 }
+
+/// Drawn at 2.5 s, then at 1.5 s, then with `turbulence` changed after 1.5 s and drawn at 2.5 s again: every flight
+/// comes out as a cold seek of the changed film integrates it. The flights born after 1.5 s were kept from the
+/// first drawing, against the old keys; going back must not leave them to be resumed once the keys change.
+#[test]
+fn a_key_changed_after_a_seek_back_bends_every_flight_as_a_cold_seek_does() {
+    for extra in [
+        "",
+        "wind={t => t < 0.5 ? 40 : -20}",
+        "attractor={{x:60,y:-30,strength:90}}",
+    ] {
+        let src = |late: f64| {
+            source(
+                "speedVariance={0.5} lifeVariance={0.4}",
+                &format!(
+                    "turbulence={{[{{at:0,value:120}},{{at:1.5,value:120}},{{at:3,value:{late}}}]}} {extra}"
+                ),
+            )
+            .replace("spread={0}", "spread={20}")
+            // living past 2.5 s, so the oldest flight is the same one at 1.5 s and at 2.5 s
+            .replace("life={2}", "life={4}")
+        };
+        let (before, after) = (src(120.), src(400.));
+        let warm = std::thread::spawn(move || {
+            let comp = film(&before);
+            sample(&comp, 2.5);
+            sample(&comp, 1.5);
+            sample(&film(&after), 2.5)
+        })
+        .join()
+        .unwrap();
+        assert_eq!(warm, cold(&src(400.), 2.5), "{extra}");
+    }
+}
