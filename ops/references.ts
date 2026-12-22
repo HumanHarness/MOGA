@@ -7,11 +7,10 @@ import { lookOf } from './input-look.ts';
 import type { Media, MediaKind, Reference } from '../core/library.ts';
 export type { MediaKind, Reference } from '../core/library.ts';
 import { addedToClip, onClipGone, usedClip } from './footage-cache.ts';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { halfCopy, relPath } from './rel.ts';
-import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
+import { FfmpegMemoryError, ffmpegSync, ffmpeg, runFfmpeg } from './ffmpeg.ts';
 import { logLook, probeMedia, readAhead } from './media-read.ts';
 import { colourAt } from './media-ids.ts';
 import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
@@ -140,7 +139,7 @@ export async function referenceFrame(dir: string, ref: string, t: number, out: s
   const look = await lookOf(dir, colourAt(dir, ref));
   const vf = [look ? logLook(f, look, crop) : crop, ...(box ? [box] : [])].join(',');
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', f, '-frames:v', '1', '-vf', vf, out]);
+  const p = ffmpegSync(ffmpeg(), ['-v', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', f, '-frames:v', '1', '-vf', vf, out]);
   if (p.status || !fs.existsSync(out)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
   return out;
 }
@@ -201,7 +200,7 @@ function footageStills(dir: string, src: string, fps: number): { out: string; fr
       const tmp = fs.mkdtempSync(path.join(out, '.part-'));
       let bytes = 0;
       try {
-        const p = spawnSync(ffmpeg(), stillsArgs(f, tmp, fps));
+        const p = ffmpegSync(ffmpeg(), stillsArgs(f, tmp, fps));
         if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
         for (const x of fs.readdirSync(tmp)) {
           bytes += fs.statSync(path.join(tmp, x)).size;
@@ -409,7 +408,7 @@ export function footageIndex(dir: string, src: string, fps: number): FootageInde
   const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
   if (indexes.has(key)) return indexes.get(key)!;
   const probe = (args: string[]) => {
-    const p = spawnSync('ffprobe', probeArgs(f, args), { maxBuffer: 1 << 28 });
+    const p = ffmpegSync('ffprobe', probeArgs(f, args), { maxBuffer: 1 << 28 });
     if (p.status) throw new Error('ffprobe: ' + p.stderr.toString().trim());
     return JSON.parse(p.stdout.toString());
   };
@@ -616,7 +615,14 @@ export function findMedia(root: string, o: { kind?: MediaKind; query?: string; l
   const out = found.slice(0, o.limit ?? 50);
   for (const m of out.slice(0, o.probe ?? 20)) {
     if (m.kind === 'subtitle') continue;
-    const p = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path]);
+    let p: ReturnType<typeof ffmpegSync>;
+    try {
+      p = ffmpegSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path]);
+    } catch (e) {
+      // no memory to read them now: the files are still listed, the rest without length and size
+      if (e instanceof FfmpegMemoryError) break;
+      throw e;
+    }
     // no ffprobe on this machine (spawn error), or a file it cannot read: list it without duration and size
     if (p.status !== 0 || !p.stdout) continue;
     const j = JSON.parse(p.stdout.toString()) as { streams?: { width?: number; height?: number }[]; format?: { duration?: string } };

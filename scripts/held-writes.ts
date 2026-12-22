@@ -17,6 +17,10 @@ export const CONTINUOUS = new Set(['Slider', 'NumberField', 'ColorPicker', 'Colo
 /** Handlers that run on every move of a drag, on any element. */
 export const MOVES = new Set(['onMove', 'onResponderMove', 'onPointerMove', 'onDragMove', 'onMouseMove', 'onTouchMove', 'onScrub']);
 
+/** Input handlers whose hold must happen in the event itself. */
+const INPUTS = [...MOVES, 'onWheel', 'onPinch'];
+const TIMERS = new Set(['requestAnimationFrame', 'setTimeout', 'setInterval', 'requestIdleCallback']);
+
 export type HeldFinding = {
   rule: string;
   file: string;
@@ -109,6 +113,8 @@ const ENTRY = 'studio/features/held-stage.ts';
 const MAPPING = 'studio/features/held-mapping.ts';
 const MACHINE = 'studio/features/held-value.ts';
 const STAGE = 'studio/features/preview-stage.ts';
+/** The values the stage draws in place of the document's, bound to the window by STAGE alone. */
+const TUNING = 'studio/features/stage-tune.ts';
 const factories = new Set(['picture', 'recording', 'offstage']);
 const field = (n: unknown) => (isNode(n) && n.type === 'Literal' ? String(n.value) : nameOf(n));
 function imported(file: FileInfo, expr: unknown) {
@@ -388,6 +394,27 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
     for (const name of calls) for (const fn of fnsOf(file, name)) if (reaches(infos.get(fn.file)!, fn.body, seen)) return true;
     return false;
   };
+  /** The timer a gesture waits for before it holds its value (or, in an adapter's draw, before it returns). */
+  const waits = (file: FileInfo, node: Node, any = false, seen = new Set<Node>()): string | null => {
+    if (seen.has(node)) return null;
+    seen.add(node);
+    let timer: string | null = null;
+    walk(node, (n) => {
+      if (timer) return false;
+      if (n.type !== 'CallExpression') return;
+      const callee = n.callee as Node;
+      const name = callee.type === 'MemberExpression' ? field(callee.property) : nameOf(callee);
+      const run = (n.arguments as Node[])[0];
+      // A timer that also commits ends the gesture (a wheel at rest); its steps were drawn as they came.
+      if (name && TIMERS.has(name) && run && (any || (reaches(file, run) && !writes(run, file, moves)))) timer = name;
+    });
+    for (const name of timer ? [] : scan(node, file).calls)
+      for (const fn of fnsOf(file, name)) {
+        timer ??= waits(infos.get(fn.file)!, fn.body, any, seen);
+      }
+    return timer;
+  };
+  const LATE = 'The overlay moves with the input, so the picture trails it. Hold in the event itself; preview-stage.ts limits it to one update a frame.';
   for (const file of infos.values()) {
     if (file.rel === MACHINE || file.rel === ENTRY) continue;
     walk(file.root, (n) => {
@@ -415,6 +442,18 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
             const hit = writes(e, file, moves);
             if (hit) report(prop + ' writes the project while held (' + hit + ')', 'held/write');
           }
+        }
+        for (const prop of INPUTS) {
+          const e = handler(prop);
+          const timer = isNode(e) && waits(file, e);
+          if (timer)
+            out.push({
+              rule: 'held/late',
+              file: file.rel,
+              line: file.text.slice(0, n.start).split('\n').length,
+              message: prop + ' holds its value from ' + timer,
+              fix: LATE,
+            });
         }
         for (const [moving, release] of [
           ['onResponderMove', 'onResponderRelease'],
@@ -445,6 +484,23 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
           if (!discrete && !blade && hit) report('A control must commit its held value on release (' + hit + ')');
           if (!hit && writes(end, file, moves) && !reaches(file, move)) report('Hold the value during the drag before committing it');
         }
+      }
+      const made = n.type === 'CallExpression' && imported(file, n.callee);
+      if (made && made.file === ENTRY && made.name === 'overlay') {
+        const owner = file.parent.get(n);
+        const name = owner?.type === 'VariableDeclarator' ? nameOf(owner.id) : null;
+        let shown = false;
+        walk(file.root, (m) => {
+          if (m.type === 'MemberExpression' && name && nameOf(m.object) === name && field(m.property) === 'released') shown = true;
+        });
+        if (!shown)
+          out.push({
+            rule: 'held/handoff',
+            file: file.rel,
+            line: file.text.slice(0, n.start).split('\n').length,
+            message: 'A finished drawing disappears until the stage loads its write',
+            fix: 'Draw overlay().released() too. It keeps each finished drawing until the stage has drawn the saved revision.',
+          });
       }
       if (n.type === 'CallExpression') {
         const first = (n.arguments as Node[])[0];
@@ -480,6 +536,15 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
         if (get('frame') && (get('undraw') || get('draw')) && !factory(file, file.parent.get(n))) report('Build the adapter with picture() from held-stage.ts');
         if (factory(file, file.parent.get(n))) {
           const draw = bodyOf(get('draw'));
+          const timer = draw && waits(file, draw, true);
+          if (timer)
+            out.push({
+              rule: 'held/late',
+              file: file.rel,
+              line: file.text.slice(0, n.start).split('\n').length,
+              message: 'An adapter draws from ' + timer,
+              fix: LATE,
+            });
           const kind = imported(file, file.parent.get(n)?.callee)?.name;
           if (kind !== 'offstage' && (!draw || !returnsChange(draw))) report('A picture adapter must return a stage change from draw');
           if (kind === 'offstage') {
@@ -522,12 +587,13 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
     walk(file.root, (n) => {
       if (!['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(n.type) || !isNode(n.source)) return;
       const from = resolveImport(file.rel, String(n.source.value), known);
-      if (from !== MACHINE && from !== STAGE && from !== ENTRY && from !== MAPPING) return;
+      if (from !== MACHINE && from !== STAGE && from !== ENTRY && from !== MAPPING && from !== TUNING) return;
       const specs = (n.specifiers ?? []) as Node[];
       for (const s of specs.length ? specs : [n]) {
         const name = s.type === 'ImportNamespaceSpecifier' ? '*' : (field(s.imported ?? s.local) ?? '*');
         const privateApi =
           from === MACHINE ||
+          (from === TUNING && file.rel !== STAGE) ||
           (from === MAPPING && ['*', 'mappingDraft', 'saveMapping'].includes(name)) ||
           (from === STAGE && ['*', 'tune', 'tuneAll', 'untune'].includes(name));
         const reserved =
@@ -550,6 +616,16 @@ export function checkHeldWrites(files: { rel: string; text: string }[], mutating
   }
   handlers((file, tag, prop, e, a) => {
     if (!isHeld(tag, prop)) return;
+    // Moves are checked with the spread handlers above.
+    const timer = !MOVES.has(prop) && waits(file, e);
+    if (timer)
+      out.push({
+        rule: 'held/late',
+        file: file.rel,
+        line: file.text.slice(0, a.start).split('\n').length,
+        message: `<${tag}> ${prop} holds its value from ${timer}`,
+        fix: LATE,
+      });
     const w = writes(e, file, moves);
     if (w)
       out.push({

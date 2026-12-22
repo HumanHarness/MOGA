@@ -46,7 +46,7 @@ use crate::memory::{Charge, Class, Ledger};
 pub const HEADROOM: u64 = 8;
 
 /// What a kept frame's content key covers beyond the frame: raise it when the same frame would draw differently.
-const KEY_VERSION: &str = "moga-frame-cache-1";
+const KEY_VERSION: &str = "moga-frame-cache-2";
 
 /// Compositions shown before whose places are kept ([`FrameCache::set_edit`]): a run of undos, or solo and hide
 /// turned on and off, finds them. Each holds one key per place found (a few dozen bytes a frame).
@@ -452,6 +452,12 @@ impl FrameCache {
         };
         let pages_late = gpu.outside_stale + gpu.outside_behind;
         gpu.draw(prims, &texture.create_view(&Default::default()));
+        // a frame the GPU could not hold was not drawn (`Renderer::refused_frame`): the texture holds an older one,
+        // which is neither shown nor kept; the host says why
+        if gpu.refused_frame().is_some() {
+            self.spare = Some(texture);
+            return false;
+        }
         if let Some(view) = view {
             self.copy(gpu, &texture, view);
         }

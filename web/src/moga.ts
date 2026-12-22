@@ -153,6 +153,8 @@ export function contextOf(dir: string): Context {
       surface: 'http',
       // a project still in JSON is converted to TSX before its first operation, as moga serve converts it
       opened: true,
+      // the start screen's operations (home-ops.ts) run before the project is read
+      unread: () => unloadedProjects().includes(path.resolve(dir)),
       previewStyles: async () => (await stageCss()).map((s) => s.href),
       convertReady: async () => {
         const [, { host, examples }] = await Promise.all([loadLibrary(), import('virtual:moga-prebuilt')]);
@@ -225,7 +227,11 @@ export const registry = {
   ...kernel,
   run: outerRun(
     kernel.operations,
-    kernel.run.bind(kernel),
+    // the project is read before the kernel looks whether it is still in JSON (convertOnOpen)
+    async (name: string, input: unknown, c: Context) => {
+      await projectsFor(name, input, c);
+      return kernel.run(name, input, c);
+    },
     async (result, changes) => {
       if (!(result instanceof UIStream)) return confirm(result, changes);
       if (!changes.size) return result;
