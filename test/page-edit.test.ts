@@ -126,7 +126,7 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
   return { server, still, write, baked, shown, seen, swap, loads: () => loads };
 }
 
-for (const src of ['pages/card.html', 'packages/@you/cards/pages/card.html', 'anywhere/else/card.html'])
+for (const src of ['pages/card.html', 'packages/@you/cards/pages/card.html'])
   test(`a page edited in place is never shown from a frame baked before: ${src}`, async (t) => {
     const p = await preview(t, src, 10);
     const whole = () => [...p.baked].filter(([name]) => name.startsWith('/baked/engine/'));

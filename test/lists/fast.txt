@@ -332,6 +332,7 @@ test/org-life.test.ts
 test/org-rpc.test.ts
 test/packages.test.ts
 test/page-bake.test.ts
+test/page-edit.test.ts
 test/page-frames.test.ts
 test/pages-relay.test.ts
 test/panel-events.test.ts
