@@ -1,16 +1,9 @@
-// The timeline panel: the open composition's tracks (or, in a composition without tracks, its layers), top first. Each
-// row has its timeline row header (its type icon in its layer label colour, pressed to pick another; its name, cut in
-// the middle when too long and pressed twice to rename it; and a layer's four layer row switches in fixed columns:
-// visible, solo, lock, sound) and a lane with its clips on the composition's clock, the
-// playhead across them; over the lanes the time ruler, pressed to move the playhead, and the cache bar
-// (timeline-ruler.tsx). A search field over the headers filters the rows by name; the gap between headers and lanes is
-// dragged to size the headers. A press on a clip picks it, as a press on the stage does; either edge of a clip is dragged
-// to trim it (held-timing.ts): the playhead can follow the edge, and letting go writes one trim.
-// Its body dragged moves it along time and, in a track composition, onto the track under the hand (one move). A lane's
-// empty space boxes elements with a stretch (timeline-lane-box.ts); the work area is a band behind the lanes.
-// A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
+// Timeline rows show tracks or layers, with headers and clip lanes below the ruler and cache bar.
+// Headers support selection, renaming, switches, search and resizing. Drag a clip body to move it,
+// an edge to trim it, or empty space to select a group. Each drop writes a single edit.
+// See timeline-rows.ts for timeline_rows and held-timing.ts for the drag preview.
 // Design: docs/decisions/timeline.md §7.8–7.12 and §7.17, docs/decisions/studio.md#timeline-panel.
-import { Scroll, signal, Text, untracked, View, type GestureResponderEvent, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
+import { Scroll, signal, Text, untracked, View, type GestureResponderEvent, type PinchEvent, type WheelEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
@@ -48,13 +41,14 @@ import { clipWords, iconOfClip, iconOfRow, isFolder, labelOfClip, labelOfRow, lo
 import { KEY_ROW, KeyChip, keyItemsOf, KeyPopover, keyRowOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
-import { WorkAreaBand } from './timeline-range';
+import { PastEndBand, WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { keyedElements, opened, pickedClip, rows, type RowEdit } from './timeline-rows';
 import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { hasFader, TrackFader } from './timeline-track-volume';
 import { ClipGrips } from './timeline-grip';
+import { clipPress } from './timeline-clip-press';
 import { clipHalves, landing, type Half } from './timeline-halves';
 import { pickedTrack, pickTrack } from './timeline-track-pick';
 import { panelMoments, snapLine } from './timeline-snapping';
@@ -67,7 +61,7 @@ import { clipMenu } from './timeline-clip-menu';
 import { ColumnHeads, query, timelineHeader } from './timeline-header';
 import { trackMenu } from './timeline-track-menu';
 import { FolderStripes, LaneTrack, ROW_GAP } from './timeline-folder';
-import { laneDrop, lanesTake } from './timeline-lane-drops';
+import { laneDropRef, lanesTake } from './timeline-lane-drops';
 import { LaneDropHints } from './timeline-lane-hints';
 import { rowsUnder } from './timeline-new-track';
 import { magneticOn } from './timeline-gaps';
@@ -120,10 +114,9 @@ const nameOf = (r: TimelineRow) => r.name ?? r.label;
 
 function TimelinePane() {
   const tall = signal(0);
-  const length = timeLength;
   // time on the lanes (timeline-view.ts): their content is the whole composition at the zoom, `width` points wide, and
   // is scrolled `scrollPx` points left inside the lanes' window, so a point inside it is a moment at any zoom
-  const width = () => length() * pps();
+  const width = () => timeLength() * pps();
   const x = (t: number) => t * pps();
   const shown = (): PanelRow[] => {
     const q = query().trim().toLowerCase();
@@ -152,7 +145,7 @@ function TimelinePane() {
   };
   // a clip dragged up or down onto a track, a row or a new track; the row under a point, for a drop (timeline-new-track.ts)
   const { trackAt, rowAt } = rowsUnder(tops);
-  // a moment the lanes' window shows
+  const dropRef = laneDropRef((lx, ly) => ({ t: viewFrom() + lx / pps(), ...rowAt(ly) }));
   const inView = (t: number) => t >= viewFrom() && t <= viewFrom() + shownLength();
   const wheel = (e: WheelEvent, at: number) => {
     const m = timeWheel(e);
@@ -172,7 +165,7 @@ function TimelinePane() {
             <ColumnHeads />
           </View>
           <View style={{ width: GAP }} />
-          <TimeRuler length={length} fps={() => rows()?.fps ?? 30} width={width} x={x} scroll={scrollPx} />
+          <TimeRuler length={timeLength} fps={() => rows()?.fps ?? 30} width={width} x={x} scroll={scrollPx} />
         </View>
         {/* a wheel here zooms or scrolls time (§7.16); it only listens around the rows' scroll, which still scrolls them */}
         <View
@@ -201,7 +194,7 @@ function TimelinePane() {
               <View
                 class="flex-1 overflow-hidden"
                 onLayout={(e) => lanesRoom.set(e.bounds.size.width)}
-                ref={(v: ViewRef) => laneDrop.set({ ref: v, at: (lx, ly) => ({ t: viewFrom() + lx / pps(), ...rowAt(ly) }) })}
+                ref={dropRef}
                 // library items carried over the lanes show where a new track would go; files and effect cards drop here
                 {...lanesTake(rowAt)}
                 testID="timeline-lanes-window"
@@ -224,6 +217,7 @@ function TimelinePane() {
                       );
                     }}
                   </Each>
+                  <PastEndBand x={x} testID="timeline-lanes-past-end" />
                   <LaneDropHints />
                   {/* a box being drawn to pick the keyframes inside it, or from a lane's empty space the elements it touches */}
                   <If when={drawnBox()}>
@@ -578,7 +572,6 @@ function Clip(props: {
   trackAt: (dy: number) => Pick<MoveTo, 'track' | 'dy' | 'newTrack' | 'line'>;
   /** The row (track) it is on. */
   row: string;
-  /** On a track: its row, for the keyframe chip of a keyed clip (timeline-clip-keys.tsx). */
   track?: TimelineRow;
   /** On a track: its lane's height (px), for its title strip and what shows under it (timeline-clip-face.tsx). */
   lane?: number;
@@ -705,6 +698,7 @@ function Clip(props: {
     moving = false;
     snapLine.set(null);
   };
+  const press = clipPress({ grant, move, release, terminate });
   const picked = () => pickedClip(selection()?.layer, props.row, c.element);
   const look = () => props.look;
   // dimmed: an agent's change lights others, a search on a track composition misses it (§7.8), or it is hidden alone
@@ -748,10 +742,10 @@ function Clip(props: {
       onMouseEnter={() => pointed.set(c.element)}
       onMouseLeave={() => pointed() === c.element && pointed.set(null)}
       onStartShouldSetResponder={() => true}
-      onResponderGrant={grant}
-      onResponderMove={move}
-      onResponderRelease={release}
-      onResponderTerminate={terminate}
+      onResponderGrant={press.grant}
+      onResponderMove={press.move}
+      onResponderRelease={press.release}
+      onResponderTerminate={press.terminate}
       accessibilityLabel={clipWords(c, props.track)}
       accessibilityState={{ selected: picked() }}
       testID={`timeline-clip-${c.element}`}
@@ -793,7 +787,7 @@ function Clip(props: {
       <If when={props.track}>{(t) => <ClipKeyChip clip={c} track={t()} width={props.x(end()) - props.x(start())} />}</If>
       <If when={props.folder}>{(f) => <FolderStripes folder={f()} x={props.x} from={c.start} />}</If>
       <If when={!props.locked}>
-        <ClipGrips clip={c} per={props.per} inline={props.inline} halves={clipHalves(props.lane, !!props.folder)} press={{ grant, move, release, terminate }} />
+        <ClipGrips clip={c} per={props.per} inline={props.inline} halves={clipHalves(props.lane, !!props.folder)} press={press} />
       </If>
     </View>
   );
