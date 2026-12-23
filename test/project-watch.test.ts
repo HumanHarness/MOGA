@@ -15,6 +15,9 @@ import { Project } from '../ops/project.ts';
 import { GIT_MAX_MS, GIT_QUIET_MS, ProjectWatch, SET_MS, SETTLE_MS, watchProject } from '../ops/project-watch.ts';
 import { signalWrite } from '../ops/write-signal.ts';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
+import { createContext } from '../ops/context.ts';
+import { forgetMemos } from '../ops/memo.ts';
+import { registry } from '../ops/registry.ts';
 import { tmpProject } from './helpers.ts';
 
 const SHOT = 'compositions/shot.tsx';
@@ -454,4 +457,29 @@ test('on its own it hears an operation, the system and time, and one watch serve
   fs.writeFileSync(path.join(dir, SHOT), shot('said'));
   signalWrite(dir);
   await t.waitFor(() => assert.deepEqual(given, [SHOT, SHOT]), { timeout: 2500 });
+});
+
+test('rows read once the watch has recorded a save made outside MOGA name a version that has it, so a move on them is written (#2450)', async (t) => {
+  const dir = tmpProject();
+  const file = path.join(dir, 'compositions/cut.tsx');
+  const cut = (b: number) =>
+    `export default (\n  <Composition id="cut" duration={15} fps={30} height={360} timeline="tracks" width={640}>\n    <Track id="v1">\n      <Rect id="a" duration={3} fill="#ffffff" h={60} start={0} w={80} />\n      <Rect id="b" duration={3} fill="#ffffff" h={60} start={${b}} w={80} />\n    </Track>\n  </Composition>\n);\n`;
+  fs.writeFileSync(file, cut(3));
+  const ctx = createContext(dir);
+  const { watch, leave } = watchProject(dir);
+  t.after(async () => (leave(), await ctx.renderer.close(), forgetMemos(dir)));
+  history.checkpoint(ctx.project);
+  const rows = async () => ((await registry.run('timeline_rows', { composition: 'cut' }, ctx)) as { version: string }).version;
+  const move = async () => registry.run('move_elements', { composition: 'cut', elements: ['v1/b'], by: 30, base: await rows() }, ctx);
+  await move();
+  const moved = history.head(ctx.project)!.id;
+  // put back from a text editor
+  const given: string[] = [];
+  watch.on({ taken: ({ files }) => given.push(...files) });
+  fs.writeFileSync(file, cut(3));
+  signalWrite(dir);
+  await t.waitFor(() => assert.ok(given.length), { timeout: 5000 });
+  assert.notEqual(await rows(), moved);
+  await move();
+  assert.match(fs.readFileSync(file, 'utf8'), /id="b"[^>]*start=\{4\}/);
 });
