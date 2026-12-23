@@ -96,8 +96,8 @@ function Typed(props: { now: string | null; attr: string; done: (t: string) => v
       onChange={(t) => draft.set(t)}
       onSubmit={end}
       onBlur={end}
-      label={props.label}
-      testID={`tsx-layers-${f().attr}-text`}
+      label={props.attr}
+      testID={`tsx-layers-${props.attr}-text`}
     />
   );
 }
