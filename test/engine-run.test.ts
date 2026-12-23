@@ -1,9 +1,14 @@
 // One run of moga-gpu (ops/engine-run.ts): it is over at the engine's exit once both outputs end with the done line, with
 // a process it started still holding its pipes (CEF's, #2336); every other end waits for the pipes as before. The engine
-// here is a Node script, so this runs on Windows too.
+// here is a Node script, so this runs on Windows too; the last test asks the real one for the line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runEngine } from '../ops/engine-run.ts';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { engineBinary } from '../ops/engine-render.ts';
+import { DONE, runEngine } from '../ops/engine-run.ts';
 
 const HELD_MS = 3000;
 /** An engine that starts a process holding its pipes for HELD_MS, then runs `body`. */
@@ -54,3 +59,21 @@ test('a cancelled run is refused with the reason', async () => {
   setTimeout(() => stop.abort(new Error('cancelled')), 300);
   await assert.rejects(run('setInterval(() => {}, 1000);', stop.signal), /cancelled/);
 });
+
+test(
+  'moga-gpu ends both outputs with the line when asked, and says nothing of it otherwise',
+  { skip: !fs.existsSync(engineBinary()) && 'needs moga-gpu built' },
+  (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-done-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const spec = path.join(dir, 'mix.json');
+    fs.writeFileSync(spec, JSON.stringify({ sounds: [], from: 0, len: 1, master: {} }));
+    const mix = (env: NodeJS.ProcessEnv) => {
+      const r = spawnSync(engineBinary(), ['--mix', spec, path.join(dir, 'mix.f32')], { encoding: 'utf8', env: { ...process.env, ...env } });
+      assert.equal(r.status, 0, r.stderr);
+      return [r.stdout, r.stderr].map((s) => s.trimEnd().split('\n').at(-1));
+    };
+    assert.deepEqual(mix({ MOGA_DONE: '1' }), [DONE, DONE]);
+    assert.ok(!mix({ MOGA_DONE: undefined }).includes(DONE));
+  },
+);
