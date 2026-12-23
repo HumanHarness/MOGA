@@ -20,14 +20,15 @@ const node = (f: string) => path.join(web, 'src/node', f);
 // checkout without nsh (CI) does not have
 const TSCONFIG = path.join(web, 'tsconfig.json');
 
-// The stage page is runtime/stage.html with paths from web/: the phone app's preview, and the list of the stage's faces
-// (src/engine-draw.ts stageCss).
+// The stage page is runtime/stage.html with paths from web/, plus a Log reference's look (src/reference-look.ts): the
+// preview of a reference video, the phone app's preview, and the list of the stage's faces (src/engine-draw.ts stageCss).
 function stagePage(): Plugin {
   const write = () => {
     const src = fs.readFileSync(path.join(repo, 'runtime/stage.html'), 'utf8');
     // web/ sits beside runtime/, so the page's ../ paths hold as they are
     const out = src
       .replace(/src="(runtime|host)\.ts"/g, 'src="../runtime/$1.ts"')
+      .replace('</body>', '    <script type="module" src="./src/reference-look.ts"></script>\n  </body>')
       .replace('<head>', '<head>\n    <!-- generated from runtime/stage.html by web/vite.config.ts; do not edit -->');
     // Concurrent Vite builds read this shared input while each build initializes its plugins.
     writeFileAtomic(path.join(web, 'stage.html'), out);
