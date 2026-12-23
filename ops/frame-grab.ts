@@ -30,6 +30,22 @@ const freePort = async () => {
 /** How long one DevTools call may take; a frame of a heavy page takes well under a second. */
 const ANSWER_MS = Number(process.env.MOGA_GRAB_ANSWER_MS) || 30000;
 
+/** Sends one DevTools command to the page under begin-frame control. */
+type Call = (method: string, params?: object) => Promise<any>;
+
+/** Opens `url` in a new target once the display has drawn the blank page the target starts with. A page that takes the
+ * blank one's place before that is, about once in a hundred, never drawn at all: every begin-frame from its load on
+ * answers without damage, and neither waiting nor resizing brings it back (#1536: 19 of 2,373 opened without this first
+ * draw, 0 of 1,547 with it). The blank page draws at its first begin-frame, so this costs one. */
+export async function openDrawn(call: Call, url: string, within = ANSWER_MS): Promise<void> {
+  const until = Date.now() + within;
+  while (!(await call('HeadlessExperimental.beginFrame', { interval: 1000 / 60 })).hasDamage) {
+    if (Date.now() > until) throw new Error(`the render browser did not draw its blank page in ${within / 1000} s`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  await call('Page.navigate', { url });
+}
+
 /** A grabber on `url` (a stage page), width × height. Throws where begin-frame control is not offered. With alpha,
  * the page has nothing behind it and each picture is a PNG that keeps what is transparent; without, black is behind it. */
 export async function openGrabber(url: string, width: number, height: number, alpha = false): Promise<Grabber> {
@@ -75,12 +91,12 @@ export async function openGrabber(url: string, width: number, height: number, al
       });
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', enableBeginFrameControl: true, width, height });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-    const call = (method: string, params: object = {}) => send(method, params, sessionId);
+    const call: Call = (method, params = {}) => send(method, params, sessionId);
     await call('Runtime.enable');
     await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     // behind a composition with no ground: nothing (with alpha), else the black an MP4 shows there (core/ground.ts MATTE)
     await call('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: alpha ? 0 : 1 } });
-    await call('Page.navigate', { url });
+    await openDrawn(call, url);
     const evaluate = async (expression: string) => {
       const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(String(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text));
