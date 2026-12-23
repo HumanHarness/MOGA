@@ -16,8 +16,9 @@ import type { Hit } from './search-rank.ts';
 
 /** A line said in a media file: its words and the seconds of the file it is said in. */
 export type SaidLine = { text: string; start: number; end: number };
-/** One file's lines, and the path of the file they are said in. */
-export type Said = { media: string; path: string; lines: SaidLine[] };
+/** One file's lines, the path of the file they are said in, and where they come from: its transcript (what its sound
+ * says) or the subtitle file itself. */
+export type Said = { media: string; path: string; lines: SaidLine[]; from: 'transcript' | 'subtitle' };
 
 /** As wide as a caption line at most (a CJK character 1, a Latin letter 0.5): one thing said, read at a glance. */
 const WIDE = 18;
@@ -36,7 +37,7 @@ export function saidIn(dir: string, media: string): Said | null {
   if (had?.stamp === stamp) return had.said;
   const lines = subtitle ? subtitleLines(dir, at) : transcriptLines(dir, media);
   if (!lines) return null;
-  const said = { media, path: at, lines };
+  const said: Said = { media, path: at, lines, from: subtitle ? 'subtitle' : 'transcript' };
   cache.set(key, { stamp, said });
   return said;
 }
@@ -106,26 +107,37 @@ export function saidHits(dir: string): Hit[] {
   });
 }
 
-/** A moment where a composition plays it: the composition, the clip, and the seconds on the composition's clock. */
+/** A moment heard in a composition: the composition, the clip whose sound plays it, and the seconds on its clock. */
 export type MomentUse = { composition: string; element: string; start: number; end: number };
+/** Where a moment is heard, and the compositions that could not be read to say (each with why). */
+export type MomentUses = { heard: MomentUse[]; unchecked: { composition: string; why: string }[] };
 
-/** Where a moment is played: in each composition named, each clip that plays its file and still plays that line (by
- * the clip's own cut, speed and time map, as captions follow it, core/captions.ts heard). None when every cut leaves
- * it out. soundsOf compiles a composition, and only one that names the file is asked, so it is asked of the few moments opened, never of every hit. */
+/** Where a transcript's line is heard: in each composition named, each clip whose sound plays its file and still plays
+ * that line (by the clip's own cut, speed and time map, as captions follow it, core/captions.ts heard). Only sound
+ * counts: a muted clip shows the picture of the moment but is not where it is heard. A composition that does not parse
+ * or compile (an edit half made is an ordinary state of a file, docs/decisions/shared-serve.md) cannot say, so it is
+ * listed as unchecked rather than taken as not playing it, and the others still answer. soundsOf compiles a
+ * composition and throws when it does not compile; only one that names the file is asked, so a lookup of a moment
+ * costs little. A subtitle file is never a sound, so its lines are not asked (refs.ts lookup). */
 export async function usesOf(
   dir: string,
   said: Said,
   line: SaidLine,
   compositions: string[],
   soundsOf: (composition: string) => Promise<PlacedSound[]>,
-): Promise<MomentUse[]> {
+): Promise<MomentUses> {
   // a file is named by its path or its id (media:<id>); a composition that names it nowhere is not compiled
   const names = (src: string) => src === `media:${said.media}` || path.normalize(src.replace(/^\//, '')) === path.normalize(said.path);
-  const out: MomentUse[] = [];
-  for (const name of compositions.filter((n) => tsxMediaNamed(dir, n).some(names))) {
-    for (const x of (await soundsOf(name)).filter((x) => names(x.src)))
-      for (const h of heard([{ text: line.text, start: line.start, end: line.end }], x))
-        out.push({ composition: name, element: x.id, start: round(h.start), end: round(h.end) });
+  const out: MomentUses = { heard: [], unchecked: [] };
+  for (const name of compositions) {
+    try {
+      if (!tsxMediaNamed(dir, name).some(names)) continue;
+      for (const x of (await soundsOf(name)).filter((x) => names(x.src)))
+        for (const h of heard([{ text: line.text, start: line.start, end: line.end }], x))
+          out.heard.push({ composition: name, element: x.id, start: round(h.start), end: round(h.end) });
+    } catch (e) {
+      out.unchecked.push({ composition: name, why: e instanceof Error ? e.message : String(e) });
+    }
   }
   return out;
 }

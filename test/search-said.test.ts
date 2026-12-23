@@ -78,36 +78,77 @@ test('a subtitle file is searched line by line as it is written, and a line open
   assert.equal((await find('drip')).length, 1);
 });
 
-test('a moment says where it is played on the timeline, or that the cut leaves it out', async () => {
-  const p = transcribed();
-  p.write(SAID);
-  // a clip that plays the file from its third second, placed at the composition's second 2
-  fs.writeFileSync(
-    path.join(p.dir, 'compositions', 'film.tsx'),
-    `export default (
+const FILM = (clip: string) => `export default (
   <Composition id="film" timeline="tracks" width={640} height={360} fps={30} duration={12}>
     <Track id="voice">
-      <Audio id="take" src="media/coffee.webm" start={2} duration={4} offset={3} />
+      ${clip}
     </Track>
   </Composition>
 );
-`,
-  );
-  const open = async (q: string) => {
-    const [hit] = await hits(p, q);
-    return (
-      (await p.run('lookup', { ref: hit!.ref })) as {
-        detail: { start: number; used?: { composition: string; element: string; start: number }[]; unused?: true };
-      }
-    ).detail;
-  };
-  const kept = await open('九十二度');
+`;
+// a clip that plays the file from its third second, placed at the composition's second 2
+const TAKE = '<Audio id="take" src="media/coffee.webm" start={2} duration={4} offset={3} />';
+
+type Where = { start: number; heard?: { composition: string; element: string; start: number }[]; not_heard?: true; unchecked?: { composition: string }[] };
+async function where(p: ReturnType<typeof transcribed>, q: string, files: Record<string, string>) {
+  for (const [name, src] of Object.entries(files)) fs.writeFileSync(path.join(p.dir, 'compositions', `${name}.tsx`), src);
+  const [hit] = await hits(p, q);
+  return ((await p.run('lookup', { ref: hit!.ref })) as { detail: Where }).detail;
+}
+
+test('a line of a transcript says where its sound is heard on the timeline, or that the cut leaves it out', async () => {
+  const p = transcribed();
+  p.write(SAID);
+  const kept = await where(p, '九十二度', { film: FILM(TAKE) });
   assert.deepEqual(
-    kept.used?.map((u) => [u.composition, u.element]),
+    kept.heard?.map((u) => [u.composition, u.element]),
     [['film', 'take']],
   );
-  assert.ok(Math.abs(kept.used![0]!.start - (2 + kept.start - 3)) < 0.05, 'at the second the clip plays it');
-  const cut = await open('烧开');
-  assert.equal(cut.unused, true);
-  assert.equal(cut.used, undefined);
+  assert.ok(Math.abs(kept.heard![0]!.start - (2 + kept.start - 3)) < 0.05, 'at the second the clip plays it');
+  const cut = await where(p, '烧开', {});
+  assert.equal(cut.not_heard, true);
+  assert.equal(cut.heard, undefined);
+});
+
+test('a composition that does not parse or compile is named as unchecked, and the others still answer', async () => {
+  const p = transcribed();
+  p.write(SAID);
+  const broken = await where(p, '九十二度', { film: FILM(TAKE), other: 'export default (<Composition id="other"' });
+  assert.deepEqual(
+    broken.heard?.map((u) => u.composition),
+    ['film'],
+  );
+  assert.deepEqual(
+    broken.unchecked?.map((u) => u.composition),
+    ['other'],
+  );
+  // one that parses and names the file but does not compile is not taken as leaving the line out
+  fs.rmSync(path.join(p.dir, 'compositions', 'other.tsx'));
+  const wrong = await where(p, '九十二度', { film: FILM(TAKE.replace('/>', 'bogus={{}} />')) });
+  assert.equal(wrong.not_heard, undefined);
+  assert.deepEqual(
+    wrong.unchecked?.map((u) => u.composition),
+    ['film'],
+  );
+});
+
+test('a muted clip is not where a line is heard, and the answer says heard, not used', async () => {
+  const p = transcribed();
+  p.write(SAID);
+  const muted = await where(p, '九十二度', { film: FILM('<Video id="take" src="media/coffee.webm" start={2} duration={4} offset={3} muted={true} />') });
+  assert.equal(muted.heard, undefined);
+  assert.equal(muted.not_heard, true);
+  assert.equal((muted as Record<string, unknown>).unused, undefined, 'never said to be unused: its picture still plays');
+});
+
+test('a line of a subtitle file says nothing of where it is heard', async () => {
+  const p = transcribed();
+  fs.writeFileSync(path.join(p.dir, 'media', 'talk.srt'), '1\n00:00:01,000 --> 00:00:03,000\nFirst we boil the water.\n');
+  idOf(p.dir, path.join(p.dir, 'media', 'talk.srt'));
+  const d = await where(p, 'boil', { film: FILM(TAKE) });
+  const said = d as Record<string, unknown>;
+  assert.deepEqual(
+    ['heard', 'not_heard', 'unchecked', 'used', 'unused'].filter((k) => k in said),
+    [],
+  );
 });
