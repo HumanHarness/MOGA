@@ -4,11 +4,13 @@ import { test } from 'node:test';
 import { editor, fixture } from './room-fixture.ts';
 import fs from 'node:fs';
 import { LiveSync, type Socket } from '../ops/live-copy.ts';
-import { project } from './live-room.ts';
+import { project, virtualClock } from './live-room.ts';
 import type { ToRoom } from '../hub/room.ts';
 import { schedules } from './collaboration-seeds.ts';
 import path from 'node:path';
 import { Dropped } from '../ops/live-dropped.ts';
+
+virtualClock();
 
 const copy = 'copy-xxxxxxxx';
 const key = 's:' + copy;

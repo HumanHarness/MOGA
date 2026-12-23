@@ -278,6 +278,9 @@ impl WebEngine {
                     &prims,
                     &target.create_view(&wgpu::TextureViewDescriptor::default()),
                 );
+                if let Some(why) = self.gpu.refused_frame() {
+                    return Err(why.to_owned());
+                }
                 if let Some(Shown::Picture(canvas)) = shown {
                     let mut enc = self
                         .gpu
@@ -306,6 +309,9 @@ impl WebEngine {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         self.gpu.draw(&prims, &view);
+        if let Some(why) = self.gpu.refused_frame() {
+            return Err(why.to_owned());
+        }
         self.gpu.queue.present(texture);
         Ok(self.session.drawn(tally))
     }

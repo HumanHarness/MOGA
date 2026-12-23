@@ -11,7 +11,9 @@ import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
 import { joinedAs, LOG, RoomCore } from '../hub/room.ts';
 import { applyAll, type Applied, type Files } from '../core/sync-patch.ts';
-import { F, memoryRoom, project, rng, settle, snapshot, tick, write } from './live-room.ts';
+import { F, memoryRoom, project, rng, settle, snapshot, tick, ticking, write, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 const start = {
   meta: { title: 'Launch' },
   scenes: [
@@ -81,7 +83,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       const wait = Math.floor(r() * 4);
       for (let i = 0; i < wait; i++) await tick();
     }
-    if (process.env.DROPS) await new Promise((res) => setTimeout(res, 2500));
+    if (process.env.DROPS) await wait(2500);
     for (let i = 0; i < 60; i++) await tick();
     for (const c of copies) await c.idle?.();
     await settle();
@@ -118,13 +120,13 @@ test('a change that waits on the Hub for its media keeps its place: copies apply
       { file: 'a.json', path: ['x'], value: 1 },
     ],
   });
-  await new Promise((r) => setTimeout(r, 5));
+  await wait(5);
   const p2 = core.receive('c2', who, {
     t: 'change',
     seq: 1,
     changes: [{ file: 'a.json', path: ['x'], value: 2 }],
   });
-  await new Promise((r) => setTimeout(r, 5));
+  await wait(5);
   release();
   const out1 = await p1;
   const out2 = await p2;
@@ -206,11 +208,13 @@ test('several agents writing one copy at once under its lock, and another device
       write(c, F, comp);
     });
   const agents = ['ag1', 'ag2', 'ag3'];
-  await Promise.all([
-    ...agents.flatMap((ag) => [1, 2, 3].map((k) => edit(one, dirA, (c) => c.scenes[1]!.layers.push({ id: `${ag}-${k}`, props: { x: k } })))),
-    ...[1, 2, 3].map((k) => edit(two, dirB, (c) => c.scenes[0]!.layers.push({ id: `b-${k}`, props: { x: k } }))),
-    edit(two, dirB, (c) => (c.meta.title = 'from b')),
-  ]);
+  await ticking(
+    Promise.all([
+      ...agents.flatMap((ag) => [1, 2, 3].map((k) => edit(one, dirA, (c) => c.scenes[1]!.layers.push({ id: `${ag}-${k}`, props: { x: k } })))),
+      ...[1, 2, 3].map((k) => edit(two, dirB, (c) => c.scenes[0]!.layers.push({ id: `b-${k}`, props: { x: k } }))),
+      edit(two, dirB, (c) => (c.meta.title = 'from b')),
+    ]),
+  );
   for (let i = 0; i < 80; i++) await tick();
   const a = snapshot(dirA);
   assert.deepEqual(snapshot(dirB), a);
@@ -353,7 +357,7 @@ const read = (c: LiveSync) => JSON.parse(fs.readFileSync(path.join(c.dir, F), 'u
 const title = (c: LiveSync, t: string) => write(c, F, { ...read(c), meta: { title: t } });
 /** Back after the reconnect's wait (1 s) and everything said. */
 async function back(...cs: LiveSync[]) {
-  await new Promise((r) => setTimeout(r, 1300));
+  await wait(1300);
   for (let i = 0; i < 3; i++) {
     await settle();
     for (const c of cs) await c.idle();

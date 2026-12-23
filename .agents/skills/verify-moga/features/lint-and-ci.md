@@ -22,7 +22,7 @@ node cli/moga.ts ci --project $RUN/project && cat $RUN/project/out/ci/report.jso
 Proof for a new or changed rule: break the composition so the rule must fire (with `patch-composition`), show the issue, fix it, show it gone.
 
 For TSX particles, copy the fountain fixture into the isolated project as `compositions/particles.tsx`.
-Set the emitter’s `rate` to 10000 and `life` to 1. Run `lint particles` through the CLI, HTTP and MCP.
+Set the emitter’s `rate` to 100000 and `life` to 1. Run `lint particles` through the CLI, HTTP and MCP.
 Expect one `particle-limit` warning on `spout` at capacity. Raise `life` to 2 for oldest-first truncation.
 Restore the fixture and check the warning disappears.
 
