@@ -44,6 +44,13 @@ pub enum Class {
 
 const CLASSES: usize = 6;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct RoomWake {
+    pub ready: std::sync::atomic::AtomicBool,
+    pub fits: Box<dyn Fn(&Ledger) -> bool + Send + Sync>,
+    pub wake: Box<dyn Fn() + Send + Sync>,
+}
+
 #[derive(Debug)]
 pub struct Ledger {
     budget: AtomicU64,
@@ -54,6 +61,8 @@ pub struct Ledger {
     peak: AtomicU64,
     /// room set aside for one frame of each reader playing ([`Ledger::set_aside`])
     aside: AtomicU64,
+    #[cfg(not(target_arch = "wasm32"))]
+    waiting: std::sync::Mutex<Vec<std::sync::Weak<RoomWake>>>,
 }
 
 impl Default for Ledger {
@@ -71,6 +80,8 @@ impl Ledger {
             by_class: Default::default(),
             peak: AtomicU64::new(0),
             aside: AtomicU64::new(0),
+            #[cfg(not(target_arch = "wasm32"))]
+            waiting: Default::default(),
         }
     }
 
@@ -82,7 +93,38 @@ impl Ledger {
 
     /// Sizes the budget (bytes). What is held past a smaller one is shed as its holders next look.
     pub fn set_budget(&self, bytes: u64) {
-        self.budget.store(bytes, Ordering::Relaxed);
+        if self.budget.swap(bytes, Ordering::Relaxed) < bytes {
+            self.released();
+        }
+    }
+
+    /// Install first, then check under the same lock as releases. A return
+    /// between failed admission and registration must also wake the view.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn when_room(&self, waiter: &Arc<RoomWake>) {
+        self.waiting.lock().unwrap().push(Arc::downgrade(waiter));
+        self.released();
+    }
+
+    fn released(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut ready = Vec::new();
+            self.waiting.lock().unwrap().retain(|weak| {
+                let Some(waiter) = weak.upgrade() else {
+                    return false;
+                };
+                if !(waiter.fits)(self) {
+                    return true;
+                }
+                ready.push(waiter);
+                false
+            });
+            for waiter in ready {
+                waiter.ready.store(true, Ordering::Release);
+                (waiter.wake)();
+            }
+        }
     }
 
     pub fn budget(&self) -> u64 {
@@ -182,6 +224,7 @@ pub struct Aside {
 impl Drop for Aside {
     fn drop(&mut self) {
         self.ledger.aside.fetch_sub(self.bytes, Ordering::Relaxed);
+        self.ledger.released();
     }
 }
 
@@ -207,6 +250,7 @@ impl Drop for Charge {
             .fetch_sub(self.uncovered, Ordering::Relaxed);
         self.ledger.by_class[self.class as usize].fetch_sub(self.bytes, Ordering::Relaxed);
         self.ledger.used.fetch_sub(self.bytes, Ordering::Relaxed);
+        self.ledger.released();
     }
 }
 

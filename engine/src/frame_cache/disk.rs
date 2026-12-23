@@ -7,11 +7,13 @@
 //! carries a checksum: a damaged one is a miss. Copies back from the GPU, encoding and writing are on a thread of
 //! their own, at most [`IN_FLIGHT`] frames at once: a frame kept while that many are on their way is kept in memory
 //! only, so writing never holds up the drawing thread or grows without bound, and is written the next time it is
-//! shown. Reads and decodes are on another.
+//! shown or at rest. The reader holds at most three grants, including decoded frames awaiting upload.
 
-use std::collections::HashSet;
+use crate::memory::{Charge, Class, Ledger, RoomWake};
+type Wake = Arc<dyn Fn() + Send + Sync>;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -25,6 +27,9 @@ use super::Place;
 pub trait Store: Send + Sync {
     /// The bytes kept as `name`, if any; a read counts as a use, so the frame is among the last to go.
     fn get(&self, name: &str) -> Option<Vec<u8>>;
+    fn limited(&self, name: &str, max: u64) -> Option<Vec<u8>> {
+        self.get(name).filter(|b| b.len() as u64 <= max)
+    }
     /// Keeps `bytes` as `name`, returning true only on a successful write.
     fn put(&self, name: &str, bytes: &[u8]) -> bool;
 }
@@ -50,8 +55,18 @@ impl Folder {
 
 impl Store for Folder {
     fn get(&self, name: &str) -> Option<Vec<u8>> {
+        self.limited(name, self.budget)
+    }
+    fn limited(&self, name: &str, max: u64) -> Option<Vec<u8>> {
+        use std::io::Read;
         let path = self.dir.join(name);
-        let bytes = std::fs::read(&path).ok()?;
+        let file = std::fs::File::open(&path).ok()?;
+        let size = file.metadata().ok()?.len();
+        if size > max {
+            return None;
+        }
+        let mut bytes = vec![0; usize::try_from(size).ok()?];
+        file.take(size).read_exact(&mut bytes).ok()?;
         if let Ok(f) = std::fs::File::options().write(true).open(&path) {
             let _ = f.set_modified(SystemTime::now());
         }
@@ -60,7 +75,7 @@ impl Store for Folder {
 
     fn put(&self, name: &str, bytes: &[u8]) -> bool {
         use crate::outside::cache::{LOW_WATER, folder_bytes, prune};
-        if std::fs::create_dir_all(&self.dir).is_err() {
+        if bytes.len() as u64 > self.budget || std::fs::create_dir_all(&self.dir).is_err() {
             return false;
         }
         // counted before the first write, so it is not counted twice
@@ -84,6 +99,13 @@ impl Store for Folder {
 
 /// Frames copied back from the GPU or queued to be written, at most: each holds a frame's pixels (33 MB at 4K).
 pub const IN_FLIGHT: usize = 3;
+
+/// How often room coming back wakes a paused view for a write that then still finds none: past it the write is tried
+/// every [`WRITE_LATER`]. A draw's own memory, given back as it ends, would otherwise wake the view for good.
+const WRITE_TRIES: usize = 8;
+const WRITE_LATER: Duration = Duration::from_secs(5);
+/// When a host that nothing wakes tries a write again.
+pub(super) const WRITE_AGAIN: Duration = Duration::from_millis(30);
 
 /// The names [`Disk`] remembers as on disk at most (about 3 MB of them): far more frames than a bake budget holds.
 const WRITTEN_MOST: usize = 1 << 16;
@@ -112,6 +134,8 @@ pub fn name(
 
 /// A frame being copied back from the GPU, to be written once the copy is done.
 struct Write {
+    reservation: Option<Charge>,
+    generation: usize,
     device: wgpu::Device,
     buffer: wgpu::Buffer,
     done: Receiver<bool>,
@@ -121,39 +145,195 @@ struct Write {
     height: u32,
 }
 
+/// What the writer thread is asked for, in turn.
+enum Job {
+    Write(Write),
+    Time(Drawn),
+}
+
+/// A frame just drawn, whose GPU work is to be timed.
+struct Drawn {
+    epoch: usize,
+    film: i64,
+    /// when the drawing thread began it
+    began: Instant,
+    device: wgpu::Device,
+    submitted: Option<wgpu::SubmissionIndex>,
+}
+
+/// What drawing a frame cost, the GPU's work included ([`Disk::take_timed`]).
+pub(crate) struct Timed {
+    epoch: usize,
+    pub film: i64,
+    pub cost: Duration,
+    /// false when the GPU was done before the writer looked: the frame cost `cost` at most
+    pub exact: bool,
+}
+
+/// Waits for the GPU to finish a frame drawn. None when it does not in the time a readback gets.
+fn time(d: &Drawn) -> Option<Timed> {
+    let wait = |timeout| {
+        d.device.poll(wgpu::PollType::Wait {
+            submission_index: d.submitted.clone(),
+            timeout: Some(timeout),
+        })
+    };
+    let done = wait(Duration::ZERO).is_ok();
+    if !done {
+        wait(Duration::from_secs(5)).ok()?;
+    }
+    Some(Timed {
+        epoch: d.epoch,
+        film: d.film,
+        cost: d.began.elapsed(),
+        exact: !done,
+    })
+}
+
 /// A frame to read: its key, where it shows, the composition it was asked in, its file, and its size.
 struct Read {
+    epoch: usize,
     key: u128,
     /// the file was written whole under this name, as far as this cache knows when asking: missing, it was pruned
     kept: bool,
-    place: Place,
+    place: Option<Place>,
     edit: u128,
     name: String,
     size: (u32, u32, wgpu::TextureFormat),
+    /// what its pixels are readied for the GPU on; None to check the file only
+    device: Option<wgpu::Device>,
+    sample: Option<Sample>,
+}
+
+/// Where a frame read for its cost alone goes ([`Disk::sample`]): the texture it is kept in, which holds the same
+/// pixels already.
+struct Sample {
+    queue: wgpu::Queue,
+    texture: wgpu::Texture,
+}
+
+impl Sample {
+    /// Copies `px` in and waits for the GPU, as showing the frame would. How long it took, None when the GPU hangs.
+    /// The GPU ends what it was given before first: a heavy frame being drawn is no part of what a read costs.
+    fn land(&self, device: &wgpu::Device, px: &Pixels) -> Option<Duration> {
+        let finish = || {
+            device
+                .poll(wgpu::PollType::Wait {
+                    submission_index: self.queue.submit([]),
+                    timeout: Some(Duration::from_secs(5)),
+                })
+                .ok()
+        };
+        finish()?;
+        let start = Instant::now();
+        px.copy_to(device, &self.queue, &self.texture);
+        finish()?;
+        Some(start.elapsed())
+    }
+}
+
+/// A frame's pixels in memory the GPU reads, filled on the reader's thread: 33 MB at 4K, which took the drawing
+/// thread 5 ms of a frame's time.
+pub(crate) struct Pixels {
+    buffer: wgpu::Buffer,
+    padded: u32,
+}
+
+impl Pixels {
+    fn new(device: &wgpu::Device, px: &[u8], width: u32, height: u32) -> Option<Self> {
+        let row = width as usize * 4;
+        let padded = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("moga frame cache from disk"),
+            size: u64::from(padded) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: true,
+        });
+        {
+            let mut to = buffer.slice(..).get_mapped_range_mut().ok()?;
+            for (y, line) in px.chunks_exact(row).enumerate() {
+                let at = y * padded as usize;
+                to.slice(at..at + row).copy_from_slice(line);
+            }
+        }
+        buffer.unmap();
+        Some(Self { buffer, padded })
+    }
+
+    /// Has the GPU copy them into `texture`, of the frame's own size.
+    pub fn copy_to(&self, device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_texture(
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.padded),
+                    rows_per_image: None,
+                },
+            },
+            texture.as_image_copy(),
+            texture.size(),
+        );
+        queue.submit([enc.finish()]);
+    }
 }
 
 /// A frame read: what was asked, and its pixels when the store had it whole.
 pub(crate) struct Loaded {
+    /// what it was granted, until it is uploaded; none left when it has no pixels to show
+    pub reservation: Option<Charge>,
+    /// from the file to its pixels
+    pub latency: Duration,
+    /// what the upload and its GPU work took after that: for a sample only
+    pub landing: Option<Duration>,
+    epoch: usize,
     pub key: u128,
     /// see [`Read::kept`]
     kept: bool,
     /// the file it was read from
     name: String,
-    pub place: Place,
+    pub place: Option<Place>,
     pub edit: u128,
     pub size: (u32, u32, wgpu::TextureFormat),
-    pub px: Option<Vec<u8>>,
+    /// whether the store had the frame whole
+    pub whole: bool,
+    /// see [`Read::device`]
+    device: Option<wgpu::Device>,
+    /// its pixels, when it is to be shown
+    pub px: Option<Pixels>,
 }
 
 pub(crate) struct Disk {
     stamp: String,
-    writes: Sender<Write>,
-    reads: Sender<Read>,
+    writes: Sender<Job>,
+    timed: Receiver<Option<Timed>>,
+    /// a frame drawn is on its way to be timed ([`Disk::time`])
+    timing: bool,
+    reads: Sender<(Read, Charge)>,
+    queue: VecDeque<Read>,
+    pub paused: Option<u128>,
+    notify: Arc<Mutex<Option<Wake>>>,
+    waiting: Option<Arc<RoomWake>>,
+    /// the wait of a deferred write for room, while paused ([`Disk::rest`])
+    write_room: Option<Arc<RoomWake>>,
+    /// waits a paused view spent on one deferred write, at most [`WRITE_TRIES`]
+    write_tries: usize,
+    /// a paused view waits for the writer to finish one
+    write_slot: Arc<AtomicBool>,
+    epoch: Arc<AtomicUsize>,
+    generation: Arc<AtomicUsize>,
+    pub retry: HashSet<u128>,
+    pub ledger: Arc<Ledger>,
     loaded: Receiver<Loaded>,
+    /// read, and left for a later draw ([`Disk::take_loaded`]): still counted as on their way
+    ready: VecDeque<Loaded>,
     /// frames copied back or queued to be written, not yet written
     in_flight: Arc<AtomicUsize>,
     /// files asked for and not yet read, or found missing (asked again only under another stamp)
     asked: HashSet<String>,
+    active: HashMap<String, Option<Place>>,
+    pub verify_writes: bool,
     /// files written or read whole, under any stamp: frames not to write again. A stamp the project's files come back
     /// to (a file changed, then changed back) names the same files, so they are not forgotten when the stamp moves.
     written: HashSet<String>,
@@ -162,6 +342,10 @@ pub(crate) struct Disk {
     put: Receiver<(String, bool)>,
     /// reads asked and not yet answered
     pending: usize,
+    /// what reads asked and not yet taken in still hold of their grants
+    pub read_bytes: Arc<AtomicU64>,
+    /// what the cache would let go of for a frame read, as it last looked ([`Disk::grant`])
+    pub gives: u64,
     pub stats: DiskStats,
     // Keep last so the channels close before a synchronous drop waits for writes.
     workers: Workers,
@@ -184,6 +368,7 @@ impl Drop for Workers {
 
 impl Drop for Disk {
     fn drop(&mut self) {
+        self.cancel();
         if let Some(owner) = &self.owner {
             // Only handles leave the view. The channels close before the last owner can join.
             owner
@@ -210,8 +395,13 @@ impl DiskSlot {
         store: impl FnOnce() -> Arc<dyn Store>,
         stamp: &str,
     ) {
-        if let Some(disk) = &mut cache.disk {
-            disk.set_stamp(stamp);
+        // without a stamp nothing says which files a frame shows: read back once one is replaced, it would be the old one
+        if stamp.is_empty() {
+            cache.disk = None;
+            return;
+        }
+        if cache.disk.is_some() {
+            cache.update_stamp(stamp);
             return;
         }
         let mut retiring = self.retiring.lock().unwrap_or_else(|e| e.into_inner());
@@ -222,6 +412,7 @@ impl DiskSlot {
         if retiring.is_empty() {
             drop(retiring);
             let mut disk = Disk::new(store(), stamp);
+            disk.ledger = cache.ledger.clone();
             disk.owner = Some(self.clone());
             cache.disk = Some(disk);
         }
@@ -230,46 +421,119 @@ impl DiskSlot {
 
 impl Disk {
     pub fn new(store: Arc<dyn Store>, stamp: &str) -> Self {
-        let (writes, write_rx) = channel::<Write>();
-        let (reads, read_rx) = channel::<Read>();
+        let (writes, write_rx) = channel::<Job>();
+        let (reads, read_rx) = channel::<(Read, Charge)>();
         let (loaded_tx, loaded) = channel::<Loaded>();
         let (put_tx, put) = channel();
+        let (timed_tx, timed) = channel();
         let in_flight = Arc::new(AtomicUsize::new(0));
+        let epoch = Arc::new(AtomicUsize::new(0));
+        let current = epoch.clone();
+        let generation = Arc::new(AtomicUsize::new(0));
+        let source = generation.clone();
+        let notify = Arc::new(Mutex::new(None::<Wake>));
+        let write_slot = Arc::new(AtomicBool::new(false));
+        let read_bytes = Arc::new(AtomicU64::new(0));
+        let granted = read_bytes.clone();
         let writer = {
             let (store, in_flight) = (store.clone(), in_flight.clone());
+            let (slot, ended) = (write_slot.clone(), notify.clone());
             // sched: later via disk (the files go to the preview's bake budget, out/baked/engine/)
             std::thread::Builder::new()
                 .name("moga frame cache write".into())
                 .spawn(move || {
-                    while let Ok(mut w) = write_rx.recv() {
-                        let kept = encode(&mut w, Duration::from_secs(5))
-                            .is_some_and(|bytes| store.put(&w.name, &bytes));
-                        in_flight.fetch_sub(1, Ordering::Relaxed);
+                    while let Ok(job) = write_rx.recv() {
+                        let mut w = match job {
+                            Job::Write(w) => w,
+                            Job::Time(d) => {
+                                let _ = timed_tx.send(time(&d));
+                                continue;
+                            }
+                        };
+                        // The file name is immutable even if a PUT already in progress finishes after a switch.
+                        let kept = source.load(Ordering::Acquire) == w.generation
+                            && encode(&mut w, Duration::from_secs(5)).is_some_and(|bytes| {
+                                source.load(Ordering::Acquire) == w.generation
+                                    && store.put(&w.name, &bytes)
+                            });
+                        drop(w.buffer);
+                        drop(w.reservation);
+                        // before the answer: a host that has it finds the place free
+                        in_flight.fetch_sub(1, Ordering::SeqCst);
                         let _ = put_tx.send((w.name, kept));
+                        if slot.swap(false, Ordering::SeqCst) {
+                            let wake = ended.lock().unwrap().clone();
+                            if let Some(wake) = wake {
+                                wake();
+                            }
+                        }
                     }
                 })
                 .ok()
         };
-        // sched: ahead via ledger (what it reads is charged when the cache takes it in, FrameCache::tend)
+        let complete = notify.clone();
+        // sched: ahead via ledger (dispatch reserves the file and decoded pixels until upload)
         let reader = std::thread::Builder::new()
             .name("moga frame cache read".into())
             .spawn(move || {
-                while let Ok(r) = read_rx.recv() {
+                while let Ok((r, reservation)) = read_rx.recv() {
+                    let start = Instant::now();
+                    let mut latency = Duration::ZERO;
                     let (w, h, _) = r.size;
-                    let px = store.get(&r.name).and_then(|bytes| {
-                        crate::baked::decode_bands(&r.name, &bytes, (w * h * 4) as usize).ok()
-                    });
+                    let raw = u64::from(w) * u64::from(h) * 4;
+                    let mut landing = None;
+                    let mut px = None;
+                    let whole = (current.load(Ordering::Acquire) == r.epoch)
+                        .then(|| store.limited(&r.name, reservation.bytes() - raw))
+                        .flatten()
+                        .and_then(|bytes| {
+                            if current.load(Ordering::Acquire) != r.epoch {
+                                return None;
+                            }
+                            let raw =
+                                crate::baked::decode_bands(&r.name, &bytes, raw as usize).ok()?;
+                            // A check of the file ends here, on this worker.
+                            let Some(device) = &r.device else {
+                                return Some(());
+                            };
+                            let pixels = Pixels::new(device, &raw, w, h)?;
+                            latency = start.elapsed();
+                            if let Some(sample) = &r.sample {
+                                landing = sample.land(device, &pixels);
+                            } else {
+                                px = Some(pixels);
+                            }
+                            Some(())
+                        })
+                        .is_some();
+                    // A file not there, or read for a check or its cost, is done with its memory here. Held until the
+                    // next draw took the answer in, it had the cache let three frames go for nothing.
+                    let bytes = reservation.bytes();
+                    let reservation = px.is_some().then_some(reservation);
+                    if reservation.is_none() {
+                        granted.fetch_sub(bytes, Ordering::AcqRel);
+                    }
                     let loaded = Loaded {
+                        reservation,
+                        latency,
+                        landing,
+                        epoch: r.epoch,
                         key: r.key,
                         kept: r.kept,
                         name: r.name,
                         place: r.place,
                         edit: r.edit,
                         size: r.size,
+                        whole,
+                        device: r.device,
                         px,
                     };
                     if loaded_tx.send(loaded).is_err() {
                         break;
+                    }
+                    let wake = complete.lock().unwrap().clone();
+                    if let Some(wake) = wake {
+                        wake();
                     }
                 }
             })
@@ -277,14 +541,32 @@ impl Disk {
         Self {
             stamp: stamp.to_owned(),
             writes,
+            timed,
+            timing: false,
             reads,
+            epoch,
+            generation,
+            queue: VecDeque::new(),
+            notify,
+            paused: None,
+            waiting: None,
+            write_room: None,
+            write_tries: 0,
+            write_slot,
+            retry: HashSet::new(),
+            ledger: Ledger::shared(),
             loaded,
+            ready: VecDeque::new(),
             in_flight,
             asked: HashSet::new(),
+            active: HashMap::new(),
+            verify_writes: false,
             written: HashSet::new(),
             writing: HashSet::new(),
             put,
             pending: 0,
+            read_bytes,
+            gives: 0,
             stats: DiskStats::default(),
             workers: Workers { writer, reader },
             owner: None,
@@ -292,16 +574,29 @@ impl Disk {
     }
 
     /// The project's files now stand as `stamp` names them: frames are named anew, and asked for again.
+    pub fn matches(&self, stamp: &str) -> bool {
+        self.stamp == stamp
+    }
     pub fn set_stamp(&mut self, stamp: &str) {
         if stamp != self.stamp {
+            self.generation.fetch_add(1, Ordering::AcqRel);
             self.stamp = stamp.to_owned();
-            self.asked.clear();
+            self.cancel();
+            self.retry.clear();
         }
     }
 
     /// Whether frames of this format can be written: four bytes a pixel.
     pub fn takes(format: wgpu::TextureFormat) -> bool {
         format.block_copy_size(None) == Some(4)
+    }
+
+    pub fn write_bytes(width: u32, height: u32) -> u64 {
+        let padded =
+            (u64::from(width) * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT.into());
+        u64::from(height)
+            .saturating_mul(padded + u64::from(width) * 16)
+            .saturating_add(512)
     }
 
     /// Starts copying `texture`, kept under `key`, back from the GPU to be written; nothing when it was written under
@@ -314,14 +609,41 @@ impl Disk {
         let name = name(key, &self.stamp, width, height, format);
         self.settle();
         if self.writing.contains(&name) || self.written.contains(&name) {
+            self.retry.remove(&key);
             return;
         }
-        if self.in_flight.load(Ordering::Relaxed) >= IN_FLIGHT {
-            self.stats.skipped += 1;
+        // A redraw can beat its read, or skip prefetch altogether. Verify on
+        // the reader, before allocating a GPU copy. Only a miss needs a PUT.
+        if self.verify_writes && !self.asked.contains(&name) {
+            if self.queue.is_empty() {
+                self.ask(key, None, 0, (width, height, format), None, None);
+            }
+            // Reads that wait for more room than there is hold up the check, but not a write that fits: it is made
+            // unchecked, a file written over itself at worst.
+            if !self.asked.contains(&name) && self.waiting.is_none() {
+                self.retry.insert(key);
+                return;
+            }
+        }
+        if self.active.contains_key(&name) {
+            self.retry.insert(key);
             return;
         }
         let padded = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
             * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        // Map, unpadded pixels, predictor, compressed bands and assembled file.
+        let bytes = Self::write_bytes(width, height);
+        if self.in_flight.load(Ordering::Relaxed) >= IN_FLIGHT || !Self::admits(&self.ledger, bytes)
+        {
+            self.retry.insert(key);
+            self.stats.skipped += 1;
+            return;
+        }
+        let reservation = self.ledger.charge(Class::Later, bytes);
+        if self.retry.remove(&key) {
+            self.stats.retried += 1;
+        }
+        self.write_tries = 0;
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("moga frame cache to disk"),
             size: u64::from(padded) * u64::from(height),
@@ -347,7 +669,10 @@ impl Disk {
             let _ = tell.send(r.is_ok());
         });
         self.in_flight.fetch_add(1, Ordering::Relaxed);
+        self.stats.readbacks += 1;
         let write = Write {
+            reservation: Some(reservation),
+            generation: self.generation.load(Ordering::Acquire),
             device: gpu.device.clone(),
             buffer,
             done,
@@ -356,7 +681,7 @@ impl Disk {
             width,
             height,
         };
-        if self.writes.send(write).is_err() {
+        if self.writes.send(Job::Write(write)).is_err() {
             self.in_flight.fetch_sub(1, Ordering::Relaxed);
             return;
         }
@@ -378,36 +703,260 @@ impl Disk {
     /// `size`; nothing when it was asked for already under this stamp (or found missing then).
     pub fn want(
         &mut self,
+        gpu: &crate::gpu::Renderer,
         key: u128,
         place: Place,
         edit: u128,
         size: (u32, u32, wgpu::TextureFormat),
     ) {
+        self.ask(key, Some(place), edit, size, Some(gpu.device.clone()), None);
+    }
+
+    /// Reads the frame kept under `key` in `texture` back once more, for what a read costs up to the end of its GPU
+    /// work. On the reader's thread, so the drawing thread pays for none of it.
+    pub fn sample(
+        &mut self,
+        gpu: &crate::gpu::Renderer,
+        key: u128,
+        edit: u128,
+        texture: &wgpu::Texture,
+    ) {
+        let size = (texture.width(), texture.height(), texture.format());
+        let sample = Sample {
+            queue: gpu.queue.clone(),
+            texture: texture.clone(),
+        };
+        let device = Some(gpu.device.clone());
+        self.ask(key, None, edit, size, device, Some(sample));
+    }
+
+    fn ask(
+        &mut self,
+        key: u128,
+        place: Option<Place>,
+        edit: u128,
+        size: (u32, u32, wgpu::TextureFormat),
+        device: Option<wgpu::Device>,
+        sample: Option<Sample>,
+    ) {
         if !Self::takes(size.2) {
             return;
         }
         let name = name(key, &self.stamp, size.0, size.1, size.2);
+        if self.pending + self.queue.len() >= 16
+            || self.writing.contains(&name)
+            || self.asked.contains(&name)
+        {
+            return;
+        }
+        if self.asked.len() >= WRITTEN_MOST {
+            self.asked = self.active.keys().cloned().collect();
+        }
         if !self.asked.insert(name.clone()) {
             return;
         }
+        self.active.insert(name.clone(), place);
         self.settle();
         let kept = self.written.contains(&name) && !self.writing.contains(&name);
         let read = Read {
+            epoch: self.epoch.load(Ordering::Acquire),
             key,
             kept,
             place,
             edit,
             name,
             size,
+            device,
+            sample,
         };
-        if self.reads.send(read).is_ok() {
-            self.pending += 1;
+        self.queue.push_back(read);
+        self.dispatch();
+    }
+
+    pub fn pause(&mut self, place: Option<u128>, wake: impl Fn() + Send + Sync + 'static) {
+        if self.paused == place {
+            return;
+        }
+        if self.paused.is_some() {
+            self.cancel();
+        }
+        self.paused = place;
+        *self.notify.lock().unwrap() = place.map(|_| Arc::new(wake) as Wake);
+    }
+
+    /// Keep in-flight reads accounted for until completion. Queued frames
+    /// behind the playhead must not crowd out the next window on a slow disk.
+    pub fn advance(&mut self, film: i64, last: i64) {
+        self.queue.retain(|r| {
+            if r.place.is_some_and(|p| !(film..=last).contains(&p.film)) {
+                self.asked.remove(&r.name);
+                self.active.remove(&r.name);
+                self.stats.cancelled += 1;
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    pub fn cancel(&mut self) {
+        self.waiting = None;
+        self.write_room = None;
+        self.write_tries = 0;
+        self.write_slot.store(false, Ordering::SeqCst);
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+        self.queue.clear();
+        self.active.clear();
+        self.asked.clear();
+    }
+
+    fn admits(ledger: &Ledger, bytes: u64) -> bool {
+        ledger.used().saturating_add(bytes) <= ledger.budget()
+            && ledger.room_beside(Class::Later, bytes)
+    }
+
+    /// Whether a write a paused view put off is waited for: nothing to try until the view is woken.
+    pub fn write_waits(&self) -> bool {
+        self.write_slot.load(Ordering::SeqCst)
+            || self
+                .write_room
+                .as_ref()
+                .is_some_and(|w| !w.ready.load(Ordering::Acquire))
+    }
+
+    /// The write of a frame this size was just put off: has the paused view woken once it can go, and answers None, or
+    /// when to try again: it can go now, nothing would wake the view (a host that polls), or it was woken in vain
+    /// [`WRITE_TRIES`] times.
+    pub fn rest(&mut self, width: u32, height: u32) -> Option<Duration> {
+        // The reader wakes the view with its answer. A read that waits for room itself says nothing of a write.
+        if self.paused.is_some() && self.reading() {
+            return None;
+        }
+        let Some(wake) = self.notify.lock().unwrap().clone() else {
+            return Some(WRITE_AGAIN);
+        };
+        if self.in_flight.load(Ordering::SeqCst) >= IN_FLIGHT {
+            self.write_slot.store(true, Ordering::SeqCst);
+            // the last of them may have ended before the flag stood
+            let woken = self.in_flight.load(Ordering::SeqCst) > 0
+                || !self.write_slot.swap(false, Ordering::SeqCst);
+            return (!woken).then_some(WRITE_AGAIN);
+        }
+        if self.write_tries >= WRITE_TRIES {
+            return Some(WRITE_LATER);
+        }
+        self.write_tries += 1;
+        let bytes = Self::write_bytes(width, height);
+        let waiter = Arc::new(RoomWake {
+            ready: Default::default(),
+            fits: Box::new(move |ledger| Self::admits(ledger, bytes)),
+            wake: Box::new(move || wake()),
+        });
+        self.ledger.when_room(&waiter);
+        self.write_room = Some(waiter);
+        None
+    }
+
+    pub fn retry_paused(&mut self, loaded: Loaded) {
+        if self.paused.is_some() && self.asked.insert(loaded.name.clone()) {
+            self.active.insert(loaded.name.clone(), loaded.place);
+            self.queue.push_back(Read {
+                epoch: loaded.epoch,
+                key: loaded.key,
+                kept: true,
+                place: loaded.place,
+                edit: loaded.edit,
+                name: loaded.name,
+                size: loaded.size,
+                device: loaded.device,
+                sample: None,
+            });
         }
     }
 
-    /// Whether reads asked for are not answered yet.
+    /// What a read of `raw` bytes may take. One to show ends as a frame the cache keeps, so it takes no more than the
+    /// cache fills the ledger to once it lets go of `gives`. In the headroom past that, the read made the cache give
+    /// back frames of the same window, and a host that asked for them again never stopped reading.
+    fn grant(ledger: &Ledger, raw: u64, gives: Option<u64>) -> Option<u64> {
+        let mut free = ledger.budget().saturating_sub(ledger.used());
+        if let Some(gives) = gives {
+            let held = ledger.used().saturating_sub(ledger.below(Class::Later));
+            free = free.min((super::limit(ledger) + gives).saturating_sub(held));
+        }
+        let bytes = raw.saturating_mul(3).saturating_add(512).min(free);
+        (bytes >= raw.saturating_mul(2)
+            && ledger.used().saturating_add(bytes) <= ledger.budget()
+            && ledger.room_beside(Class::Later, bytes))
+        .then_some(bytes)
+    }
+
+    pub fn dispatch(&mut self) {
+        if let Some(waiter) = &self.waiting {
+            if !waiter.ready.load(Ordering::Acquire) {
+                return;
+            }
+            self.waiting = None;
+        }
+        while self.pending < IN_FLIGHT
+            && let Some(r) = self.queue.front()
+        {
+            let raw = u64::from(r.size.0)
+                .saturating_mul(u64::from(r.size.1))
+                .saturating_mul(4);
+            let gives = r.place.map(|_| self.gives);
+            let Some(bytes) = Self::grant(&self.ledger, raw, gives) else {
+                if self.pending > 0 {
+                    break;
+                }
+                if let Some(wake) = self.notify.lock().unwrap().clone() {
+                    let waiter = Arc::new(RoomWake {
+                        ready: Default::default(),
+                        fits: Box::new(move |ledger| Self::grant(ledger, raw, gives).is_some()),
+                        wake: Box::new(move || wake()),
+                    });
+                    self.ledger.when_room(&waiter);
+                    self.waiting = Some(waiter);
+                    self.stats.yielded += 1;
+                    break;
+                }
+                let r = self.queue.pop_front().unwrap();
+                self.asked.remove(&r.name);
+                self.active.remove(&r.name);
+                self.stats.yielded += 1;
+                continue;
+            };
+            let r = self.queue.pop_front().unwrap();
+            let reservation = self.ledger.charge(Class::Ahead, bytes);
+            // counted before the reader can give it back
+            self.read_bytes.fetch_add(bytes, Ordering::AcqRel);
+            if self.reads.send((r, reservation)).is_ok() {
+                self.pending += 1;
+            } else {
+                self.read_bytes.fetch_sub(bytes, Ordering::AcqRel);
+            }
+        }
+    }
+
+    pub fn confirmed(&self, key: u128, size: (u32, u32, wgpu::TextureFormat)) -> bool {
+        self.written
+            .contains(&name(key, &self.stamp, size.0, size.1, size.2))
+    }
+
+    pub fn prefetching(&self) -> bool {
+        self.active.values().any(Option::is_some)
+    }
+
     pub fn reading(&self) -> bool {
-        self.pending > 0
+        self.pending > 0 || (self.waiting.is_none() && !self.queue.is_empty())
+    }
+
+    pub fn snapshot(&self) -> DiskStats {
+        DiskStats {
+            pending_reads: self.pending + self.queue.len(),
+            pending_writes: self.writing.len(),
+            deferred: self.retry.len(),
+            ..self.stats
+        }
     }
 
     fn finish(&mut self, (name, kept): (String, bool)) -> bool {
@@ -419,10 +968,43 @@ impl Disk {
         kept
     }
 
-    fn settle(&mut self) {
+    /// Has the GPU's work on the frame just drawn timed on the writer thread. Not behind
+    /// another one or a write, where it would be timed late, so before the frame's own write is asked for.
+    pub fn time(&mut self, gpu: &crate::gpu::Renderer, film: i64, began: Instant) {
+        if self.timing || self.in_flight.load(Ordering::Relaxed) > 0 {
+            return;
+        }
+        // an empty submission ends once all before it have
+        let submitted = gpu.queue.submit([]);
+        self.timing = self
+            .writes
+            .send(Job::Time(Drawn {
+                epoch: self.epoch.load(Ordering::Acquire),
+                film,
+                began,
+                device: gpu.device.clone(),
+                submitted,
+            }))
+            .is_ok();
+    }
+
+    /// The frame timed since the last call, unless a jump or an edit came between.
+    pub fn take_timed(&mut self) -> Option<Timed> {
+        let timed = self.timed.try_recv().ok()?;
+        self.timing = false;
+        timed.filter(|t| t.epoch == self.epoch.load(Ordering::Acquire))
+    }
+
+    pub fn settle(&mut self) {
         while let Ok(result) = self.put.try_recv() {
             self.finish(result);
         }
+    }
+
+    /// Frames read and left for a later draw.
+    #[cfg(test)]
+    pub(super) fn waiting_to_show(&self) -> usize {
+        self.ready.len()
     }
 
     #[cfg(test)]
@@ -458,18 +1040,51 @@ impl Disk {
 
     /// The frames read since the last call, whole or missed. A read asked under another stamp is left out: it is of
     /// files since changed, and taken in it would show (and be written as) a frame of the files as they were.
-    pub fn take_loaded(&mut self) -> Vec<Loaded> {
+    ///
+    /// Playing, `head` is the frame about to be shown and whether it is held. Then one frame ahead of it is given at
+    /// most, and none when it has to be drawn: the slowest draws would have the GPU copy the most frames in as well.
+    pub fn take_loaded(&mut self, head: Option<(i64, bool)>) -> Vec<Loaded> {
         self.settle();
         let mut out = vec![];
-        while let Ok(l) = self.loaded.try_recv() {
+        self.dispatch();
+        while self.ready.len() < IN_FLIGHT
+            && let Ok(l) = self.loaded.try_recv()
+        {
+            self.ready.push_back(l);
+        }
+        let epoch = self.epoch.load(Ordering::Acquire);
+        let mut turn = head.is_none_or(|(_, held)| held);
+        for l in std::mem::take(&mut self.ready) {
+            let ahead = l.epoch == epoch
+                && l.px.is_some()
+                && head
+                    .zip(l.place)
+                    .is_some_and(|((head, _), p)| p.film > head);
+            if ahead && !std::mem::take(&mut turn) {
+                self.ready.push_back(l);
+                continue;
+            }
+            let held = l.reservation.as_ref().map_or(0, Charge::bytes);
+            self.read_bytes.fetch_sub(held, Ordering::AcqRel);
+            if l.epoch != epoch {
+                self.pending -= 1;
+                self.stats.cancelled += 1;
+                continue;
+            }
             self.pending = self.pending.saturating_sub(1);
+            self.active.remove(&l.name);
             let (w, h, f) = l.size;
             let file = name(l.key, &self.stamp, w, h, f);
             if l.name != file {
                 continue;
             }
-            if l.px.is_some() {
-                self.stats.read += 1;
+            if l.whole {
+                if l.place.is_some() {
+                    self.stats.read += 1;
+                } else {
+                    self.stats.verified += 1;
+                }
+                self.retry.remove(&l.key);
                 // read again if it goes from memory and is asked for again
                 self.asked.remove(&file);
                 // and not written again when it is shown: the file it came from is the one it would be written to
@@ -565,6 +1180,8 @@ fn submission_done_before_the_map_callback() {
 fn pending_write(gpu: &crate::gpu::Renderer) -> (Sender<bool>, Write) {
     let (tell, done) = channel();
     let write = Write {
+        reservation: None,
+        generation: 0,
         device: gpu.device.clone(),
         buffer: gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -622,13 +1239,13 @@ fn stalled_map_releases_writer() {
         }
         drop(tell);
         outstanding.fetch_add(1, Ordering::Relaxed);
-        disk.writes.send(write).unwrap();
+        disk.writes.send(Job::Write(write)).unwrap();
         assert!(!disk.put.recv_timeout(Duration::from_secs(2)).unwrap().1);
         assert_eq!(outstanding.load(Ordering::Relaxed), 0);
     }
     let (tell, write) = pending_write(&gpu);
     outstanding.fetch_add(1, Ordering::Relaxed);
-    disk.writes.send(write).unwrap();
+    disk.writes.send(Job::Write(write)).unwrap();
     let result = disk.put.recv_timeout(std::time::Duration::from_secs(7));
     drop(tell);
     drop(disk);
