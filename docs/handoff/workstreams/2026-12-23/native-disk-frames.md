@@ -44,7 +44,7 @@ It fails on two points: the first play skips about 7 frames more, and the second
 
 **Goal.** The native preview keeps a whole frame with `<Html>` pages only when every page answered for exactly that frame, input and file version. Late or failing pages neither stop playback nor get saved as final. This is F1, F2, F7 and part of F24 in `docs/decisions/frame-supply.md`.
 
-**State.** Pushed at `3aa35310df50636f7f52f5b0c127be7abbcaf9c7`, draft https://github.com/HumanHarness/MOGA/pull/2478, based on `fix/2385-cache`. The full pre-push check passed. Nobody has reviewed it.
+**State.** Pushed at `3aa35310df50636f7f52f5b0c127be7abbcaf9c7`, draft https://github.com/HumanHarness/MOGA/pull/2478, based on `fix/2385-cache`. The full pre-push check passed, but **CI's `cef` job fails** (15 passed, 1 failed): `the_page_server_hands_back_a_page_at_its_frame`, `engine/tests/outside_cef.rs:440`. The cause has not been looked into, nor whether it fails every time. Nobody has reviewed it.
 
 **What is verified.** At `e06b857e3`, before the last fix: 53 native preview tests pass, 3 skipped, `pages::tests` included; 365 engine tests pass and 3 fail on the author's Mac. All 3 concern fonts, and the checkout there had no front-end dependencies, which probably explains them; the same tests passed on Linux before the last trunk merge. On an earlier commit, several copies of one page shared one browser: a four-card export opened 1 instead of 92 and took 55 ms a frame instead of 172 (one run each).
 
