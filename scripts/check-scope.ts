@@ -44,7 +44,7 @@ function comment({ file, text }: Mention): boolean {
 /** The lines that may use `file`: an import, a command, its name in a string. Null when git cannot say. */
 function users(file: string, world: World): Mention[] | null {
   const stem = path.posix.basename(file, '.ts');
-  const name = RegExp.escape(stem);
+  const name = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // `bench` alone is an ordinary word, so a name without a hyphen or a dot counts only as a file
   const used = new RegExp(
     /[-.]/.test(stem) ? `(?<![\\w-])${name}(?![\\w-])(?!\\.tsx)` : `(?<![\\w-])${name}\\.[cm]?[jt]s\\b|(?:scripts|\\.)/${name}(?![\\w./-])`,
