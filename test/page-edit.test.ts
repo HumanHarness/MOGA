@@ -10,8 +10,9 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { bakedStamp } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
+import { pageFolder } from '../runtime/engine-page-frames.ts';
 import type { PageWanted } from '../runtime/engine-pages.ts';
-import { serveEngine } from '../runtime/engine-serve.ts';
+import { type PlayEvent, serveEngine } from '../runtime/engine-serve.ts';
 
 const wasm = 'export default function init(){};export const createEngine=()=>globalThis.testEngine(); export const pageShim=()=>""';
 registerHooks({
@@ -104,11 +105,16 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
   /** While set, the page's file holds this just as the page is read, and what it held before again after. */
   const swap = { to: '' };
   const seen: string[] = [];
+  /** Files the page is drawn without, and what the preview says of its pages. */
+  const without: string[] = [];
+  const said: PlayEvent[] = [];
+  /** While set, every page drawn ends with this error, a moment after it was asked for. */
+  const ends = { with: '' };
   /** An export's page, open until the next export. */
   let open: { text: string } | null = null;
   const server = await serveEngine(
     film ? undefined : ({} as HTMLCanvasElement),
-    () => {},
+    (e) => void (e.moga === 'unplayable' && said.push(e)),
     { pages: 'canvas' },
     async (pages: PageWanted[]) => {
       if (film) {
@@ -120,16 +126,30 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
         return { drawn: pages.map(({ key, frame }) => ({ key, frame, bitmap: { text, width: 1, height: 1, close() {} } as Bitmap })), errors: [] };
       }
       loads += pages.length;
+      if (ends.with) {
+        const error = ends.with;
+        await sleep(20);
+        return { drawn: [], errors: pages.map(({ key }) => ({ key, error })) };
+      }
       const kept = swap.to ? fs.readFileSync(file, 'utf8') : '';
       if (swap.to) write(swap.to);
-      const hash = await pageFolderHash(dir, src);
+      const hash = await pageFolder(src, 'http://localhost/', true);
       const text = fs.readFileSync(file, 'utf8');
       if (swap.to) write(kept);
       if (!draws && text === 'old') return { drawn: [], errors: pages.map(({ key }) => ({ key, error: 'page capture unsupported' })) };
       seen.push(text);
       // slower than a frame: playing, every page comes late, which makes its second heavy
       if (pages[0]!.frame) await sleep(1);
-      return { drawn: pages.map(({ key, frame }) => ({ key, frame, folder: hash, bitmap: { text, width: 1, height: 1, close() {} } as Bitmap })), errors: [] };
+      return {
+        drawn: pages.map(({ key, frame }) => ({
+          key,
+          frame,
+          folder: hash,
+          bitmap: { text, width: 1, height: 1, close() {} } as Bitmap,
+          ...(without.length ? { missing: [...without] } : {}),
+        })),
+        errors: [],
+      };
     },
   );
   t.after(() => server.ask({ op: 'load' }));
@@ -147,8 +167,9 @@ async function preview(t: TestContext, src: string, frames: number, draws = true
     return out;
   };
   const beside = (text: string) => fs.writeFileSync(path.join(path.dirname(file), 'beside.css'), text);
-  const hash = () => pageFolderHash(dir, src);
-  return { server, still, write, beside, hash, film: whole, baked, shown, seen, swap, loads: () => loads };
+  /** The folder as its frames are named by it: this browser's own (runtime/engine-page-frames.ts). */
+  const hash = () => pageFolder(src, 'http://localhost/', true);
+  return { server, still, write, beside, hash, film: whole, baked, shown, seen, swap, without, said, ends, loads: () => loads };
 }
 
 for (const src of ['pages/card.html', 'packages/@you/cards/pages/card.html'])
@@ -243,3 +264,47 @@ for (const wait of [0, 30])
       assert.ok(under(now).length > 0 && under(now).every((text) => text === next));
       assert.equal(p.loads(), 2);
     });
+
+test('the preview says which file a page is drawn without, once while its composition is open, and keeps no such frame', async (t) => {
+  const p = await preview(t, 'pages/card.html', 10);
+  p.without.push('pages/gone.png', 'pages/gone.css');
+  for (const frame of [0, 1, 2]) await p.still(frame);
+  p.server.play(0, []);
+  await sleep(2000);
+  const names = () => p.said.map((e) => 'missing' in e && e.missing);
+  const both = ['pages/gone.png', 'pages/gone.css'];
+  assert.deepEqual(names(), [both], 'both in one notice, as a second one would take its place');
+  assert.equal(p.baked.size, 0, 'a frame drawn without a file is not kept');
+  // an edit loads the same composition again; opening another, then this one, is a new look at it
+  for (const [entry, frame, times] of [
+    ['a.tsx', 3, 2],
+    ['a.tsx', 4, 2],
+    ['b.tsx', 5, 3],
+  ] as const) {
+    await p.server.ask({ op: 'load', entry });
+    await p.still(frame);
+    await sleep(600);
+    assert.deepEqual(names(), Array(times).fill(both), entry);
+  }
+});
+
+test('a page let go while it is drawn is not said to have failed, and one that fails is', async (t) => {
+  const p = await preview(t, 'pages/card.html', 10);
+  // another load, as the Studio's second one while it opens a project, lets the first one's page go
+  p.ends.with = 'page unavailable';
+  await p.still(0);
+  await p.server.ask({ op: 'load' });
+  await sleep(100);
+  // or a frame asked for meanwhile does, with the document as it was
+  p.ends.with = 'closed';
+  await p.still(1);
+  await sleep(100);
+  assert.equal(p.said.length, 0, JSON.stringify(p.said));
+  p.ends.with = 'its script threw';
+  await p.still(2);
+  await sleep(100);
+  assert.deepEqual(
+    p.said.map((e) => e.moga === 'unplayable' && e.error),
+    ['its script threw'],
+  );
+});

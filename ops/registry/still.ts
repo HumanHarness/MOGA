@@ -30,12 +30,13 @@ export const STILL = rpcOperation('still', {
       ? await covers(ctx.project, ctx.outDir, target(i), frames, fpsOf(ctx, i), i.theme, draw, i.width, view?.fingerprint)
       : await draw(stillsDir(ctx, i));
     // a character no face has is drawn as a box: said with its frame, so it is seen before a video is made
-    return files.map(({ frame, t, file, noGlyph, unsupportedGlyphs }) => ({
+    return files.map(({ frame, t, file, noGlyph, unsupportedGlyphs, missing }) => ({
       frame,
       t: +t.toFixed(3),
       file: rel(ctx, file),
       ...(noGlyph ? { noGlyph } : {}),
       ...(unsupportedGlyphs ? { unsupportedGlyphs } : {}),
+      ...(missing ? { missing } : {}),
     }));
   },
 });

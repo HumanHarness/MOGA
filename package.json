@@ -139,6 +139,7 @@
     "ajv": "^8.20.0",
     "altcha-lib": "2.10.0",
     "effect": "4.2.1",
+    "es-module-lexer": "^3.0.6",
     "esbuild": "0.28.2",
     "fflate": "0.8.4",
     "hash-wasm": "^4.13.0",

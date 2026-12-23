@@ -14,6 +14,8 @@ export type Still = {
   label?: string;
   noGlyph?: string;
   unsupportedGlyphs?: string[];
+  /** files its `<Html>` pages name that the project does not have: it is drawn without them */
+  missing?: string[];
   /** a part circled on it (its own pixels), drawn as an edge in the annotation red */
   region?: { x: number; y: number; w: number; h: number };
 };
