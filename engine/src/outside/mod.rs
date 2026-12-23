@@ -1,8 +1,8 @@
 //! Outside renderers: what draws an `<Html>` page the engine cannot translate (docs/decisions/gpu-engine.md#browser-content).
 //!
 //! An outside renderer runs a browser off screen and drives the page's clock from the engine's time: each frame the
-//! engine asks it for the page at time `t`, and it draws that picture into a texture the engine owns
-//! ([`OutsideRenderer::frame`]). The browser's own surface never leaves the renderer: on macOS it is only valid
+//! engine asks it for the page at time `t`, and it draws that picture into a texture the engine owns, or into memory for
+//! a process that only passes it on ([`OutsideRenderer::frame`], [`Target`]). The browser's own surface never leaves the renderer: on macOS it is only valid
 //! while the browser's paint callback runs, and the browser reuses it for its next frames.
 //!
 //! A preview may take an older frame when the page is late ([`Mode::Preview`]); an export waits for the exact one,
@@ -19,6 +19,8 @@ pub mod handed;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "cef")))]
 mod leftovers;
 
+use std::cell::{Ref, RefCell};
+use std::rc::Rc;
 use std::time::Duration;
 
 /// How long the engine waits for a page's frame.
@@ -144,17 +146,102 @@ pub fn folder_hash<'a>(files: impl IntoIterator<Item = (&'a str, u128)>) -> u128
     h.digest128()
 }
 
+/// Where a page's picture goes: RGBA, sRGB-encoded, premultiplied, as a picture is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Target {
+    /// a texture (Rgba8Unorm, usable as a render attachment) on the device that draws the frame
+    Texture {
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        texture: wgpu::Texture,
+    },
+    /// memory: the page server's, which draws nothing itself and so opens no GPU device
+    Pixels(Pixels),
+}
+
+impl Target {
+    /// Its width and height.
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Target::Texture { texture, .. } => (texture.width(), texture.height()),
+            Target::Pixels(pixels) => pixels.size(),
+        }
+    }
+}
+
+/// A picture in memory, rows packed. A clone is the same picture, as a texture's is, and equal only to it.
+#[derive(Debug, Clone)]
+pub struct Pixels(Rc<Picture>);
+
+#[derive(Debug)]
+struct Picture {
+    size: (u32, u32),
+    rgba: RefCell<Vec<u8>>,
+}
+
+impl Pixels {
+    /// A transparent picture.
+    pub fn new(width: u32, height: u32) -> Self {
+        Self(Rc::new(Picture {
+            size: (width, height),
+            rgba: RefCell::new(vec![0; width as usize * height as usize * 4]),
+        }))
+    }
+
+    /// Its width and height.
+    pub fn size(&self) -> (u32, u32) {
+        self.0.size
+    }
+
+    /// Its bytes, as last drawn.
+    pub fn rgba(&self) -> Ref<'_, [u8]> {
+        Ref::map(self.0.rgba.borrow(), |v| v.as_slice())
+    }
+
+    /// Takes `rgba`, a whole picture of its size.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn set(&self, rgba: Vec<u8>) {
+        debug_assert_eq!(rgba.len(), self.0.rgba.borrow().len());
+        *self.0.rgba.borrow_mut() = rgba;
+    }
+
+    /// Takes a browser's picture: BGRA, `row` bytes a row, this picture's top left at `origin` in it. What lies
+    /// outside of it is transparent.
+    #[cfg(any(test, feature = "cef"))]
+    fn take_bgra(&self, bgra: &[u8], row: usize, origin: [usize; 2]) {
+        let width = self.0.size.0 as usize * 4;
+        if width == 0 {
+            return;
+        }
+        let mut rgba = self.0.rgba.borrow_mut();
+        rgba.fill(0);
+        let from = (bgra.chunks(row.max(1)).skip(origin[1])).filter_map(|r| r.get(origin[0] * 4..));
+        for (to, from) in rgba.chunks_exact_mut(width).zip(from) {
+            for (to, from) in to.chunks_exact_mut(4).zip(from.chunks_exact(4)) {
+                to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
+            }
+        }
+    }
+}
+
+impl PartialEq for Pixels {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Pixels {}
+
+impl std::hash::Hash for Pixels {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Rc::as_ptr(&self.0).hash(state);
+    }
+}
+
 /// Draws pages for the engine. Called on the thread that draws frames (the main thread where the browser needs it).
 pub trait OutsideRenderer {
-    /// Draws `request`'s page at its time into `target` (Rgba8Unorm, sRGB-encoded, premultiplied, as a picture is;
-    /// usable as a render attachment), on `device`.
-    fn frame(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        request: &Request,
-        target: &wgpu::Texture,
-    ) -> Result<Got, String>;
+    /// Draws `request`'s page at its time into `target`.
+    fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String>;
 
     /// Lets the pages a preview asked for draw, together, for up to `budget`: until each has given its frame or the
     /// time is spent. A preview asks each page with no budget of its own, pumps, then asks again for what it got.
@@ -164,6 +251,12 @@ pub trait OutsideRenderer {
 
     /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.
     fn end_frame(&mut self) {}
+
+    /// Whether every frame kept since this was last asked is on disk now, waiting for its writing. False when none are
+    /// kept there.
+    fn saved(&mut self) -> bool {
+        false
+    }
 
     /// Finish any queued writes before the page server exits without dropping CEF on Windows.
     fn finish_writes(&mut self) {}
@@ -177,6 +270,31 @@ pub trait OutsideRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_browsers_picture_is_taken_from_where_the_page_lies_in_it() {
+        // 3 × 3, a row padded by 4 bytes: each pixel says its place in blue and green
+        let mut bgra = vec![];
+        for y in 0..3u8 {
+            for x in 0..3u8 {
+                bgra.extend([x, y, 200, 255]);
+            }
+            bgra.extend([9; 4]);
+        }
+        let pixels = Pixels::new(2, 2);
+        pixels.take_bgra(&bgra, 16, [1, 1]);
+        let rgba = [
+            [200, 1, 1, 255],
+            [200, 1, 2, 255],
+            [200, 2, 1, 255],
+            [200, 2, 2, 255],
+        ];
+        assert_eq!(*pixels.rgba(), *rgba.as_flattened());
+        // a picture smaller than the page leaves the rest transparent, whatever was there
+        pixels.take_bgra(&bgra[..16], 16, [0, 0]);
+        let rgba = [[200, 0, 0, 255], [200, 0, 1, 255], [0; 4], [0; 4]];
+        assert_eq!(*pixels.rgba(), *rgba.as_flattened());
+    }
 
     #[test]
     fn an_imported_page_uses_the_remaining_instance_time() {

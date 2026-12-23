@@ -92,15 +92,20 @@ test('unlinking leaves the folder alone', async () => {
   assert.doesNotMatch(ctx.chats.system(ctx.chats.create('deepseek')), /product's own source/);
 });
 
-test('a Git remote is told from a path, and named by its repository', async () => {
-  const { isGitUrl, repoName } = await import('../ops/codebases.ts');
-  assert.ok(isGitUrl('https://github.com/humanharness/moga.git'));
-  assert.ok(isGitUrl('git@github.com:humanharness/moga.git'));
-  assert.ok(!isGitUrl('/Users/me/code/app'));
-  assert.ok(!isGitUrl('--upload-pack=evil'));
-  assert.equal(repoName('https://github.com/humanharness/moga.git'), 'moga');
-  assert.equal(repoName('git@github.com:a/tobs-web'), 'tobs-web');
-  await assert.rejects(run('link_codebase', { url: 'file:///etc' }), /not a Git remote/);
+test('a codebase an older project cloned from an address is read as the folder it is, and an address links nothing', async () => {
+  // what MOGA wrote when link_codebase still took a Git remote (#2509)
+  const file = path.join(ctx.project.dir, 'moga.json');
+  const old = { name: 'cloned', path: app, url: 'https://example.invalid/tobs/web.git' };
+  const cfg = { ...JSON.parse(fs.readFileSync(file, 'utf8')), codebases: [old] };
+  fs.writeFileSync(file, JSON.stringify(cfg));
+  ctx.project.config.codebases = cfg.codebases;
+  const [c] = await run('list_codebases', {});
+  assert.ok(c.name === 'cloned' && !c.missing && c.files > 0);
+  assert.equal((await run('link_codebase', { path: app })).name, 'cloned');
+  await assert.rejects(run('link_codebase', { path: old.url }), /absolute path/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).codebases, [old]);
+  await run('unlink_codebase', { name: 'cloned' });
+  assert.ok(fs.existsSync(app));
 });
 
 test('an older project that kept a website still draws with its colours and fonts, and what mentions it stays readable', async () => {

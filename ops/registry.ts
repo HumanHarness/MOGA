@@ -62,20 +62,7 @@ import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, type Example } from './library.ts';
-import {
-  codebases,
-  checkCodebaseName,
-  cloneDir,
-  cloneRepo,
-  findCode,
-  inside,
-  isGitUrl,
-  nameFor,
-  repoName,
-  splitCodeId,
-  summarize,
-  type Codebase,
-} from './codebases.ts';
+import { codebases, checkCodebaseName, findCode, inside, nameFor, splitCodeId, summarize, type Codebase } from './codebases.ts';
 import { notesOf, placeNotes } from './feedback.ts';
 import { opening } from './registry/feedback-recall.ts';
 import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
@@ -1552,58 +1539,25 @@ export const OPERATIONS: Operation[] = tsxRouted([
     },
   }),
   rpcOperation('link_codebase', {
-    openWorld: true,
     fr: 'FR1',
     description:
-      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path links a folder where it is on disk (never copied); url clones a Git repository (shallow, into the MOGA home), and linking the same url again pulls its latest. Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
+      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path is a folder, linked where it is on disk (never copied). Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
     mutates: true,
     positional: ['path'],
-    // a clone or a pull comes in before the project's lock is taken; under it the codebase is only listed
-    prepare: async (ctx, i) => {
-      const url: string | undefined = i.url ?? (i.path && isGitUrl(i.path) ? i.path : undefined);
-      if (!url) return undefined;
-      const all: Codebase[] = ctx.project.config.codebases ?? [];
-      const same = all.find((c) => c.url === url);
-      const name =
-        same?.name ??
-        i.name ??
-        nameFor(
-          repoName(url),
-          all.map((c) => c.name),
-        );
-      checkCodebaseName(name);
-      const dir = same?.path ?? cloneDir(name);
-      await cloneRepo(url, dir);
-      return { name, dir };
-    },
-    run: (ctx, i, cloned) => {
-      // a remote given where a path goes (moga link_codebase https://…) is a remote
-      const folder = i.path ?? '';
-      const url = i.url ?? (isGitUrl(folder) ? folder : undefined);
-      if (!url && !folder) throw new Error('give the folder (path) or a Git remote (url)');
+    run: (ctx, i) => {
+      if (!path.isAbsolute(i.path)) throw new Error('link a codebase by its absolute path');
+      const dir = path.resolve(i.path);
+      if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${i.path}" is not a folder`);
       const f = path.join(ctx.project.dir, 'moga.json');
       const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
       const all: Codebase[] = cfg.codebases ?? [];
-      let dir: string;
-      let name: string | undefined = i.name;
-      if (url && cloned) {
-        const same = all.find((c) => c.url === url);
-        if (same) return summarize(same);
-        ({ name, dir } = cloned);
-      } else {
-        if (!path.isAbsolute(folder)) throw new Error('link a codebase by its absolute path');
-        dir = path.resolve(folder);
-        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${folder}" is not a folder`);
-        const same = all.find((c) => path.resolve(c.path) === dir);
-        if (same) return summarize(same);
-        name ??= nameFor(
-          dir,
-          all.map((c) => c.name),
-        );
-        checkCodebaseName(name);
-      }
-      if (all.some((c) => c.name === name)) throw new Error(`a codebase is called "${name}" already: pick another name`);
-      const cb: Codebase = { name, path: dir, ...(url ? { url } : {}) };
+      const same = all.find((c) => path.resolve(c.path) === dir);
+      if (same) return summarize(same);
+      const taken = all.map((c) => c.name);
+      const name = i.name ?? nameFor(dir, taken);
+      checkCodebaseName(name);
+      if (taken.includes(name)) throw new Error(`a codebase is called "${name}" already: pick another name`);
+      const cb: Codebase = { name, path: dir };
       cfg.codebases = [...all, cb];
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.codebases = cfg.codebases;
@@ -1620,7 +1574,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'unlink_codebase',
     destructive: true,
     fr: 'FR1',
-    description: 'Stop using a linked codebase. Its folder on disk is left alone (a clone stays in the MOGA home).',
+    description: 'Stop using a linked codebase. Its folder on disk is left alone.',
     mutates: true,
     input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
     positional: ['name'],

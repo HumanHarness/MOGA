@@ -154,7 +154,9 @@ export function saidHits(dir: string, compositions: string[] = []): Hit[] {
         const id = momentId(s.media, l);
         // a caption sits in its composition (<name>@<from>s-<to>s, the range form search filters by); opened by its id
         const address = s.from === 'caption' ? `${s.media.split('/')[0]}@${l.start.toFixed(1)}s-${l.end.toFixed(1)}s` : `media:${id}`;
-        return { kind: 'said', id, title: l.text, address, detail: `${name} · ${clock(l.start)}–${clock(l.end)}` };
+        // where it is, for whoever opens it there (the Studio's search): the file or the composition, and its seconds
+        const moment = { from: s.from, file: s.from === 'caption' ? s.media.split('/')[0]! : s.path, start: l.start, end: l.end };
+        return { kind: 'said', id, title: l.text, address, detail: `${name} · ${clock(l.start)}–${clock(l.end)}`, moment };
       });
       saidHit.set(s, out);
     }
