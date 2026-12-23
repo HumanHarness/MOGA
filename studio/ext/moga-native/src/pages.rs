@@ -9,8 +9,8 @@
 //! server; playing, the pages are asked for the next film frame, so they land in time to be shown with it.
 
 use std::collections::HashSet;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::time::{Duration, Instant};
 
 use moga_gpu::outside::handed::{Handed, Wanted};
 use nsh_gpu::GpuWaker;
@@ -45,35 +45,56 @@ enum Answer {
     },
     /// the page server cannot draw yet (the desktop's Chromium still downloading): asked again after a second
     Waiting,
-    /// the page server itself failed: no page is asked again until another composition loads
+    /// the page server itself failed (it stopped, Chromium did not download): asked again after a wait
     Failed(String),
+}
+
+/// One ask, as the thread that asks takes it.
+struct Asked {
+    origin: String,
+    wanted: Vec<Wanted>,
+    budget: u64,
+    /// how many times in a row the page server failed before it
+    failures: u32,
 }
 
 /// The pages asked of the page server, a thread of its own asking.
 pub(crate) struct Pages {
-    asks: Sender<(String, Vec<Wanted>, u64)>,
+    asks: Sender<Asked>,
     answers: Receiver<Answer>,
     /// an ask is out
     busy: bool,
-    /// why the page server failed, once it has: nothing more is asked of it
-    failed: Option<String>,
+    /// how many times in a row the page server failed, and until when it is left alone
+    failed: Option<(u32, Instant)>,
     /// the still frame last asked for, and how many times
     still: (i64, u32),
     /// what was said to the Studio already (a page's src and its error), said once
     said: HashSet<String>,
 }
 
+/// How long an ask waits for its answer. The server gives a page process that says nothing up before this
+/// (server/pages.ts `ANSWER_MS`): this is for a server that does not answer either.
+const ANSWERED: Duration = Duration::from_secs(90);
+
+/// How long the page server is left alone after failing `times` in a row: a second, twice as long each time, a minute
+/// at most. A page process that ends is started again by the next ask, and a download that failed is tried again.
+fn left_alone(times: u32) -> Duration {
+    Duration::from_secs(1 << times.saturating_sub(1).min(6)).min(Duration::from_secs(60))
+}
+
 impl Pages {
     pub(crate) fn new(waker: Option<GpuWaker>) -> Option<Self> {
-        let (asks, asked) = channel::<(String, Vec<Wanted>, u64)>();
+        let (asks, asked) = channel::<Asked>();
         let (answer, answers) = channel();
         // sched: exempt one thread that only waits on the page server's answers (its drawing is that process's, one
         // ask at a time), as the loader thread waits on the server's sources
         std::thread::Builder::new()
             .name("moga-stage pages".into())
             .spawn(move || {
-                while let Ok((origin, wanted, budget)) = asked.recv() {
-                    let got = ask(&origin, &wanted, budget);
+                let mut next = asked.recv().ok();
+                while let Some(one) = next {
+                    let got = ask(&one.origin, &one.wanted, one.budget);
+                    let failed = matches!(got, Answer::Failed(_));
                     if matches!(got, Answer::Waiting) {
                         std::thread::sleep(Duration::from_secs(1));
                     }
@@ -83,6 +104,21 @@ impl Pages {
                     if let Some(waker) = &waker {
                         waker.wake();
                     }
+                    // a view at rest draws nothing by itself: woken once more when the server may be asked again
+                    next = if !failed {
+                        asked.recv().ok()
+                    } else {
+                        match asked.recv_timeout(left_alone(one.failures + 1)) {
+                            Ok(ask) => Some(ask),
+                            Err(RecvTimeoutError::Disconnected) => None,
+                            Err(RecvTimeoutError::Timeout) => {
+                                if let Some(waker) = &waker {
+                                    waker.wake();
+                                }
+                                asked.recv().ok()
+                            }
+                        }
+                    };
                 }
             })
             .ok()?;
@@ -111,6 +147,7 @@ impl Pages {
             self.busy = false;
             match got {
                 Answer::Drawn { pages, errors } => {
+                    self.failed = None;
                     let mut handed = handed.borrow_mut();
                     for p in pages {
                         if let Err(e) = handed.hand(&p.key, p.frame, p.width, p.height, p.rgba) {
@@ -122,10 +159,16 @@ impl Pages {
                         self.say(src, error, events);
                     }
                 }
-                Answer::Waiting => {}
+                // a download takes as long as it takes: it is not one of the still frame's tries
+                Answer::Waiting => {
+                    self.failed = None;
+                    self.still.1 = self.still.1.saturating_sub(1);
+                }
                 Answer::Failed(error) => {
-                    self.say(String::new(), error.clone(), events);
-                    self.failed = Some(error);
+                    self.still.1 = self.still.1.saturating_sub(1);
+                    let times = self.failed.map_or(0, |(times, _)| times) + 1;
+                    self.failed = Some((times, Instant::now() + left_alone(times)));
+                    self.say(String::new(), error, events);
                 }
             }
         }
@@ -135,7 +178,8 @@ impl Pages {
     /// each for the film frame after (`fps`), so it lands in time for it; resting, those still owed their frame, again
     /// until they give it or [`STILL_TRIES`] run out.
     pub(crate) fn want(&mut self, origin: &str, wanted: Vec<Wanted>, film: i64, playing: bool) {
-        if self.busy || self.failed.is_some() || origin.is_empty() || wanted.is_empty() {
+        let alone = self.failed.is_some_and(|(_, until)| Instant::now() < until);
+        if self.busy || alone || origin.is_empty() || wanted.is_empty() {
             return;
         }
         let list: Vec<Wanted> = if playing {
@@ -169,12 +213,18 @@ impl Pages {
         } else {
             RESTING_BUDGET
         };
-        if self.asks.send((origin.to_owned(), list, budget)).is_ok() {
+        let ask = Asked {
+            origin: origin.to_owned(),
+            wanted: list,
+            budget,
+            failures: self.failed.map_or(0, |(times, _)| times),
+        };
+        if self.asks.send(ask).is_ok() {
             self.busy = true;
         }
     }
 
-    /// A composition loaded again: a page server that failed is asked again, and each failure is said again.
+    /// A composition loaded again: a page server that failed is asked at once, and each failure is said again.
     pub(crate) fn reset(&mut self) {
         self.failed = None;
         self.said.clear();
@@ -205,6 +255,9 @@ impl Pages {
 fn ask(origin: &str, wanted: &[Wanted], budget: u64) -> Answer {
     let body = json!({ "pages": wanted, "budget": budget });
     let bytes = match ureq::post(format!("{origin}/api/pages"))
+        .config()
+        .timeout_global(Some(ANSWERED))
+        .build()
         .send_json(body)
         .and_then(|mut r| r.body_mut().with_config().limit(u64::MAX).read_to_vec())
     {
@@ -297,6 +350,87 @@ mod tests {
         out.extend((bytes.len() as u32).to_le_bytes());
         out.extend(bytes);
         out
+    }
+
+    /// A page server that fails `failures` times, then draws: how each ask was answered.
+    fn failing(failures: usize) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", server.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        std::thread::spawn(move || {
+            for s in server.incoming() {
+                let mut s = s.unwrap();
+                let mut head = Vec::new();
+                let mut byte = [0];
+                while !head.ends_with(b"\r\n\r\n") && s.read(&mut byte).unwrap_or(0) == 1 {
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8(head).unwrap().to_lowercase();
+                let len = head
+                    .split("content-length: ")
+                    .nth(1)
+                    .and_then(|l| l.split("\r\n").next()?.parse().ok())
+                    .unwrap_or(0);
+                let _ = s.read_exact(&mut vec![0; len]);
+                let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let answer = if n < failures {
+                    framed(json!({ "error": "it stopped" }), &[])
+                } else {
+                    framed(
+                        json!({ "pages": [{ "key": "a.html#0", "frame": 3, "width": 1, "height": 1, "offset": 0, "len": 4 }] }),
+                        &[9; 4],
+                    )
+                };
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
+                    answer.len()
+                );
+                let _ = s.write_all(&answer);
+            }
+        });
+        (origin, asked)
+    }
+
+    /// A page process that stopped is started by the next ask, so one failure does not leave a page blank until
+    /// another composition loads: a resting view is woken to ask again, and is not asking all the while.
+    #[test]
+    fn a_page_server_that_failed_is_asked_again_after_a_wait() {
+        let (origin, asked) = failing(1);
+        let (wake, woken) = channel();
+        let mut pages = Pages::new(Some(GpuWaker::new(move || {
+            let _ = wake.send(());
+        })))
+        .unwrap();
+        let handed = std::cell::RefCell::new(Handed::default());
+        let wanted = || -> Vec<Wanted> {
+            serde_json::from_value(json!([{
+                "key": "a.html#0", "src": "a.html", "frame": 3, "t": 0.1, "fps": 30.0, "duration": 1.0,
+                "css": [1, 1], "width": 1, "height": 1, "scale": 1.0, "params": [], "owed": true
+            }]))
+            .unwrap()
+        };
+        let mut events = vec![];
+        let began = Instant::now();
+        let mut draws = 0;
+        while asked.load(std::sync::atomic::Ordering::SeqCst) < 2 || pages.busy {
+            pages.take(&handed, &mut events);
+            pages.want(&origin, wanted(), 3, false);
+            draws += 1;
+            assert!(
+                woken.recv_timeout(Duration::from_secs(20)).is_ok(),
+                "never woken"
+            );
+            pages.take(&handed, &mut events);
+        }
+        assert!(
+            began.elapsed() >= left_alone(1) && draws < 6,
+            "{draws} draws"
+        );
+        assert_eq!(events.len(), 1, "said once: {events:?}");
+        assert!(left_alone(3) > left_alone(2) && left_alone(40) == left_alone(30));
     }
 
     #[test]

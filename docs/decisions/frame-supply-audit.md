@@ -122,6 +122,9 @@ gives them.
 
 ### F7. An ask for a page can wait for ever, and one failure stops asking
 
+- **Closed**: a page process that does not answer within a minute is ended and the next ask starts another
+  (`server/pages.ts`); the native preview asks a failed server again after a wait that doubles, a minute at most, and
+  is woken for it at rest; a load asks at once; a download is not one of a still frame's tries.
 - Evidence (direct): `pages.rs:206-208`, no time limit and `limit(u64::MAX)`; (survey) one transport error sets
   `failed` until the next compiled load, and an unchanged reload does not reset it.
 - Impact: `busy` stays set; the frame is never whole; with F1 fixed, the fill stops there.
