@@ -23,6 +23,7 @@ import {
   aheadOf,
   holdMove,
   holdSlip,
+  moveBy,
   moveDraft,
   slipDraft,
   type MoveDrag,
@@ -167,7 +168,7 @@ function Clip(props: {
     const m = moveDraft();
     return m?.element === c().element || m?.members?.includes(c().element) ? m : null;
   };
-  const shift = () => held()?.by ?? 0;
+  const shift = () => (held() ? moveBy() : 0);
   const start = () => {
     const d = edgeDraft();
     return (d?.element === c().element && d.edge === 'head' ? d.at : c().start) + shift();
@@ -342,7 +343,7 @@ function Clip(props: {
       accessibilityState={{ selected: picked() }}
       testID={`timeline-clip-${c().element}`}
     >
-      {/* drawn anew from the clip when it changed; the view above, which holds the press, stays */}
+      {/* drawn anew from the clip when it changed; the view above, which holds the press, stays, as do its grips below */}
       <Each of={[c()]} key={(x: RowClip) => JSON.stringify(x)}>
         {(same: () => RowClip) => {
           const c = untracked(same);
@@ -384,13 +385,14 @@ function Clip(props: {
               {/* a track's keyed clip's keyframe count, at its bottom right */}
               <If when={props.track}>{(t) => <ClipKeyChip clip={c} track={t()} width={props.x(end()) - props.x(start())} />}</If>
               <If when={props.folder}>{(f) => <FolderStripes folder={f()} x={props.x} from={c.start} />}</If>
-              <If when={!props.locked}>
-                <ClipGrips clip={c} per={props.per} inline={props.inline} halves={clipHalves(props.lane, !!props.folder)} press={press} />
-              </If>
             </>
           );
         }}
       </Each>
+      {/* its halves and edges hold presses too, so they stay with the view while the clip changes under them (#2457) */}
+      <If when={!props.locked}>
+        <ClipGrips clip={c()} per={props.per} inline={props.inline} halves={clipHalves(props.lane, !!props.folder)} press={press} />
+      </If>
     </View>
   );
 }
