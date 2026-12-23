@@ -1932,11 +1932,9 @@ impl GpuRenderer for Stage {
                     && painted_whole(&session.painter, &prims)
                     && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
-                // what it costs decides whether it is worth a file; decoding, which a draw does not wait for, cannot be timed
-                if self.playback.playing() && whole && prims.pictures.is_empty() {
+                // what it costs decides whether it is worth a file
+                if self.playback.playing() && whole {
                     cache.time_redraw(redraw);
-                } else {
-                    cache.end_simple_draws();
                 }
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
                 if let Some(why) = gpu.refused_frame() {

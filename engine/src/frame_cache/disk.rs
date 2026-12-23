@@ -154,7 +154,6 @@ enum Job {
 /// A frame just drawn, whose GPU work is to be timed.
 struct Drawn {
     epoch: usize,
-    key: u128,
     film: i64,
     /// when the drawing thread began it
     began: Instant,
@@ -165,7 +164,6 @@ struct Drawn {
 /// What drawing a frame cost, the GPU's work included ([`Disk::take_timed`]).
 pub(crate) struct Timed {
     epoch: usize,
-    pub key: u128,
     pub film: i64,
     pub cost: Duration,
     /// false when the GPU was done before the writer looked: the frame cost `cost` at most
@@ -186,7 +184,6 @@ fn time(d: &Drawn) -> Option<Timed> {
     }
     Some(Timed {
         epoch: d.epoch,
-        key: d.key,
         film: d.film,
         cost: d.began.elapsed(),
         exact: !done,
@@ -959,7 +956,7 @@ impl Disk {
 
     /// Has the GPU's work on the frame just drawn timed on the writer thread. Not behind
     /// another one or a write, where it would be timed late, so before the frame's own write is asked for.
-    pub fn time(&mut self, gpu: &crate::gpu::Renderer, key: u128, film: i64, began: Instant) {
+    pub fn time(&mut self, gpu: &crate::gpu::Renderer, film: i64, began: Instant) {
         if self.timing || self.in_flight.load(Ordering::Relaxed) > 0 {
             return;
         }
@@ -969,7 +966,6 @@ impl Disk {
             .writes
             .send(Job::Time(Drawn {
                 epoch: self.epoch.load(Ordering::Acquire),
-                key,
                 film,
                 began,
                 device: gpu.device.clone(),

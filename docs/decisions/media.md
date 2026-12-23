@@ -370,15 +370,15 @@ for one place; the write is then tried every five seconds. The budget moves seve
 take and give back memory, so stopping there would leave a frame unwritten (`formal/frame-disk/DeferredWrite.tla`).
 A write that fits while reads wait for more room skips the check of its file, which would queue behind them.
 
-On a fresh process a simple draw gives the first estimate for nearby unknown keys. Probe the next frame
-before filling the queue. Compare read, decode and upload against the draw measured after taking in reads.
-Before any frame was read back, one just written is read for its cost alone, so a first play knows both sides. The
-reader thread copies it into the texture it is kept in, which holds the same pixels, and waits for the GPU, so the
-drawing thread pays nothing and the read is timed to the same end as a draw. A draw costs the lower of its last two
-samples and a read the least of its last eight: a read waits for whatever else the machine does, and a heavy film
-taken for a cheap one loses far more a frame than a light one that is read.
-Refresh each side within 32 frames of continuous simple playback. A jump, edit or source change clears the
-local prediction. A draw with media ends the run. Known places keep their own draw measurements.
+What each film frame's last draw cost is kept for the edit and the view's size. A frame not drawn yet goes by the
+nearest two within 32 frames, the lower of them; with none, or next to a draw with media, it is read. A film read
+back all the way so needs no draw to go on being read: drawing one every 32 frames to look again made a heavy film
+stall once a second. Before any frame was read back, one just written is read for its cost alone, so a first play
+knows both sides. The reader thread copies it into the texture it is kept in, which holds the same pixels, and waits
+for the GPU, so the drawing thread pays nothing and the read is timed to the same end as a draw. A read costs the
+least of its last eight: it waits for whatever else the machine does, and a heavy film taken for a cheap one loses
+far more a frame than a light one that is read. Where frames are cheap one is still read every 32 frames, as the
+disk may change.
 After a cheap draw, one slow sample alone cannot open a full prefetch window.
 
 A playing window drops queued requests it has passed. Each read already running keeps its reservation

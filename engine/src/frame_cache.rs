@@ -172,10 +172,11 @@ pub struct FrameCache {
     /// when the frame about to be drawn was begun ([`FrameCache::time_redraw`])
     #[cfg(not(target_arch = "wasm32"))]
     began: Option<std::time::Instant>,
+    /// what the last draw of each film frame cost in this edit, at the size in `drawn_at`; None for one with media
     #[cfg(not(target_arch = "wasm32"))]
-    simple: Option<(i64, std::time::Duration, std::time::Duration)>,
+    draws: std::collections::BTreeMap<i64, Option<std::time::Duration>>,
     #[cfg(not(target_arch = "wasm32"))]
-    redraw: HashMap<u128, std::time::Duration>,
+    drawn_at: Option<(u32, u32, wgpu::TextureFormat)>,
     /// A failed eviction proved that every retained frame belongs to this edit and size.
     full: Option<(u32, u32, wgpu::TextureFormat)>,
     /// where kept frames are also written, and read back from ([`FrameCache::keep_on_disk`])
@@ -234,9 +235,9 @@ impl FrameCache {
             #[cfg(not(target_arch = "wasm32"))]
             began: None,
             #[cfg(not(target_arch = "wasm32"))]
-            simple: None,
+            draws: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
-            redraw: HashMap::new(),
+            drawn_at: None,
             full: None,
             #[cfg(not(target_arch = "wasm32"))]
             disk: None,
@@ -290,7 +291,6 @@ impl FrameCache {
             && (film < previous || film > end.saturating_add(1))
             && let Some(d) = &mut self.disk
         {
-            self.simple = None;
             self.last_read = None;
             d.cancel();
         }
@@ -340,23 +340,36 @@ impl FrameCache {
     }
 
     /// The frame about to be drawn was begun at `began`: what it costs, the GPU's work included, is measured off the
-    /// drawing thread. A draw with media is not measured ([`FrameCache::end_simple_draws`]): it owes decoder work.
+    /// drawing thread. A draw with media is not: it owes decoder work.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn time_redraw(&mut self, began: std::time::Instant) {
         self.began = Some(began);
     }
 
-    /// What drawing the frame under `key`, `film` in the film, cost.
+    /// What drawing the frame `film` cost at its last draw, or that of the frames nearest to it, fewer than
+    /// [`REFRESH`] away: the lower of two, as one delayed draw must not switch a whole window to reading. None when
+    /// not known, or when the nearest had media.
     #[cfg(not(target_arch = "wasm32"))]
-    fn note_redraw(&mut self, key: u128, film: i64, cost: std::time::Duration) {
-        if self.redraw.len() >= 65536 {
-            self.redraw.clear();
+    fn draw_cost(&self, film: i64) -> Option<std::time::Duration> {
+        if let Some(cost) = self.draws.get(&film) {
+            return *cost;
         }
-        self.redraw.insert(key, cost);
-        // One delayed submission must not switch an entire read-ahead
-        // window to uploads. Two costly draws can still reverse the choice.
-        let previous = self.simple.map_or(cost, |(_, last, _)| last);
-        self.simple = Some((film, cost, previous.min(cost)));
+        let mut near: Vec<_> = self
+            .draws
+            .range(film.saturating_sub_unsigned(REFRESH - 1)..film.saturating_add_unsigned(REFRESH))
+            .collect();
+        near.sort_by_key(|(at, _)| film.abs_diff(**at));
+        let cost = (*near.first()?.1)?;
+        let second = near.get(1).and_then(|(_, cost)| **cost);
+        Some(second.map_or(cost, |second| cost.min(second)))
+    }
+
+    /// Whether drawing the frame `film` costs less than reading it back; not when either is not known.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn cheap(&self, film: i64) -> bool {
+        self.draw_cost(film)
+            .zip(self.reuse_cost)
+            .is_some_and(|(draw, read)| draw < read)
     }
 
     /// What reading a frame back cost: the least of the last [`READS`]. A read waits for whatever else the machine
@@ -367,26 +380,10 @@ impl FrameCache {
         self.reuse_cost = Some(least(&mut self.reads, cost));
     }
 
-    /// A draw with unmeasured decoder work ends a run of simple draws.
+    /// Whether a frame is worth a file, by where it is in the film: not when it is cheap to draw again.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn end_simple_draws(&mut self) {
-        self.simple = None;
-        self.began = None;
-    }
-
-    /// Whether the frame under `key` is worth a file: not when drawing it again costs less than reading it back, by
-    /// its own last draw or that of a frame near it. Not known of either, it is.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn worth_writing(&self, key: u128, film: Option<i64>) -> bool {
-        let near = || {
-            let (at, _, cost) = self.simple?;
-            film.is_some_and(|f| f.abs_diff(at) < REFRESH)
-                .then_some(cost)
-        };
-        let draw = self.redraw.get(&key).copied().or_else(near);
-        !draw
-            .zip(self.reuse_cost)
-            .is_some_and(|(draw, reuse)| draw < reuse)
+    fn worth_writing(&self, film: Option<i64>) -> bool {
+        !film.is_some_and(|film| self.cheap(film))
     }
 
     /// Takes in what the last frame drawn cost, and has one file read back when none was for [`REFRESH`] frames: the
@@ -400,9 +397,12 @@ impl FrameCache {
             // a frame that cost less than `cost` is known to be cheap only below what a read costs
             && (t.exact || self.reuse_cost.is_some_and(|reuse| t.cost < reuse))
         {
-            self.note_redraw(t.key, t.film, t.cost);
+            self.draws.insert(t.film, Some(t.cost));
         }
-        let Some((head, _)) = self.window.filter(|_| self.simple.is_some()) else {
+        let Some((head, _)) = self
+            .window
+            .filter(|(head, _)| self.draw_cost(*head).is_some())
+        else {
             return;
         };
         if self.last_read.is_some_and(|at| head.abs_diff(at) < REFRESH) {
@@ -419,27 +419,21 @@ impl FrameCache {
         }
     }
 
-    /// Use a nearby draw only while learning unknown keys. Probe one next
-    /// frame before filling the read window. Refresh both estimates within
-    /// two maximum windows so a change of workload can reverse the choice.
+    /// Whether a frame ahead is drawn when its turn comes rather than read. Where frames are cheap, one is read all
+    /// the same every [`REFRESH`] frames, as the film before any read is known: what a read costs follows the disk.
+    /// What a draw costs needs no such look: a film read back that turned cheap loses little by it.
     #[cfg(not(target_arch = "wasm32"))]
-    fn prefer_draw(&self, key: u128, film: i64) -> bool {
-        if let Some(cost) = self.redraw.get(&key) {
-            return self.reuse_cost.is_some_and(|reuse| *cost < reuse);
-        }
-        let (Some((head, _)), Some((drawn, _, cost))) = (self.window, self.simple) else {
+    fn prefer_draw(&self, film: i64) -> bool {
+        let Some((head, _)) = self.window else {
             return false;
         };
-        if film <= head {
+        if self.draw_cost(film).is_none() || (self.reuse_cost.is_some() && !self.cheap(film)) {
             return false;
-        }
-        if film.abs_diff(drawn) >= REFRESH {
-            return true;
         }
         if self.last_read.is_none_or(|at| head.abs_diff(at) >= REFRESH) {
             return film != head + 1 || self.disk.as_ref().is_some_and(disk::Disk::prefetching);
         }
-        self.reuse_cost.is_some_and(|reuse| cost < reuse)
+        true
     }
 
     /// Gives a resident frame whose write was put off one more turn, and answers when to come back if nothing else
@@ -454,7 +448,7 @@ impl FrameCache {
         let mut put_off = std::mem::take(&mut d.retry);
         put_off.retain(|key| {
             let film = self.kept.get(key).and_then(|k| k.film);
-            self.worth_writing(*key, film)
+            self.worth_writing(film)
         });
         let d = self.disk.as_mut()?;
         d.retry = put_off;
@@ -480,7 +474,7 @@ impl FrameCache {
             return;
         }
         let key = self.place_key(place);
-        if self.prefer_draw(key, place.film) {
+        if self.prefer_draw(place.film) {
             self.disk.as_mut().unwrap().stats.cheaper_draw += 1;
             return;
         }
@@ -523,7 +517,7 @@ impl FrameCache {
             if !l.whole {
                 let key = l.key;
                 drop(l);
-                let worth = self.worth_writing(key, self.kept.get(&key).and_then(|k| k.film));
+                let worth = self.worth_writing(self.kept.get(&key).and_then(|k| k.film));
                 let disk = self.disk.as_mut().unwrap();
                 if worth
                     && disk.retry.contains(&key)
@@ -607,7 +601,7 @@ impl FrameCache {
                     cost.map_or(0, |c| u64::try_from(c.as_micros()).unwrap_or(u64::MAX))
                 };
                 DiskStats {
-                    draw_us: us(self.simple.map(|(_, _, cost)| cost)),
+                    draw_us: us(self.window.and_then(|(head, _)| self.draw_cost(head))),
                     read_us: us(self.reuse_cost),
                     ..d.snapshot()
                 }
@@ -624,11 +618,10 @@ impl FrameCache {
         self.spare = None;
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(d) = &mut self.disk {
-            self.simple = None;
+            self.draws.clear();
             self.last_read = None;
             d.cancel();
             d.retry.clear();
-            self.redraw.clear();
             self.reuse_cost = None;
             self.reads.clear();
         }
@@ -649,7 +642,7 @@ impl FrameCache {
         self.full = None;
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(d) = &mut self.disk {
-            self.simple = None;
+            self.draws.clear();
             self.last_read = None;
             d.cancel();
             d.retry.clear();
@@ -759,7 +752,7 @@ impl FrameCache {
         self.copy(gpu, &texture, view);
         // a frame kept while the disk tier had no room for its write is written the next time it is shown
         #[cfg(not(target_arch = "wasm32"))]
-        if self.worth_writing(key, film)
+        if self.worth_writing(film)
             && let Some(d) = &mut self.disk
         {
             d.keep(gpu, key, &texture);
@@ -821,9 +814,15 @@ impl FrameCache {
     ) -> bool {
         self.clock += 1;
         let bytes = Self::frame_bytes((width, height, format));
+        #[cfg(not(target_arch = "wasm32"))]
+        if (self.drawn_at.replace((width, height, format)))
+            .is_some_and(|last| last != (width, height, format))
+        {
+            self.draws.clear();
+        }
         // a frame cheap to draw again takes no other's place: kept where there is room, as without a disk
         #[cfg(not(target_arch = "wasm32"))]
-        let worth = self.worth_writing(key, place.map(|p| p.film));
+        let worth = self.worth_writing(place.map(|p| p.film));
         #[cfg(target_arch = "wasm32")]
         let worth = false;
         // a frame that will not be kept is drawn straight into the view: through a texture of the cache's, every
@@ -831,7 +830,8 @@ impl FrameCache {
         if !whole || !self.room(bytes, (width, height, format), worth && view.is_some(), 0) {
             if let Some(view) = view {
                 gpu.draw(prims, view);
-                self.time_drawn(gpu, key, place);
+                #[cfg(not(target_arch = "wasm32"))]
+                self.time_drawn(gpu, place, prims);
             }
             return false;
         }
@@ -844,7 +844,8 @@ impl FrameCache {
             self.spare = Some(texture);
             return false;
         }
-        self.time_drawn(gpu, key, place);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.time_drawn(gpu, place, prims);
         if let Some(view) = view {
             self.copy(gpu, &texture, view);
         }
@@ -877,17 +878,19 @@ impl FrameCache {
     }
 
     /// Has the frame just drawn timed, when its host asked for it ([`FrameCache::time_redraw`]).
-    fn time_drawn(&mut self, gpu: &Renderer, key: u128, place: Option<Place>) {
-        #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn time_drawn(&mut self, gpu: &Renderer, place: Option<Place>, prims: &Prims) {
         if let Some(began) = self.began.take()
             && gpu.refused_frame().is_none()
             && let Some(place) = place
             && let Some(d) = &mut self.disk
         {
-            d.time(gpu, key, place.film, began);
+            if prims.pictures.is_empty() {
+                d.time(gpu, place.film, began);
+            } else {
+                self.draws.insert(place.film, None);
+            }
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = (gpu, key, place);
     }
 
     /// Gives back, least recently shown first, until the ledger holds no more than the cache fills it to: the clips'
