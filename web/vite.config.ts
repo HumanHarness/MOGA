@@ -113,6 +113,7 @@ function tabModules(): Plugin {
     [path.join(repo, 'ops/sound-export.ts')]: path.join(web, 'src/sound-export.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
     [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
+    [path.join(repo, 'runtime/mediabunny-load.ts')]: path.join(web, 'src/mediabunny-load.ts'),
     [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
     [path.join(repo, 'ops/media-read.ts')]: path.join(web, 'src/media-read.ts'),
     [path.join(repo, 'ops/webp.ts')]: path.join(web, 'src/webp.ts'),
