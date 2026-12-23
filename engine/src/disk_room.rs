@@ -12,7 +12,13 @@ fn floor(size: u64) -> u64 {
         .ok()
         .and_then(|mb| mb.parse::<u64>().ok())
         .filter(|mb| *mb > 0);
-    set.map_or((size / 20).clamp(2 * GIB, 10 * GIB), |mb| mb << 20)
+    // a test keeps its frames on a nearly full disk too, as `scripts/tests.ts` has it for the others
+    let unset = if cfg!(test) {
+        1 << 20
+    } else {
+        (size / 20).clamp(2 * GIB, 10 * GIB)
+    };
+    set.map_or(unset, |mb| mb << 20)
 }
 
 /// Whether `bytes` more may be kept in `dir`. Where the volume says nothing they may.
