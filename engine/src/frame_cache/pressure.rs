@@ -869,21 +869,76 @@ fn a_heavy_film_read_back_is_never_drawn_for_its_cost() {
 }
 
 /// Reads slowed by whatever else the machine does do not make a heavy frame look cheap to draw; a disk that stays
-/// slow does.
+/// slow does. One quick read among slower ones does not make a light frame worth a file either.
 #[test]
-fn a_few_slow_reads_do_not_turn_a_heavy_film_back_to_drawing() {
+fn a_few_odd_reads_do_not_change_where_frames_come_from() {
     use std::time::Duration;
-    let mut c = with_disk(&Arc::new(TestStore::default()));
-    c.playhead(0, 15);
-    c.draws.insert(0, Some(Duration::from_millis(36)));
-    c.last_read = Some(0);
-    c.note_reuse(Duration::from_millis(12));
-    for _ in 1..READS {
-        c.note_reuse(Duration::from_millis(80));
-        assert!(c.worth_writing(Some(0)) && !c.prefer_draw(1));
+    let ms = Duration::from_millis;
+    let film = |draw: u64| {
+        let mut c = with_disk(&Arc::new(TestStore::default()));
+        c.playhead(0, 15);
+        c.draws.insert(0, Some(ms(draw)));
+        c.last_read = Some(0);
+        c
+    };
+    let mut heavy = film(36);
+    for _ in 0..READS {
+        heavy.note_reuse(ms(12));
     }
-    c.note_reuse(Duration::from_millis(80));
-    assert!(!c.worth_writing(Some(0)) && c.prefer_draw(1));
+    for _ in 0..READS / 2 {
+        assert!(heavy.worth_writing(Some(0)) && !heavy.prefer_draw(1));
+        heavy.note_reuse(ms(80));
+    }
+    for _ in 0..READS / 2 {
+        heavy.note_reuse(ms(80));
+    }
+    assert!(!heavy.worth_writing(Some(0)) && heavy.prefer_draw(1));
+
+    let mut light = film(8);
+    light.note_reuse(ms(10));
+    for read in [10, 7, 10, 9, 7, 10, 9] {
+        light.note_reuse(ms(read));
+        assert!(!light.worth_writing(Some(0)) && light.prefer_draw(1));
+    }
+}
+
+/// A file that is not there costs the cache none of its frames: the reader gives its grant back as it finds out, not
+/// the next draw.
+#[test]
+fn a_missing_file_lets_no_frame_go() {
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let red = frame("#ff0000", None);
+    let size = (16, 8, gpu.target(16, 8).format());
+    let mut c = with_disk(&Arc::new(TestStore::default()));
+    let place = |film: i64| Place {
+        at: film as u64,
+        film,
+    };
+    c.ledger.set_budget(32 * FrameCache::frame_bytes(size));
+    for film in 0..64 {
+        at_place(&mut c, &mut gpu, &mut painter, &red, place(film));
+        assert!(c.disk.as_mut().unwrap().wait_for_write());
+    }
+    c.playhead(100, 115);
+    // full, with a read's worth free in the headroom
+    let left = limit(&c.ledger) - c.ledger.used();
+    let _clips = c.ledger.charge(Class::Now, left);
+    let held = c.kept.len();
+    let (tell, answered) = std::sync::mpsc::channel();
+    let tell = std::sync::Mutex::new(tell);
+    c.pause_reads(Some(7), move || {
+        let _ = tell.lock().unwrap().send(());
+    });
+    c.want(&gpu, place(101), size);
+    let disk = c.disk.as_mut().unwrap();
+    disk.dispatch();
+    assert!(disk.reading());
+    answered
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    c.give_way();
+    assert!(held > 0 && c.kept.len() == held);
 }
 
 /// Playing, a draw that has to paint its frame takes in none read ahead, and any other takes in one: the slowest

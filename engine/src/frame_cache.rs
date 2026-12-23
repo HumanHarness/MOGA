@@ -192,6 +192,19 @@ const REFRESH: u64 = 32;
 #[cfg(not(target_arch = "wasm32"))]
 const READS: usize = 8;
 
+/// Takes `cost` in as the latest of the last [`READS`] and answers the middle one, the lower of two.
+#[cfg(not(target_arch = "wasm32"))]
+fn middle(
+    last: &mut std::collections::VecDeque<std::time::Duration>,
+    cost: std::time::Duration,
+) -> std::time::Duration {
+    last.truncate(READS - 1);
+    last.push_front(cost);
+    let mut sorted: Vec<_> = last.iter().copied().collect();
+    sorted.sort();
+    sorted[(sorted.len() - 1) / 2]
+}
+
 /// Takes `cost` in as the latest of the last [`READS`] and answers the least of them.
 #[cfg(not(target_arch = "wasm32"))]
 fn least(
@@ -372,12 +385,12 @@ impl FrameCache {
             .is_some_and(|(draw, read)| draw < read)
     }
 
-    /// What reading a frame back cost: the least of the last [`READS`]. A read waits for whatever else the machine
-    /// does, and a few slow ones must not turn a heavy film back to being drawn: that costs far more a frame than
-    /// reading a light one does.
+    /// What reading a frame back cost: the middle of the last [`READS`]. A read waits for whatever else the machine
+    /// does, and a few slow ones must not turn a heavy film back to being drawn. Nor may the best of eight stand
+    /// against one draw: where both cost the same, that had a light film written over and over for nothing.
     #[cfg(not(target_arch = "wasm32"))]
     fn note_reuse(&mut self, cost: std::time::Duration) {
-        self.reuse_cost = Some(least(&mut self.reads, cost));
+        self.reuse_cost = Some(middle(&mut self.reads, cost));
     }
 
     /// Whether a frame is worth a file, by where it is in the film: not when it is cheap to draw again.
@@ -510,10 +523,12 @@ impl FrameCache {
         };
         let head = head.filter(|_| d.paused.is_none());
         let loaded = d.take_loaded(head);
-        let mut staged = d.read_bytes + loaded.iter().map(|l| l.reservation.bytes()).sum::<u64>();
+        let held = |l: &disk::Loaded| l.reservation.as_ref().map_or(0, Charge::bytes);
+        let mut staged = d.read_bytes.load(std::sync::atomic::Ordering::Acquire)
+            + loaded.iter().map(held).sum::<u64>();
         for mut l in loaded {
             let credit = staged;
-            staged -= l.reservation.bytes();
+            staged -= held(&l);
             if !l.whole {
                 let key = l.key;
                 drop(l);

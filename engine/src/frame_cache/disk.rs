@@ -13,7 +13,7 @@ use crate::memory::{Charge, Class, Ledger, RoomWake};
 type Wake = Arc<dyn Fn() + Send + Sync>;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -281,7 +281,8 @@ impl Pixels {
 
 /// A frame read: what was asked, and its pixels when the store had it whole.
 pub(crate) struct Loaded {
-    pub reservation: Charge,
+    /// what it was granted, until it is uploaded; none left when it has no pixels to show
+    pub reservation: Option<Charge>,
     /// from the file to its pixels
     pub latency: Duration,
     /// what the upload and its GPU work took after that: for a sample only
@@ -341,7 +342,8 @@ pub(crate) struct Disk {
     put: Receiver<(String, bool)>,
     /// reads asked and not yet answered
     pending: usize,
-    pub read_bytes: u64,
+    /// what reads asked and not yet taken in still hold of their grants
+    pub read_bytes: Arc<AtomicU64>,
     /// what the cache would let go of for a frame read, as it last looked ([`Disk::grant`])
     pub gives: u64,
     pub stats: DiskStats,
@@ -431,6 +433,8 @@ impl Disk {
         let source = generation.clone();
         let notify = Arc::new(Mutex::new(None::<Wake>));
         let write_slot = Arc::new(AtomicBool::new(false));
+        let read_bytes = Arc::new(AtomicU64::new(0));
+        let granted = read_bytes.clone();
         let writer = {
             let (store, in_flight) = (store.clone(), in_flight.clone());
             let (slot, ended) = (write_slot.clone(), notify.clone());
@@ -502,6 +506,13 @@ impl Disk {
                             Some(())
                         })
                         .is_some();
+                    // A file not there, or read for a check or its cost, is done with its memory here. Held until the
+                    // next draw took the answer in, it had the cache let three frames go for nothing.
+                    let bytes = reservation.bytes();
+                    let reservation = px.is_some().then_some(reservation);
+                    if reservation.is_none() {
+                        granted.fetch_sub(bytes, Ordering::AcqRel);
+                    }
                     let loaded = Loaded {
                         reservation,
                         latency,
@@ -554,7 +565,7 @@ impl Disk {
             writing: HashSet::new(),
             put,
             pending: 0,
-            read_bytes: 0,
+            read_bytes,
             gives: 0,
             stats: DiskStats::default(),
             workers: Workers { writer, reader },
@@ -916,9 +927,12 @@ impl Disk {
             };
             let r = self.queue.pop_front().unwrap();
             let reservation = self.ledger.charge(Class::Ahead, bytes);
+            // counted before the reader can give it back
+            self.read_bytes.fetch_add(bytes, Ordering::AcqRel);
             if self.reads.send((r, reservation)).is_ok() {
                 self.pending += 1;
-                self.read_bytes += bytes;
+            } else {
+                self.read_bytes.fetch_sub(bytes, Ordering::AcqRel);
             }
         }
     }
@@ -1050,7 +1064,8 @@ impl Disk {
                 self.ready.push_back(l);
                 continue;
             }
-            self.read_bytes -= l.reservation.bytes();
+            let held = l.reservation.as_ref().map_or(0, Charge::bytes);
+            self.read_bytes.fetch_sub(held, Ordering::AcqRel);
             if l.epoch != epoch {
                 self.pending -= 1;
                 self.stats.cancelled += 1;

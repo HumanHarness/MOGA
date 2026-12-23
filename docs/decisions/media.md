@@ -376,8 +376,11 @@ back all the way so needs no draw to go on being read: drawing one every 32 fram
 stall once a second. Before any frame was read back, one just written is read for its cost alone, so a first play
 knows both sides. The reader thread copies it into the texture it is kept in, which holds the same pixels, and waits
 for the GPU, so the drawing thread pays nothing and the read is timed to the same end as a draw. A read costs the
-least of its last eight: it waits for whatever else the machine does, and a heavy film taken for a cheap one loses
-far more a frame than a light one that is read. Where frames are cheap one is still read every 32 frames, as the
+middle of its last eight: a few slowed by whatever else the machine does must not turn a heavy film back to drawing,
+and the best of eight against one draw had a light film, where both cost the same, written over and over.
+A file that is not there gives its memory back as the reader finds out. Held until the next draw, it put the ledger
+past the cache's limit, so the cache let three frames go and kept the next three drawn, and a frame drawn to be kept
+costs one more copy (0.7 ms at 4K on a Mac mini). Where frames are cheap one is still read every 32 frames, as the
 disk may change.
 After a cheap draw, one slow sample alone cannot open a full prefetch window.
 
