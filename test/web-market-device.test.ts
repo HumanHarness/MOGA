@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import { launchChromium } from './web-chromium.ts';
+import { drawerScript } from './page-drawer.ts';
 
 declare const pageDrawer: typeof import('../runtime/engine-pages.ts').pageDrawer;
 
@@ -11,7 +11,7 @@ test('the isolated Marketplace device delivers visible, changing pixels and rele
   t.after(() => browser.close());
   const page = await browser.newPage();
   const read = (file: string) => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-  await page.addScriptTag({ content: stripTypeScriptTypes(read('runtime/engine-pages.ts')).replaceAll('export ', '') });
+  await page.addScriptTag({ content: drawerScript() });
   const result = await page.evaluate(
     async ({ html, shim }) => {
       const drawer = pageDrawer(

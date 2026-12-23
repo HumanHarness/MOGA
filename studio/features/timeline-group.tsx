@@ -22,7 +22,7 @@ import { deletable } from './delete-elements';
 import { secondPress } from './double-press';
 import { pickMany } from './feedback';
 import { clipPress } from './timeline-clip-press';
-import { cancelMove, dropMove, holdMove, moveDraft, type MoveDrag } from './held-timing';
+import { aheadOf, cancelMove, dropMove, holdMove, moveDraft, type MoveDrag } from './held-timing';
 import { DRAG_PX } from './param-looks';
 import { opened, rows, type RowEdit } from './timeline-rows';
 import { treeRows } from './timeline-tree';
@@ -215,6 +215,8 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
             fps: r.fps,
             version: r.version,
             tracks: false,
+            // taken again before the rows have its last move: it goes on from there (#2457)
+            ahead: aheadOf(b().id),
           }
         : null;
   };
@@ -223,7 +225,7 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
     const dx = inContent(e).pageX - x0;
     if (!moving && Math.abs(dx) < DRAG_PX) return;
     moving = true;
-    const at = Math.max(0, from() + Math.round(dx * props.per() * drag.fps) / drag.fps);
+    const at = Math.max(0, from() + (drag.ahead?.to.by ?? 0) + Math.round(dx * props.per() * drag.fps) / drag.fps);
     holdMove(drag, { by: at - from(), track: null, dy: 0 });
   };
   const release = () => {

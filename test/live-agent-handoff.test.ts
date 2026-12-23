@@ -29,7 +29,8 @@ test('(a) home killed before it takes the ask: the next process runs it once', a
   await home.kill();
   const ask = browser.ask('caska', mac, { text: 'make a title' });
   await until(() => waits(room, ask.id), 'room keeps the ask');
-  assert.match(shown(browser, 'caska').at(-1)!.text, /离线/);
+  // the room keeps the ask before its answer reaches the sender: wait for the answer, as the sender hears it
+  await until(() => shown(browser, 'caska').at(-1)?.text.includes('离线') === true, 'sender sees home offline');
   home.start();
   await until(() => !waits(room, ask.id), 'home ran and completed it');
   assert.equal(home.ran('caska'), 1);

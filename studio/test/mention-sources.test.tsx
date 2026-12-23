@@ -1,8 +1,8 @@
 // Serve a throwaway project on port 8849 after seeding it with node test/mention-sources.ts <project> <code folder>.
 import { expect, open, test } from 'nsh/test';
-import type { Codebase, Site } from '../api';
+import type { Codebase } from '../api';
 
-test('picking a linked codebase, its file and a saved site from the composer', async () => {
+test('picking a linked codebase and its file from the composer', async () => {
   const app = await open('../App.tsx', {
     width: 1440,
     height: 900,
@@ -21,67 +21,48 @@ test('picking a linked codebase, its file and a saved site from the composer', a
   const choices = [
     ['fixture-code', 'codebase:fixture-code'],
     ['Badge', 'code:fixture-code/Badge.tsx'],
-    ['specimen', 'site:fixture-site'],
   ] as const;
   for (const [index, [query, key]] of choices.entries()) {
     expect(reads('list_codebases').length).toBe(index);
-    expect(reads('list_sites').length).toBe(index);
     await app.type(composer, '@');
     await app.waitFor('id:suggestions');
     await app.type(composer, query);
     await app.waitFor('id:option-' + key, { timeout: 5000 });
     await app.press('id:option-' + key);
     await app.waitUntil(() => app.count(chips) === index + 1 && !app.shows('id:suggestions'));
-    for (const name of ['list_codebases', 'list_sites']) {
-      expect(reads(name).length).toBe(index + 1);
-      expect(reads(name)[index]?.body).toBe('{}');
-    }
+    expect(reads('list_codebases').length).toBe(index + 1);
+    expect(reads('list_codebases')[index]?.body).toBe('{}');
   }
 }, 60000);
 
-test('each source answers independently in the window that opened @', async () => {
+test('the codebases answer in the window that opened @, and a failed read leaves the list open', async () => {
   const base = 'http://127.0.0.1:8790/p/author/api/ops/';
   const code: Codebase = { name: 'fixture-code', path: '/local', files: 1, tokens: [], styles: 0, components: 1 };
-  const site: Site = {
-    name: 'fixture-site',
-    title: 'Local specimen',
-    url: 'http://fixture.invalid/',
-    captured: '2026-01-01T00:00:00Z',
-    shots: {},
-    style: { description: '', colors: [], vars: {}, fonts: [], radii: [], headings: [], buttons: [] },
-  };
   const failed = { body: { ok: false, error: 'source unavailable' } };
   let opens = 0;
-  let siteReads = 0;
   const app = await open('./mention-sources-entry.tsx', {
     width: 900,
     height: 700,
     clock: {},
     network: {
-      ['POST ' + base + 'list_codebases']: () => (++opens === 2 ? failed : { body: { ok: true, result: [code] } }),
-      ['POST ' + base + 'list_sites']: () => (++siteReads === 3 ? failed : { delay: 800, body: { ok: true, result: [site] } }),
+      ['POST ' + base + 'list_codebases']: () => (++opens === 2 ? failed : { delay: 800, body: { ok: true, result: [code] } }),
       ['POST ' + base + 'browse']: { body: { ok: true, result: { items: [] } } },
     },
   });
   const codeOption = 'id:option-codebase:fixture-code';
-  const siteOption = 'id:option-site:fixture-site';
   const composer = 'id:composer';
   await app.type(composer, '@');
-  await app.waitFor(codeOption);
-  expect(app.shows(siteOption)).toBe(false);
+  expect(app.shows(codeOption)).toBe(false);
   await app.type(composer, 'fixture');
   await app.keyboard.press('f6');
-  await app.waitFor(siteOption);
-  expect(app.shows('text:other: 0 codebases, 0 sites')).toBe(true);
+  await app.waitFor(codeOption);
+  expect(app.shows('text:other: 0 codebases')).toBe(true);
   await app.waitUntil(() => app.requests().some((r) => r.url.endsWith('/browse') && r.body?.includes('"q"')));
   const searches = app.requests().filter((r) => r.url.endsWith('/browse') && r.body?.includes('"q"'));
   expect(searches.map((r) => r.url)).toEqual([base + 'browse']);
   expect(JSON.parse(searches[0]!.body!).q).toBe('fixture');
-  await app.press(siteOption);
+  await app.press(codeOption);
   await app.type(composer, '@');
-  await app.waitUntil(() => app.shows(siteOption) && !app.shows(codeOption));
-  await app.press(siteOption);
-  await app.type(composer, '@');
-  await app.waitUntil(() => app.shows(codeOption) && !app.shows(siteOption));
-  expect(app.shows('text:other: 0 codebases, 0 sites')).toBe(true);
+  await app.waitUntil(() => opens === 2 && !app.shows(codeOption));
+  expect(app.shows('text:other: 0 codebases')).toBe(true);
 });

@@ -387,18 +387,11 @@ impl Yuv {
         self.pipelines.len() - 1
     }
 
-    fn constants(&mut self, device: &wgpu::Device, planes: Planes) -> usize {
+    fn constants(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, planes: Planes) -> usize {
         if let Some(i) = self.constants.iter().position(|(p, _)| *p == planes) {
             return i;
         }
-        let buffer = wgpu::util::DeviceExt::create_buffer_init(
-            device,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("moga-gpu yuv"),
-                contents: bytemuck::cast_slice(&planes.constants()),
-                usage: wgpu::BufferUsages::UNIFORM,
-            },
-        );
+        let buffer = crate::gpu::uniform(device, queue, bytemuck::cast_slice(&planes.constants()));
         self.constants.push((planes, buffer));
         self.constants.len() - 1
     }
@@ -648,7 +641,7 @@ impl Yuv {
         target: &wgpu::Texture,
     ) {
         let pipeline = self.pipeline(device, target.format());
-        let constants = self.constants(device, planes);
+        let constants = self.constants(device, queue, planes);
         let opaque = self.opaque.get_or_insert_with(|| {
             let white = wgpu::util::DeviceExt::create_texture_with_data(
                 device,

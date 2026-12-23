@@ -34,7 +34,6 @@ export const REF_ICON: Record<Exclude<Ref['kind'], 'layer'>, IconName> = {
   reference: 'video',
   codebase: 'folder-code',
   code: 'file-code',
-  site: 'globe',
   document: 'file-text',
   token: 'swatch-book',
   rule: 'ruler',

@@ -741,16 +741,6 @@ chat.send:
   de: 'Senden'
   fr: 'Envoyer'
   pt: 'Enviar'
-chat.site_detail:
-  en: 'Website · %{title}'
-  zh: '网站 · %{title}'
-  zh-Hant: '網站 · %{title}'
-  ja: 'Web サイト · %{title}'
-  ko: '웹사이트 · %{title}'
-  es: 'Sitio web · %{title}'
-  de: 'Website · %{title}'
-  fr: 'Site web · %{title}'
-  pt: 'Site · %{title}'
 chat.stop:
   en: 'Stop'
   zh: '停止'

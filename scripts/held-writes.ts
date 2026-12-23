@@ -138,8 +138,10 @@ function factory(file: FileInfo, n: Node | undefined) {
   const ref = n?.type === 'CallExpression' && imported(file, n.callee);
   return !!ref && ref.file === ENTRY && factories.has(ref.name);
 }
+/** What runs an operation named by its first argument (`writeOnRows`: rpc in order, studio/features/own-writes.ts). */
+const RUNS = ['op', 'rpc', 'writeOnRows'];
 function opName(n: Node, file: FileInfo): string | null {
-  if (n.type !== 'CallExpression' || !['op', 'rpc'].includes(imported(file, n.callee)?.name ?? nameOf(n.callee) ?? '')) return null;
+  if (n.type !== 'CallExpression' || !RUNS.includes(imported(file, n.callee)?.name ?? nameOf(n.callee) ?? '')) return null;
   const a = (n.arguments as Node[])[0];
   // A computed operation name cannot be checked against the registry during a gesture.
   if (a?.type === 'TemplateLiteral' && !(a.expressions as Node[]).length) return file.text.slice(a.start + 1, a.end - 1);

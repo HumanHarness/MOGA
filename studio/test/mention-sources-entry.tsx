@@ -2,7 +2,7 @@
 import { keymap, mount, Text, View } from 'nsh';
 import { projectId } from '../api';
 import { ChatPane } from '../features/chat';
-import { codebases, sites } from '../features/chat-mentions';
+import { codebases } from '../features/chat-mentions';
 import { focusScope, newScope, ScopeContext } from '../scope';
 
 const origin = newScope('author');
@@ -15,7 +15,7 @@ mount(() => (
   <ScopeContext.Provider value={origin}>
     <View class="flex-1">
       <ChatPane />
-      <Text class="tabular-nums">{`other: ${codebases.of(other)().length} codebases, ${sites.of(other)().length} sites`}</Text>
+      <Text class="tabular-nums">{`other: ${codebases.of(other)().length} codebases`}</Text>
     </View>
   </ScopeContext.Provider>
 ));

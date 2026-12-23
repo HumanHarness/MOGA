@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, HashSet};
 #[serde(rename_all = "camelCase")]
 pub struct Observation {
     pub passes: usize,
+    /// How many submissions the passes were divided into (`submissions`).
+    pub submissions: usize,
     /// Siblings absorbed into earlier passes. Each saves a clear and a return to the parent.
     pub batched_layers: usize,
     /// Offscreen clears only. Loads and stores include the frame itself.

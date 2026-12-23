@@ -44,16 +44,16 @@
       "url": "https://github.com/feross/buffer"
     },
     {
-      "name": "@cloudflare/puppeteer",
-      "version": "2.0.1",
-      "license": "Apache-2.0",
-      "url": "https://github.com/cloudflare/browser-run/tree/HEAD/packages/puppeteer-cloudflare"
-    },
-    {
       "name": "effect",
       "version": "4.2.1",
       "license": "MIT",
       "url": "https://github.com/Effect-TS/effect/tree/HEAD/packages/effect"
+    },
+    {
+      "name": "es-module-lexer",
+      "version": "3.0.6",
+      "license": "MIT",
+      "url": "https://github.com/guybedford/es-module-lexer"
     },
     {
       "name": "esbuild",

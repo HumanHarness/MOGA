@@ -16,6 +16,7 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
+import { saidHits } from './search-said.ts';
 import { takeIn, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,6 +29,7 @@ import { EXTENSION_OPERATIONS } from './registry/extensions.ts';
 import { IN_PROJECT, PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
+import { GOING_BACK_OPERATIONS } from './registry/going-back.ts';
 import { ELEMENT_OPERATIONS, rowParams } from './registry/elements.ts';
 import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
 import { LINT_AFTER, mediaRef, mutateComposition } from './registry/editing.ts';
@@ -79,7 +81,6 @@ import { opening } from './registry/feedback-recall.ts';
 import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
 import { tsxComponents, tsxDefinition } from './tsx-components.ts';
 import { componentFiles, componentsDir, checkTag, readProjectComponents, componentPaths } from './components.ts';
-import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
 import { listMedia, mediaKind, probeReference, readReferences, referenceFile } from './references.ts';
 import { reveal } from './reveal.ts';
@@ -111,7 +112,7 @@ import { logError, log, newCallId, scope as currentScope, withScope } from '../c
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
 import { joinPhrases } from './search-words.ts';
-import { libraryHits, rank, type Hit } from './search-rank.ts';
+import { libraryHits, rank, refOf, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
@@ -130,7 +131,7 @@ export { UIStream } from './registry/inputs.ts';
 export { geometry } from './registry/place.ts';
 
 /** What search finds. */
-const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 'example', 'template', 'rule', 'commit'] as const;
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'said', 'document', 'example', 'template', 'rule', 'commit'] as const;
 /** Kinds search lists through the operation that already lists them (its filter is that operation's own input), and
  * indexed kinds that one lists when a filter asks for more than words: examples by verdict or score, missing references. */
 const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any) => unknown[] }> = {
@@ -141,7 +142,6 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   project: { op: () => 'list_projects' },
   codebase: { op: () => 'list_codebases' },
   code: { op: () => 'browse', fixed: { kind: ['code'], deep: true }, rows: (r) => r.items },
-  site: { op: () => 'list_sites' },
   style: { op: () => 'list_styles' },
   note: { op: () => 'list_notes' },
   feature: { op: () => 'list_features', rows: (r) => r.features },
@@ -292,6 +292,7 @@ async function searchRows(ctx: Context, i: In) {
         words: [...ds.words, ...logWords(ctx.project.dir, m.path)],
       };
     }),
+    ...(want('said') && terms.length ? saidHits(ctx.project.dir, tsxNames(ctx.project)) : []),
     // every piece of feedback: comments and findings as well as marks
     ...lib.examples({ all: true }).map((e) => ({
       kind: 'example',
@@ -323,22 +324,14 @@ async function searchRows(ctx: Context, i: In) {
           }))
       : []),
   ];
-  // the ref a hit is opened with (lookup) and named by on a change (basis)
-  const refOf = (h: Hit) =>
-    h.kind === 'example'
-      ? `feedback:${h.id}`
-      : h.kind === 'composition'
-        ? `composition:${h.id}`
-        : h.kind === 'reference' || h.kind === 'media'
-          ? `${h.kind}:${h.id}`
-          : h.address;
   // a hit is also found by the library folder it is filed in ("品牌" finds what sits in 品牌/)
   const where = filed(ctx.project);
   const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';
   // and by the tags put on it (tag), beside its own
   const own = taggedItems(ctx.project);
   const tagsOf = (h: Hit) => [...new Set([...(h.tags ?? []), ...(own[`${h.kind}:${h.id}`] ?? [])])];
-  const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)];
+  // a line said is found by its words alone, not by its file's name (that would find every line of the file)
+  const fieldsOf = (h: Hit) => (h.kind === 'said' ? [h.title] : [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)]);
   const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
   const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
   const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
@@ -562,7 +555,6 @@ const REMOVE = {
   asset: ['delete_asset', 'name'],
   reference: ['delete_reference', 'path'],
   codebase: ['unlink_codebase', 'name'],
-  site: ['delete_site', 'name'],
   document: ['delete_document', 'name'],
   folder: ['remove_folder', 'folder'],
   example: ['remove_example', 'id'],
@@ -1405,7 +1397,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     destructive: true,
     fr: 'FR1',
     description:
-      'Delete or unlink one thing from the project by kind: a composition, asset, reference video, linked codebase, site, document, library folder, judged example or code rule (lint/<id>.ts). examples: keep (default) or delete the examples judged on a composition, asset or reference. The same as delete_composition, delete_asset, delete_reference, unlink_codebase, delete_site, delete_document, remove_folder, remove_example, delete_lint_rule.',
+      'Delete or unlink one thing from the project by kind: a composition, asset, reference video, linked codebase, document, library folder, judged example or code rule (lint/<id>.ts). examples: keep (default) or delete the examples judged on a composition, asset or reference. The same as delete_composition, delete_asset, delete_reference, unlink_codebase, delete_document, remove_folder, remove_example, delete_lint_rule.',
     mutates: true,
     input: {
       type: 'object',
@@ -1804,18 +1796,6 @@ export const OPERATIONS: Operation[] = tsxRouted([
           ...(e.still ? { still: e.still } : {}),
           ...(e.clip ? { clip: e.clip } : {}),
           ...((e as { gone?: boolean }).gone ? { gone: true } : {}),
-        });
-      // websites taken as references for a look
-      for (const w of listSites(ctx.project.dir))
-        rows.push({
-          kind: 'site',
-          name: w.name,
-          title: w.title || w.name,
-          detail: `网站 · ${w.url}`,
-          media: 'web',
-          ...(w.shots.light ? { still: w.shots.light } : {}),
-          folder: folderOf('site', w.name),
-          tags: [],
         });
       // documents brought to read (a PDF, a Word file, notes)
       for (const d of listDocuments(ctx.project.dir))
@@ -2575,12 +2555,12 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('lookup', {
     fr: 'FR1',
     description:
-      'Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition (TSX path or JSON outline), a template, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.',
+      'Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition (TSX path or JSON outline; composition:<name>/<track>@<from>-<to>, a caption it shows then, with the captions around it on its track), a template, a reference or media file, a moment of one (media:<id>@<from>-<to>: the line said and the lines around it; a line of a transcript also where it is heard, each composition and clip whose sound plays it with its seconds there, not_heard when none does (a muted clip may still show it), unchecked for a composition that does not compile), a skill, a token (its value, name and where it is used), a component, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.',
     positional: ['ref'],
     run: (ctx, i) => {
       // a list sent as its JSON text is the list
       const ref = typeof i.ref === 'string' && /^\s*\[/.test(i.ref) ? (unquoteJson({ ref: i.ref })?.ref ?? i.ref) : i.ref;
-      return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
+      return Array.isArray(ref) ? Promise.all(ref.map((r: string) => refs.lookup(ctx, r))) : refs.lookup(ctx, ref);
     },
   }),
   rpcOperation('pending_changes', {
@@ -2791,14 +2771,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       return { id: c.id, message: c.message, redoes: c.redoes };
     },
   }),
-  {
-    name: 'undo_state',
-    fr: 'FR1',
-    description:
-      'What undo would take back and what redo would put back now (their messages), or null. Files changed outside MOGA since the last change are what undo takes back first, and leave nothing to redo.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => history.undoState(ctx.project),
-  },
+  ...GOING_BACK_OPERATIONS,
   rpcOperation('snapshot', {
     writes: true,
     fr: 'FR1',
@@ -2870,7 +2843,7 @@ function commitOf(ctx: Context, op: string, i: In) {
       ...(ctx.session ? { session: ctx.session } : {}),
     },
     op,
-    message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
+    message: i.message || (op === 'restore' ? back() : op === 'restore_whole' ? '恢复到内容完整的版本' : [op, what].filter(Boolean).join(' ')),
     ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
     ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),
   };
@@ -2994,9 +2967,8 @@ export const registry = {
     const change = () => {
       // an extension may have lost its access while this waited for the lock
       admit(ctx, name, input);
-      return carried(ctx.project, name, i, () =>
-        op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared)),
-      );
+      const run = history.asAsked(i, (x) => op.run(ctx, x, prepared));
+      return carried(ctx.project, name, i, () => (op.keepsHistory ? run() : history.versioned(ctx.project, who, i.base, run)));
     };
     // the composition as the change left it is read in the same lock, before another process writes it again
     const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);

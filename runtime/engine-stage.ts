@@ -216,7 +216,14 @@ Object.assign(window, {
 let reported = 0;
 function onPlay(e: PlayEvent) {
   if (e.moga === 'unplayable')
-    return reply({ type: 'unplayable', src: e.src, message: e.error, ...(e.html ? { html: true } : {}), ...(e.failed ? { failed: true } : {}) });
+    return reply({
+      type: 'unplayable',
+      src: e.src,
+      message: e.error,
+      ...(e.html ? { html: true } : {}),
+      ...(e.failed ? { failed: true } : {}),
+      ...(e.missing ? { missing: e.missing } : {}),
+    });
   if (!running || (e.playId !== undefined && e.playId !== playId)) return;
   if (e.moga === 'ended') {
     running = false;
