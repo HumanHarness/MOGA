@@ -106,6 +106,13 @@ test('a text named on a locked track is refused, and nothing is written', async 
   assert.equal(p.read(), film);
 });
 
+test('the Studio names the composition by its file and the texts by their track', async () => {
+  const p = project();
+  const r = await p.run('apply_look', { composition: 'compositions/film.tsx', from: 'captions/c1', scope: 'tracks' });
+  assert.equal(r.changed, 3);
+  assert.equal(p.attrs('d1').font, p.attrs('c1').font);
+});
+
 test("each text keeps its own switches and parent: the source's are not given, the target's are not taken away", async () => {
   const p = project(
     OTHER,

@@ -588,12 +588,13 @@ step, as a slide transition is set on one slide and applied to the rest: the tex
 layer composition), every track of only texts in its composition, or, for a font and the like, the attributes named on
 every text in the project. A look is every attribute but the words, the clock, the name, the switches and the parent, so an
 entrance (split, stagger, unit keyframes counted from each text's own start) moves with it. A locked text is passed over
-and named, and refused when named on its own.
+and named, and refused when named on its own. In the Studio it is 套用外观到 on a text clip's menu, each scope with how
+many texts it reaches; the font for the whole project asks first, with how many texts in how many compositions.
 
 Why: a caption element that read the transcript as it drew would follow the cut by itself, but one line could not be
 corrected, moved or styled, and an agent could not see its words in the file.
 
-Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`,
+Enforced by: `test/captions.test.ts`, `test/add-captions.test.ts`, `test/apply-look.test.ts`, `test/tsx-nest.test.ts`, `studio/test/captions.test.tsx`, `studio/test/apply-look.test.tsx`,
 `engine/format/src/captions.rs` (its tests).
 
 <a id="loudness"></a>
