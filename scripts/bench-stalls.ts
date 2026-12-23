@@ -20,6 +20,9 @@ export type Span = { from: number; to: number };
 export const now = () => performance.timeOrigin + performance.now();
 export const overlaps = (a: Span, b: Span) => a.from < b.to && b.from < a.to;
 
+/** The stalls between wakes at these times: each gap too long to be a busy machine's scheduling. */
+export const stallsBetween = (wakes: number[]): Span[] => wakes.slice(1).flatMap((to, n) => (to - wakes[n]! > LATE ? [{ from: wakes[n]!, to }] : []));
+
 /** A measurement's time without the stalls in it, in seconds, and how much was taken out. */
 export function withoutStalls(span: Span, stalls: Span[]) {
   const stalled = stalls.reduce((sum, s) => sum + Math.max(0, Math.min(s.to, span.to) - Math.max(s.from, span.from)), 0);
@@ -58,9 +61,9 @@ function watch(asked: boolean) {
   let last = now();
   const wake = () => {
     const at = now();
-    if (at - last > LATE) {
-      stalls.push({ from: last, to: at });
-      if (!asked) console.log(`${new Date(last).toISOString()} stopped for ${((at - last) / 1000).toFixed(2)} s`);
+    for (const s of stallsBetween([last, at])) {
+      stalls.push(s);
+      if (!asked) console.log(`${new Date(s.from).toISOString()} stopped for ${((s.to - s.from) / 1000).toFixed(2)} s`);
     }
     last = at;
   };

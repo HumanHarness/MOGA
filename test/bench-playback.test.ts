@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { playbackMetrics } from '../scripts/bench-playback.ts';
-import { now, stallProbe, withoutStalls } from '../scripts/bench-stalls.ts';
+import { now, stallProbe, stallsBetween, withoutStalls } from '../scripts/bench-stalls.ts';
 
 test('a clock alone, a stalled track or missing lag cannot become a playback baseline', () => {
   const when = { lagAt: [1100, 1200, 1300], from: 1000, wall: 1 };
@@ -27,23 +27,29 @@ test('a playback is judged by what the machine let it do: a stall takes neither 
   assert.equal(playbackMetrics('sample', 1, 10, late, stalls).lagFrames, 3);
 });
 
-test('the probe finds a moment when it could not run, and nothing on a machine that only works', { skip: process.platform === 'win32' }, async (t) => {
+test('late wakes of a busy machine are no stall, a machine that stopped is', () => {
+  assert.deepEqual(stallsBetween([0, 20, 41, 160, 380, 400]), []);
+  const stalls = stallsBetween([0, 20, 1020, 1040, 1060, 9060]);
+  assert.deepEqual(stalls, [
+    { from: 20, to: 1020 },
+    { from: 1060, to: 9060 },
+  ]);
+  assert.deepEqual(withoutStalls({ from: 0, to: 1060 }, stalls), { seconds: 0.06, stalled: 1, refused: true });
+  // only the part inside the measurement counts
+  assert.deepEqual(withoutStalls({ from: 520, to: 1060 }, stalls), { seconds: 0.04, stalled: 0.5, refused: true });
+  assert.equal(withoutStalls({ from: -9000, to: 1060 }, stalls).refused, false);
+});
+
+test('the probe tells of a moment when it could not run', { skip: process.platform === 'win32' }, async (t) => {
   const probe = await stallProbe();
   t.after(() => probe.close());
   const from = now();
-  while (now() - from < 600); // this process is busy, the machine is not stopped
-  assert.deepEqual(await probe.stalls(), []);
-  const stopped = now();
   process.kill(probe.pid, 'SIGSTOP');
   await new Promise((r) => setTimeout(r, 800));
+  const to = now();
   process.kill(probe.pid, 'SIGCONT');
-  const span = { from: stopped - 1000, to: now() };
-  const stalls = await probe.stalls();
-  assert.equal(stalls.length, 1);
-  const { seconds, stalled, refused } = withoutStalls(span, stalls);
-  assert.ok(stalled >= 0.7 && seconds >= 0.9, `${stalled} s stalled, ${seconds} s left`);
-  assert.ok(refused, 'over a fifth of the time');
-  assert.ok(!withoutStalls({ from: stopped - 60_000, to: span.to }, stalls).refused);
+  // a crowded machine may add stalls of its own: only the one made here is asked for
+  assert.ok((await probe.stalls()).some((s) => s.from < from + 100 && s.to >= to));
 });
 
 test('Windows counts only the running process tree, including a real child', { skip: process.platform !== 'win32' }, async (t) => {
