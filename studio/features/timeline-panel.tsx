@@ -44,6 +44,7 @@ import { TimeRuler } from './timeline-ruler';
 import { PastEndBand, WorkAreaBand } from './timeline-range';
 import { drawnBox, laneBoxGesture } from './timeline-lane-box';
 import { keyedElements, opened, pickedClip, rows, type RowEdit } from './timeline-rows';
+import './timeline-follow';
 import { ClipKeyChip, LANE, PickedClipName } from './timeline-clip-keys';
 import { laneHeight, TrackFoot } from './timeline-track-height';
 import { hasFader, TrackFader } from './timeline-track-volume';

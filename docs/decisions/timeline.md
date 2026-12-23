@@ -641,8 +641,10 @@ an element moved on the frame ([§7.19](#transform-box)).
   or border for a pick. The row headers sit on a panel of their own colour (`surface-container`), apart from the
   lanes.
 - **Keyframes.** A row (layer) or a track's picked clip (tracks) opens with its chevron to one row per value ([§7.13](#keyframe-rows)). Keyframes
-  belong to the clip and travel with it. Closed, a clip shows small diamonds along its foot. Keyframes left outside a
-  trimmed clip are drawn faded outside it.
+  belong to the clip and travel with it. A picked clip that lands on another track, by a drag, an undo or anyone else's
+  edit, stays picked there, and that track opens its keyframe rows as its old one had them
+  (`studio/features/timeline-follow.ts`, #2460). Closed, a clip shows small diamonds along its foot. Keyframes left
+  outside a trimmed clip are drawn faded outside it.
 - **Agent changes.** When an agent's turn ends, the elements and stretches it changed light up for a few seconds
   (`turn-stretches`, `change-ranges`) and keep a small dot that opens that change, to undo it. A diff view along time
   (added, removed, changed, before and after) comes later.
