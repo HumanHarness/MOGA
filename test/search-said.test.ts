@@ -236,3 +236,23 @@ test('a caption in a group inside a group is at the seconds both groups put it',
   const out = (await p.run('export_captions', { track: 'outer/lines', format: 'vtt' })) as { out: string };
   assert.match(fs.readFileSync(path.join(p.dir, out.out), 'utf8'), /00:00:08\.000 --> 00:00:10\.000/, 'export_captions puts it there too');
 });
+
+test('a clip whose time is an expression leaves search answering; export_captions of its track still refuses', async () => {
+  const p = transcribed();
+  const write = (captions: string, other = '') =>
+    fs.writeFileSync(
+      path.join(p.dir, 'compositions', 'film.tsx'),
+      FILM(TAKE + other).replace('</Composition>', `  <Track id="captions">\n      ${captions}\n    </Track>\n  </Composition>`),
+    );
+  const said = '<Text id="c1" text="Ninety degrees now." start={0} duration={2} />';
+  // on the captions' own track: that text is left out, the rest is found
+  write(`${said}\n      <Text id="c2" text="Worked out later." start={2 * 3} duration={2} />`);
+  assert.equal((await captionHits(p, 'ninety')).length, 1);
+  assert.equal((await captionHits(p, 'worked out')).length, 0);
+  assert.ok(Array.isArray(await p.run('search', { q: 'ninety', composition: undefined })), 'a search of every kind answers too');
+  await assert.rejects(p.run('export_captions', { track: 'captions' }), /c2.*not a number/);
+  // on another track
+  write(said, '\n      <Audio id="late" src="media/coffee.webm" start={2 * 3} duration={1} />');
+  fs.utimesSync(path.join(p.dir, 'compositions', 'film.tsx'), new Date(), new Date(Date.now() + 5000));
+  assert.equal((await captionHits(p, 'ninety')).length, 1);
+});

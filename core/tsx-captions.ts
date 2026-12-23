@@ -3,7 +3,7 @@
 // (docs/decisions/media.md#captions). export_captions writes them out as a subtitle file; search finds each as a moment
 // (ops/search-said.ts). Pure: it reads a parsed tree.
 import type { Line } from './captions.ts';
-import { fpsOf, isTrackTree, lanes } from './tsx-tracks.ts';
+import { clipSpan, fpsOf, isTrackTree, unreadTime } from './tsx-tracks.ts';
 import { numberOf } from './tsx-time.ts';
 import type { TsxEl, TsxTree } from './tsx-tree.ts';
 import { valueOf } from './tsx-values.ts';
@@ -18,22 +18,25 @@ export function wordsOf(e: TsxEl): string | undefined {
 
 /** The captions of a track (a track composition) or a group (a layer composition) as lines, in time order, on the
  * composition's clock; null when `el` is neither. `base`: where the groups around a group start on the composition's
- * clock (startOf), as each group's children count from its own start. */
-export function captionsIn(tree: TsxTree, el: TsxEl, base = 0): Line[] | null {
-  const texts = new Map(el.children.filter((e) => e.tag === 'Text').map((e) => [e.id, e]));
+ * clock (startOf), as each group's children count from its own start. A text whose time is written as an expression
+ * (only the compiler works it out) is refused when `strict`, as export_captions names that track, and otherwise left
+ * out, as search reads every composition and one such text must not stop it. */
+export function captionsIn(tree: TsxTree, el: TsxEl, base = 0, strict = false): Line[] | null {
+  const texts = el.children.filter((e) => e.tag === 'Text');
   let out: Line[];
   if (isTrackTree(tree)) {
-    const lane = lanes(tree).find((l) => l.id === el.id);
-    if (!lane) return null;
+    if (el.tag !== 'Track' || !tree.root[0]!.children.includes(el)) return null;
     const fps = fpsOf(tree);
-    out = lane.clips.flatMap((c) => {
-      const text = texts.get(c.id) && wordsOf(texts.get(c.id)!);
-      return text ? [{ text, start: c.from / fps, end: c.to / fps }] : [];
+    out = texts.flatMap((e) => {
+      const span = clipSpan(tree, e);
+      if (!span && strict) throw unreadTime(e);
+      const text = wordsOf(e);
+      return span && text ? [{ text, start: span.from / fps, end: span.to / fps }] : [];
     });
   } else {
     if (el.tag !== 'Group') return null;
     const at = base + Number(numberOf(el, 'start') ?? 0);
-    out = [...texts.values()].flatMap((e) => {
+    out = texts.flatMap((e) => {
       const text = wordsOf(e);
       const start = numberOf(e, 'start');
       const duration = numberOf(e, 'duration');

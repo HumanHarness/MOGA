@@ -122,7 +122,7 @@ function leftOut(r: SubtitleRead): string[] {
 function captionsOf(tree: TsxTree, name: string): SubtitleCue[] {
   const f = findElement(tree, name);
   if ('why' in f) throw refused(f);
-  const lines = captionsIn(tree, f.el, startOf(tree, f.path));
+  const lines = captionsIn(tree, f.el, startOf(tree, f.path), true);
   if (!lines) throw new Error(isTrackTree(tree) ? `\`${name}\` is not a track` : `\`${name}\` is not a group of captions`);
   return lines;
 }
