@@ -120,7 +120,7 @@ function update(scope: string, db: IndexDb, docs: Doc[]) {
   db.exec(SCHEMA);
   const version = db.all("SELECT v FROM meta WHERE k = 'version'")[0]?.v;
   if (version !== VERSION)
-    db.exec(`BEGIN; DELETE FROM doc; DELETE FROM seen; DELETE FROM meta; INSERT INTO meta (k, v) VALUES ('version', '${VERSION}'); COMMIT;`);
+    written(db, () => db.exec(`DELETE FROM doc; DELETE FROM seen; DELETE FROM meta; INSERT INTO meta (k, v) VALUES ('version', '${VERSION}');`));
   const stamp = stampOf(db);
   if (!s || s.stamp !== stamp) scopes.set(scope, (s = { ...readSeen(db), stamp }));
   const pass = ++s.pass;
@@ -167,13 +167,32 @@ function update(scope: string, db: IndexDb, docs: Doc[]) {
     words.push([key, fields.join(FIELD), row]);
   }
   s.stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  written(db, () => {
+    db.each('DELETE FROM doc WHERE rowid = ?', gone);
+    db.each('DELETE FROM seen WHERE key = ?', goneKeys);
+    db.each('INSERT INTO doc (rowid, key, body) VALUES (?, ?, ?)', put);
+    db.each('INSERT OR REPLACE INTO seen (key, fields, row) VALUES (?, ?, ?)', words);
+    db.each('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', [['stamp', s.stamp]]);
+  });
+}
+
+/** `write` as one transaction. When it fails (storage full, a damaged file) the transaction is rolled back, so the
+ * database takes the next one; what this engine knows of the scope, already ahead of the database, carries the new
+ * stamp the rollback undid, so the next turn reads it again. The error goes on to the store, which answers from an
+ * index of its own (web/src/search-db.ts). */
+function written(db: IndexDb, write: () => void) {
   db.exec('BEGIN');
-  db.each('DELETE FROM doc WHERE rowid = ?', gone);
-  db.each('DELETE FROM seen WHERE key = ?', goneKeys);
-  db.each('INSERT INTO doc (rowid, key, body) VALUES (?, ?, ?)', put);
-  db.each('INSERT OR REPLACE INTO seen (key, fields, row) VALUES (?, ?, ?)', words);
-  db.each('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', [['stamp', s.stamp]]);
-  db.exec('COMMIT');
+  try {
+    write();
+    db.exec('COMMIT');
+  } catch (e) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // SQLite may have rolled back already (it does on SQLITE_FULL and some I/O errors): no transaction is left open
+    }
+    throw e;
+  }
 }
 
 /** The keys whose words hold `w`: from three characters by the trigram index, fewer by LIKE. */

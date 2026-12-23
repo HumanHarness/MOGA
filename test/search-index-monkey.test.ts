@@ -2,7 +2,8 @@
 // Tabs sharing the web version's search index (web/src/search-db.ts, formal/search-index) in any order: each tab is
 // its own copy of ops/search-index.ts (what it knows of the index between its searches) over one shared database (the
 // files in browser storage), and now and then one searches an index of its own in memory (another tab kept the files
-// past WAIT). Whatever the order, every search finds what an index built from nothing finds for the same lines.
+// past WAIT), and now and then the storage fills up partway through a write. Whatever the order, every search finds
+// what an index built from nothing finds for the same lines.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
@@ -16,8 +17,9 @@ type Index = typeof import('../ops/search-index.ts');
 // each import with its own query is its own module: one tab
 const tab = (name: string) => import(`../ops/search-index.ts?tab=${name}`) as Promise<Index>;
 
-/** One database per scope, as the opfs-sahpool VFS keeps a file per scope. */
-function sqliteStore(): IndexStore {
+/** One database per scope, as the opfs-sahpool VFS keeps a file per scope. `full.left`: how many more rows can be
+ * written before the storage is full (a write past it throws, as SQLITE_FULL does). */
+function sqliteStore(full = { left: Infinity }): IndexStore {
   const dbs = new Map<string, IndexDb>();
   return {
     async turn(scope, f) {
@@ -29,7 +31,10 @@ function sqliteStore(): IndexStore {
           all: (sql, ...bind) => raw.prepare(sql).all(...bind) as Record<string, unknown>[],
           each: (sql, rows) => {
             const st = raw.prepare(sql);
-            for (const r of rows) st.run(...r);
+            for (const r of rows) {
+              if (full.left-- <= 0) throw new Error('database or disk is full');
+              st.run(...r);
+            }
           },
         };
         dbs.set(scope, db);
@@ -48,7 +53,8 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
   const random = seeded(seed);
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(random() * xs.length)]!;
   const tabs = await Promise.all(['a', 'b', 'c'].map(tab));
-  const files = sqliteStore();
+  const full = { left: Infinity };
+  const files = sqliteStore(full);
   // as search-db.ts: one store per tab, whose turn is on the files or, past WAIT, on a database of the tab's own
   const away = tabs.map(() => false);
   tabs.forEach((t, i) => {
@@ -73,7 +79,20 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
     } else if (r < 0.45) {
       docs = docs.filter((_, k) => k !== Math.floor(random() * docs.length));
       done.add('remove');
-    } else if (r < 0.5) {
+    } else if (r < 0.55 && docs.length > 2) {
+      // the storage fills up partway through a tab's write: that search fails, its write is rolled back, and every
+      // later search, in any tab, still finds what a new index finds
+      const i = Math.floor(random() * tabs.length);
+      docs = [...docs, { key: `k${Math.floor(random() * 30)}`, fields: [words()] }, { key: `n${step}`, fields: [words()] }];
+      full.left = Math.floor(random() * 3);
+      const failed = await tabs[i]!.matching('p', docs, [[pick(ASKS)]]).then(
+        () => false,
+        () => true,
+      );
+      full.left = Infinity;
+      trace.push(`${'abc'[i]} storage full after ${docs.length} docs${failed ? '' : ' (wrote nothing new)'}`);
+      if (failed) done.add('full');
+    } else if (r < 0.6) {
       // what is searched among is a copy of the docs, reordered
       docs = [...docs].sort(() => random() - 0.5);
       done.add('reorder');
@@ -95,5 +114,5 @@ test(`tabs taking turns with one search index find what a new index finds, seed 
     }
   }
   assert.ok(checks > steps / 3, `${checks} searches`);
-  for (const d of ['add', 'edit', 'remove', 'reorder', 'memory', 'tab a', 'tab b', 'tab c']) assert.ok(done.has(d), `never ${d}`);
+  for (const d of ['add', 'edit', 'remove', 'reorder', 'full', 'memory', 'tab a', 'tab b', 'tab c']) assert.ok(done.has(d), `never ${d}`);
 });

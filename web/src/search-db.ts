@@ -9,6 +9,11 @@
 // (pauseVfs) and gives the lock up as soon as its own search is done. A search that waits past WAIT (the other tab
 // frozen in the background) reads an index of its own in memory. Where the VFS cannot start (the engine in the page,
 // or no OPFS, as in some private windows), the indexes are kept in memory for the visit, with the same queries.
+//
+// The index is only a cache: losing it costs time, never the answer. A scope's file that fails (storage full, a
+// damaged file) is removed, that search and the scope's others this visit read an index in memory, and the next visit
+// builds the file again. The pool keeps the indexes of the KEEP scopes used last, so those of projects deleted or not
+// opened for long do not stay forever.
 // formal/search-index checks the turns: no two tabs have the files at once, no tab writes from an index another tab
 // has changed since, and a search ends unless its own tab is frozen.
 import type { IndexDb, IndexStore } from '../../ops/search-index.ts';
@@ -27,6 +32,10 @@ const DIRECTORY = '.moga-search';
 const IDLE = 3000;
 /** How long a search waits for another tab to let the files go before it searches an index in memory instead. */
 const WAIT = 4000;
+/** How many scopes' indexes the pool keeps (a project has two: its things and its inbox). */
+const KEEP = 16;
+/** When each scope's file was last opened, in a database of its own in the pool. */
+const USED = '/used.sqlite3';
 
 /** A scope's file in the pool: a hash of its name (a project's folder and what is searched in it). */
 function fileOf(scope: string) {
@@ -65,13 +74,18 @@ function opened(db: Db): IndexDb & { close(): void } {
   };
 }
 
+const failed = (what: string, e: unknown) => console.warn(`search index: ${what}; searching an index in memory`, e);
+
 export function webIndexStore(): IndexStore {
   let lib: Promise<Sqlite3> | undefined;
   // the pool once installed (null: it could not start, and the indexes are in memory); undefined: not tried yet
   let pool: Pool | null | undefined;
   const dbs = new Map<string, ReturnType<typeof opened>>();
-  // indexes in memory, for searches made while another tab kept the files
+  // indexes in memory, for searches made while another tab kept the files, and for scopes whose file failed
   const spare = new Map<string, ReturnType<typeof opened>>();
+  // the scopes whose file failed this visit
+  const broken = new Set<string>();
+  let used: ReturnType<typeof opened> | undefined;
   let idle: ReturnType<typeof setTimeout> | undefined;
   // the lock, while this tab holds it: calling it gives it up
   let letGo: (() => void) | null = null;
@@ -89,10 +103,14 @@ export function webIndexStore(): IndexStore {
 
   function release() {
     wanted = false;
-    for (const db of dbs.values()) db.close();
-    dbs.clear();
-    pool?.pauseVfs();
-    giveUp();
+    try {
+      for (const db of [...dbs.values(), ...(used ? [used] : [])]) db.close();
+      pool?.pauseVfs();
+    } finally {
+      dbs.clear();
+      used = undefined;
+      giveUp();
+    }
   }
 
   function giveUp() {
@@ -126,36 +144,116 @@ export function webIndexStore(): IndexStore {
         pool = null;
         giveUp();
       }
-    } else await pool!.unpauseVfs();
+    } else
+      try {
+        await pool!.unpauseVfs();
+      } catch (e) {
+        failed('the files could not be opened again', e);
+        giveUp();
+        return false;
+      }
     return true;
   }
 
-  async function dbFor(scope: string) {
-    const sqlite3 = await (lib ??= import('@sqlite.org/sqlite-wasm').then((m) => m.default()));
-    if (!(await take(sqlite3))) {
-      // another tab kept the files (frozen in the background, say): this search reads an index of this tab's own
-      let db = spare.get(scope);
-      if (!db) spare.set(scope, (db = opened(new sqlite3.oo1.DB(':memory:'))));
-      return db;
+  /** The scope's file, opened, with room in the pool for it and its journal. */
+  async function open(p: Pool, scope: string) {
+    const file = fileOf(scope);
+    makeRoom(p, file);
+    // this file and its journal, besides every file the pool holds now
+    await p.reserveMinimumCapacity(Number(p.getFileCount()) + 2);
+    return opened(new p.OpfsSAHPoolDb(file));
+  }
+
+  /** Records that `file` is used now, and removes the files of the scopes used longest ago (or never recorded) past
+   * KEEP. When the record itself fails it is removed and kept again from now on: a scope's index never waits on it. */
+  function makeRoom(p: Pool, file: string) {
+    try {
+      used ??= opened(new p.OpfsSAHPoolDb(USED));
+      used.exec('CREATE TABLE IF NOT EXISTS used (file TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+      const at = new Map(used.all('SELECT file, at FROM used').map((r) => [r.file as string, r.at as number]));
+      const open = new Set([...dbs.keys()].map(fileOf));
+      const kept = p.getFileNames().filter((f) => f.startsWith('/index-') && f.endsWith('.sqlite3') && f !== file);
+      const old = kept.filter((f) => !open.has(f)).sort((a, b) => (at.get(a) ?? 0) - (at.get(b) ?? 0));
+      const out = old.slice(0, Math.max(0, kept.length + 1 - KEEP));
+      for (const f of out) {
+        p.unlink(f);
+        p.unlink(`${f}-journal`);
+      }
+      used.each(
+        'DELETE FROM used WHERE file = ?',
+        out.map((f) => [f]),
+      );
+      used.each('INSERT OR REPLACE INTO used (file, at) VALUES (?, ?)', [[file, Date.now()]]);
+    } catch (e) {
+      console.warn('search index: the record of when each index was used failed; it is kept again from now on', e);
+      try {
+        used?.close();
+      } finally {
+        used = undefined;
+        p.unlink(USED);
+        p.unlink(`${USED}-journal`);
+      }
     }
+  }
+
+  /** The scope's file removed after it failed: its index is built again next visit. */
+  function drop(scope: string) {
+    broken.add(scope);
+    const db = dbs.get(scope);
+    dbs.delete(scope);
+    try {
+      db?.close();
+    } finally {
+      pool?.unlink(fileOf(scope));
+      pool?.unlink(`${fileOf(scope)}-journal`);
+    }
+  }
+
+  function inMemory(sqlite3: Sqlite3, scope: string) {
+    let db = spare.get(scope);
+    if (!db) spare.set(scope, (db = opened(new sqlite3.oo1.DB(':memory:'))));
+    return db;
+  }
+
+  /** The scope's database for this search, and whether it is a file of the pool. */
+  async function dbFor(scope: string): Promise<{ db: IndexDb; sqlite3: Sqlite3; file: boolean }> {
+    // a failed load is not kept: the next search loads again
+    const sqlite3 = await (lib ??= import('@sqlite.org/sqlite-wasm')
+      .then((m) => m.default())
+      .catch((e: unknown) => {
+        lib = undefined;
+        throw e;
+      }));
+    // another tab kept the files (frozen in the background, say): this search reads an index of this tab's own
+    if (!(await take(sqlite3)) || broken.has(scope)) return { db: inMemory(sqlite3, scope), sqlite3, file: false };
     let db = dbs.get(scope);
     if (!db) {
-      if (pool) {
-        // each database and its journal take a file of the pool
-        await pool.reserveMinimumCapacity(2 * (dbs.size + 1) + 2);
-        db = opened(new pool.OpfsSAHPoolDb(fileOf(scope)));
-      } else db = opened(new sqlite3.oo1.DB(':memory:'));
+      if (!pool) db = opened(new sqlite3.oo1.DB(':memory:'));
+      else
+        try {
+          db = await open(pool, scope);
+        } catch (e) {
+          failed(`the file of ${scope} could not be opened`, e);
+          drop(scope);
+          return { db: inMemory(sqlite3, scope), sqlite3, file: false };
+        }
       dbs.set(scope, db);
     }
-    return db;
+    return { db, sqlite3, file: !!pool };
   }
 
   return {
     turn<T>(scope: string, f: (db: IndexDb) => T): Promise<T> {
       const run = queue.then(async () => {
-        const db = await dbFor(scope);
+        const { db, sqlite3, file } = await dbFor(scope);
         try {
           return f(db);
+        } catch (e) {
+          // an index in memory that fails is a fault of the search itself, which an index in memory again would not mend
+          if (!file) throw e;
+          failed(`the file of ${scope} failed`, e);
+          drop(scope);
+          return f(inMemory(sqlite3, scope));
         } finally {
           if (wanted) release();
           else if (letGo) {
