@@ -111,6 +111,9 @@ pub struct Comp {
     pub scheme: Scheme,
     /// light or dark (`theme`): what a host flips to show the other one, with no compiling again
     pub theme: Theme,
+    /// the language its words are drawn in (`compile_in`): which face a character falls back to, and its forms. None
+    /// for the language it is written in
+    pub lang: Option<String>,
     pub background: Option<String>,
     pub blend_space: Option<BlendSpace>,
     /// its sound's master: `loudness`, `loudnessGain` and `truePeak` as written
@@ -2355,6 +2358,9 @@ pub struct ParamDecl {
     pub max: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// words a person reads, translated through `locales/`
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub translate: bool,
 }
 
 /// A component: its declared parameters and the elements it draws, compiled once and placed by each instance.
@@ -4027,6 +4033,8 @@ struct Spec {
     /// The renderer can lay a gradient over this colour's box.
     gradient: bool,
     geometric: bool,
+    /// words a person reads (`Compiler::words`)
+    words: bool,
     name: &'static str,
     ty: Type,
     /// can be keyframed
@@ -4041,6 +4049,7 @@ const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) 
     Spec {
         gradient: false,
         geometric: false,
+        words: false,
         name,
         ty,
         keys,
@@ -4392,7 +4401,10 @@ const TRIM: &[Spec] = &[
     p("each", Type::Bool, false, None),
 ];
 const TEXT: &[Spec] = &[
-    p("text", Type::String, true, None),
+    Spec {
+        words: true,
+        ..p("text", Type::String, true, None)
+    },
     p("font", Type::String, false, None),
     p("size", Type::Number, true, Some((1.0, 2000.0))),
     p("weight", Type::Number, false, Some((1.0, 1000.0))),
@@ -5028,8 +5040,26 @@ pub struct Output {
     /// when the file is a component: the parameters it declares, as the timeline shows them
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<ParamDecl>,
+    /// the words a person reads, as written: what `locales/<lang>.json` translates
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<Words>,
     #[serde(skip)]
     pub component: Option<Component>,
+}
+
+/// Words a person reads, as the source writes them: a `<Text>`'s, or a component's parameter that says
+/// `translate: true`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct Words {
+    pub source: String,
+    /// `title/text`, `badge/label`, `params/label`
+    pub path: String,
+    /// the file they are written in; none for the entry
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// compiled in another language, which has no translation of them: they are drawn as written
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
 }
 
 #[derive(Debug)]
@@ -5075,7 +5105,37 @@ pub fn entry_path(path: &str) -> String {
 /// `packages/@moga/motion/`); a cycle is an error. A file whose default export is a component (not a `<Composition>`)
 /// compiles on its own too: its declared parameters come back in `params`.
 pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Output {
+    compile_in(entry, None, read)
+}
+
+/// `compile_files` with its words in another language: each `Words` is drawn as the project's `locales/<lang>.json`
+/// translates it (`{ "source": "translation" }`), and as written where that has no translation of it. None: as written.
+pub fn compile_in(
+    entry: &str,
+    lang: Option<&str>,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Output {
     let (root, packages) = project_root(entry, read);
+    let mut messages = HashMap::new();
+    if let Some(lang) = lang {
+        let at = match root.as_str() {
+            "" => format!("locales/{lang}.json"),
+            root => format!("{root}/locales/{lang}.json"),
+        };
+        let found =
+            read(&at).ok_or_else(|| ("missing-file", format!("there are no translations at {at}")));
+        match found.and_then(|text| {
+            serde_json::from_str(&text).map_err(|e| {
+                (
+                    "bad-locale",
+                    format!("{at} is not {{ \"source\": \"translation\" }}: {e}"),
+                )
+            })
+        }) {
+            Ok(m) => messages = m,
+            Err((code, message)) => return failed(at, code, message),
+        }
+    }
     let project = std::cell::RefCell::new(Project {
         read,
         done: HashMap::new(),
@@ -5083,27 +5143,42 @@ pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Outp
         pages_said: std::collections::HashSet::new(),
         root,
         packages,
+        lang: lang.map(str::to_owned),
+        messages,
+        words: vec![],
+        noted: Default::default(),
     });
     let Some(source) = read(entry) else {
-        let mut out = Output::default();
-        out.diagnostics.push(Diagnostic {
-            file: Some(entry.into()),
-            severity: Severity::Error,
-            code: "missing-file",
-            message: format!("there is no file at {entry}"),
-            line: 1,
-            column: 1,
-            end_line: 1,
-            end_column: 1,
-            element: None,
-            param: None,
-            expected: None,
-            suggestion: None,
-            fix: None,
-        });
-        return out;
+        return failed(
+            entry.into(),
+            "missing-file",
+            format!("there is no file at {entry}"),
+        );
     };
-    compile_file(&source, entry, None, &project, Rate::new(30, 1))
+    let mut out = compile_file(&source, entry, None, &project, Rate::new(30, 1));
+    out.words = project.into_inner().words;
+    out
+}
+
+/// What compiling answers when a file it cannot do without is not there or does not read.
+fn failed(file: String, code: &'static str, message: String) -> Output {
+    let mut out = Output::default();
+    out.diagnostics.push(Diagnostic {
+        file: Some(file),
+        severity: Severity::Error,
+        code,
+        message,
+        line: 1,
+        column: 1,
+        end_line: 1,
+        end_column: 1,
+        element: None,
+        param: None,
+        expected: None,
+        suggestion: None,
+        fix: None,
+    });
+    out
 }
 
 struct Project<'r> {
@@ -5119,6 +5194,12 @@ struct Project<'r> {
     /// the packages its moga.json names by package name (`@moga/motion`); keys that are a component's tag are 0.x
     /// packages, not imported by name
     packages: std::collections::BTreeSet<String>,
+    /// the language it is compiled in, when not the one it is written in, and that language's translations
+    lang: Option<String>,
+    messages: HashMap<String, String>,
+    /// the words read so far, each place once
+    words: Vec<Words>,
+    noted: std::collections::HashSet<Words>,
 }
 
 /// The project an entry file is in: the nearest folder up from it with a moga.json (read through `read`), and the
@@ -5497,8 +5578,9 @@ impl Compiler<'_, '_> {
     /// the declared type (or is outside its min and max) `html/param-type`; an expression or keyframes are checked by
     /// what they give, at render. What is wrong in the page itself (its block, a network load, a real-time clock) is
     /// said against the page's own file, once per page. A page that cannot be read (no such file, or a source compiled
-    /// on its own, with no project to read from) is not checked here.
-    fn page_check(&mut self, el: &JSXElement, id: &str) {
+    /// on its own, with no project to read from) is not checked here. A parameter the page says to translate is given in
+    /// the language compiled in, its default as well.
+    fn page_check(&mut self, el: &JSXElement, id: &str, props: &mut Props) {
         use crate::html_page::{self, ParamValue};
         let attrs: Vec<&JSXAttribute> = el
             .opening_element
@@ -5645,6 +5727,18 @@ impl Compiler<'_, '_> {
                 && let Some(why) = html_page::param_value_issue(name, p, &v)
             {
                 self.error("html/param-type", &why, a.span, Some(id), Some(&full), None);
+            }
+        }
+        for (name, p) in declared.params.iter().filter(|(_, p)| p.translate) {
+            let full = intern(&format!("param:{name}"));
+            let written = match (props.get(full), &p.default) {
+                (Some(Param::Fixed(Value::Str(s))), _) => s.clone(),
+                (None, ParamValue::Text(s)) => s.clone(),
+                _ => continue,
+            };
+            let said = self.words(&written, &format!("{id}/{full}"));
+            if said != written {
+                props.insert(full, Param::Fixed(Value::Str(said)));
             }
         }
     }
@@ -5883,6 +5977,7 @@ impl Compiler<'_, '_> {
             min: None,
             max: None,
             group: None,
+            translate: false,
         };
         self.scope
             .push(decl(names[0].as_deref().unwrap(), Type::String));
@@ -5997,8 +6092,10 @@ impl Compiler<'_, '_> {
                 min: None,
                 max: None,
                 group: None,
+                translate: false,
             };
             let mut default_span = None;
+            let mut translate_span = None;
             for f in &d.properties {
                 let ObjectPropertyKind::ObjectProperty(f) = f else {
                     continue;
@@ -6049,6 +6146,20 @@ impl Compiler<'_, '_> {
                     "min" => decl.min = number(&f.value),
                     "max" => decl.max = number(&f.value),
                     "group" => decl.group = text,
+                    "translate" => match unparen(&f.value) {
+                        Expression::BooleanLiteral(b) => {
+                            decl.translate = b.value;
+                            translate_span = Some(f.value.span());
+                        }
+                        _ => self.error(
+                            "bad-params",
+                            "translate is true or false",
+                            f.value.span(),
+                            None,
+                            Some(&name),
+                            None,
+                        ),
+                    },
                     "id" => match text {
                         Some(id) if !id.is_empty() => decl.id = id,
                         _ => self.error(
@@ -6061,9 +6172,12 @@ impl Compiler<'_, '_> {
                         ),
                     },
                     other => {
-                        let sug = closest(other, &["type", "default", "min", "max", "group", "id"])
-                            .map(|n| format!("did you mean `{n}`?"));
-                        self.error("bad-params", &format!("a parameter takes type, default, min, max, group and id, not `{other}`"), f.key.span(), None, Some(&name), sug);
+                        let sug = closest(
+                            other,
+                            &["type", "default", "min", "max", "group", "id", "translate"],
+                        )
+                        .map(|n| format!("did you mean `{n}`?"));
+                        self.error("bad-params", &format!("a parameter takes type, default, min, max, group, id and translate, not `{other}`"), f.key.span(), None, Some(&name), sug);
                     }
                 }
             }
@@ -6083,6 +6197,23 @@ impl Compiler<'_, '_> {
                     Some(&name),
                     None,
                 );
+            }
+            if decl.translate {
+                if matches!(decl.ty, Type::String | Type::List) {
+                    if let Some(text) = decl.default_text.take() {
+                        decl.default_text =
+                            Some(self.words_in(&text, decl.ty, &format!("params/{name}")));
+                    }
+                } else {
+                    self.error(
+                        "bad-params",
+                        "only a string or a list has words to translate",
+                        translate_span.unwrap_or(prop.span),
+                        None,
+                        Some(&name),
+                        None,
+                    );
+                }
             }
             if out.iter().any(|p| p.id == decl.id) {
                 self.error(
@@ -6106,6 +6237,7 @@ impl Compiler<'_, '_> {
             .map(|d| Spec {
                 gradient: false,
                 geometric: false,
+                words: d.translate,
                 name: d.name,
                 ty: d.ty,
                 keys: matches!(d.ty, Type::Number | Type::Bool | Type::String | Type::Color),
@@ -6218,6 +6350,7 @@ impl Compiler<'_, '_> {
             }),
             scheme,
             theme,
+            lang: self.project.borrow().lang.clone(),
             master: crate::sounds::Master {
                 loudness: opt("loudness"),
                 gain: opt("loudnessGain"),
@@ -6816,7 +6949,7 @@ impl Compiler<'_, '_> {
             );
         }
         if kind == Kind::Html {
-            self.page_check(el, &id);
+            self.page_check(el, &id, &mut props);
         }
         if kind == Kind::SoundEffect {
             self.sound_effect(el, &tag, &id, &mut props);
@@ -7873,6 +8006,7 @@ impl Compiler<'_, '_> {
                 Spec {
                     gradient: false,
                     geometric: false,
+                    words: false,
                     name: intern(&name),
                     ty: if colour { Type::Color } else { Type::Number },
                     keys: true,
@@ -7950,6 +8084,7 @@ impl Compiler<'_, '_> {
                 Spec {
                     gradient: false,
                     geometric: false,
+                    words: false,
                     name: intern(&name),
                     ty,
                     keys: ty != Type::String,
@@ -8045,6 +8180,7 @@ impl Compiler<'_, '_> {
                     let part = Spec {
                         gradient: false,
                         geometric: false,
+                        words: false,
                         name: intern(&format!("{name}{VECTOR_SEP}{n}")),
                         ty: Type::Number,
                         keys: true,
@@ -8071,7 +8207,7 @@ impl Compiler<'_, '_> {
                     None
                 }
                 Some(JSXAttributeValue::StringLiteral(s)) => {
-                    self.string(s.value.as_str().unwrap_or(""), s.span, spec, &el, &path)
+                    self.literal(s.value.as_str().unwrap_or(""), s.span, spec, &el, &path)
                 }
                 Some(JSXAttributeValue::ExpressionContainer(c)) => {
                     match c.expression.as_expression() {
@@ -8551,6 +8687,50 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// Words a person reads, noted as written and answered in the language compiled in.
+    fn words(&mut self, source: &str, path: &str) -> String {
+        if source.trim().is_empty() {
+            return source.to_owned();
+        }
+        let mut project = self.project.borrow_mut();
+        let said = project
+            .messages
+            .get(source)
+            .filter(|t| !t.is_empty())
+            .cloned();
+        let words = Words {
+            source: source.to_owned(),
+            path: path.to_owned(),
+            file: self.file.clone(),
+            missing: project.lang.is_some() && said.is_none(),
+        };
+        if project.noted.insert(words.clone()) {
+            project.words.push(words);
+        }
+        said.unwrap_or_else(|| source.to_owned())
+    }
+
+    /// `words` of a value of this type: a string, or each item of a list.
+    fn words_in(&mut self, text: &str, ty: Type, path: &str) -> String {
+        if ty != Type::List {
+            return self.words(text, path);
+        }
+        let items: Vec<String> = text
+            .split(LIST_SEP)
+            .map(|item| self.words(item, path).replace(LIST_SEP, " "))
+            .collect();
+        items.join(&LIST_SEP.to_string())
+    }
+
+    /// A string written in the source, as an attribute's value: its words translated when a person reads them.
+    fn literal(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        if spec.words {
+            let said = self.words(v, path);
+            return self.string(&said, span, spec, el, path);
+        }
+        self.string(v, span, spec, el, path)
+    }
+
     /// A colour token (`"{md.sys.color.primary}"`), checked: Some(its name) when it is one of M3 Expressive's colours.
     fn color_token<'s>(
         &mut self,
@@ -8704,7 +8884,7 @@ impl Compiler<'_, '_> {
         }
         match x {
             Expression::StringLiteral(s) => {
-                self.string(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
+                self.literal(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
             }
             // a colour picked over time: `t => (t < 1 ? "#fff" : accent)`
             Expression::ArrowFunctionExpression(f)
@@ -8865,7 +9045,7 @@ impl Compiler<'_, '_> {
                     .as_ref()
                     .and_then(|c| c.as_str())
                     .map_or_else(|| q.value.raw.to_string(), str::to_owned);
-                self.string(&text, tl.span, spec, el, path)
+                self.literal(&text, tl.span, spec, el, path)
             }
             Expression::CallExpression(c)
                 if matches!(spec.ty, Type::Layout | Type::Reference | Type::MotionPath)
@@ -8927,7 +9107,15 @@ impl Compiler<'_, '_> {
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::List => self
                 .list(arr, el)
-                .map(|l| Param::Fixed(Value::Str(l.join(&LIST_SEP.to_string())))),
+                .map(|l| l.join(&LIST_SEP.to_string()))
+                .map(|l| {
+                    if spec.words {
+                        self.words_in(&l, Type::List, path)
+                    } else {
+                        l
+                    }
+                })
+                .map(|l| Param::Fixed(Value::Str(l))),
             // a still point: one key, nothing to travel
             Expression::ArrayExpression(arr)
                 if spec.ty == Type::Motion
@@ -9884,7 +10072,10 @@ impl Compiler<'_, '_> {
                 let (id, run) = match args[..] {
                     [Expression::StringLiteral(id), Expression::StringLiteral(w)] => (
                         id,
-                        SpanText::Found(Arc::from([w.value.as_str().unwrap_or("").to_owned()])),
+                        SpanText::Found(Arc::from([self.words(
+                            w.value.as_str().unwrap_or(""),
+                            &format!("{el}/{}", spec.name),
+                        )])),
                     ),
                     [Expression::StringLiteral(id), w]
                         if param(self, w, Type::String).is_some() =>
@@ -10480,7 +10671,7 @@ impl Compiler<'_, '_> {
                             if spec.ty != Type::Bool && value.is_none() =>
                         {
                             if let Some(Param::Fixed(x)) =
-                                self.string(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
+                                self.literal(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
                             {
                                 value = Some(x)
                             }
@@ -11713,7 +11904,8 @@ impl Comp {
     /// Sample a frame or query its bounds with the same glyphs and measurements as the painter.
     pub fn with_lay<R>(&self, lay: &mut dyn Lay, sample: impl FnOnce(&Measure) -> R) -> R {
         let cell = std::cell::RefCell::new(lay);
-        let outline = |item: &Item| cell.borrow_mut().outline(item);
+        let lang = self.lang.as_deref();
+        let outline = |item: &Item| cell.borrow_mut().outline(item, lang);
         let outline: &(dyn Fn(&Item) -> BezPath + '_) = &outline;
         // SAFETY: the lifetime is erased only for the thread-local, which is cleared before `outline` goes out of scope
         let erased: *const (dyn Fn(&Item) -> BezPath + 'static) =
@@ -11726,7 +11918,7 @@ impl Comp {
             }
         }
         let _restore = Restore(OUTLINER.with(|o| o.replace(Some(erased))));
-        sample(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run))
+        sample(&|item: &Item, run: Option<[usize; 2]>| cell.borrow_mut().laid(item, run, lang))
     }
 
     /// Where the elements named are drawn at `t` (core/preview-boxes.ts `boxes`); one not drawn is left out.
@@ -11909,7 +12101,7 @@ impl Comp {
             height: self.height,
             ground: self.background.as_deref().map(shown),
             blend_space: self.blend_space.unwrap_or_default(),
-            lang: None,
+            lang: self.lang.clone(),
             items,
         }
     }
@@ -11923,8 +12115,9 @@ pub type Measure<'a> = dyn Fn(&Item, Option<[usize; 2]>) -> [f64; 4] + 'a;
 /// What lays out a frame's texts as they will be drawn: their sizes and runs ([`Measure`]), and their glyphs as one
 /// outline, centred on the text's place (what an `<Outline>` of it is).
 pub trait Lay {
-    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>) -> [f64; 4];
-    fn outline(&mut self, item: &Item) -> BezPath;
+    /// `lang`: the language its words are drawn in (`Comp::lang`).
+    fn laid(&mut self, item: &Item, run: Option<[usize; 2]>, lang: Option<&str>) -> [f64; 4];
+    fn outline(&mut self, item: &Item, lang: Option<&str>) -> BezPath;
     /// Changes whenever the same text would measure or outline differently (a face added): held elements sampled
     /// with one measure are not handed out to another.
     fn measured(&self) -> u64 {
@@ -22493,5 +22686,194 @@ export default (
             "    <Marker id=\"m\" at={1} />\n    <Track id=\"main\">",
         );
         assert!(code(&noted).is_empty(), "{:?}", code(&noted));
+    }
+
+    #[test]
+    fn words_are_drawn_in_the_language_compiled_in() {
+        let files = |p: &str| {
+            Some(
+                match p {
+                    "film/moga.json" => "{}",
+                    "film/locales/en.json" => {
+                        r#"{ "你好": "Hello", "再见": "Bye", "好": "", "新": "New", "一": "One", "你": "He" }"#
+                    }
+                    "film/locales/bad.json" => "[1]",
+                    "film/compositions/main.tsx" => {
+                        r##"import Badge from "../components/badge.tsx";
+export default (
+  <Composition id="main" width={100} height={100} fps={10} duration={2}>
+    <Text id="title" text="你好" marks={[{ text: "你", color: "#f00" }]} />
+    <Text id="keyed" text={[{ at: 0, value: "你好" }, { at: 1, value: "再见" }]} />
+    <Text id="kept" text="好" />
+    <Text id="blank" text=" " />
+    <Badge id="own" tag="你好" />
+    <Badge id="given" label="你好" tag="你好" items={["一", "二"]} />
+  </Composition>
+);"##
+                    }
+                    "film/components/badge.tsx" => {
+                        r##"export const params = {
+  label: { type: "string", default: "新", translate: true },
+  items: { type: "list", default: ["一"], translate: true },
+  tag: { type: "string", default: "" },
+};
+export default () => (
+  <Group id="root">
+    <Text id="label" text={label} />
+    <Text id="tag" text={tag} />
+    {items.map((item, i) => (
+      <Text id="item" text={item} />
+    ))}
+  </Group>
+);"##
+                    }
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        };
+        let entry = "film/compositions/main.tsx";
+        let said = |out: &Output, t: f64| -> Vec<String> {
+            let frame = out.comp.as_ref().expect("compiles").frame(t);
+            frame
+                .flat_items()
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Text { text, .. } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let own = compile_files(entry, &files);
+        assert_eq!(own.errors(), 0, "{:?}", own.diagnostics);
+        assert!(own.words.iter().all(|w| !w.missing));
+        let en = compile_in(entry, Some("en"), &files);
+        assert_eq!(en.errors(), 0, "{:?}", en.diagnostics);
+        let (a, b) = (said(&own, 0.0), said(&en, 0.0));
+        assert_eq!(a.len(), b.len());
+        // each place it is written, a parameter that does not say `translate` left as it is
+        let pairs: Vec<_> = a
+            .iter()
+            .map(String::as_str)
+            .zip(b.iter().map(String::as_str))
+            .collect();
+        for want in [
+            ("你好", "Hello"),
+            ("新", "New"),
+            ("一", "One"),
+            ("二", "二"),
+            ("好", "好"),
+        ] {
+            assert!(pairs.contains(&want), "{want:?} in {pairs:?}");
+        }
+        assert_eq!(
+            pairs.iter().filter(|p| **p == ("你好", "你好")).count(),
+            2,
+            "{pairs:?}"
+        );
+        assert!(said(&en, 1.5).contains(&"Bye".to_owned()));
+        assert_eq!(
+            en.comp.as_ref().unwrap().frame(0.0).lang.as_deref(),
+            Some("en")
+        );
+        // what has no translation, or an empty one, is said to be missing
+        let mut missing: Vec<_> = en
+            .words
+            .iter()
+            .filter(|w| w.missing)
+            .map(|w| w.source.as_str())
+            .collect();
+        missing.sort();
+        assert_eq!(missing, ["二", "好"]);
+        assert!(en.words.iter().any(|w| w.source == "新"
+            && w.path == "params/label"
+            && w.file.as_deref().is_some_and(|f| f.ends_with("badge.tsx"))));
+        // a language with no file, or one that is not translations, does not compile
+        for lang in ["fr", "bad"] {
+            let out = compile_in(entry, Some(lang), &files);
+            assert_eq!(out.errors(), 1);
+            assert!(out.comp.is_none());
+        }
+    }
+
+    #[test]
+    fn a_page_is_given_its_words_in_the_language_compiled_in() {
+        let files = |p: &str| {
+            Some(
+                match p {
+                    "moga.json" => "{}",
+                    "locales/en.json" => r#"{ "你好": "Hello", "新": "New" }"#,
+                    "compositions/main.tsx" => {
+                        r#"export default (
+  <Composition id="main" width={100} height={100} fps={10} duration={1}>
+    <Html id="own" src="pages/a.html" w={10} h={10} />
+    <Html id="given" src="pages/a.html" w={10} h={10} param:label="你好" param:code="你好" />
+  </Composition>
+);"#
+                    }
+                    "pages/a.html" => {
+                        r#"<script type="application/moga+json">{"params": {
+  "label": {"type": "string", "default": "新", "translate": true},
+  "code": {"type": "string", "default": "新"}
+}}</script>"#
+                    }
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        };
+        let given = |lang: Option<&str>| {
+            let out = compile_in("compositions/main.tsx", lang, &files);
+            assert_eq!(out.errors(), 0, "{:?}", out.diagnostics);
+            let words: Vec<_> = out
+                .words
+                .iter()
+                .map(|w| (w.path.clone(), w.source.clone()))
+                .collect();
+            let frame = out.comp.unwrap().frame(0.0);
+            let params: Vec<Vec<(String, String)>> = frame
+                .flat_items()
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Outside { params, .. } => Some(
+                        params
+                            .iter()
+                            .map(|(k, v)| (k.clone(), format!("{v:?}")))
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .collect();
+            (words, params)
+        };
+        let has = |params: &[(String, String)], k: &str, v: &str| {
+            params
+                .iter()
+                .any(|(name, said)| name == k && said.contains(v))
+        };
+        let (words, own) = given(None);
+        assert_eq!(words.len(), 2, "{words:?}");
+        assert!(own[0].is_empty(), "the page reads its own default: {own:?}");
+        let (_, en) = given(Some("en"));
+        assert!(has(&en[0], "label", "New"), "{en:?}");
+        assert!(
+            has(&en[1], "label", "Hello") && has(&en[1], "code", "你好"),
+            "{en:?}"
+        );
+    }
+
+    #[test]
+    fn only_words_can_say_translate() {
+        for (decl, ok) in [
+            (r#"{ type: "string", translate: true }"#, true),
+            (r#"{ type: "number", translate: true }"#, false),
+            (r#"{ type: "number", translate: false }"#, true),
+            (r#"{ type: "string", translate: "yes" }"#, false),
+        ] {
+            let out = compile(&format!(
+                "export const params = {{ a: {decl} }};\nexport default () => (<Group id=\"g\" />);"
+            ));
+            assert_eq!(out.errors() == 0, ok, "{decl}: {:?}", out.diagnostics);
+        }
     }
 }

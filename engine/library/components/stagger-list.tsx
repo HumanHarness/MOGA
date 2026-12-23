@@ -5,7 +5,7 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":4.5}};
 export const params = {
-  items: { type: 'list', default: ['Write a component', 'Keyframe its props', 'Lint and preview', 'Render the video'], group: 'Text' },
+  items: { type: 'list', default: ['Write a component', 'Keyframe its props', 'Lint and preview', 'Render the video'], group: 'Text', translate: true },
   delay: { type: 'number', default: 0.4, min: 0, group: 'Timing' },
   each: { type: 'number', default: 0.08, min: 0, group: 'Timing' },
   selected: { type: 'number', default: 0, group: 'Look' },

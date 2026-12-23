@@ -37,6 +37,8 @@ export type TsxLines = {
  * answers (a component). */
 export type Input = {
   type: 'number' | 'boolean' | 'color' | 'string' | 'layout' | 'list';
+  /** its words are read by a person, so drawn in the language asked (`locales/<lang>.json`) */
+  translate?: boolean;
   default?: string | number | boolean;
   group?: string;
   min?: number;

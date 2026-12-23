@@ -6,8 +6,8 @@
 // prettier-ignore
 export const meta = {"preview":{"duration":3}};
 export const params = {
-  labels: { type: 'list', default: ['APPEAR', 'IN / OUT', 'COLOUR'], group: 'Text' },
-  cns: { type: 'list', default: ['出现时用', '进入和退出', '颜色变化'], group: 'Text' },
+  labels: { type: 'list', default: ['APPEAR', 'IN / OUT', 'COLOUR'], group: 'Text', translate: true },
+  cns: { type: 'list', default: ['出现时用', '进入和退出', '颜色变化'], group: 'Text', translate: true },
   kinds: { type: 'list', default: ['snap', 'mech', 'ease'], group: 'Curves' },
   paths: { type: 'list', default: ['M0 0', 'M0 0', 'M0 0'], group: 'Curves' },
   sz: { type: 'number', default: 210.67, group: 'Curves' },

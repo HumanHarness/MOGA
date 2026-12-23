@@ -332,8 +332,11 @@ needs. It holds a graph and none of a placement: its nodes, effects, notes and n
 - **Media** is a project path in a string (`src="media/clip.mp4"`), checked to exist (`missing-file`, built); its
   hash and its record stay in `library/media.json` as today.
 - **Tokens** are strings in braces, checked against the project's tokens (`unknown-token`, with did-you-mean). Text a
-  person reads is translated through `locales/` when its parameter says `translate: true` (proposed; today's
-  `x-m3e-text`).
+  person reads is drawn in the language asked: a `<Text>`'s words, and a `string` or `list` parameter that says
+  `translate: true` (`x-m3e-text` in 0.x). The compiler looks each up in `locales/<lang>.json` as the source writes it
+  (`moga-gpu --lang en`, `lang` on an operation), before anything is measured, so layout follows the translation; words
+  with none are drawn as written. An id, a name, a token or a path is never looked up. `translate` on another type is
+  `bad-params`.
 - **Fonts** are named by family (`font="Google Sans Flex"`) and found among the project's media and the shipped faces.
 
 <a id="versions"></a>

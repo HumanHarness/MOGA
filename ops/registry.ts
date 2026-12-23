@@ -98,7 +98,6 @@ import { isThere, sizeOf } from './registry/file-bytes.ts';
 import { tsxHit, tsxNames } from './tsx-list.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
-import { collectText, type Where } from '../core/i18n.ts';
 import { joinPhrases } from './search-words.ts';
 import { libraryHits, rank, refOf, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
@@ -109,6 +108,7 @@ import { describedLine, describedWords, descriptionOf, readDescriptions } from '
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { tsxRouted } from './registry/tsx-ops.ts';
+import { listStrings } from './registry/list-strings.ts';
 import { PICTURES } from './registry/still.ts';
 import { previewHint } from './component-build.ts';
 import { PROFILE } from './registry/profile.ts';
@@ -2021,28 +2021,14 @@ export const OPERATIONS: Operation[] = tsxRouted([
     name: 'list_strings',
     fr: 'FR1',
     description:
-      'Every readable string (text elements, component labels and titles) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.',
+      "Every readable string (text elements, component labels and titles; in TSX a Text's words and the inputs a component marks translate: true) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.",
     input: {
       type: 'object',
       required: ['lang'],
       properties: { lang: S.lang, composition: S.composition, missing: { type: 'boolean', default: false } },
     },
     positional: ['lang'],
-    run: (ctx, i) => {
-      const docs = i.composition
-        ? [ctx.project.stageDoc(i.composition)]
-        : [...ctx.project.list('compositions').map((n) => ctx.project.stageDoc(n)), { assets: ctx.project.assets(), elements: [] }];
-      const found = new Map<string, Where[]>();
-      for (const d of docs)
-        for (const [s, w] of collectText(d, ctx.project.components())) {
-          const all = [...(found.get(s) || []), ...w];
-          found.set(s, [...new Map(all.map((x) => [JSON.stringify(x), x])).values()]);
-        }
-      const m = i.lang === ctx.project.sourceLang ? null : ctx.project.messages(i.lang);
-      return [...found]
-        .map(([source, where]) => ({ source, translation: m ? (m[source] ?? null) : source, where }))
-        .filter((x) => !i.missing || x.translation === null);
-    },
+    run: (ctx, i) => listStrings(ctx, i as Parameters<typeof listStrings>[1]),
   },
   {
     name: 'put_strings',

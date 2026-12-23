@@ -140,6 +140,8 @@ type Last = (i64, (u32, u32), Option<Placed>, Option<moga_gpu::Prims>);
 #[derive(serde::Deserialize)]
 struct Source {
     entry: Option<String>,
+    /// the language its words are drawn in, when not the one it is written in
+    lang: Option<String>,
     #[serde(default)]
     files: HashMap<String, String>,
     /// the server's runtime folder: the stage's faces (`stage.html`'s stylesheets) and the packs'
@@ -285,6 +287,7 @@ struct Tune {
 /// (runtime/engine-tune.ts); any other is loaded again with the tune, which the server converts.
 struct Untuned {
     entry: String,
+    lang: Option<String>,
     files: HashMap<String, String>,
     editable: Vec<format::Editable>,
     faces: Vec<moga_gpu::fonts::Face>,
@@ -529,7 +532,7 @@ fn retune(t: &Tune, seq: u64, base: Option<&Untuned>) -> Fetched {
             None => source.clone(),
         };
         let files = &u.files;
-        let compiled = format::compile_files(&u.entry, &|p| {
+        let compiled = format::compile_in(&u.entry, u.lang.as_deref(), &|p| {
             if p == u.entry {
                 Some(text.clone())
             } else {
@@ -666,7 +669,8 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
         Some(m) => moga_gpu::colour::Working::from_bt709(m)?,
         None => moga_gpu::colour::Working::BT709,
     };
-    let mut compiled = format::compile_files(&entry, &|p| files.get(p).cloned());
+    let mut compiled =
+        format::compile_in(&entry, got.lang.as_deref(), &|p| files.get(p).cloned());
     errors_of(&compiled)?;
     let comp = compiled.comp.take().ok_or("nothing compiled")?;
     // the composition's sound track as an export mixes it (moga_format::sounds), played on the stage's clock (sound.rs)
@@ -692,6 +696,7 @@ fn compile(body: &str) -> Result<(Compiled, Untuned), String> {
     faces.extend(moga_gpu::fonts::project_faces(std::path::Path::new(&dir)));
     let base = Untuned {
         entry,
+        lang: got.lang,
         files,
         editable: std::mem::take(&mut compiled.editable),
         faces: faces.clone(),
