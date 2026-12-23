@@ -71,20 +71,6 @@ const KEEP = [
   'onnxruntime-web',
 ];
 
-/** What each bundled program loads from its installed package. */
-export const BUNDLE = {
-  // Compact the code while keeping identifiers for error reports.
-  minifySyntax: true,
-  minifyWhitespace: true,
-  // @jsquash/webp: ops/webp.ts reads its .wasm from the installed package; hash-wasm: the frame decoders' worker
-  // threads load it from where it is installed (ops/frame-decode.ts)
-  external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp', 'hash-wasm', 'onnxruntime-web'],
-  // packages written for CommonJS call require (and read __dirname) inside the ES module
-  banner: {
-    js: "import { createRequire as __mogaRequire } from 'node:module'; import { fileURLToPath as __mogaPath } from 'node:url'; import { dirname as __mogaDir } from 'node:path'; const require = __mogaRequire(import.meta.url); const __filename = __mogaPath(import.meta.url); const __dirname = __mogaDir(__filename);",
-  },
-};
-
 async function download(url: string): Promise<Buffer> {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
@@ -119,7 +105,7 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   if (o.npm !== false || !fs.existsSync(path.join(ROOT, 'out', 'npm'))) run('pnpm', ['npm:package']);
   const moga = path.join(out, 'moga');
   fs.cpSync(path.join(ROOT, 'out', 'npm'), moga, { recursive: true });
-  await bundlePrograms(path.join(moga, 'dist'), BUNDLE);
+  await bundlePrograms(path.join(moga, 'dist'), 'app');
   const pkg = JSON.parse(fs.readFileSync(path.join(moga, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
   pkg.dependencies = Object.fromEntries(Object.entries(pkg.dependencies).filter(([n]) => KEEP.some((k) => n === k || n.startsWith(k))));
   fs.writeFileSync(path.join(moga, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');

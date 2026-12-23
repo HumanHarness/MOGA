@@ -22,9 +22,26 @@ export const PROGRAMS = {
   'panel-guest': 'ops/panel/process.ts',
 };
 
-/** `code` with every character past ASCII in its regular expressions written as an escape, which matches the same. */
+/** Who carries the programs, and what of their packages comes inside. */
+const CARRIERS = {
+  // the npm package: they are its dependencies
+  npm: { packages: 'external' },
+  // the desktop app: all but what is loaded from where it is installed
+  app: {
+    // @jsquash/webp: ops/webp.ts reads its .wasm from the installed package; hash-wasm: the frame decoders' worker
+    // threads load it from where it is installed (ops/frame-decode.ts)
+    external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@jsquash/webp', 'hash-wasm', 'onnxruntime-web'],
+    // packages written for CommonJS call require (and read __dirname) inside the ES module
+    banner: {
+      js: "import { createRequire as __mogaRequire } from 'node:module'; import { fileURLToPath as __mogaPath } from 'node:url'; import { dirname as __mogaDir } from 'node:path'; const require = __mogaRequire(import.meta.url); const __filename = __mogaPath(import.meta.url); const __dirname = __mogaDir(__filename);",
+    },
+  },
+} satisfies Record<string, BuildOptions>;
+
+/** `code` with every character past ASCII in its regular expressions written as an escape, which matches the same.
+ * Anything else past ASCII is an error: esbuild escapes strings, and leaves out comments (below). */
 export function asciiSource(code: string, name: string): string {
-  const past = /[^\0-\x7f]/g;
+  const past = /[^\0-\x7f]/;
   if (!past.test(code)) return code;
   const { program, errors } = parseSync(name, code);
   if (errors.length) throw new Error(`${name}: ${errors[0]!.message}`);
@@ -33,7 +50,11 @@ export function asciiSource(code: string, name: string): string {
   new Visitor({
     Literal(node) {
       if (!('regex' in node)) return;
-      const escaped = code.slice(node.start, node.end).replace(past, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+      // a backslash before such a character (\é) says nothing more, and goes: kept, it would escape the escape's own
+      const escaped = code.slice(node.start, node.end).replace(/\\([^])|[^\0-\x7f]/g, (all, after?: string) => {
+        const c = after ?? all;
+        return c > '\x7f' ? '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0') : all;
+      });
       out += code.slice(from, node.start) + escaped;
       from = node.end;
     },
@@ -44,25 +65,24 @@ export function asciiSource(code: string, name: string): string {
   return out;
 }
 
-/** Bundles `programs` into `dist`, which holds nothing else afterwards, and answers what each was made of. */
-export async function bundlePrograms(
-  dist: string,
-  options: Pick<BuildOptions, 'packages' | 'external' | 'banner' | 'minifySyntax' | 'minifyWhitespace'>,
-  programs: (keyof typeof PROGRAMS)[] = Object.keys(PROGRAMS) as (keyof typeof PROGRAMS)[],
-): Promise<Metafile[]> {
+/** Bundles the programs into `dist`, which holds nothing else afterwards, and answers what each was made of. */
+export async function bundlePrograms(dist: string, carrier: keyof typeof CARRIERS): Promise<Metafile[]> {
   fs.rmSync(dist, { recursive: true, force: true });
   fs.mkdirSync(dist, { recursive: true });
   return Promise.all(
-    programs.map(async (program) => {
+    Object.entries(PROGRAMS).map(async ([program, entry]) => {
       const r = await build({
-        ...options,
+        ...CARRIERS[carrier],
         absWorkingDir: ROOT,
-        entryPoints: { [program]: PROGRAMS[program] },
+        entryPoints: { [program]: entry },
         outdir: dist,
         // the CLI is what `moga serve` runs; the others end with their work, and transcribe.js starts itself again as a
         // worker by its own address
         splitting: program === 'moga',
         chunkNames: `${program}-[name]-[hash]`,
+        // smaller, with no comments, and the identifiers kept for error reports
+        minifySyntax: true,
+        minifyWhitespace: true,
         // the packages' licences, beside the code instead of in it
         legalComments: 'external',
         bundle: true,

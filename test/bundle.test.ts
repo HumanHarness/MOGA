@@ -6,13 +6,26 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { asciiSource, bundlePrograms } from '../scripts/bundle.ts';
-import { BUNDLE } from '../scripts/engine-build.ts';
+import { asciiSource, bundlePrograms, PROGRAMS } from '../scripts/bundle.ts';
 import { tmpProject } from './helpers.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-test('the bundled CLI is ASCII, reads what it rarely uses only then, and runs', async (t) => {
+const ascii = (dist: string) => {
+  const files = fs.readdirSync(dist).filter((n) => n.endsWith('.js'));
+  for (const f of files) assert.ok(!/[^\0-\x7f]/.test(fs.readFileSync(path.join(dist, f), 'utf8')), `${f} is ASCII`);
+  return files;
+};
+
+test('the npm package bundles every program as ASCII', async (t) => {
+  const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bundle-'));
+  t.after(() => fs.rmSync(dist, { recursive: true, force: true }));
+  await bundlePrograms(dist, 'npm');
+  const files = ascii(dist);
+  for (const program of Object.keys(PROGRAMS)) assert.ok(files.includes(`${program}.js`), `${program}.js is made`);
+});
+
+test('the app bundles every program as ASCII; its CLI reads what it rarely uses only then, and runs', async (t) => {
   const pkg = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bundle-'));
   const dir = tmpProject('launch');
   t.after(() => {
@@ -23,10 +36,9 @@ test('the bundled CLI is ASCII, reads what it rarely uses only then, and runs', 
   for (const f of ['runtime', 'core', 'tokens', 'styles', 'skills', 'node_modules']) fs.symlinkSync(path.join(ROOT, f), path.join(pkg, f), 'junction');
   for (const f of ['moga_format.wasm', 'full/moga_format.wasm']) fs.cpSync(path.join(ROOT, 'engine/format/dist', f), path.join(pkg, 'engine/format/dist', f));
   const dist = path.join(pkg, 'dist');
-  const [made] = await bundlePrograms(dist, BUNDLE, ['moga']);
+  const [made] = await bundlePrograms(dist, 'app');
 
-  for (const f of fs.readdirSync(dist).filter((n) => n.endsWith('.js')))
-    assert.ok(!/[^\0-\x7f]/.test(fs.readFileSync(path.join(dist, f), 'utf8')), `${f} is ASCII`);
+  ascii(dist);
 
   // what a start reads: the program and, on from there, every file imported outright
   const files = new Map(Object.entries(made!.outputs).map(([f, o]) => [path.basename(f), o]));
@@ -62,10 +74,12 @@ test('the bundled CLI is ASCII, reads what it rarely uses only then, and runs', 
 });
 
 test('a regular expression matches the same once it is ASCII, and other text past ASCII is refused', () => {
-  const code = 'export const tone = (s) => s.replace(/(ā|á|ǎ|à)/g, "a").replace(/[\u4e00-\u9fff]+/u, "han").replace(/😀/u, "smile");';
+  const code =
+    'export const tone = (s) => s.replace(/(ā|á|ǎ|à)/g, "a").replace(/[\u4e00-\u9fff]+/u, "han").replace(/😀/u, "smile").replace(/\\é\\\\ö/, "escaped");';
   const out = asciiSource(code, 'a.js');
   assert.ok(!/[^\0-\x7f]/.test(out));
   const run = (c: string) => new Function(`${c.replace('export const tone =', 'return')}`)() as (s: string) => string;
-  assert.equal(run(out)('kǎ卡片😀'), run(code)('kǎ卡片😀'));
+  assert.equal(run(out)('kǎ卡片😀é\\ö'), run(code)('kǎ卡片😀é\\ö'));
+  assert.match(run(out)('é\\ö'), /escaped/);
   assert.throws(() => asciiSource('export const a = String.raw`é`;', 'a.js'), /not ASCII/);
 });

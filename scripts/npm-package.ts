@@ -94,7 +94,7 @@ async function buildPackage() {
   fs.rmSync(OUT, { recursive: true, force: true });
   run('pnpm', ['studio:web']); // the Studio `moga serve` opens in a browser, built from this checkout (needs NSH)
   buildEngineWasm();
-  const bundles = await bundlePrograms(path.join(OUT, 'dist'), { packages: 'external' });
+  const bundles = await bundlePrograms(path.join(OUT, 'dist'), 'npm');
   const imports = new Set(bundles.flatMap((b) => Object.values(b.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path))));
   for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(OUT, f), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'docs/npm/README.md'), path.join(OUT, 'README.md'));
