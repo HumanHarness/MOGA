@@ -169,12 +169,16 @@ The rows, and so `base`, are read again only after a write came back, so an edit
 window (an element dragged twice on the canvas, a drag then a split) still starts from the version before the first. The
 Studio's drags, nudges, splits, deletes and keyframe edits, and undo and redo, go one after the other
 (`writeOnRows` and `stepHistory` in `studio/features/own-writes.ts`), and each write answers the `version` it made. The
-rest (a track's switches, a group, a gap closed, a parameter set, the camera) is sent at once. `transform_elements`, and
-`split_element` and `delete_elements` in a layer composition, take the window's earlier ones of that line as `own`: they
-compare only the stretches of history between those commits (`othersSince` in `ops/history.ts`), so what another device,
-an agent, an undo or an edit sent outside that line changed in between still refuses them. `move_elements` and
-`delete_keyframes` compare everything since `base`, the window's own edits included: a clip moved again before the rows
-are read is refused ([#2457](https://github.com/HumanHarness/MOGA/issues/2457)), and a keyframe is named by its time,
+rest (a track's switches, a group, a gap closed, a parameter set, the camera) is sent at once. `transform_elements`,
+and `split_element` and `delete_elements` in a layer composition, take the window's earlier ones of that line as `own`:
+they compare only the stretches of history between those commits (`othersSince` in `ops/history.ts`), so what another
+device, an agent, an undo or an edit sent outside that line changed in between still refuses them. A clip taken again
+before the rows have its last move goes on from where that move was let go, and is written, once that move was, as far
+from there (`aheadOf` in `studio/features/held-timing.ts`, [#2457](https://github.com/HumanHarness/MOGA/issues/2457)).
+`move_elements` moves by an amount from where the rows have the clip, so it names as `own` only the moves of that clip it
+goes on from: any other edit that moved it since (a trim of its head, an insert before it, a move of it that was refused)
+still refuses it.
+`delete_keyframes` compares everything since `base`, the window's own edits included: a keyframe is named by its time,
 which an own move changed.
 
 `Reads` is what the conflict check compares against `base`; `Writes` is what it changes. A refusal names the element

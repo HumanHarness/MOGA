@@ -29,6 +29,7 @@ import {
   dropMove,
   dropSlip,
   edgeDraft,
+  aheadOf,
   holdMove,
   holdSlip,
   moveDraft,
@@ -628,7 +629,9 @@ function Clip(props: {
       return;
     }
     const target = r && !props.locked ? moveTarget(timelineComposition()) : null;
-    drag = r && target ? { ...target, element: c.element, start: c.start, fps: r.fps, version: r.version, tracks: r.layout === 'tracks' } : null;
+    // taken again before the rows have its last move: it goes on from where that one was let go (#2457)
+    const ahead = aheadOf(c.element, w);
+    drag = r && target ? { ...target, element: c.element, start: c.start, fps: r.fps, version: r.version, tracks: r.layout === 'tracks', ahead } : null;
     moments = drag ? panelMoments({ playhead: playhead(), skipClip: c.element }) : [];
   };
   const move = (e: GestureResponderEvent) => {
@@ -641,10 +644,11 @@ function Clip(props: {
     }
     if (!drag) return;
     const dx = inContent(e).pageX - x0;
-    const dy = inContent(e).pageY - y0;
-    if (!moving && Math.abs(dx) < DRAG_PX && Math.abs(dy) < DRAG_PX) return;
+    const pulled = inContent(e).pageY - y0;
+    if (!moving && Math.abs(dx) < DRAG_PX && Math.abs(pulled) < DRAG_PX) return;
     moving = true;
-    const raw = dx * props.per();
+    const dy = pulled + (drag.ahead?.to.dy ?? 0);
+    const raw = dx * props.per() + (drag.ahead?.to.by ?? 0);
     const reach = SNAP_PX * props.per();
     const head = snapNear(c.start + raw, moments, reach);
     const tail = snapNear(c.end + raw, moments, reach);
