@@ -771,6 +771,16 @@ error.timeline_overlap:
   de: 'Clips auf derselben Spur dürfen sich nicht überlappen'
   fr: 'Les clips d’une même piste ne peuvent pas se chevaucher'
   pt: 'Clipes na mesma faixa não podem se sobrepor'
+error.timeline_ripple_blocked:
+  en: 'The gap could not close: on track %{track}, `%{id}` would run into `%{blocker}`. Move that clip, or turn off the track’s sync'
+  zh: '空隙合不上：轨道 %{track} 上的 `%{id}` 会撞上 `%{blocker}`。可以移开那个片段，或关闭这条轨道的同步'
+  zh-Hant: '空隙合不上：軌道 %{track} 上的 `%{id}` 會撞上 `%{blocker}`。可以移開那個片段，或關閉這條軌道的同步'
+  ja: '隙間を詰められません：トラック %{track} の `%{id}` が `%{blocker}` にぶつかります。そのクリップを動かすか、トラックの同期をオフにしてください'
+  ko: '빈틈을 닫을 수 없습니다: 트랙 %{track}의 `%{id}`이(가) `%{blocker}`에 부딪힙니다. 그 클립을 옮기거나 트랙의 동기화를 끄세요'
+  es: 'No se pudo cerrar el hueco: en la pista %{track}, `%{id}` chocaría con `%{blocker}`. Mueve ese clip o desactiva la sincronización de la pista'
+  de: 'Die Lücke ließ sich nicht schließen: Auf Spur %{track} würde `%{id}` auf `%{blocker}` treffen. Verschiebe diesen Clip oder schalte die Synchronisierung der Spur aus'
+  fr: 'Impossible de refermer le vide : sur la piste %{track}, `%{id}` heurterait `%{blocker}`. Déplacez ce clip ou désactivez la synchronisation de la piste'
+  pt: 'Não foi possível fechar o espaço: na faixa %{track}, `%{id}` colidiria com `%{blocker}`. Mova esse clipe ou desative a sincronização da faixa'
 error.timeline_cut_outside:
   en: 'Place the cut inside “%{id}”, at least one frame from either end'
   zh: '请在“%{id}”内部切分，且距离两端至少一帧'

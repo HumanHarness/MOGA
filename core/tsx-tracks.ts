@@ -326,8 +326,8 @@ export function shiftAfter(tree: TsxTree, track: string, at: number, by: number,
       const last = staying.reduce<Clip | null>((m, c) => (!m || c.to > m.to ? c : m), null);
       if (by < 0 && last && x.from + by < last.to)
         throw coded(
-          'timeline/overlap',
-          {},
+          'timeline/ripple_blocked',
+          { id: x.id, blocker: last.id, track: String(l.number) },
           `the ripple would move \`${x.id}\` past \`${last.id}\` on ${trackName(l)}: move \`${last.id}\` out of the gap, or turn off that track's sync`,
         );
       t = moveClip(t, x, by);

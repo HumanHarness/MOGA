@@ -81,6 +81,7 @@ export const ERROR_CODES = {
   'timeline/before_zero': ['id'],
   'timeline/too_short': ['id'],
   'timeline/overlap': [],
+  'timeline/ripple_blocked': ['id', 'blocker', 'track'],
   'timeline/cut_outside': ['id'],
   'timeline/source_bounds': ['id'],
   'timeline/time_written': ['id'],
