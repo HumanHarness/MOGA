@@ -48,6 +48,7 @@ import { onClosed, projectById } from '../ops/projects.ts';
 import { heard, remoteWrites } from '../ops/live-sync.ts';
 import { watchProject } from '../ops/project-watch.ts';
 import { closePages, frame, pagesFor, pagesWaiting } from './pages.ts';
+import { keepAlive } from './stream.ts';
 import { bakedFramePath, bakedStamp, keptFrames, putBakedFrame, usedBakedFrame, type BakedKind } from '../ops/engine-baked.ts';
 import { pageFolderHash } from '../ops/page-frames.ts';
 import { followExtensions } from '../ops/extensions.ts';
@@ -388,6 +389,7 @@ export function createHandler(
           connection: 'keep-alive',
         });
         res.write('retry: 1000\n\n');
+        keepAlive(res);
         // a project deleted while the server still serves it (the one it started with) has nothing to watch: the
         // stream stays open and quiet, so a Studio on it does not ask again every second
         if (!fs.existsSync(project.dir)) return;

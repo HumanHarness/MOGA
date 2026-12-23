@@ -160,3 +160,29 @@ test('a TSX composition reported by another device reaches Studio even without n
   fs.unlinkSync(file);
   await t.waitFor(() => assert.ok(heard() > edited), { timeout: 10000 });
 });
+
+test('a stream with nothing to tell is still heard from within a minute, whether its project is there or gone', async (t) => {
+  const ctx = createContext(tmpProject());
+  const srv = await listen(createHandler(ctx.project, { ctx }));
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { port } = srv.address() as { port: number };
+  const reqs: http.ClientRequest[] = [];
+  t.after(async () => {
+    for (const r of reqs) r.destroy();
+    await ctx.renderer.close();
+    srv.close();
+  });
+  const heard = () =>
+    new Promise<() => string>((ok) => {
+      let text = '';
+      reqs.push(http.get(`http://127.0.0.1:${port}/api/events`, (res) => (res.on('data', (d) => (text += d)), ok(() => text))));
+    });
+  const there = await heard();
+  fs.rmSync(ctx.project.dir, { recursive: true, force: true });
+  const gone = await heard();
+  for (const told of [there, gone]) {
+    const before = told().length;
+    t.mock.timers.tick(60_000);
+    await t.waitFor(() => assert.match(told().slice(before), /^:$/m));
+  }
+});
