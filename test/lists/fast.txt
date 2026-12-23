@@ -373,6 +373,7 @@ test/pen.test.ts
 test/perf-lint.test.ts
 test/performance-keys.test.ts
 test/pick-under.test.ts
+test/picked-folder.test.ts
 test/place-link.test.ts
 test/playbar.test.ts
 test/plays.test.ts

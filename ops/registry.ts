@@ -62,7 +62,7 @@ import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, type Example } from './library.ts';
-import { codebases, checkCodebaseName, findCode, inside, nameFor, splitCodeId, summarize, type Codebase } from './codebases.ts';
+import { codebases, findCode, inside, linkCodebase, splitCodeId, summarize, unlinkCodebase } from './codebases.ts';
 import { notesOf, placeNotes } from './feedback.ts';
 import { opening } from './registry/feedback-recall.ts';
 import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
@@ -990,7 +990,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
         };
       }
       if (i.kind === 'code') {
-        const { codebase, path: rel } = splitCodeId(codebases(ctx.project.config), i.name);
+        const { codebase, path: rel } = splitCodeId(codebases(ctx.project), i.name);
         const f = inside(codebase, rel);
         if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) throw new Error(`"${i.name}" is not a file`);
         if (fs.statSync(f).size > 256 * 1024) throw new Error(`"${i.name}" is over 256 KB: open it in an editor`);
@@ -1530,52 +1530,27 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('link_codebase', {
     fr: 'FR1',
     description:
-      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path is a folder, linked where it is on disk (never copied). Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
+      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path is a folder, linked where it is on disk (never copied); files, the source of a folder sent whole from a browser, which cannot say where it is: a copy stays in the project on this device, and the same folder sent again replaces it. Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
     mutates: true,
     positional: ['path'],
-    run: (ctx, i) => {
-      if (!path.isAbsolute(i.path)) throw new Error('link a codebase by its absolute path');
-      const dir = path.resolve(i.path);
-      if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${i.path}" is not a folder`);
-      const f = path.join(ctx.project.dir, 'moga.json');
-      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-      const all: Codebase[] = cfg.codebases ?? [];
-      const same = all.find((c) => path.resolve(c.path) === dir);
-      if (same) return summarize(same);
-      const taken = all.map((c) => c.name);
-      const name = i.name ?? nameFor(dir, taken);
-      checkCodebaseName(name);
-      if (taken.includes(name)) throw new Error(`a codebase is called "${name}" already: pick another name`);
-      const cb: Codebase = { name, path: dir };
-      cfg.codebases = [...all, cb];
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
-      ctx.project.config.codebases = cfg.codebases;
-      return summarize(cb);
-    },
+    run: (ctx, i) => linkCodebase(ctx.project, i),
   }),
   rpcOperation('list_codebases', {
     fr: 'FR1',
     description:
       'The product codebases linked to this project: name, folder, git branch, how many source files, the files that hold its design tokens, and how many components and styles it has. A codebase whose folder is gone says missing.',
-    run: (ctx) => codebases(ctx.project.config).map(summarize),
+    run: (ctx) => codebases(ctx.project).map(summarize),
   }),
   {
     name: 'unlink_codebase',
     destructive: true,
     fr: 'FR1',
-    description: 'Stop using a linked codebase. Its folder on disk is left alone.',
+    description: 'Stop using a linked codebase. Its folder on disk is left alone; a copy a browser made of a picked folder is deleted.',
     mutates: true,
     input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
     positional: ['name'],
     run: (ctx, i) => {
-      const f = path.join(ctx.project.dir, 'moga.json');
-      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-      const all: Codebase[] = cfg.codebases ?? [];
-      if (!all.some((c) => c.name === i.name)) throw new Error(`no codebase "${i.name}" (list_codebases)`);
-      cfg.codebases = all.filter((c) => c.name !== i.name);
-      if (!cfg.codebases.length) delete cfg.codebases;
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
-      ctx.project.config.codebases = cfg.codebases;
+      unlinkCodebase(ctx.project, i.name);
       forget(ctx.project, { kind: 'codebase', name: i.name });
       return { unlinked: i.name };
     },
@@ -1671,7 +1646,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       // files elements show that are not there: first, where they were, marked, to relink or download again
       rows.unshift(...missingMedia(ctx.project).map((m) => missingRow(m, folderOf)));
       // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens
-      for (const c of codebases(ctx.project.config).map(summarize))
+      for (const c of codebases(ctx.project).map(summarize))
         rows.push({
           kind: 'codebase',
           name: c.name,
@@ -1772,7 +1747,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       for (const t of tokenRows(tokens.readOwn(ctx.project))) rows.push({ ...t, folder: folderOf('token', t.name) });
       // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
       if (i.kind?.includes('code') && (i.q ?? '').trim())
-        for (const f of findCode(codebases(ctx.project.config), { q: i.q, limit: 12 }))
+        for (const f of findCode(codebases(ctx.project), { q: i.q, limit: 12 }))
           rows.push({
             kind: 'code',
             name: `${f.codebase}/${f.path}`,

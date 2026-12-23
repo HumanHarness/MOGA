@@ -204,7 +204,7 @@ export function scan(dir: string): { entries: Entry[]; outside: string[] } {
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as Record<string, unknown>;
   const refs = (config.references as string[] | undefined) ?? [];
   const bases = (config.codebases as { name: string; path: string }[] | undefined) ?? [];
-  const outside = [...refs.filter((r) => path.isAbsolute(r)), ...bases.map((b) => b.path)];
+  const outside = [...refs.filter((r) => path.isAbsolute(r)), ...bases.map((b) => (path.isAbsolute(b.path) ? b.path : b.name))];
   return { entries: entries.sort((a, b) => a.rel.localeCompare(b.rel)), outside };
 }
 

@@ -169,11 +169,14 @@ export const QUIET: Operation[] = [
     name: 'codebase',
     silent: true,
     enabled: () => true,
-    // the product's own source linked where it is (a folder with no design tokens), or unlinked
-    make: (s, _, r) =>
-      s.library.codebases.length && r() < 0.5
-        ? { op: 'unlink_codebase', input: { name: pick(r, s.library.codebases) } }
-        : { op: 'link_codebase', input: { path: CODEBASE, name: 'design' } },
+    // the product's own source linked where it is (a folder with no design tokens), sent from a browser (again: the copy
+    // before it is replaced; another product of that name is another codebase), or unlinked
+    make: (s, _, r) => {
+      if (s.library.codebases.length && r() < 0.5) return { op: 'unlink_codebase', input: { name: pick(r, s.library.codebases) } };
+      if (r() < 0.5) return { op: 'link_codebase', input: { path: CODEBASE, name: 'design' } };
+      const [dir, data] = [pick(r, ['src', 'app']), Buffer.from(`export const n = ${Math.floor(r() * 9)};`).toString('base64')];
+      return { op: 'link_codebase', input: { name: 'web', files: [`${dir}/Card.tsx`, `${dir}/theme.ts`].map((path) => ({ path, data })) } };
+    },
   },
   {
     category: 'quiet',

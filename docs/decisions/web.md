@@ -219,6 +219,14 @@ project's `media/`, and a cloud project's bytes arrive through sync. The tab ask
 first project is made and shows `storage.estimate()` beside the space used, since a browser may clear an origin that is
 not persisted.
 
+A product's source (`link_codebase`) is linked where it is on the desktop, and a tab only gets the files of the folder
+picked: the Studio takes the source out of it (`core/codebase-files.ts`: no installed or built folders, no hidden
+files, files up to 1 MB, 64 MB together) and the kernel keeps a copy in the project's `.moga/code/`. That folder never
+leaves the device: live sync and uploads skip `.moga/`, and `pack_project` and `export_project` leave it out, so a
+project sent to someone does not carry source the person only meant to show their agent. Picking the folder again
+replaces the copy. A copy of a project goes out to a picked folder in Chrome and Edge, `moga.json` last, so what is cut
+off part of the way never reads as a project; Firefox and Safari let no page write into a folder, and the menu says so.
+
 **When storage refuses or loses the project** (_changed 2026-12-19_, #2046). The tab keeps its projects in memory and
 mirrors them, so a change can be only in the tab; the Studio says which of three states a project is in: only in this
 tab (未保存到本机 on the rail, above any word about the cloud; `cloud_sync_status` `local`, `web/src/local-copy.ts`),

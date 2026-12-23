@@ -201,6 +201,16 @@ web.boot.browsers:
   de: 'Öffne MOGA in Chrome oder Edge, in Safari 26 oder neuer oder in Firefox 141 oder neuer unter Windows. Nutzt du bereits einen davon, schalte in den Einstellungen die Hardwarebeschleunigung ein.'
   fr: "Ouvrez MOGA dans Chrome ou Edge, dans Safari 26 ou plus récent, ou dans Firefox 141 ou plus récent sous Windows. Si vous utilisez déjà l'un d'eux, activez l'accélération matérielle dans ses réglages."
   pt: 'Abra o MOGA no Chrome ou no Edge, no Safari 26 ou mais recente, ou no Firefox 141 ou mais recente no Windows. Se já usa um deles, ative a aceleração de hardware nas configurações.'
+web.needs_folders:
+  en: 'Needs Chrome, Edge or the desktop app'
+  zh: '需要 Chrome、Edge 或桌面版'
+  zh-Hant: '需要 Chrome、Edge 或桌面版'
+  ja: 'Chrome、Edge またはデスクトップ版が必要'
+  ko: 'Chrome, Edge 또는 데스크톱 앱 필요'
+  es: 'Requiere Chrome, Edge o la app de escritorio'
+  de: 'Braucht Chrome, Edge oder die Desktop-App'
+  fr: "Nécessite Chrome, Edge ou l'app de bureau"
+  pt: 'Requer Chrome, Edge ou o app desktop'
 web.desktop_only:
   en: 'Needs the desktop app'
   zh: '需要桌面版'
