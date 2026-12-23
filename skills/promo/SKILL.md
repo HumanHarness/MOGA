@@ -4,7 +4,7 @@ kind: guide
 description: A promo, ad, launch film, app demo, event teaser, logo reveal or kinetic type piece. Read before building, for the design system, motion with phases, exact copy and reading time, and faithful logos, screenshots and photos.
 ---
 
-A promo is judged in seconds: does the first second grab, can every line be read, does it feel designed rather than templated, and is the brand exactly right. A stretched logo or a wrong price fails the whole film however good the motion is. A website as the subject is `/site-promo`; a product whose code is linked is rebuilt from that code.
+A promo is judged in seconds: does the first second grab, can every line be read, does it feel designed rather than templated, and is the brand exactly right. A stretched logo or a wrong price fails the whole film however good the motion is. A product whose code is linked is rebuilt from that code.
 
 ## 1. Design system first
 
