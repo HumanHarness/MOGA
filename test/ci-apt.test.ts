@@ -18,7 +18,7 @@ const packages = {
   'engine-compare': 'mesa-vulkan-drivers ffmpeg',
   formal: 'ffmpeg',
   cef: 'mesa-vulkan-drivers libfontconfig1-dev ffmpeg',
-  'ui-perf': 'libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers',
+  'studio-native': 'libfontconfig1-dev libasound2-dev pkg-config mesa-vulkan-drivers',
 };
 
 test('CI checks out the signed installer before using it, preserving native and bake-cache guards', () => {
@@ -35,9 +35,8 @@ test('CI checks out the signed installer before using it, preserving native and 
       name,
     );
     const step = steps[i];
-    const studio = name === 'ui-perf';
-    assert.equal(step['working-directory'], studio ? 'studio' : undefined);
-    assert.equal(step.run?.trim(), 'sh ' + (studio ? '../' : '') + 'scripts/ci-apt.sh --no-install-recommends ' + list + (studio ? '\nnsh check' : ''));
+    assert.equal(step['working-directory'], undefined);
+    assert.equal(step.run?.trim(), 'sh scripts/ci-apt.sh --no-install-recommends ' + list);
     assert.equal(
       step.if,
       name === 'formal' ? "${{ matrix.model == 'bake-cache' }}" : ['engine-build', 'engine-test'].includes(name) ? "matrix.target == 'native'" : undefined,
