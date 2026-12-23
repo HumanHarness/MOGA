@@ -187,6 +187,8 @@ export function moveHeld(d: MoveDrag): Adapter {
               edit: 'move',
               elements: d.members ?? [d.element],
               by,
+              // where it started as it was held: a stage that loads an earlier move of it meanwhile moves it the rest of the way
+              from: frameOf(d.start, d.fps),
               ...(move.track ? (d.tracks ? { track: move.track } : { row: move.track }) : {}),
               ...(d.tracks && move.newTrack !== undefined ? { new_track: move.newTrack } : {}),
               insert: d.tracks && move.insert,

@@ -23,7 +23,13 @@ export function previewDocument(base: Doc, tree: TokenTree, over?: Tune | null) 
   const fps = doc.meta?.fps ?? 30;
   const frame = (v: Time = 0) => Math.round(toFrames(v, fps, doc.meta?.bpm) + 1e-9);
   const ticks = (n: number) => n + 'f';
-  const by = Number(a.by);
+  // a held move's `by` is from where it started as it was held (`from`, frames): a document read since, which has an
+  // earlier move of it already, moves it only the rest of the way (#2457)
+  const top =
+    typeof a.from === 'number' && a.edit === 'move' && Array.isArray(a.elements)
+      ? (doc.elements ?? []).filter((e) => (a.elements as string[]).includes(e.id))
+      : [];
+  const by = Number(a.by) + (top.length ? Number(a.from) - Math.min(...top.map((e) => frame(e.start))) : 0);
   const move = (el: Layer, n: number) => {
     el.start = ticks(frame(el.start) + n);
     if (el.end !== undefined) el.end = ticks(frame(el.end) + n);

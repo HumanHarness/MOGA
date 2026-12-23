@@ -183,7 +183,7 @@ element or the value is there, and draws what changed in them in place (`studio/
 the hand, from where they have it now and against their version, and a value being typed keeps its field
 ([#2458](https://github.com/HumanHarness/MOGA/issues/2458)). A held move is drawn as far from where the rows have the clip
 now as the hand is from where it started (`moveBy`), so rows that bring an earlier move of it in never draw it that far
-again; an edge taken again goes on from where it is drawn. A clip whose row no longer has it (the first move took it to
+again, and the stage does the same with the document it loads (`$timeline` `from`); an edge taken again goes on from where it is drawn. A clip whose row no longer has it (the first move took it to
 another track) is drawn anew there, and the drag under way ends, said.
 `delete_keyframes` compares everything since `base`, the window's own edits included: a keyframe is named by its time,
 which an own move changed.
