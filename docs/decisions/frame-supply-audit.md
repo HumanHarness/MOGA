@@ -177,6 +177,10 @@ gives them.
 
 ### F13. The classes are not what orders the work
 
+- **Closed in part**: a decoder waiting for its turn now waits with what its clip needs at the moment, is said to be
+  waited on before the frame is asked for, and stops waiting when the clip is closed (`engine/src/media/ahead.rs`
+  `Turns::take`, `formal/frame-supply/DecodeTurns.tla`). Nothing rises by waiting ([D7](frame-supply.md#decisions)).
+  Open: the proxy jobs' own classes, the web bakers.
 - Evidence: `engine/src/memory.rs:30-45` (direct) has six classes where `resources.md` has five;
   `engine/src/media/ahead.rs:196-218` (direct) `Turns::take` is strict with nothing that lets an old waiter through;
   (survey) `Reader::frame` and `enter` ask before they urge, so a turn can be taken as not urgent, and a `Due` is

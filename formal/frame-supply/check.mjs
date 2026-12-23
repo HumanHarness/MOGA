@@ -12,6 +12,7 @@
 //   frame_name, engine/src/frame_cache/disk.rs name, engine/src/outside/handed.rs and studio/features/preview-quality.ts.
 // - Broker.tla: the same account lent by one broker process (the long run of decision D1). No broker is built; it stands
 //   for the design in docs/decisions/frame-supply.md#broker.
+// - DecodeTurns.tla: clips' decoders taking turns. It stands for engine/src/media/ahead.rs.
 // TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,9 +102,18 @@ const WINDOWS = {
   ReadsMinimised: 'MinReadsNothing violated',
 };
 
+const TURNS = {
+  // the design
+  DecodeTurns: 'pass',
+  // a decoder waits with what its clip needed when the wait began: one the playhead jumped to since stays behind every
+  // clip on screen, and one that is closed waits for a turn before it ends
+  FixedTurn: 'temporal',
+};
+
 check(here, 'FrameSupply', FRAMES, [
   { module: 'Lending', expect: LENDING },
   { module: 'Quality', expect: QUALITY },
   { module: 'Broker', expect: BROKER },
   { module: 'Windows', expect: WINDOWS },
+  { module: 'DecodeTurns', expect: TURNS },
 ]);

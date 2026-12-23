@@ -1,0 +1,88 @@
+----------------------------- MODULE DecodeTurns -----------------------------
+(***************************************************************************)
+(* Clips' decoders taking turns (docs/decisions/frame-supply.md#classes).  *)
+(* It stands for engine/src/media/ahead.rs `Turns`, `Wanted` and `work`:   *)
+(* as many decode at once as the computer has cores, a frame starts only   *)
+(* while none due sooner waits, and a decoder waits for its turn with what *)
+(* its clip needs, which changes while it waits: the playhead jumps to it, *)
+(* or it is closed.                                                        *)
+(*                                                                         *)
+(*  Reranks  a change is heard while waiting: the wait goes on in the new  *)
+(*           place, or ends where nothing is wanted any more              *)
+(***************************************************************************)
+EXTENDS Naturals, FiniteSets
+
+CONSTANTS Clips, Cap, Reranks
+
+\* What a clip needs, most pressing first. Nothing waits below Coming.
+Now == 0
+OnScreen == 1
+Coming == 2
+Nothing == 3
+Closed == 4
+Needs == 0..4
+
+VARIABLES
+  need,     \* what each clip needs
+  waits,    \* what its decoder waits for a turn with; Nothing: it does not wait
+  decoding, \* the clips whose decoder has a turn
+  gone      \* closed clips whose decoder has ended
+
+vars == <<need, waits, decoding, gone>>
+
+TypeOK ==
+  /\ need \in [Clips -> Needs] /\ waits \in [Clips -> 0..3]
+  /\ decoding \subseteq Clips /\ gone \subseteq Clips
+  /\ Cardinality(decoding) <= Cap
+
+Init ==
+  /\ need = [c \in Clips |-> Nothing] /\ waits = [c \in Clips |-> Nothing]
+  /\ decoding = {} /\ gone = {}
+
+\* A clip on screen always wants its next frame; the playhead waits on one, a cut comes, a clip closes. Playing asks
+\* for no less than it did: what was asked for is given up by a turn, or by closing.
+Want(c, n) ==
+  /\ need[c] # Closed /\ (n < need[c] \/ n = Closed)
+  /\ need' = [need EXCEPT ![c] = n]
+  /\ UNCHANGED <<waits, decoding, gone>>
+
+Wait(c) ==
+  /\ c \notin decoding /\ waits[c] = Nothing /\ need[c] < Nothing
+  /\ waits' = [waits EXCEPT ![c] = need[c]]
+  /\ UNCHANGED <<need, decoding, gone>>
+
+Rerank(c) ==
+  /\ Reranks /\ waits[c] < Nothing /\ need[c] # waits[c]
+  /\ waits' = [waits EXCEPT ![c] = IF need[c] = Closed THEN Nothing ELSE need[c]]
+  /\ UNCHANGED <<need, decoding, gone>>
+
+\* With its turn it decodes what the clip needs most by then.
+Take(c) ==
+  /\ waits[c] < Nothing /\ Cardinality(decoding) < Cap
+  /\ \A d \in Clips : waits[d] >= waits[c]
+  /\ waits' = [waits EXCEPT ![c] = Nothing]
+  /\ decoding' = decoding \cup {c}
+  /\ need' = [need EXCEPT ![c] = IF @ = Closed THEN Closed ELSE Nothing]
+  /\ UNCHANGED gone
+
+Give(c) ==
+  /\ c \in decoding /\ decoding' = decoding \ {c}
+  /\ UNCHANGED <<need, waits, gone>>
+
+End(c) ==
+  /\ need[c] = Closed /\ c \notin decoding /\ waits[c] = Nothing /\ c \notin gone
+  /\ gone' = gone \cup {c}
+  /\ UNCHANGED <<need, waits, decoding>>
+
+Next == \E c \in Clips :
+  \/ \E n \in {Now, OnScreen, Coming, Closed} : Want(c, n)
+  \/ Wait(c) \/ Rerank(c) \/ Take(c) \/ Give(c) \/ End(c)
+
+Spec == Init /\ [][Next]_vars /\ \A c \in Clips :
+  /\ WF_vars(Wait(c)) /\ WF_vars(Rerank(c)) /\ SF_vars(Take(c)) /\ WF_vars(Give(c)) /\ WF_vars(End(c))
+
+\* What the playhead waits on is decoded, however much is wanted on screen meanwhile.
+PlayheadServed == \A c \in Clips : (need[c] = Now) ~> (need[c] # Now)
+\* A closed clip's decoder ends, and does not wait for the others to have nothing to do.
+ClosedEnds == \A c \in Clips : (need[c] = Closed) ~> (c \in gone)
+================================================================================
