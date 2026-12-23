@@ -169,6 +169,23 @@ export async function quotaOf(env: Env, who: Who): Promise<number | null> {
   return (await ownQuota(env, who.id)) ?? (Number(env.HUB_QUOTA) || (await planOf(env, who.id)).quota);
 }
 
+/** Why an organization keeps nothing new, whatever room it has: it is suspended (its gift or paid period ended, a charge
+ * failed for good, or staff took its plan back) or not paid for yet. */
+const CLOSED = {
+  suspended:
+    'this organization is suspended: nothing new is saved to it, and what it holds can still be opened; its owner can pay for it to resume (hub_org_checkout)',
+  pending: 'this organization is not paid for yet: it keeps projects once its owner pays for its seats (hub_org_checkout)',
+};
+
+/** The refusal of something new in a space of an organization that may not be written to; null for any other space. Its
+ * quota is 0 then (quotaOf), which said as a full space would send people to delete projects for nothing. A 413 marked
+ * full, as a full space's is, so a MOGA from before `closed` still stops as it did; a newer one words it by `closed`. */
+export async function closedSpace(env: Env, space: string): Promise<Response | null> {
+  if (!ORG_ID.test(space)) return null;
+  const state = orgStateOf((await orgAsk(env, space, { op: 'org' })).org);
+  return state === 'suspended' || state === 'pending' ? json({ error: CLOSED[state], full: true, closed: state, quota: 0 }, 413, 'no-store') : null;
+}
+
 /** How many cloud projects a space may keep (docs/decisions/hub.md#project-limit); null: no limit (MOGA itself, an
  * organization, whose plan is paid by the seat, and every paid person). Only a new project counts against it: one kept
  * from before (a trial that ended, a plan let go) stays, saved, synced and opened as before. */

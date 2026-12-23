@@ -335,8 +335,14 @@ What the first runs found:
   (Linux, 3 of 15 renders in one container; Windows, 6 of 15 one day and 0 of 45 the next; 0 of 30 elsewhere) show a
   page that never drew any frame from its load on: every begin-frame without damage, Chromium logging "Readback from
   surface failed", while healthy pages drew during load. Such a page fails its frame after the answer time and the
-  render takes the frame on a fresh page. Why a page never submits its first frame is not found yet (#1536 stays
-  open for it); drawing about:blank before navigating, and leaving out the metrics override, were tried on Windows in a run where the stall did not reproduce at all, so they say nothing yet.
+  render takes the frame on a fresh page. The
+  cause (found 2026-12-23): the target starts on about:blank, and the stage page took its place before the display had
+  drawn the blank page once. About one such page in a hundred never draws: 19 of 2,373 in a loop that only opens
+  pages, 12 of 760 through `openGrabber`, and 1 of 385 with Chromium in several processes, as on Windows. Waiting
+  150 ms before navigating, waiting after, and resizing the page change nothing. The blank page always draws at its
+  first begin-frame, so the grabber gives it one and navigates once it answers with damage (`openDrawn`): 0 of 1,547 in
+  the loop, 0 of 788 through `openGrabber`, 0 of 382 in several processes. Why Chromium loses the display then is not
+  known; this has not been run on Windows itself.
 - **Undo after an edit that names a file by its path took back nothing, forever.** `edit_elements` wrote
   `/media/clip2.mp4`, its commit recorded that, and the next read wrote `media:clip2` after the commit: undo then took
   back that rewrite (recorded as made outside MOGA), the next read made it again, and redo was lost each time
