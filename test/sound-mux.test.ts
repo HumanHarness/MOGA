@@ -1,7 +1,8 @@
 // The sound put beside a picture already encoded (ops/sound-mix.ts muxFilmSound): every frame of the picture stays,
 // whichever of the two ffmpeg finishes reading first, and the sound ends with it. ffmpeg's -shortest dropped the last
 // one or two frames and still exited 0 when the sound's end came first (#2392); -readrate on the picture makes that
-// order happen without a loaded machine.
+// order happen without a loaded machine. How often it dropped them depends on ffmpeg's version: 6.1 did only with
+// a sound shorter than the picture.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
