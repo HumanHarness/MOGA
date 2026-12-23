@@ -12,7 +12,7 @@ import { colorOf, tokenList } from './choices';
 import { tokenMap } from './curve-maths';
 import { tsxParamAt } from './tsx-sample';
 import { nowOf } from './param-now';
-import { keyParams, valuesNow } from './timeline-rows';
+import { keyParams, valuesMoving, valuesNow } from './timeline-rows';
 import { errorWords } from './error-words';
 
 /** What each key row draws while its value is held, by `element:name`. */
@@ -62,8 +62,9 @@ export function keyAdapter(composition: string, element: string, name: string, a
       const t = at();
       if (t === undefined) return false;
       try {
-        // gone since another clip's move may have changed them (timeline-rows.ts): read first, never written at a guess
-        const p = untracked(keyParams)[element] ?? (await valuesNow(composition, element, w));
+        // as they are once a move that changes other clips landed, which may have moved or trimmed this one (#2434):
+        // shown or read then, never written at a guess
+        const p = (!valuesMoving(w) && untracked(keyParams)[element]) || (await valuesNow(composition, element, w));
         if (!p) return false;
         const keyed = !!p.params.find((o) => o.name === name)?.stops?.length;
         await rpc('set_param', { composition, element, name, value: v, ...(keyed ? { t: local(p, t) } : {}) }, w);

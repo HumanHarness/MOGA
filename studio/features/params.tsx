@@ -30,6 +30,7 @@ import { soundKinds } from './sound-menu';
 
 import type { Params, Param, Stop } from '../param-data';
 import { errorWords } from './error-words';
+import { valuesMoving, valuesNow } from './timeline-rows';
 export type { Param, Params, ParamType, Stop } from '../param-data';
 
 /** The element in front, at the document's version: what the sync is aimed at (params-sync.ts). */
@@ -382,23 +383,36 @@ export function paramTarget(p: Params): Target {
 /** One change through set_param on `f` (the element in front unless named), then the answer asked for again at once (a
  * new version of the values here, so nothing shows the old value in between). `name` is the value drawn as being set
  * meanwhile. Resolves true once written and read again, false when it failed (said). */
-function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, name: string, v?: unknown, f: Target | null = keysFocus()): Promise<boolean> {
+function change(
+  input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>,
+  name: string,
+  v?: unknown,
+  f: Target | null = keysFocus(),
+  start?: number,
+): Promise<boolean> {
   if (!f) return Promise.resolve(false);
   const w = here();
   if (v !== undefined) draft.set({ ...draft(), [name]: v });
   if (f.tsx) return changeTsx(f.tsx, input, name, v);
   const at = { composition: f.composition, element: f.layer };
-  return rpc('set_param', { ...at, ...input }, w)
-    .then(() =>
-      w.run(() => {
-        paramWrites.update((n) => n + 1);
-        return settled();
-      }),
+  return moment(input, at, start, w)
+    .then((input) =>
+      // gone with the move, or the window left the project: nothing to write it on
+      input
+        ? rpc('set_param', { ...at, ...input }, w)
+            .then(() =>
+              w.run(() => {
+                paramWrites.update((n) => n + 1);
+                return settled();
+              }),
+            )
+            .then(() => true)
+        : false,
     )
-    .then(() =>
+    .then((written) =>
       w.run(() => {
         undraftIf(name, v);
-        return true;
+        return written;
       }),
     )
     .catch((e: Error) =>
@@ -408,6 +422,19 @@ function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, n
         return false;
       }),
     );
+}
+
+/** `input` with its moment (`t`, seconds from the element's start when it showed starting at `start`) from where the
+ * element starts once a move that changes other clips landed: that move may have moved or trimmed it (#2434). */
+async function moment<I extends { t?: number }>(
+  input: I,
+  at: { composition: string; element: string },
+  start: number | undefined,
+  w = here(),
+): Promise<I | undefined> {
+  if (start === undefined || input.t === undefined || !valuesMoving(w)) return input;
+  const now = await valuesNow(at.composition, at.element, w);
+  return now && { ...input, t: input.t + start - now.start };
 }
 
 /** One change of a node value's keyframes in a composition in TSX: worked out on its keyframe list (tsx-keys.ts
@@ -457,6 +484,7 @@ export function setParam(p: Params, x: Param, v: unknown, how: { remove?: boolea
     target.tsx ? x.name : draftName(p, x),
     how.remove ? undefined : v,
     target,
+    p.start,
   );
 }
 /** Sets one value's keyframe (seconds from the element's start) on element `f` to v. */

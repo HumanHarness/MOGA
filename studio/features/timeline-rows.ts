@@ -97,6 +97,10 @@ export function movesClips(ids: readonly string[], values: boolean, w = here()):
   };
 }
 
+/** Whether a move that changes other clips is on its way: values shown now may be one of those clips' from before it
+ * (#2434). */
+export const valuesMoving = (w = here()) => [...reads(w).moved].some((m) => m.values);
+
 /** An element's values as they are now, for a write at a time worked out from them: those shown, else read once no move
  * that changes other clips is on its way, which could still change them. None once the window left the project: another's
  * element may have the same name. */
