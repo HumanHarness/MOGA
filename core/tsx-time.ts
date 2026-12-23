@@ -114,6 +114,14 @@ export function shiftKeys(el: TsxEl, by: number): Record<string, string> {
   return attrs;
 }
 
+/** A folder's own attributes with its keyframes `by` seconds later. Keys it names from the file's shared values become
+ * its own, as other elements keep them at their times; a shared value that is not shifted stays shared. */
+function folderKeys(tree: TsxTree, el: TsxEl, by: number): Record<string, string> {
+  const own = inlineShared(tree, { ...el, children: [] });
+  const shifted = shiftKeys(own, by);
+  return Object.fromEntries(Object.entries(el.attrs).map(([k, src]) => [k, shifted[k] === own.attrs[k] ? src : shifted[k]!]));
+}
+
 /** Whether an element has a time of its own: every layer does; a trim's `start` is a share of its path, and a shader's
  * step is on its shader's clock. A layer's node has its layer's (see `found`). */
 export const hasTime = (el: TsxEl) => el.tag !== 'Trim' && el.tag !== 'Step';
@@ -223,9 +231,9 @@ function move(tree: TsxTree, e: Extract<TimeEdit, { edit: 'move' }>): AttrWritte
     // a folder's window is what it holds, not a clock of its own: what it holds and its own keyframes, which are on its
     // parent's clock, move, and it stays a folder
     if (path.length > 1 && isFolder(el)) {
-      const held = movedIn(el.children, e.by);
+      const held = movedIn(tree, el.children, e.by);
       if ('why' in held) return refuse(held);
-      root = swapAt(root, path, (x) => ({ ...x, attrs: shiftKeys(x, e.by), children: held }));
+      root = swapAt(root, path, (x) => ({ ...x, attrs: folderKeys(tree, x, e.by), children: held }));
       continue;
     }
     const start = w.start - w.parentStart + e.by;
@@ -236,14 +244,14 @@ function move(tree: TsxTree, e: Extract<TimeEdit, { edit: 'move' }>): AttrWritte
 
 /** What a folder holds, each `by` seconds later on its clock: a folder in it, its own keyframes (on that clock too) and
  * what it holds; what plays at no time of its own stays. Why not, when one's start is not a number. */
-function movedIn(els: TsxEl[], by: number): TsxEl[] | Refusal {
+function movedIn(tree: TsxTree, els: TsxEl[], by: number): TsxEl[] | Refusal {
   const out: TsxEl[] = [];
   for (const c of els) {
     if (UNSPANNED.has(c.tag)) out.push(c);
     else if (isFolder(c)) {
-      const held = movedIn(c.children, by);
+      const held = movedIn(tree, c.children, by);
       if ('why' in held) return held;
-      out.push({ ...c, attrs: shiftKeys(c, by), children: held });
+      out.push({ ...c, attrs: folderKeys(tree, c, by), children: held });
     } else {
       const s = numberOf(c, 'start');
       if (s === null) return { code: 'timeline/time_written', args: { id: c.id }, why: `\`${c.id}\`'s start is not a number: change it in the file` };

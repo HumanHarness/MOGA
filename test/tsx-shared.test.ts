@@ -15,6 +15,8 @@ import { freezeFrame } from '../core/tsx-freeze.ts';
 import { setSpeed } from '../core/tsx-speed.ts';
 import { literalKeys } from '../core/tsx-values.ts';
 import { savePreset } from '../ops/tsx-presets.ts';
+import { tsxPreview } from '../ops/engine-preview.ts';
+import type { Tune } from '../ops/engine-render.ts';
 import { applyAll, diff, parseFile } from '../core/sync-patch.ts';
 import { resolvedSource, sharedValues } from '../core/tsx-shared.ts';
 import type { TsxTree } from '../core/tsx-tree.ts';
@@ -315,4 +317,50 @@ test('live sync reads a tree without the shared values the reader works out, so 
   const merged = files[file] as TsxTree;
   assert.equal(el(merged, 'b').attrs.x, '{12}');
   assert.match(merged.tops.find((t) => t.src.includes('fade'))!.src, /at: 1, value: 1/);
+});
+
+test('a folder moved in time takes the shared keys of its own with it, as its own keys; a value not in time stays shared', () => {
+  const src = `const ink = '#ff0000';\n${film(`    <Group id="folder" opacity={fade}>
+      <Group id="inner" opacity={fade}>
+        <Rect id="r" w={40} h={40} fill={ink} opacity={fade} start={0} duration={2} />
+      </Group>
+    </Group>
+    <Rect id="b" w={40} h={40} fill={ink} opacity={fade} />`)}`;
+  const tree = ok(timeEdit(parseTsx(src), { edit: 'move', elements: ['folder'], by: 1 }));
+  const folder = el(tree, 'folder');
+  for (const e of [folder, folder.children[0]!])
+    assert.deepEqual(
+      literalKeys(resolvedSource(tree, e.attrs.opacity)!)?.map((k) => [k.at, k.value]),
+      [
+        [1, 0],
+        [3, 1],
+      ],
+      e.id,
+    );
+  // what plays at a start of its own has its keys on that clock
+  const r = folder.children[0]!.children[0]!;
+  assert.equal(r.attrs.start, '{1}');
+  assert.equal(r.attrs.opacity, '{fade}');
+  assert.equal(r.attrs.fill, '{ink}');
+  untouched(tree);
+});
+
+test('the preview of a value being changed shows it on every element sharing it, as saving it does', () => {
+  const dir = tmpProject();
+  const rel = 'compositions/film.tsx';
+  fs.writeFileSync(path.join(dir, rel), TWO);
+  const drawn = (tune: Tune) => {
+    const made = tsxPreview(dir, rel, parseTsx, tune);
+    assert.ok('entry' in made);
+    return parseTsx(made.files[made.entry]!);
+  };
+  for (const tree of [drawn({ a: { opacity: 0.25 } }), ok(setAttr(parseTsx(TWO), 'a', 'opacity', '{0.25}'))])
+    for (const id of ['a', 'b']) assert.equal(resolvedSource(tree, el(tree, id).attrs.opacity), '{0.25}');
+  // a key dragged reads the shared keys
+  const key = drawn({ a: { opacity: { key: { at: 2, to: 1 } } } } as unknown as Tune);
+  for (const id of ['a', 'b'])
+    assert.deepEqual(keysOf(key, id), [
+      [0, 0],
+      [1, 1],
+    ]);
 });

@@ -8,6 +8,7 @@ import { valueOf, sourceOf, keyAt } from '../core/tsx-values.ts';
 import { mapSource, type Mapping } from '../core/mapping-input.ts';
 import { findElement } from '../core/tsx-attr.ts';
 import { lookAt } from '../core/node-edits.ts';
+import { resolvedSource, sharedOf, withShared, writtenValue } from '../core/tsx-shared.ts';
 import { projectSheet } from './project-fonts.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -104,6 +105,14 @@ export function tsxPreview(
   };
   const look = tune?.$look as { layer?: unknown; node?: unknown } | undefined;
   if (look && typeof look.layer === 'string' && typeof look.node === 'string') lookOnly(tree, at(look.layer), look.node);
+  // as saving it does (core/tsx-attr.ts setAttr): a written value for an attribute that names a file's shared value goes
+  // into the const, so every element naming it shows it
+  const put = (el: TsxEl, prop: string, src: string) => {
+    const shared = sharedOf(tree, el.attrs[prop]);
+    const written = writtenValue(src);
+    if (shared && 'value' in shared && written !== undefined) tree = withShared(tree, shared.name, written);
+    else el.attrs[prop] = src;
+  };
   if (tune) {
     for (const [id, props] of Object.entries(tune)) {
       if (id === '$timeline' || id === '$token' || id === '$look') continue;
@@ -111,9 +120,9 @@ export function tsxPreview(
       if (!el) continue;
       for (const [prop, value] of Object.entries(props)) {
         if (value && typeof value === 'object' && 'key' in value) {
-          const v = valueOf(el.attrs[prop] ?? '');
+          const v = valueOf(resolvedSource(tree, el.attrs[prop]) ?? '');
           if (v.kind !== 'keys') {
-            if ('still' in value) el.attrs[prop] = attrSource(value.still);
+            if ('still' in value) put(el, prop, attrSource(value.still));
             continue;
           }
           const edits = Array.isArray(value.key) ? value.key : [value.key];
@@ -125,10 +134,10 @@ export function tsxPreview(
           });
           for (const e of edits) if (e.insert) stops = keyAt(stops, e.at, e.value);
           stops.sort((a, b) => a.at - b.at);
-          if (!stops.some((s, i) => i > 0 && s.at - stops[i - 1]!.at < SAME)) el.attrs[prop] = sourceOf({ ...v, stops });
+          if (!stops.some((s, i) => i > 0 && s.at - stops[i - 1]!.at < SAME)) put(el, prop, sourceOf({ ...v, stops }));
         } else if (value && typeof value === 'object' && '$mapping' in value && 'expected' in value) {
           if ((el.attrs[prop] ?? null) === value.expected) el.attrs[prop] = mapSource(value.$mapping as Mapping);
-        } else if (value !== undefined) el.attrs[prop] = attrSource(value);
+        } else if (value !== undefined) put(el, prop, attrSource(value));
       }
     }
   }
