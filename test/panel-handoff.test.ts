@@ -1,130 +1,52 @@
 // What a panel shows as a held edit hands over to what was written: at no moment the old value, nor the edit drawn over
-// rows that have it already. The real adapters, holder and row reader run here; the window (nsh), the server and the stage
-// are stood in for, and every paint between two batches is looked at.
+// rows that have it already.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { registerHooks } from 'node:module';
-import { after, test } from 'node:test';
+import { test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-import { holder, pictures, type PictureEdit } from '../studio/features/held-value.ts';
 import { handDraft } from '../studio/features/hand-draft.ts';
 import { latestRead } from '../studio/features/latest-read.ts';
 import { eventQueue } from '../studio/features/panel-events.ts';
 import { answeredDraft } from '../studio/features/param-draft.ts';
 import { sharedNow, type Shared } from '../studio/features/tsx-layers.ts';
-
-type Call = { name: string; input: Record<string, unknown>; answer: (v: unknown) => void };
-const calls: Call[] = [];
-let paint = () => {};
-let depth = 0;
-const batch = <T>(f: () => T): T => {
-  depth++;
-  try {
-    return f();
-  } finally {
-    if (!--depth) paint();
-  }
-};
-const signal = <T>(v: T) => {
-  const f = () => v;
-  const set = (next: T) => batch(() => void (v = next));
-  return Object.assign(f, { set, update: (g: (v: T) => T) => set(g(v)), of: () => f });
-};
-const win = { closed: false, run: <T>(f: () => T) => f() };
-const perScope = <T>(make: (w: typeof win) => T) => {
-  let made: { v: T } | undefined;
-  return () => (made ??= { v: make(win) }).v;
-};
-const rpc = (name: string, input: Record<string, unknown>) => new Promise((answer) => calls.push({ name, input, answer }));
-/** The stage sends the load with the write: until then a released tune stays. */
-let loadSent = () => {};
-const stage = pictures({ run: (f) => f(), show: () => {}, release: () => new Promise<void>((done) => (loadSent = done)) });
-const hand = holder();
-let refresh: () => Promise<unknown> = async () => {};
-let edited: (ok: boolean) => void = () => {};
-
-const stubs: Record<string, Record<string, unknown>> = {
-  nsh: { signal, batch, untracked: <T>(f: () => T) => f() },
-  'nsh/i18n': { t: (k: string) => k },
-  scope: { here: () => win, perScope, scoped: signal, scopedComputed: (f: () => unknown) => perScope(f) },
-  api: { rpc, base: () => '', server: () => '', stillInProject: () => () => true },
-  store: { refresh: () => refresh(), tell: () => {}, timelineComposition: () => 'main', playhead: signal(0) },
-  'held-stage': { held: () => hand, picture: (e: PictureEdit) => stage.picture(e) },
-  'timeline-edge-follow': { edgePreview: () => ({ draw() {}, end() {} }) },
-  'error-words': { errorWords: String },
-  'tsx-open': { editTsx: () => new Promise((done) => (edited = done)) },
-  'tsx-sample': { tsxParamAt: () => undefined },
-};
-Object.assign(globalThis, { panelStubs: stubs });
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    const id = name.replace(/^\.\.?\//, '');
-    if (context.parentURL?.includes('/studio/') && Object.hasOwn(stubs, id)) {
-      const src = Object.keys(stubs[id]!).map((k) => `export const ${k} = globalThis.panelStubs[${JSON.stringify(id)}][${JSON.stringify(k)}];`);
-      return { url: 'data:text/javascript,' + encodeURIComponent(src.join('\n')), shortCircuit: true };
-    }
-    if (name.startsWith('.') && context.parentURL?.includes('/studio/')) {
-      const url = new URL(name + '.ts', context.parentURL);
-      if (fs.existsSync(fileURLToPath(url))) return next(url.href, context);
-    }
-    return next(name, context);
-  },
-});
-after(() => hooks.deregister());
-
-// by a path worked out here: these are typed with the window's own project (studio/tsconfig.json), not the tests'
-const load = (name: string) => import(new URL(`../studio/features/${name}.ts`, import.meta.url).href);
-const { loadRows, rows, keyParams, opened } = await load('timeline-rows');
-const { dropMove, holdMove, moveDraft } = await load('held-timing');
-const { dropPicked, holdPicked, keyPicked, keyShift } = await load('held-picked');
-const { keyAdapter, keyDraft } = await load('held-key');
-const { addLayers, holdLayers, layersDrafts } = await load('held-layers');
-const { drafts, putToken } = await load('held-token');
-const { tokenList } = await load('choices');
-const { keyId } = await load('key-pick');
-
-const answer = async (name: string, v: unknown) => {
-  const i = calls.findIndex((c) => c.name === name);
-  assert.ok(i >= 0, `${name} was asked for (waiting: ${calls.map((c) => c.name).join(', ')})`);
-  calls.splice(i, 1)[0]!.answer(v);
-  await turn();
-};
-const rowsAt = (start: number) => ({
-  layout: 'layers',
-  fps: 30,
-  duration: 10,
-  version: 'v' + start,
-  rows: [{ id: 'card', layer: {}, clips: [{ element: 'card', start, end: start + 1 }] }],
-});
-const paramsAt = (start: number, t = 0, v = 1) => ({
-  element: 'card',
-  start,
-  fps: 30,
-  params: [{ name: 'x', prop: 'x', value: v, stops: [{ t, v }] }],
-});
-/** The composition open with the card's row open, as `start` and its keyframe at `t` have it. */
-async function open(start: number, t = 0, v = 1) {
-  paint = () => {};
-  calls.length = 0;
-  opened.set({ card: 'all' });
-  refresh = () => loadRows('main', () => true);
-  const read = refresh();
-  await answer('timeline_rows', rowsAt(start));
-  await answer('element_params', paramsAt(start, t, v));
-  await read;
-}
-/** Every distinct value `read` had at a paint from here on. */
-function watch<T>(read: () => T): T[] {
-  const seen: T[] = [];
-  paint = () => {
-    const v = read();
-    if (seen.at(-1) !== v) seen.push(v);
-  };
-  paint();
-  return seen;
-}
-const near = (n: number) => Math.round(n * 1000) / 1000;
+import {
+  addLayers,
+  answer,
+  asked,
+  calls,
+  cancelMove,
+  clipPress,
+  drafts,
+  dropMove,
+  dropPicked,
+  hand,
+  holdLayers,
+  holdMove,
+  holdPicked,
+  keyAdapter,
+  keyDraft,
+  keyId,
+  keyParams,
+  keyPicked,
+  keyShift,
+  layersDrafts,
+  loadSent,
+  moveDraft,
+  near,
+  onPaint,
+  paintNow,
+  open,
+  paramsAt,
+  putToken,
+  refresh,
+  refuse,
+  rows,
+  rowsAt,
+  tokenList,
+  told,
+  tsxWritten,
+  unmounts,
+  watch,
+} from './panel-rig.ts';
 
 const clipAt = () => near(rows()!.rows[0]!.clips[0]!.start + (moveDraft()?.by ?? 0));
 const drag = { composition: 'main', element: 'card', start: 1, fps: 30, version: 'v1', tracks: false };
@@ -159,6 +81,280 @@ test('a read of the rows overtaken by another does not let the clip go back befo
   await answer('element_params', paramsAt(3));
   await done;
   assert.deepEqual(clip, [3]);
+});
+
+/** Where the clip and its keyframes are drawn. */
+const clipAndKeys = () => `${clipAt()} ${near(keyParams().card!.start + (moveDraft()?.by ?? 0))}`;
+
+test('rows that have the move before its write is answered show it once, with its keyframes', async () => {
+  await open(1);
+  holdMove(drag, { by: 2, track: null, dy: 0 });
+  const seen = watch(clipAndKeys);
+  const done = dropMove(drag);
+  // another's change is heard first: these rows do not have the move, so it stays drawn over them
+  void refresh();
+  await answer('timeline_rows', { ...rowsAt(1), version: 'other' });
+  await answer('element_params', paramsAt(1));
+  assert.notEqual(moveDraft(), null);
+  // then the move itself, heard before its answer
+  void refresh();
+  await answer('timeline_rows', rowsAt(3));
+  await answer('element_params', paramsAt(3));
+  assert.equal(moveDraft(), null);
+  await answer('move_elements', {});
+  loadSent();
+  await answer('timeline_rows', rowsAt(3));
+  await answer('element_params', paramsAt(3));
+  await done;
+  assert.deepEqual(seen, ['3 3']);
+});
+
+// the panel says more of a move than how far: put back, it still does (timeline-panel.tsx)
+const stay = { by: 0, track: null, dy: 0, insert: false, overwrite: true, ripple: false };
+for (const ok of [true, false])
+  test(`a clip taken again and put back ends its first move's drawing when that write is ${ok ? 'answered' : 'refused'}`, async () => {
+    await open(1);
+    holdMove(drag, { by: 2, track: null, dy: 0 });
+    void dropMove(drag);
+    holdMove(drag, { by: 1, track: null, dy: 0 });
+    holdMove(drag, stay);
+    void dropMove(drag);
+    // put back writes nothing: the first move is still on its way
+    assert.equal(clipAndKeys(), '3 3');
+    if (ok) {
+      await answer('move_elements', {});
+      await answer('timeline_rows', rowsAt(3));
+    } else await refuse('move_elements');
+    loadSent();
+    await turn();
+    assert.equal(moveDraft(), null);
+    assert.equal(clipAndKeys(), ok ? '3 3' : '1 1');
+  });
+
+/** The card with no duration written, as a shape just drawn is: its row runs to the film's end wherever it starts. */
+const openEnded = (start: number) => {
+  const r = rowsAt(start);
+  r.rows[0]!.clips[0]!.end = r.duration;
+  return r;
+};
+for (const order of ['answer first', 'rows first', 'values refused'])
+  test(`a clip with no duration keeps its keyframes with it as its move lands (${order})`, async () => {
+    await open(1);
+    rows.set(openEnded(1));
+    holdMove(drag, { by: 2, track: null, dy: 0, insert: false, overwrite: false, ripple: false });
+    const seen = watch(clipAndKeys);
+    const done = dropMove(drag);
+    if (order === 'rows first') {
+      void refresh();
+      await answer('timeline_rows', openEnded(3));
+    }
+    await answer('move_elements', {});
+    await answer('timeline_rows', openEnded(3));
+    // a number typed before the values are read goes on the keyframe under the playhead
+    const a = keyAdapter('main', 'card', 'x', () => 4);
+    hand.hold(a as never, 9);
+    void hand.commit(a.key);
+    assert.equal(asked('set_param').input.t, 1);
+    if (order === 'values refused') await refuse('element_params');
+    assert.deepEqual(seen, ['3 3']);
+    while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(3));
+    loadSent();
+    await done;
+    assert.deepEqual(seen, ['3 3']);
+  });
+
+test('what a moved group holds takes its keyframes along, though it has no duration; what another trims does not', async () => {
+  await open(1);
+  const group = (at: number, version: string) => ({
+    ...rowsAt(1),
+    version,
+    rows: ['box', 'box/in', 'box/in/deep', 'far'].map((id) => ({
+      id,
+      layer: id === 'far' ? {} : { group: id.split('/').slice(0, -1).join('/') || undefined },
+      clips: [{ element: id, start: at, end: 10 }],
+    })),
+  });
+  rows.set(group(1, 'v1'));
+  keyParams.set(Object.fromEntries(['box', 'box/in', 'box/in/deep', 'far'].map((id) => [id, paramsAt(1)])));
+  holdMove({ ...drag, element: 'box' }, { by: 2, track: null, dy: 0 });
+  void dropMove({ ...drag, element: 'box' });
+  void refresh();
+  await answer('timeline_rows', group(3, 'v3'));
+  assert.deepEqual(
+    ['box', 'box/in', 'box/in/deep', 'far'].map((id) => keyParams()[id]!.start),
+    [3, 3, 3, 1],
+  );
+  await refuse('move_elements');
+  // the move is over: what others do with an open end again leaves the keyframes on the clock
+  void refresh();
+  await answer('timeline_rows', group(4, 'v4'));
+  assert.equal(keyParams().box!.start, 3);
+});
+
+test('a clip put on another track shows its keyframes there at once', async () => {
+  await open(1);
+  const tracks = (on: string, start: number) => ({
+    ...rowsAt(1),
+    layout: 'tracks',
+    version: on + start,
+    rows: ['v2', 'v1'].map((id) => ({
+      id,
+      clips: id === on ? [{ element: `${id}/card`, start, end: start + 1, nodes: [{ id: `${id}/card/in`, tag: 'Rect', keyed: true }] }] : [],
+    })),
+  });
+  rows.set(tracks('v1', 1));
+  // it was on that track before, somewhere else
+  keyParams.set({ 'v1/card': paramsAt(1), 'v1/card/in': paramsAt(1), 'v2/card': paramsAt(7) });
+  const d = { ...drag, element: 'v1/card', tracks: true };
+  holdMove(d, { by: 2, track: 'v2', dy: -24, insert: false, overwrite: false, ripple: false });
+  void dropMove(d);
+  await answer('move_elements', {});
+  loadSent();
+  await answer('timeline_rows', tracks('v2', 3));
+  assert.equal(moveDraft(), null);
+  assert.deepEqual([keyParams()['v2/card']?.start, keyParams()['v2/card/in']?.start], [3, 3]);
+});
+
+const other = (id: string) => ({ id, layer: {}, clips: [{ element: id, start: 0, end: 5 }] });
+test('a row added above by another leaves a released clip where it was dropped', async () => {
+  await open(1);
+  holdMove(drag, { by: 2, track: null, dy: 0 });
+  void dropMove(drag);
+  const at = () => near(rows()!.rows.find((r: { id: string }) => r.id === 'card').clips[0].start + (moveDraft()?.by ?? 0));
+  void refresh();
+  await answer('timeline_rows', { ...rowsAt(1), version: 'other', rows: [other('new'), ...rowsAt(1).rows] });
+  assert.equal(at(), 3);
+  await answer('move_elements', {});
+  loadSent();
+  await answer('timeline_rows', { ...rowsAt(3), rows: [other('new'), ...rowsAt(3).rows] });
+  assert.equal(at(), 3);
+  assert.equal(moveDraft(), null);
+});
+
+test('a layer put in another row ends with rows that have it past that row, not with one added above', async () => {
+  await open(1);
+  const card = rowsAt(1).rows[0]!;
+  rows.set({ ...rowsAt(1), rows: [card, other('low')] });
+  holdMove(drag, { by: 0, track: 'low', dy: 24 });
+  void dropMove(drag);
+  void refresh();
+  await answer('timeline_rows', { ...rowsAt(1), version: 'other', rows: [other('new'), card, other('low')] });
+  assert.equal(moveDraft()?.dy, 24);
+  void refresh();
+  await answer('timeline_rows', { ...rowsAt(1), version: 'moved', rows: [other('new'), other('low'), card] });
+  assert.equal(moveDraft(), null);
+  await answer('move_elements', {});
+  loadSent();
+  await answer('timeline_rows', { ...rowsAt(1), version: 'moved', rows: [other('new'), other('low'), card] });
+});
+
+test("another's moves show as they are read, keyframes with them, however often and whatever becomes of the values", async () => {
+  await open(1);
+  for (let start = 2; start <= 6; start++) {
+    void refresh();
+    await answer('timeline_rows', rowsAt(start));
+    assert.equal(clipAndKeys(), `${start} ${start}`);
+    // the values are asked for each time: one read fails, the others are never answered
+    if (start === 3) await refuse('element_params');
+    assert.equal(clipAndKeys(), `${start} ${start}`);
+  }
+});
+
+test("a move of one's own lands though its keyframes' values are never answered, with others' changes coming in", async () => {
+  await open(1);
+  holdMove(drag, { by: 2, track: null, dy: 0 });
+  const seen = watch(clipAndKeys);
+  const done = dropMove(drag);
+  await answer('move_elements', {});
+  await answer('timeline_rows', rowsAt(3));
+  for (let i = 0; i < 5; i++) {
+    void refresh();
+    await answer('timeline_rows', rowsAt(3));
+    assert.equal(moveDraft(), null);
+  }
+  loadSent();
+  void done;
+  assert.deepEqual(seen, ['3 3']);
+});
+
+test('keyframes read ahead of their rows, or of a clip whose rows start elsewhere, are not moved twice', async () => {
+  await open(1);
+  keyParams.set({ card: paramsAt(3) });
+  void refresh();
+  await answer('timeline_rows', rowsAt(3));
+  assert.equal(keyParams().card!.start, 3);
+  // a group with no time of its own: its row starts with what it holds, its values at 0
+  await open(1);
+  keyParams.set({ card: paramsAt(0) });
+  void refresh();
+  await answer('timeline_rows', { ...rowsAt(1), version: 'other' });
+  assert.equal(rows()!.version, 'other');
+  assert.equal(keyParams().card!.start, 0);
+});
+
+test('a head trimmed by another leaves the keyframes where they are on the clock', async () => {
+  await open(1);
+  void refresh();
+  const trimmed = rowsAt(1.5);
+  trimmed.rows[0]!.clips[0]!.end = 2;
+  await answer('timeline_rows', trimmed);
+  assert.equal(keyParams().card!.start, 1);
+});
+
+for (const answered of [false, true])
+  test(`a clip taken again and let go with Escape is drawn moved once (${answered ? 'write answered, rows not read' : 'rows read, write not answered'})`, async () => {
+    await open(1);
+    holdMove(drag, { by: 2, track: null, dy: 0 });
+    void dropMove(drag);
+    if (answered) await answer('move_elements', {});
+    else {
+      void refresh();
+      await answer('timeline_rows', rowsAt(3));
+    }
+    holdMove(drag, { by: 1, track: null, dy: 0 });
+    cancelMove(drag);
+    assert.equal(clipAndKeys(), '3 3');
+    if (!answered) await answer('move_elements', {});
+    loadSent();
+    await turn();
+    // each of the two settles with a read of its own
+    while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(3));
+    assert.equal(clipAndKeys(), '3 3');
+    assert.equal(moveDraft(), null);
+  });
+
+test('a written move undone before the rows are read again ends with them, though they have the clip where it was', async () => {
+  await open(1);
+  holdMove(drag, { by: 2, track: null, dy: 0 });
+  const seen = watch(clipAndKeys);
+  const done = dropMove(drag);
+  await answer('move_elements', {});
+  await answer('timeline_rows', { ...rowsAt(1), version: 'undone' });
+  await answer('element_params', paramsAt(1));
+  assert.deepEqual(seen, ['3 3', '1 1']);
+  loadSent();
+  await done;
+});
+
+test('a clip taken again as its last move lands keeps the new drag, though it is as far', async () => {
+  await open(1);
+  holdMove(drag, { by: 2, track: null, dy: 0 });
+  const done = dropMove(drag);
+  await answer('move_elements', {});
+  const again = { ...drag, version: 'v3' };
+  holdMove(again, { by: 2, track: null, dy: 0 });
+  const held = watch(() => moveDraft()?.by ?? 0);
+  loadSent();
+  await answer('timeline_rows', rowsAt(3));
+  await answer('element_params', paramsAt(3));
+  await done;
+  // the first move is in the rows, the second still under the hand
+  assert.equal(rows()!.rows[0]!.clips[0]!.start, 3);
+  assert.deepEqual(held, [2]);
+  cancelMove(again);
+  loadSent();
+  await turn();
+  assert.equal(clipAndKeys(), '3 3');
 });
 
 test('keyframes let go stay where they were dropped, picked, until the values with them are read', async () => {
@@ -206,8 +402,8 @@ test('an amount dragged onto several layers is not added again once the file has
   const done = addLayers(() => s, 20);
   // the write's answer brings the tree, and the stage loads it after
   s = { ...s, values: s.values.map((v) => ({ ...v, n: 120 })) };
-  paint();
-  edited(true);
+  paintNow();
+  tsxWritten(true);
   await turn();
   loadSent();
   await done;
@@ -216,7 +412,7 @@ test('an amount dragged onto several layers is not added again once the file has
 });
 
 test('a token let go keeps its value until the list has read it back', async () => {
-  paint = () => {};
+  onPaint(() => {});
   calls.length = 0;
   const token = (value: number) => ({ ref: '{gap}', value, type: 'number' });
   tokenList();
@@ -285,3 +481,34 @@ test('a read overtaken by another is done when the newest is', async () => {
   await turn();
   assert.equal(done, true);
 });
+
+for (const how of ['lane drawn anew', 'only pressed', 'panel closed'])
+  test(`a clip taken again is told of only when a new lane ends its second drag (${how})`, async () => {
+    await open(1);
+    told.length = unmounts.length = 0;
+    holdMove(drag, { by: 2, track: null, dy: 0 });
+    const done = dropMove(drag);
+    const press = clipPress({
+      grant() {},
+      move: (by: number) => holdMove(drag, { by, track: null, dy: 0 }),
+      release: () => void dropMove(drag),
+      terminate: () => cancelMove(drag),
+    } as never);
+    press.grant(undefined as never);
+    if (how !== 'only pressed') press.move(1 as never);
+    if (how === 'panel closed') for (const gone of unmounts.splice(0)) gone();
+    await answer('move_elements', {});
+    await answer('timeline_rows', rowsAt(3));
+    // the first move, taken up again as its second drag was given up, reads the rows too
+    if (how === 'panel closed') await answer('timeline_rows', rowsAt(3));
+    await answer('element_params', paramsAt(3));
+    // the row changed, so the lane the hand is on is taken away
+    for (const gone of unmounts.splice(0)) gone();
+    press.release();
+    loadSent();
+    await done;
+    await turn();
+    assert.deepEqual(told, how === 'lane drawn anew' ? ['error.timeline_changed'] : []);
+    assert.equal(calls.filter((c) => c.name === 'move_elements').length, 0);
+    assert.equal(clipAt(), 3);
+  });
