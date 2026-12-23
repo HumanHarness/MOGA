@@ -10,6 +10,7 @@ test/agent-tools.test.ts
 test/analytics.test.ts
 test/app-net.test.ts
 test/apply-look.test.ts
+test/attached-picture.test.ts
 test/ax-issue.test.ts
 test/axis-handles.test.ts
 test/backgrounds.test.ts

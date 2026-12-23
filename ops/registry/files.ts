@@ -2,6 +2,7 @@
 // few MB at a time (upload_part), so the person sees its bytes go in and no request holds a whole video as text, then
 // import_file (upload=<id>) takes the whole file. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
+import { attachedPicture } from '../attached-picture.ts';
 import { cachedFrames } from '../engine-baked.ts';
 import { sourceUses } from './source-uses.ts';
 import os from 'node:os';
@@ -42,6 +43,16 @@ export function takeUpload(id: string, name?: string): Buffer {
   if (!name) throw new Error('name the file sent in parts (name)');
   uploads.delete(id);
   return Buffer.concat(u.parts);
+}
+
+type Sent = { name?: string; data?: string; upload?: string; path?: string; attached?: boolean };
+/** What an import brings in: the bytes of a file sent in parts, and for a picture attached to a message or a note its
+ * smaller copy in place of the file given (ops/attached-picture.ts). */
+export async function takeSent<T extends Sent>(dir: string, given: T): Promise<{ i: T; sent?: Uint8Array }> {
+  const sent = given.upload ? takeUpload(given.upload, given.name) : undefined;
+  const small = given.attached ? await attachedPicture(dir, given, sent) : null;
+  if (!small) return { i: given, sent };
+  return { i: { ...given, name: small.name, path: undefined, data: undefined, upload: small.name }, sent: small.bytes };
 }
 
 export const FILE_OPERATIONS: Operation[] = [

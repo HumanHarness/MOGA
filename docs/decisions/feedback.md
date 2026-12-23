@@ -319,6 +319,15 @@ words on hover (prompt_preview). A field added without either fails the check (_
 Enforced by: `nodePaths` and `nodesAttr` in `core/feedback-targets.ts`, `tsxPointed` in `agent/tsx-pointed.ts`,
 `quoteSelection` in `studio/features/said-moment.ts`; `test/pointing-words.test.ts`, `test/chat-tsx.test.ts`.
 
+<a id="attached-pictures"></a>
+
+A picture added to a message or a note is there to be looked at, so it is kept small (_added 2026-12-23_, #1787): a PNG,
+BMP or TIFF becomes WebP, with every pixel of a screen or a drawing and at quality 90 for a photo, told apart by how
+many bits a pixel patches of it take losslessly. Its colour profile goes along. What WebP cannot hold and the kinds that
+are small already stay as they came, and so do a picture past an 8K screen's pixels, one the memory pool has no room for
+at that moment (docs/decisions/resources.md), and anything imported for use in a video. Enforced by: `import_file`'s
+`attached` and `ops/attached-picture.ts`; `test/attached-picture.test.ts`.
+
 <a id="quote-chips"></a>
 
 A quoted moment is a group of chips over the words of the composer, one for each thing it is about: when, each element
