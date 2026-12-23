@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { lanes } from '../core/tsx-tracks.ts';
+import { valueOf } from '../core/tsx-values.ts';
 import { transcriptPath } from '../core/transcript.ts';
 import { idOf } from '../ops/media-ids.ts';
 import { project } from './tsx-cut-project.ts';
@@ -82,4 +83,72 @@ test('two people talking at once get a track each, the second above the first', 
   assert.equal(r.tracks.length, 2);
   const y = [...p.read().matchAll(/id="caption[^"]*"[^>]*?\sy=\{([\d.]+)\}/g)].map((m) => Number(m[1]));
   assert.ok(new Set(y).size === 2, String(y));
+});
+
+/** The film with a subtitle file of `name` in its media. */
+function subtitled(name: string, text: string) {
+  const p = spoken();
+  const file = path.join(p.dir, 'media', name);
+  fs.writeFileSync(file, text);
+  const lines = (track = 'captions') => {
+    const t = parseTsx(p.read());
+    const els = t.root[0]!.children.find((c) => c.id === track)!.children;
+    return lanes(t)
+      .find((l) => l.id === track)!
+      .clips.map((c) => [(valueOf(els.find((e) => e.id === c.id)!.attrs.text!) as { text: string }).text, c.from / 30, c.to / 30]);
+  };
+  return { ...p, lines };
+}
+
+const SRT = '1\n00:00:00,500 --> 00:00:01,500\nOne "two"\n\n2\n00:00:03,000 --> 00:00:04,000\n<i>Three</i>\nfour\n';
+
+test('a subtitle file is placed as written, from the time asked, and its words read back as written', async () => {
+  const p = subtitled('talk.srt', SRT);
+  const r = await p.run('add_captions', { subtitles: 'media/talk.srt', at: 2 });
+  assert.equal(r.format, 'srt');
+  assert.deepEqual(p.lines(), [
+    ['One "two"', 2.5, 3.5],
+    ['Three\nfour', 5, 6],
+  ]);
+  assert.ok(
+    r.left_out.some((w: string) => /italic/.test(w)),
+    'the italic taken out is said',
+  );
+});
+
+test("a subtitle file of a recording follows the recording's cut", async () => {
+  const p = subtitled('talk.srt', SRT);
+  // the second line (3 to 4 s of the file) is cut out of the voice, the first stays where it was
+  await p.run('cut', { clip: 'talk', ranges: [{ from: 2.5, to: 4.5 }] });
+  await p.run('add_captions', { subtitles: 'media/talk.srt', from: 'voice' });
+  assert.deepEqual(p.lines(), [['One "two"', 0.5, 1.5]]);
+});
+
+test("an ASS file's lines over each other get a track each, and its look is said not to be read", async () => {
+  const ass =
+    '[Script Info]\nScriptType: v4.00+\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n' +
+    'Dialogue: 0,0:00:01.00,0:00:03.00,Shout,A,0,0,0,,{\\pos(10,10)}Run\nDialogue: 0,0:00:02.00,0:00:04.00,Default,B,0,0,0,,Wait for me\n';
+  const p = subtitled('talk.ass', ass);
+  const r = await p.run('add_captions', { subtitles: 'media/talk.ass' });
+  assert.equal(r.tracks.length, 2);
+  assert.ok(r.left_out.some((w: string) => /look .* was not read/.test(w)));
+});
+
+test('a captions track written out as SRT reads back the same', async () => {
+  const p = subtitled('talk.srt', SRT);
+  await p.run('add_captions', { subtitles: 'media/talk.srt' });
+  const r = await p.run('export_captions', { track: 'captions' });
+  assert.equal(r.lines, 2);
+  fs.copyFileSync(path.join(p.dir, r.out), path.join(p.dir, 'media', 'again.srt'));
+  const before = p.read();
+  await p.run('add_captions', { subtitles: 'media/again.srt', into: 'captions' });
+  assert.equal(p.read(), before);
+});
+
+test('a file that is not subtitles is refused, and the composition stays as it was', async () => {
+  const p = subtitled('talk.srt', SRT);
+  const before = p.read();
+  await assert.rejects(p.run('add_captions', { subtitles: 'media/talk.mp4' }), /not a subtitle file/);
+  await assert.rejects(p.run('add_captions', { subtitles: 'media/talk.srt', at: 1, from: 'voice' }), /give one or the other/);
+  assert.equal(p.read(), before);
 });

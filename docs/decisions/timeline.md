@@ -23,6 +23,20 @@ Feedback from the timeline (phase 2), effects (phase 3) and a diff view of chang
 Both nest either way: a composition element is one clip on a track or one row. A double press opens it
 ([studio §20](studio.md#only-compositions-open)).
 
+<a id="boundary"></a>
+**What stays in a layer composition** (_#1889, 2026-12-22_). A clip on a track keeps every element property a layer
+has (place, scale, turn, opacity, crop, rate, volume, blend, keys). A camera and a grade do not belong on a track: a
+track composition is cut in fixed 2D, so they go in a layer composition nested on a track. The Studio and the
+operations refuse to add them there (`add_camera`, `add_null`, `add_adjustment`), and the compiler warns on one already
+written (`track/compositing`, [TSX format](tsx-format.md#tracks)) and still draws it, so a project written before this
+rule keeps its picture. Shared depth spaces, `card`, `on` and `groups` were JSON features; the TSX format has none of
+them in any composition (`unknown-prop`). A layer composition nested on a track is one clip with a flat picture; a
+track composition nested in a layer composition is one layer.
+
+Why a warning, not an error: an error would leave a composition that already has one blank until someone moves it, and
+the warning names the fix. If a camera on a track ever needs to be refused outright, the step is a migration that nests
+it in a layer composition, then the warning becomes an error.
+
 ### Tracks hold anything
 
 <a id="any-track"></a>
