@@ -6,7 +6,7 @@ Target branch: `feature/wgpu`. Issue: https://github.com/HumanHarness/MOGA/issue
 
 **Goal.** Frames the native preview has drawn go to disk when they no longer fit in GPU memory, and come back ahead of the playhead, so a long or heavy composition is not redrawn on each play. The bar for merging: no worse than the base in any phase, and clearly better in at least one.
 
-**State.** The remote head is `42aadda33`. The newer `0491cc09f`, with trunk merged in, is not on the remote yet: it waits for the full pre-push check.
+**State.** Pushed at `0491cc09f404834af542859c419744a403c9c6cd`, with trunk `b4c898dec` merged in. The full pre-push check passed; `test/render-media.test.ts` and `test/media-want.test.ts` failed at first and passed when the check ran them again. It now conflicts with trunk in `studio/ext/moga-native/src/stage.rs`, since https://github.com/HumanHarness/MOGA/pull/2415 was merged.
 
 **It missed the bar and must not be merged as it is.** Six full rounds, three ways in turn, base `4c2d0b6da`, a synthetic player test. Skipped frames of 240, median (range), heavy picture:
 
@@ -44,7 +44,7 @@ It fails on two points: the first play skips about 7 frames more, and the second
 
 **Goal.** The native preview keeps a whole frame with `<Html>` pages only when every page answered for exactly that frame, input and file version. Late or failing pages neither stop playback nor get saved as final. This is F1, F2, F7 and part of F24 in `docs/decisions/frame-supply.md`.
 
-**State.** Not on the remote yet: it waits for the full pre-push check on the push machine. The commit is `e06b857e3`. It compiles. There is no pull request.
+**State.** Not on the remote yet. `e06b857e3` compiles but fails the full check: it moved the frame number in the page's frame marks from red to green, and the web side in `runtime/engine-pages.ts` still reads red, so `<Html>` layers that take this path on the web cannot be drawn. The fix is being tested. There is no pull request.
 
 **What is verified.** At `e06b857e3`: 53 native preview tests pass, 3 skipped, `pages::tests` included; 365 engine tests pass and 3 fail on the author's Mac. All 3 concern fonts, and the checkout there had no front-end dependencies, which probably explains them; the same tests passed on Linux before the last trunk merge. On an earlier commit, several copies of one page shared one browser: a four-card export opened 1 instead of 92 and took 55 ms a frame instead of 172 (one run each).
 

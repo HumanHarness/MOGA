@@ -153,7 +153,7 @@ while True:
 
 **https://github.com/HumanHarness/MOGA/issues/2396 Background ffmpeg starves.**
 
-- State: open. The first version, with its conflicts with `feature/wgpu` solved, waits for the full pre-push check on a Linux machine.
+- State: open. The first version is not on the remote yet: type checking failed at `ops/power-throttling.ts` line 21, where the hand-written `Ffi` type does not match Node's own. That is being fixed.
 - What it does: background ffmpeg runs below normal priority with Windows' power throttling off, through one helper shared with the speech process.
 - Measured on single commands: ffprobe median 32.57 s today, 0.38 s with that setting. The 4 s 720p encode went from 30.23 s to 1.30 s.
 - Next: the Windows checks listed in the issue. None has been done on the new code.

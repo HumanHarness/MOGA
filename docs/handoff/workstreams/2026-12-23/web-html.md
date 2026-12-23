@@ -8,7 +8,7 @@ Target branch: `feature/wgpu`. https://github.com/HumanHarness/MOGA/pull/2418 (t
 
 **This has to be merged before the web version is released.**
 
-**State.** Pushed at `ff755d7f37b6a77338afb7f0484d10e41e53d263`, draft https://github.com/HumanHarness/MOGA/pull/2475. The full pre-push check passed with nothing skipped: 3,878 tests, 0 failures. **Do not merge that head:** CI showed that it stops the desktop preview from loading. The fix, `781054983`, waits for its checks and push. Nobody has reviewed it independently yet.
+**State.** Pushed at `7810549832e14422f0c92dcaf69144adc351e648`, draft https://github.com/HumanHarness/MOGA/pull/2475. The full pre-push check passed: 3,879 tests, 0 failures. **Do not merge the earlier head `ff755d7f3`:** it stops the desktop preview from loading. CI is green at the new head. Nobody has reviewed it independently yet.
 
 **Where the code is.** `runtime/engine-pages.ts` (opens pages, asks for frames), `runtime/page-document.ts` (what runs beside the page and draws it), `runtime/page-files.ts` (reads the files a page names), `runtime/engine-serve.ts` and `runtime/engine-page-frames.ts` (hand frames to the engine, keep them), `web/src/engine-draw.ts` (stills and exports). Behaviour for authors: `docs/web-page-capture.md`, "What a page can use".
 
