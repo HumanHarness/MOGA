@@ -62,9 +62,10 @@ export async function covers(
   const key = keyerOf(project, tg, theme);
   const dir = coversDir(outDir);
   const store = coverStore(dir, outDir, project.dir);
-  // older covers could contain another composition's pixels after two renderers shared a scratch file: cover-v2
+  // older covers could contain another composition's pixels after two renderers shared a scratch file (cover-v2),
+  // or lack a layer adjusted before its Displace (cover-v3)
   // a view is part of the name, so a cover drawn through one is never shown for another (or for none)
-  const names = frames.map((frame) => fingerprint(['cover-v2', tg.lang ?? '', key(frame), ...(view ? ['view', view] : [])]));
+  const names = frames.map((frame) => fingerprint(['cover-v3', tg.lang ?? '', key(frame), ...(view ? ['view', view] : [])]));
   const whole = (name: string) => `${name}.png`;
   const sized = (name: string) => `${name}@${width}.webp`;
   const wanted = (name: string) => (width ? sized(name) : whole(name));

@@ -13,6 +13,7 @@ export { Space } from './space.ts';
 export { Tally } from './tally.ts';
 // the chunk ledger's shards: the Durable Object class wrangler.jsonc binds as LEDGERS
 export { Ledger } from './ledger.ts';
+import { recoverOrgs } from './org-recovery.ts';
 import { reconcile } from './space.ts';
 import { carryAll } from './carry-over.ts';
 import { sweep } from './projects.ts';
@@ -45,5 +46,5 @@ export default {
   // chunk ledger's sweep, projects.ts sweep). A deletion that stopped half way is
   // carried on by its room's alarm, what a room let go by its space's alarm
   scheduled: (_: unknown, env: Env, ctx: Parameters<typeof worker.fetch>[2]) =>
-    ctx.waitUntil(Promise.all([carryAll(sealed(env)).then(() => sweep(sealed(env))), reconcile(sealed(env))])),
+    ctx.waitUntil(Promise.all([carryAll(sealed(env)).then(() => sweep(sealed(env))), reconcile(sealed(env)), recoverOrgs(env)])),
 };
