@@ -17,7 +17,8 @@
 //             Studio plays them: pictures each track shows per second (mean and worst track), how many frames behind
 //             the clock a shown picture is (p95), and the CPU cores the browser and the stage server keep busy
 // On Windows a probe beside the measurements finds the moments when the whole machine stopped (bench-stalls.ts). Their
-// time is taken out of the numbers and said; a measurement that was stopped for too much of its time is refused.
+// time is taken out of the numbers and said. A measurement that was stopped for too much of its time is refused, and so
+// is one beside which other programs kept too many cores busy: they slow playback and the start of every process.
 // What counts as worse (and the slack noisy machines get) is in scripts/baseline.ts; accuracy has no slack.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -31,7 +32,7 @@ import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { accept, baselineOf, commit, compare, machine, print, type Metrics } from './baseline.ts';
 import { observePlayback, playbackMetrics } from './bench-playback.ts';
-import { now, overlaps, stallProbe, withoutStalls, type Span } from './bench-stalls.ts';
+import { busySeconds, MOST_ELSEWHERE, now, overlaps, stallProbe, withoutStalls, type Span } from './bench-stalls.ts';
 
 process.env.MOGA_FILE_MANAGER = 'off';
 const windows = process.platform === 'win32' ? await import('./bench-windows.ts') : undefined;
@@ -48,19 +49,39 @@ fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) 
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
-/** What was stopped for too long to say anything, and what was taken out of the rest. */
+/** The measurements that say too little about MOGA, and what was taken out of the rest. */
 const refused: string[] = [];
 const removed: { measurement: string; stalledSeconds: number; ofSeconds: number; stalls: number }[] = [];
-/** The stalls of the machine within a measurement, and its seconds without them. */
-async function stalled(key: string, span: Span) {
-  const stalls = ((await probe?.stalls()) ?? []).filter((s) => overlaps(s, span));
-  const left = withoutStalls(span, stalls);
-  if (stalls.length) {
-    const of = (span.to - span.from) / 1000;
-    removed.push({ measurement: key, stalledSeconds: +left.stalled.toFixed(2), ofSeconds: +of.toFixed(2), stalls: stalls.length });
-    if (left.refused) refused.push(`${key}: the machine was stopped for ${left.stalled.toFixed(1)} of ${of.toFixed(1)} s`);
-  }
-  return { ...left, stalls };
+/** The cores other programs kept busy during each measurement. */
+const elsewhere: Record<string, number> = {};
+/** Starts a measurement on a machine that others use too: on Windows its end says when the whole machine stopped, its
+ * seconds without that, and whether to refuse it, for the stops or for what other programs used. `usage` is MOGA's own
+ * use so far. */
+function measuring(key: string) {
+  const from = now();
+  const usage = windows?.windowsUsage(probe?.pid);
+  const busy = busySeconds();
+  // often enough to count children that start and end meanwhile
+  const timer = usage && setInterval(usage, 250);
+  return {
+    usage,
+    stop: () => clearInterval(timer),
+    async end() {
+      clearInterval(timer);
+      const span = { from, to: now() };
+      const of = (span.to - span.from) / 1000;
+      const own = usage?.();
+      const others = own ? Math.max(0, busySeconds() - busy - own.seconds) / of : 0;
+      const stalls = ((await probe?.stalls()) ?? []).filter((s) => overlaps(s, span));
+      const left = withoutStalls(span, stalls);
+      if (stalls.length) removed.push({ measurement: key, stalledSeconds: +left.stalled.toFixed(2), ofSeconds: +of.toFixed(2), stalls: stalls.length });
+      if (own) elsewhere[key] = +others.toFixed(2);
+      const crowded = others > os.cpus().length * MOST_ELSEWHERE;
+      if (left.refused) refused.push(`${key}: the machine was stopped for ${left.stalled.toFixed(1)} of ${of.toFixed(1)} s`);
+      else if (crowded) refused.push(`${key}: other programs kept ${others.toFixed(1)} of ${os.cpus().length} cores busy`);
+      return { ...left, stalls, own, refused: left.refused || crowded };
+    },
+  };
 }
 /** The milliseconds of each step, without the steps the machine stopped in. */
 const steady = (steps: { at: number; ms: number }[], stalls: Span[]) =>
@@ -89,7 +110,8 @@ async function sampled<T>(key: string, work: () => Promise<T>): Promise<{ value:
     const own = rows.filter(([pid]) => mine.has(pid));
     return { rss: own.reduce((s, r) => s + r[2], 0) / 1024, cpu: own.reduce((s, r) => s + r[3], 0) };
   };
-  const usage = windows?.windowsUsage(probe?.pid);
+  const measured = measuring(key);
+  const { usage } = measured;
   let peak = 0;
   const cpus: number[] = [];
   const timer = setInterval(() => {
@@ -101,11 +123,9 @@ async function sampled<T>(key: string, work: () => Promise<T>): Promise<{ value:
     peak = Math.max(peak, s.rss);
     cpus.push(s.cpu);
   }, 250);
-  const from = now();
   try {
     const value = await work();
-    const { seconds, refused } = await stalled(key, { from, to: now() });
-    const end = usage?.();
+    const { seconds, refused, own: end } = await measured.end();
     return {
       value,
       refused,
@@ -115,6 +135,7 @@ async function sampled<T>(key: string, work: () => Promise<T>): Promise<{ value:
     };
   } finally {
     clearInterval(timer);
+    measured.stop();
   }
 }
 
@@ -233,7 +254,7 @@ try {
     await cdp.send('Performance.enable');
     const before = await cdp.send('Performance.getMetrics');
     // 240 positions there and back, one per painted frame, as a two-second drag at 120 Hz
-    const from = now();
+    const measured = measuring(`scrub.${name}`);
     const steps = await page.evaluate(async () => {
       const w = window as any;
       const out: { at: number; ms: number }[] = [];
@@ -247,7 +268,7 @@ try {
       }
       return out;
     });
-    const { stalls, refused: no } = await stalled(`scrub.${name}`, { from, to: now() });
+    const { stalls, refused: no } = await measured.end();
     if (no) continue;
     const ms = steady(steps, stalls);
     const after = await cdp.send('Performance.getMetrics');
@@ -313,10 +334,10 @@ async function edits(browser: import('playwright').Browser) {
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Performance.enable');
       const before = await cdp.send('Performance.getMetrics');
-      const from = now();
+      const measured = measuring(`edit.${example}`);
       const loads: { at: number; ms: number }[] = [];
       for (let k = 1; k <= LOADS; k++) loads.push(await load(k));
-      const { stalls, refused: no } = await stalled(`edit.${example}`, { from, to: now() });
+      const { stalls, refused: no } = await measured.end();
       if (no) continue;
       const ms = steady(loads, stalls);
       await cdp.send('HeapProfiler.collectGarbage');
@@ -405,15 +426,13 @@ async function playback(browser: import('playwright').Browser, port: number) {
       await page.waitForFunction(() => typeof (window as any).TOTAL === 'number', null, { timeout: 300000 });
       // the stills for the first frame of each clip are made on first use: done before the clock starts, as on opening
       await page.evaluate(() => (window as any).renderFrame(0));
-      const from = now();
-      const usage = windows?.windowsUsage(probe?.pid);
-      const before = usage ? 0 : cpuOf(process.pid);
-      const sample = usage && setInterval(usage, 250);
+      const measured = measuring(key);
+      const before = windows ? 0 : cpuOf(process.pid);
       const playbackRun = page.evaluate(observePlayback, { secs: SECONDS, fps: f.fps });
-      const r = await playbackRun.finally(() => clearInterval(sample));
+      const r = await playbackRun.finally(measured.stop);
       // The Windows snapshots also span the decoder warmup before the playback clock starts.
-      const { seconds, stalls, refused: no } = await stalled(key, { from, to: now() });
-      const cores = usage ? usage().seconds / seconds : (cpuOf(process.pid) - before) / r.wall;
+      const { seconds, stalls, own, refused: no } = await measured.end();
+      const cores = own ? own.seconds / seconds : (cpuOf(process.pid) - before) / r.wall;
       await page.close();
       console.log(key, 'frames shown per track', r.shown);
       if (no) continue;
@@ -476,7 +495,7 @@ const report = {
   baseline: prior ? { at: prior.at, commit: prior.commit } : null,
   rows,
   regressions,
-  stalls: { removed, refused },
+  beside: { removed, elsewhere, refused },
 };
 fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
 
@@ -488,7 +507,7 @@ for (const a of accuracy) console.log(`✗ ${a}`);
 for (const r of removed) console.log(`${r.measurement}: ${r.stalledSeconds} of ${r.ofSeconds} s taken out, the machine was stopped (${r.stalls} times)`);
 if (refused.length) {
   for (const r of refused) console.log(`✗ ${r}`);
-  console.log('refused: the machine was stopped for too much of the time to say anything (measure again)');
+  console.log('refused: this says too little about MOGA (close other programs and measure again)');
   process.exitCode = 1;
 } else if (update || !prior) {
   if (accuracy.length) {
