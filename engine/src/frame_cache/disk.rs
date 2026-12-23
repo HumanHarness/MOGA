@@ -171,13 +171,16 @@ pub(crate) struct Timed {
     pub exact: bool,
 }
 
-/// Waits for the GPU to finish a frame drawn. None when it does not in the time a readback gets.
+/// Waits for the GPU to finish a frame drawn. None when it does not in the time a readback gets, or its device is lost.
 fn time(d: &Drawn) -> Option<Timed> {
     let wait = |timeout| {
-        d.device.poll(wgpu::PollType::Wait {
-            submission_index: d.submitted.clone(),
-            timeout: Some(timeout),
-        })
+        crate::gpu::poll(
+            &d.device,
+            wgpu::PollType::Wait {
+                submission_index: d.submitted.clone(),
+                timeout: Some(timeout),
+            },
+        )
     };
     let done = wait(Duration::ZERO).is_ok();
     if !done {
@@ -214,16 +217,20 @@ struct Sample {
 }
 
 impl Sample {
-    /// Copies `px` in and waits for the GPU, as showing the frame would. How long it took, None when the GPU hangs.
+    /// Copies `px` in and waits for the GPU, as showing the frame would. How long it took, None when the GPU hangs or
+    /// its device is lost.
     /// The GPU ends what it was given before first: a heavy frame being drawn is no part of what a read costs.
     fn land(&self, device: &wgpu::Device, px: &Pixels) -> Option<Duration> {
         let finish = || {
-            device
-                .poll(wgpu::PollType::Wait {
+            crate::gpu::wait(
+                device,
+                &self.queue,
+                wgpu::PollType::Wait {
                     submission_index: self.queue.submit([]),
                     timeout: Some(Duration::from_secs(5)),
-                })
-                .ok()
+                },
+            )
+            .ok()
         };
         finish()?;
         let start = Instant::now();
@@ -1266,4 +1273,32 @@ fn destroyed_device_does_not_confirm_a_pending_map() {
         });
     gpu.device.destroy();
     assert!(encode(&mut write, Duration::from_secs(5)).is_none());
+}
+
+#[test]
+fn a_lost_device_says_nothing_of_what_a_read_costs() {
+    let gpu = super::tests::renderer();
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: 2,
+            height: 2,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let sample = Sample {
+        queue: gpu.queue.clone(),
+        texture,
+    };
+    let pixels = Pixels::new(&gpu.device, &[0; 16], 2, 2).unwrap();
+    assert!(sample.land(&gpu.device, &pixels).is_some());
+    gpu.device.destroy();
+    assert!(sample.land(&gpu.device, &pixels).is_none());
 }
