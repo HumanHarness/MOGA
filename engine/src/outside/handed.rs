@@ -249,29 +249,84 @@ impl Handed {
         std::mem::take(&mut self.wanted)
     }
 
+    /// The pages a frame not drawn yet will want, from its `jobs`: what [`Handed::take_wanted`] says once a renderer
+    /// draws it, for a host whose renderer is still being made.
+    pub fn wants(&self, jobs: &[crate::OutsideJob], mode: super::Mode) -> Vec<Wanted> {
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        jobs.iter()
+            .map(|job| {
+                let n = seen.entry(job.src.as_str()).or_insert(0);
+                let key = format!("{}#{}", job.src, n);
+                *n += 1;
+                let request = Request {
+                    src: &job.src,
+                    t: job.t,
+                    fps: job.fps,
+                    css: job.css,
+                    scale: job.scale,
+                    params: &job.params,
+                    duration: job.duration,
+                    mode,
+                };
+                let come = self.held.get(&key).is_some_and(|h| {
+                    [h.width, h.height] == job.size && h.frame == frame_of(job.t, job.fps)
+                });
+                self.wanting(key, &request, job.size, !come)
+            })
+            .collect()
+    }
+
+    /// The page `key` as it is wanted for `request`.
+    fn wanting(
+        &self,
+        key: String,
+        request: &Request,
+        [width, height]: [u32; 2],
+        owed: bool,
+    ) -> Wanted {
+        let folder = self.folder_of(request.src);
+        let names = folder.map_or_else(Vec::new, |folder| {
+            let export = request.mode == super::Mode::Export;
+            let own = super::frame_name(request, folder, export);
+            if export || self.preview_pages {
+                vec![own]
+            } else {
+                vec![super::frame_name(request, folder, true), own]
+            }
+        });
+        Wanted {
+            key,
+            src: request.src.to_owned(),
+            t: request.t,
+            frame: frame_of(request.t, request.fps),
+            fps: request.fps,
+            css: request.css,
+            scale: request.scale,
+            width,
+            height,
+            params: request.params.to_vec(),
+            duration: request.duration,
+            state: super::page_state(request),
+            names,
+            folder: folder.map(|f| format!("{f:032x}")),
+            owed,
+        }
+    }
+
     /// The page frames `jobs` (one drawn frame's pages) would want, each in the requested mode and named
     /// as it is kept, for a host that bakes them ahead of being shown. Pages not kept (an http(s) src, or a folder not hashed yet) are left out. Keys are as a drawing gives
     /// them (`src#n`); nothing is held or wanted by this.
     pub fn to_bake(&self, jobs: &[crate::OutsideJob], export: bool) -> Vec<Wanted> {
-        self.plan(jobs, export, true)
-    }
-
-    /// Native preview plans the actual local times, including trims and repeated placements.
-    /// The page server resolves the folder version before it can certify a reply.
-    pub fn preview(jobs: &[crate::OutsideJob]) -> Vec<Wanted> {
-        Self::default().plan(jobs, false, false)
-    }
-
-    /// `hashed`: only pages kept, whose folders are known.
-    fn plan(&self, jobs: &[crate::OutsideJob], export: bool, hashed: bool) -> Vec<Wanted> {
         let mut seen: HashMap<&str, usize> = HashMap::new();
         let mut out = Vec::new();
         for job in jobs {
             let n = seen.entry(job.src.as_str()).or_insert(0);
             let key = format!("{}#{}", job.src, n);
             *n += 1;
-            let folder = self.folders.get(&job.src);
-            if hashed && (folder.is_none() || !super::kept(&job.src)) {
+            let Some(&folder) = self.folders.get(&job.src) else {
+                continue;
+            };
+            if !super::kept(&job.src) {
                 continue;
             }
             let request = super::Request {
@@ -303,14 +358,18 @@ impl Handed {
                 params: job.params.clone(),
                 duration: job.duration,
                 state: super::page_state(&request),
-                names: folder
-                    .map(|f| vec![super::frame_name(&request, *f, export)])
-                    .unwrap_or_default(),
-                folder: folder.map(|f| format!("{f:032x}")),
+                names: vec![super::frame_name(&request, folder, export)],
+                folder: Some(format!("{folder:032x}")),
                 owed: true,
             });
         }
         out
+    }
+    /// Native preview plans the actual local times, including trims and repeated placements.
+    /// The page server resolves the folder version before it can certify a reply.
+    pub fn preview(jobs: &[crate::OutsideJob]) -> Vec<Wanted> {
+        let budget = std::time::Duration::ZERO;
+        Self::default().wants(jobs, super::Mode::Preview { budget })
     }
 }
 
@@ -369,19 +428,6 @@ impl OutsideRenderer for HandedRenderer {
         } else {
             request
         };
-        let folder = h.folder_of(request.src);
-        let names = match folder {
-            Some(folder) => {
-                let export = request.mode == super::Mode::Export;
-                let own = super::frame_name(request, folder, export);
-                if export || h.preview_pages {
-                    vec![own]
-                } else {
-                    vec![super::frame_name(request, folder, true), own]
-                }
-            }
-            _ => vec![],
-        };
         // the first page of a frame: what the frame before wanted is gone (a host that did not take it missed it)
         if h.seen.is_empty() {
             h.wanted.clear();
@@ -439,23 +485,8 @@ impl OutsideRenderer for HandedRenderer {
             // none yet, or one of another size (the element was resized): the texture keeps what it has
             _ => Got::Stale,
         };
-        h.wanted.push(Wanted {
-            key,
-            src: request.src.to_owned(),
-            t: request.t,
-            frame,
-            fps: request.fps,
-            css: request.css,
-            scale: request.scale,
-            width,
-            height,
-            params: request.params.to_vec(),
-            duration: request.duration,
-            state: super::page_state(request),
-            names,
-            folder: folder.map(|f| format!("{f:032x}")),
-            owed: got != Got::Fresh,
-        });
+        let wanted = h.wanting(key, request, [width, height], got != Got::Fresh);
+        h.wanted.push(wanted);
         Ok(got)
     }
 

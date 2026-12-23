@@ -34,7 +34,7 @@
       "execute": ["tar", "/bin/zsh", "/bin/bash", "/usr/bin/swift", "powershell"]
     },
     "fs": {
-      "read": ["${dataDir}"],
+      "read": ["${dataDir}", "${homeDir}/.moga/serve"],
       "write": ["${dataDir}"]
     }
   },

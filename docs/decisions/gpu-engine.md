@@ -554,6 +554,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     after each frame it draws with pages, one request at a time on a thread of its own, the next frame's pages while
     playing, the owed ones again (at most 100 times) while still. What comes is handed into its session (`outside`) and
     the frame drawn again. A frame with pages is not kept in its frame cache, since the page server keeps their frames.
+    On D3D12, whose shaders are compiled at every start, the first frame's pages are asked for and its clips opened
+    while the renderer is still being made on a thread of its own (`gpu::Making`); `loaded` is told once it can draw.
     A page the server cannot draw, or the server itself failing, is told as the engine page tells it (`unplayable`).
     The page server paints in software on Linux and Windows, so `<Html>` pages show on a machine with no GPU too.
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
