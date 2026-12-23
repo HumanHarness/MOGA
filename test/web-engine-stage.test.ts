@@ -148,6 +148,26 @@ test("the engine's page in a frame of no origin loads a composition through the 
   assert.ok(isYellow(at(320, 180)), `the card is drawn at the middle: ${at(320, 180)}`);
   const [r2, , b2] = at(10, 10);
   assert.ok(b2! > r2!, `the background is drawn at the corner: ${at(10, 10)}`);
+  // At a quarter of its resolution the canvas has a quarter of the pixels each way, and the picture stays where it is.
+  const stageFrame = page.frames().find((f) => f !== page.mainFrame())!;
+  const canvasWidth = () => stageFrame.evaluate(() => (document.getElementById('stage') as HTMLCanvasElement).width);
+  const atScale = async (previewScale: number, seq: number) => {
+    await page.evaluate(
+      ([previewScale, seq]) => {
+        const stage = globalThis as unknown as { post(m: object): void };
+        stage.post({ type: 'view', x: 0, y: 0, width: 640, height: 360, viewportWidth: 640, viewportHeight: 360 });
+        stage.post({ type: 'load', tsx: 'compositions/card.tsx', theme: 'light', previewScale, seq });
+      },
+      [previewScale, seq],
+    );
+    for (let i = 0; i < 100 && (await canvasWidth()) !== 640 * previewScale; i++) await page.waitForTimeout(100);
+    assert.equal(await canvasWidth(), 640 * previewScale);
+    for (let i = 0; i < 50 && !(await yellow(460, 180)); i++) await page.waitForTimeout(100);
+    const drawn = await pixels();
+    assert.ok(isYellow(drawn(460, 180)) && !isYellow(drawn(480, 180)), `the card ends where it did at ${previewScale}`);
+  };
+  await atScale(0.25, 2);
+  await atScale(1, 3);
   // The toolbar can open with just bounds. The handles need the engine's quad, anchor and parent space.
   await page.evaluate(() => {
     const stage = globalThis as unknown as { post(m: object): void };
@@ -156,7 +176,9 @@ test("the engine's page in a frame of no origin loads a composition through the 
   await page.waitForFunction(() => (globalThis as { followed?: { box: { x: number } }[] }).followed?.[0]?.box.x === 170);
   // Even properties absent from the source can be changed in memory. Clearing or replacing a tune
   // restores its other properties without asking for the source again.
-  const sources = heard.filter((h) => h.startsWith('fetch api/engine-source')).length;
+  const sources = (await page.evaluate(() => (globalThis as unknown as { heard: string[] }).heard)).filter((h) =>
+    h.startsWith('fetch api/engine-source'),
+  ).length;
   await page.evaluate(() => {
     const stage = globalThis as unknown as { post(m: object): void };
     for (let i = 1; i <= 12; i++) stage.post({ type: 'tune', tune: { card: { scaleX: 1 + i / 12 } } });

@@ -224,6 +224,8 @@ gives them.
 
 ### F15. Quality is in one cache's names and not the other's
 
+- **Closed** by #2407: a whole frame's name says it is a preview's. The motion blur level is not in it because the engine
+  does not read that setting (#2533).
 - Evidence (direct): a page frame's name has the CSS size, the scale and export or preview
   (`engine/src/outside/mod.rs:114,126`); a preview looks for an export's frame first and then its own
   (`engine/src/outside/handed.rs:258-262`), and an export for its own only. A whole frame's name on disk has width,
@@ -241,6 +243,7 @@ gives them.
 
 ### F23. The picked preview resolution does not reach the engine
 
+- **Closed** by #2407: the native and web stages draw, keep and bake at the picked share of the composition's pixels.
 - Evidence (direct): `studio/features/preview-quality.ts` and `core/bake-scale.ts` give five steps from full to a
   sixteenth; `studio/features/preview-stage.ts:639,670` sends `previewScale` to the older runtime
   (`runtime/code.ts`, `runtime/host.ts`, `runtime/runtime.ts`); a search of `runtime/engine-*`, `engine/src` and
