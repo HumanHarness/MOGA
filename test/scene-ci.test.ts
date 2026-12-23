@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { parallelChecks, testGroups, runChecks, type CheckLane } from '../scripts/check-plan.ts';
 import { testFiles } from '../scripts/tests.ts';
 import { PROJECTS, reached } from '../scripts/scene-ci.ts';
-import { reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
+import { formalGroups, reachesFormal, reaches, reachesCef, reachesCi, reachesEngine, reachesUi, SKIP } from '../scripts/changes.ts';
 
 test('scene CI renders the example projects a change can reach: its own, none, or all of them', () => {
   assert.deepEqual(reached(['examples/tobs/compositions/teaser.json', 'examples/depth/moga.json']), ['tobs', 'depth']);
@@ -171,6 +171,18 @@ test('pre-push runs every fast and render file once with either worker plan', ()
 test('the full CI matrix queues the longest models first without adding them to unrelated changes', () => {
   assert.deepEqual(reachesFormal(null).slice(0, 2), ['sync', 'timeline-tracks']);
   assert.deepEqual(reachesFormal(['docs/guide.md']), []);
+});
+
+test('the models a change reaches share a few runners, each model on exactly one', () => {
+  const every = reachesFormal(null).filter((m) => m !== 'sync');
+  for (const models of [every, every.slice(0, 7), ['media-ids'], ['bake-cache'], ['camera', 'bake-cache'], []]) {
+    const groups = formalGroups(models);
+    assert.deepEqual(groups.flatMap((g) => g.models.split(' ')).sort(), [...models].sort());
+    assert.equal(new Set(groups.map((g) => g.name)).size, groups.length);
+    // the only one whose runner gets a browser
+    assert.ok(groups.every((g) => (g.name === 'bake-cache') === g.models.split(' ').includes('bake-cache')));
+  }
+  assert.ok(formalGroups(every).length * 5 < every.length);
 });
 
 test('CI checks the cache strip when its samples, storage or display change', () => {

@@ -39,7 +39,7 @@ test('CI checks out the signed installer before using it, preserving native and 
     assert.equal(step.run?.trim(), 'sh scripts/ci-apt.sh --no-install-recommends ' + list);
     assert.equal(
       step.if,
-      name === 'formal' ? "${{ matrix.model == 'bake-cache' }}" : ['engine-build', 'engine-test'].includes(name) ? "matrix.target == 'native'" : undefined,
+      name === 'formal' ? "${{ matrix.group.name == 'bake-cache' }}" : ['engine-build', 'engine-test'].includes(name) ? "matrix.target == 'native'" : undefined,
     );
   }
 });
