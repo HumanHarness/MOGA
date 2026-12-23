@@ -206,9 +206,14 @@ test/hub-counts.test.ts
 test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
 test/hub-org-billing.test.ts
+test/hub-org-earlier.test.ts
 test/hub-org-ending.test.ts
+test/hub-org-give.test.ts
 test/hub-org-hand.test.ts
+test/hub-org-money.test.ts
+test/hub-org-owed.test.ts
 test/hub-org-paging.test.ts
+test/hub-org-plan-change.test.ts
 test/hub-orgs.test.ts
 test/hub-plans.test.ts
 test/hub-project-limit.test.ts
@@ -333,10 +338,12 @@ test/org-life.test.ts
 test/org-rpc.test.ts
 test/packages.test.ts
 test/page-bake.test.ts
+test/page-edit.test.ts
 test/page-frames.test.ts
 test/pages-relay.test.ts
 test/panel-events.test.ts
 test/panel-handoff.test.ts
+test/panel-landings.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
 test/params.test.ts
@@ -463,6 +470,7 @@ test/timeline-land.test.ts
 test/timeline-move.test.ts
 test/timeline-new-track.test.ts
 test/timeline-paste.test.ts
+test/timeline-press.test.ts
 test/timeline-slip.test.ts
 test/timeline-snap.test.ts
 test/timeline-split.test.ts
@@ -535,6 +543,7 @@ test/turn-stretches.test.ts
 test/uat-deploy.test.ts
 test/ui-nodes-model.test.ts
 test/ui-perf-machine.test.ts
+test/ui-perf-opened.test.ts
 test/undo.test.ts
 test/usage.test.ts
 test/used-in.test.ts
@@ -552,6 +561,7 @@ test/web-buffer-utf8.test.ts
 test/web-crypto.test.ts
 test/web-handles.test.ts
 test/web-local-copy.test.ts
+test/web-opfs-baked.test.ts
 test/web-resample.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts

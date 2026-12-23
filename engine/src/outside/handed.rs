@@ -70,6 +70,9 @@ pub struct Wanted {
     /// folder the host has not hashed yet ([`Handed::folder`]).
     #[serde(default)]
     pub names: Vec<String>,
+    /// the hash of the page's folder those names were made with, 32 hex: what the host's page must have been read from
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// no frame for this `t` has been handed in yet: the engine showed the page's last one (or nothing). An export
     /// or a read back waits for every page owed, as it waits for a clip's frames; a preview goes on.
     pub owed: bool,
@@ -78,6 +81,8 @@ pub struct Wanted {
 /// The frames handed in, and the pages wanted by the frame drawn last.
 #[derive(Default)]
 pub struct Handed {
+    /// Web preview has its own page state and cache, including readbacks for the preview bake.
+    pub preview_pages: bool,
     held: HashMap<String, Held>,
     wanted: Vec<Wanted>,
     /// how many pages of each src the frame being drawn has asked for so far
@@ -133,9 +138,24 @@ impl Handed {
     }
 
     /// The hash of the folder of the page `src` (by [`super::folder_hash`]), as the host read its files: from now on
-    /// its frames are wanted with the names they are kept under.
-    pub fn folder(&mut self, src: &str, hash: u128) {
-        self.folders.insert(src.to_owned(), hash);
+    /// its frames are wanted with the names they are kept under. None: it has none now (the page is gone, or what was
+    /// handed in came from other files). The frames of a page whose files changed are let go, so they are owed again.
+    pub fn folder(&mut self, src: &str, hash: Option<u128>) {
+        let was = match hash {
+            Some(h) => self.folders.insert(src.to_owned(), h),
+            None => self.folders.remove(src),
+        };
+        if hash.is_none() || was.is_some_and(|w| Some(w) != hash) {
+            self.held
+                .retain(|k, _| k.rsplit_once('#').is_none_or(|(s, _)| s != src));
+        }
+    }
+
+    /// The folder hash of the page `src`, for a page whose frames may be kept.
+    pub fn folder_of(&self, src: &str) -> Option<u128> {
+        super::kept(src)
+            .then(|| self.folders.get(src).copied())
+            .flatten()
     }
 
     /// Whether the host has told the folder hash of the page `src` ([`Handed::folder`]).
@@ -163,11 +183,10 @@ impl Handed {
         std::mem::take(&mut self.wanted)
     }
 
-    /// The page frames `jobs` (one drawn frame's pages) would want, each as an export asks for it and named as it is
-    /// kept, for a host that bakes them ahead of being shown: a preview takes an export's frame, so one bake serves
-    /// both. Pages not kept (an http(s) src, or a folder not hashed yet) are left out. Keys are as a drawing gives
+    /// The page frames `jobs` (one drawn frame's pages) would want, each in the requested mode and named
+    /// as it is kept, for a host that bakes them ahead of being shown. Pages not kept (an http(s) src, or a folder not hashed yet) are left out. Keys are as a drawing gives
     /// them (`src#n`); nothing is held or wanted by this.
-    pub fn to_bake(&self, jobs: &[crate::OutsideJob]) -> Vec<Wanted> {
+    pub fn to_bake(&self, jobs: &[crate::OutsideJob], export: bool) -> Vec<Wanted> {
         let mut seen: HashMap<&str, usize> = HashMap::new();
         let mut out = Vec::new();
         for job in jobs {
@@ -188,7 +207,13 @@ impl Handed {
                 scale: job.scale,
                 params: &job.params,
                 duration: job.duration,
-                mode: super::Mode::Export,
+                mode: if export {
+                    super::Mode::Export
+                } else {
+                    super::Mode::Preview {
+                        budget: std::time::Duration::ZERO,
+                    }
+                },
             };
             out.push(Wanted {
                 key,
@@ -203,7 +228,8 @@ impl Handed {
                 params: job.params.clone(),
                 duration: job.duration,
                 state: super::page_state(&request),
-                names: vec![super::frame_name(&request, folder, true)],
+                names: vec![super::frame_name(&request, folder, export)],
+                folder: Some(format!("{folder:032x}")),
                 owed: true,
             });
         }
@@ -252,11 +278,24 @@ impl OutsideRenderer for HandedRenderer {
         target: &wgpu::Texture,
     ) -> Result<Got, String> {
         let mut h = self.0.borrow_mut();
-        let names = match h.folders.get(request.src) {
-            Some(&folder) if super::kept(request.src) => {
+        let preview;
+        let request = if h.preview_pages {
+            preview = Request {
+                mode: super::Mode::Preview {
+                    budget: std::time::Duration::ZERO,
+                },
+                ..request.clone()
+            };
+            &preview
+        } else {
+            request
+        };
+        let folder = h.folder_of(request.src);
+        let names = match folder {
+            Some(folder) => {
                 let export = request.mode == super::Mode::Export;
                 let own = super::frame_name(request, folder, export);
-                if export {
+                if export || h.preview_pages {
                     vec![own]
                 } else {
                     vec![super::frame_name(request, folder, true), own]
@@ -335,6 +374,7 @@ impl OutsideRenderer for HandedRenderer {
             duration: request.duration,
             state: super::page_state(request),
             names,
+            folder: folder.map(|f| format!("{f:032x}")),
             owed: got != Got::Fresh,
         });
         Ok(got)

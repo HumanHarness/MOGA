@@ -1922,7 +1922,13 @@ impl GpuRenderer for Stage {
                     && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
-                refused = whole && !cache.holds(key);
+                if let Some(why) = gpu.refused_frame() {
+                    // too much for one of the GPU's tables: nothing was drawn or kept, and the stage says why; it is
+                    // not a frame that found no room, so the fill does not wait for memory
+                    events.push(("error", json!({ "message": why })));
+                } else {
+                    refused = whole && !cache.holds(key);
+                }
                 Some(prims)
             }
         };

@@ -11,7 +11,9 @@ import { LiveSync, writes, type Agreed, type MediaMover } from '../ops/live-sync
 import { registry } from '../ops/registry.ts';
 import { projectSource, syncedNow, syncedBytes } from '../ops/sync-kinds.ts';
 import { listStyles } from '../ops/taste.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const files = { 'moga.json': { name: 'Sources', format: '2.0' } };
 const style = 'styles/field/STYLE.md';

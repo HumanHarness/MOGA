@@ -26,7 +26,7 @@ const MARGIN: f64 = 3.0;
 const KEYS_AROUND: usize = 2;
 
 /// Raise when what a fingerprint covers changes, so no fingerprint from before matches one taken after.
-const VERSION: &str = "moga-changed-5";
+const VERSION: &str = "moga-changed-6";
 
 /// A composition's fingerprint ([`Fingerprint::of`]).
 #[derive(Clone, Debug, Default)]
