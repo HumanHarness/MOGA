@@ -506,6 +506,16 @@ queued behind, how much is written down, or why it failed with a way to go on. T
 agent started shows there too. A later tool of the same kind (one pass over a file, with an end, that may fail) takes
 this shape: a job of the runner, a line in the library, an entry in the file's menu.
 
+**What is said is found as moments (#2436).** Each line of a transcript, each line of a subtitle file and each caption a
+composition shows is a search hit of its own (search kind `said`, `ops/search-said.ts`), named by its file or its
+composition's track and its seconds, so a search names the moment and not only the file. The Studio's search lists
+them under 说的话: each card shows the frame on screen then (a transcribed video's own frame, a caption's composition
+then), its file and time; the highlighted one shows the lines before and after it and, for a transcript's line, each
+composition clip that plays it (a press opens it there), 没有合成用到这一句 when none does, and the compositions that
+could not be read to say. Enter opens a caption in its composition at that moment and a transcribed file in its tab at
+that second. A subtitle file's line has no tab of its own: placed on a timeline (`add_captions`) its lines are found
+again as that composition's captions.
+
 The model is SenseVoice-Small (FunAudioLLM, 2024-07-17, int8 ONNX, 239 MB) with Silero VAD v5 to find speech. On 40
 FLEURS sentences per language it heard zh 8.9 % CER, ja 8.0 %, en 6.6 % WER at about a thirtieth of real time on 4 CPU
 cores in native sherpa-onnx, ahead of Whisper small on all three and of Whisper turbo on Chinese at a tenth of its cost (#1860). Nothing
