@@ -63,6 +63,11 @@ let pageErrors: string[] = [];
 const missing = new Set<string>();
 const without = () => (missing.size ? { missing: [...missing].sort() } : {});
 function heard(e: PlayEvent) {
+  // the work it was on fails with the reason, and the next opens another
+  if (e.moga === 'lost') {
+    engine = null;
+    facesAdded.clear();
+  }
   if (e.moga !== 'unplayable') return;
   if (e.missing) for (const file of e.missing) missing.add(file);
   else unplayable.push(e);

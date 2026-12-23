@@ -107,6 +107,12 @@ A transcription is such work (_added 2026-12-23_; `web/src/speech-job.ts`). It r
 up to four workers read its segments, each with the model loaded (about 1 GiB), within a heavy job's share of the cores
 and a quarter of the memory. On 4 cores, 507 s of speech took 103 s with one and 55 s with three, with as many words.
 
+**When the browser takes the graphics device away** (_added 2026-12-23_, #2205): its GPU process ended or the driver was
+reset. The engine says so once and draws nothing more. A stage page that had drawn starts again, and the Studio loads what
+it shows; one that never drew fails its load with the reason, so a composition that takes the device down does not start
+the page over for good. Chromium gives a page no device after a second loss within minutes: the preview then says so.
+`formal/stage-lost` checks this.
+
 ## 3. TSX in the browser: one Rust format crate, Wasm everywhere TypeScript runs
 
 <a id="tsx"></a>
