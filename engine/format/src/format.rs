@@ -2083,8 +2083,9 @@ pub struct Memo(
     /// its steady key, when it draws the same at every time it is drawn (`steady`)
     std::sync::OnceLock<Option<u128>>,
     /// An `<Emitter>`'s births so far under a keyed `rate`: how many were born by each step of its own time
-    /// (`particle_limit::Births`), grown as later times are asked for
-    std::sync::Mutex<Arc<Vec<f64>>>,
+    /// (`particle_limit::Births`), grown as later times are asked for; one table for a rate of the time alone, one
+    /// for each copy and unit a rate reading `i` or a unit is read in
+    std::sync::Mutex<HashMap<[u64; 3], Arc<Vec<f64>>>>,
 );
 
 /// A name's bit in `Memo`'s sketch of an element's prop names.
@@ -3309,6 +3310,17 @@ impl PartialEq for Program {
 impl Program {
     /// Whether it reads nothing but the time (and its own keys and eases): its value at a time is the same wherever it
     /// is read, in every copy of a `<Repeat>`, every unit of a split text, and whatever is laid out around it.
+    /// Whether what it reads besides the time is only where it is read: a copy's or a unit's index and count
+    /// (`At::i`, `At::unit`), not a parameter or anything laid out, so its value at a time is the same wherever those
+    /// are the same.
+    pub(crate) fn reads_only_time_and_place(&self) -> bool {
+        !(self.uses_arg || self.reads_layout)
+            && !self
+                .code
+                .iter()
+                .any(|i| matches!(i, Inst::Size(..) | Inst::Measure(..) | Inst::Span(..)))
+    }
+
     pub(crate) fn reads_only_time(&self) -> bool {
         !(self.uses_arg || self.uses_i || self.uses_u || self.reads_layout)
             && !self.code.iter().any(|i| {
@@ -4653,7 +4665,7 @@ const GLOW: &[Spec] = &[
 /// particles born and sent out (`seed` an integer, not keyed; `rate` births a second, keyed or not: births follow
 /// its running total, `particle_limit::Births`)
 const EMITTER: &[Spec] = &[
-    p("rate", Type::Number, true, Some((0.0, 10000.0))),
+    p("rate", Type::Number, true, Some((0.0, 100_000.0))),
     p("seed", Type::Number, false, None),
     p("x", Type::Number, true, None),
     p("y", Type::Number, true, None),
@@ -15420,7 +15432,7 @@ pub struct Particle {
 }
 
 /// Keep the newest candidates before testing each lifetime at birth.
-const PARTICLES: usize = 10_000;
+const PARTICLES: usize = 100_000;
 
 /// The particles an `<Emitter>`, or a `<Solver>` over one, has living at `t`, oldest first. Each is born at
 /// n / rate and sent from the emitter's place at its birth; a solver's gravity and drag are worked out exactly
@@ -15444,7 +15456,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
     let births = &window.births;
     let seed = window.seed;
     let rand = |n, k| particle_forces::draw(seed, n, k);
-    let forces = particle_forces::Forces::new(points, t, gravity, drag);
+    let forces = particle_forces::Forces::new(points, gravity, drag, seed);
     let mut launches = Vec::new();
     // with a path, each is born on its area or its edge as the path is at that birth
     let from = emitter.children.first().map(|shape| {
@@ -15536,9 +15548,7 @@ pub fn particles(points: &Node, t: At, paths: &PathCache) -> Vec<Particle> {
         );
     }
     if let Some(forces) = forces {
-        for (p, launch) in out.iter_mut().zip(launches) {
-            forces.apply(p, launch, seed, births, &history);
-        }
+        forces.apply(points, t, &mut out, &launches, births, &history);
     }
     out
 }
@@ -15669,6 +15679,15 @@ mod wind {
             let initial = self.states[(start - self.origin) as usize];
             let now = self.states[(end - self.origin) as usize];
             now.x - initial.x - initial.v * carry(drag, (end - start) as f64 / HZ as f64)
+        }
+
+        /// Each step's displacement and velocity, folded into one word, from its first step.
+        pub(super) fn samples(&self) -> (i64, Vec<u64>) {
+            let states = self
+                .states
+                .iter()
+                .map(|s| super::key_of(&[s.x.to_bits(), s.v.to_bits()]));
+            (self.origin, states.collect())
         }
     }
 

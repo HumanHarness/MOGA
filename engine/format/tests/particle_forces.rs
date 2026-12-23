@@ -223,7 +223,7 @@ fn alignment_trails_and_life_scale_use_the_forced_particle() {
 
 #[test]
 fn varied_life_extends_the_candidate_window_and_warns_only_for_living_births() {
-    let spray = source("lifeVariance={0.5}", "").replace("rate={60}", "rate={4000}");
+    let spray = source("lifeVariance={0.5}", "").replace("rate={60}", "rate={40000}");
     let c = film(&spray);
     let limits = |n| c.particle_limits(std::iter::once(n));
     // The first birth with seed 7 lives just over two seconds, less than 2.5.
@@ -233,4 +233,89 @@ fn varied_life_extends_the_candidate_window_and_warns_only_for_living_births() {
     assert!(limits(90).iter().any(|(_, s)| s.contains("truncated")));
     let plain = film(&spray.replace("lifeVariance={0.5}", "lifeVariance={0}"));
     assert!(plain.particle_limits(0..180).is_empty());
+}
+
+/// Particles at `t` worked out on a thread that has drawn nothing: a seek with no kept flights.
+fn cold(src: &str, t: f64) -> Vec<Particle> {
+    let src = src.to_owned();
+    std::thread::spawn(move || sample(&film(&src), t))
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn playing_through_resumes_each_flight_and_matches_a_cold_seek_bit_for_bit() {
+    let forces = [
+        "turbulence={180}",
+        "turbulence={180} drag={0.4} gravity={60}",
+        "turbulence={[{at:0,value:0},{at:1,value:240},{at:3,value:30}]} drag={0.4}",
+        "turbulence={t => 120 + 60 * Math.sin(t * 3)}",
+        "turbulence={180} attractor={{x:60,y:-30,strength:90}} wind={t => t < 0.5 ? 40 : -20}",
+    ];
+    for force in forces {
+        let src = source("speedVariance={0.5} lifeVariance={0.4}", force)
+            .replace("spread={0}", "spread={20}")
+            .replace("rate={60}", "rate={73}");
+        let comp = film(&src);
+        // forward at 30 fps, then back, then a jump ahead
+        let mut times: Vec<f64> = (0..90).map(|f| f as f64 / 30.).collect();
+        times.extend([2.1, 1.4, 0.3, 2.9, 2.95]);
+        for t in times {
+            assert_eq!(sample(&comp, t), cold(&src, t), "{force} at {t}");
+        }
+    }
+}
+
+#[test]
+fn a_keyed_turbulence_bends_a_flight_only_from_when_it_changes() {
+    let src = |turbulence: &str| {
+        source("", &format!("turbulence={turbulence}")).replace("rate={60}", "rate={0.5}")
+    };
+    // nothing until 1 s, then strong: the first particle's first second flies straight
+    let late = src("{[{at:0,value:0},{at:1,value:0},{at:\"31f\",value:300}]}");
+    let straight = sample(
+        &film(&source("", "").replace("rate={60}", "rate={0.5}")),
+        0.9,
+    )[0];
+    assert_eq!(cold(&late, 0.9)[0], straight);
+    // at 1.5 s it has been pushed, but only by what it felt after 1 s: the same as a flight that
+    // only met the turbulence once the key was reached
+    let at = cold(&late, 1.5)[0];
+    assert_ne!((at.x, at.y), (100. + 150., 0.));
+    let steady = cold(&src("{300}"), 1.5)[0];
+    assert_ne!((at.x, at.y), (steady.x, steady.y));
+}
+
+/// Drawn at 2.5 s, then at 1.5 s, then with `turbulence` changed after 1.5 s and drawn at 2.5 s again: every flight
+/// comes out as a cold seek of the changed film integrates it. The flights born after 1.5 s were kept from the
+/// first drawing, against the old keys; going back must not leave them to be resumed once the keys change.
+#[test]
+fn a_key_changed_after_a_seek_back_bends_every_flight_as_a_cold_seek_does() {
+    for extra in [
+        "",
+        "wind={t => t < 0.5 ? 40 : -20}",
+        "attractor={{x:60,y:-30,strength:90}}",
+    ] {
+        let src = |late: f64| {
+            source(
+                "speedVariance={0.5} lifeVariance={0.4}",
+                &format!(
+                    "turbulence={{[{{at:0,value:120}},{{at:1.5,value:120}},{{at:3,value:{late}}}]}} {extra}"
+                ),
+            )
+            .replace("spread={0}", "spread={20}")
+            // living past 2.5 s, so the oldest flight is the same one at 1.5 s and at 2.5 s
+            .replace("life={2}", "life={4}")
+        };
+        let (before, after) = (src(120.), src(400.));
+        let warm = std::thread::spawn(move || {
+            let comp = film(&before);
+            sample(&comp, 2.5);
+            sample(&comp, 1.5);
+            sample(&film(&after), 2.5)
+        })
+        .join()
+        .unwrap();
+        assert_eq!(warm, cold(&src(400.), 2.5), "{extra}");
+    }
 }
