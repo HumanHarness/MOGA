@@ -420,7 +420,10 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     budget. Under pressure the farthest go first and the next frame's stays. A seek, an edit or another project drops
     them all. An answer that lacks a page is asked for again at once, as a page loads and draws only while it is
     asked. A frame is drawn without a page that is late, and is then not kept. A page that names no version (it
-    reads the network or the clock) is asked for one frame ahead.
+    reads the network or the clock) is asked for one frame ahead. A page whose folder is still being hashed at the
+    load (a large video beside it) is drawn and not kept; the hash is asked for again until it comes, and frames are
+    kept from then on, each only under the files the page server read. At rest, a frame gone from memory is looked for
+    on disk before its pages are drawn again.
 - **The first experiment, on the Mac (2026-12-13; M2 Pro, 1920×1080):**
   - **Setup.** CEF 158 (Chromium 158), windowless, with shared textures and external begin-frames. A shim makes
     `requestAnimationFrame`, `performance.now`, `Date` and `Math.random` virtual, and each begin-frame advances exactly
