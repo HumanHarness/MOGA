@@ -53,7 +53,7 @@ library.add_files:
   pt: 'Adicionar arquivos…'
 library.add_folder_ref:
   en: 'Add a folder reference (codebase)…'
-  zh: '添加文件夹引用（代码仓库）…'
+  zh: '添加文件夹引用（代码库）…'
   zh-Hant: '新增資料夾引用（程式碼庫）…'
   ja: 'フォルダー参照を追加（コード）…'
   ko: '폴더 참조 추가(코드)…'
@@ -91,16 +91,6 @@ library.drop_body:
   de: 'Dateien werden kopiert, ein Ordner bleibt verknüpft, wo er ist.'
   fr: 'Les fichiers sont copiés ; un dossier est lié là où il est.'
   pt: 'Os arquivos são copiados; uma pasta fica vinculada onde está.'
-library.add_code_hint:
-  en: 'Add a codebase: a source folder or a Git repository'
-  zh: '添加代码库：源码文件夹或 Git 仓库'
-  zh-Hant: '新增程式碼庫：原始碼資料夾或 Git 儲存庫'
-  ja: 'コードベースを追加：ソースフォルダまたは Git リポジトリ'
-  ko: '코드베이스 추가: 소스 폴더 또는 Git 저장소'
-  es: 'Añadir código: una carpeta de código o un repositorio Git'
-  de: 'Codebasis hinzufügen: ein Quellordner oder ein Git-Repository'
-  fr: 'Ajouter du code : un dossier source ou un dépôt Git'
-  pt: 'Adicionar código: uma pasta de código ou um repositório Git'
 library.back_to_top:
   en: "Back to the project's top level"
   zh: '回到项目顶层'
@@ -131,16 +121,6 @@ library.cite_n:
   de: 'Diese %{n} im Chat zitieren'
   fr: 'Citer ces %{n} dans le chat'
   pt: 'Citar estes %{n} no chat'
-library.cloning:
-  en: 'Cloning %{url}…'
-  zh: '正在克隆 %{url}…'
-  zh-Hant: '正在克隆 %{url}…'
-  ja: '%{url} をクローン中…'
-  ko: '%{url} 복제 중…'
-  es: 'Clonando %{url}…'
-  de: '%{url} wird geklont…'
-  fr: 'Clonage de %{url}…'
-  pt: 'Clonando %{url}…'
 library.code_source:
   en: 'Codebase'
   zh: '代码库'
@@ -152,15 +132,15 @@ library.code_source:
   fr: 'Code'
   pt: 'Código'
 library.code_source_placeholder:
-  en: 'Source folder path or Git repository URL'
-  zh: '源码文件夹路径或 Git 仓库地址'
-  zh-Hant: '原始碼資料夾路徑或 Git 儲存庫地址'
-  ja: 'ソースフォルダのパスまたは Git リポジトリの URL'
-  ko: '소스 폴더 경로 또는 Git 저장소 URL'
-  es: 'Ruta de la carpeta o URL del repositorio Git'
-  de: 'Pfad zum Quellordner oder Git-Repository-URL'
-  fr: 'Chemin du dossier source ou URL du dépôt Git'
-  pt: 'Caminho da pasta ou URL do repositório Git'
+  en: 'Source folder path'
+  zh: '源码文件夹路径'
+  zh-Hant: '原始碼資料夾路徑'
+  ja: 'ソースフォルダのパス'
+  ko: '소스 폴더 경로'
+  es: 'Ruta de la carpeta de código'
+  de: 'Pfad zum Quellordner'
+  fr: 'Chemin du dossier source'
+  pt: 'Caminho da pasta de código'
 library.codebase_linked:
   en: 'Linked the codebase %{name} (%{n} files); @ a file name in the chat to quote it'
   zh: '链接了代码库 %{name}（%{n} 个文件），在对话里 @ 文件名就能引用'
@@ -1011,16 +991,6 @@ library.new_folder:
   de: 'Neuer Ordner'
   fr: 'Nouveau dossier'
   pt: 'Nova pasta'
-library.not_a_repository:
-  en: "%{url} is a web page, not a Git repository. Paste a repository's address, or one ending in .git"
-  zh: '%{url} 是网页，不是 Git 仓库。请粘贴仓库地址，或以 .git 结尾的地址'
-  zh-Hant: '%{url} 是網頁，不是 Git 儲存庫。請貼上儲存庫地址，或以 .git 結尾的地址'
-  ja: '%{url} は Web ページで、Git リポジトリではありません。リポジトリのアドレスか、.git で終わるアドレスを貼り付けてください'
-  ko: '%{url}은(는) 웹페이지이며 Git 저장소가 아닙니다. 저장소 주소나 .git으로 끝나는 주소를 붙여 넣으세요'
-  es: '%{url} es una página web, no un repositorio Git. Pega la dirección de un repositorio o una que termine en .git'
-  de: '%{url} ist eine Webseite, kein Git-Repository. Füg die Adresse eines Repositorys ein oder eine, die auf .git endet'
-  fr: "%{url} est une page web, pas un dépôt Git. Collez l'adresse d'un dépôt, ou une adresse qui finit par .git"
-  pt: '%{url} é uma página web, não um repositório Git. Cole o endereço de um repositório ou um que termine em .git'
 library.open:
   en: 'Open %{kind} %{title}'
   zh: '打开%{kind} %{title}'

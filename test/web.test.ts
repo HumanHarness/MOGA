@@ -127,12 +127,9 @@ test('what a tab cannot run names real operations, fields and values, and the we
   assert.equal(webTool('render', ops.get('render')!.input), null);
   assert.equal(webTool('export_html', ops.get('export_html')!.input), null);
   assert.match(webRefusal('export_html', {})!, /person's to do in the Studio/);
-  const link = webTool('link_codebase', ops.get('link_codebase')!.input)!;
-  assert.ok(!('url' in link.properties) && 'path' in link.properties);
   const search = JSON.stringify(webTool('search', ops.get('search')!.input));
   assert.ok(!search.includes('"computer_file"') && search.includes('"composition"'));
   assert.match(webRefusal('preview', {})!, /not available in MOGA's web version: .*look with from\/to/);
-  assert.match(webRefusal('link_codebase', { url: 'https://github.com/a/b' })!, /link_codebase with url .*git/);
   assert.match(webRefusal('search', { kind: ['computer_file'] })!, /search with kind computer_file/);
   assert.equal(webRefusal('search', { kind: 'composition' }), undefined);
   assert.equal(webRefusal('look', { t: [1, 2] }), undefined);

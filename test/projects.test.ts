@@ -479,7 +479,7 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       await seedMentionSources(other.project.dir, folder);
       const code = { name: 'fixture-code', path: folder, files: 1, components: 1, styles: 0, tokens: [] };
       assert.deepEqual(await (await requestOperation(scoped, 'link_codebase', { path: folder })).json(), { ok: true, result: code });
-      for (const [op, error] of [['link_codebase', 'give the folder']]) {
+      for (const [op, error] of [['link_codebase', "required property 'path'"]]) {
         const res = await fetch(scoped + '/api/ops/' + op, { method: 'POST' });
         const reply = await res.json();
         assert.ok(res.status === 400 && !reply.ok && reply.ref && reply.error.includes(error));
