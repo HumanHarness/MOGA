@@ -81,6 +81,8 @@ export type TurnInput = {
    * a chat ask from another device asks its room that the ask's lease holds and its sender may still edit
    * (sync.md#chats); any other turn has none. */
   gate?: Gate;
+  /** The agent's own file tool wrote this file (as the tool named it): recorded as this turn's. */
+  wrote?: (path: string) => Promise<void>;
   /** Root compositions affected by a file, including imports and rule edits. */
   affected?: (file: string) => string[];
   /** The compile errors of a TSX composition a file tool just wrote, as lines to act on; '' when it compiles or the

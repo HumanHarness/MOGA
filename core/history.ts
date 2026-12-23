@@ -34,9 +34,69 @@ export type Commit = {
   broken?: string[];
   /** Changed outside MOGA while no `moga serve` was running. */
   down?: true;
+  /** The outside agents connected to the project when it was changed outside MOGA: a fact, not its author. */
+  beside?: { session: string; client?: string }[];
+  /** A line of the log only: these files of that commit, recorded as made outside, were this author's, who said so
+   * after (ops/history-names.ts). Read, the commit is shown as theirs, or in two where it named some of its files. */
+  names?: { commit: string; files: string[] };
 };
 
 export type ListedCommit = Omit<Commit, 'tree'>;
 
 /** A picture in an ordered Studio comparison. A branch always names a retained version. Only a working composition can be 'now'. */
 export type ComparisonSource = { composition: string; branch?: string; version: string; title?: string };
+
+/** The log with its names (Commit.names) put on the commits they are about. A commit named whole is its author's; one named in part
+ * becomes two, one after the other: what nobody named, as made outside, then what the author named. */
+export function named(lines: Commit[]): Commit[] {
+  const names = new Map<string, Commit[]>();
+  for (const n of lines) if (n.names) names.set(n.names.commit, [...(names.get(n.names.commit) ?? []), n]);
+  if (!names.size) return lines;
+  const out: Commit[] = [];
+  // a commit split in two ends in its last part: what grew from it grew from that
+  const ends = new Map<string, string>();
+  for (const line of lines) {
+    if (line.names) continue;
+    let c = line.parent && ends.has(line.parent) ? { ...line, parent: ends.get(line.parent)! } : line;
+    const mine: Commit[] = [];
+    for (const n of names.get(c.id) ?? []) {
+      if (c.op !== 'outside') break;
+      const files = new Set(n.names!.files);
+      const part = c.changes.filter((x) => files.has(x.path));
+      const rest = c.changes.filter((x) => !files.has(x.path));
+      if (!part.length) continue;
+      const as = { author: n.author, op: n.op, message: n.message, feedback: n.feedback, basis: n.basis, beside: undefined };
+      if (!rest.length) {
+        c = { ...c, ...as };
+        break;
+      }
+      const tree = { ...c.tree };
+      for (const x of part) {
+        if (x.before) tree[x.path] = x.before;
+        else delete tree[x.path];
+      }
+      const broken = (list: Commit['changes']) => {
+        const b = c.broken?.filter((f) => list.some((x) => x.path === f));
+        return b?.length ? { broken: b } : { broken: undefined };
+      };
+      // each later name goes before the ones already taken out: what is left is always first
+      if (mine[0]) mine[0] = { ...mine[0], parent: n.id };
+      mine.unshift({ ...c, ...as, id: n.id, parent: c.id, changes: part, ...broken(part) });
+      c = { ...c, changes: rest, tree, ...broken(rest) };
+    }
+    out.push(c, ...mine);
+    if (mine.length) ends.set(c.id, mine.at(-1)!.id);
+  }
+  return out;
+}
+
+/** The files whose last version in these commits does not parse (Commit.broken), each with that version's hash. */
+export function brokenIn(list: Commit[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const c of list)
+    for (const x of c.changes) {
+      if (x.after && c.broken?.includes(x.path)) out.set(x.path, x.after);
+      else out.delete(x.path);
+    }
+  return out;
+}

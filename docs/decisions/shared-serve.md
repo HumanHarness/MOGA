@@ -25,7 +25,7 @@ Read in source at `621b8a58f` (`feature/wgpu`); nothing was run.
 | Studio's own chats                               | start each agent with the stdio `moga mcp`, never the address above                                                                                                                                                                                                                                  | `agent/engines.ts:48-58`                                                                          |
 | One change at a time                             | a lock folder in the project, `history/lock`, across processes; a write is made beside the file and renamed over it                                                                                                                                                                                  | `ops/history.ts:296-335`, `ops/history-lock.ts`, `ops/write-atomic.ts`                            |
 | A file changed without MOGA, **seen three ways** | (1) the preview: a folder watch that exists only while a Studio is connected, plus on a Mac a two-second look at the compositions; (2) live sync: the files' stamps every three seconds, only for a project in a room; (3) the history: at the next operation, whatever differs from the last commit | `server/http.ts:452-512`, `:62-68`; `ops/live-stamps.ts`; `ops/history.ts:369-379`, `:497-501`    |
-| Whose change it was                              | an outside agent's next MCP call takes **everything** changed since the last commit as its own                                                                                                                                                                                                       | `mcp/server.ts:262-273` (`settleLocked`)                                                          |
+| Whose change it was                              | a Studio chat's agent, whose own tool calls MOGA sees; anything else is made outside MOGA (step 2, [§12](#steps))                                                                                                                                                                                    | `ops/history-names.ts`, `mcp/server.ts`, `agent/files.ts`                                         |
 | Live sync                                        | only `moga serve` talks to a room, one process per folder by a lock in the MOGA home; a `moga mcp` alone saves a snapshot about every 30 s if automatic sync is on, and is not in the room                                                                                                           | `cli/moga.ts:219-222`, `ops/live-owner.ts`, `ops/cloud-sync.ts:17`                                |
 | Long work in `moga serve`                        | renders are jobs; ffmpeg, the engine and speech are processes of their own; PNG and frame decoding are worker threads. Two calls still hold the one thread: `spawnSync`                                                                                                                              | `ops/render-jobs.ts`, `ops/engine-render.ts:109`, `:118`; `test/server-unblocked.test.ts` (#2021) |
 | Versions                                         | no two local MOGA processes tell each other their version                                                                                                                                                                                                                                            | not found anywhere                                                                                |
@@ -33,8 +33,8 @@ Read in source at `621b8a58f` (`feature/wgpu`); nothing was run.
 What follows from it, as findings (severity as in [the audit](./frame-supply-audit.md); all **read in source, not
 reproduced**):
 
-- **S1 (P1)** Two agents that write one file with their own tools are recorded under whichever calls MOGA next
-  (`settleLocked` takes all that changed). Trigger: two outside agents in one project, each editing a composition
+- **S1 (P1)** Two agents that write one file with their own tools were recorded under whichever called MOGA next
+  (`settleLocked` took all that changed). Closed by step 2 ([§12](#steps)). Trigger: two outside agents in one project, each editing a composition
   file, one of them then calling any tool. Effect: a review batch holding another agent's change, and an undo of
   "its" change that takes back the other's.
 - **S2 (P1)** With no Studio connected and the project not in a room, a file changed without MOGA is seen by
@@ -65,7 +65,7 @@ this is agreed.
 | FR1.11   | Know every change to a project's files, whoever made it and by what.                    | DP1.11 **The watch**: one look per open project that everything else is given ([§7](#watch)).    |
 | FR1.11.1 | Take a file only when it is complete.                                                   | DP1.11.1 **Settled**, and shown only if it parses.                                               |
 | FR1.11.2 | Show, keep, record and send the same content.                                           | DP1.11.2 **One reading**: read once, recorded first, then handed on.                             |
-| FR1.11.3 | Name who changed it only when that is known.                                            | DP1.11.3 **Named or outside**: an author is one who said so.                                     |
+| FR1.11.3 | Name who changed it only when that is known.                                            | DP1.11.3 **Named or outside**: an author is one MOGA saw write.                                  |
 | FR1.11.4 | Never replace a change unseen.                                                          | DP1.11.4 **Compare before replace**: an operation writes only over what it read.                 |
 | FR17.1   | Keep a project in its room while anything on the device is working on it.               | DP17.1 **The serve is the copy**, whoever started it ([§9](#sync)).                              |
 
@@ -366,8 +366,8 @@ several times in a row.
   - **The history takes it**, as it takes any settled content, but only on the slow path: the same stamp in two
     _timed_ looks, three seconds or more, never the 150 ms after a notice, so that a tool pausing in a long write
     is seldom caught. It is a version marked "does not parse", under whoever made it by the rule of
-    [§7.5](#whose) (a `wrote` call is matched by content, parsing or not; otherwise outside). Were it left out,
-    the file on disk would be a content nobody has, and the next write over it would lose it unseen
+    [§7.5](#whose) (a write a chat's turn saw is matched by content, parsing or not; otherwise outside). Were it
+    left out, the file on disk would be a content nobody has, and the next write over it would lose it unseen
     (`DropBroken`).
   - **The preview, the frames and the room do not** (`Sound`; `ShowBroken`). They keep the last version that
     parses, and that is what a peer in the room has. The file on disk is not touched. The error is shown in the
@@ -421,17 +421,18 @@ A change is recorded under an agent **only when that agent is known to have made
 | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | An operation through MOGA                                                                                                        | its session, as now                                                                                       |
 | A Studio chat's agent: MOGA started it and sees its tool calls, which name the file; the content on disk is what that call wrote | that turn                                                                                                 |
-| An outside agent that **says so**: a `wrote` call naming the files, matched by content to what the look took                     | its session                                                                                               |
-| Anything else: an editor, `git`, a sync tool, an agent that said nothing                                                         | **outside**, with the sessions connected to the project then listed beside it as a fact, not as an author |
+| Anything else: an outside agent's own file tools, an editor, `git`, a sync tool                                                  | **outside**, with the sessions connected to the project then listed beside it as a fact, not as an author |
 
-Today's rule (the next caller takes everything, S1) goes: `NextCallerClaims` is that rule, and it records one
-agent's write under another. The cost is real: an outside agent that never says `wrote` has its direct edits
-recorded as outside, and they are missing from its session's batch for review. The server's instructions to an
-agent say to call `wrote` after writing a file; a harness that has hooks can call it for the agent.
+An outside agent edits files with the tools of its own harness, and MOGA sees only that a file changed. **It is not
+asked to say what it wrote**: a tool for that (`wrote { files, message }`) was built in step 2 and taken out before
+it was merged, settled 2026-12-23. It would be one more call after every edit that a harness's own edit tool does
+not make, and one an agent can forget or get wrong.
 
-Option, for a person ([§10](#decisions)): when **exactly one** agent session and no Studio window was on the
-project from the last commit to the look, record the change under that session marked "probably". It is a guess
-that is usually right; it is wrong when a person edits the file by hand meanwhile.
+The rule before (the next caller takes everything, S1) is gone: `NextCallerClaims` is that rule, and it records one
+agent's write under another. The cost is real: an outside agent's direct edits are missing from its session's batch
+for review. They are in the history as made outside, each a version to look at and take back. Nothing is guessed from
+who was connected, not even when one agent was alone on the project ([§10](#decisions)): a person may have edited
+the file by hand meanwhile.
 
 ### 7.6 Beside an operation, and what cannot be promised
 
@@ -445,24 +446,23 @@ that does not compare: it replaces a settled content nobody has.
 
 **What holds, and what does not:**
 
-| Case                                                                                    | Result                                                                                                                                           |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A writes the file; a look passes; B writes it                                           | **both kept**: A's content is a version in the history, B's is the file                                                                          |
-| A writes; B, which read the file before A wrote, writes its own whole file after a look | **both kept, and A's change is no longer in the file.** Nothing is lost, but nobody merged. Said to both only if they say what they read (below) |
-| A writes and B writes **between two looks**                                             | **A's content is gone.** No look saw it, and nothing that looks can get it back. Not promised                                                    |
-| A tool writes while an operation is between comparing and renaming (microseconds)       | **that write is gone and unseen.** A tool that takes no lock cannot be kept out; the window is made as short as it can be                        |
-| A file half written when the tool dies, or written wrong                                | **a version in the history marked "does not parse"**, said as an error; the preview, the frames and the room keep the last that parses           |
-| git dies and leaves `.git/index.lock`                                                   | each later change is taken at most ten seconds late; nothing stops ([§7.2](#written))                                                            |
-| A serve dies with a change it had seen and not recorded                                 | found again at the next start ([§7.3](#down))                                                                                                    |
+| Case                                                                                    | Result                                                                                                                                 |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| A writes the file; a look passes; B writes it                                           | **both kept**: A's content is a version in the history, B's is the file                                                                |
+| A writes; B, which read the file before A wrote, writes its own whole file after a look | **both kept, and A's change is no longer in the file.** Nothing is lost, but nobody merged, and MOGA cannot tell (below)               |
+| A writes and B writes **between two looks**                                             | **A's content is gone.** No look saw it, and nothing that looks can get it back. Not promised                                          |
+| A tool writes while an operation is between comparing and renaming (microseconds)       | **that write is gone and unseen.** A tool that takes no lock cannot be kept out; the window is made as short as it can be              |
+| A file half written when the tool dies, or written wrong                                | **a version in the history marked "does not parse"**, said as an error; the preview, the frames and the room keep the last that parses |
+| git dies and leaves `.git/index.lock`                                                   | each later change is taken at most ten seconds late; nothing stops ([§7.2](#written))                                                  |
+| A serve dies with a change it had seen and not recorded                                 | found again at the next start ([§7.3](#down))                                                                                          |
 
 The third row is in the model as a property the design itself breaks: `EveryWrite.cfg` asks that every settled
 content ever on disk is in the history (`Kept`), and TLC finds the two writes between two looks. Taking a content
 the moment the system gives notice would save some of these and none for certain.
 
-**Told of going over another's change.** A `wrote` call may also say what the agent had read (the content's hash).
-If that is not the version before its own, the serve tells both sessions, in their next answers and in the
-Studio: "A's edit went over B's version X", with both versions to compare. Without it the serve can only state a
-fact: two writers on one file within the last minutes.
+**Told of going over another's change.** MOGA does not know what an outside agent had read before it wrote, so it
+cannot say that one went over another's change. It can only state a fact: two versions of one file made outside
+within the last minutes, both in the history to compare.
 
 **Keeping two agents apart.** Two ways were weighed:
 
@@ -528,7 +528,7 @@ can be why it is running.
 | **S-B** | May `moga mcp` work alone when no serve can be had? ([§4](#loss))                          | never · whenever the serve is slow · only when none lives and none starts         | **never**, settled 2026-12-23: it forwards, starts a serve when there is none, and says why when it cannot. A cloud project needs no local serve ([§4](#ways)) |
 | **S-C** | Addresses already given to agents, once a secret is needed ([§5](#door))                   | refuse at once · accept for one release with a warning                            | **refuse at once**, settled 2026-12-22: nobody uses them yet                                                                                                   |
 | **S-D** | A newer app finds an older serve with an export running ([§5](#door))                      | wait for the job · ask the person · stop the job                                  | **wait, and say so**, between versions that both have the shared serve; nothing older is carried over, settled 2026-12-22                                      |
-| **S-E** | A direct change with one agent session on the project ([§7.5](#watch))                     | outside unless it says `wrote` · that session, marked "probably"                  | **outside unless said**, settled 2026-12-22: the rule is not to guess                                                                                          |
+| **S-E** | A direct change with one agent session on the project ([§7.5](#watch))                     | outside · outside unless it says so · that session, marked "probably"             | **outside**, always, settled 2026-12-23: the rule is not to guess, and an outside agent has no tool to say so                                                  |
 | **S-F** | Two agents in one project by default ([§7.6](#bounds))                                     | one folder, through MOGA, direct writes watched · a copy each, joined after       | **one folder** and no copies at all, settled 2026-12-22: agents write the files as coding agents do                                                            |
 | **S-G** | Which program is the forwarder's channel: socket and pipe, or HTTP with the secret for all | a channel only the user can open · the one HTTP port                              | **the channel**, settled 2026-12-22: nothing listens that another user can reach                                                                               |
 | **S-H** | What closing the last window does ([§3](#tray))                                            | always quit · always to the tray · to the tray only while something is being done | **only while something is being done**, decided 2026-12-22                                                                                                     |
@@ -538,7 +538,9 @@ can be why it is running.
 ### 11.1 The models
 
 `formal/shared-serve/`, run by `pnpm verify:shared-serve` (`node formal/shared-serve/check.mjs`). TLC from
-`tla2tools` 1.7.4, Java 21, `-Xmx1g`, two cores, 2026-12-22, Windows 11: exit 0, **all seventeen configurations gave what was expected**.
+`tla2tools` 1.7.4, Java 21, `-Xmx1g`, two cores, 2026-12-22, Windows 11: exit 0, **all seventeen configurations gave what was expected**. `Watch` changed with
+step 2 as built (only a Studio chat's agent can be named); all seventeen again gave what was expected on 2026-12-23
+(Linux, four cores), and its table below is of that run.
 
 **`Serve`**: two agents with one edit each, two projects, one serve death, one connection closed with both ends
 alive, so up to three serves. Safety `TypeOK`, `OneServe`, `AppliedOnce`, `Truthful`, `OwnProject`,
@@ -554,8 +556,9 @@ connecting, sending, making and answering.
 | `OneProject`  | `PerSession`  | `OwnProject` violated   | 23     |
 | `ByCurrent`   | `Carried`     | `RightProject` violated | 227    |
 
-**`Watch`**: one file, two agents writing it with their own tools in two steps each, each write leaving a content
-that parses or one that does not, an operation through the serve, three writes in all, notices given or not, one
+**`Watch`**: one file, two agents writing it with their own tools in two steps each (a Studio chat's,
+whose writes MOGA sees and names, and one outside, which nobody names), each write leaving a content that parses
+or one that does not, an operation through the serve, three writes in all, notices given or not, one
 serve death, and a git lock that lies there from the start and never goes, or none. Safety `TypeOK`, `NeverHalf`,
 `Recorded`, `Sound`, `Honest`, `NoSilentOverwrite`; liveness `Caught` (left alone, the settled content on disk
 is recorded, and shown and sent if it parses) under weak fairness of looking, showing, sending, starting and an
@@ -563,16 +566,16 @@ operation's write.
 
 | Configuration      | Switch off   | Result                       | States  |
 | ------------------ | ------------ | ---------------------------- | ------- |
-| `Watch`            | none         | no error                     | 918,096 |
-| `NotifyOnly`       | `Poll`       | temporal property violated   | 10,149  |
-| `NoStartLook`      | `StartLook`  | temporal property violated   | 10,842  |
+| `Watch`            | none         | no error                     | 436,734 |
+| `NotifyOnly`       | `Poll`       | temporal property violated   | 124,065 |
+| `NoStartLook`      | `StartLook`  | temporal property violated   | 105,468 |
 | `TakeHalf`         | `Settled`    | `NeverHalf` violated         | 23      |
-| `DropBroken`       | `KeepBroken` | temporal property violated   | 1,566   |
-| `ShowBroken`       | `Parses`     | `Sound` violated             | 303     |
-| `StaleLock`        | `LockBound`  | temporal property violated   | 7,218   |
+| `DropBroken`       | `KeepBroken` | temporal property violated   | 96,694  |
+| `ShowBroken`       | `Parses`     | `Sound` violated             | 295     |
+| `StaleLock`        | `LockBound`  | temporal property violated   | 96,329  |
 | `SeparateReads`    | `OneSource`  | `NeverHalf` violated         | 24      |
 | `NextCallerClaims` | `NoGuess`    | `Honest` violated            | 75      |
-| `BlindWrite`       | `Compare`    | `NoSilentOverwrite` violated | 488     |
+| `BlindWrite`       | `Compare`    | `NoSilentOverwrite` violated | 460     |
 | `EveryWrite`       | **none**     | `Kept` violated              | 69      |
 
 `EveryWrite` is not a guard turned off. It is the design, asked for the one thing it does not promise
@@ -663,7 +666,7 @@ needs one that is found and is nobody's child; steps 4 and 5 come after it. Each
 | Step | What                                                                                                                                                                                                                                                   | Closes                     |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
 | 1    | **The watch** in today's `moga serve`: one look per open project from `live-stamps.ts`, given to the preview's events, the history and live sync; broken versions kept from the preview and the room; the bound on a git lock; the comparison at start | S2, S6; FR1.11, FR1.11.1–2 |
-| 2    | **Named or outside**: `wrote`; a Studio chat's tool calls; the next caller no longer takes everything; compare before replace                                                                                                                          | S1; FR1.11.3–4             |
+| 2    | **Named or outside**: a Studio chat's tool calls name what they wrote; an outside agent's direct edits are outside; the next caller no longer takes everything; compare before replace                                                                 | S1; FR1.11.3–4             |
 | 3    | **Finding**: the lock and `serve.json`; a serve that is nobody's child; the app finds it by the file and checks its version; an operation's note on disk if it is not                                                                                  | S5; FR6.6.1                |
 | 4    | **The door and sessions**: the channel, the secret, a session's own project, shared project state with a count                                                                                                                                         | S3; FR6.6.2, FR6.6.4       |
 | 5    | **Calls by id** in the history; **`moga mcp` forwards**; coming back after a loss                                                                                                                                                                      | FR6.6.3                    |
@@ -673,16 +676,29 @@ needs one that is found and is nobody's child; steps 4 and 5 come after it. Each
 
 **Step 1 as built** (2026-12-22, #2442): `ops/project-watch.ts`, used by `moga serve` for every project it has open
 (`keepWatching`), by `/api/events` and by live sync (`ops/live-sync.ts` `host.watch`). The browser tab has no
-program beside it that writes its files, and keeps its own. Three things of [§7](#watch) wait for step 2:
+program beside it that writes its files, and keeps its own. Left of [§7.2](#written): a file that
+does not parse is told to a person only where it is a composition open in a tab, and a git lock left behind is only
+in the log, until the Studio has a notice for them (#2447); a removal and a new file with the same content are in one commit,
+not shown as a rename.
 
-- While a Studio chat's turn runs, or an outside agent is connected, what is written goes to the preview and the
-  room and is **not recorded** until that agent's next operation or the turn's end takes it, as before. Nobody can
-  name a write yet, and recording it as outside would take an agent's own edits (#1905) from its session. When the
-  agent has gone it is recorded as made outside.
-- A version that does not parse is told where it is a composition open in a tab (the tab says why, the preview
-  keeps its frame). For any other file, and for a git lock left behind, it is only in the log; the Studio's notice
-  and the sessions' answers come with the answers `wrote` needs.
-- A removal and a new file with the same content are in one commit, not yet shown as a rename.
+**Step 2 as built** (2026-12-22, #2446): the author is one MOGA saw write.
+
+- **Named.** MOGA sees the file tools of a Studio chat's agent, and its turn names each write as it is made
+  (`nameChanges`, `ops/history-names.ts`): what nobody has recorded is the turn's own commit; what a look took first,
+  as made outside, is named after. The log is only ever added to, so that is a line of its own (`Commit.names`) which
+  reading folds into the commit it is about (`named`, `core/history.ts`): whole, the version is the turn's in its
+  place and under its id; in part, it is two versions, what nobody named and then the turn's. A change another agent
+  or an operation made is never taken. What the agent's shell commands change is known to be the turn's only when
+  MOGA runs the shell itself; from a coding agent's own shell it is outside.
+- **Outside.** Everything else, an outside agent's own edits among it, is recorded as made outside, with the agents
+  connected then beside it (`Commit.beside`). Nothing is held back while an agent works, as step 1 did.
+- **Compared.** An operation compares before each rename and runs again once on a file written meanwhile, then
+  fails with `history/changed_meanwhile`. It compares only under the project's lock.
+- **A version that does not parse** is said once to each connected agent, in its next answer (`broken`). What the
+  compiler refuses in a file it wrote an outside agent asks for itself, with `lint`; that answer also says how many
+  notes have news for it.
+
+In a room, a change sent before it is named reaches the other copies as made outside, and stays so there.
 
 Steps 1 and 2 need no shared serve and are worth having by themselves: they are what "the server notices a direct
 edit" asks, for the serve there is today. Steps 3–5 are the sharing. A `moga mcp` of a version before step 5 goes
