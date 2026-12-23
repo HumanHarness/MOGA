@@ -128,12 +128,13 @@ const OFFICIAL = {
   ) as Record<string, () => Promise<string>>,
 };
 function officialModule(file: string, text: string): Promise<unknown> | null {
-  const tail = '/' + file.split('/').slice(-2).join('/');
+  // by its own name: MOGA's <m3e-…> components each carry the same m3e.ts and icons.ts
+  const tail = '/' + file.split('/').at(-1);
   const copies = Object.keys(OFFICIAL.text).filter((k) => k.endsWith(tail));
   if (!copies.length) return null;
   return (async () => {
     for (const k of copies) if ((await OFFICIAL.text[k]!()) === text) return OFFICIAL.code[k]!();
-    throw new Error(`${tail.slice(1)} is not MOGA's own, so it cannot be converted in the browser`);
+    throw new Error(`${file.split('/').slice(-2).join('/')} is not MOGA's own, so it cannot be converted in the browser`);
   })();
 }
 

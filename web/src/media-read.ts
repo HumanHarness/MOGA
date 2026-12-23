@@ -5,6 +5,7 @@
 // from what was read. Stills, strips, samples and sound clips are asynchronous, as on the desktop.
 import fs from 'node:fs';
 import path from 'node:path';
+import { follow } from './node/handles.ts';
 import {
   ALL_FORMATS,
   AudioSampleSink,
@@ -118,7 +119,7 @@ export const readAhead = (files: string[]) => Promise.all(files.map(readFacts));
 
 /** What the file holds, from what the tab read ahead. Throws when it was not read or cannot be read. */
 export function probeMedia(file: string): MediaProbe {
-  const f = path.resolve(file);
+  const f = follow(path.resolve(file));
   const hit = probed.get(f);
   if (!hit || hit.mtime !== fs.statSync(f).mtimeMs) throw new Error(`${path.basename(f)} has not been read in this tab`);
   if (!hit.probe) throw new UnreadableMedia(`${path.basename(f)}: this browser cannot read it`);

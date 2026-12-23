@@ -82,9 +82,10 @@ export const nativeStageShown = () => supportsNativePreview && !handsDoc();
  * (`nativeStageShown`). */
 export const stagePage = scopedComputed(() =>
   nativeStageShown() ||
+  WEB ||
   // a TSX tab, from the moment it is in front: its page starts while the file is still read, rather than the DOM
   // stage's starting first only to be left for this one once the tree is in
-  ((activeTab()?.kind === 'tsx' || !!namedTsx()) && (WEB || !handsDoc())) ||
+  ((activeTab()?.kind === 'tsx' || !!namedTsx()) && !handsDoc()) ||
   (enginePreview() && !handsDoc() && !!composition() && !reference() && !asset() && engineRefused()?.composition !== composition())
     ? 'engine-stage'
     : 'stage',
