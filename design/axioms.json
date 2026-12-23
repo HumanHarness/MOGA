@@ -703,6 +703,7 @@
         "hub/ledger.ts",
         "hub/billing.ts",
         "hub/billing-live.ts",
+        "hub/billing-amount.ts",
         "hub/billing-dodo.ts",
         "hub/billing-pay.ts",
         "hub/billing-sold.ts",
