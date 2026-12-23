@@ -173,6 +173,13 @@ test('the full CI matrix queues the longest models first without adding them to 
   assert.deepEqual(reachesFormal(['docs/guide.md']), []);
 });
 
+test('CI compares a pull request with the base its merge was made on, whatever landed since it was pushed', () => {
+  const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as { jobs: { changes: { steps: { id?: string; env?: { BASE: string } }[] } } };
+  const base = ci.jobs.changes.steps.find((s) => s.id === 'paths')!.env!.BASE;
+  assert.match(base, /pull_request' && 'HEAD\^1'/);
+  assert.doesNotMatch(base, /base\.sha/, 'the base when the PR was pushed can be outside the clone, and then every check runs');
+});
+
 test('the models a change reaches share a few runners, each model on exactly one', () => {
   const every = reachesFormal(null).filter((m) => m !== 'sync');
   for (const models of [every, every.slice(0, 7), ['media-ids'], ['bake-cache'], ['camera', 'bake-cache'], []]) {
