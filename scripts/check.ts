@@ -101,6 +101,15 @@ const steps: Step[] = [
     why: 'nothing renders',
     limit: 20 * MIN,
   },
+  // the engine's browser build, which the render tests of the web version load: they fail without it at the very end
+  // of the check on a machine that has never built it
+  {
+    name: 'engine for the browser',
+    cmd: ['node', 'scripts/engine-wasm.ts'],
+    run: render && !fs.existsSync(path.join(REPO, 'engine/pkg/moga_gpu.js')),
+    why: 'nothing renders, or engine/pkg is there',
+    limit: 20 * MIN,
+  },
   ...suite('render tests', 'render', ...renderChecks),
   ...suite('pixel tests', 'pixels', ...renderChecks),
   // Start scenes as the key walk frees a worker. Bound concurrent browsers
