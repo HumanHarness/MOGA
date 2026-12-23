@@ -230,6 +230,16 @@ fn hash(c: [i32; 3], seed: i64) -> f64 {
     f64::from(v[0] >> 8) / 16_777_216.0
 }
 
+/// What the output adds at a pixel before it rounds to 8 bits, in codes (colour.wgsl `dither`).
+fn dither(x: usize, y: usize) -> f64 {
+    let at = (x as f32 * 0.06711056 + y as f32 * 0.00583715).fract();
+    f64::from(((52.982_919 * at).fract() - 0.5) * 0.8)
+}
+
+/// How far a drawn code may be from the value it is drawn from, the dither counted: half a code of rounding (NVIDIA's
+/// rounds 0.56 down), and under 0.2 that the half floats of the noise's texture and the working texture cut off.
+const ROUNDING: f64 = 0.8;
+
 /// The hash is whole-number arithmetic: fixed results for a few points and seeds, and a grain of one-pixel cells
 /// draws exactly them (a cell and a frame number are whole numbers too, even where `size={1.5}` puts a pixel's
 /// centre on a cell's edge).
@@ -262,9 +272,9 @@ fn a_noise_hashes_whole_numbers_and_draws_what_they_give() {
                 (y / size + 1.0 / 4096.0).floor() as i32,
                 frame,
             ];
-            let want = hash(cell, seed) * 255.0;
+            let want = hash(cell, seed) * 255.0 + dither(i % 32, i / 32);
             assert!(
-                (f64::from(got) - want).abs() <= 1.0,
+                (f64::from(got) - want).abs() <= ROUNDING,
                 "seed {seed} size {size} pixel {i}: {got} against {want:.1}"
             );
         }
@@ -408,5 +418,6 @@ fn large_neighbouring_seeds_draw_different_pictures() {
     assert_ne!(a, b);
     // and each is the hash of its own seed
     let red = channel(&a, 0);
-    assert!((f64::from(red[0]) - hash([0, 0, 0], 20261223) * 255.0).abs() <= 1.0);
+    let want = hash([0, 0, 0], 20261223) * 255.0 + dither(0, 0);
+    assert!((f64::from(red[0]) - want).abs() <= ROUNDING);
 }
