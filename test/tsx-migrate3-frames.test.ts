@@ -54,21 +54,58 @@ const CASES: Record<string, string> = {
   'group-scaled': `<Group id="g" x={20} scale={0.8}><Text id="t" text={"Several\\nlines"} x={240} y={120} align="right" ${word} /></Group>`,
 };
 
+/** Random texts: each attribute the step reads or leaves, over each other and in a group, a turned group, a row, a column
+ * or an outline. SEED and COUNT pick others and more. */
+function random(count: number, seed: number): Record<string, string> {
+  let s = seed >>> 0;
+  const r = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  const pick = <T>(from: readonly T[]) => from[Math.floor(r() * from.length)]!;
+  const out: Record<string, string> = {};
+  for (let k = 0; k < count; k++) {
+    const t = [
+      pick([`text="One line"`, `text={"Two\\nlines here"}`, `text={"Three\\nlines\\nof words"}`, `text={"Braced"}`]),
+      pick(['', `align="left"`, `align="right"`, `align="center"`, `align={"left"}`]),
+      pick(['', '', '', `w={260}`]),
+      pick(['', '', '', `anchorX={0}`, `anchorX={(t) => 30 * t}`]),
+      pick(['', '', `rotate={${pick([-35, 20, 90])}}`]),
+      pick(['', '', `scale={${pick([0.6, 1.4])}}`]),
+      pick(['', '', `split="chars" unitY={[{ at: 0, value: 12 }, { at: 1, value: 0 }]}`]),
+      pick(['', `lineHeight={1.6}`]),
+    ].join(' ');
+    const at = pick([`x={240} y={130}`, `x={[{ at: 0, value: 180 }, { at: 1, value: 300 }]} y={130}`]);
+    const text = `<Text id="t" ${t} ${at} ${word} />`;
+    const placed = `<Text id="t" ${t} ${word} />`;
+    out[`random-${seed}-${k}`] = pick([
+      text,
+      text,
+      `<Group id="g" x={${pick([-30, 25])}} scale={${pick([0.7, 1.2])}}>${text}</Group>`,
+      `<Group id="g" x={90} y={-20} rotate={15}>${text}</Group>`,
+      `<Row id="r" x={240} y={130} gap={8}><Rect id="a" w={40} h={20} fill="#f80" />${placed}</Row>`,
+      `<Column id="r" x={240} y={130} gap={8}><Rect id="a" w={40} h={20} fill="#f80" />${placed}</Column>`,
+      `<Outline id="o" fill="#fff">${text}</Outline>`,
+    ]);
+  }
+  return out;
+}
+
 test('every case of the 2.0 → 3.0 step draws the same picture in both formats', { skip }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-migrate3-'));
   const differ: string[] = [];
   try {
-    for (const [name, body] of Object.entries(CASES)) {
+    for (const [name, body] of Object.entries({ ...CASES, ...random(Number(process.env.COUNT ?? 60), Number(process.env.SEED ?? 1)) })) {
       const src = comp(`    ${body}`);
       const a = path.join(dir, `${name}.tsx`);
       const b = path.join(dir, `${name}-3.tsx`);
       fs.writeFileSync(a, src);
-      fs.writeFileSync(b, printTree(migrateTree3(parseTsx(src)).tree));
+      // the same text whoever moves it, and nothing left to move: two devices that open one project agree
+      const moved = printTree(migrateTree3(parseTsx(src)).tree);
+      assert.equal(printTree(migrateTree3(parseTsx(moved)).tree), moved, name);
+      fs.writeFileSync(b, moved);
       const x = drawn(then, a, path.join(dir, name));
       const y = drawn(now, b, path.join(dir, `${name}-3`));
       let worst = 0;
       for (let i = 0; i < x.length; i++) worst = Math.max(worst, Math.abs(x[i]! - y[i]!));
-      if (worst > 1) differ.push(`${name}: off by ${worst}`);
+      if (worst > 1) differ.push(`${name}: off by ${worst}: ${body}`);
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
