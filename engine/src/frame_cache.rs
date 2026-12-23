@@ -308,8 +308,8 @@ impl FrameCache {
         if !self.ledger.over() {
             return;
         }
-        for l in d.take_loaded() {
-            if l.px.is_some() && l.place.is_some() {
+        for l in d.take_loaded(None) {
+            if l.px.is_some() {
                 d.stats.yielded += 1;
                 d.retry_paused(l);
             }
@@ -453,7 +453,7 @@ impl FrameCache {
     #[cfg(not(target_arch = "wasm32"))]
     /// Asks the disk tier for the frame at `place`, at the view's `size`, unless it is held in memory: it comes in
     /// at a later [`FrameCache::tend`]. A host playing asks for the frames it will show next.
-    pub fn want(&mut self, place: Place, size: (u32, u32, wgpu::TextureFormat)) {
+    pub fn want(&mut self, gpu: &Renderer, place: Place, size: (u32, u32, wgpu::TextureFormat)) {
         if self.disk.is_none() || self.holds_place(place) {
             return;
         }
@@ -468,7 +468,7 @@ impl FrameCache {
         let edit = self.edit;
         if let Some(d) = &mut self.disk {
             d.ledger = self.ledger.clone();
-            d.want(key, Some(place), edit, size);
+            d.want(gpu, key, place, edit, size);
         }
     }
 
@@ -485,15 +485,20 @@ impl FrameCache {
     pub fn tend(&mut self, gpu: &Renderer) {
         self.look();
         self.weigh(gpu);
+        let head = self.window.map(|(head, _)| {
+            let held = |k: &Kept| k.film == Some(head) && k.edit == self.edit;
+            (head, self.kept.values().any(held))
+        });
         let Some(d) = &mut self.disk else {
             return;
         };
-        let loaded = d.take_loaded();
+        let head = head.filter(|_| d.paused.is_none());
+        let loaded = d.take_loaded(head);
         let mut staged = d.read_bytes + loaded.iter().map(|l| l.reservation.bytes()).sum::<u64>();
         for mut l in loaded {
             let credit = staged;
             staged -= l.reservation.bytes();
-            let Some(px) = l.px.take() else {
+            if !l.whole {
                 let key = l.key;
                 drop(l);
                 let worth = self.worth_writing(key, self.kept.get(&key).and_then(|k| k.film));
@@ -506,7 +511,7 @@ impl FrameCache {
                 }
                 continue;
             };
-            let Some(place) = l.place else {
+            let Some((place, px)) = l.place.zip(l.px.take()) else {
                 // read to check it, or to know what a read costs ([`FrameCache::weigh`])
                 if let Some(landing) = l.landing {
                     // the first is taken twice, so that one slow sample decides nothing there either
@@ -522,7 +527,7 @@ impl FrameCache {
                 continue;
             }
             let upload = std::time::Instant::now();
-            let bytes = px.len() as u64;
+            let bytes = Self::frame_bytes(l.size);
             if self
                 .window
                 .is_some_and(|(first, last)| !(first..=last).contains(&place.film))
@@ -545,7 +550,7 @@ impl FrameCache {
                 continue;
             }
             let texture = self.texture(gpu, l.size);
-            disk::upload(&gpu.queue, &texture, &px);
+            px.copy_to(&gpu.device, &gpu.queue, &texture);
             drop(px);
             drop(l.reservation);
             self.last_read = Some(place.film);
@@ -1394,7 +1399,7 @@ mod tests {
         format: wgpu::TextureFormat,
     ) {
         let before = cache.stats().disk;
-        cache.want(place, (16, 8, format));
+        cache.want(gpu, place, (16, 8, format));
         for _ in 0..500 {
             cache.tend(gpu);
             let now = cache.stats().disk;
@@ -1460,7 +1465,7 @@ mod tests {
             let other = ledger.charge(Class::Ahead, each);
             at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
             for p in [near, tail, near, tail] {
-                cache.want(p, (16, 8, format));
+                cache.want(&gpu, p, (16, 8, format));
                 assert!(!cache.reading_back(), "{change}: frame {}", p.film);
             }
             assert!(cache.holds_place(SEVEN));
@@ -1487,7 +1492,7 @@ mod tests {
                 }
                 "clear" => cache.clear(),
                 "size" => {
-                    cache.want(near, (8, 8, format));
+                    cache.want(&gpu, near, (8, 8, format));
                     assert!(cache.reading_back());
                     cache.clear();
                 }
@@ -1513,7 +1518,7 @@ mod tests {
         at_place(&mut with_disk(&store), &mut gpu, &mut painter, &red, SEVEN);
         assert_eq!(store.0.lock().unwrap().len(), 1);
         let mut cache = with_disk(&store);
-        cache.want(SEVEN, (16, 8, gpu.target(16, 8).format()));
+        cache.want(&gpu, SEVEN, (16, 8, gpu.target(16, 8).format()));
         assert!(cache.reading_back());
         cache.clear();
         cache.keep_on_disk(store, "stamp-b");

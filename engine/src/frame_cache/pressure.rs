@@ -175,7 +175,7 @@ fn pressure_reopens_every_window() {
         c.ledger = Arc::new(Ledger::new(16 * 512 * HEADROOM / (HEADROOM - 1) + 1));
         let start = std::time::Instant::now();
         for f in start_frame..start_frame + 16 {
-            c.want(place(f), (16, 8, format));
+            c.want(&gpu, place(f), (16, 8, format));
         }
         while c.reading_back() {
             assert!(start.elapsed().as_secs() < 10);
@@ -194,7 +194,7 @@ fn pressure_reopens_every_window() {
         assert_eq!(c.stats().disk.written, 0);
         assert_eq!(c.stats().frames, 16);
         let extra = if start_frame == 0 { 16 } else { 0 };
-        c.want(place(extra), (16, 8, format));
+        c.want(&gpu, place(extra), (16, 8, format));
         while c.reading_back() {
             assert!(start.elapsed().as_secs() < 10);
             c.tend(&gpu);
@@ -358,7 +358,7 @@ fn window_seed_2385() {
             film,
         };
         for i in film..film + 32 {
-            cache.want(place(i), (16, 8, format));
+            cache.want(&gpu, place(i), (16, 8, format));
         }
         assert!(cache.stats().disk.pending_reads <= 16);
         let colour = if stamp == "stamp-a" {
@@ -466,11 +466,10 @@ fn retiring_a_blocked_read_releases_every_grant_without_upload() {
         assert!(c.disk.as_mut().unwrap().wait_for_write());
         c.clear();
         c.playhead(0, 15);
-        c.want(SEVEN, (16, 8, format));
+        c.want(&gpu, SEVEN, (16, 8, format));
         rx.recv_timeout(Duration::from_secs(2)).unwrap();
         for i in 8..108 {
-            c.want(
-                Place {
+            c.want(&gpu, Place {
                     film: i,
                     at: i as u64,
                 },
@@ -510,6 +509,7 @@ fn retiring_a_blocked_read_releases_every_grant_without_upload() {
 
 #[test]
 fn paused_window_seed_2386() {
+    let gpu = renderer();
     use std::sync::mpsc::channel;
     let mut seed = 2386u32;
     let mut seen = [false; 6];
@@ -532,8 +532,8 @@ fn paused_window_seed_2386() {
                 at: i % 24,
                 film: (i % 24) as i64,
             };
-            cache.want(place, size);
-            cache.want(place, size);
+            cache.want(&gpu, place, size);
+            cache.want(&gpu, place, size);
         }
         assert_eq!(cache.stats().disk.pending_reads, 16);
         assert_eq!(cache.stats().disk.yielded, 1);
@@ -567,6 +567,7 @@ fn a_fresh_window_samples_one_read_and_reconsiders_after_a_change() {
     use std::time::Duration;
     let store = Arc::new(TestStore::default());
     let mut c = with_disk(&store);
+    let gpu = renderer();
     let size = (16, 8, wgpu::TextureFormat::Rgba8Unorm);
     let place = |film| Place {
         at: film as u64,
@@ -575,14 +576,14 @@ fn a_fresh_window_samples_one_read_and_reconsiders_after_a_change() {
     c.playhead(0, 15);
     c.note_redraw(c.place_key(place(0)), 0, Duration::from_millis(1));
     for i in 1..=15 {
-        c.want(place(i), size);
+        c.want(&gpu, place(i), size);
     }
     assert_eq!(c.stats().disk.pending_reads, 1);
     c.last_read = Some(1);
     c.reuse_cost = Some(Duration::from_millis(6));
     c.playhead(1, 16);
     for i in 2..=16 {
-        c.want(place(i), size);
+        c.want(&gpu, place(i), size);
     }
     assert_eq!(c.stats().disk.pending_reads, 1);
     c.playhead(2, 17);
@@ -591,7 +592,7 @@ fn a_fresh_window_samples_one_read_and_reconsiders_after_a_change() {
     c.playhead(3, 18);
     c.note_redraw(c.place_key(place(3)), 3, Duration::from_millis(15));
     for i in 4..=18 {
-        c.want(place(i), size);
+        c.want(&gpu, place(i), size);
     }
     assert_eq!(c.stats().disk.pending_reads, 16);
 }
@@ -730,7 +731,7 @@ fn a_blocked_reader_skips_obsolete_queued_frames_and_recovers_the_next_window() 
     let expected: Vec<_> = (0..3).chain(16..29).map(file).collect();
     c.playhead(0, 15);
     for i in 0..16 {
-        c.want(place(i), (16, 8, format));
+        c.want(&gpu, place(i), (16, 8, format));
     }
     let first = rx.recv_timeout(Duration::from_secs(2)).unwrap();
     for i in 1..=16 {
@@ -738,7 +739,7 @@ fn a_blocked_reader_skips_obsolete_queued_frames_and_recovers_the_next_window() 
     }
     assert_eq!(c.stats().disk.pending_reads, 3);
     for i in 16..32 {
-        c.want(place(i), (16, 8, format));
+        c.want(&gpu, place(i), (16, 8, format));
     }
     assert_eq!(c.stats().disk.pending_reads, 16);
     tx.send(()).unwrap();
@@ -848,6 +849,58 @@ fn only_a_frame_dearer_to_draw_than_to_read_is_written_or_takes_a_place() {
         assert_eq!(c.stats().disk.readbacks > 0, dear);
         assert_eq!(c.stats().evicted > 0, dear);
         assert!(dear || c.holds_place(first));
+    }
+}
+
+/// Playing, a draw that has to paint its frame takes in none read ahead, and any other takes in one: the slowest
+/// draws would have the most to upload as well. Paused, all come at once.
+#[test]
+fn a_draw_takes_in_one_frame_ahead_and_none_when_it_paints() {
+    use std::time::{Duration, Instant};
+    let store = Arc::new(TestStore::default());
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let red = frame("#ff0000", None);
+    let size = (16, 8, gpu.target(16, 8).format());
+    let place = |film: i64| Place {
+        at: film as u64,
+        film,
+    };
+    let mut first = with_disk(&store);
+    for film in 1..4 {
+        at_place(&mut first, &mut gpu, &mut painter, &red, place(film));
+        assert!(first.disk.as_mut().unwrap().wait_for_write());
+    }
+    drop(first);
+    for paused in [false, true] {
+        let mut c = with_disk(&store);
+        if paused {
+            c.pause_reads(Some(7), || {});
+        }
+        c.playhead(0, 15);
+        for film in 1..4 {
+            c.want(&gpu, place(film), size);
+        }
+        let held = |c: &FrameCache| (1..4).filter(|&f| c.holds_place(place(f))).count();
+        // all three read, whatever a draw then takes in
+        let until = Instant::now() + Duration::from_secs(5);
+        while c.disk.as_ref().unwrap().waiting_to_show() + held(&c) < 3 {
+            c.tend(&gpu);
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        if paused {
+            assert_eq!(held(&c), 3);
+            continue;
+        }
+        c.tend(&gpu);
+        assert_eq!(held(&c), 0, "taken in by a draw that paints");
+        at_place(&mut c, &mut gpu, &mut painter, &red, place(0));
+        for taken in 1..4 {
+            c.tend(&gpu);
+            assert_eq!(held(&c), taken);
+        }
+        assert!(!c.reading_back());
     }
 }
 
@@ -1167,7 +1220,7 @@ fn rest_and_pressure(of: u32, again: bool) {
             );
             if again || paused.is_none() || paused != asked {
                 for f in film..(film + 15).min(FILM) {
-                    cache.want(place(f), size);
+                    cache.want(&gpu, place(f), size);
                 }
             }
             asked = paused;
@@ -1254,7 +1307,7 @@ fn a_frame_there_is_no_room_to_keep_is_not_read_at_every_draw() {
         let turn = |cache: &mut FrameCache| {
             cache.give_way();
             cache.tend(&gpu);
-            cache.want(SEVEN, size);
+            cache.want(&gpu, SEVEN, size);
             std::thread::sleep(Duration::from_millis(5));
         };
         for _ in 0..40 {
@@ -1281,7 +1334,7 @@ fn a_view_nobody_draws_gives_back_a_frame_read() {
     drop(block);
     while woken.try_recv().is_ok() {}
     let ledger = cache.ledger.clone();
-    cache.want(SEVEN, size);
+    cache.want(&gpu, SEVEN, size);
     woken.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(ledger.held(Class::Ahead) > 0);
     cache.give_back_reads();
@@ -1316,7 +1369,7 @@ fn a_write_that_fits_does_not_wait_for_reads_that_do_not() {
     let _block = cache
         .ledger
         .charge(Class::Now, budget - budget / HEADROOM - 512);
-    cache.want(SEVEN, size);
+    cache.want(&gpu, SEVEN, size);
     assert!(!cache.reading_back());
     let place = Place {
         at: 8,

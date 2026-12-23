@@ -334,6 +334,11 @@ change retires old requests. An upload checks the current window again. Read gra
 pixels through transfer. Write grants cover padded readback and encoding buffers. Both borrow from the supplied
 ledger, with reads ranked ahead and writes later. Count a successful read, upload and first use separately.
 
+The reader's thread puts the pixels in a buffer the GPU reads, so taking a frame in is one copy recorded: writing
+them to the queue took the drawing thread about 5 ms a frame at 4K (Mac mini). Playing, a draw takes in the frame it
+shows and at most one ahead, and none ahead when it has to paint its own: the slowest draws of a second play were the
+ones that painted and took in up to three.
+
 A frame is kept on disk because getting it back costs less than drawing it (docs/decisions/frame-supply.md
 §3.1a). What a draw costs runs from its start on the drawing thread to the end of its GPU work, which the writer
 thread waits for between writes. A frame that costs less than the last read, decode and upload is not
@@ -368,7 +373,7 @@ A write that fits while reads wait for more room skips the check of its file, wh
 On a fresh process a simple draw gives the first estimate for nearby unknown keys. Probe the next frame
 before filling the queue. Compare read, decode and upload against the draw measured after taking in reads.
 Before any frame was read back, one just written is read for its cost alone, so a first play knows both sides. The
-reader thread uploads it into the texture it is kept in, which holds the same pixels, and waits for the GPU, so the
+reader thread copies it into the texture it is kept in, which holds the same pixels, and waits for the GPU, so the
 drawing thread pays nothing and the read is timed to the same end as a draw. Each side is the lower of its last two
 samples: one that waited behind a heavy frame decides nothing.
 Refresh each side within 32 frames of continuous simple playback. A jump, edit or source change clears the

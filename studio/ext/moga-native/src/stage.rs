@@ -1991,6 +1991,7 @@ impl GpuRenderer for Stage {
             let paused = (!self.playback.playing()).then(|| cache.place_key(place));
             for f in self.paused_read.window(paused, film, fps, ends) {
                 cache.want(
+                    gpu,
                     place_of(f, (width, height), self.placed, self.seen_n),
                     (width, height, format),
                 );
@@ -2459,7 +2460,7 @@ mod tests {
         cache.pause_reads(paused, move || waker.wake());
         for film in read.window(paused, 0, 30., 1) {
             assert_eq!(film, 0);
-            cache.want(place, (16, 8, format));
+            cache.want(&gpu, place, (16, 8, format));
         }
         assert!(read.window(paused, 0, 30., 1).is_empty());
         assert!(!cache.reading_back());

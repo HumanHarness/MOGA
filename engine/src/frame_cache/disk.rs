@@ -203,23 +203,24 @@ struct Read {
     edit: u128,
     name: String,
     size: (u32, u32, wgpu::TextureFormat),
+    /// what its pixels are readied for the GPU on; None to check the file only
+    device: Option<wgpu::Device>,
     sample: Option<Sample>,
 }
 
 /// Where a frame read for its cost alone goes ([`Disk::sample`]): the texture it is kept in, which holds the same
 /// pixels already.
 struct Sample {
-    device: wgpu::Device,
     queue: wgpu::Queue,
     texture: wgpu::Texture,
 }
 
 impl Sample {
-    /// Uploads `px` and waits for the GPU, as showing the frame would. How long it took, None when the GPU hangs.
+    /// Copies `px` in and waits for the GPU, as showing the frame would. How long it took, None when the GPU hangs.
     /// The GPU ends what it was given before first: a heavy frame being drawn is no part of what a read costs.
-    fn land(&self, px: &[u8]) -> Option<Duration> {
+    fn land(&self, device: &wgpu::Device, px: &Pixels) -> Option<Duration> {
         let finish = || {
-            self.device
+            device
                 .poll(wgpu::PollType::Wait {
                     submission_index: self.queue.submit([]),
                     timeout: Some(Duration::from_secs(5)),
@@ -228,24 +229,57 @@ impl Sample {
         };
         finish()?;
         let start = Instant::now();
-        upload(&self.queue, &self.texture, px);
+        px.copy_to(device, &self.queue, &self.texture);
         finish()?;
         Some(start.elapsed())
     }
 }
 
-/// Writes a frame's pixels, four bytes each, to its texture.
-pub(super) fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, px: &[u8]) {
-    queue.write_texture(
-        texture.as_image_copy(),
-        px,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(texture.width() * 4),
-            rows_per_image: None,
-        },
-        texture.size(),
-    );
+/// A frame's pixels in memory the GPU reads, filled on the reader's thread: 33 MB at 4K, which took the drawing
+/// thread 5 ms of a frame's time.
+pub(crate) struct Pixels {
+    buffer: wgpu::Buffer,
+    padded: u32,
+}
+
+impl Pixels {
+    fn new(device: &wgpu::Device, px: &[u8], width: u32, height: u32) -> Option<Self> {
+        let row = width as usize * 4;
+        let padded = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("moga frame cache from disk"),
+            size: u64::from(padded) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: true,
+        });
+        {
+            let mut to = buffer.slice(..).get_mapped_range_mut().ok()?;
+            for (y, line) in px.chunks_exact(row).enumerate() {
+                let at = y * padded as usize;
+                to.slice(at..at + row).copy_from_slice(line);
+            }
+        }
+        buffer.unmap();
+        Some(Self { buffer, padded })
+    }
+
+    /// Has the GPU copy them into `texture`, of the frame's own size.
+    pub fn copy_to(&self, device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_texture(
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.padded),
+                    rows_per_image: None,
+                },
+            },
+            texture.as_image_copy(),
+            texture.size(),
+        );
+        queue.submit([enc.finish()]);
+    }
 }
 
 /// A frame read: what was asked, and its pixels when the store had it whole.
@@ -264,7 +298,12 @@ pub(crate) struct Loaded {
     pub place: Option<Place>,
     pub edit: u128,
     pub size: (u32, u32, wgpu::TextureFormat),
-    pub px: Option<Vec<u8>>,
+    /// whether the store had the frame whole
+    pub whole: bool,
+    /// see [`Read::device`]
+    device: Option<wgpu::Device>,
+    /// its pixels, when it is to be shown
+    pub px: Option<Pixels>,
 }
 
 pub(crate) struct Disk {
@@ -275,7 +314,7 @@ pub(crate) struct Disk {
     timing: bool,
     reads: Sender<(Read, Charge)>,
     queue: VecDeque<Read>,
-    paused: Option<u128>,
+    pub paused: Option<u128>,
     notify: Arc<Mutex<Option<Wake>>>,
     waiting: Option<Arc<RoomWake>>,
     /// the wait of a deferred write for room, while paused ([`Disk::rest`])
@@ -289,6 +328,8 @@ pub(crate) struct Disk {
     pub retry: HashSet<u128>,
     pub ledger: Arc<Ledger>,
     loaded: Receiver<Loaded>,
+    /// read, and left for a later draw ([`Disk::take_loaded`]): still counted as on their way
+    ready: VecDeque<Loaded>,
     /// frames copied back or queued to be written, not yet written
     in_flight: Arc<AtomicUsize>,
     /// files asked for and not yet read, or found missing (asked again only under another stamp)
@@ -436,32 +477,37 @@ impl Disk {
             .spawn(move || {
                 while let Ok((r, reservation)) = read_rx.recv() {
                     let start = Instant::now();
-                    let mut decoded = None;
+                    let mut latency = Duration::ZERO;
                     let (w, h, _) = r.size;
                     let raw = u64::from(w) * u64::from(h) * 4;
                     let mut landing = None;
-                    let px = (current.load(Ordering::Acquire) == r.epoch)
+                    let mut px = None;
+                    let whole = (current.load(Ordering::Acquire) == r.epoch)
                         .then(|| store.limited(&r.name, reservation.bytes() - raw))
                         .flatten()
                         .and_then(|bytes| {
                             if current.load(Ordering::Acquire) != r.epoch {
                                 return None;
                             }
-                            let pixels =
+                            let raw =
                                 crate::baked::decode_bands(&r.name, &bytes, raw as usize).ok()?;
-                            decoded = Some(start.elapsed());
-                            landing = r.sample.as_ref().and_then(|s| s.land(&pixels));
-                            // A verification consumes its decoded buffer on this worker.
-                            // Only a display read hands pixels to the render thread.
-                            Some(if r.place.is_some() {
-                                pixels
+                            // A check of the file ends here, on this worker.
+                            let Some(device) = &r.device else {
+                                return Some(());
+                            };
+                            let pixels = Pixels::new(device, &raw, w, h)?;
+                            latency = start.elapsed();
+                            if let Some(sample) = &r.sample {
+                                landing = sample.land(device, &pixels);
                             } else {
-                                Vec::new()
-                            })
-                        });
+                                px = Some(pixels);
+                            }
+                            Some(())
+                        })
+                        .is_some();
                     let loaded = Loaded {
                         reservation,
-                        latency: decoded.unwrap_or_default(),
+                        latency,
                         landing,
                         epoch: r.epoch,
                         key: r.key,
@@ -470,6 +516,8 @@ impl Disk {
                         place: r.place,
                         edit: r.edit,
                         size: r.size,
+                        whole,
+                        device: r.device,
                         px,
                     };
                     if loaded_tx.send(loaded).is_err() {
@@ -500,6 +548,7 @@ impl Disk {
             retry: HashSet::new(),
             ledger: Ledger::shared(),
             loaded,
+            ready: VecDeque::new(),
             in_flight,
             asked: HashSet::new(),
             active: HashMap::new(),
@@ -559,7 +608,7 @@ impl Disk {
         // the reader, before allocating a GPU copy. Only a miss needs a PUT.
         if self.verify_writes && !self.asked.contains(&name) {
             if self.queue.is_empty() {
-                self.want(key, None, 0, (width, height, format));
+                self.ask(key, None, 0, (width, height, format), None, None);
             }
             // Reads that wait for more room than there is hold up the check, but not a write that fits: it is made
             // unchecked, a file written over itself at worst.
@@ -646,12 +695,13 @@ impl Disk {
     /// `size`; nothing when it was asked for already under this stamp (or found missing then).
     pub fn want(
         &mut self,
+        gpu: &crate::gpu::Renderer,
         key: u128,
-        place: Option<Place>,
+        place: Place,
         edit: u128,
         size: (u32, u32, wgpu::TextureFormat),
     ) {
-        self.ask(key, place, edit, size, None);
+        self.ask(key, Some(place), edit, size, Some(gpu.device.clone()), None);
     }
 
     /// Reads the frame kept under `key` in `texture` back once more, for what a read costs up to the end of its GPU
@@ -665,11 +715,11 @@ impl Disk {
     ) {
         let size = (texture.width(), texture.height(), texture.format());
         let sample = Sample {
-            device: gpu.device.clone(),
             queue: gpu.queue.clone(),
             texture: texture.clone(),
         };
-        self.ask(key, None, edit, size, Some(sample));
+        let device = Some(gpu.device.clone());
+        self.ask(key, None, edit, size, device, Some(sample));
     }
 
     fn ask(
@@ -678,6 +728,7 @@ impl Disk {
         place: Option<Place>,
         edit: u128,
         size: (u32, u32, wgpu::TextureFormat),
+        device: Option<wgpu::Device>,
         sample: Option<Sample>,
     ) {
         if !Self::takes(size.2) {
@@ -707,6 +758,7 @@ impl Disk {
             edit,
             name,
             size,
+            device,
             sample,
         };
         self.queue.push_back(read);
@@ -808,6 +860,7 @@ impl Disk {
                 edit: loaded.edit,
                 name: loaded.name,
                 size: loaded.size,
+                device: loaded.device,
                 sample: None,
             });
         }
@@ -938,6 +991,12 @@ impl Disk {
         }
     }
 
+    /// Frames read and left for a later draw.
+    #[cfg(test)]
+    pub(super) fn waiting_to_show(&self) -> usize {
+        self.ready.len()
+    }
+
     #[cfg(test)]
     pub(super) fn wait_for_write(&mut self) -> bool {
         let result = self
@@ -971,15 +1030,32 @@ impl Disk {
 
     /// The frames read since the last call, whole or missed. A read asked under another stamp is left out: it is of
     /// files since changed, and taken in it would show (and be written as) a frame of the files as they were.
-    pub fn take_loaded(&mut self) -> Vec<Loaded> {
+    ///
+    /// Playing, `head` is the frame about to be shown and whether it is held. Then one frame ahead of it is given at
+    /// most, and none when it has to be drawn: the slowest draws would have the GPU copy the most frames in as well.
+    pub fn take_loaded(&mut self, head: Option<(i64, bool)>) -> Vec<Loaded> {
         self.settle();
         let mut out = vec![];
         self.dispatch();
-        while out.len() < IN_FLIGHT
+        while self.ready.len() < IN_FLIGHT
             && let Ok(l) = self.loaded.try_recv()
         {
+            self.ready.push_back(l);
+        }
+        let epoch = self.epoch.load(Ordering::Acquire);
+        let mut turn = head.is_none_or(|(_, held)| held);
+        for l in std::mem::take(&mut self.ready) {
+            let ahead = l.epoch == epoch
+                && l.px.is_some()
+                && head
+                    .zip(l.place)
+                    .is_some_and(|((head, _), p)| p.film > head);
+            if ahead && !std::mem::take(&mut turn) {
+                self.ready.push_back(l);
+                continue;
+            }
             self.read_bytes -= l.reservation.bytes();
-            if l.epoch != self.epoch.load(Ordering::Acquire) {
+            if l.epoch != epoch {
                 self.pending -= 1;
                 self.stats.cancelled += 1;
                 continue;
@@ -991,7 +1067,7 @@ impl Disk {
             if l.name != file {
                 continue;
             }
-            if l.px.is_some() {
+            if l.whole {
                 if l.place.is_some() {
                     self.stats.read += 1;
                 } else {
