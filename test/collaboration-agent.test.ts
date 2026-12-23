@@ -20,7 +20,9 @@ import { comparisonsOf } from '../studio/features/call-touches.ts';
 import { REPO } from './helpers.ts';
 import { edit, file, member, ready } from './collaboration-member.ts';
 import { schedules } from './collaboration-seeds.ts';
-import { memoryRoom, project } from './live-room.ts';
+import { memoryRoom, project, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-agent-presence-'));
 process.env.MOGA_HOME = home;

@@ -1148,7 +1148,11 @@ fn outside_done(gpu: &mut Renderer) -> Result<(), String> {
 
 /// An exact draw must fail before readback or encoding. Otherwise a failed page can
 /// spend its full timeout again on every remaining frame and even print a success report.
+/// Err when the frame just drawn was not: it held more than the GPU draws in a frame, or a page could not be given.
 fn check_pages(gpu: &Renderer) -> Result<(), String> {
+    if let Some(why) = gpu.refused_frame() {
+        return Err(why.to_owned());
+    }
     if gpu.outside_errors.is_empty() {
         return Ok(());
     }
@@ -1270,6 +1274,9 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
                         &prims,
                         &target.create_view(&wgpu::TextureViewDescriptor::default()),
                     );
+                    if let Some(why) = gpu.refused_frame() {
+                        return Err(why.to_owned());
+                    }
                     Ok((session.drawn(tally), vec![]))
                 }
                 Step::Read(frame, width) => {
