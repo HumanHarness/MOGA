@@ -11,7 +11,7 @@ import type { Project } from '../project.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import type { TsxTimelineInput } from './tsx-timeline.ts';
 
-export type MoveInput = TsxTimelineInput & { elements: string[]; by: number; base?: string };
+export type MoveInput = TsxTimelineInput & { elements: string[]; by: number; base?: string; own?: string[] };
 
 // Follow a rename back to the gesture. A new file at the old path must never inherit its moves,
 // even when the replacement has exactly the same clips.
@@ -63,8 +63,9 @@ function reads(tree: TsxTree, input: MoveInput) {
 }
 
 export function checkMoveBase(project: Project, rel: string, current: { tree: TsxTree; text: string }, input: MoveInput) {
-  const { base } = input;
+  const { base, own } = input;
   if (base === undefined) return;
+  if (own?.length) return checkOthers(project, rel, base, own, input);
   try {
     // History also accepts prefixes for interactive lookups. A gesture supplies the exact version.
     if (history.get(project, base).id === base) {
@@ -78,6 +79,26 @@ export function checkMoveBase(project: Project, rel: string, current: { tree: Ts
     }
   } catch {
     // An unreadable version or an edit no longer possible cannot establish the same reads.
+  }
+  throw coded('timeline/changed', { composition: rel }, `${rel} changed since ${base}: read it again and redo the move`);
+}
+
+/** With the caller's `own` commits named, as a second drag let go before the panel has read its first one's version
+ * (#2457): the move was worked out on what was drawn, which had those, so only the stretches of history between them
+ * that others made are compared, each as the same move read before and after it. Their file is the one at `rel` now: a
+ * rename among them is someone else's change, and refused as one. */
+function checkOthers(project: Project, rel: string, base: string, own: string[], input: MoveInput) {
+  try {
+    if (history.get(project, base).id === base) {
+      const at = (version: string) => history.show(project, version, rel) as string;
+      const same = history.othersSince(project, base, own).every(([from, to]) => {
+        const [before, after] = [at(from), at(to)];
+        return before === after || JSON.stringify(reads(parseTsx(before), input)) === JSON.stringify(reads(parseTsx(after), input));
+      });
+      if (same) return;
+    }
+  } catch {
+    // an unreadable version or an edit no longer possible cannot establish the same reads
   }
   throw coded('timeline/changed', { composition: rel }, `${rel} changed since ${base}: read it again and redo the move`);
 }

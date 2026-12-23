@@ -10,6 +10,7 @@ import { answeredDraft } from '../studio/features/param-draft.ts';
 import { sharedNow, type Shared } from '../studio/features/tsx-layers.ts';
 import {
   addLayers,
+  aheadOf,
   answer,
   asked,
   calls,
@@ -511,4 +512,35 @@ for (const how of ['lane drawn anew', 'only pressed', 'panel closed'])
     assert.deepEqual(told, how === 'lane drawn anew' ? ['error.timeline_changed'] : []);
     assert.equal(calls.filter((c) => c.name === 'move_elements').length, 0);
     assert.equal(clipAt(), 3);
+  });
+
+for (const first of ['written', 'refused'] as const)
+  test(`a clip taken again before the rows have its first move goes on from there, written after it and naming it as its own (first ${first}, #2457)`, async () => {
+    await open(1);
+    holdMove(drag, { by: 2, track: null, dy: 0 });
+    const done = dropMove(drag);
+    // pressed again at once: the rows still have it at 1 s, it was let go at 3 s
+    const again = { ...drag, ahead: aheadOf('card') };
+    assert.equal(again.ahead?.to.by, 2);
+    holdMove(again, { by: 3, track: null, dy: 0 });
+    const second = dropMove(again);
+    await turn();
+    // sent only once the first one was answered
+    assert.equal(calls.filter((c) => c.name === 'move_elements').length, 1);
+    if (first === 'written') await answer('move_elements', { version: 'v3' });
+    else await refuse('move_elements');
+    await turn();
+    const sent = asked('move_elements');
+    // as far from where the first one put it, against the rows' version with the first one named as the window's own;
+    // the first refused, from where the rows have it
+    assert.deepEqual({ by: sent.input.by, base: sent.input.base }, { by: first === 'written' ? 30 : 90, base: 'v1' });
+    if (first === 'written') assert.ok((sent.input.own as string[]).includes('v3'));
+    sent.answer({ version: 'v4' });
+    await turn();
+    loadSent();
+    while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(4));
+    while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(4));
+    await Promise.all([done, second]);
+    loadSent();
+    assert.equal(aheadOf('card'), undefined);
   });

@@ -8,8 +8,8 @@ import { here, perScope, retainForSave, type Win } from '../scope';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
 
 /** The operations that take `base`. Those below read `own`: what they change is named by element and worked out from what
- * was drawn under the hand. A keyframe is named by its time, which an own move changed, and a clip's move is not yet
- * compared without the window's own (#2457). */
+ * was drawn under the hand (a clip moved again goes on from where its last move was let go, held-timing.ts aheadOf,
+ * #2457). A keyframe is named by its time, which an own move changed. */
 type Based =
   | 'transform_elements'
   | 'trim_elements'
@@ -21,7 +21,7 @@ type Based =
   | 'ease_keyframes'
   | 'delete_keyframes'
   | 'paste_keyframes';
-const READS_OWN: readonly Based[] = ['transform_elements', 'split_element', 'delete_elements'];
+const READS_OWN: readonly Based[] = ['transform_elements', 'move_elements', 'split_element', 'delete_elements'];
 
 /** Commits are kept for as long as rows read before them may still be shown: a few edits. */
 const KEPT = 50;

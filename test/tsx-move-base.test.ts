@@ -189,3 +189,26 @@ for (const http of [false, true])
     await call({ base: from });
     assert.match(read(), /#aaaaaa/);
   });
+
+test("a second move worked out on the version before the window's first one is written when it names that one as its own, and refused for another's change (#2457)", async (t) => {
+  const { save, version, read, call, reject, undo } = await fixture(t, false);
+  const base = version();
+  // b dragged half a second later, then at once again, on rows that still have the first version
+  const first = (await call({ base, overwrite: false })) as { version: string };
+  assert.ok(first.version);
+  await reject({ base, overwrite: false, by: 15 });
+  await call({ base, own: [first.version], overwrite: false, by: 15 });
+  assert.match(read(), /id="b"[^>]*start=\{4\}/);
+  // two undos take the two moves back one by one
+  await undo();
+  assert.match(read(), /id="b"[^>]*start=\{3\.5\}/);
+  await undo();
+  assert.match(read(), /id="b"[^>]*start=\{3\}/);
+  // another's change to the clip it moves, between the window's own first move and its second, still refuses it
+  const again = version();
+  const mine = (await call({ base: again, overwrite: false })) as { version: string };
+  save(read().replace(/(id="b"[^>]*)fill="#ffffff"/, '$1fill="#ff0000"'));
+  assert.match(read(), /#ff0000/);
+  version();
+  await reject({ base: again, own: [mine.version], overwrite: false, by: 15 });
+});

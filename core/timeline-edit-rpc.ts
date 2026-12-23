@@ -110,6 +110,7 @@ export const timelineEditInputs = {
     required: ['composition', 'elements', 'by'],
     properties: {
       ...editFields,
+      own,
       ifOrigin: { type: 'string', description: 'Only move elements in the TSX composition with this origin.' },
       by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-); their keyframes go with them' },
       track: { type: 'string', description: 'Track compositions only: the track they go to (its id)' },
