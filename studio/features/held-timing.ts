@@ -100,9 +100,9 @@ export type MoveDrag = {
   ahead?: Ahead;
 };
 
-/** A move let go and written, until the rows have it: where it was let go (from where those rows had the clip), and
- * whether it was written. */
-export type Ahead = { to: MoveTo; written: Promise<boolean> };
+/** A move let go and written, until the rows have it: where it was let go (from where those rows had the clip), and once
+ * written the commits that put it there (its own and those of the moves it went on from); null: it was refused. */
+export type Ahead = { to: MoveTo; written: Promise<string[] | null> };
 const aheads = perScope(() => new Map<string, Ahead>());
 /** The move of this clip this window let go that its rows do not have yet: a drag taken again goes on from there, not
  * from where the rows still have it, and is written as far from there (#2457). */
@@ -195,8 +195,10 @@ export function moveHeld(d: MoveDrag): Adapter {
       const moved = movesClips([d.element, ...(d.members ?? [])], changes, w);
       // taken again before the rows had its last move: written from where that one put it, once that one was written
       const ahead = d.ahead;
-      const send = (done: boolean) => {
-        const from = done ? ahead!.to : STAY;
+      // only the commits the move goes on from are its own: another own edit that moved the clip (a trim, an insert
+      // before it) is not in the rows it was let go over, so a move worked out on them is refused for it
+      const send = (chain: string[] | null) => {
+        const from = chain ? ahead!.to : STAY;
         // on a track it went to, it is named by that track; the track it is let go on is where the rows have it if none
         const row = d.element.slice(0, d.element.indexOf('/'));
         const now = d.tracks && from.track ? [`${from.track}${d.element.slice(row.length)}`] : (d.members ?? [d.element]);
@@ -214,21 +216,22 @@ export function moveHeld(d: MoveDrag): Adapter {
             ...(d.tracks && overwrite && !insert ? { overwrite: true } : {}),
             ...(d.tracks && ripple && (onto || fresh || insert) ? { ripple: true } : {}),
             ...(d.version ? { base: d.version } : {}),
+            ...(d.version && chain?.length ? { own: chain } : {}),
           },
           w,
-        );
+        ).then((r) => [...(chain ?? []), ...(r?.version ? [r.version] : [])]);
       };
-      const sent = ahead ? ahead.written.then(send) : send(false);
+      const sent = ahead ? ahead.written.then(send) : send(null);
       const own = aheads(w);
       const written = sent.then(
         // `by` and `dy` are from where the rows had it: over rows that have the move they would move it again
-        () => (landWithRows(() => (moved(), over(move), own.get(d.element) === mine && own.delete(d.element)), w, changes), true),
+        (chain) => (landWithRows(() => (moved(), over(move), own.get(d.element) === mine && own.delete(d.element)), w, changes), chain),
         (e: unknown) => {
           moved();
           over(move);
           if (own.get(d.element) === mine) own.delete(d.element);
           w.run(() => tell(errorWords(e)));
-          return false;
+          return null;
         },
       );
       const mine: Ahead = { to: move, written };
