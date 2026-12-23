@@ -161,6 +161,9 @@ gives them.
 - Evidence (survey): only the Windows hardware decoder asks the adapter (`windows.rs:841`); libav and NVDEC never
   call `fits`; macOS has no places logic; the native stage, an export and the page process each open a device and
   none knows of the others. #2104 is undecided.
+- **Closed in part** (#2104): what the preview keeps on the GPU for later stays under the system's figure for the
+  process, and a texture the device refuses is heeded (`engine/src/memory/video.rs`). Open: libav's and NVDEC's
+  admission, places on macOS.
 - Recommendation: [decision D2](frame-supply.md#decisions).
 
 ### F11. The disk has no total and two pruners

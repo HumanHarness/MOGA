@@ -943,6 +943,10 @@ impl Renderer {
                 } else {
                     LOST.into()
                 });
+                if e.memory {
+                    // before the layers go: they are part of what was too much
+                    self.layer_cache.refused();
+                }
                 self.forget();
             }
         }
@@ -4707,6 +4711,8 @@ pub fn taken(
 #[non_exhaustive]
 pub struct Refused {
     pub message: String,
+    /// it had no memory for it
+    pub memory: bool,
 }
 
 impl std::fmt::Display for Refused {
@@ -4719,7 +4725,10 @@ impl std::error::Error for Refused {}
 
 /// `make`'s result, or the first error the device reported while it ran: out of memory, an internal error (a backend
 /// compiler's) or a validation error, caught in error scopes so they never reach the uncaptured-error handler.
-async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Refused> {
+pub(crate) async fn refused_while<T>(
+    device: &wgpu::Device,
+    make: impl FnOnce() -> T,
+) -> Result<T, Refused> {
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
@@ -4733,6 +4742,7 @@ async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Re
     match errors.into_iter().flatten().next() {
         None => Ok(made),
         Some(error) => Err(Refused {
+            memory: matches!(error, wgpu::Error::OutOfMemory { .. }),
             message: error.to_string(),
         }),
     }

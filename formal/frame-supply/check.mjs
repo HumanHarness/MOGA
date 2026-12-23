@@ -12,6 +12,8 @@
 //   frame_name, engine/src/frame_cache/disk.rs name, engine/src/outside/handed.rs and studio/features/preview-quality.ts.
 // - Broker.tla: the same account lent by one broker process (the long run of decision D1). No broker is built; it stands
 //   for the design in docs/decisions/frame-supply.md#broker.
+// - VideoMemory.tla: what one process keeps on the GPU under the figure the system gives it. It stands for
+//   engine/src/memory/video.rs and the caches that fill to what it allows.
 // TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,9 +103,23 @@ const WINDOWS = {
   ReadsMinimised: 'MinReadsNothing violated',
 };
 
+const VIDEO_MEMORY = {
+  // the design
+  VideoMemory: 'pass',
+  // what was let go and is still on the GPU taken for somebody else's: each look lets go of more than the figure asks
+  FreedIsOthers: 'NoOvershoot violated',
+  // taken for still there when it may be gone: the cache fills and empties for ever
+  FreedIsHeld: 'temporal',
+  // a refusal (out of memory) that changes nothing: the same texture is asked for again with the next frame
+  RefusedAgain: 'Heeded violated',
+  // what a refusal took is never given back: a moment short of memory leaves the preview with little for good
+  NeverRegains: 'temporal',
+};
+
 check(here, 'FrameSupply', FRAMES, [
   { module: 'Lending', expect: LENDING },
   { module: 'Quality', expect: QUALITY },
   { module: 'Broker', expect: BROKER },
   { module: 'Windows', expect: WINDOWS },
+  { module: 'VideoMemory', expect: VIDEO_MEMORY },
 ]);

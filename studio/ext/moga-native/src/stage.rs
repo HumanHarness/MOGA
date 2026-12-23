@@ -722,7 +722,7 @@ struct Due {
     /// when to wake the view next (`None`: not until asked)
     at: Option<Instant>,
     /// the least budget seen since a fill found no room: the view is woken once there is more
-    full: Option<u64>,
+    full: Option<[u64; 2]>,
     /// the stage is gone
     gone: bool,
 }
@@ -746,12 +746,12 @@ impl Ticker {
                         waker.wake();
                     }
                     if let Some(least) = state.full {
-                        let budget = moga_gpu::memory::Ledger::shared().budget();
-                        if budget > least {
+                        let now = moga_gpu::memory::Ledger::shared().limits();
+                        if now.iter().zip(least).any(|(now, least)| *now > least) {
                             state.full = None;
                             waker.wake();
                         } else {
-                            state.full = Some(budget);
+                            state.full = Some(now);
                         }
                     }
                     let next = state.at.map(|at| at - now);
@@ -785,8 +785,8 @@ impl Ticker {
         changed.notify_one();
     }
 
-    /// Wakes the view once the budget is past `least`, or past what it falls to meanwhile.
-    fn grown(&self, least: u64) {
+    /// Wakes the view once one of the ledger's limits is past `least`, or past what it falls to meanwhile.
+    fn grown(&self, least: [u64; 2]) {
         let (lock, changed) = &*self.due;
         lock.lock().unwrap_or_else(|e| e.into_inner()).full = Some(least);
         changed.notify_one();
@@ -850,6 +850,8 @@ pub struct Stage {
     ticker: Option<Ticker>,
     /// gives back what is kept while the device's other jobs leave this process less than it holds
     shed: Option<std::sync::Arc<moga_gpu::memory::device::Shed>>,
+    /// what the system lets this process use of the GPU, asked by the account's thread
+    figure: Option<std::sync::Arc<moga_gpu::memory::video::Ask>>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
     /// why the device would not make the renderer for that format (a shader its backend refused): said as each load's
@@ -1551,6 +1553,11 @@ impl GpuRenderer for Stage {
         });
         moga_gpu::memory::device::on_over(&shed);
         self.shed = Some(shed);
+        let device = cx.device().clone();
+        let figure: Arc<moga_gpu::memory::video::Ask> =
+            Arc::new(move || moga_gpu::memory::video::figure(&device));
+        moga_gpu::memory::video::on_look(&figure);
+        self.figure = Some(figure);
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
@@ -1903,7 +1910,7 @@ impl GpuRenderer for Stage {
         cache.verify_writes();
         cache.playhead(film, (film + (fps * PREROLL).ceil() as i64).min(ends - 1));
         // read before anything is tried: what grows after it is seen by the ticker
-        let budget = moga_gpu::memory::Ledger::shared().budget();
+        let limits = moga_gpu::memory::Ledger::shared().limits();
         // the frame drawn found no room to be kept
         let mut refused = false;
         gpu.layer_shed().give_back();
@@ -2067,7 +2074,7 @@ impl GpuRenderer for Stage {
             // giving back lets the frame shown last go first, which is this one: nothing is filled while it is not kept
             wait_for_room(
                 &self.ticker,
-                budget,
+                limits,
                 &mut self.fill_failures,
                 &mut self.filled_up,
             );
@@ -2133,7 +2140,7 @@ impl GpuRenderer for Stage {
                         // no room: the cache is full, until its budget grows
                         wait_for_room(
                             &self.ticker,
-                            budget,
+                            limits,
                             &mut self.fill_failures,
                             &mut self.filled_up,
                         );
@@ -2219,11 +2226,11 @@ impl GpuRenderer for Stage {
     }
 }
 
-/// The cache had no room for a frame at `budget`: resting, the preview stops filling until there is more.
-fn wait_for_room(ticker: &Option<Ticker>, budget: u64, failures: &mut u32, filled_up: &mut bool) {
+/// The cache had no room for a frame within `limits`: resting, the preview stops filling until there is more.
+fn wait_for_room(ticker: &Option<Ticker>, limits: [u64; 2], failures: &mut u32, filled_up: &mut bool) {
     *failures = FILL_TRIES;
     if let Some(ticker) = ticker {
-        ticker.grown(budget);
+        ticker.grown(limits);
         *filled_up = true;
     }
 }

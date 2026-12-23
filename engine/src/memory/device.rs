@@ -127,7 +127,7 @@ const LOOK: Duration = Duration::from_millis(250);
 /// How soon it reads again while it owes a grant, once what it covered is given back.
 const SOON: Duration = Duration::from_millis(100);
 
-/// What a view does when its process holds more than the others leave it: it lets go of what it keeps for later, and
+/// What a view does when its process holds more than the others, or the GPU, leave it: it lets go of what it keeps for later, and
 /// polls its device, which frees what the GPU is done with. The grant goes a refresh later, whether it was or not.
 pub type Shed = dyn Fn() + Send + Sync;
 static SHED: Mutex<Vec<Weak<Shed>>> = Mutex::new(Vec::new());
@@ -316,7 +316,8 @@ fn run(
     loop {
         let now = now_ms();
         grants.refresh(ledger, dir, shared.budget.load(Ordering::Relaxed), window);
-        if window.is_none() && (grants.owes() || ledger.over()) {
+        super::video::look(ledger);
+        if window.is_none() && (grants.owes() || ledger.over() || ledger.textures_over()) {
             shed();
         }
         if grants.short() != wants {

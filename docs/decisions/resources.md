@@ -241,7 +241,8 @@ _Planned; each is a sub-issue of #2100._
 - **Cores by priority** (#2103). The engine's `Turns` becomes the turns every worker kind takes (decoding, particles
   #2085, encoding, CPU colour conversion), and `ops/proxy-jobs.ts` the queue every heavy Node job joins (audio
   effects, long-audio extraction #2083, renders). One helper lowers a process or thread on both sides.
-- **Video memory** (#2104): textures kept past a frame, CEF's shared textures, OCIO's LUTs and the engine processes'
-  own devices in one ledger, as hardware decoding already checks.
+- **Video memory** (#2104): textures kept for later are bounded by the figure the system gives the process
+  (`engine/src/memory/video.rs`, [frame-supply.md §2.6](./frame-supply.md#video-memory)). Still to come: leaving them
+  out of the memory account where the GPU has its own memory, and places on macOS.
 - **One disk total across projects** (#2105 leaves it): the total above is per project; the caches of every project
   on a disk together have none yet.
