@@ -278,6 +278,12 @@
       "url": "https://github.com/snakers4/silero-vad"
     },
     {
+      "name": "@sqlite.org/sqlite-wasm",
+      "version": "3.55.0-build1",
+      "license": "Apache-2.0",
+      "url": "https://github.com/sqlite/sqlite-wasm"
+    },
+    {
       "name": "@tanstack/query-core",
       "version": "5.108.7",
       "license": "MIT",
