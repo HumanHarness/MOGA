@@ -505,11 +505,7 @@ impl FrameCache {
     /// Whether the disk tier has the frame at `place`, at the view's `size`: None until it has been looked for, by the
     /// reader, which wakes a paused view with its answer. A host that fills frames asks first, so one kept before and
     /// gone from memory since is not drawn again.
-    pub fn on_disk(
-        &mut self,
-        place: Place,
-        size: (u32, u32, wgpu::TextureFormat),
-    ) -> Option<bool> {
+    pub fn on_disk(&mut self, place: Place, size: (u32, u32, wgpu::TextureFormat)) -> Option<bool> {
         let key = self.place_key(place);
         let edit = self.edit;
         match &mut self.disk {

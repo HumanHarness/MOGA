@@ -1508,9 +1508,9 @@ mod tests {
             let (mut pages, server) = served();
             let plan = run_of(5..30);
             let mut out: Option<Demand> = None;
-            let (mut film, mut playing, mut edit) = (0i64, false, 0u64);
-            // by film frame and edit: the last answer to it had every page
-            let mut came: HashMap<(i64, u64), bool> = HashMap::new();
+            let (mut film, mut playing) = (0i64, false);
+            // the film frames answered with every page, by the generation they were asked in
+            let mut came: HashSet<(i64, u64)> = HashSet::new();
             let mut failed: HashSet<i64> = HashSet::new();
             for step in 0..200 {
                 match r(12) {
@@ -1525,7 +1525,6 @@ mod tests {
                         failed.clear();
                     }
                     2 => {
-                        edit += 1;
                         failed.clear();
                         pages.bind(&std::iter::once(("media/a.html".to_owned(), 42)).collect());
                     }
@@ -1533,10 +1532,10 @@ mod tests {
                         if let Some(d) = out.take() {
                             let fate = r(8);
                             let (at, of) = (d.film, d.generation == pages.generation);
-                            if of {
-                                came.insert((at, edit), fate > 2);
-                            } else {
+                            if !of {
                                 drops += 1;
+                            } else if fate > 2 {
+                                came.insert((at, d.generation));
                             }
                             match fate {
                                 0 => {
@@ -1569,11 +1568,11 @@ mod tests {
                 pages.follow(film, playing);
                 let on = plan.includes(film);
                 let shown = layout(film, 2);
-                if on && pages.install(&mut Handed::default(), film, &shown, false) {
+                let whole = on && pages.install(&mut Handed::default(), film, &shown, false);
+                if whole {
                     wholes += 1;
-                    assert_eq!(
-                        came.get(&(film, edit)),
-                        Some(&true),
+                    assert!(
+                        came.contains(&(film, pages.generation)),
                         "seed {seed} step {step}: film {film} taken for whole"
                     );
                 }
@@ -1581,7 +1580,8 @@ mod tests {
                     let ask = if playing {
                         pages.upcoming(&plan, ENDS, true, |_| false)
                     } else {
-                        on.then_some(film)
+                        // a page shown whole is not owed
+                        (on && !whole).then_some(film)
                     };
                     if let Some(f) = ask {
                         assert!(plan.includes(f) && f >= film, "seed {seed} step {step}");

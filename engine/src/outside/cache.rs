@@ -903,9 +903,9 @@ mod tests {
             )
             .unwrap();
             cache.preview_cache(persistent);
-            let target = texture(&device, 40, 20);
+            let target = new_target();
             assert_eq!(
-                cache.frame(&device, &queue, &request(2.0 / 30.0, preview), &target),
+                cache.frame(&request(2.0 / 30.0, preview), &target),
                 Ok(Got::Fresh)
             );
             let name = cache.page_name(&target).map(str::to_owned);

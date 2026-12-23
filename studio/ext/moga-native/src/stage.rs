@@ -307,7 +307,7 @@ impl Loader {
                 let mut plan = crate::pages::Plan::default();
                 // the stamp of those files told last
                 let mut stamped = String::new();
-                let mut project = None;
+                let mut project: Option<String> = None;
                 // the load whose pages' folders were still being hashed when it was drawn, and when to ask again
                 let mut late: Option<(u64, Duration)> = None;
                 // ends once the stage lets its loader go

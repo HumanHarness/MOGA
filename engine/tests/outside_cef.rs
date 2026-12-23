@@ -446,7 +446,11 @@ fn the_page_server_hands_back_a_page_at_its_frame() {
     stdin.write_all(&framed(&bake, &[])).unwrap();
     stdin.flush().unwrap();
     let (answer, _) = read_framed(&mut stdout).unwrap();
-    assert_eq!(answer["baked"], serde_json::json!(["page.html#0"]));
+    assert_eq!(
+        answer["baked"],
+        serde_json::json!(["page.html#0"]),
+        "{answer}"
+    );
     let mut next = ask.clone();
     for key in ["page.html#1", "page.html#2"] {
         next["pages"][0]["key"] = serde_json::json!(key);
