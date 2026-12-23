@@ -211,7 +211,9 @@ and books no memory for these draws. When the pool changes, the next request rep
 The engine reports its own charges as `engine` and deducts the other
 processes’ firm holdings as Node does, keeping its existing read-ahead ceiling. `moga-play`, the playback bench a
 person starts by hand, has no parent to give it a share: it takes that ceiling (1 GiB) whatever the others hold, so its
-figures do not move with what else runs, and says so, so the others size themselves to what is left. The native ledgers
+figures do not move with what else runs, and says so, so the others size themselves to what is left. The page server
+(`moga-gpu --pages`) takes the same `--memory-budget` and counts the pictures it holds for the preview as shown, and the
+copies waiting to be written to disk as kept for later; what Chromium's own processes take is not counted. The native ledgers
 are never asked to give back directly: each sees the budget it has left shrink, and its lower classes shed (§5, `later`).
 
 ### Cores by share

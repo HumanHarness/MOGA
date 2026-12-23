@@ -89,9 +89,10 @@ gives them.
 
 ### F5. The device's memory account is not one account
 
-- **Mostly closed** (PR #2358, then #2102): `moga-gpu` draws under `--memory-budget`, both readers count alike, an engine's
+- **Closed** (PR #2358, then #2102): `moga-gpu` draws under `--memory-budget`, both readers count alike, an engine's
   claims go as it ends, the Rust reader removes a dead process's report and claims as Node does, and `moga-play` says what
-  it holds. Open: the page server. A number the system uses again stays counted until that process ends: with the
+  it holds. The page server draws under `--memory-budget` as well and counts the pictures it holds. Not counted: what
+  Chromium's own processes take. A number the system uses again stays counted until that process ends: with the
   [broker](frame-supply.md#broker) a holder is gone when its connection is, so the files get no start time of their own.
 - Evidence: `engine/src/memory/device.rs:76-113,183-224` (direct) subtracts every other process's whole `mib`,
   while `ops/memory-ledger.ts` `countedMiB` (direct) takes `mib − later` and counts a window only past `UI_GIB`;
