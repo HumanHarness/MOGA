@@ -16,6 +16,8 @@ pub mod cache;
 ))]
 pub mod cef;
 pub mod handed;
+#[cfg(any(test, feature = "cef"))]
+mod leftovers;
 
 use std::time::Duration;
 

@@ -1598,7 +1598,6 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     {
         moga_gpu::outside::cef::end_children();
         cef.finish_writes();
-        let _ = std::fs::remove_dir_all(moga_gpu::outside::cef::cache_dir());
         std::process::exit(0)
     }
     #[cfg(not(windows))]
