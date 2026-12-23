@@ -1,21 +1,15 @@
-// ops/render.ts in the browser (DP9): stills come from the stage page in the tab instead of headless Chromium, and
-// videos from the exporter (export.ts: WebCodecs and Web Audio, no ffmpeg). Where the desktop's programs are Effects, here a
+// ops/render.ts in the browser (DP9): the jobs a render runs as, and what the renderer is asked for beside drawing;
+// stills and videos are the engine's (engine-draw.ts EngineRenderer). Where the desktop's programs are Effects, here a
 // program is a task that runs when given an abort signal, so `render` runs in the foreground or as a job the same way.
 import { saveBackground } from './background-save.ts';
 import type { Look } from '../../ops/input-look.ts';
 import { EventEmitter } from 'events';
-import fs from 'node:fs';
-import path from 'node:path';
-import { Buffer } from 'buffer';
 import type { Crop, Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { JobProgress } from '../../ops/render-jobs.ts';
-import { StagePage, type Stage, canvasPng, stagePayload, type Theme } from './stage.ts';
-import type { StagePayload } from './stage-doc.ts';
-import { exportVideo } from './export.ts';
-import { mediaStill, probe } from './media.ts';
+import { mediaStill } from './media.ts';
 
-export type { Theme };
+export type Theme = 'light' | 'dark';
 export type Still = { frame: number; t: number; file: string; missing?: string[] };
 export type Progress = JobProgress;
 export type VideoResult = {
@@ -63,86 +57,23 @@ type VideoItem = {
 };
 export class RenderError extends Error {}
 
-// Stills on one stage page, one at a time, kept warm a few seconds for the next: each page is a full-size stage with its
-// own fonts, and the library asking a cover of every composition at once opened 25 together (4.2 GB on WebKit, where an
-// iPad ends the tab long before); a page opened and closed per still kept growing the tab by about 50 MB a still.
-let stillsQueue: Promise<unknown> = Promise.resolve();
-function oneAtATime<A>(run: () => Promise<A>): Promise<A> {
-  const next = stillsQueue.then(run, run);
-  stillsQueue = next.catch(() => {});
-  return next;
-}
-const WARM_MS = 5000;
-let warm: Stage | null = null;
-/** What the warm page shows: the same document again (the feedback toolbar's still, frame after frame as the playhead
- * steps) is only painted at another frame, not loaded again with all its media, which took about 1.7 s a still on WebKit. */
-let warmKey = '';
-let cool: ReturnType<typeof setTimeout> | undefined;
-async function stillPage(payload: StagePayload, scale: number): Promise<Stage> {
-  clearTimeout(cool);
-  const key = `${scale}:${JSON.stringify(payload)}`;
-  if (warm && key === warmKey) return warm;
-  if (warm) {
-    try {
-      await warm.reload(payload, scale);
-      warmKey = key;
-      return warm;
-    } catch {
-      void warm.close();
-      warm = null;
-    }
-  }
-  warm = await StagePage.show(payload, { scale });
-  warmKey = key;
-  return warm;
-}
-function doneWith(p: Stage) {
-  // a page that threw is not handed on
-  if (p !== warm || p.errors.length) {
-    if (p === warm) {
-      warm = null;
-      warmKey = '';
-    }
-    void p.close();
-    return;
-  }
-  cool = setTimeout(() => {
-    if (warm === p) {
-      warm = null;
-      warmKey = '';
-    }
-    void p.close();
-  }, WARM_MS);
-}
-
 export class Renderer extends EventEmitter {
   readonly project: Project;
   readonly baseUrl = '';
+  /** No page laid out by the browser to measure (page): lint checks the data alone (ops/verify.ts). */
+  readonly noPages = true;
   constructor(project: Project, _o: { baseUrl?: string } = {}) {
     super();
     this.project = project;
   }
-  page(target: Target, theme?: Theme, o: { scale?: number } = {}): Promise<Stage> {
-    return StagePage.open(this.project, target, theme, o);
+  /** A page laid out by the browser, which some checks read (lint's render checks, elements_at, profile): the tab has
+   * none, as the engine draws every composition. */
+  page(_target: Target, _theme?: Theme): Promise<never> {
+    return Promise.reject(new Error('this reads the page of a composition in JSON, which the web version does not draw'));
   }
-  stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Promise<Still[]> {
-    return oneAtATime(() => this.stillsNow(target, frames, o));
-  }
-  private async stillsNow(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Promise<Still[]> {
-    const p = await stillPage(stagePayload(this.project, target, o.theme), o.scale ?? 0.5);
-    try {
-      fs.mkdirSync(o.outDir, { recursive: true });
-      const out: Still[] = [];
-      for (const n of frames) {
-        const png = await canvasPng(await p.capture(n));
-        const file = path.join(o.outDir, `f${String(n).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
-        fs.writeFileSync(file, Buffer.from(png));
-        out.push({ frame: n, t: n / p.meta.fps, file });
-      }
-      return out;
-    } finally {
-      doneWith(p);
-    }
+  /** Drawn by the engine (web/src/engine-draw.ts EngineRenderer). */
+  stills(_target: Target, _frames: number[], _o: { theme?: Theme; outDir: string; scale?: number; width?: number }): Promise<Still[]> {
+    return Promise.reject(new Error('stills are drawn by EngineRenderer'));
   }
   /** A picture or a video's frame at t for look, decoded in the tab where the desktop asks ffmpeg (ops/registry/look.ts). */
   mediaStill(
@@ -152,10 +83,7 @@ export class Renderer extends EventEmitter {
   ): Promise<string> {
     return mediaStill(file, out, o);
   }
-  /** Done with a page from page() (lint's render checks, ops/verify.ts): the tab keeps no warm pages, so it closes. */
-  async release(p: Stage): Promise<void> {
-    await p.close();
-  }
+  async release(_page: never): Promise<void> {}
   run<A>(task: Task<A>): Promise<A> {
     return task();
   }
@@ -164,50 +92,9 @@ export class Renderer extends EventEmitter {
       'preview (a draft video and strip of a stretch) is not available on the web. To see a stretch, call look with from/to (a grid of its frames) or t: [a list of times]; to watch it move, render { composition, from, to, quality: "draft" }',
     );
   }
-  /** Each item's video, one after another, written where the desktop would write it (.webm where the browser cannot
-   * encode H.264). Progress counts frames across all of them. */
-  videosE(items: VideoItem[], onFrame?: Progress): Task<VideoResult[]> {
-    return async (signal, write = (run) => run()) => {
-      const total = items.reduce((n, it) => n + it.options.range.toFrame - it.options.range.fromFrame, 0);
-      let before = 0;
-      const out: VideoResult[] = [];
-      for (const it of items) {
-        const { range, theme, scale, fast, encode, alpha, crop } = it.options;
-        const r = await exportVideo(this.project, it.target, {
-          theme,
-          range,
-          scale,
-          draft: fast,
-          reuseFrames: true,
-          encode,
-          alpha,
-          crop,
-          signal,
-          onProgress: (d) => onFrame?.(before + d, total),
-        });
-        const file = it.options.out.replace(/\.(mp4|webm|mov)$/, '') + '.' + r.ext;
-        const bytes = Buffer.from(await r.blob.arrayBuffer());
-        write(() => {
-          fs.mkdirSync(path.dirname(file), { recursive: true });
-          fs.writeFileSync(file, bytes);
-        });
-        // read once, so render's check of the file (ffprobe on the desktop) answers what it holds
-        await probe(file);
-        out.push({
-          out: file,
-          width: r.width,
-          height: r.height,
-          fromFrame: range.fromFrame,
-          toFrame: range.toFrame,
-          frames: r.frames,
-          rendered: r.frames - r.cached,
-          cached: r.cached,
-          seconds: r.seconds,
-        });
-        before += r.frames;
-      }
-      return out;
-    };
+  /** Each item's video, one after another: drawn by the engine (EngineRenderer). */
+  videosE(_items: VideoItem[], _onFrame?: Progress): Task<VideoResult[]> {
+    return () => Promise.reject(new Error('videos are drawn by EngineRenderer'));
   }
   private jobs = new Map<string, Job & { stop: AbortController; finishedP: Promise<void> }>();
   private seq = 0;

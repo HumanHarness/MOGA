@@ -27,7 +27,7 @@ import { setHubUrl } from '../../ops/hub-session.ts';
 import { configureWebHub, isUatRuntime } from './hub-config.ts';
 import { disableAnalytics } from '../../ops/analytics.ts';
 import { registerServiceWorker } from './sw-register.ts';
-import { setStageBase } from './stage-doc.ts';
+import { setBaseOf } from './site-base.ts';
 
 // the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
 host.on = true;
@@ -107,8 +107,8 @@ export async function start(
   return r;
 }
 
-// a stage asks the tab for a project's files where serve.ts serves it: the start project at the root, others at /p/<id>
-setStageBase((dir) => (path.resolve(dir) === path.resolve(PROJECT) ? '' : `/p/${idOf(dir)}`));
+// a page asks the tab for a project's files where serve.ts serves it: the start project at the root, others at /p/<id>
+setBaseOf((dir) => (path.resolve(dir) === path.resolve(PROJECT) ? '' : `/p/${idOf(dir)}`));
 
 // The modules the converter imports from a project's own components (engine/convert-core.ts: the official
 // transitions' drawing code, the icon button's sizes and icons), built with the site from MOGA's copies in examples/: the
@@ -147,7 +147,6 @@ export function contextOf(dir: string): Context {
     const project = new Project(dir);
     c = {
       project,
-      // a TSX composition's stills and videos drawn by MOGA's engine in the tab, the rest by the stage
       renderer: new EngineRenderer(project),
       chats: openChats(project),
       outDir: path.join(dir, 'out'),

@@ -8,10 +8,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as history from './history.ts';
-import { sourceFiles, type EngineFiles } from './engine-preview.ts';
+import { sourceFiles } from './engine-preview.ts';
 import { loadFormat } from './format-load.ts';
 import { forgetMemos } from './memo.ts';
-import { Project } from './project.ts';
+import { contentHash, sha } from './package-format.ts';
+import { folderFiles } from './packages.ts';
+import { Project, type Target } from './project.ts';
 import { convertProject } from './registry/convert-project.ts';
 import { drawnLang } from './tsx-target.ts';
 
@@ -30,10 +32,30 @@ function filesOf(p: Project, version: string | null): [string, string][] {
   });
 }
 
-export async function jsonAsTsx(p: Project, composition: string, version: string | null, lang?: string): Promise<EngineFiles> {
+/** The composition at a version, or as the project has it (null). */
+export function jsonAsTsx(p: Project, composition: string, version: string | null, lang?: string): Promise<ReturnType<typeof sourceFiles>> {
   const files = filesOf(p, version);
   if (!files.some(([rel]) => rel === `compositions/${composition}.json`))
     throw new Error(`composition not found: ${composition}${version === null ? '' : ` at version ${version}`}`);
+  return converted(p, files, composition, undefined, lang);
+}
+
+/** What a still, a video or a sound is made of when its target is no TSX file (web/src/engine-draw.ts): an asset, a
+ * composition in another language, or one in JSON, such as an older version pinned under a name of its own. */
+export function targetAsTsx(p: Project, tg: Target, theme?: 'light' | 'dark'): Promise<ReturnType<typeof sourceFiles>> {
+  const doc = tg.asset ? p.assetDoc(tg.asset, tg.lang) : p.stageDoc(tg.composition || '', tg.lang);
+  const name = 'drawn';
+  const files = filesOf(p, null).filter(([rel]) => !rel.startsWith(`compositions/${name}.`));
+  return converted(p, [...files, [`compositions/${name}.json`, JSON.stringify(doc)]], name, theme);
+}
+
+async function converted(
+  p: Project,
+  files: [string, string][],
+  composition: string,
+  theme?: 'light' | 'dark',
+  lang?: string,
+): Promise<ReturnType<typeof sourceFiles>> {
   await loadFormat();
   // a tab's temporary folder is there once something is written in it
   fs.mkdirSync(os.tmpdir(), { recursive: true });
@@ -51,10 +73,21 @@ export async function jsonAsTsx(p: Project, composition: string, version: string
       if (fs.existsSync(from) && !fs.existsSync(to)) fs.symlinkSync(from, to, 'junction');
     }
     const project = new Project(dir);
-    await convertProject({ project }, {});
-    return sourceFiles(path.join(dir, 'compositions', `${composition}.tsx`), undefined, drawnLang(project, lang));
+    await convertProject({ project }, { only: composition, ...(theme ? { theme } : {}) });
+    return withPages(p, dir, sourceFiles(path.join(dir, 'compositions', `${composition}.tsx`), undefined, drawnLang(project, lang)));
   } finally {
     forgetMemos(dir);
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The pages the conversion wrote (a code element's, a component's), kept in the project's out/ under a name of their
+ * bytes, and named there by the source: they are read as it is drawn, once this throwaway project is gone. */
+function withPages(p: Project, dir: string, made: ReturnType<typeof sourceFiles>): ReturnType<typeof sourceFiles> {
+  const from = path.join(dir, 'pages');
+  if (!fs.existsSync(from)) return made;
+  const to = `out/engine/pages/${sha(contentHash(Object.fromEntries(Object.entries(folderFiles(from)).map(([f, b]) => [f, sha(b)])))).slice(0, 32)}`;
+  if (!fs.existsSync(path.join(p.dir, to))) fs.cpSync(from, path.join(p.dir, to), { recursive: true });
+  const files = Object.fromEntries(Object.entries(made.files).map(([f, text]) => [f, f.endsWith('.tsx') ? text.replaceAll('"pages/', `"${to}/`) : text]));
+  return { ...made, files };
 }

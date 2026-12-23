@@ -14,7 +14,7 @@ import { PNG } from 'pngjs';
 import { launch, openStudio, serve } from '../scripts/ui-perf/studio.ts';
 
 type RGB = [number, number, number];
-const FILL = { main: '#fa8072', other: '#20b060', Warm: '#ff9900', Cool: '#0080ff', json: '#d02080', clip: '#2060c0' } as const;
+const FILL = { main: '#fa8072', other: '#20b060', Warm: '#ff9900', Cool: '#0080ff', json: '#d02080', page: '#e8c020', clip: '#2060c0' } as const;
 const rgb = (hex: string): RGB => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as RGB;
 const film = (id: string, fill: string, text: string) => `export default (
   <Composition id="${id}" width={640} height={360} fps={30} duration={4} background="#204060">
@@ -25,11 +25,18 @@ const film = (id: string, fill: string, text: string) => `export default (
   </Composition>
 );
 `;
+/** A code layer's page: it fills itself with its colour, frame after frame. */
+const code =
+  '<canvas id="c" width="120" height="60"></canvas><script>const g = document.getElementById("c").getContext("2d");' +
+  `window.seek = () => { g.fillStyle = "${FILL.page}"; g.fillRect(0, 0, 120, 60); };</script>`;
 /** A composition as MOGA 0.x kept it, which opening the project converts to TSX. */
 const inJson = {
   version: 2,
   meta: { width: 640, height: 360, fps: 30, duration: 2, background: '#204060' },
-  elements: [{ id: 'old-box', type: 'shape', start: 0, end: 2, props: { shape: 'rect', x: 320, y: 140, w: 160, h: 120, fill: FILL.json } }],
+  elements: [
+    { id: 'old-box', type: 'shape', start: 0, end: 2, props: { shape: 'rect', x: 320, y: 140, w: 160, h: 120, fill: FILL.json } },
+    { id: 'old-page', type: 'code', start: 0, end: 2, props: { html: code, x: 80, y: 320, w: 120, h: 60 } },
+  ],
 };
 const LAYERS = [
   { id: 'main-text', of: 'main', find: 'Salmon', from: 1 },
@@ -68,8 +75,8 @@ test('comparing branches and versions and opening searched layers, at random', {
     return r.result;
   };
   /** Waits until the box, on the frame `stage` shows, is this colour (beside its middle, where a picked layer has its
-   * anchor mark). */
-  const shows = async (stage: string, colour: string, what: string) => {
+   * anchor mark), or another point of the frame. */
+  const shows = async (stage: string, colour: string, what: string, [x, y] = [350, 115]) => {
     const want = rgb(colour);
     let got: number[] = [];
     for (const until = Date.now() + 25_000; Date.now() < until; await page.waitForTimeout(120)) {
@@ -77,7 +84,7 @@ test('comparing branches and versions and opening searched layers, at random', {
         .boundingBox()
         .catch(() => null);
       if (!box) continue;
-      const clip = { x: Math.round(box.x + (box.width * 350) / 640), y: Math.round(box.y + (box.height * 115) / 360), width: 1, height: 1 };
+      const clip = { x: Math.round(box.x + (box.width * x!) / 640), y: Math.round(box.y + (box.height * y!) / 360), width: 1, height: 1 };
       got = [...PNG.sync.read(await page.screenshot({ clip })).data].slice(0, 3);
       if (got.every((v, i) => Math.abs(v - want[i]!) < 12)) return;
     }
@@ -197,6 +204,7 @@ test('comparing branches and versions and opening searched layers, at random', {
       ];
       await shows('stage-before', FILL.json, 'the version in JSON');
       await shows('stage-after', FILL.json, 'the version converted');
+      for (const [stage] of compared) await shows(stage, FILL.page, 'its code layer', [80, 320]);
       return 'converted';
     },
     // a video of the project by itself, then back to a composition

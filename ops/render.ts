@@ -120,6 +120,8 @@ function mediaStamp(dir: string): string {
 
 export class Renderer extends JobRunner {
   project: Project;
+  /** Whether there is no browser page to measure (page): the web version's (web/src/render.ts). */
+  readonly noPages: boolean = false;
   baseUrl: string | null;
   private starting: Promise<Browser> | null = null;
   private launched: Browser | null = null;

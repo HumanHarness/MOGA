@@ -105,7 +105,7 @@ jobs:
     needs: [changes, format-wasm]
     if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25 # the engine's Wasm is built when its sources changed
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pnpm
@@ -121,6 +121,8 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
+      # the site under test draws with the engine
+      - uses: ./.github/actions/engine-wasm
       - run: pnpm test:web
   # The engine (docs/decisions/web.md, section 10 row 1): its tests, the native build, the browser build (wasm32, with
   # wasm-bindgen at Cargo.lock's version), and the same frames drawn by both, the browser's in the engine worker over

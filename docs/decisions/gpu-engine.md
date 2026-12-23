@@ -202,7 +202,7 @@ buffer: a fifth storage buffer is past what downlevel devices promise.
 
 The engine runs in the browser as Wasm on WebGPU, which Chrome and Edge (113+), Safari 26 and Firefox (141+ on
 Windows, 145+ on Apple silicon macOS) ship. Chrome on Android needs Android 12 and a Qualcomm or ARM GPU. The engine uses
-storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU keeps the DOM stage. Native and web draw the
+storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU is told which ones have it. Native and web draw the
 same pixels because they run the same code, which the DOM stage never promised across WebKit and Chromium.
 
 The page compiles and samples the source in Wasm, as natively, and draws into the canvas's preferred format. On the

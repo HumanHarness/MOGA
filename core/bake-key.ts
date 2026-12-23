@@ -1,4 +1,4 @@
-// The key of a drawn frame (covers, ops/covers.ts; the web export's frames, web/src/export-frames.ts): frame n of a
+// The key of a drawn frame (covers, ops/covers.ts): frame n of a
 // composition, by what its groups paint there and the frames of the compositions nested in it that show
 // (core/frame-keyer.ts), its tokens and theme. An edit leaves every frame it does not touch with its key, so only the
 // frames it changed are drawn again. It names no file stamps and no stage code: a media file changed in place, or a new

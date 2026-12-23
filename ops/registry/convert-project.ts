@@ -215,10 +215,10 @@ function assetsAside(dir: string, write: (rel: string, data: Buffer) => void, be
   }
 }
 
-/** The project's JSON compositions as TSX (see the top of this file). */
+/** The project's JSON compositions as TSX (see the top of this file), or `only` one of them and what it nests. */
 export async function convertProject(
   ctx: Pick<Context, 'project'>,
-  i: { theme?: 'light' | 'dark' },
+  i: { theme?: 'light' | 'dark'; only?: string },
   previews?: Map<string, Doc>,
   previewSource?: Pick<Context, 'project' | 'previewStyles'>,
 ): Promise<Converted> {
@@ -229,6 +229,7 @@ export async function convertProject(
   const names = previews
     ? [...previews.keys()]
     : ctx.project.list('compositions').filter((n) => {
+        if (i.only !== undefined && n !== i.only) return false;
         if (!fs.existsSync(path.join(dir, 'compositions', `${n}.tsx`))) return true;
         out.skipped.push({ composition: n, why: `compositions/${n}.tsx is already there` });
         return false;

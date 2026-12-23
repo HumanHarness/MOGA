@@ -1,4 +1,4 @@
-// ops/chromium.ts in the browser (DP9): the tab paints frames on its own stage page, so there is no Chromium to download;
+// ops/chromium.ts in the browser (DP9): the tab's engine draws every frame, so there is no Chromium to download;
 // doctor reports it met.
 export const chromiumInstall = () => '';
 

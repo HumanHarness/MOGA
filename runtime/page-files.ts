@@ -49,8 +49,10 @@ const THREE = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'].map((cdn) 
 export function projectPath(u: URL): string {
   const parts = u.pathname.slice(1).split('/').map(decodeURIComponent);
   const bad = parts.some((p) => !p || p.startsWith('.') || /[/\\\0]/.test(p));
+  // the pages made of a composition still in JSON (ops/json-as-tsx.ts) are the project's as those in pages/ are
+  const page = parts.length > 4 && u.pathname.startsWith('/out/engine/pages/');
   // what MOGA keeps in a project beside its pages and media: its own files at the root, and what it makes
-  const own = ['out', 'node_modules', 'chats'].includes(parts[0]!) || (parts.length === 1 && /\.(json|jsonl|lock)$/i.test(parts[0]!));
+  const own = !page && (['out', 'node_modules', 'chats'].includes(parts[0]!) || (parts.length === 1 && /\.(json|jsonl|lock)$/i.test(parts[0]!)));
   if (bad || own) throw new Error(`${u.pathname.slice(1)}: a page cannot read this file`);
   return parts.join('/');
 }
