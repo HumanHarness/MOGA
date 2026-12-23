@@ -546,6 +546,7 @@ pub(crate) fn read(text: &str, focused: &[u32]) -> Result<(Tree, Vec<Mark>), Tsx
             id: format!("stmt:{n}"),
             src: r.src(d.span).trim().to_string(),
             lead: some(lead),
+            shared: None,
         });
     }
     for st in &parsed.program.body {
