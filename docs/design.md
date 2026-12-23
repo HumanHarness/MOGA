@@ -126,6 +126,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/history-files.ts`
   - `ops/history-lock.ts`
   - `ops/history-aside.ts`
+  - `ops/history-fields.ts`
   - `core/atomic-temp.ts`
   - `ops/branch-migrate.ts`
   - `ops/branch-packages.ts`

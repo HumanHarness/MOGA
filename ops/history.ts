@@ -17,7 +17,6 @@ import { fileMemo, kept } from './memo.ts';
 import { guarded } from './disk-guard.ts';
 import { applyPlan, hasPending, recoverPlan, type Write } from './history-recovery.ts';
 import { coded } from '../core/error-code.ts';
-import { migrate } from '../core/migrate.ts';
 import {
   applyAll,
   diff as changesBetween,
@@ -35,12 +34,11 @@ import { beforeReplace, tempBeside, writeFileAtomic, type Landed } from './write
 import { flushFiles, foldersAbove, syncFolder, writeDurable } from './history-flush.ts';
 import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
 import { dropAside, putAsideBack, setAside, type Before } from './history-aside.ts';
+import { current, fieldsOf } from './history-fields.ts';
 import { breakIfLeft, lockTiming, newOwner, ownerOf } from './history-lock.ts';
 export { lockTiming } from './history-lock.ts';
 export { tracked } from './history-files.ts';
-
-/** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
-export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
+export { current, fieldDiff, type FieldChange } from './history-fields.ts';
 
 const dirOf = (p: Pick<Project, 'dir'>) => path.join(p.dir, 'history');
 const logFile = (p: Pick<Project, 'dir'>) => path.join(dirOf(p), 'commits.jsonl');
@@ -753,44 +751,11 @@ function take(p: Project, author: Author, op: 'undo' | 'redo') {
 export const undo = (p: Project, author: Author): Commit => take(p, author, 'undo');
 export const redo = (p: Project, author: Author): Commit => take(p, author, 'redo');
 
-export type FieldChange = { path: string; before?: unknown; after?: unknown };
-/** What changed inside a JSON document, field by field (arrays of items with ids are matched by id). */
-export function fieldDiff(a: unknown, b: unknown, at = ''): FieldChange[] {
-  if (JSON.stringify(a) === JSON.stringify(b)) return [];
-  const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
-  const byId = (x: unknown): x is { id: string }[] => Array.isArray(x) && x.every((y) => obj(y) && typeof y.id === 'string');
-  if (byId(a) && byId(b)) {
-    const ids = [...new Set([...a.map((x) => x.id), ...b.map((x) => x.id)])];
-    return ids.flatMap((id) =>
-      fieldDiff(
-        a.find((x) => x.id === id),
-        b.find((x) => x.id === id),
-        `${at}/${id}`,
-      ),
-    );
-  }
-  if (obj(a) && obj(b)) return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => fieldDiff(a[k], b[k], `${at}/${k}`));
-  return [{ path: at || '/', ...(a === undefined ? {} : { before: a }), ...(b === undefined ? {} : { after: b }) }];
-}
-
 /** What changed between two commits (`to` defaults to now), file by file, and field by field for JSON. */
 export function diff(p: Project, from: string, to?: string, file?: string) {
   const a = get(p, from).tree;
   const b = to ? get(p, to).tree : treeNow(p).tree;
-  const read = (h: string | undefined, f: string) => {
-    if (!h) return undefined;
-    const text = fs.existsSync(objFile(p, h)) ? fs.readFileSync(objFile(p, h), 'utf8') : fs.readFileSync(path.join(p.dir, f), 'utf8');
-    // a version that does not parse is compared as its text
-    return f.endsWith('.json') ? current(f, parseFile(f, text)) : isTsxPath(f) ? parseFile(f, text) : text;
-  };
-  // a TSX composition that parses on both sides changes element by element (children by id, attributes by name)
-  const fields = (path: string, before?: string | null, after?: string | null) => {
-    if (path.endsWith('.json')) return fieldDiff(read(before ?? undefined, path), read(after ?? undefined, path));
-    if (!isTsxPath(path)) return [];
-    const x = read(before ?? undefined, path);
-    const y = read(after ?? undefined, path);
-    return (x === undefined || isTree(x)) && (y === undefined || isTree(y)) ? fieldDiff(x, y) : [];
-  };
+  const read = (h: string, f: string) => fs.readFileSync(fs.existsSync(objFile(p, h)) ? objFile(p, h) : path.join(p.dir, f), 'utf8');
   return {
     from,
     to: to ?? 'now',
@@ -799,7 +764,7 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
       .map((c) => ({
         path: c.path,
         status: !c.before ? 'added' : !c.after ? 'removed' : 'changed',
-        changes: fields(c.path, c.before, c.after),
+        changes: fieldsOf(c, read),
       })),
   };
 }
