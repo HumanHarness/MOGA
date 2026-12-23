@@ -188,11 +188,14 @@ jobs:
       - uses: ./.github/actions/format-wasm
       - run: pnpm install --frozen-lockfile
       - if: matrix.target == 'native'
-        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --test frame_limits --test displace --test text_align_anchor --manifest-path engine/Cargo.toml
+        run: cargo test --release --lib --test shader_steps --test ffmpeg_mux --test lone_opacity --test blur_scale --test frame_limits --test displace --manifest-path engine/Cargo.toml
       - if: matrix.target == 'wasm'
         run: cargo test --target wasm32-unknown-unknown --lib --manifest-path engine/Cargo.toml parallel
         env:
           CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
+      # a text without a width stands by its align (#2063)
+      - if: matrix.target == 'native'
+        run: cargo test --release --test text_align_anchor --manifest-path engine/Cargo.toml
   engine-compare:
     needs: [engine-build, format-wasm]
     runs-on: ubuntu-latest
