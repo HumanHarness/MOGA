@@ -81,7 +81,7 @@ fn snapshot(dir: &Path, own: u32, pending: &[Claim]) -> io::Result<Vec<Holding>>
             continue;
         }
         if !alive(pid) {
-            if rest.ends_with(".claim") {
+            if rest == "json" || rest.ends_with(".claim") {
                 let _ = fs::remove_file(dir.join(name));
             }
             continue;
@@ -190,9 +190,18 @@ pub(super) struct Grants {
     before: u64,
     owes: bool,
     short: bool,
+    /// the least it asks for, where that is not its role's
+    floor: Option<u64>,
 }
 
 impl Grants {
+    pub(super) fn with_floor(bytes: u64) -> Self {
+        Self {
+            floor: Some(bytes),
+            ..Self::default()
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn total(&self) -> u64 {
         self.total
@@ -268,11 +277,11 @@ impl Grants {
         };
         // Keep headroom for the next poll without claiming the whole device for an idle session.
         let used = ledger.used();
-        let floor = if window.is_some() {
+        let floor = self.floor.unwrap_or(if window.is_some() {
             2 * BLOCK
         } else {
             DEFAULT_BUDGET
-        };
+        });
         let extra = ledger.uncovered().div_ceil(MIB) * MIB;
         // Twice what is held, not a fixed step past it. The frame cache stops an eighth short of the budget, so a step
         // smaller than that eighth never came, and a steady 64 MiB a second loses most of a 4K film on its first pass.

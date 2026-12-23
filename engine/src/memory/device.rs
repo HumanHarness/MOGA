@@ -205,12 +205,36 @@ impl Device {
         ))
     }
 
+    /// A process nobody gave a share (`moga-play` started by hand): it takes [`DEFAULT_BUDGET`] whatever the others
+    /// hold, as it always did, and says so, so the others size themselves to what is left.
+    pub fn alone() -> Option<Self> {
+        let home = moga_home()?;
+        Some(Self::alone_in(Ledger::shared(), &home))
+    }
+
+    fn alone_in(ledger: Arc<Ledger>, home: &Path) -> Self {
+        // no pool to run out of: what it takes is bounded by the read-ahead ceiling every engine has
+        let grants = Grants::with_floor(DEFAULT_BUDGET);
+        Self::start_with(ledger, home, u64::MAX, "engine", Some(0), grants)
+    }
+
     fn start_account(
         ledger: Arc<Ledger>,
         home: &Path,
         budget: u64,
         what: &str,
         window: Option<u64>,
+    ) -> Self {
+        Self::start_with(ledger, home, budget, what, window, Grants::default())
+    }
+
+    fn start_with(
+        ledger: Arc<Ledger>,
+        home: &Path,
+        budget: u64,
+        what: &str,
+        window: Option<u64>,
+        mut grants: Grants,
     ) -> Self {
         let shared = Arc::new(Shared {
             budget: AtomicU64::new(budget),
@@ -219,7 +243,6 @@ impl Device {
         });
         let dir = home.join("memory");
         ledger.set_budget(0);
-        let mut grants = Grants::default();
         if window.is_some() {
             grants.refresh(&ledger, &dir, budget, window);
         }
@@ -873,6 +896,52 @@ mod tests {
         assert_eq!(available(800 * MIB, Some(1500 * MIB), &all), 450 * MIB);
         assert_eq!(available(100 * MIB, Some(1500 * MIB), &all), 0);
         assert_eq!(available(2 * DEFAULT_BUDGET, Some(0), &[]), DEFAULT_BUDGET);
+    }
+
+    #[test]
+    fn a_process_nobody_gave_a_share_takes_the_default_and_the_others_see_it() {
+        let home = temp();
+        let dir = home.join("memory");
+        let other = Other::new();
+        let full = dir.join(format!("{}.60000.a.claim", other.0));
+        std::fs::write(&full, []).unwrap();
+        let ledger = Arc::new(Ledger::new(0));
+        let device = Device::alone_in(ledger.clone(), &home);
+        // at once, not after a few polls: a bench's first frames read ahead as far as they did
+        assert_eq!(ledger.budget(), DEFAULT_BUDGET);
+        let claimed = || -> u64 {
+            let own = format!("{}.", std::process::id());
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| {
+                    let name = e.unwrap().file_name().into_string().unwrap();
+                    let mib = name.strip_prefix(&own)?.strip_suffix(".claim")?;
+                    mib.split('.').next()?.parse::<u64>().ok()
+                })
+                .sum()
+        };
+        assert_eq!(claimed() * MIB, DEFAULT_BUDGET);
+        drop(device);
+        assert_eq!(claimed(), 0);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_dead_process_leaves_nothing_behind_once_another_reads() {
+        let home = temp();
+        let dir = home.join("memory");
+        let gone = 999_999_999u32;
+        let left = [format!("{gone}.json"), format!("{gone}.64.e-1.claim")];
+        for name in &left {
+            std::fs::write(dir.join(name), b"{}").unwrap();
+        }
+        let mut grants = Grants::default();
+        grants.refresh(&Ledger::new(0), &dir, 512 * MIB, Some(0));
+        for name in &left {
+            assert!(!dir.join(name).exists(), "{name}");
+        }
+        drop(grants);
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

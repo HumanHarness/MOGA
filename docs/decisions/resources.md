@@ -119,7 +119,7 @@ uses its caller's permit. A forced first page reports its cost and cannot launch
 The first page, a required frame, and emergency work can still exceed admission. This is a bound
 on cooperating grants at one fixed cap and one local home, not a bound on RSS.
 
-A dead process's markers are reclaimed on the next scan. A stale timestamp alone never frees a
+A dead process's markers and its report are removed on the next scan, by Node and the engine alike. A stale timestamp alone never frees a
 live owner's grant. An inaccessible PID or a reused PID can conservatively keep room unavailable.
 A native worker that cannot read the directory itself (an I/O error, not a changing one) can retain at most 64 MiB of
 its existing allowance and cannot grow. A Node process that cannot write the MOGA home (a read-only or full disk)
@@ -209,7 +209,9 @@ TSX draws and kept sessions run
 `moga-gpu --memory-budget <pool bytes> <window bytes>`. The parent leaves the window share out of the pool
 and books no memory for these draws. When the pool changes, the next request replaces an idle engine.
 The engine reports its own charges as `engine` and deducts the other
-processes’ firm holdings as Node does, keeping its existing read-ahead ceiling. The native ledgers
+processes’ firm holdings as Node does, keeping its existing read-ahead ceiling. `moga-play`, the playback bench a
+person starts by hand, has no parent to give it a share: it takes that ceiling (1 GiB) whatever the others hold, so its
+figures do not move with what else runs, and says so, so the others size themselves to what is left. The native ledgers
 are never asked to give back directly: each sees the budget it has left shrink, and its lower classes shed (§5, `later`).
 
 ### Cores by share

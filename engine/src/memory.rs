@@ -5,7 +5,8 @@
 //! The budget is meant to be the preview's share of MOGA's one memory account (the person's cap in Settings, else half
 //! the machine: `ops/memory.ts`), which the process owning that account hands this one (#2102,
 //! `docs/decisions/resources.md`) through [`Ledger::set_budget`]. Until then, and in a player with no Studio around
-//! it (`moga-play`, a standalone export), it is [`DEFAULT_BUDGET`].
+//! it (`moga-play`, which says what it holds all the same: [`device::Device::alone`]; a standalone export), it is
+//! [`DEFAULT_BUDGET`].
 //!
 //! Each charge has a priority [`Class`]. Past the budget, holders of the lowest class holding anything give back
 //! first ([`Ledger::sheds`]); a higher class never waits on a lower one.
