@@ -59,7 +59,7 @@ export const SORT_INPUT = {
   },
 } as const;
 
-/** url: the Git remote it was cloned from (into the MOGA home), when it came from one. */
+/** A folder of source on this computer. */
 export type Codebase = { name: string; path: string };
 /** What a codebase holds, for a person and for the agent: how many files, and the ones that carry the look. */
 export type CodebaseSummary = Codebase & { missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };

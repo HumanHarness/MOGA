@@ -41,12 +41,18 @@ export type PageBakeOptions = {
   bake: (page: PageWanted, name: string, signal: AbortSignal) => Promise<boolean>;
   /** which of these names are kept already */
   keptOf: (names: string[]) => Promise<string[]>;
+  /** the preview's picked resolution: a page drawn smaller is another drawing, with a name of its own */
+  scale?: () => number;
   /** the preview is playing or drawing its own pages: the bake waits */
   busy: () => boolean;
 };
 
 export function pageBaker(o: PageBakeOptions) {
   let run = 0;
+  const atScale = () => {
+    const scale = o.scale?.() ?? 1;
+    return scale < 1 ? { scale } : {};
+  };
   let active: AbortController | undefined;
   const stop = () => {
     run++;
@@ -69,7 +75,7 @@ export function pageBaker(o: PageBakeOptions) {
     const frames = meta?.frames ?? 0;
     for (const [start, count] of stretches(at, frames)) {
       if (!(await waitIdle(me))) return;
-      const ask = () => o.ask({ op: 'pageBake', at: { frame: start, rate }, count, ...(o.preview ? { preview: true } : {}) });
+      const ask = () => o.ask({ op: 'pageBake', at: { frame: start, rate }, count, ...(o.preview ? { preview: true } : {}), ...atScale() });
       let a = (await ask()).answer as { pages?: PageWanted[]; unhashed?: string[]; none?: boolean } | null;
       // no `<Html>` element in the composition: nothing to bake anywhere, and the engine is left to the preview
       if (me !== run || a?.none) return;
