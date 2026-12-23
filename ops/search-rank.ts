@@ -28,6 +28,16 @@ export type Hit = {
   words?: string[];
 };
 
+/** The ref a hit is opened with (lookup) and named by on a change (basis). */
+export const refOf = (h: Hit) =>
+  h.kind === 'example'
+    ? `feedback:${h.id}`
+    : h.kind === 'composition'
+      ? `composition:${h.id}`
+      : h.kind === 'reference' || h.kind === 'media'
+        ? `${h.kind}:${h.id}`
+        : h.address;
+
 /** Tokens by id, name and value (a colour also by its hue), components, skills, websites and codebases, of the kinds
  * wanted. said: what describe wrote of a ref, its one line and its words. */
 export function libraryHits(

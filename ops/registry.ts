@@ -16,7 +16,7 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
-import { allSaid, clock, momentId, type Said } from './search-said.ts';
+import { saidHits } from './search-said.ts';
 import { takeIn, idOf, logLine, logWords, moved, MEDIA_REF, pathOf, withColour, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -112,7 +112,7 @@ import { logError, log, newCallId, scope as currentScope, withScope } from '../c
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
 import { joinPhrases } from './search-words.ts';
-import { libraryHits, rank, type Hit } from './search-rank.ts';
+import { libraryHits, rank, refOf, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
@@ -199,21 +199,6 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   const r = await registry.run(name, input, ctx);
   const rows = (l.rows ? l.rows(r) : Array.isArray(r) ? r : (Object.values(r as object).find(Array.isArray) ?? [r])) as Record<string, unknown>[];
   return filterRows(ctx, kind, i, rows, q, !!asks);
-}
-
-/** A transcribed file's lines as hits, made once each time its transcript is read, not again on every search. */
-const saidHit = new WeakMap<Said, Hit[]>();
-function saidHits(s: Said): Hit[] {
-  let out = saidHit.get(s);
-  if (!out) {
-    const name = path.basename(s.path);
-    out = s.lines.map((l) => {
-      const id = momentId(s.media, l);
-      return { kind: 'said', id, title: l.text, address: `media:${id}`, detail: `${name} · ${clock(l.start)}–${clock(l.end)}` };
-    });
-    saidHit.set(s, out);
-  }
-  return out;
 }
 
 async function searchRows(ctx: Context, i: In) {
@@ -308,9 +293,7 @@ async function searchRows(ctx: Context, i: In) {
         words: [...ds.words, ...logWords(ctx.project.dir, m.path)],
       };
     }),
-    // each line said in a transcribed file, a moment of its own (media:<id>@<from>-<to>), only for words: a file holds
-    // hundreds of them
-    ...(want('said') && terms.length ? allSaid(ctx.project.dir).flatMap(saidHits) : []),
+    ...(want('said') && terms.length ? saidHits(ctx.project.dir) : []),
     // every piece of feedback: comments and findings as well as marks
     ...lib.examples({ all: true }).map((e) => ({
       kind: 'example',
@@ -342,15 +325,6 @@ async function searchRows(ctx: Context, i: In) {
           }))
       : []),
   ];
-  // the ref a hit is opened with (lookup) and named by on a change (basis)
-  const refOf = (h: Hit) =>
-    h.kind === 'example'
-      ? `feedback:${h.id}`
-      : h.kind === 'composition'
-        ? `composition:${h.id}`
-        : h.kind === 'reference' || h.kind === 'media'
-          ? `${h.kind}:${h.id}`
-          : h.address;
   // a hit is also found by the library folder it is filed in ("品牌" finds what sits in 品牌/)
   const where = filed(ctx.project);
   const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';

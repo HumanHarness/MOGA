@@ -8,6 +8,7 @@ import { captionLines, heard } from '../core/captions.ts';
 import { transcriptPath } from '../core/transcript.ts';
 import { MEDIA_ID, pathOf } from './media-ids.ts';
 import { readTranscript } from './transcripts.ts';
+import type { Hit } from './search-rank.ts';
 
 /** A line said in a media file: its words and the seconds of the file it is said in. */
 export type SaidLine = { text: string; start: number; end: number };
@@ -66,4 +67,22 @@ export function moment(dir: string, id: string): { said: Said; line: SaidLine; b
   const k = said.lines.findIndex((l) => l.end > t);
   if (k < 0) return null;
   return { said, line: said.lines[k]!, before: said.lines[k - 1], after: said.lines[k + 1] };
+}
+
+/** Each line said in a transcribed file, a moment of its own (media:<id>@<from>-<to>), only for words: a file holds
+ * hundreds of them. Made once each time its transcript is read, not again on every search. */
+const saidHit = new WeakMap<Said, Hit[]>();
+export function saidHits(dir: string): Hit[] {
+  return allSaid(dir).flatMap((s) => {
+    let out = saidHit.get(s);
+    if (!out) {
+      const name = path.basename(s.path);
+      out = s.lines.map((l) => {
+        const id = momentId(s.media, l);
+        return { kind: 'said', id, title: l.text, address: `media:${id}`, detail: `${name} · ${clock(l.start)}–${clock(l.end)}` };
+      });
+      saidHit.set(s, out);
+    }
+    return out;
+  });
 }
