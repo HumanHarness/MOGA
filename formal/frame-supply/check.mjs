@@ -14,6 +14,7 @@
 //   for the design in docs/decisions/frame-supply.md#broker.
 // - DiskTotal.tla: every project's caches on a volume under one total. It stands for ops/cache-sweep.ts,
 //   ops/disk-budget.ts and engine/src/disk_room.rs.
+// - DecodeTurns.tla: clips' decoders taking turns. It stands for engine/src/media/ahead.rs.
 // TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -118,10 +119,21 @@ const DISK_TOTAL = {
   TwoSweeps: 'OneSweep violated',
 };
 
+const TURNS = {
+  // the design
+  DecodeTurns: 'pass',
+  // a decoder waits with what its clip needed when the wait began: one the playhead jumped to since stays behind every
+  // clip on screen, and one that is closed waits for a turn before it ends
+  FixedTurn: 'temporal',
+  // the decoder moves its own wait once it runs again: a turn coming free before then goes by what was wanted before
+  LateRank: 'SoonestFirst violated',
+};
+
 check(here, 'FrameSupply', FRAMES, [
   { module: 'Lending', expect: LENDING },
   { module: 'Quality', expect: QUALITY },
   { module: 'Broker', expect: BROKER },
   { module: 'Windows', expect: WINDOWS },
   { module: 'DiskTotal', expect: DISK_TOTAL },
+  { module: 'DecodeTurns', expect: TURNS },
 ]);
