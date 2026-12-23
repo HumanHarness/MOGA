@@ -1,7 +1,6 @@
 // What a project takes from outside itself and keeps pointing at there: a video on disk linked where it is
 // (link_reference), shown by a video element, written over or moved by hand, found again (relink_reference) and let
-// go (delete_reference); and a web page taken for its look (add_site), whose colours become tokens the film can name.
-// The video is real (ffprobe reads it when it is linked), made with ffmpeg; the page is served from this process.
+// go (delete_reference). The video is real (ffprobe reads it when it is linked), made with ffmpeg.
 import fs from 'node:fs';
 import type { Layer } from '../../core/types.ts';
 import { edit, OUTSIDE, pick, type Operation, type Scope } from './catalogue.ts';
@@ -10,7 +9,6 @@ import { edit, OUTSIDE, pick, type Operation, type Scope } from './catalogue.ts'
 const here = (s: Scope) => s.elsewhere.linked.find((f) => fs.existsSync(f));
 /** A link whose file is not where moga.json says. */
 const lost = (s: Scope) => s.references.filter((f) => s.elsewhere.linked.includes(f) && !fs.existsSync(f));
-const INKS = ['c62828', '2e7d32', '6a1b9a'];
 
 export const ELSEWHERE: Operation[] = [
   {
@@ -68,12 +66,5 @@ export const ELSEWHERE: Operation[] = [
     enabled: (s) => s.references.length > 0,
     // the link let go (the file stays where it is); an element may still name it
     make: (s, _, r) => ({ op: 'delete_reference', input: { path: pick(r, s.references) } }),
-  },
-  {
-    category: 'elsewhere',
-    name: 'site',
-    enabled: () => true,
-    // a page's look kept, under a name the film's colours use ({site.brand.ink}), one nothing uses, or a new one
-    make: (s, _, r) => ({ op: 'add_site', input: { url: `${s.elsewhere.site}/?ink=${pick(r, INKS)}`, name: pick(r, ['brand', 'spare', 'shop']) } }),
   },
 ];

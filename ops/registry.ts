@@ -81,7 +81,6 @@ import { opening } from './registry/feedback-recall.ts';
 import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
 import { tsxComponents, tsxDefinition } from './tsx-components.ts';
 import { componentFiles, componentsDir, checkTag, readProjectComponents, componentPaths } from './components.ts';
-import { listSites } from './sites.ts';
 import { prepareProxy } from './proxy.ts';
 import { listMedia, mediaKind, probeReference, readReferences, referenceFile } from './references.ts';
 import { reveal } from './reveal.ts';
@@ -143,7 +142,6 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   project: { op: () => 'list_projects' },
   codebase: { op: () => 'list_codebases' },
   code: { op: () => 'browse', fixed: { kind: ['code'], deep: true }, rows: (r) => r.items },
-  site: { op: () => 'list_sites' },
   style: { op: () => 'list_styles' },
   note: { op: () => 'list_notes' },
   feature: { op: () => 'list_features', rows: (r) => r.features },
@@ -557,7 +555,6 @@ const REMOVE = {
   asset: ['delete_asset', 'name'],
   reference: ['delete_reference', 'path'],
   codebase: ['unlink_codebase', 'name'],
-  site: ['delete_site', 'name'],
   document: ['delete_document', 'name'],
   folder: ['remove_folder', 'folder'],
   example: ['remove_example', 'id'],
@@ -1400,7 +1397,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
     destructive: true,
     fr: 'FR1',
     description:
-      'Delete or unlink one thing from the project by kind: a composition, asset, reference video, linked codebase, site, document, library folder, judged example or code rule (lint/<id>.ts). examples: keep (default) or delete the examples judged on a composition, asset or reference. The same as delete_composition, delete_asset, delete_reference, unlink_codebase, delete_site, delete_document, remove_folder, remove_example, delete_lint_rule.',
+      'Delete or unlink one thing from the project by kind: a composition, asset, reference video, linked codebase, document, library folder, judged example or code rule (lint/<id>.ts). examples: keep (default) or delete the examples judged on a composition, asset or reference. The same as delete_composition, delete_asset, delete_reference, unlink_codebase, delete_document, remove_folder, remove_example, delete_lint_rule.',
     mutates: true,
     input: {
       type: 'object',
@@ -1799,18 +1796,6 @@ export const OPERATIONS: Operation[] = tsxRouted([
           ...(e.still ? { still: e.still } : {}),
           ...(e.clip ? { clip: e.clip } : {}),
           ...((e as { gone?: boolean }).gone ? { gone: true } : {}),
-        });
-      // websites taken as references for a look
-      for (const w of listSites(ctx.project.dir))
-        rows.push({
-          kind: 'site',
-          name: w.name,
-          title: w.title || w.name,
-          detail: `网站 · ${w.url}`,
-          media: 'web',
-          ...(w.shots.light ? { still: w.shots.light } : {}),
-          folder: folderOf('site', w.name),
-          tags: [],
         });
       // documents brought to read (a PDF, a Word file, notes)
       for (const d of listDocuments(ctx.project.dir))
@@ -2570,7 +2555,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
   rpcOperation('lookup', {
     fr: 'FR1',
     description:
-      'Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition (TSX path or JSON outline), a template, a reference or media file, a moment of one (media:<id>@<from>-<to>: the line said and the lines around it; a line of a transcript also where it is heard, each composition and clip whose sound plays it with its seconds there, not_heard when none does (a muted clip may still show it), unchecked for a composition that does not compile), a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.',
+      'Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition (TSX path or JSON outline), a template, a reference or media file, a moment of one (media:<id>@<from>-<to>: the line said and the lines around it; a line of a transcript also where it is heard, each composition and clip whose sound plays it with its seconds there, not_heard when none does (a muted clip may still show it), unchecked for a composition that does not compile), a skill, a token (its value, name and where it is used), a component, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.',
     positional: ['ref'],
     run: (ctx, i) => {
       // a list sent as its JSON text is the list

@@ -127,8 +127,8 @@ const PER_GROUP = 8;
 const PER_GROUP_FILTERED = 50;
 /** How many opened things a project keeps on this computer. */
 const RECENT_MAX = 50;
-/** Every kind the library lists: 素材 covers the components, videos, media, codebases, websites and documents. */
-const ASSET_KINDS: Kind[] = ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'];
+/** Every kind the library lists: 素材 covers the components, videos, media, codebases and documents. */
+const ASSET_KINDS: Kind[] = ['asset', 'component', 'reference', 'media', 'codebase', 'document'];
 const LISTED = SHOWN.flatMap((k) => (k === 'asset' ? ASSET_KINDS : [k]));
 
 // ---- matching: as written, or a Chinese title by its pinyin (面板: "mianban" or "mb")

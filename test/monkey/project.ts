@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Doc } from '../../core/types.ts';
 import { monkeyHub } from './hub.ts';
-import { linkedVideos, sitePage } from './outside-world.ts';
+import { linkedVideos } from './outside-world.ts';
 import { createContext } from '../../ops/context.ts';
 import { registry } from '../../ops/registry.ts';
 import { ASSETS, CHIPS, child, DOT, film, other, PAINTS, PIECES, SCHEMAS, SITES, UPSTREAM_CARD } from './fixture.ts';
@@ -104,13 +104,11 @@ export async function monkeyProject(media: Media) {
   await registry.run('put_token', { ref: '{up.ink}', value: '#4e342e', type: 'color' }, up);
   await registry.run('put_composition', { name: 'logo-card', composition: UPSTREAM_CARD }, up);
   const { dir: linkedDir, ...outer } = linkedVideos();
-  const page = await sitePage();
   const elsewhere = {
     upstream: ((await registry.run('open_project', { dir: upDir }, ctx)) as { id: string }).id,
     package: pkg,
     hub: await monkeyHub(),
     ...outer,
-    site: page.url,
   };
   // Undo never takes the fixture back: undoing its first change would delete the film, which no step may.
   const setup = new Set(((await registry.run('history', { limit: 20 }, ctx)) as { id: string }[]).map((c) => c.id));
@@ -291,7 +289,6 @@ export async function monkeyProject(media: Media) {
       fs.rmSync(out, { recursive: true, force: true });
       fs.rmSync(upDir, { recursive: true, force: true });
       fs.rmSync(linkedDir, { recursive: true, force: true });
-      page.close();
       void ctx.renderer.close();
     },
   };

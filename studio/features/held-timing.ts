@@ -10,7 +10,7 @@
 import { untracked } from 'nsh';
 import { edgePreview } from './timeline-edge-follow';
 import { refresh, tell } from '../store';
-import { here, scoped, scopedComputed } from '../scope';
+import { here, perScope, scoped, scopedComputed } from '../scope';
 import { held, picture, type Adapter, type Overrides } from './held-stage';
 import { errorWords } from './error-words';
 import { writeOnRows } from './own-writes';
@@ -96,7 +96,17 @@ export type MoveDrag = {
   fps: number;
   version: string | null;
   tracks: boolean;
+  /** This window's own move of it let go before, which the rows it was pressed on do not have yet (aheadOf). */
+  ahead?: Ahead;
 };
+
+/** A move let go and written, until the rows have it: where it was let go (from where those rows had the clip), and once
+ * written the commits that put it there (its own and those of the moves it went on from); null: it was refused. */
+export type Ahead = { to: MoveTo; written: Promise<string[] | null> };
+const aheads = perScope(() => new Map<string, Ahead>());
+/** The move of this clip this window let go that its rows do not have yet: a drag taken again goes on from there, not
+ * from where the rows still have it, and is written as far from there (#2457). */
+export const aheadOf = (element: string, w = here()): Ahead | undefined => aheads(w).get(element);
 
 /** Where a clip is held: `by` seconds along, and onto `track` (null: its own), drawn `dy` points down to that lane: in a
  * track composition a track, pushing what it lands on later (insert, Ctrl/⌘ held); in a layer composition the row of
@@ -179,36 +189,58 @@ export function moveHeld(d: MoveDrag): Adapter {
     write: (to) => {
       const move = to as MoveTo;
       const { by, track, insert, overwrite, newTrack, ripple } = move;
-      const frames = frameOf(by, d.fps);
       const fresh = d.tracks && newTrack !== undefined;
       // these change the clips it lands on or leaves too
       const changes = d.tracks && !!(insert || overwrite || ripple);
       const moved = movesClips([d.element, ...(d.members ?? [])], changes, w);
-      return writeOnRows(
-        'move_elements',
-        {
-          composition: d.composition,
-          ...(d.ifOrigin ? { ifOrigin: d.ifOrigin } : {}),
-          elements: d.members ?? [d.element],
-          by: frames,
-          ...(track ? (d.tracks ? { track } : { row: track }) : {}),
-          ...(fresh ? { new_track: newTrack } : {}),
-          ...(d.tracks && insert ? { insert: true } : {}),
-          ...(d.tracks && overwrite && !insert ? { overwrite: true } : {}),
-          ...(d.tracks && ripple && (track || fresh || insert) ? { ripple: true } : {}),
-          ...(d.version ? { base: d.version } : {}),
-        },
-        w,
-      ).then(
+      // taken again before the rows had its last move: written from where that one put it, once that one was written
+      const ahead = d.ahead;
+      // only the commits the move goes on from are its own: another own edit that moved the clip (a trim, an insert
+      // before it) is not in the rows it was let go over, so a move worked out on them is refused for it
+      const send = (chain: string[] | null) => {
+        const from = chain ? ahead!.to : STAY;
+        // on a track it went to, it is named by that track; the track it is let go on is where the rows have it if none
+        const row = d.element.slice(0, d.element.indexOf('/'));
+        const now = d.tracks && from.track ? [`${from.track}${d.element.slice(row.length)}`] : (d.members ?? [d.element]);
+        const onto = d.tracks && from.track ? ((track ?? row) === from.track ? null : (track ?? row)) : track;
+        return writeOnRows(
+          'move_elements',
+          {
+            composition: d.composition,
+            ...(d.ifOrigin ? { ifOrigin: d.ifOrigin } : {}),
+            elements: now,
+            by: frameOf(by, d.fps) - frameOf(from.by, d.fps),
+            ...(onto ? (d.tracks ? { track: onto } : { row: onto }) : {}),
+            ...(fresh ? { new_track: newTrack } : {}),
+            ...(d.tracks && insert ? { insert: true } : {}),
+            ...(d.tracks && overwrite && !insert ? { overwrite: true } : {}),
+            ...(d.tracks && ripple && (onto || fresh || insert) ? { ripple: true } : {}),
+            ...(d.version ? { base: d.version } : {}),
+            ...(d.version && chain?.length ? { own: chain } : {}),
+          },
+          w,
+        ).then((r) => {
+          // every write answers the commit it made (own-writes.ts)
+          const version = (r as { version?: string } | null)?.version;
+          return [...(chain ?? []), ...(version ? [version] : [])];
+        });
+      };
+      const sent = ahead ? ahead.written.then(send) : send(null);
+      const own = aheads(w);
+      const written = sent.then(
         // `by` and `dy` are from where the rows had it: over rows that have the move they would move it again
-        () => (landWithRows(() => (moved(), over(move)), w, changes), true),
+        (chain) => (landWithRows(() => (moved(), over(move), own.get(d.element) === mine && own.delete(d.element)), w, changes), chain),
         (e: unknown) => {
           moved();
           over(move);
+          if (own.get(d.element) === mine) own.delete(d.element);
           w.run(() => tell(errorWords(e)));
-          return false;
+          return null;
         },
       );
+      const mine: Ahead = { to: move, written };
+      own.set(d.element, mine);
+      return written.then((chain) => chain !== null);
     },
     onSubmit: () => {
       if (!shown || untracked(dragging) !== shown.draft) return;

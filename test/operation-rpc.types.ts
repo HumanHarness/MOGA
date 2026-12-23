@@ -286,8 +286,6 @@ void tokenImport;
 async function mentionSources(base: string) {
   // @ts-expect-error the list takes no search query
   void requestOperation(base, 'list_codebases', { q: 'button' });
-  // @ts-expect-error list_sites takes no address
-  void requestOperation(base, 'list_sites', { url: 'http://localhost' });
   const code = await (await requestOperation(base, 'list_codebases', {})).json();
   if (code.ok) {
     const [c] = code.result;
@@ -301,53 +299,14 @@ async function mentionSources(base: string) {
     // @ts-expect-error a local folder may have no remote
     c.url.toLowerCase();
   }
-  rpcOperation('list_sites', {
-    fr: 'FR1',
-    description: 'List saved sites',
-    // @ts-expect-error returning only the fields the composer displays would drop the saved capture
-    run: () => [{ name: 'site', title: 'Local specimen', url: 'http://fixture.invalid/' }],
-  });
-  const sites = await (await requestOperation(base, 'list_sites', {})).json();
-  if (sites.ok) {
-    const [s] = sites.result;
-    s.parts?.[0]?.elements.map((e) => e.html);
-    s.style.darkVars?.['--accent'].toLowerCase();
-    // @ts-expect-error a capture may have no sections
-    s.sections.map((part) => part.shot);
-    // @ts-expect-error shots are in a map
-    void s.screenshot;
-  }
 }
 void mentionSources;
 
 async function linkSources(base: string) {
-  // @ts-expect-error a site needs its address
-  void requestOperation(base, 'add_site', { name: 'example' });
   // @ts-expect-error a link needs its folder or Git remote
   void requestOperation(base, 'link_codebase', { name: 'example' });
   // @ts-expect-error an optional path still needs to be text
   void requestOperation(base, 'link_codebase', { url: 'ssh://host/example', path: 42 });
-  const site = await (await requestOperation(base, 'add_site', { url: 'http://example.invalid' })).json();
-  if (site.ok) {
-    const saved = site.result;
-    rpcOperation('add_site', {
-      fr: 'FR1',
-      description: 'Save the prepared capture',
-      prepare: async (_ctx, i) => {
-        // @ts-expect-error sites take a URL
-        void i.path;
-        return { saved };
-      },
-      run: (_ctx, _i, prepared) => {
-        // @ts-expect-error run receives exactly what prepare produced
-        void prepared.capture;
-        return prepared.saved;
-      },
-    });
-    site.result.title.toUpperCase();
-    // @ts-expect-error a capture may omit its full-page dimensions
-    void site.result.full.h;
-  }
   const code = await (await requestOperation(base, 'link_codebase', { url: 'ssh://host/example' })).json();
   if (code.ok) {
     code.result.files.toFixed();

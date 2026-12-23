@@ -158,7 +158,6 @@
   "devDependencies": {
     "@ai-sdk/anthropic": "4.0.120",
     "@ai-sdk/openai": "4.0.134",
-    "@cloudflare/puppeteer": "2.0.1",
     "@material/material-color-utilities": "0.4.0",
     "@noble/ciphers": "2.5.0",
     "@types/node": "^26.6.12",

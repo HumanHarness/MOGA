@@ -1,10 +1,7 @@
 // The web version's only server code (DP9): Cloudflare serves the built tab app as static assets, and this Worker
-// relays the model providers that do not let a browser call them (no CORS) and opens websites taken as references on
-// Cloudflare's browsers. It is stateless: it keeps nothing, logs
+// relays the model providers that do not let a browser call them (no CORS). It is stateless: it keeps nothing, logs
 // nothing, and forwards only to the providers listed here, only for pages on its own origin. The person's key passes
 // through in the request and is never stored.
-import puppeteer, { type BrowserWorker } from '@cloudflare/puppeteer';
-import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 
 // the ones agent/providers.ts marks browser: false
 export const RELAYS: Record<string, string> = {
@@ -52,53 +49,6 @@ export async function relay(req: Request): Promise<Response> {
     if (v) out.set(h, v);
   }
   return new Response(res.body, { status: res.status, headers: out });
-}
-
-/**
- * A website taken as a reference for a promo's look (add_site), opened on Cloudflare's own browsers (Browser
- * Rendering), since a tab cannot open another site: its first screen in light and dark, the whole page, its title and
- * the design values it uses (ops/site-style.ts, the same reading as the desktop's). The pictures come back as base64;
- * the tab keeps them in the project.
- */
-export async function capture(req: Request, browser: BrowserWorker): Promise<Response> {
-  const u = new URL(req.url);
-  if (req.method !== 'POST') return new Response('method not allowed', { status: 405 });
-  const origin = req.headers.get('origin');
-  if (origin && origin !== u.origin) return new Response('cross-origin use is not allowed', { status: 403 });
-  const { url } = (await req.json().catch(() => ({}))) as { url?: string };
-  let target: URL;
-  try {
-    target = new URL(url ?? '');
-  } catch {
-    return Response.json({ error: `not a web address: "${url}"` }, { status: 400 });
-  }
-  if (target.protocol !== 'https:' && target.protocol !== 'http:') return Response.json({ error: 'only http and https sites' }, { status: 400 });
-  const b = await puppeteer.launch(browser);
-  try {
-    const shots: Record<string, string> = {};
-    let title = '';
-    let style: unknown = null;
-    for (const theme of ['light', 'dark'] as const) {
-      const p = await b.newPage();
-      await p.setViewport({ width: 1440, height: 900 });
-      await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
-      await p.goto(target.href, { waitUntil: 'networkidle2', timeout: 45_000 });
-      await new Promise((r) => setTimeout(r, 800));
-      await p.evaluate(hideConsent);
-      shots[theme] = (await p.screenshot({ encoding: 'base64' })) as string;
-      if (theme === 'light') {
-        shots.full = (await p.screenshot({ encoding: 'base64', fullPage: true })) as string;
-        title = await p.title();
-        style = await p.evaluate(readSiteStyle);
-      }
-      await p.close();
-    }
-    return Response.json({ url: target.href, title, style, shots });
-  } catch (e) {
-    return Response.json({ error: `could not open ${target.href}: ${(e as Error).message}` }, { status: 502 });
-  } finally {
-    await b.close();
-  }
 }
 
 /**
@@ -195,7 +145,6 @@ export function api(req: Request): Response {
 export function routeOf(pathname: string): string {
   const relayed = /^\/relay\/([a-z0-9-]+)/.exec(pathname);
   if (relayed) return `relay:${RELAYS[relayed[1]!] ? relayed[1] : 'unknown'}`;
-  if (pathname === '/capture') return 'capture';
   // an operation by its name (MOGA's own words, never the project's): what a tab without its service worker keeps asking
   const api = /^(?:\/p\/[^/]+)?\/api\/(ops\/)?([a-z_]{1,40})/.exec(pathname);
   if (api) return api[1] ? `api:${api[2]}` : `api:/${api[2]}`;
@@ -220,7 +169,6 @@ type Env = {
   ASSETS: { fetch(req: Request): Promise<Response> };
   /** Workers Analytics Engine: one data point per request (routeOf) */
   USAGE?: { writeDataPoint(p: { blobs: string[]; doubles: number[]; indexes: string[] }): void };
-  BROWSER: BrowserWorker;
   MOGA_ENV?: string;
   MOGA_DEPLOY_SHA?: string;
 };
@@ -245,7 +193,6 @@ async function answer(req: Request, env: Env): Promise<Response> {
   const u = new URL(req.url);
   if (u.hostname.startsWith('www.')) return Response.redirect(`${u.protocol}//${u.hostname.slice(4)}${u.pathname}${u.search}`, 301);
   if (u.pathname.startsWith('/relay/')) return relay(req);
-  if (u.pathname === '/capture') return capture(req, env.BROWSER);
   if (API.test(u.pathname)) return api(req);
   if (SHARED.test(u.pathname)) return shared(req, env.ASSETS, env);
   return page(req, env.ASSETS, env);

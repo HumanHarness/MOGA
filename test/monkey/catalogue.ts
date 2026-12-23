@@ -83,8 +83,8 @@ export type State = {
   };
   /** Made with the project, outside it: another project (its id) to copy from and write back to, a package of the
    * chip (pack_component) and its versions on the Hub; a real video on disk at one of two places (none without
-   * ffmpeg) with the bytes of two videos, and a web page whose look add_site keeps. */
-  elsewhere: { upstream: string; package: string; hub: string[]; linked: string[]; videos: string[]; site: string };
+   * ffmpeg) with the bytes of two videos. */
+  elsewhere: { upstream: string; package: string; hub: string[]; linked: string[]; videos: string[] };
   /** The videos moga.json links (link_reference), by their absolute paths. */
   references: string[];
 };
