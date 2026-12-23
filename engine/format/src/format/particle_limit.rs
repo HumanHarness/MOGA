@@ -43,16 +43,25 @@ impl Births {
                 .max(0.0)
         };
         let want = (t.t.max(0.0) * STEPS).ceil() as usize + 1;
-        // a rate that reads more than the time (a copy's `i`, a unit, a parameter, a laid-out size or place) has a
-        // table of its own wherever it is read: one kept on the element would be the first copy's (or the limit
-        // check's, read at `i` = 0) in every other, and would hold whatever was laid out when it grew
-        let shared = match emitter.prop("rate") {
-            Some(Param::Expr(p)) => p.reads_only_time(),
-            _ => true,
+        // A rate of the time alone has one table, kept on the element. One that also reads a copy's `i` or a unit's
+        // index has one for each copy and unit it is read in, kept by them: one kept on the element would be the
+        // first copy's (or the limit check's, read at `i` = 0) in every other, and summing each copy's rate from 0 on
+        // every frame grows with the copies times the time (100 copies at 60 s: 415 ms a frame). A rate that reads a
+        // parameter or what is laid out (which may change from frame to frame) is summed afresh where it is read.
+        let key = match emitter.prop("rate") {
+            Some(Param::Expr(p)) if p.reads_only_time() => Some([0; 3]),
+            Some(Param::Expr(p)) if p.reads_only_time_and_place() => {
+                Some([t.i.to_bits(), t.unit[0].to_bits(), t.unit[1].to_bits()])
+            }
+            Some(Param::Expr(_)) => None,
+            _ => Some([0; 3]),
         };
         let mut own = std::sync::Arc::new(Vec::new());
-        let mut kept = shared.then(|| emitter.memo.5.lock().unwrap_or_else(|e| e.into_inner()));
-        let table = kept.as_deref_mut().unwrap_or(&mut own);
+        let mut kept = key.map(|_| emitter.memo.5.lock().unwrap_or_else(|e| e.into_inner()));
+        let table = match (kept.as_deref_mut(), key) {
+            (Some(tables), Some(key)) => tables.entry(key).or_default(),
+            _ => &mut own,
+        };
         if table.len() <= want {
             let grown = std::sync::Arc::make_mut(table);
             if grown.is_empty() {
@@ -260,7 +269,7 @@ impl Comp {
                 Limit::Possible => "Candidates were dropped oldest first. With varying life, some may have still been alive.",
                 Limit::Truncated => "The emitter truncated the candidates, discarding the oldest first.",
             };
-            let message = format!("<Emitter> `{id}` reached the 10,000 particle candidate limit at frame {frame}. {action}");
+            let message = format!("<Emitter> `{id}` reached the 100,000 particle candidate limit at frame {frame}. {action}");
             Some((id, message))
         }).collect()
     }

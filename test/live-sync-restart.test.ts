@@ -8,8 +8,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Agreed, type CopyRecord, type Socket, type SyncStatus } from '../ops/live-sync.ts';
-import { F, memoryRoom, project, settle, write } from './live-room.ts';
+import { F, memoryRoom, project, settle, write, virtualClock } from './live-room.ts';
 import { addSink, type Entry } from '../core/log.ts';
+
+virtualClock();
 
 const start = { meta: { title: 'Launch' }, scenes: [{ id: 's1', layers: [] as unknown[] }] };
 type Comp = typeof start;

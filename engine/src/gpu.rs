@@ -359,6 +359,8 @@ type Opened = (
 
 pub struct Renderer {
     layer_batching: bool,
+    /// why the last frame asked for was not drawn ([`Renderer::refused_frame`])
+    refused_frame: Option<String>,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     group0: wgpu::BindGroupLayout,
@@ -715,6 +717,7 @@ impl Renderer {
             observation: None,
             layout_budget_percent: 100,
             layer_batching: true,
+            refused_frame: None,
             presents,
             #[cfg(windows)]
             opened,
@@ -811,6 +814,12 @@ impl Renderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         })
+    }
+
+    /// Why the last frame drawn was not, when it was not: it held more shapes, paths or layers than one storage
+    /// binding of the device holds. Nothing was drawn for it.
+    pub fn refused_frame(&self) -> Option<&str> {
+        self.refused_frame.as_deref()
     }
 
     /// Draws a frame into `view` (a texture of the frame's size: a [`Renderer::target`], or a window's) in
@@ -1596,6 +1605,27 @@ impl Renderer {
             bytemuck::cast_slice(&table),
             bytemuck::cast_slice(&layers),
         ];
+        // one table past what a storage binding may hold would be refused by the device as the frame is drawn
+        // (128 MiB on most: about 700,000 shapes), so the frame is not drawn and the caller is told why
+        let limit = u64::from(self.device.limits().max_storage_buffer_binding_size);
+        let tables = [
+            ("", 1),
+            ("shapes", size_of::<BoxData>()),
+            ("paths", size_of::<PathData>()),
+            ("path segments and table rows", size_of::<[f32; 4]>()),
+            ("layers", size_of::<LayerData>()),
+        ];
+        if let Some(i) = (1..data.len()).find(|&i| data[i].len() as u64 > limit) {
+            let (what, each) = tables[i];
+            let why = format!(
+                "the frame draws {} {what}, more than the GPU holds in one frame ({}): draw fewer copies or particles",
+                data[i].len() / each,
+                limit as usize / each,
+            );
+            self.refused_frame = Some(why);
+            return;
+        }
+        self.refused_frame = None;
         let mut grown = self.group.is_none();
         for (i, bytes) in data.iter().enumerate() {
             let need = (bytes.len() as u64).max(256).next_power_of_two();
@@ -4455,6 +4485,8 @@ pub async fn device(
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                     | wgpu::Features::TEXTURE_FORMAT_NV12),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            // the memory the default reserves ahead bought no measurable speed: a page server holds 190 MB less (#2403)
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         })
         .await

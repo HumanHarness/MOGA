@@ -254,6 +254,24 @@ export const timelineEditInputs = {
       elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The clips to caption, by id (default: every sound heard)' },
       from: { type: 'string', description: 'A track whose clips to caption, by id' },
       into: { type: 'string', description: 'A track (or group) of captions to make again: its texts are replaced, in the look of its first' },
+      subtitles: {
+        type: 'string',
+        description: 'A subtitle file (.srt, .vtt, .ass, .ssa: media:<id> or its path) whose lines are placed as written, instead of a transcript',
+      },
+      at: {
+        type: 'number',
+        description: "With subtitles and no clips named: the second on the composition's clock its times count from (default 0)",
+      },
+    },
+  },
+  export_captions: {
+    type: 'object',
+    required: ['composition', 'track'],
+    properties: {
+      composition: { type: 'string', description: 'The composition (written in TSX)' },
+      track: { type: 'string', description: 'The captions track, or in a layer composition the group of captions, by id' },
+      format: { type: 'string', enum: ['srt', 'vtt'], description: 'srt (default) or vtt' },
+      out: { type: 'string', description: 'The file to write (default out/<composition>-<track>.<format>)' },
     },
   },
   separate_audio: {
@@ -700,7 +718,16 @@ export type TimelineEditResults = {
   ungroup_elements: { elements: string[] };
   set_group: { group: string };
   freeze_frame: { element: string; start?: number; end?: number; later: string | null };
-  add_captions: { tracks: { track: string; lines: number }[]; start?: number; untranscribed?: string[] };
+  add_captions: {
+    tracks: { track: string; lines: number }[];
+    start?: number;
+    untranscribed?: string[];
+    /** with subtitles: the format read (srt, vtt, ass) */
+    format?: string;
+    /** with subtitles: what of the file was not carried over (an ASS file's look, inline italic or bold, lines skipped) */
+    left_out?: string[];
+  };
+  export_captions: { out: string; lines: number; skipped?: number };
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
