@@ -2994,12 +2994,8 @@ export const registry = {
     const change = () => {
       // an extension may have lost its access while this waited for the lock
       admit(ctx, name, input);
-      // run again when a file changed under it (history.around): on its input as it was asked, not as a run left it
-      const again = structuredClone(i);
-      let runs = 0;
-      return carried(ctx.project, name, i, () =>
-        op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, runs++ ? again : i, prepared)),
-      );
+      const run = history.asAsked(i, (x) => op.run(ctx, x, prepared));
+      return carried(ctx.project, name, i, () => (op.keepsHistory ? run() : history.around(ctx.project, who, run)));
     };
     // the composition as the change left it is read in the same lock, before another process writes it again
     const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);
