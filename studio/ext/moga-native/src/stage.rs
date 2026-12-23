@@ -1954,9 +1954,16 @@ impl GpuRenderer for Stage {
         {
             session.painter.follow_clips(&sampled);
         }
-        if prims.is_some()
-            && !self.playback.playing()
+        // at rest, clips whose proxy came move to it, whatever drew the frame
+        if !self.playback.playing()
+            && let Some(media) = &mut session.painter.media
+            && media.rest()
+        {
+            gpu.let_go_of_pictures();
+        }
+        if !self.playback.playing()
             && let (Some(media), Some(waker)) = (&session.painter.media, &self.waker)
+            && (prims.is_some() || media.moving())
         {
             let waker = waker.clone();
             media.redraw_when_ready(move || waker.wake());

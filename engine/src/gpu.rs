@@ -781,6 +781,18 @@ impl Renderer {
         self.layer_cache.clear();
     }
 
+    /// Lets go of the textures of the pictures drawn last, for a preview that rests on a kept frame and whose clips have
+    /// moved to other files: they go two draws after their last one otherwise, and none may come. A picture drawn again
+    /// is uploaded again.
+    pub fn let_go_of_pictures(&mut self) {
+        self.textures.clear();
+        // imports of a closed decoder's textures (`shared_texture`)
+        #[cfg(windows)]
+        if let Some(opened) = &mut self.opened {
+            opened.retain(|_, (keep, _)| keep.strong_count() > 0);
+        }
+    }
+
     /// A texture a frame can be drawn into, then read back or shown: in [`FORMAT`] for an sRGB output, in
     /// RGBA16F (encoded values of the output's space) for any other.
     pub fn target(&self, width: u32, height: u32) -> wgpu::Texture {

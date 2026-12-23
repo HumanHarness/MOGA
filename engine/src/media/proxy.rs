@@ -179,7 +179,15 @@ fn ready(root: &Path, key: &str, size: u32, format: &str) -> Option<Proxy> {
     })
 }
 
-type Opened = (Box<dyn Decoder>, Timing, Option<Reader>);
+/// A clip open to be read, from its own file or a proxy of it.
+pub(super) struct Opened {
+    pub decoder: Box<dyn Decoder>,
+    pub timing: Timing,
+    /// the file it reads
+    pub file: PathBuf,
+    /// held while a proxy is read, so that it is not deleted
+    pub pin: Option<Reader>,
+}
 
 pub(super) fn select(
     project: Option<&Path>,
@@ -187,9 +195,11 @@ pub(super) fn select(
     open: impl Fn(&Path) -> Result<Box<dyn Decoder>, Error>,
 ) -> Result<Opened, Error> {
     let original = || {
-        open(path).map(|d| {
-            let timing = d.timing().clone();
-            (d, timing, None)
+        open(path).map(|decoder| Opened {
+            timing: decoder.timing().clone(),
+            decoder,
+            file: path.to_owned(),
+            pin: None,
         })
     };
     let Some(project) = project.filter(|p| !path.starts_with(p.join("out"))) else {
@@ -229,7 +239,12 @@ pub(super) fn select(
             continue;
         };
         if decoder.timing().times.len() == proxy.timing.times.len() {
-            return Ok((decoder, proxy.timing, Some(proxy.reader)));
+            return Ok(Opened {
+                decoder,
+                timing: proxy.timing,
+                file: proxy.file,
+                pin: Some(proxy.reader),
+            });
         }
     }
     failed.map_or_else(original, Err)
@@ -276,6 +291,35 @@ mod tests {
         }
     }
 
+    /// A finished proxy of the source `key` names, as ops/proxy-variants.ts leaves one, whose pictures start at `value`.
+    fn publish(
+        root: &Path,
+        key: &str,
+        size: u32,
+        format: &str,
+        encoder: &str,
+        value: u8,
+        auto: bool,
+    ) -> PathBuf {
+        let cache = root.join("out/footage");
+        let id = format!("v2-{key}-{size}-{format}");
+        let folder = cache.join(format!("{id}.proxy"));
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join(if format == "h264" {
+            "proxy.mp4"
+        } else {
+            "proxy.mov"
+        });
+        fs::write(&file, [value]).unwrap();
+        let marker = serde_json::json!({
+            "id":id,"size":size,"format":format,"encoder":encoder,"bytes":1,
+            "modified":modified(&file.metadata().unwrap()).unwrap().to_string(),
+            "width":320,"height":180,"frames":2,"times":[0,0.25],"end":1,"auto":auto
+        });
+        fs::write(folder.join("done"), marker.to_string()).unwrap();
+        folder
+    }
+
     #[test]
     fn only_live_uses_the_selected_proxy_and_keeps_source_time() {
         let root = std::env::temp_dir().join(format!("moga-proxy-{}", std::process::id()));
@@ -286,22 +330,7 @@ mod tests {
         let key = fingerprint(&file).unwrap();
         let cache = root.join("out/footage");
         let publish = |size: u32, format: &str, encoder: &str, value: u8, auto: bool| {
-            let id = format!("v2-{key}-{size}-{format}");
-            let folder = cache.join(format!("{id}.proxy"));
-            fs::create_dir_all(&folder).unwrap();
-            let file = folder.join(if format == "h264" {
-                "proxy.mp4"
-            } else {
-                "proxy.mov"
-            });
-            fs::write(&file, [value]).unwrap();
-            let marker = serde_json::json!({
-                "id":id,"size":size,"format":format,"encoder":encoder,"bytes":1,
-                "modified":modified(&file.metadata().unwrap()).unwrap().to_string(),
-                "width":320,"height":180,"frames":2,"times":[0,0.25],"end":1,"auto":auto
-            });
-            fs::write(folder.join("done"), marker.to_string()).unwrap();
-            folder
+            publish(&root, &key, size, format, encoder, value, auto)
         };
         let sample = |pace| {
             Media::new(Box::new(Files), &root)
@@ -346,6 +375,53 @@ mod tests {
         assert_eq!(sample(Pace::Live), 111);
         fs::write(&file, [0, 1]).unwrap();
         assert_eq!(sample(Pace::Live), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A film opened before its proxy was made moves to it as the preview rests, and holds its picture until the
+    /// proxy's is there (#2402).
+    #[test]
+    fn an_open_clip_moves_to_the_proxy_made_since() {
+        let root = std::env::temp_dir().join(format!("moga-proxy-late-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let (src, other) = ("late.mp4", "other.mp4");
+        fs::write(root.join(src), [0]).unwrap();
+        fs::write(root.join(other), [0]).unwrap();
+        let mut m = Media::new(Box::new(Files), &root).pace(Pace::Live);
+        let first = |m: &mut Media, src: &str| m.still(src, 1, 4.).unwrap().pixels[0];
+        // rests until nothing is moving; whether a clip moved
+        let rest = |m: &mut Media| {
+            let mut moved = m.rest();
+            for _ in 0..500 {
+                assert!([1, 101].contains(&m.still(src, 1, 4.).unwrap().pixels[0]));
+                if !m.moving() {
+                    return moved;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                moved |= m.rest();
+            }
+            panic!("still moving");
+        };
+        assert_eq!((first(&mut m, src), first(&mut m, other)), (1, 1));
+        // told of a proxy that is not there: it stays where it is
+        m.proxies_changed(Some(src));
+        assert!(!rest(&mut m));
+        let key = fingerprint(&root.join(src)).unwrap();
+        publish(&root, &key, 720, "h264", "libx264", 100, true);
+        m.proxies_changed(Some(src));
+        assert_eq!(first(&mut m, src), 1);
+        assert!(rest(&mut m));
+        assert_eq!((first(&mut m, src), first(&mut m, other)), (101, 1));
+        // the originals chosen: back again
+        fs::write(
+            root.join("out/footage/preview.json"),
+            serde_json::json!({"mode":"original","size":720,"format":"h264"}).to_string(),
+        )
+        .unwrap();
+        m.proxies_changed(None);
+        assert!(rest(&mut m));
+        assert_eq!(first(&mut m, src), 1);
+        drop(m);
         fs::remove_dir_all(root).unwrap();
     }
 }

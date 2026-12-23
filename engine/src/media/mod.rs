@@ -54,6 +54,7 @@ mod inputs;
 ))]
 pub mod libav;
 pub mod places;
+mod moving;
 mod proxy;
 pub mod staging;
 #[cfg(target_arch = "wasm32")]
@@ -1027,6 +1028,8 @@ pub struct Media {
     frames: HashMap<String, Arc<dyn Frames>>,
     /// clips being opened off the drawing thread for a coming cut ([`Media::preroll`]), by src
     opening: HashMap<Stream, std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>>,
+    /// clips moving to another file of theirs, as the preview rests ([`Media::rest`])
+    moves: moving::Moves,
     requested: HashMap<Stream, (u64, crate::clock::Instant)>,
     retiring: Vec<std::thread::JoinHandle<()>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
@@ -1087,6 +1090,7 @@ impl Drop for Media {
         for (_, opening) in self.opening.drain() {
             let _ = opening.recv();
         }
+        self.moves.end();
         for worker in self.retiring.drain(..) {
             let _ = worker.join();
         }
@@ -1102,6 +1106,7 @@ impl Media {
             clips: HashMap::new(),
             frames: HashMap::new(),
             opening: HashMap::new(),
+            moves: Default::default(),
             requested: HashMap::new(),
             retiring: Vec::new(),
             frame: 0,
@@ -1625,10 +1630,22 @@ impl Media {
     }
 
     fn start_open(&mut self, key: Stream, overlap: bool) {
+        // No thread available: open on first draw.
+        if let Some(opened) = self.open_beside(&key, overlap) {
+            self.opening.insert(key, opened);
+        }
+    }
+
+    /// Opens a reader of the clip on a thread of its own; None where there is no thread for it.
+    fn open_beside(
+        &mut self,
+        key: &Stream,
+        overlap: bool,
+    ) -> Option<std::sync::mpsc::Receiver<Result<ahead::Reader, Error>>> {
         let (done, opened) = std::sync::mpsc::channel();
         let (backend, path) = (self.backend.clone(), self.path(&key.src));
-        let project = self.proxy_project(&path, &key);
-        let colour = self.stream_colour(&key);
+        let project = self.proxy_project(&path, key);
+        let colour = self.stream_colour(key);
         let (arrivals, ledger) = (self.arrivals.clone(), self.ledger.clone());
         let opening = move || {
             let reader = ahead::Reader::open(
@@ -1644,10 +1661,9 @@ impl Media {
                 arrivals.notify();
             }
         };
-        // No thread available: open on first draw.
-        if crate::parallel::spawn("moga-open".into(), opening).is_ok() {
-            self.opening.insert(key, opened);
-        }
+        crate::parallel::spawn("moga-open".into(), opening)
+            .is_ok()
+            .then_some(opened)
     }
 
     /// Start opening all visible readers before waiting for any of them. Scanning
@@ -2013,10 +2029,15 @@ impl Media {
         }
     }
 
+    /// Whether a clip is moving to another file ([`Media::rest`]).
+    pub fn moving(&self) -> bool {
+        self.moves.busy()
+    }
+
     /// After a paused draw, ask for one more draw when a reader makes progress
-    /// if any clip is still missing its picture. A new draw replaces the request.
+    /// if any clip is still missing its picture, or is moving to another file ([`Media::rest`]). A new draw replaces the request.
     pub fn redraw_when_ready(&self, wake: impl FnOnce() + Send + 'static) {
-        if self.timely.behind > 0 || self.timely.waiting > 0 {
+        if self.timely.behind > 0 || self.timely.waiting > 0 || self.moves.busy() {
             self.arrivals.listen(wake);
         }
     }
