@@ -53,8 +53,7 @@ import { Button } from '../ui/button';
 import { KeyCap } from '../ui/keycap';
 import { Button as Press } from 'nsh/base';
 import { drill, drillItems, DrillPath, frontLayers, goIn, goOut, opens as opensIn } from './palette-drill';
-import { ofSaid, openSaid, opensSaid, SaidAround } from './palette-said';
-import type { SaidHit } from '../../core/element-search.ts';
+import { askSaid, chooseSaid, enters, forgetSaid, saidEntries, SaidAround } from './palette-said';
 
 // ---- picking: @ in a note opens the palette to name several things at once. The arrows take the keys from the search
 // field to the cards (the highlighted one is the focused one), Space or Tab checks it, / goes back to the field to type
@@ -257,8 +256,6 @@ function readRecent(v: string | null): { keys: string[]; elements: Record<string
 const query = scoped('');
 const rows = scoped<Row[]>([]);
 const elements = scoped<El[]>([]);
-/** Moments found by what is said in them (palette-said.tsx), in the order the search ranked them. */
-const said = scoped<SaidHit[]>([]);
 const counts = scoped<Listing['counts'] | undefined>(undefined);
 const kinds = scoped<ChipKind[]>([]);
 const media = scoped<Media[]>([]);
@@ -284,14 +281,13 @@ const listed = scopedComputed<Item[]>(() => {
   const assetKinds = (e: Entry) => !media().length || !on.includes('asset') || e.chip !== 'asset' || (!!e.row?.media && media().includes(e.row.media));
   // effects to add (palette-effects.ts): found by words, or listed once their chip is on; never while picking
   const fx = !picking() && (q || on.includes('effect')) ? effectEntries() : [];
-  // moments said: found by words, never while picking (a note names things, not moments)
-  const moments = q && !picking() ? said().map(ofSaid) : [];
   const all = [
     ...rows().map(ofRow),
     ...feedbackEntries(),
     ...fx,
     ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement)),
-    ...moments,
+    // moments said: found by words, never while picking (a note names things, not moments)
+    ...(q && !picking() ? saidEntries() : []),
   ];
   // a pick starts with what is on screen now, matched like the rest
   const now: Item[] =
@@ -363,22 +359,17 @@ const items = scopedComputed<Item[]>(() =>
     : listed(),
 );
 
-const groupTitle = (g: Group) =>
-  g === 'now'
-    ? tr('palette.g.now')
-    : g === 'open'
-      ? tr('palette.g.open')
-      : g === 'recent'
-        ? tr('palette.g.recent')
-        : g === 'element'
-          ? tr('palette.element')
-          : g === 'said'
-            ? tr('palette.said')
-            : g === 'effect'
-              ? tr('effects.chip')
-              : g === 'feedback'
-                ? tr('chat.g.feedback')
-                : KIND_TITLE(g);
+/** A group's title (a chip's too): the palette's own groups, else the library's kind. */
+const OWN_TITLE: Partial<Record<Group, Parameters<typeof tr>[0]>> = {
+  now: 'palette.g.now',
+  open: 'palette.g.open',
+  recent: 'palette.g.recent',
+  element: 'palette.element',
+  said: 'palette.said',
+  effect: 'effects.chip',
+  feedback: 'chat.g.feedback',
+};
+const groupTitle = (g: Group) => (OWN_TITLE[g] ? tr(OWN_TITLE[g]) : KIND_TITLE(g as Kind));
 const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
 
@@ -421,8 +412,7 @@ function choose(withShift: boolean, i = hi()) {
   const e = it.entry;
   // an effect goes on the layers picked (or the wand's, which close() forgets: applyEffect reads them before it waits)
   if (e.effect) return void (applyEffect(e.effect, undefined, reveal), close());
-  // a moment opens where it is seen; a subtitle file's line has nowhere to open (the palette stays, showing its lines)
-  if (e.said) return void (opensSaid(e.said.moment) && (close(), settingsOpen.set(false), openSaid(e.said.moment)));
+  if (e.said) return chooseSaid(e.said.moment, () => (close(), settingsOpen.set(false)));
   close();
   // an element opened is kept once it is picked, after its composition's tab
   if (!e.el || withShift) remember(e.key, e.el);
@@ -435,8 +425,6 @@ function choose(withShift: boolean, i = hi()) {
 
 /** What Enter does to it, in words: an effect added, shown in a preview tab, or opened. */
 const enterWord = (e: Entry) => (e.effect ? tr('effects.add') : citable(e) && tabbed(e) ? tr('palette.preview') : tr('palette.open'));
-/** Whether Enter does anything to it: a subtitle file's line has nowhere to open. */
-const enters = (e: Entry | undefined) => !e?.said || opensSaid(e.said.moment);
 /** Each item closes the palette first, as Enter and Shift+Enter do. */
 const closing = (m: MenuEntries): MenuEntries =>
   m.map((x) =>
@@ -556,39 +544,27 @@ export function Palette() {
       () => setRows([]),
     );
   });
-  // elements: the search operation finds them by any field; the list keeps those whose name or words match. The last
-  // answer asked for wins
+  // elements: the search operation finds them by any field; the list keeps those whose name or words match. Moments
+  // said, by the same words (palette-said.tsx). The last answer asked for wins
   let asked = '';
   effect(() => {
     const q = query().trim();
     const on = kinds();
     const set = elements.set;
-    if (!paletteOpen() || !q || (on.length && !on.includes('element'))) return set([]);
+    const wants = (k: ChipKind) => paletteOpen() && !!q && (!on.length || on.includes(k));
+    const saidToo = wants('said') && !picking();
+    if (!saidToo) forgetSaid();
+    if (!wants('element')) set([]);
+    if (!wants('element') && !saidToo) return;
     const w = here();
     const wait = setTimeout(() => {
       asked = q;
-      rpc('search', { kind: 'element', q, limit: 50 }, w).then(
-        (r) => asked === q && set(r.filter((e) => e.id !== 'meta')),
-        () => asked === q && set([]),
-      );
-    }, 80);
-    return () => clearTimeout(wait);
-  });
-  // moments said: the search finds them by the words, in transcripts, subtitle files and captions (palette-said.tsx).
-  // The last answer asked for wins
-  let saidAsked = '';
-  effect(() => {
-    const q = query().trim();
-    const on = kinds();
-    const set = said.set;
-    if (!paletteOpen() || !q || picking() || (on.length && !on.includes('said'))) return set([]);
-    const w = here();
-    const wait = setTimeout(() => {
-      saidAsked = q;
-      rpc('search', { kind: 'said', q, limit: 30 }, w).then(
-        (r) => saidAsked === q && set(r),
-        () => saidAsked === q && set([]),
-      );
+      if (saidToo) askSaid(q, w, () => asked === q);
+      if (wants('element'))
+        rpc('search', { kind: 'element', q, limit: 50 }, w).then(
+          (r) => asked === q && set(r.filter((e) => e.id !== 'meta')),
+          () => asked === q && set([]),
+        );
     }, 80);
     return () => clearTimeout(wait);
   });
@@ -708,17 +684,8 @@ export function Palette() {
           <View class="flex-row flex-wrap gap-(--space-2)" accessibilityLabel={tr('palette.filter')} testID="palette-kinds">
             {(picking() ? (picking()!.chips ?? PICK_CHIPS) : CHIPS).map((k) => (
               <Chip
-                label={
-                  k === 'element'
-                    ? tr('palette.element')
-                    : k === 'said'
-                      ? tr('palette.said')
-                      : k === 'effect'
-                        ? tr('effects.chip')
-                        : k === 'feedback'
-                          ? tr('chat.g.feedback')
-                          : KIND_TITLE(k)
-                }
+                // as its group of cards is titled
+                label={groupTitle(k)}
                 icon={k === 'element' ? 'box' : k === 'said' ? 'captions' : k === 'effect' ? 'wand-sparkles' : k === 'feedback' ? 'feedback-pin' : KIND_ICON[k]}
                 ink={k === 'feedback' ? undefined : k === 'effect' ? 'label-green' : k === 'said' ? saidInk() : chipInk(k)}
                 count={k !== 'element' && k !== 'said' && k !== 'effect' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
@@ -770,9 +737,7 @@ export function Palette() {
             empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}
           />
           {/* a moment said, highlighted: the lines around it and where it is heard (palette-said.tsx) */}
-          <If when={!picking() && !!cur()?.said}>
-            <SaidAround said={() => cur()?.said} title={() => cur()?.title ?? ''} />
-          </If>
+          <SaidAround entry={() => (picking() ? undefined : cur())} />
           {/* picking: what is checked (a press takes one out), and the one button that puts them all in */}
           {picking() ? (
             <View

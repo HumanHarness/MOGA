@@ -54,10 +54,10 @@ export function saidShot(m: SaidMoment): string | null | undefined {
       return;
     }
     try {
-      // perf: background (ask: the queue, one at a time while the Studio is quiet)
       const file =
         m.from === 'caption'
-          ? (await rpc('still', { composition: m.file, theme, t: [t], cover: true, width: 640 }, w))[0]?.file
+          ? // perf: background (ask: the queue, one at a time while the Studio is quiet)
+            (await rpc('still', { composition: m.file, theme, t: [t], cover: true, width: 640 }, w))[0]?.file
           : (await rpc('reference_frame', { reference: m.file, t }, w)).file;
       shot.set(file ? `${project}/${outPath(file)}` : null);
     } catch {

@@ -6,13 +6,13 @@
 // not be read to say. Enter opens it: a caption in its composition at that moment, a transcribed file in its own tab at
 // that second. A subtitle file's line has no tab of its own (it is placed on a timeline with add_captions, where its
 // captions are found again as moments of that composition).
-import { effect, signal, Text, View } from 'nsh';
+import { signal, Text, View, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { SaidHit, SaidMoment } from '../../core/element-search.ts';
 import { rpc } from '../api';
 import { openTab } from '../store';
 import { openSide, PREVIEW } from '../panels';
-import { here } from '../scope';
+import { here, perScope, scoped, type Win } from '../scope';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { seek } from './feedback';
@@ -38,11 +38,37 @@ export const ofSaid = (h: SaidHit): Entry => ({
   said: { ref: h.ref, moment: h.moment },
 });
 
+/** The moments the search found for the words typed, in the order it ranked them. */
+const found = scoped<SaidHit[]>([]);
+/** As palette entries. */
+export const saidEntries = () => found().map(ofSaid);
+/** Asks the search for the moments that say `q`; its answer is kept while `current()` (no newer words asked since). */
+export function askSaid(q: string, w: Win, current: () => boolean) {
+  rpc('search', { kind: 'said', q, limit: 30 }, w).then(
+    (r) => current() && found.of(w).set(r),
+    () => current() && found.of(w).set([]),
+  );
+}
+/** No words, or the chips leave moments out: none listed, and what was read around them is read again next time (a
+ * transcript or a cut may have changed meanwhile). */
+export function forgetSaid() {
+  found.set([]);
+  arounds().clear();
+}
+
 /** Whether Enter opens it somewhere: a subtitle file's line has no tab. */
-export const opensSaid = (m: SaidMoment) => m.from !== 'subtitle';
+const opensSaid = (m: SaidMoment) => m.from !== 'subtitle';
+/** Whether Enter does anything to an entry: a subtitle file's line has nowhere to open. */
+export const enters = (e: Entry | undefined) => !e?.said || opensSaid(e.said.moment);
+/** Enter on a moment: `leave` (the palette closes) and it opens where it is seen; a subtitle file's line stays. */
+export function chooseSaid(m: SaidMoment, leave: () => void) {
+  if (!opensSaid(m)) return;
+  leave();
+  openSaid(m);
+}
 
 /** Opens a moment where it is seen: a caption's composition at that moment, a transcribed file in its tab then. */
-export function openSaid(m: SaidMoment) {
+function openSaid(m: SaidMoment) {
   const t = sayingAt(m);
   if (m.from === 'caption') return openElement({ composition: m.file, t });
   if (m.from !== 'transcript') return;
@@ -61,26 +87,29 @@ type Around = {
   unchecked?: { composition: string; why: string }[];
 };
 
-/** The highlighted moment's lines around it and where it is heard, asked for once it has stayed highlighted a moment
- * (the arrows run over many); the last one asked for wins. */
-export function SaidAround(props: { said: () => Entry['said']; title: () => string }) {
-  const around = signal<{ ref: string; at: Around } | null>(null);
-  let asked = '';
-  effect(() => {
-    const s = props.said();
-    if (!s) return;
-    const w = here();
-    const wait = setTimeout(() => {
-      asked = s.ref;
-      rpc('lookup', { ref: s.ref }, w).then(
-        (r) => asked === s.ref && around.set({ ref: s.ref, at: (r.detail ?? {}) as Around }),
-        () => asked === s.ref && around.set({ ref: s.ref, at: {} }),
-      );
-    }, 120);
-    return () => clearTimeout(wait);
-  });
-  const at = () => (around()?.ref === props.said()?.ref ? around()!.at : null);
-  const m = () => props.said()?.moment;
+/** What lookup said around each moment highlighted since the palette opened (undefined while it is asked). */
+const arounds = perScope(() => new Map<string, Signal<Around | undefined>>());
+/** A moment's lines around it and where it is heard: asked for the first time this is read, kept after. */
+function aroundOf(ref: string, w: Win): Around | undefined {
+  const cache = arounds();
+  const got = cache.get(ref);
+  if (got) return got();
+  const at = signal<Around | undefined>(undefined);
+  cache.set(ref, at);
+  // perf: once per moment highlighted while the palette is open
+  rpc('lookup', { ref }, w).then(
+    (r) => at.set((r.detail ?? {}) as Around),
+    () => at.set({}),
+  );
+  return at();
+}
+
+/** Under the cards: the highlighted moment's lines around it and where it is heard (nothing for any other entry). */
+export function SaidAround(props: { entry: () => Entry | undefined }) {
+  const w = here();
+  const said = () => props.entry()?.said;
+  const at = () => (said() ? (aroundOf(said()!.ref, w) ?? null) : null);
+  const m = () => said()?.moment;
   const line = (text: string | undefined, testID: string) =>
     text ? (
       <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID={testID}>
@@ -96,7 +125,7 @@ export function SaidAround(props: { said: () => Entry['said']; title: () => stri
         {at()?.before || at()?.after ? (
           <>
             {line(at()?.before, 'palette-said-before')}
-            <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{props.title()}</Text>
+            <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{props.entry()?.title}</Text>
             {line(at()?.after, 'palette-said-after')}
           </>
         ) : null}
