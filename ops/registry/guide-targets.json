@@ -773,13 +773,22 @@
       "panel": null,
       "en": {
         "title": "Search MOGA",
-        "what": "Search everything in the project and MOGA (⌘K), and find effects to add to a layer or a sound, a sound effect heard before it is added."
+        "what": "Search everything in the project and MOGA (⌘K), the moments where words are said with where they are heard, and find effects to add to a layer or a sound, a sound effect heard before it is added."
       },
       "zh": {
         "title": "全局搜索",
-        "what": "搜索工程和 MOGA 里的一切（⌘K），也能找效果加到图层或声音上，声音效果可以先试听原声和加效果。"
+        "what": "搜索工程和 MOGA 里的一切（⌘K），按说的话找到对应时刻和在哪里听到，也能找效果加到图层或声音上，声音效果可以先试听原声和加效果。"
       },
-      "controls": ["palette-input", "palette-effect-target-*", "palette-play-original-*", "palette-play-effect-*"]
+      "controls": [
+        "palette-input",
+        "palette-said-heard-*-*",
+        "palette-said-unused",
+        "palette-said-unchecked",
+        "palette-said-subtitle",
+        "palette-effect-target-*",
+        "palette-play-original-*",
+        "palette-play-effect-*"
+      ]
     },
     {
       "id": "settings",
@@ -8152,10 +8161,6 @@
       "panel": null,
       "panels": ["chat", "market", "preview", "timeline"],
       "kind": "Chip",
-      "label": {
-        "en": "Layers and clips",
-        "zh": "图层/片段"
-      },
       "file": "studio/features/palette.tsx"
     },
     {
@@ -8234,6 +8239,64 @@
       "panels": ["chat", "graph", "market", "preview", "timeline"],
       "kind": "TileCard",
       "file": "studio/features/palette-results.tsx"
+    },
+    {
+      "id": "palette-said-around",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/palette-said.tsx"
+    },
+    {
+      "id": "palette-said-heard",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "View",
+      "file": "studio/features/palette-said.tsx"
+    },
+    {
+      "id": "palette-said-heard-*-*",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "Press",
+      "file": "studio/features/palette-said.tsx",
+      "features": ["search"]
+    },
+    {
+      "id": "palette-said-subtitle",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "Text",
+      "label": {
+        "en": "A line of a subtitle file: place it on a timeline to open it there",
+        "zh": "字幕文件里的一句：放到时间线上后可以在合成里打开"
+      },
+      "file": "studio/features/palette-said.tsx",
+      "features": ["search"]
+    },
+    {
+      "id": "palette-said-unchecked",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "Text",
+      "label": {
+        "en": "Could not check: %{names}",
+        "zh": "无法检查：%{names}"
+      },
+      "file": "studio/features/palette-said.tsx",
+      "features": ["search"]
+    },
+    {
+      "id": "palette-said-unused",
+      "panel": null,
+      "panels": ["chat", "market", "preview", "timeline"],
+      "kind": "Text",
+      "label": {
+        "en": "Not used in any composition",
+        "zh": "没有合成用到这一句"
+      },
+      "file": "studio/features/palette-said.tsx",
+      "features": ["search"]
     },
     {
       "id": "palette-sound-*",
