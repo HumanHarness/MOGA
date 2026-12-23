@@ -553,8 +553,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/billing-live.ts`
   - `hub/billing-dodo.ts`
   - `hub/billing-pay.ts`
+  - `hub/billing-sold.ts`
   - `hub/org-life.ts`
   - `hub/org-pay.ts`
+  - `hub/org-recovery.ts`
+  - `hub/org-delete.ts`
   - `hub/sub-life.ts`
   - `hub/orgs.ts`
   - `hub/plans.ts`
