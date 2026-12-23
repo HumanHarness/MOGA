@@ -1,6 +1,15 @@
 // The timeline's time zoom as numbers (timeline-view.ts holds the view; docs/decisions/timeline.md §7.16): zooming
 // about a point keeps the moment under it, and what a wheel over the lanes asks for.
 
+import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
+
+/** The ruler and lanes reach the last clip without changing the composition's duration. */
+export function laneEnd(duration: number, rows: TimelineRow[]) {
+  let end = duration;
+  for (const row of rows) for (const clip of row.clips) end = Math.max(end, clip.end);
+  return end;
+}
+
 /** The most points one frame may take, zoomed all the way in. */
 export const MOST_PX_A_FRAME = 32;
 
@@ -37,4 +46,11 @@ export function timeWheel(e: {
     return d ? { scroll: d } : null;
   }
   return Math.abs(e.delta.x) > Math.abs(e.delta.y) ? { scroll: k * e.delta.x } : null;
+}
+
+/** Manual scrolling reaches the last clip. Playback turns pages within the composition. */
+export function pageFrom(from: number, shown: number, end: number, duration: number, follow: number | null) {
+  const start = Math.max(0, Math.min(from, end - shown));
+  if (follow === null || (follow >= start && follow < start + shown)) return start;
+  return Math.max(0, Math.min(follow, duration - shown));
 }

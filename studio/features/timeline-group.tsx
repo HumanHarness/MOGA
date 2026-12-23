@@ -21,6 +21,7 @@ import { inContent } from '../ui/zoom';
 import { deletable } from './delete-elements';
 import { secondPress } from './double-press';
 import { pickMany } from './feedback';
+import { clipPress } from './timeline-clip-press';
 import { cancelMove, dropMove, holdMove, moveDraft, type MoveDrag } from './held-timing';
 import { DRAG_PX } from './param-looks';
 import { opened, rows, type RowEdit } from './timeline-rows';
@@ -236,6 +237,7 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
     drag = null;
     moving = false;
   };
+  const press = clipPress({ grant, move, release, terminate });
   return (
     <View class="relative" style={{ height: props.height }} testID={`timeline-row-group-${b().id}`}>
       <If when={clips().length}>
@@ -243,10 +245,10 @@ export function GroupLane(props: { band: Band; x: (t: number) => number; per: ()
           class={`absolute top-(--space-1) bottom-(--space-1) flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${look().fillSoft}`}
           style={{ left: props.x(from() + shift()), width: Math.max(2, props.x(to()) - props.x(from())) }}
           onStartShouldSetResponder={() => true}
-          onResponderGrant={grant}
-          onResponderMove={move}
-          onResponderRelease={release}
-          onResponderTerminate={terminate}
+          onResponderGrant={press.grant}
+          onResponderMove={press.move}
+          onResponderRelease={press.release}
+          onResponderTerminate={press.terminate}
           testID={`timeline-group-bar-${b().id}`}
         >
           <Icon name="folder" size={12} tone={look().onTone} />

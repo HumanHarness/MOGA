@@ -32,7 +32,18 @@ const write = (dir: string, rel: string, text: string) => {
 const read = (dir: string, rel: string) => fs.readFileSync(path.join(dir, rel), 'utf8');
 
 const laptop = tmpProject();
-let desktop = '';
+const projects = path.resolve(process.env.MOGA_HOME, 'projects');
+let openedDesktop: string | undefined;
+
+// A failed or filtered-out cloud_open must never turn a relative write into a write in the checkout.
+function desktopProject(dir: string | undefined) {
+  assert.ok(dir && path.isAbsolute(dir) && path.dirname(path.resolve(dir)) === projects, 'cloud_open did not open the test desktop');
+  return dir;
+}
+
+test('without cloud_open the next sync cannot use the working directory', () => {
+  for (const dir of [undefined, '', '.', process.cwd()]) assert.throws(() => desktopProject(dir), /cloud_open did not open the test desktop/);
+});
 
 test('auto sync is off until the person turns it on, and needs an account', async () => {
   delete process.env.MOGA_HUB_TOKEN;
@@ -60,7 +71,8 @@ test('a sync saves what changed here, and nothing when nothing did', async () =>
 
 test("another computer's save comes in when nothing changed here", async () => {
   const id = (await run(laptop, 'cloud_sync_status')).project;
-  desktop = (await run(laptop, 'cloud_open', { id, name: 'desktop' })).dir;
+  openedDesktop = (await run(laptop, 'cloud_open', { id, name: 'desktop' })).dir;
+  const desktop = desktopProject(openedDesktop);
   write(desktop, 'notes.md', 'edited on the desktop');
   assert.equal((await run(desktop, 'cloud_sync')).state, 'saved');
   const r = await run(laptop, 'cloud_sync');
@@ -70,6 +82,7 @@ test("another computer's save comes in when nothing changed here", async () => {
 });
 
 test('when both changed, a sync changes nothing and records a conflict; saving this one anyway settles it', async () => {
+  const desktop = desktopProject(openedDesktop);
   write(desktop, 'notes.md', 'desktop again');
   await run(desktop, 'cloud_sync');
   write(laptop, 'notes.md', 'laptop meanwhile');
@@ -86,6 +99,7 @@ test('when both changed, a sync changes nothing and records a conflict; saving t
 });
 
 test('version history only grows: lines made on both computers are all kept', async () => {
+  const desktop = desktopProject(openedDesktop);
   const log = 'history/commits.jsonl';
   const before = fs.existsSync(path.join(laptop, log)) ? read(laptop, log) : '';
   write(desktop, log, before + '{"id":"from-desktop"}\n');
@@ -102,6 +116,7 @@ test('version history only grows: lines made on both computers are all kept', as
 });
 
 test('a file changed here to just what the other computer saved is no conflict: its save comes in', async () => {
+  const desktop = desktopProject(openedDesktop);
   // both computers found a file moved by hand at its new place, and wrote the media table the same way
   write(desktop, 'notes.md', 'desktop, the table too');
   write(desktop, 'library/media.json', '{"pic":{"path":"media/sub/x.png","bytes":1,"hash":"a"}}\n');
@@ -126,6 +141,7 @@ test('a file changed here to just what the other computer saved is no conflict: 
 });
 
 test('the loop serve runs saves a change by itself, and stops when auto sync is off', async () => {
+  const desktop = desktopProject(openedDesktop);
   write(laptop, 'notes.md', 'saved by the loop');
   const stop = keepSynced(() => [laptop]);
   for (let i = 0; i < 100 && (await run(laptop, 'cloud_sync_status')).last.state !== 'saved'; i++) await new Promise((r) => setTimeout(r, 50));

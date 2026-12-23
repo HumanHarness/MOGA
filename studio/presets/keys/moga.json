@@ -131,7 +131,11 @@
       "tool-ripple": "t",
       "tool-slip": null,
       "tool-pick": null,
-      "nest-clips": null
+      "nest-clips": null,
+      "pick-prev-clip": "mod+left",
+      "pick-next-clip": "mod+right",
+      "pick-clip-up": "alt+up",
+      "pick-clip-down": "alt+down"
     },
     "layers": {
       "prev-cut": "up",

@@ -17,7 +17,6 @@ import { fileMemo, kept } from './memo.ts';
 import { guarded } from './disk-guard.ts';
 import { applyPlan, hasPending, recoverPlan, type Write } from './history-recovery.ts';
 import { coded } from '../core/error-code.ts';
-import { migrate } from '../core/migrate.ts';
 import {
   applyAll,
   diff as changesBetween,
@@ -35,12 +34,11 @@ import { beforeReplace, tempBeside, writeFileAtomic, type Landed } from './write
 import { flushFiles, foldersAbove, syncFolder, writeDurable } from './history-flush.ts';
 import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
 import { dropAside, putAsideBack, setAside, type Before } from './history-aside.ts';
+import { current, fieldsOf } from './history-fields.ts';
 import { breakIfLeft, lockTiming, newOwner, ownerOf } from './history-lock.ts';
 export { lockTiming } from './history-lock.ts';
 export { tracked } from './history-files.ts';
-
-/** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
-export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
+export { current, fieldDiff, type FieldChange } from './history-fields.ts';
 
 const dirOf = (p: Pick<Project, 'dir'>) => path.join(p.dir, 'history');
 const logFile = (p: Pick<Project, 'dir'>) => path.join(dirOf(p), 'commits.jsonl');
@@ -93,7 +91,7 @@ function putObject(p: Pick<Project, 'dir'>, h: string, b: Buffer): boolean {
   }
 }
 
-const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
+export const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 function treeNow(p: Project) {
   const tree: Record<string, string> = {};
   const bodies = new Map<string, Buffer>();
@@ -102,6 +100,16 @@ function treeNow(p: Project) {
     const h = hash(b);
     tree[f] = h;
     bodies.set(h, b);
+  }
+  return { tree, bodies };
+}
+
+function treeWith(was: Record<string, string>, files: Map<string, Buffer | null>) {
+  const tree = { ...was };
+  const bodies = new Map<string, Buffer>();
+  for (const [f, b] of files) {
+    if (!b) delete tree[f];
+    else bodies.set((tree[f] = hash(b)), b);
   }
   return { tree, bodies };
 }
@@ -132,6 +140,25 @@ function log(p: Pick<Project, 'dir'>): { list: Commit[]; byId: Map<string, Commi
 /** Every commit, oldest first (a new array; the commits in it are shared, never change one). */
 export const commits = (p: Project): Commit[] => log(p).list.slice();
 export const head = (p: Pick<Project, 'dir'>): Commit | null => log(p).list.at(-1) ?? null;
+/** The stretches of history since `base` that are not the caller's `own` commits, each as the versions it is between: a
+ * change worked out on `base` is refused when what it changes differs across one of them. */
+export function othersSince(p: Project, base: string, own: string[] = []): [from: string, to: string][] {
+  const { list } = log(p);
+  const mine = new Set(own);
+  const out: [string, string][] = [];
+  let from = base;
+  const at = list.findIndex((c) => c.id === base);
+  // a base that is no longer in the log has no stretch to follow: all of it is compared
+  for (let k = at + 1; at >= 0 && k < list.length; k++) {
+    if (!mine.has(list[k]!.id)) continue;
+    const before = list[k - 1]!.id;
+    if (before !== from) out.push([from, before]);
+    from = list[k]!.id;
+  }
+  const last = list.at(-1)?.id;
+  if (last && last !== from) out.push([from, last]);
+  return out;
+}
 export function get(p: Project, id: string): Commit {
   const { list, byId } = log(p);
   const c = byId.get(id) ?? list.find((x) => x.id.startsWith(id));
@@ -164,9 +191,13 @@ export function record(
     device?: Device;
     synced?: boolean;
     superseded?: Commit['superseded'];
+    broken?: string[];
+    down?: true;
   },
   base?: Record<string, string>,
   wrote?: Map<string, Wrote>,
+  /** Only these files, as they were just read (null: gone); any other stays as the last commit has it. */
+  only?: Map<string, Buffer | null>,
 ): Commit | null {
   let last = head(p);
   // the start's bodies were stored before the operation ran (around): their folder, history's that names it, and the
@@ -187,7 +218,7 @@ export function record(
       tree: base,
     });
   }
-  const { tree, bodies } = treeNow(p);
+  const { tree, bodies } = only ? treeWith(last?.tree ?? {}, only) : treeNow(p);
   const changes = diffTrees(last?.tree ?? {}, tree);
   if (!changes.length && !c.snapshot && !c.superseded?.length) return null;
   // a project copied without its history (an example) starts one here
@@ -361,6 +392,15 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
 /** A file an operation wrote through writeFileAtomic: what the disk held before its first write, the hash of each
  * body it wrote there, and the file each was flushed as before its rename (ops/write-atomic.ts). */
 type Wrote = { before: Before; bodies: Set<string>; landed: (Landed & { hash: string })[] };
+
+/** `around`, for a change worked out on a version (`base`): it answers the one it made too, which the caller's next one
+ * names as its own (`own`) while it still reads from before this one. */
+export async function versioned<T>(p: Project, c: Parameters<typeof around>[1], base: unknown, run: () => T | Promise<T>): Promise<T> {
+  const was = head(p)?.id;
+  const r = await around(p, c, run);
+  const made = head(p);
+  return base !== undefined && r && typeof r === 'object' && !Array.isArray(r) && made?.op === c.op && made.id !== was ? { ...r, version: made.id } : r;
+}
 
 /**
  * Wraps one operation that changes the project: an edit made outside MOGA since the last commit is recorded first (as
@@ -540,7 +580,8 @@ function object(p: Project, h: string, file: string): unknown {
   const key = `${objFile(p, h)}:${file.endsWith('.json') ? (file.startsWith('compositions/') ? 'composition' : 'json') : 'text'}`;
   if (objects.has(key)) return objects.get(key);
   const text = fs.readFileSync(objFile(p, h), 'utf8');
-  const v = kept(file.endsWith('.json') ? current(file, JSON.parse(text)) : text);
+  // JSON that does not parse is its text, as live sync reads it (core/sync-patch.ts parseFile)
+  const v = kept(file.endsWith('.json') ? current(file, parseFile(file, text)) : text);
   if (objects.size > 4000) objects.clear();
   objects.set(key, v);
   return v;
@@ -560,9 +601,11 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
     if (to[f]) {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       // comments outlive versions: a composition goes back, its notes (threads, reviews, what is kept) stay as they are
-      if (f.startsWith('compositions/') && f.endsWith('.json') && now[f]) {
-        const doc = JSON.parse(fs.readFileSync(objFile(p, to[f]), 'utf8'));
-        const { notes } = JSON.parse(fs.readFileSync(abs, 'utf8'));
+      // (a side that does not parse, written so without MOGA, has none to keep and is put back as it was)
+      const both =
+        f.startsWith('compositions/') && f.endsWith('.json') && now[f] ? [objFile(p, to[f]), abs].map((x) => parseFile(f, fs.readFileSync(x, 'utf8'))) : [];
+      if (both.length && both.every((v) => v && typeof v === 'object')) {
+        const [doc, { notes }] = both as [object, { notes?: unknown }];
         fs.writeFileSync(abs, JSON.stringify({ ...doc, ...(notes ? { notes } : {}) }, null, 2) + '\n');
       } else fs.copyFileSync(objFile(p, to[f]), abs);
     } else fs.rmSync(abs, { force: true });
@@ -708,43 +751,11 @@ function take(p: Project, author: Author, op: 'undo' | 'redo') {
 export const undo = (p: Project, author: Author): Commit => take(p, author, 'undo');
 export const redo = (p: Project, author: Author): Commit => take(p, author, 'redo');
 
-export type FieldChange = { path: string; before?: unknown; after?: unknown };
-/** What changed inside a JSON document, field by field (arrays of items with ids are matched by id). */
-export function fieldDiff(a: unknown, b: unknown, at = ''): FieldChange[] {
-  if (JSON.stringify(a) === JSON.stringify(b)) return [];
-  const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
-  const byId = (x: unknown): x is { id: string }[] => Array.isArray(x) && x.every((y) => obj(y) && typeof y.id === 'string');
-  if (byId(a) && byId(b)) {
-    const ids = [...new Set([...a.map((x) => x.id), ...b.map((x) => x.id)])];
-    return ids.flatMap((id) =>
-      fieldDiff(
-        a.find((x) => x.id === id),
-        b.find((x) => x.id === id),
-        `${at}/${id}`,
-      ),
-    );
-  }
-  if (obj(a) && obj(b)) return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => fieldDiff(a[k], b[k], `${at}/${k}`));
-  return [{ path: at || '/', ...(a === undefined ? {} : { before: a }), ...(b === undefined ? {} : { after: b }) }];
-}
-
 /** What changed between two commits (`to` defaults to now), file by file, and field by field for JSON. */
 export function diff(p: Project, from: string, to?: string, file?: string) {
   const a = get(p, from).tree;
   const b = to ? get(p, to).tree : treeNow(p).tree;
-  const read = (h: string | undefined, f: string) => {
-    if (!h) return undefined;
-    const text = fs.existsSync(objFile(p, h)) ? fs.readFileSync(objFile(p, h), 'utf8') : fs.readFileSync(path.join(p.dir, f), 'utf8');
-    return f.endsWith('.json') ? current(f, JSON.parse(text)) : isTsxPath(f) ? parseFile(f, text) : text;
-  };
-  // a TSX composition that parses on both sides changes element by element (children by id, attributes by name)
-  const fields = (path: string, before?: string | null, after?: string | null) => {
-    if (path.endsWith('.json')) return fieldDiff(read(before ?? undefined, path), read(after ?? undefined, path));
-    if (!isTsxPath(path)) return [];
-    const x = read(before ?? undefined, path);
-    const y = read(after ?? undefined, path);
-    return (x === undefined || isTree(x)) && (y === undefined || isTree(y)) ? fieldDiff(x, y) : [];
-  };
+  const read = (h: string, f: string) => fs.readFileSync(fs.existsSync(objFile(p, h)) ? objFile(p, h) : path.join(p.dir, f), 'utf8');
   return {
     from,
     to: to ?? 'now',
@@ -753,7 +764,7 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
       .map((c) => ({
         path: c.path,
         status: !c.before ? 'added' : !c.after ? 'removed' : 'changed',
-        changes: fields(c.path, c.before, c.after),
+        changes: fieldsOf(c, read),
       })),
   };
 }

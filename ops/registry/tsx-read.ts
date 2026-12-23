@@ -79,32 +79,29 @@ async function compiled(ctx: Context, rel: string) {
  * one with no length of its own ends with its parent. */
 function index(els: TsxElement[], duration: number) {
   const by = new Map<string, { kind: string; in?: string; start?: number; end?: number; composition?: string }>();
-  // The compiler draws an effect's source twice. Index the picture under the original layer,
-  // without its synthetic wrapper. Only shared ids need their full path.
+  // The compiler puts the picture an effect takes in a group of its own, and Glow and Shadow draw it twice. Index the
+  // picture where that group stands, without the group. Only shared ids need their full path.
   // A null path means the box is the generated wrapper itself. Its children still have editable paths.
   const paths = new Map<string, string | null>();
   const entries: { id: string; parent: string; path: string; el: TsxElement; start: number; end: number | undefined }[] = [];
   const ids = new Set<string>();
   const shared = new Set<string>();
   const walk = (list: TsxElement[], parent: string, prefix: string, at: number, until: number | undefined) => {
-    for (let k = 0; k < list.length; k++) {
-      const el = list[k]!;
+    for (const el of list) {
       const id = el.id;
       const path = prefix + id;
+      if (el.effectPicture) {
+        paths.set(path, null);
+        walk(el.children ?? [], parent, path + '/', at, until);
+        continue;
+      }
       const start = at + (el.start ?? 0);
       const end = el.duration !== undefined ? start + el.duration : el.start === undefined ? until : undefined;
       if (ids.has(id)) shared.add(id);
       ids.add(id);
       entries.push({ id, parent, path, el, start, end });
-      // through() draws a masked or blurred copy immediately before the original picture.
-      const picture = list[k + 1];
-      if (picture && el.children?.[0]?.effectPass) {
-        k++;
-        const wrapper = prefix + picture.id;
-        paths.set(wrapper, null);
-        walk(picture.children ?? [], parent, wrapper + '/', at, until);
-        continue;
-      }
+      // the masked or blurred copy holds the picture's elements again
+      if (el.children?.[0]?.effectPass) continue;
       walk(el.children ?? [], parent ? parent + '/' + id : id, path + '/', start, end);
     }
   };

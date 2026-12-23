@@ -6,8 +6,8 @@ Status: **proposed** (2026-12-22). Nothing here is built, and no product code is
 changed without MOGA. What is still a person's to choose is in [§10](#decisions).
 
 Beside it: the broker ([frame-supply.md](./frame-supply.md#broker)) lends the device's resources and runs nothing;
-the shared `moga serve` runs operations, renders and the sync, and is one of the broker's clients. They are two
-processes so that the account outlives a `moga serve` that dies. The room a cloud project syncs through is
+the shared `moga serve` runs operations, renders and the sync. The broker runs inside the serve on a thread of its
+own, and the rest of the serve is one of its clients (settled 2026-12-23, [why](./frame-supply.md#broker-where)). The room a cloud project syncs through is
 [sync.md](./sync.md); the Hub's remote MCP server is not part of this.
 
 ## 1. Today
@@ -39,7 +39,7 @@ reproduced**):
   "its" change that takes back the other's.
 - **S2 (P1)** With no Studio connected and the project not in a room, a file changed without MOGA is seen by
   nobody until the next operation; with a Studio connected off a Mac, a notice the system drops is a change the
-  preview never draws.
+  preview never draws. Closed by step 1 ([§12](#steps)).
 - **S3 (P2)** Any local process of any user can drive a running `moga serve` (no token).
 - **S4 (P2)** `spawnSync` in `ops/engine-render.ts` holds the server's one thread for the length of a conversion or
   a check; with several agents in one process that is every agent's and the Studio's wait.
@@ -139,7 +139,8 @@ Nothing checks this paragraph: it is a product behaviour, to be tested on the ap
 | (b) stays until the person signs out  | no start to wait for; a room is never left     | a process nobody asked for, holding a renderer's memory                                  |
 | (c) leaves with its last connection   | simplest                                       | an agent that makes a call a minute starts it every minute; a room is left between calls |
 
-**Settled 2026-12-22: (a)**, in two cases, both with no connection, no job running and nothing unsent to a room:
+**Settled 2026-12-22: (a)**, in two cases, both with no connection, no job running and nothing unsent to a room (a
+connection to the [broker](./frame-supply.md#broker) counts, unless it is of a process the serve started itself):
 
 - **The app quits and nothing else uses the serve: it leaves at once.** This is a person using the desktop app
   alone: the app's quit is a message to the serve, the serve looks whether it is idle, and it is. Nothing is left
@@ -334,6 +335,9 @@ files. Three things make it look:
    (`LOOK_MS`, `SPACE`, `LOOK_MAX_MS`, as live sync has it). This is the one that is true: `NotifyOnly` is the
    model without it, and a write the system did not tell of is then never seen.
 
+A look that finds a change is followed by another 150 ms later (five times the look's length if that is more),
+whichever of the three brought it, so what a timed look finds does not wait for the next timed one to settle.
+
 The preview's events, the history and live sync are **given** what the look found. None of them reads the folder
 itself (`SeparateReads`: a reader of its own shows or sends what the history does not have).
 
@@ -341,8 +345,10 @@ itself (`SeparateReads`: a reader of its own shows or sends what the history doe
 stamp only, never by content. At three seconds and a pause of thirty times its length, looking takes at most about
 3 % of one core however large the project (`live-stamps.ts`'s own bound). A project nobody has used for ten
 minutes is closed and not looked at; opening it again is [§7.3](#down). These intervals are today's for live sync,
-carried over, **not measured for a project open with no room**; the measure to take is the look's length on the
-largest project there is, before the interval is fixed.
+carried over. Measured 2026-12-22 on a made project of 20,000 media files and 300 compositions, on a four-core
+Linux container busy with the tests: a look takes 125 ms (median of 20, 174 ms at the most), so it is made every
+3.75 s; opening the project, with every file the history keeps read once, takes 0.5 s. Not measured on a Mac, on
+Windows or on a slow disk.
 
 ### 7.2 When a file counts as written
 
@@ -651,8 +657,8 @@ implementation; it is specified by the acceptance list of #2410 and **was not wr
 
 <a id="steps"></a>
 
-After the broker ([frame-supply.md](./frame-supply.md) step 4a, #2102) and after this is reviewed. Each step
-leaves the product working.
+Step 3 comes before the broker ([frame-supply.md](./frame-supply.md) step 4a, #2102), which runs in the serve and
+needs one that is found and is nobody's child; steps 4 and 5 come after it. Each step leaves the product working.
 
 | Step | What                                                                                                                                                                                                                                                   | Closes                     |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
@@ -664,6 +670,19 @@ leaves the product working.
 | 6    | **Work beside**: no `spawnSync` on the serving thread, a turn per session, the widened test                                                                                                                                                            | S4; FR6.6.5                |
 | 6a   | **The tray** ([§3](#tray)): closing the last window while an export, an agent or a room needs the serve unloads the interface and keeps the work; after step 3                                                                                         | —                          |
 | 7    | **The record**: FR6.6, FR1.11, FR17.1 into `design/axioms.json`; `sync.md` brought up to date                                                                                                                                                          | —                          |
+
+**Step 1 as built** (2026-12-22, #2442): `ops/project-watch.ts`, used by `moga serve` for every project it has open
+(`keepWatching`), by `/api/events` and by live sync (`ops/live-sync.ts` `host.watch`). The browser tab has no
+program beside it that writes its files, and keeps its own. Three things of [§7](#watch) wait for step 2:
+
+- While a Studio chat's turn runs, or an outside agent is connected, what is written goes to the preview and the
+  room and is **not recorded** until that agent's next operation or the turn's end takes it, as before. Nobody can
+  name a write yet, and recording it as outside would take an agent's own edits (#1905) from its session. When the
+  agent has gone it is recorded as made outside.
+- A version that does not parse is told where it is a composition open in a tab (the tab says why, the preview
+  keeps its frame). For any other file, and for a git lock left behind, it is only in the log; the Studio's notice
+  and the sessions' answers come with the answers `wrote` needs.
+- A removal and a new file with the same content are in one commit, not yet shown as a rename.
 
 Steps 1 and 2 need no shared serve and are worth having by themselves: they are what "the server notices a direct
 edit" asks, for the serve there is today. Steps 3–5 are the sharing. A `moga mcp` of a version before step 5 goes

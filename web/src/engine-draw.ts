@@ -23,7 +23,7 @@ import { mediabunnyFrom } from '../../runtime/engine-media.ts';
 import { exportFilm, mixSound } from '../../runtime/engine-export.ts';
 import { engine as engineBuild } from './engine-build.ts';
 import { serveEngine, type DrawPages, type EngineServer, type Meta, type PlayEvent, type ProjectFiles } from '../../runtime/engine-serve.ts';
-import { drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
+import { transfersPages, drawsPages, type PagesDrawn } from '../../runtime/engine-pages.ts';
 import { baseOf } from './stage-doc.ts';
 import { hasPage, page } from './page-link.ts';
 import { CANNOT_DRAW_PAGES, drawPagesHere, pagesDoneHere } from './pages-host.ts';
@@ -63,6 +63,10 @@ const drawPages: DrawPages = async (pages, budget, shim) => {
   const r = hasPage()
     ? await page().call<PagesDrawn>('pages.draw', [work, pages, budget, shim, baseOf(dir)])
     : await drawPagesHere(work, pages, budget, shim, baseOf(dir));
+  if (r.errors.some((e) => e.error === 'page capture unsupported')) {
+    for (const d of r.drawn) d.bitmap.close();
+    throw new Error(CANNOT_DRAW_PAGES);
+  }
   for (const e of r.errors) pageErrors.push(`${pages.find((p) => p.key === e.key)?.src ?? e.key}: ${e.error}`);
   // a page owed a frame that did not show it in time would leave the frame without it
   for (const p of pages)
@@ -80,7 +84,7 @@ function pagesDone() {
   else pagesDoneHere(work);
 }
 /** Whether the page can draw `<Html>` pages here (HTML-in-Canvas). */
-const pagesDrawable = () => (hasPage() ? page().call<boolean>('pages.can') : Promise.resolve(drawsPages()));
+const pagesDrawable = () => (hasPage() ? page().call<boolean>('pages.can') : Promise.resolve(drawsPages() || transfersPages()));
 let engine: Promise<EngineServer> | null = null;
 /** The engine, opened the first time it is needed, headless: frames are only read back. */
 function open(): Promise<EngineServer> {
