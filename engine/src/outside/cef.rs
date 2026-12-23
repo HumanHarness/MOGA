@@ -244,6 +244,8 @@ struct PageState {
     said: Option<String>,
     /// what it was seen doing that its clock does not reach ([`OutsideRenderer::live`])
     live: Option<String>,
+    /// the URL of the folder of a page of the project: what its frames are named by
+    folder: Option<String>,
     /// whether the page has `window.seek` (it says so once it is ready): it goes back in time without a reload
     seeks: bool,
     /// the marker of the picture last copied into the engine's texture
@@ -705,6 +707,9 @@ wrap_resource_request_handler! {
                     // on CEF's IO thread, as below
                     let mut task = SeenLive::new(b.identifier(), format!("loads {url}"));
                     post_task(ThreadId::UI, Some(&mut task));
+                } else if url.starts_with("file://") {
+                    let mut task = SeenFile::new(b.identifier(), url);
+                    post_task(ThreadId::UI, Some(&mut task));
                 }
             }
             ReturnValue::CONTINUE
@@ -754,6 +759,24 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             seen_live(self.id, &self.what);
+        }
+    }
+}
+
+wrap_task! {
+    struct SeenFile { id: i32, url: String, }
+    impl Task {
+        // A page's frames are named by the files of its own folder: one read from elsewhere could change and nobody
+        // would know.
+        fn execute(&self) {
+            let outside = PAGES.with_borrow(|p| {
+                let folder = p.get(&self.id)?.folder.as_ref()?;
+                let inside = self.url.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('/'));
+                (!inside).then(|| self.url.rsplit('/').next().unwrap_or_default().chars().take(200).collect::<String>())
+            });
+            if let Some(file) = outside {
+                seen_live(self.id, &format!("reads {file} from outside its folder"));
+            }
         }
     }
 }
@@ -1066,6 +1089,9 @@ impl Cef {
                 PageState {
                     css,
                     scale,
+                    folder: url
+                        .strip_prefix("file://")
+                        .and_then(|_| Some(url.rsplit_once('/')?.0.to_owned())),
                     ..Default::default()
                 },
             )

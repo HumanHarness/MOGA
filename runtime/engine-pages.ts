@@ -361,7 +361,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       // hash asked after could name the page read before them
       const folder = await o.folder?.(w.src).catch(() => undefined);
       if (signal.aborted) throw new Error(letGo);
-      const files = pageFiles({ read: local, three: o.three ?? '', own: own(), signal, web: o.web });
+      const files = pageFiles({ page: at, read: local, three: o.three ?? '', own: own(), signal, web: o.web });
       const page = await files.file(at);
       if (!page) throw new Error(`${w.src}: 404`);
       return { html: await page.blob.text(), from: page.url, files, folder };

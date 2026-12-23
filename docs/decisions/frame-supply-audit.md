@@ -186,8 +186,8 @@ gives them.
 
 ### F14. A page frame's name leaves out the page renderer
 
-- **Closed in part**: the version of CEF is in the name (`RENDERER`, held to engine/Cargo.toml by a test). Open: a file
-  the page reads from elsewhere in the project.
+- **Closed**: the version of CEF is in the name (`RENDERER`, held to engine/Cargo.toml by a test), and a page seen
+  reading a file from outside its folder keeps no frame, as one that loads from the web (F24).
 - Evidence (direct): `engine/src/outside/mod.rs:103-128` hashes a frame version, the shim's text, the folder's
   hash, the src, the CSS size, the scale, the rate, the frame, the length, the parameters and export or preview.
   It has no version of the page renderer (CEF), and (survey) the folder hash covers the page's own folder only.

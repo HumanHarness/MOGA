@@ -569,8 +569,18 @@ fn a_page_that_loads_from_the_web_or_starts_real_time_work_is_not_kept() {
             "new Worker('data:text/javascript,')".to_owned(),
             Some("worker"),
         ),
-        ("still", "requestAnimationFrame(() => {})".to_owned(), None),
+        (
+            "elsewhere",
+            "new Image().src = '../shared/logo.svg'".to_owned(),
+            Some("reads logo.svg"),
+        ),
+        ("still", "new Image().src = 'own/logo.svg'".to_owned(), None),
     ];
+    for folder in ["shared", "still/own"] {
+        std::fs::create_dir_all(project.join(folder)).unwrap();
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>";
+        std::fs::write(project.join(folder).join("logo.svg"), svg).unwrap();
+    }
     for (name, script, _) in &pages {
         std::fs::create_dir_all(project.join(name)).unwrap();
         let html = format!(

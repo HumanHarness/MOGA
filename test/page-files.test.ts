@@ -118,6 +118,15 @@ test('a page is told from one whose files on the web may be others the next time
   assert.match(files.live()!, /fonts\.example\.com/);
 });
 
+test("a page is told from one that reads a file its folder's hash does not cover", async () => {
+  const files = pageFiles({ page: new URL(PROJECT + 'pages/card/index.html'), read: async () => new Response('x'), three: '', own: [] });
+  for (const f of ['pages/card/index.html', 'pages/card/art/logo.svg']) await files.file(new URL(PROJECT + f));
+  assert.equal(files.live(), undefined);
+  // a folder whose name only begins the same
+  await files.file(new URL(PROJECT + 'pages/cards/logo.svg'));
+  assert.match(files.live()!, /cards\/logo\.svg from outside/);
+});
+
 test("a project's page or SVG opened by its address has an origin of its own", async (t) => {
   const { project } = createContext(tmpProject());
   const server = await listen(createHandler(project, { inTab: true }));

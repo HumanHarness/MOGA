@@ -378,7 +378,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Named by what decides the pixels**: every file in the page's folder (by content; hidden files, `node_modules`
     and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
     clock shim, the version of CEF, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
-    A page that reads files outside its own folder is not followed there.
+    A page that reads a file from outside its own folder is drawn and not kept: that file could change without a new
+    name.
   - **An edit reaches a page that is open** (#2550). A browser kept open shows the files it was opened from, so when a
     page's files are others than it was opened with, it is closed and the next frame opens it again. The files are looked at again once a
     frame is drawn: one drawn while they changed is not kept, as nobody can say which files it shows.
