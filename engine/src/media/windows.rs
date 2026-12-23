@@ -142,10 +142,23 @@ struct Gpu {
 unsafe impl Send for Gpu {}
 unsafe impl Sync for Gpu {}
 
+static GPU: OnceLock<Option<Gpu>> = OnceLock::new();
+
+/// Frees what closed clips held on the decoders' device. D3D11 puts off destroying what was let go of until its context
+/// is next flushed, which decoding does; a preview at rest decodes nothing, and kept hundreds of megabytes of a closed
+/// 4K clip's frames (#2402).
+pub fn free_closed() {
+    if let Some(Some(gpu)) = GPU.get()
+        && let Ok(context) = unsafe { gpu.device.GetImmediateContext() }
+    {
+        // SAFETY: the device is multithread protected (`gpu`): a decoder using the context meanwhile is waited for
+        unsafe { context.Flush() };
+    }
+}
+
 /// The process's GPU, set up on first use; None with no hardware device (a remote session, a VM without one) or with
 /// `MOGA_HWDEC=off` (or `none`, `0`), which decodes in software only, as on Linux.
 fn gpu() -> Option<&'static Gpu> {
-    static GPU: OnceLock<Option<Gpu>> = OnceLock::new();
     GPU.get_or_init(|| {
         let off = std::env::var("MOGA_HWDEC")
             .is_ok_and(|v| matches!(v.to_ascii_lowercase().as_str(), "off" | "none" | "0" | "no"));

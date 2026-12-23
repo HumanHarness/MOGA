@@ -131,7 +131,7 @@ export const frameInputs = {
       ref: {
         anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
         description:
-          'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, site:<name>, codebase:<name>',
+          'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, codebase:<name>',
       },
     },
   },
@@ -145,6 +145,8 @@ export type Still = {
   /** the characters it drew as boxes, which no face it was given has: add a font that has them */
   noGlyph?: string;
   unsupportedGlyphs?: string[];
+  /** files its `<Html>` pages name that the project does not have: it is drawn without them */
+  missing?: string[];
 };
 /** A box on a frame, in its own pixels. */
 export type Region = { x: number; y: number; w: number; h: number };
@@ -164,6 +166,8 @@ export type ExportedFrame = {
   alpha: boolean;
   noGlyph?: string;
   unsupportedGlyphs?: string[];
+  /** files its `<Html>` pages name that the project does not have: it is drawn without them */
+  missing?: string[];
   /** the display and view it was written through */
   view?: DeliveredView;
 };

@@ -135,6 +135,7 @@ impl Readback {
             ch,
         );
         let index = crate::gpu::taken(
+            &self.queue,
             self.queue.submit([enc.finish()]),
             &format!("frame {n}'s copy"),
         )?;
@@ -152,12 +153,15 @@ impl Readback {
             return Ok(false);
         };
         // a GPU that never finishes fails the export instead of hanging it
-        self.device
-            .poll(wgpu::PollType::Wait {
+        crate::gpu::wait(
+            &self.device,
+            &self.queue,
+            wgpu::PollType::Wait {
                 submission_index: Some(index),
                 timeout: Some(std::time::Duration::from_secs(5)),
-            })
-            .map_err(|e| format!("frame {n}: the GPU did not finish copying it back: {e}"))?;
+            },
+        )
+        .map_err(|e| format!("frame {n}: the GPU did not finish copying it back: {e}"))?;
         let (w, h) = self.size;
         let (cw, ch) = self.layout.chroma(w, h);
         let bytes = self.layout.bits().div_ceil(8);

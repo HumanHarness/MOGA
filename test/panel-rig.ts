@@ -85,10 +85,11 @@ export const unmounts: (() => void)[] = [];
 export const stubs: Record<string, Record<string, unknown>> = {
   nsh: { signal, batch, untracked, cleanup: (f: () => void) => void unmounts.push(f) },
   'nsh/i18n': { t: (k: string) => k },
-  scope: { here: () => win, bind: <F>(f: F) => f, perScope, scoped: signal, scopedComputed: computed },
+  scope: { here: () => win, retainForSave: () => () => {}, bind: <F>(f: F) => f, perScope, scoped: signal, scopedComputed: computed },
   api: {
     rpc,
-    base: () => '',
+    rpcAt: (_: string, name: string, input: Record<string, unknown>) => rpc(name, input),
+    base: signal(''),
     server: () => '',
     stillInProject: () =>
       (
@@ -135,7 +136,7 @@ after(() => hooks.deregister());
 // by a path worked out here: these are typed with the window's own project (studio/tsconfig.json), not the tests'
 export const load = (name: string) => import(new URL(`../studio/features/${name}.ts`, import.meta.url).href);
 export const { loadPicked, loadRows, movesClips, rows, keyParams, opened } = await load('timeline-rows');
-export const { cancelMove, dropMove, holdMove, moveDraft } = await load('held-timing');
+export const { aheadOf, cancelMove, dropMove, holdMove, moveDraft } = await load('held-timing');
 export const { clipPress } = await load('timeline-clip-press');
 export const { dropPicked, holdPicked, keyPicked, keyShift } = await load('held-picked');
 export const { keyAdapter, keyDraft } = await load('held-key');

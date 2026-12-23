@@ -16,12 +16,12 @@ import { idOf } from '../media-ids.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { readTranscript } from '../transcripts.ts';
 import { readSubtitles, subtitleCues, writeSubtitles, type SubtitleCue, type SubtitleRead } from '../subtitles.ts';
-import { numberOf } from '../../core/tsx-time.ts';
+import { captionsIn, startOf } from '../../core/tsx-captions.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
 import { attrSource, ok } from './tsx-elements.ts';
-import { textSource, valueOf } from '../../core/tsx-values.ts';
+import { textSource } from '../../core/tsx-values.ts';
 import { checked } from './tsx-ops.ts';
 import { fpsOf } from './tsx-timeline.ts';
 
@@ -117,40 +117,14 @@ function leftOut(r: SubtitleRead): string[] {
   ];
 }
 
-/** The words of a text element, or nothing when its text is not plain words (keyed, or worked out). */
-function wordsOf(e: TsxEl): string | undefined {
-  const src = e.attrs.text;
-  if (src === undefined) return undefined;
-  const v = valueOf(src);
-  return v.kind === 'text' ? v.text : v.kind === 'color' ? v.color : undefined;
-}
-
 /** The captions of a track (a track composition) or a group (a layer composition) as subtitle lines, in time order,
  * on the composition's clock. */
 function captionsOf(tree: TsxTree, name: string): SubtitleCue[] {
   const f = findElement(tree, name);
   if ('why' in f) throw refused(f);
-  const texts = new Map(f.el.children.filter((e) => e.tag === 'Text').map((e) => [e.id, e]));
-  let out: SubtitleCue[];
-  if (isTrackTree(tree)) {
-    const lane = lanes(tree).find((l) => l.id === f.el.id);
-    if (!lane) throw new Error(`\`${name}\` is not a track`);
-    const fps = fpsOf(tree);
-    out = lane.clips.flatMap((c) => {
-      const text = texts.get(c.id) && wordsOf(texts.get(c.id)!);
-      return text ? [{ text, start: c.from / fps, end: c.to / fps }] : [];
-    });
-  } else {
-    if (f.el.tag !== 'Group') throw new Error(`\`${name}\` is not a group of captions`);
-    const base = Number(numberOf(f.el, 'start') ?? 0);
-    out = [...texts.values()].flatMap((e) => {
-      const text = wordsOf(e);
-      const start = numberOf(e, 'start');
-      const duration = numberOf(e, 'duration');
-      return text && typeof start === 'number' && typeof duration === 'number' ? [{ text, start: base + start, end: base + start + duration }] : [];
-    });
-  }
-  return out.sort((a, b) => a.start - b.start);
+  const lines = captionsIn(tree, f.el, startOf(tree, f.path), true);
+  if (!lines) throw new Error(isTrackTree(tree) ? `\`${name}\` is not a track` : `\`${name}\` is not a group of captions`);
+  return lines;
 }
 
 export const CAPTION_OPERATIONS: Operation[] = [

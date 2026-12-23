@@ -1,8 +1,9 @@
 // Media work when the memory pool has no room for it (docs/decisions/resources.md#media-place): one ffmpeg and one ffprobe
 // on the device always go on, the rest wait their turn or say so, and nothing learned from a refusal outlives it.
-import { ChildProcess, spawn } from 'node:child_process';
+import child, { ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -61,7 +62,14 @@ test('a device short of free memory still runs one', async (t) => {
   const info = t.mock.method(fs, 'readFileSync', (f: fs.PathOrFileDescriptor, o?: BufferEncoding) =>
     f === '/proc/meminfo' ? 'MemAvailable: 1048576 kB' : read(f, o as BufferEncoding),
   );
-  t.after(() => (free.mock.restore(), info.mock.restore()));
+  // macOS says it as a percent of the machine's own memory
+  const run = child.execFileSync;
+  const level = t.mock.method(child, 'execFileSync', (...a: Parameters<typeof run>) =>
+    (a[1] as string[] | undefined)?.includes('kern.memorystatus_level') ? '1\n' : run(...a),
+  );
+  syncBuiltinESMExports();
+  const real = () => (free.mock.restore(), info.mock.restore(), level.mock.restore(), syncBuiltinESMExports());
+  t.after(real);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 5000 });
   assert.equal(holdMemory(0.1, { ask: false }), undefined);
   // left by a process that crashed: nothing scans the claims for it when memory is short
@@ -70,8 +78,7 @@ test('a device short of free memory still runs one', async (t) => {
   assert.equal(ffmpegSync(node, quick).status, 0);
   assert.equal(ffmpegSync(probe, quick).status, 0);
   // the reading is kept for a second: the tests after this one get this machine's own
-  free.mock.restore();
-  info.mock.restore();
+  real();
   t.mock.timers.tick(2000);
   availableGiB();
 });

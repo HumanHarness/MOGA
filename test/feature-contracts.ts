@@ -245,10 +245,10 @@ export const reviewed = {
   document: {
     person: [
       'link_codebase put_token import_tokens put_tool_panel remove_tool_panel accept_rule rename mark_example',
-      'guard_example promote_example add_site ci layer_dependencies pack_layer rename_project project_settings',
+      'guard_example promote_example ci layer_dependencies pack_layer rename_project project_settings',
       'set_cover e2ee_project unlink_codebase delete_token add_code convert_project put_asset delete_asset',
       'delete_lint_rule folder make_folder move_to_folder rename_folder remove_folder tag remove remove_example',
-      'delete_site delete_document',
+      'delete_document',
     ].join(' '),
     both: 'save_preset describe transcribe transcript',
   },
@@ -270,7 +270,7 @@ export const reviewed = {
   structure: {
     both: 'nest_elements look_at slip_elements separate_audio bake_control cut add_captions',
     person: [
-      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
+      'edit_elements apply_look set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
       'link_value set_parent set_speed freeze_frame trim_elements move_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group',
@@ -283,7 +283,7 @@ export const reviewed = {
     person: 'set_param set_keyframe move_keyframes paste_keyframes delete_keyframes ease_keyframes apply_take',
   },
   history: {
-    person: 'edit_change review_change restore revert',
+    person: 'edit_change review_change restore revert restore_whole',
   },
   reversal: {
     person: 'undo redo',
@@ -353,7 +353,7 @@ export const prior = {
     'pack_component pack_project_package pack_media create_proxy proxy_settings cloud_sync_status',
     'cloud_projects cloud_renders cloud_render_link hub_users hub_search hub_hot_tags hub_items hub_info',
     'hub_outdated diff changes show list_notes list_features recall_feedback list_examples get_example',
-    'check_examples list_references list_media find_media missing_references list_codebases list_sites',
+    'check_examples list_references list_media find_media missing_references list_codebases',
     'reference_frame list_assets get_asset list_compositions get_composition list_tokens folder_bundle',
     'package_tags list_packages list_styles list_motion used_in read_item read_tsx list_presets',
     'performance_keys tool_console_target tool_gesture_target browse list_templates get_template elements_at',

@@ -288,7 +288,7 @@ impl WebEngine {
                         .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
                     let copy = protocol::Copy::new(&self.gpu.device, &mut enc, &[(&target, 4)]);
                     self.gpu.queue.submit([enc.finish()]);
-                    let mut px = copy.take(&self.gpu.device).await?;
+                    let mut px = copy.take(&self.gpu.device, &self.gpu.queue).await?;
                     crate::outside::handed::unpremultiply(&mut px);
                     canvas.put(w, h, &mut px)?;
                 }

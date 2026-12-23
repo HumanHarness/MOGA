@@ -22,12 +22,14 @@ import { Picture } from '../ui/surface';
 import type { Ref } from '../api';
 import { Cover, frameKey, Thumb, wantSoon } from './library-cover';
 import { ElementCover, elementFrameKey, ElementThumb } from './element-cover';
+import { SaidCover, saidFrameKey, SaidThumb } from './said-cover';
+import type { SaidMoment } from '../../core/element-search.ts';
 import { SoundCover } from './palette-sound-cover';
 
 /** An element as the search operation finds it (search kind element). */
 export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group' | 'clip'> & { at?: number };
-/** What the chips narrow by: the library's kinds, elements, effects to add and feedback. */
-export type ChipKind = Kind | 'element' | 'effect' | 'feedback';
+/** What the chips narrow by: the library's kinds, elements, moments by what is said in them, effects to add and feedback. */
+export type ChipKind = Kind | 'element' | 'said' | 'effect' | 'feedback';
 export type Entry = {
   key: string;
   chip: ChipKind;
@@ -36,6 +38,8 @@ export type Entry = {
   fields: string[];
   row?: Row;
   el?: El;
+  /** A moment found by what is said in it (palette-said.tsx): its ref (lookup) and where it is. */
+  said?: { ref: string; moment: SaidMoment };
   /** Feedback already given (a comment, a good or bad example), as @ in the chat offers it: what it names, its icon and
    * colour, and the frame saved with it. */
   ref?: Ref;
@@ -54,12 +58,14 @@ export type Item = { entry: Entry; group: Group };
 export type Layout = 'grid' | 'list';
 
 /** An entry's icon and its colour: a library row's as the library draws it, an element's as the timeline draws its track. */
-export const iconOfEntry = (e: Entry): IconName => (e.icon ? e.icon : e.row ? iconOf(e.row) : lookOfHit(e.el).icon);
-export const inkOfEntry = (e: Entry): Tone => (e.ink ? e.ink : e.row ? inkOf(e.row) : LOOK[lookOfHit(e.el).label].ink);
+export const iconOfEntry = (e: Entry): IconName => (e.icon ? e.icon : e.row ? iconOf(e.row) : e.said ? 'captions' : lookOfHit(e.el).icon);
+/** A moment's colour: a text track's, as its captions are drawn on the timeline. */
+export const saidInk = (): Tone => LOOK[lookOfHit({ type: 'text' }).label].ink;
+export const inkOfEntry = (e: Entry): Tone => (e.ink ? e.ink : e.row ? inkOf(e.row) : e.said ? saidInk() : LOOK[lookOfHit(e.el).label].ink);
 
 /** The key an entry's picture is kept under while it is made: none for what has no picture to make, or one in another
  * project. */
-const soonKeyOf = (e: Entry) => (e.el ? elementFrameKey(e.el) : e.row && !e.row.project ? frameKey(e.row) : null);
+const soonKeyOf = (e: Entry) => (e.el ? elementFrameKey(e.el) : e.said ? saidFrameKey(e.said.moment) : e.row && !e.row.project ? frameKey(e.row) : null);
 
 /** The gap between cards (--space-3), as the library's grid has it. */
 const GAP = 8;
@@ -195,6 +201,7 @@ const sameEntry = (a: Entry, b: Entry) =>
   a.thumb === b.thumb &&
   a.preview === b.preview &&
   a.sound?.effect === b.sound?.effect &&
+  a.said?.ref === b.said?.ref &&
   (a.el === b.el || (!!a.el && !!b.el && a.el.type === b.el.type && a.el.in === b.el.in && a.el.time === b.el.time && a.el.text === b.el.text));
 
 /** One thing found: a card in the grid, a row in the list. Its picture is drawn once it has come near the screen, and
@@ -297,6 +304,13 @@ function Found(props: {
                 <View class="overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
                   <Picture src={e().thumb!} class="absolute inset-0 h-full w-full object-cover" />
                 </View>
+              ) : e().said ? (
+                <SaidCover
+                  moment={e().said!.moment}
+                  shown={shown()}
+                  fallback={<Icon name={iconOfEntry(e())} size={24} tone={inkOfEntry(e())} />}
+                  testID={`palette-picture-${e().key}`}
+                />
               ) : e().el ? (
                 <ElementCover
                   el={e().el!}
@@ -344,6 +358,13 @@ function Found(props: {
           {quote()}
           {e().row ? (
             <Thumb r={e().row!} shown={shown()} testID={shown() ? `palette-thumb-${e().key}` : undefined} />
+          ) : e().said ? (
+            <SaidThumb
+              moment={e().said!.moment}
+              shown={shown()}
+              fallback={<Icon name={iconOfEntry(e())} size={16} tone={inkOfEntry(e())} />}
+              testID={`palette-picture-${e().key}`}
+            />
           ) : e().el ? (
             <ElementThumb
               el={e().el!}

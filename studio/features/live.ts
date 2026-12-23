@@ -22,13 +22,14 @@ import type { Tour } from '../../core/tour-rpc.ts';
 import { loadPending } from './review';
 import { openProperty } from './open-property';
 import { openComparison } from './version-grid';
-import type { ComparisonSource } from '../../core/history.ts';
+import type { ComparisonSource, OutsideTrouble } from '../../core/history.ts';
 import { reloadTokens } from './choices';
 import { tsxState } from './tsx-open';
 import type { Download } from '../../core/library.ts';
 import { downloadHeard } from './imports';
 import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
+import { outsideHeard } from './outside-notice';
 import { joinPresence, myPresenceId, presence, type Participant } from './presence';
 import { followProxies, heardProxy, restoreProxies } from './proxy';
 import { heardTranscription, restoreTranscriptions } from './transcribe';
@@ -271,6 +272,7 @@ export function followProject() {
                 job?: Job;
                 panel?: PanelShown;
                 extensions?: true;
+                outside?: OutsideTrouble;
               };
               if (e.job) {
                 if (e.job.saved === false) w.run(cloudStatusNow);
@@ -284,6 +286,10 @@ export function followProject() {
               }
               if (e.extensions) {
                 w.run(() => void loadExtensionPanels());
+                continue;
+              }
+              if (e.outside) {
+                w.run(() => outsideHeard(e.outside!));
                 continue;
               }
               if (e.presence) {
