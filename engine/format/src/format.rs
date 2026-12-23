@@ -2482,8 +2482,9 @@ pub enum Expr {
     /// `ease(name, s)`: how far an ease has gone at progress s
     Ease(Arc<Ease>, Box<Expr>),
     /// `sum(items, (item, j) => …)`: over a list parameter (by its index), the body once for each item, its item and
-    /// index in the two places from `slot`; added up when an instance fills the list in
-    Sum(usize, usize, Box<Expr>),
+    /// index in the two places from `slot`; added up when an instance fills the list in, a size it reads of an element
+    /// a `map` draws read from that item's copy
+    Sum(usize, usize, Box<Expr>, Listed),
     /// `num(values[j])`: a number from a list parameter's item (by the list's index and the item's), worked out when
     /// an instance fills the list in and the index is known
     TextAt(TextFn, usize, Box<Expr>),
@@ -2491,6 +2492,10 @@ pub enum Expr {
     /// top left (a browser's `offsetLeft` … of an inline span); 0 when the text has no such run
     Span(Arc<str>, SpanText, usize),
 }
+
+/// The ids of what the component's `map`s draw once for each item: known when its whole body is read, after the sums
+/// in it that read them.
+type Listed = Arc<std::sync::OnceLock<HashSet<String>>>;
 
 /// Which run of a text `spanOf` reads.
 #[derive(Debug, Clone, PartialEq)]
@@ -3742,7 +3747,7 @@ impl Expr {
                 Expr::Cond(c, a, b) => c.has(f) || a.has(f) || b.has(f),
                 Expr::KeysAt(_, a)
                 | Expr::Ease(_, a)
-                | Expr::Sum(_, _, a)
+                | Expr::Sum(_, _, a, _)
                 | Expr::TextAt(_, _, a)
                 | Expr::Span(_, SpanText::Item(_, a), _) => a.has(f),
                 _ => false,
@@ -3764,14 +3769,15 @@ impl Expr {
             },
             Expr::Arg(k) => args.get(*k).cloned().unwrap_or(Expr::Num(0.0)),
             // unrolled: each item's body, its sizes read from that item's copy of what a `map` made
-            Expr::Sum(k, slot, body) => {
+            Expr::Sum(k, slot, body, listed) => {
                 let list = texts.get(*k).map(|a| a.base.clone()).unwrap_or_default();
+                let own = |id: &str| listed.get().is_some_and(|l| l.contains(id));
                 list_items(&list)
                     .iter()
                     .enumerate()
                     .map(|(n, item)| {
                         let (args, texts) = with_item(args, texts, *slot, item, n);
-                        body.copy_ids(&|_| true, n).fill(&args, &texts, prefix)
+                        body.copy_ids(&own, n).fill(&args, &texts, prefix)
                     })
                     .reduce(|a, b| Expr::Bin(Op::Add, Box::new(a), Box::new(b)))
                     .unwrap_or(Expr::Num(0.0))
@@ -3898,7 +3904,7 @@ impl Expr {
             Expr::Cond(c, a, b) => Expr::Cond(go(c), go(a), go(b)),
             Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), go(a)),
             Expr::Ease(e, a) => Expr::Ease(e.clone(), go(a)),
-            Expr::Sum(k, slot, a) => Expr::Sum(*k, *slot, go(a)),
+            Expr::Sum(k, slot, a, l) => Expr::Sum(*k, *slot, go(a), l.clone()),
             Expr::TextAt(f, k, a) => Expr::TextAt(f.clone(), *k, go(a)),
             Expr::Span(id, SpanText::Item(k, a), f) => {
                 Expr::Span(id.clone(), SpanText::Item(*k, go(a)), *f)
@@ -3920,7 +3926,7 @@ impl Expr {
             },
             Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), Box::new(a.fold())),
             Expr::Ease(e, a) => Expr::Ease(e.clone(), Box::new(a.fold())),
-            Expr::Sum(k, slot, a) => Expr::Sum(*k, *slot, Box::new(a.fold())),
+            Expr::Sum(k, slot, a, l) => Expr::Sum(*k, *slot, Box::new(a.fold()), l.clone()),
             Expr::TextAt(f, k, a) => Expr::TextAt(f.clone(), *k, Box::new(a.fold())),
             e => e.clone(),
         };
@@ -5300,6 +5306,7 @@ fn compile_file(
         components: HashMap::new(),
         scope: vec![],
         in_component: false,
+        listed: Listed::default(),
         shader_root: false,
         in_sound: false,
         filter_instance: false,
@@ -5475,6 +5482,8 @@ struct Compiler<'s, 'r> {
     /// compiling a component, whose `duration` and `start` (outside a group of its own that times them) are its
     /// instance's: two arguments after its parameters, filled in by each instance
     in_component: bool,
+    /// what its `map`s draw, for its sums (`Expr::Sum`)
+    listed: Listed,
     /// compiling a component whose one element is a `<Shader>`: one that reads `uIn` is a shader file, whose
     /// instances take the picture (`Component::filter`)
     shader_root: bool,
@@ -5940,6 +5949,9 @@ impl Compiler<'_, '_> {
         };
         self.shader_root = tag_name(root) == "Shader";
         let body: Vec<Node> = self.element(root, "component").into_iter().collect();
+        let mut listed = HashSet::new();
+        body.iter().for_each(|n| n.listed(&mut listed));
+        let _ = self.listed.set(listed);
         // it reads its layer's picture itself, or in one of its steps
         let reads = |n: &Node| {
             matches!(n.props.get("frag"), Some(Param::Fixed(Value::Str(f)))
@@ -10432,7 +10444,7 @@ impl Compiler<'_, '_> {
                         ),
                     };
                     self.each_leave();
-                    return Some(Expr::Sum(k, slot, Box::new(out?)));
+                    return Some(Expr::Sum(k, slot, Box::new(out?), self.listed.clone()));
                 }
                 if matches!(name, "valueAt" | "loopOut" | "loopIn" | "ease") {
                     return self.time_call(name, c, spec, el);
@@ -13137,6 +13149,17 @@ impl Node {
             }
         }
         out
+    }
+
+    /// The ids of what the `map`s in it draw.
+    fn listed(&self, out: &mut HashSet<String>) {
+        for c in &self.children {
+            if self.id == EACH {
+                c.ids(out);
+            } else {
+                c.listed(out);
+            }
+        }
     }
 
     fn ids(&self, out: &mut HashSet<String>) {
@@ -21549,7 +21572,8 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.
                 r##"export const params = { items: { type: "list", default: ["a"] }, pace: { type: "number", default: 1 } };
 export default () => (
   <Column id="list" gap={10}>
-    <Rect id="pill" w={10} h={(t) => sum(items, (item, j) => size("row").h * (j < 2 ? 1 : 0))} fill="#000" />
+    <Rect id="edge" w={30} h={4} fill="#000" />
+    <Rect id="pill" w={(t) => sum(items, (item, j) => size("edge").w)} h={(t) => sum(items, (item, j) => size("row").h * (j < 2 ? 1 : 0))} fill="#000" />
     {items.map((item, i) => (
       <Row id="row" x={(t) => sum(items, (it, j) => (j < i ? pace + words(it) : 0))} y={items.length * 100 + i + duration}>
         <Text id="label" text={item} size={20} />
@@ -21585,7 +21609,7 @@ export default (
         }
         let list = find(&comp.nodes, "l/list").unwrap();
         let ids: Vec<&str> = list.children.iter().map(|n| n.id.as_str()).collect();
-        assert_eq!(ids, ["l/pill", "l/row-0", "l/row-1", "l/row-2"]);
+        assert_eq!(ids, ["l/edge", "l/pill", "l/row-0", "l/row-1", "l/row-2"]);
         let at = At::default();
         assert_eq!(
             find(&comp.nodes, "l/label-1")
@@ -21610,10 +21634,13 @@ export default (
             Some("a")
         );
         assert!(find(&comp.nodes, "d/row-1").is_none());
-        let Some(Param::Expr(p)) = find(&comp.nodes, "l/pill").unwrap().props.get("h") else {
-            panic!("the pill's height is an expression");
+        let written = |k: &str| match find(&comp.nodes, "l/pill").unwrap().props.get(k) {
+            Some(Param::Expr(p)) => format!("{:?}", p.written()),
+            v => panic!("the pill's {k} is an expression: {v:?}"),
         };
-        assert!(format!("{:?}", p.written()).contains("l/row-2"));
+        assert!(written("h").contains("l/row-2"));
+        // drawn once: each item adds the size of the one there is
+        assert!(written("w").contains("\"l/edge\""), "{}", written("w"));
     }
 
     /// What an instance fills in keeps only its instructions once nothing can change it; one that still reads an
