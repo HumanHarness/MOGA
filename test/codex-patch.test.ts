@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { beforeAdds, landed, unpatched, type PatchChange } from '../agent/codex-patch.ts';
+import { heldBefore, landed, unpatched, type PatchChange } from '../agent/codex-patch.ts';
 import { seeded } from './large-project.ts';
 
 const film = (words: string) => `import { Composition, Text } from 'moga';
@@ -56,7 +56,13 @@ test('a diff undone gives the text before it, over random texts and edits', () =
     const text = Array.from({ length: upTo(14) }, line);
     const next = [...text];
     for (let i = 0; i <= upTo(4); i++) next.splice(upTo(next.length + 1), upTo(3), ...Array.from({ length: upTo(3) }, line));
-    const [before, after] = [text, next].map((l) => l.map((x) => `${x}\n`).join(''));
+    // one in three ends without a line's end
+    const [before, after] = [text, next].map((l) =>
+      l
+        .map((x) => `${x}\n`)
+        .join('')
+        .slice(0, upTo(3) ? undefined : -1),
+    );
     if (before === after) return;
     const diff = diffOf(before!, after!, upTo(4));
     assert.equal(unpatched(after!, diff), before, `SEED=${seed}`);
@@ -88,11 +94,17 @@ test('a composition a patch leaves unreadable is as it was before, and Codex is 
       left: { 'b.tsx': BROKEN },
       change: (p) => ({ path: p.at('a.tsx'), kind: { type: 'update', move_path: p.at('b.tsx') }, diff: diffOf(film('hi'), BROKEN, 3) }),
     },
+    {
+      name: 'moved over one that is there',
+      before: { 'a.tsx': film('hi'), 'b.tsx': film('mine') },
+      left: { 'b.tsx': BROKEN },
+      change: (p) => ({ path: p.at('a.tsx'), kind: { type: 'update', move_path: p.at('b.tsx') }, diff: diffOf(film('hi'), BROKEN, 3) }),
+    },
   ];
   for (const c of cases) {
     const p = project(c.before);
     const change = c.change(p);
-    const held = beforeAdds(p.dir, [change]);
+    const held = heldBefore(p.dir, [change]);
     for (const n of Object.keys(c.before)) fs.rmSync(p.at(n));
     for (const [n, text] of Object.entries(c.left)) fs.writeFileSync(p.at(n), text);
     const { wrote, refused } = landed(p.dir, [change], held);

@@ -19,7 +19,7 @@ import { fileTools, joinTools } from './files.ts';
 import { active, listModels, readProviders } from './providers.ts';
 import { fromClaudeCode, fromCodex } from '../ops/usage.ts';
 import { CLI } from '../ops/project.ts';
-import { beforeAdds, landed, type PatchChange } from './codex-patch.ts';
+import { heldBefore, landed, type PatchChange } from './codex-patch.ts';
 import { claudeTsxRefusal } from './tsx-guard.ts';
 
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
@@ -443,7 +443,7 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
       const input = [{ type: 'text', text: more, text_elements: [] }];
       telling.push(request('turn/steer', { threadId: thread, expectedTurnId: turnId, input }).catch(() => late.push(more)));
     };
-    /** what the files its patches under way add held before them */
+    /** what was where its patches under way add or move a file */
     const patching = new Map<string, Map<string, string>>();
     /** its own edits being recorded as this turn's (TurnInput.wrote), done before the turn is */
     const named: Promise<void>[] = [];
@@ -488,7 +488,7 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
         if (usage) on({ kind: 'context', tokens: usage.input + usage.cacheRead + usage.cacheWrite, ...(window ? { window } : {}) });
       }
       if (m.method === 'item/started' && rec(params.item).type === 'fileChange')
-        patching.set(String(params.item.id), beforeAdds(i.projectDir, params.item.changes as PatchChange[]));
+        patching.set(String(params.item.id), heldBefore(i.projectDir, params.item.changes as PatchChange[]));
       if (m.method === 'item/completed') {
         const item = rec(params.item);
         if (item.type === 'reasoning') {
