@@ -37,7 +37,7 @@ https://github.com/HumanHarness/MOGA/pull/2471, branch `fix/blend-fonts-displace
 
 https://github.com/HumanHarness/MOGA/pull/2034 (grain; the owner wants the `<Noise>` effect kept), https://github.com/HumanHarness/MOGA/pull/2036, https://github.com/HumanHarness/MOGA/pull/2064.
 
-**State.** The authors' newest patches apply cleanly and give the same trees. #2036 has one more commit that moves `synced()` to `core/tsx-tree.ts`, because `core/sync-patch.ts` was over the limit of 800 lines. **#2034 has a failing test:** `tests/noise.rs:266: seed 5 size 1 pixel 231: 207 against 208.0` (tolerance 1.0), on an NVIDIA RTX 3060 Laptop under Linux, driver 595.112.07, with the default backend and with Vulkan. The cause is unknown and has to be found before the merge. The push check does not run this test; CI will. Not on the remote yet: it waits for the full pre-push check on the push machine. Nobody has reviewed these versions.
+**State.** The authors' newest patches apply cleanly and give the same trees. #2036 has one more commit that moves `synced()` to `core/tsx-tree.ts`, because `core/sync-patch.ts` was over the limit of 800 lines. **#2034 has a failing test:** `tests/noise.rs:266: seed 5 size 1 pixel 231: 207 against 208.0` (tolerance 1.0), on an NVIDIA RTX 3060 Laptop under Linux, driver 595.112.07, with the default backend and with Vulkan. The cause is unknown and has to be found before the merge. The push check does not run this test; CI will. Not on the remote. It is committed on the owner's Linux machine and still has to pass the full pre-push check; the owner has the location. Nobody has reviewed these versions.
 
 **Left, in order.** 1) Review each new patch against the last review comment on its PR. 2) Compare the tree with the one the author gives. 3) Merge trunk. 4) Push through the full check. 5) Merge one at a time. #2064 needs the next free cache number.
 
@@ -47,7 +47,7 @@ https://github.com/HumanHarness/MOGA/pull/2034 (grain; the owner wants the `<Noi
 
 **Goal.** Run only the affected tests for a change to standalone tests, and no renders for a change to benchmarks. Skip only what is proven unaffected; anything unknown still runs everything. Do not raise time limits, cut test rounds, change retries or drop checks.
 
-**State.** Not on the remote yet: it waits for the full pre-push check on the push machine. There is no pull request.
+**State.** Not on the remote. It is committed on the owner's Linux machine and still has to pass the full pre-push check; the owner has the location. The commit is `23efbc7b7`. Its last change fixes a type error and has not been checked. There is no pull request.
 
 It adds `scripts/check-scope.ts` and `test/check-scope.test.ts`, and changes `scripts/check.ts`, `scripts/tests.ts`, `test/lists/fast.txt` and `AGENTS.md`.
 
@@ -58,7 +58,7 @@ It adds `scripts/check-scope.ts` and `test/check-scope.test.ts`, and changes `sc
 ## #2373 and #2396: Windows
 
 - https://github.com/HumanHarness/MOGA/issues/2373, branch `fix/windows-bench-2373`: benchmarks on Windows. Pushed at `f6870d7e30e2b6edb40452e3075b6bcce5848c16`, draft https://github.com/HumanHarness/MOGA/pull/2476. The full pre-push check passed: 3,886 tests, 0 failures, 1 skipped. Before the merge: independent review, CI, and on real Windows one `pnpm bench` run and the skipped process tree test.
-- https://github.com/HumanHarness/MOGA/issues/2396, branch `fix/background-ffmpeg-priority-2396`: about half done. Not on the remote yet: it waits for the full pre-push check on the push machine. The rest is in [windows-wgpu.md](windows-wgpu.md).
+- https://github.com/HumanHarness/MOGA/issues/2396, branch `fix/background-ffmpeg-priority-2396`: about half done. Not on the remote. It is committed on the owner's Linux machine and still has to pass the full pre-push check; the owner has the location. The rest is in [windows-wgpu.md](windows-wgpu.md).
 
 ## A possible hang in the engine library tests
 

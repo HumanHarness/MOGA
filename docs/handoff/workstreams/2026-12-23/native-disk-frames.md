@@ -44,9 +44,9 @@ It fails on two points: the first play skips about 7 frames more, and the second
 
 **Goal.** The native preview keeps a whole frame with `<Html>` pages only when every page answered for exactly that frame, input and file version. Late or failing pages neither stop playback nor get saved as final. This is F1, F2, F7 and part of F24 in `docs/decisions/frame-supply.md`.
 
-**State.** Not on the remote yet. `e06b857e3` compiles but fails the full check: it moved the frame number in the page's frame marks from red to green, and the web side in `runtime/engine-pages.ts` still reads red, so `<Html>` layers that take this path on the web cannot be drawn. The fix is being tested. There is no pull request.
+**State.** Not on the remote. Commit `3aa35310d` is on the owner's Linux machine; the owner has the location. The earlier `e06b857e3` failed two render tests in the full check, because the web side read the frame number from the wrong channel. The fix is in, and both tests pass when run alone. The full check has not run at this head. There is no pull request.
 
-**What is verified.** At `e06b857e3`: 53 native preview tests pass, 3 skipped, `pages::tests` included; 365 engine tests pass and 3 fail on the author's Mac. All 3 concern fonts, and the checkout there had no front-end dependencies, which probably explains them; the same tests passed on Linux before the last trunk merge. On an earlier commit, several copies of one page shared one browser: a four-card export opened 1 instead of 92 and took 55 ms a frame instead of 172 (one run each).
+**What is verified.** At `e06b857e3`, before the last fix: 53 native preview tests pass, 3 skipped, `pages::tests` included; 365 engine tests pass and 3 fail on the author's Mac. All 3 concern fonts, and the checkout there had no front-end dependencies, which probably explains them; the same tests passed on Linux before the last trunk merge. On an earlier commit, several copies of one page shared one browser: a four-card export opened 1 instead of 92 and took 55 ms a frame instead of 172 (one run each).
 
 **What is left, in order.**
 
