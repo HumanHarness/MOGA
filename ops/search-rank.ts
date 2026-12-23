@@ -36,7 +36,9 @@ export const refOf = (h: Hit) =>
       ? `composition:${h.id}`
       : h.kind === 'reference' || h.kind === 'media'
         ? `${h.kind}:${h.id}`
-        : h.address;
+        : h.kind === 'said' && !h.address.startsWith('media:')
+          ? `composition:${h.id}`
+          : h.address;
 
 /** Tokens by id, name and value (a colour also by its hue), components, skills, websites and codebases, of the kinds
  * wanted. said: what describe wrote of a ref, its one line and its words. */

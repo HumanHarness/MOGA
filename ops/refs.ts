@@ -34,7 +34,7 @@ import { listSites } from './sites.ts';
 import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
-import { clock, moment, MOMENT, usesOf } from './search-said.ts';
+import { captionMoment, clock, moment, MOMENT, usesOf } from './search-said.ts';
 import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 import { coded } from '../core/error-code.ts';
 export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
@@ -137,6 +137,12 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
     case 'commit':
       return commitBrief(history.get(p, id));
     case 'composition': {
+      // a caption it shows, by the seconds on its clock (search-said.ts): composition:<name>@<from>-<to>
+      if (MOMENT.test(id)) {
+        const m = captionMoment(p.dir, id);
+        if (!m) throw coded('composition/missing', { name: id }, `no caption of "${id}" then`);
+        return one({ title: m.line.text, summary: `${m.said.media} · ${clock(m.line.start)}–${clock(m.line.end)}` });
+      }
       if (tsxNames(p).includes(id)) {
         const s = tsxSummary(p, id);
         return one({
@@ -319,7 +325,18 @@ export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detai
           ...(fields.length > 40 ? { more: fields.length - 40 } : {}),
         };
       }
-      case 'composition':
+      case 'composition': {
+        const at = MOMENT.test(b.id) ? captionMoment(p.dir, b.id) : null;
+        if (at)
+          return {
+            composition: at.said.media,
+            path: at.said.path,
+            start: at.line.start,
+            end: at.line.end,
+            said: at.line.text,
+            before: at.before?.text,
+            after: at.after?.text,
+          };
         if (tsxNames(p).includes(b.id)) return { path: `compositions/${b.id}.tsx`, read: 'Use your file tools to read the TSX.' };
         return {
           elements: (p.get('compositions', b.id).elements ?? []).map((l) => ({
@@ -330,6 +347,7 @@ export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detai
           })),
           read: `get_composition ${b.id}`,
         };
+      }
       case 'asset':
         return p.assets()[b.id];
       case 'template': {

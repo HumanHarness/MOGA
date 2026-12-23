@@ -152,3 +152,32 @@ test('a line of a subtitle file says nothing of where it is heard', async () => 
     [],
   );
 });
+
+test('a caption on the timeline is found as the moment the composition shows it, with the captions around it', async () => {
+  const p = transcribed();
+  const film = (last: string) =>
+    FILM(TAKE).replace(
+      '</Composition>',
+      `  <Track id="captions">
+      <Text id="c1" text="Boil the water first." start={1} duration={2} />
+      <Text id="c2" text="Ninety-two degrees is right." start={3} duration={2} />
+      <Text id="c3" text="${last}" start={5} duration={2} />
+    </Track>
+  </Composition>`,
+    );
+  const find = async (q: string) =>
+    ((await p.run('search', { q, kind: 'said', composition: undefined })) as { ref: string; title: string }[]).filter((h) => h.ref.startsWith('composition:'));
+  fs.writeFileSync(path.join(p.dir, 'compositions', 'film.tsx'), film('Pour it slowly.'));
+  const [hit, ...more] = await find('ninety-two');
+  assert.equal(more.length, 0);
+  assert.match(hit!.ref, /^composition:film@3(\.0)?-5(\.0)?$/, 'named by the composition and the seconds on its clock');
+  const open = (await p.run('lookup', { ref: hit!.ref })) as { detail: { said: string; before?: string; after?: string } };
+  assert.match(open.detail.before!, /Boil/);
+  assert.match(open.detail.after!, /Pour/);
+  // written again, it is searched as it is now; half written, it is passed over and search still answers
+  fs.writeFileSync(path.join(p.dir, 'compositions', 'film.tsx'), film('Let it drip.'));
+  fs.utimesSync(path.join(p.dir, 'compositions', 'film.tsx'), new Date(), new Date(Date.now() + 5000));
+  assert.deepEqual([(await find('pour')).length, (await find('drip')).length], [0, 1]);
+  fs.writeFileSync(path.join(p.dir, 'compositions', 'other.tsx'), 'export default (<Composition id="other"');
+  assert.equal((await find('drip')).length, 1);
+});
