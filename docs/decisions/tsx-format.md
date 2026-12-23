@@ -528,6 +528,8 @@ merges: children are an id-keyed array (`#<id>`, order a change of its own), att
   element's declared order), because the order of an object's keys is not something sync carries (the A/B found this:
   without it two copies kept the same tree in different bytes). The A/B used Prettier as a stand-in; Prettier itself
   is not used, since its layout changes between its versions and copies on different versions would disagree.
+  Imports print first and the other statements after them, except strings that led the file (`'use client';`): they
+  stay above the imports, where a tool still reads them as directives (#2472).
 - **Comments are in the tree**: the comment lines above an element are its `lead`, those inside `params` are a
   parameter's; they sync and print like any value. A comment anywhere else (inside an expression, at the end of a
   line) is moved by the printer to the nearest place the tree keeps, and lint says so once.
