@@ -58,14 +58,21 @@ struct Asked {
     failures: u32,
 }
 
+/// A page server that failed: how many times in a row, and until when it is left alone. The thread that asks sets it
+/// and wakes the view by it, so the woken view is never too early to ask.
+#[derive(Clone, Copy)]
+struct Alone {
+    times: u32,
+    until: Instant,
+}
+
 /// The pages asked of the page server, a thread of its own asking.
 pub(crate) struct Pages {
     asks: Sender<Asked>,
-    answers: Receiver<Answer>,
+    answers: Receiver<(Answer, Option<Alone>)>,
     /// an ask is out
     busy: bool,
-    /// how many times in a row the page server failed, and until when it is left alone
-    failed: Option<(u32, Instant)>,
+    failed: Option<Alone>,
     /// the still frame last asked for, and how many times
     still: (i64, u32),
     /// what was said to the Studio already (a page's src and its error), said once
@@ -94,21 +101,23 @@ impl Pages {
                 let mut next = asked.recv().ok();
                 while let Some(one) = next {
                     let got = ask(&one.origin, &one.wanted, one.budget);
-                    let failed = matches!(got, Answer::Failed(_));
+                    let alone = matches!(got, Answer::Failed(_)).then(|| {
+                        let times = one.failures + 1;
+                        let until = Instant::now() + left_alone(times);
+                        Alone { times, until }
+                    });
                     if matches!(got, Answer::Waiting) {
                         std::thread::sleep(Duration::from_secs(1));
                     }
-                    if answer.send(got).is_err() {
+                    if answer.send((got, alone)).is_err() {
                         return;
                     }
                     if let Some(waker) = &waker {
                         waker.wake();
                     }
                     // a view at rest draws nothing by itself: woken once more when the server may be asked again
-                    next = if !failed {
-                        asked.recv().ok()
-                    } else {
-                        match asked.recv_timeout(left_alone(one.failures + 1)) {
+                    next = if let Some(Alone { until, .. }) = alone {
+                        match asked.recv_timeout(until.saturating_duration_since(Instant::now())) {
                             Ok(ask) => Some(ask),
                             Err(RecvTimeoutError::Disconnected) => None,
                             Err(RecvTimeoutError::Timeout) => {
@@ -118,6 +127,8 @@ impl Pages {
                                 asked.recv().ok()
                             }
                         }
+                    } else {
+                        asked.recv().ok()
                     };
                 }
             })
@@ -140,14 +151,14 @@ impl Pages {
         events: &mut Vec<(&'static str, serde_json::Value)>,
     ) {
         loop {
-            let got = match self.answers.try_recv() {
+            let (got, alone) = match self.answers.try_recv() {
                 Ok(got) => got,
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => return,
             };
             self.busy = false;
+            self.failed = alone;
             match got {
                 Answer::Drawn { pages, errors } => {
-                    self.failed = None;
                     let mut handed = handed.borrow_mut();
                     for p in pages {
                         if let Err(e) = handed.hand(&p.key, p.frame, p.width, p.height, p.rgba) {
@@ -161,13 +172,10 @@ impl Pages {
                 }
                 // a download takes as long as it takes: it is not one of the still frame's tries
                 Answer::Waiting => {
-                    self.failed = None;
                     self.still.1 = self.still.1.saturating_sub(1);
                 }
                 Answer::Failed(error) => {
                     self.still.1 = self.still.1.saturating_sub(1);
-                    let times = self.failed.map_or(0, |(times, _)| times) + 1;
-                    self.failed = Some((times, Instant::now() + left_alone(times)));
                     self.say(String::new(), error, events);
                 }
             }
@@ -178,7 +186,7 @@ impl Pages {
     /// each for the film frame after (`fps`), so it lands in time for it; resting, those still owed their frame, again
     /// until they give it or [`STILL_TRIES`] run out.
     pub(crate) fn want(&mut self, origin: &str, wanted: Vec<Wanted>, film: i64, playing: bool) {
-        let alone = self.failed.is_some_and(|(_, until)| Instant::now() < until);
+        let alone = self.failed.is_some_and(|a| Instant::now() < a.until);
         if self.busy || alone || origin.is_empty() || wanted.is_empty() {
             return;
         }
@@ -217,7 +225,7 @@ impl Pages {
             origin: origin.to_owned(),
             wanted: list,
             budget,
-            failures: self.failed.map_or(0, |(times, _)| times),
+            failures: self.failed.map_or(0, |a| a.times),
         };
         if self.asks.send(ask).is_ok() {
             self.busy = true;
@@ -423,6 +431,10 @@ mod tests {
                 woken.recv_timeout(Duration::from_secs(20)).is_ok(),
                 "never woken"
             );
+            if draws == 1 {
+                // a view busy drawing comes to the failure late, and is in time for the next wake
+                std::thread::sleep(Duration::from_millis(100));
+            }
             pages.take(&handed, &mut events);
         }
         assert!(
