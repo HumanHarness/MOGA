@@ -36,6 +36,9 @@ export type Context = {
   /** Opened by a person's or an agent's program (the CLI, MCP, the Studio's server), not by a test or a script: a
    * project still in JSON is converted to TSX before its first operation (ops/registry/convert-project.ts). */
   opened?: boolean;
+  /** The project's files are not all here yet (the web version reads only moga.json until an operation needs the rest):
+   * whether it is still in JSON cannot be told, so convertOnOpen waits for a later operation. */
+  unread?: () => boolean;
   /** What converting needs loaded first, where it is not at hand (the web version: MOGA's engine library). */
   convertReady?: () => Promise<void>;
   /** The web build combines the stage's fonts and token sheets under content-hashed URLs. */

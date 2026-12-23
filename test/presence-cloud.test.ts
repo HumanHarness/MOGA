@@ -6,7 +6,9 @@ import { LiveSync } from '../ops/live-sync.ts';
 import { presenceLink, type PresenceLink } from '../ops/presence-live.ts';
 import { heardRemote, participants, reportHere } from '../ops/presence.ts';
 import { presenceList } from '../core/sync-patch.ts';
-import { F, memoryRoom, project, settle } from './live-room.ts';
+import { F, memoryRoom, project, settle, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 
 const start = { meta: { title: 'Launch' }, scenes: [{ id: 's1', layers: [{ id: 'a', props: { x: 1 } }] }] };
 
@@ -45,7 +47,7 @@ test("each device shows who is on the other, with the device's name; leaving liv
   assert.equal(onMac?.client, 'claude-code');
   // a change here is told there, once a second at most
   reportHere(pc.sync.dir, { id: 'agent-x', kind: 'agent', name: 'Claude Code', client: 'claude-code', state: 'looking' });
-  await new Promise((r) => setTimeout(r, 1200));
+  await wait(1200);
   await settle();
   assert.equal(participants(mac.sync.dir).find((p) => p.device === 'PC')?.state, 'looking');
   // the local list told is this computer's only: the Mac's window does not come back to it from the PC

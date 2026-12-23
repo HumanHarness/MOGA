@@ -2,6 +2,7 @@
 // it is heard, from the transcripts of the files its clips play (transcripts/<media id>.json). They are ordinary
 // <Text>s on a track of their own (in a layer composition, in a group of their own), so a person styles many at once and
 // an agent edits the file. core/captions.ts makes the lines. Part of the operation registry (DP6).
+import fs from 'node:fs';
 import path from 'node:path';
 import { captionLines, heard, lanesOf, type Line } from '../../core/captions.ts';
 import type { PlacedSound } from '../../core/sound-track.ts';
@@ -14,10 +15,13 @@ import type { TranscriptWord } from '../../core/transcript.ts';
 import { idOf } from '../media-ids.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { readTranscript } from '../transcripts.ts';
+import { readSubtitles, subtitleCues, writeSubtitles, type SubtitleCue, type SubtitleRead } from '../subtitles.ts';
+import { numberOf } from '../../core/tsx-time.ts';
 import { compileTsx } from '../tsx-compile.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { fileOf } from './tsx-camera.ts';
 import { attrSource, ok } from './tsx-elements.ts';
+import { textSource, valueOf } from '../../core/tsx-values.ts';
 import { checked } from './tsx-ops.ts';
 import { fpsOf } from './tsx-timeline.ts';
 
@@ -88,11 +92,72 @@ function framed(lines: Line[], fps: number, end: number): Line[] {
   });
 }
 
+/** Lines in as few lanes as hold them without two on screen at once, in time order: people heard over each other in a
+ * subtitle file get a track each, as add_captions gives each a track when it captions speech. */
+function laned(lines: Line[]): Line[][] {
+  const out: Line[][] = [];
+  for (const l of [...lines].sort((a, b) => a.start - b.start)) {
+    const free = out.find((lane) => lane.at(-1)!.end <= l.start + 0.001);
+    if (free) free.push(l);
+    else out.push([l]);
+  }
+  return out;
+}
+
+/** What a subtitle file left out, said for whoever placed it: never claimed as imported. */
+function leftOut(r: SubtitleRead): string[] {
+  return [
+    ...(r.styles
+      ? [
+          "the file's own look (ASS styles: fonts, colours, outlines, positions, moves, karaoke) was not read: the captions take the look of new captions, or of the ones in `into`",
+        ]
+      : []),
+    ...(r.markup ? [`italic, bold or underline taken out of ${r.markup} line(s): a caption is one plain text`] : []),
+    ...r.warnings,
+  ];
+}
+
+/** The words of a text element, or nothing when its text is not plain words (keyed, or worked out). */
+function wordsOf(e: TsxEl): string | undefined {
+  const src = e.attrs.text;
+  if (src === undefined) return undefined;
+  const v = valueOf(src);
+  return v.kind === 'text' ? v.text : v.kind === 'color' ? v.color : undefined;
+}
+
+/** The captions of a track (a track composition) or a group (a layer composition) as subtitle lines, in time order,
+ * on the composition's clock. */
+function captionsOf(tree: TsxTree, name: string): SubtitleCue[] {
+  const f = findElement(tree, name);
+  if ('why' in f) throw refused(f);
+  const texts = new Map(f.el.children.filter((e) => e.tag === 'Text').map((e) => [e.id, e]));
+  let out: SubtitleCue[];
+  if (isTrackTree(tree)) {
+    const lane = lanes(tree).find((l) => l.id === f.el.id);
+    if (!lane) throw new Error(`\`${name}\` is not a track`);
+    const fps = fpsOf(tree);
+    out = lane.clips.flatMap((c) => {
+      const text = texts.get(c.id) && wordsOf(texts.get(c.id)!);
+      return text ? [{ text, start: c.from / fps, end: c.to / fps }] : [];
+    });
+  } else {
+    if (f.el.tag !== 'Group') throw new Error(`\`${name}\` is not a group of captions`);
+    const base = Number(numberOf(f.el, 'start') ?? 0);
+    out = [...texts.values()].flatMap((e) => {
+      const text = wordsOf(e);
+      const start = numberOf(e, 'start');
+      const duration = numberOf(e, 'duration');
+      return text && typeof start === 'number' && typeof duration === 'number' ? [{ text, start: base + start, end: base + start + duration }] : [];
+    });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
 export const CAPTION_OPERATIONS: Operation[] = [
   rpcOperation('add_captions', {
     fr: 'FR1',
     description:
-      "Put what is said in a composition on its timeline as text: each clip's own part of its file's transcript (transcribe the files first), at the times it is heard, however the recording was cut, moved or sped up; words cut out have no caption. elements or from (a track) name the clips to caption; without them, every sound heard. They are ordinary Text elements on a new track on top (a group in a layer composition), so restyle them with edit_elements or in the file. into: a captions track (or group) made before, whose texts are replaced and whose look is kept, after the cut has changed. People talking at once get a track each. Answers the tracks, how many lines, and the sounds left out for want of a transcript.",
+      "Put what is said in a composition on its timeline as text: each clip's own part of its file's transcript (transcribe the files first), at the times it is heard, however the recording was cut, moved or sped up; words cut out have no caption. elements or from (a track) name the clips to caption; without them, every sound heard. subtitles (a .srt, .vtt, .ass or .ssa file: media:<id> or its path) takes the lines of that file instead, as they are written: with elements or from, its times are the times of the file those clips play, so it follows their cut; without, they count from at (seconds on the composition's clock, default 0). An ASS file's own look is not read, and the answer says what was left out. They are ordinary Text elements on a new track on top (a group in a layer composition), so restyle them with edit_elements or in the file. into: a captions track (or group) made before, whose texts are replaced and whose look is kept, after the cut has changed. People talking at once get a track each. Answers the tracks, how many lines, and the sounds left out for want of a transcript.",
     mutates: true,
     positional: ['composition'],
     run(ctx, i) {
@@ -103,25 +168,63 @@ export const CAPTION_OPERATIONS: Operation[] = [
         const c = s.composition as (NonNullable<typeof s.composition> & { sounds?: PlacedSound[] }) | null;
         if (!c) throw new Error(`${rel} does not compile: ${s.diagnostics.map((d) => d.message).join('; ')}`);
         let tree = readTsx(dir, rel).tree;
-        const sounds = voices(tree, c.sounds ?? [], i);
-        if (!sounds.length) throw new Error(`${i.composition} plays no sound to caption`);
-        const said = new Map<string, TranscriptWord[] | null>();
-        for (const { src } of sounds) {
-          if (said.has(src)) continue;
-          const id = idOf(dir, path.resolve(dir, src.replace(/^\//, '')));
-          said.set(src, id ? (readTranscript(dir, id)?.words ?? null) : null);
-        }
-        const missing = [...said].flatMap(([src, words]) => (words ? [] : [src.replace(/^\//, '')]));
         const asked = !!i.elements?.length || i.from !== undefined;
-        if (missing.length && (asked || missing.length === said.size))
-          throw new Error(`no transcript yet of ${missing.join(', ')}: transcribe { media } each first, then add the captions`);
+        // each lane: its lines once the look (and so how much a line holds) is known
+        let lanesToWrite: ((style: Record<string, string>) => Line[])[];
+        const extra: Record<string, unknown> = {};
+        if (i.subtitles !== undefined) {
+          if (i.at !== undefined && asked)
+            throw new Error('at counts from the composition; with elements or from the times are those of the file the clips play: give one or the other');
+          const sub = readSubtitles(dir, i.subtitles);
+          let lines: Line[];
+          if (asked) {
+            const sounds = voices(tree, c.sounds ?? [], i);
+            if (!sounds.length) throw new Error(`the clips named play no sound`);
+            lines = lanesOf(sounds).flatMap((lane) =>
+              lane.flatMap((x) =>
+                subtitleCues(
+                  heard(
+                    sub.cues.map((q) => ({ text: q.text, start: q.start, end: q.end })),
+                    x,
+                  ),
+                ),
+              ),
+            );
+          } else {
+            const at = Number(i.at ?? 0);
+            if (!Number.isFinite(at)) throw new Error('at is seconds on the composition clock');
+            lines = sub.cues.map((q) => ({ text: q.text, start: at + q.start, end: at + q.end })).filter((l) => l.start < c.duration);
+          }
+          if (!lines.length)
+            throw new Error(asked ? 'no line of the subtitle file falls in what these clips play' : 'no line of the subtitle file falls in the composition');
+          lanesToWrite = laned(lines).map((lane) => () => lane);
+          extra.format = sub.format;
+          const left = leftOut(sub);
+          if (left.length) extra.left_out = left;
+        } else {
+          const sounds = voices(tree, c.sounds ?? [], i);
+          if (!sounds.length) throw new Error(`${i.composition} plays no sound to caption`);
+          const said = new Map<string, TranscriptWord[] | null>();
+          for (const { src } of sounds) {
+            if (said.has(src)) continue;
+            const id = idOf(dir, path.resolve(dir, src.replace(/^\//, '')));
+            said.set(src, id ? (readTranscript(dir, id)?.words ?? null) : null);
+          }
+          const missing = [...said].flatMap(([src, words]) => (words ? [] : [src.replace(/^\//, '')]));
+          if (missing.length && (asked || missing.length === said.size))
+            throw new Error(`no transcript yet of ${missing.join(', ')}: transcribe { media } each first, then add the captions`);
+          if (missing.length) extra.untranscribed = missing;
+          lanesToWrite = lanesOf(sounds.filter((x) => said.get(x.src))).map((lane) => {
+            const words = lane.flatMap((x) => heard(said.get(x.src)!, x));
+            return (style) => captionLines(words, fits(style), c.duration);
+          });
+        }
         const tracks = isTrackTree(tree);
         const root = tree.root[0]!;
         const fps = fpsOf(tree);
         const made: { track: string; lines: number }[] = [];
         let first: Line | undefined;
-        for (const [k, lane] of lanesOf(sounds.filter((x) => said.get(x.src))).entries()) {
-          const words = lane.flatMap((x) => heard(said.get(x.src)!, x));
+        for (const [k, linesOf] of lanesToWrite.entries()) {
           const refill = k === 0 ? i.into : undefined;
           let at: string;
           let style = look(root, k);
@@ -139,18 +242,45 @@ export const CAPTION_OPERATIONS: Operation[] = [
             at = `${root.id}/${id}`;
             tree = tracks ? addTrack(tree, lanes(tree).length, id) : ok(editTree(tree, { edit: 'add', parent: root.id, element: { tag: 'Group', id } }));
           }
-          const lines = framed(captionLines(words, fits(style), c.duration), fps, c.duration);
+          const lines = framed(linesOf(style), fps, c.duration);
           first ??= lines[0];
           for (const l of lines) {
-            const attrs = { text: attrSource(l.text), ...style, start: attrSource(l.start), duration: attrSource(round(l.end - l.start)) };
+            const attrs = { text: textSource(l.text), ...style, start: attrSource(l.start), duration: attrSource(round(l.end - l.start)) };
             tree = ok(editTree(tree, { edit: 'add', parent: at, element: { tag: 'Text', id: freeClipId(tree, 'caption'), attrs } }));
           }
           made.push({ track: at.split('/').at(-1)!, lines: lines.length });
         }
         if (!made.some((m) => m.lines)) throw new Error('nothing is said in what these clips play');
         writeTsxTree(dir, rel, tracks ? inOrder(tree) : tree);
-        return { tracks: made, ...(first ? { start: first.start } : {}), ...(missing.length ? { untranscribed: missing } : {}) };
+        return { tracks: made, ...(first ? { start: first.start } : {}), ...extra };
       });
+    },
+  }),
+  rpcOperation('export_captions', {
+    fr: 'FR1',
+    description:
+      'Write the captions of a track (or, in a layer composition, a group of captions) out as a subtitle file to upload beside the film: format srt (default) or vtt, each text at the time it is on screen. out names the file (default out/<composition>-<track>.<format>). Texts whose words are keyed or worked out are left out and counted. Answers the file and how many lines it holds.',
+    writes: true,
+    positional: ['composition', 'track'],
+    run(ctx, i) {
+      const rel = fileOf(ctx, i.composition);
+      const format = (i.format ?? 'srt') as 'srt' | 'vtt';
+      if (format !== 'srt' && format !== 'vtt') throw new Error('format is srt or vtt');
+      if (i.out && path.extname(i.out).toLowerCase() !== '.' + format) throw new Error(`a ${format} file ends in .${format}: name out <name>.${format}`);
+      const tree = readTsx(ctx.project.dir, rel).tree;
+      const lines = captionsOf(tree, i.track);
+      if (!lines.length) throw new Error(`\`${i.track}\` holds no captions`);
+      const name = path.basename(rel, '.tsx');
+      const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${name}-${i.track}.${format}`));
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out, writeSubtitles(lines, format));
+      const holder = findElement(tree, i.track);
+      const texts = 'why' in holder ? lines.length : holder.el.children.filter((e) => e.tag === 'Text').length;
+      return {
+        out: path.relative(ctx.project.dir, out).split(path.sep).join('/'),
+        lines: lines.length,
+        ...(texts > lines.length ? { skipped: texts - lines.length } : {}),
+      };
     },
   }),
 ];

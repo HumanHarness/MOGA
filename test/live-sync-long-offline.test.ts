@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync, type Agreed, type CopyRecord, type Socket } from '../ops/live-sync.ts';
-import { F, memoryRoom, project, settle, write } from './live-room.ts';
+import { F, memoryRoom, project, settle, write, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 type Layer = { id: string; props: Record<string, unknown>; anim?: unknown[] };
 type Comp = { meta: { title: string }; scenes: { id: string; layers: Layer[] }[] };

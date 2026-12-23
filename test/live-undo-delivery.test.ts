@@ -9,7 +9,9 @@ import { Dropped } from '../ops/live-dropped.ts';
 import { head } from '../ops/history.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { member, edit, ready, until, file } from './collaboration-member.ts';
-import { memoryRoom } from './live-room.ts';
+import { memoryRoom, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 async function pair(t: TestContext, keep?: number) {
   const room = memoryRoom('owner', keep, 'org_team');

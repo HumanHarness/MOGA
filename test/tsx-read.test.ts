@@ -475,11 +475,11 @@ test('the content and alignment jump on the given frame, with links and fixed pr
 
 test('CLI lint names the capped emitter once and clears the warning below capacity', () => {
   const source = fs.readFileSync(path.resolve(import.meta.dirname, '../engine/fixture/source/particles.tsx'), 'utf8');
-  const { dir } = project(source.replace('rate={60}', 'rate={10000}'));
+  const { dir } = project(source.replace('rate={60}', 'rate={100000}'));
   const lint = () => execFileSync(process.execPath, ['cli/moga.ts', 'lint', 'film', '--project', dir], { encoding: 'utf8' });
   const warning = lint();
   assert.equal(warning.match(/particle-limit/g)?.length, 1);
-  assert.match(warning, /spout.*10,000.*truncated.*oldest first/);
+  assert.match(warning, /spout.*100,000.*truncated.*oldest first/);
   fs.writeFileSync(path.join(dir, 'compositions', 'film.tsx'), source);
   assert.match(lint(), /film: no lint issues/);
 });
