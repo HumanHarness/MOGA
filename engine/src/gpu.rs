@@ -881,12 +881,30 @@ impl Renderer {
             let drawn = refused_while(&device, || self.draw_frame(prims, view));
             if let Err(e) = pollster::block_on(drawn) {
                 self.refused_frame = Some(if alive(&self.queue) {
-                    format!("the GPU refused the frame: {e}")
+                    format!("{REFUSED}: {e}")
                 } else {
                     LOST.into()
                 });
+                self.forget();
             }
         }
+    }
+
+    /// Lets go of what frames keep on the GPU: after one the device refused, any of it may be a resource that could not
+    /// be made, or a picture or layer never drawn, which the next frame would show as it is.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn forget(&mut self) {
+        self.buffers = Default::default();
+        self.group = None;
+        self.stack.clear();
+        self.steps.clear();
+        self.textures.clear();
+        self.spare.clear();
+        self.viewed = None;
+        self.yuv = None;
+        self.mip_pipes.clear();
+        self.shader_pipes.clear();
+        self.layer_cache.clear();
     }
 
     fn draw_frame(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
@@ -2585,13 +2603,10 @@ impl Renderer {
             .mip_pipes
             .entry(format)
             .or_insert_with(|| mip_pipeline(device, format));
-        let size = wgpu::util::DeviceExt::create_buffer_init(
+        let size = uniform(
             device,
-            &wgpu::util::BufferInitDescriptor {
-                label: None,
-                contents: bytemuck::cast_slice(&[width as f32, height as f32]),
-                usage: wgpu::BufferUsages::UNIFORM,
-            },
+            &self.queue,
+            bytemuck::cast_slice(&[width as f32, height as f32]),
         );
         let from = src.create_view(&Default::default());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2691,15 +2706,11 @@ impl Renderer {
                 level(&mips, l - 1)
             };
             let to = mips.size().mip_level_size(l, wgpu::TextureDimension::D2);
-            // filled through the queue: one made mapped panics when the device is lost
-            let px: [f32; 2] = [to.width as f32, to.height as f32];
-            let size = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: size_of_val(&px) as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.queue.write_buffer(&size, 0, bytemuck::cast_slice(&px));
+            let size = uniform(
+                device,
+                &self.queue,
+                bytemuck::cast_slice(&[to.width as f32, to.height as f32]),
+            );
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
@@ -4513,14 +4524,30 @@ fn clamp_bounds(b: [f32; 4], full: [f32; 4]) -> [f32; 4] {
     ]
 }
 
+/// How a frame the device refused, though it was not lost, starts to say why: out of memory, or a bug here.
+pub const REFUSED: &str = "the GPU refused the frame";
+
 /// What a frame asked of a lost device fails with.
 pub const LOST: &str = "the GPU stopped drawing: its driver was reset, as Windows does when one piece of work takes too long, or it ran out of memory";
+
+/// A uniform buffer holding `bytes`, filled through the queue: one made mapped panics when the device cannot make it.
+pub(crate) fn uniform(device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8]) -> wgpu::Buffer {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: bytes.len() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, bytes);
+    buffer
+}
 
 /// Whether `queue`'s device still takes work. Vulkan says it was lost when it is waited on; D3D12 lets that wait
 /// succeed and says so at the next submission, so an empty one asks both. A browser gives no index for any: it says a
 /// device is lost in its own way.
 fn alive(queue: &wgpu::Queue) -> bool {
-    cfg!(target_arch = "wasm32") || queue.submit(std::iter::empty()).is_some()
+    cfg!(target_arch = "wasm32")
+        || no_panic(|| queue.submit(std::iter::empty())).is_ok_and(|index| index.is_some())
 }
 
 /// [`wait`] where there is no queue to ask: on D3D12 a device lost meanwhile is not said.

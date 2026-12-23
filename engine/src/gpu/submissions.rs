@@ -221,6 +221,33 @@ mod tests {
         assert_eq!(new.refused_frame(), Some(gpu::LOST));
     }
 
+    /// A frame the device refuses for another reason than being lost leaves nothing behind: the next is drawn whole.
+    #[test]
+    fn a_refused_frame_leaves_nothing_broken_for_the_next() {
+        let film = frame(
+            r##"export default (<Composition id="c" width={64} height={36} fps={30} duration={1} background="#204060">
+  <Shader id="s" x={32} y={18} w={20} h={20} frag="void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }" />
+  <Rect id="a" x={16} y={18} w={20} h={20} fill="#fff" blur={3} />
+</Composition>);"##,
+        );
+        let whole = read(&mut renderer(), &film).unwrap();
+        let mut gpu = renderer();
+        // a buffer too large for any device is what one that could not be made looks like: it says its size and
+        // takes nothing
+        let max = gpu.device.limits().max_buffer_size;
+        let scope = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        gpu.buffers[1] = Some(gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: max + 4,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+        assert!(pollster::block_on(scope.pop()).is_some());
+        let why = read(&mut gpu, &film).unwrap_err();
+        assert!(why.starts_with(gpu::REFUSED), "{why}");
+        assert!(read(&mut gpu, &film).unwrap() == whole);
+    }
+
     /// wgpu panics in a poll that finds the driver gone, which no test here can bring about: the panic is the error.
     #[test]
     fn a_panic_in_a_poll_is_a_lost_device() {

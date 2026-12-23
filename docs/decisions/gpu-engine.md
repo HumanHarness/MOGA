@@ -166,9 +166,9 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
 - **A lost device is an error, not a panic** (`gpu::LOST`). Vulkan reports it in a wait, where wgpu panics; D3D12 lets
   the wait succeed and reports it at the next submission. `gpu::wait`, which reading back and exporting go through, takes
   both. A frame asks when it begins and when it is submitted, and what the device refuses in between is caught too
-  (`Renderer::draw_into`). Still a panic, inside wgpu: a loss in the instant between a frame's last submission and
+  (`Renderer::draw_into`), after which the renderer lets go of all it kept on the GPU. Still a panic, inside wgpu: a loss in the instant between a frame's last submission and
   making the buffer it is read back into, or an export's first conversion.
-  `moga-gpu` names the frame, and `--serve` answers and ends, so the next still starts an engine on a new device
+  `moga-gpu` names the frame, and `--serve` answers and ends, for any frame the device refused, so the next still starts an engine on a new device
   (`ops/engine-session.ts`). wgpu does not report a command buffer Metal ended with an error.
 - `moga-gpu --observe --json` says how many submissions each frame took (`work.submissions`).
 

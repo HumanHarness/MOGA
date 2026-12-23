@@ -1325,8 +1325,9 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
             });
         match answered {
             Ok((v, px)) => put(&mut out, &v, &px)?,
-            // the device draws nothing more, so this process ends and whoever asks next starts another
-            Err(e) if e.contains(gpu::LOST) => {
+            // a lost device draws nothing more, and one that refused a frame may be out of memory: this process ends and
+            // whoever asks next starts another
+            Err(e) if e.contains(gpu::LOST) || e.contains(gpu::REFUSED) => {
                 put(
                     &mut out,
                     &serde_json::json!({ "error": e, "lost": true }),

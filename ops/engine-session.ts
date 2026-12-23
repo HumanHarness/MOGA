@@ -97,7 +97,7 @@ function start(dir: string, memory: string[]): Engine {
       }
       const said = JSON.parse(json.toString()) as Answer['json'];
       json = null;
-      // its GPU was lost (gpu::LOST) and it is ending: the next still starts another, on a new device
+      // its GPU was lost or refused a frame (gpu::LOST, gpu::REFUSED) and it is ending: the next still starts another, on a new device
       if (said?.lost) retire();
       waiting.shift()?.({ json: said, bytes: part });
       if (!waiting.length) hold(false);
