@@ -836,11 +836,11 @@ fn open(shelf: &Mutex<Shelf>) -> std::sync::MutexGuard<'_, Shelf> {
     shelf.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// What is done for the first frame while the renderer that draws it is still being made: painting it opens its clips
-/// and starts them decoding, and the `<Html>` pages it wants are asked for. Each takes about as long as the renderer.
+/// What is done for the first frame while the renderer that draws it is still being made: the `<Html>` pages it wants
+/// are asked for, and painting it opens its clips and decodes them. Each takes about as long as the renderer.
 #[derive(Default)]
 struct Ahead {
-    /// the frame painted, and its pages
+    /// the frame got ready, and its pages
     pages: Option<(i64, Vec<moga_gpu::OutsideJob>)>,
     /// what the Studio is told once the frame is drawn: `loaded` takes its loading cover off
     events: Vec<(&'static str, JsonValue)>,
@@ -1082,6 +1082,7 @@ impl Stage {
         };
         let fps = rate.num as f64 / rate.den.max(1) as f64;
         let film = image_frame(t, fps, session.comp.as_ref().map(|c| c.frames()));
+        let mut frame = None;
         if self.ahead.pages.as_ref().is_none_or(|(f, _)| *f != film) {
             // one that cannot be sampled says why once it is drawn
             let Ok(mut drawn) = session.frame_at(At {
@@ -1092,23 +1093,25 @@ impl Stage {
             };
             lay_out(&mut drawn, view, self.placed);
             session.painter.set_stamp(&self.stamp);
-            let (prims, _) = session.painter.paint(&drawn);
-            self.ahead.pages = Some((film, prims.outside));
+            let pages = session.painter.layout_only(&drawn).outside;
+            self.ahead.pages = Some((film, pages));
+            frame = Some(drawn);
         }
-        let Some((_, jobs)) = &self.ahead.pages else {
-            return;
-        };
-        if jobs.is_empty() {
-            return;
+        let jobs = self.ahead.pages.as_ref().map_or(&[][..], |(_, jobs)| jobs);
+        if !jobs.is_empty() {
+            if self.pages.is_none() {
+                self.pages = crate::pages::Pages::new(self.waker.clone());
+            }
+            if let Some(pages) = &mut self.pages {
+                pages.take(&session.handed, events);
+                // as the renderer asks for them
+                let wanted = (session.handed.borrow()).wants(jobs, moga_gpu::outside::Mode::Export);
+                pages.want(&self.origin, wanted, film, false);
+            }
         }
-        if self.pages.is_none() {
-            self.pages = crate::pages::Pages::new(self.waker.clone());
-        }
-        if let Some(pages) = &mut self.pages {
-            pages.take(&session.handed, events);
-            // as the renderer asks for them
-            let wanted = (session.handed.borrow()).wants(jobs, moga_gpu::outside::Mode::Export);
-            pages.want(&self.origin, wanted, film, false);
+        // after its pages are asked for: painting waits for the first frame of a clip it opens
+        if let Some(frame) = frame {
+            session.painter.paint(&frame);
         }
     }
 
