@@ -189,7 +189,7 @@ export function tsxMoveKeyframes(ctx: Context, rel: string, i: { keys: Key[]; by
   return { keys: i.keys.length };
 }
 
-export function tsxDeleteKeyframes(ctx: Context, rel: string, i: { keys: Key[]; base?: string; own?: string[] }) {
+export function tsxDeleteKeyframes(ctx: Context, rel: string, i: { keys: Key[]; base?: string }) {
   apply(ctx, rel, (tree) => {
     // Resolve aliases before grouping so a node named both ways is edited only once.
     const resolve = (t: TsxTree) =>
@@ -201,11 +201,8 @@ export function tsxDeleteKeyframes(ctx: Context, rel: string, i: { keys: Key[]; 
     if (i.base !== undefined) {
       let unchanged = false;
       try {
-        const at = (version: string) => {
-          const t = parseTsx(history.show(ctx.project, version, rel) as string);
-          return JSON.stringify([fpsOf(t), resolve(t)]);
-        };
-        unchanged = history.othersSince(ctx.project, i.base, i.own).every(([from, to]) => at(from) === at(to));
+        const before = parseTsx(history.show(ctx.project, i.base, rel) as string);
+        unchanged = fpsOf(before) === fpsOf(tree) && JSON.stringify(resolve(before)) === JSON.stringify(keys);
       } catch {
         // The version or a selected node no longer resolves.
       }

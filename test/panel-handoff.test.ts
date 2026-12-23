@@ -47,7 +47,7 @@ let edited: (ok: boolean) => void = () => {};
 const stubs: Record<string, Record<string, unknown>> = {
   nsh: { signal, batch, untracked: <T>(f: () => T) => f() },
   'nsh/i18n': { t: (k: string) => k },
-  scope: { here: () => win, perScope, scoped: signal, scopedComputed: (f: () => unknown) => perScope(f) },
+  scope: { here: () => win, retainForSave: () => () => {}, perScope, scoped: signal, scopedComputed: (f: () => unknown) => perScope(f) },
   api: {
     rpc,
     rpcAt: (_: string, name: string, input: Record<string, unknown>) => rpc(name, input),

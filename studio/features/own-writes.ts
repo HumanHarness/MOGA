@@ -1,13 +1,16 @@
 // Edits worked out on the version the timeline's rows were read at (`base`, docs/decisions/timeline.md §6): refused when
 // another device, an agent or an undo changed what they change since. The rows are read again only after a write came
 // back, so an edit made right after another (an element dragged twice, a drag then a split) is still worked out on the
-// version before this window's own first one: it waits for that write and names it (`own`), and only a change this window
-// did not make refuses it.
+// version before this window's own first one: it waits for that write and names it (`own`), and the operations that read
+// `own` refuse it only for a change made otherwise. An undo waits in the same line, or it would take back the edit before
+// the one just made.
 import { base, rpc, rpcAt, stillInProject } from '../api';
-import { here, perScope, type Win } from '../scope';
+import { here, perScope, retainForSave, type Win } from '../scope';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
 
-/** The operations that take `base`: `own` is read by those that check a TSX composition against it. */
+/** The operations that take `base`. Those below read `own`: what they change is named by element and worked out from what
+ * was drawn under the hand. A keyframe is named by its time, which an own move changed, and a clip's move is not yet
+ * compared without the window's own (#2457). */
 type Based =
   | 'transform_elements'
   | 'trim_elements'
@@ -19,7 +22,7 @@ type Based =
   | 'ease_keyframes'
   | 'delete_keyframes'
   | 'paste_keyframes';
-const READS_OWN: readonly Based[] = ['transform_elements', 'split_element', 'delete_elements', 'delete_keyframes'];
+const READS_OWN: readonly Based[] = ['transform_elements', 'split_element', 'delete_elements'];
 
 /** Commits are kept for as long as rows read before them may still be shown: a few edits. */
 const KEPT = 50;
@@ -39,7 +42,20 @@ export function writeOnRows<N extends Based>(name: N, input: RpcInput<N> & objec
     if (version) m.own = [...m.own, version].slice(-KEPT);
     return r;
   };
-  const sent = m.going ? m.going.then(send) : send();
+  return inOrder(send, w);
+}
+
+/** Undoes or redoes the project's last change, once this window's edits before it were answered. */
+export const stepHistory = (name: 'undo' | 'redo', w: Win = here()) => {
+  const at = base.of(w)();
+  const current = stillInProject(w);
+  return inOrder(() => (current() ? rpc(name, {}, w) : rpcAt(at, name, {})), w);
+};
+
+/** Runs `send` once what this window sent before it was answered. A window closed meanwhile is kept until it was sent. */
+function inOrder<T>(send: () => Promise<T>, w: Win): Promise<T> {
+  const m = mine(w);
+  const sent = m.going ? keepWindow(m.going.then(send), w) : send();
   const going: Promise<unknown> = sent
     .catch(() => undefined)
     .then(() => {
@@ -47,4 +63,15 @@ export function writeOnRows<N extends Based>(name: N, input: RpcInput<N> & objec
     });
   m.going = going;
   return sent;
+}
+
+/** Holds the window's closing for an edit that is not yet on its way. */
+function keepWindow<T>(waiting: Promise<T>, w: Win): Promise<T> {
+  if (w.closed) return waiting;
+  const release = retainForSave(w);
+  void waiting.then(
+    () => release(true),
+    () => release(false),
+  );
+  return waiting;
 }

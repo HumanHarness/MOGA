@@ -430,10 +430,13 @@ test('an element dragged again before the timeline has read the first drag is wr
   };
   await drag(x);
   await drag(x + 60);
-  await page.waitForTimeout(1000);
-  assert.ok((await rows(true)) > 0, 'the rows were asked for and held');
+  for (const until = Date.now() + 10_000; !(await rows(false)); await page.waitForTimeout(50))
+    assert.ok(Date.now() < until, 'the rows were asked for and held');
+  await rows(true);
+  let written = 0;
+  for (const until = Date.now() + 10_000; written < 2 && Date.now() < until; await page.waitForTimeout(50)) written += takeOps().transform_elements ?? 0;
   await page.waitForTimeout(1500);
-  assert.equal(takeOps().transform_elements, 2);
+  assert.equal(written + (takeOps().transform_elements ?? 0), 2);
   assert.ok(Math.abs((await left()) - first - 120) < 4, `both drags are written: ${(await left()) - first}`);
   assert.deepEqual(errors, []);
 });

@@ -10,7 +10,7 @@ export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, s
 import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
-import { rpc } from './api';
+import { stepHistory } from './features/own-writes';
 import { paramWrites } from './timeline-read';
 import { here } from './scope';
 import { newWindow } from './windows';
@@ -78,7 +78,7 @@ export async function step(name: 'undo' | 'redo') {
   if (name === 'undo' && undoLook()) return;
   const w = here();
   try {
-    const r = await (name === 'undo' ? rpc('undo', {}, w) : rpc('redo', {}, w));
+    const r = await stepHistory(name, w);
     await w.run(() => {
       // An element tab can read from the parameter cache when the timeline
       // only includes its children. Invalidate that cache before the reload.

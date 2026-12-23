@@ -303,6 +303,8 @@ function Canvas(props: {
     transforming = !guided && transformPress(e, k());
   };
   const move = (e: Point) => {
+    // a drag takes the pointer from where it rested: what is under it is asked for once it moves on its own again
+    hover.leave();
     if (!pressed) return void cameraMove(e);
     if (drawing) return void penMove(e, k());
     if (transforming && transformMove(e, k())) return;
@@ -312,7 +314,6 @@ function Canvas(props: {
       if (!candidates() && b && (b.w >= DRAG_SLOP || b.h >= DRAG_SLOP)) {
         const owner = pressed;
         candidates.set([]);
-        hover.leave();
         void drawn().then((all) => {
           if (mounted && owner === pressed && all) candidates.set(all);
         });
@@ -386,7 +387,8 @@ function Canvas(props: {
           const e = atFrame(m);
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
           if (cameraMiddle(e, k(), props.width)) return hover.leave();
-          if (props.zoom?.middle(e) || e.pressedButton || from()) return;
+          if (props.zoom?.middle(e) || e.pressedButton) return hover.leave();
+          if (from()) return;
           // playing, nothing is outlined: only where the pointer is, for when it stops
           if (playing()) return hover.rest(e.position.x, e.position.y);
           noteFrame(e.pagePosition, e.position, k());
@@ -439,6 +441,7 @@ function Canvas(props: {
         {...frameEffectDrop(
           (x, y) => ({ x: (x + ax()) / k(), y: (y + ay()) / k() }),
           bind((x: number, y: number) => hover.move(x + ax(), y + ay())),
+          bind(() => hover.leave()),
         )}
         testID="inspector"
       >

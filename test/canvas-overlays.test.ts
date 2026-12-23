@@ -56,7 +56,7 @@ test('the camera moving the picture takes the outline of what was hovered away',
       {
         canvasHover: hover.canvasHover,
         post: (m: { seq: number }) => (asked = m.seq),
-        frameOwner: () => ({ take: () => 1 }),
+        frameOwner: () => ({ take: () => 1, done: noop }),
         cameraTool: () => 'orbit',
         frameEffectDrop: () => ({}),
         playing: signal(false),
@@ -135,7 +135,7 @@ test('the outline under a still pointer is asked for again when the picture chan
       clearHover: hover.clearHover,
       previewHand: () => hand,
       post: (m: { x: number; y: number; seq: number }) => asked.push(m),
-      frameOwner: () => ({ take: () => 1 }),
+      frameOwner: () => ({ take: () => 1, done: noop }),
       cameraTool: () => 'select',
       picksAlone: () => true,
       frameEffectDrop: () => ({}),
@@ -183,6 +183,17 @@ test('the outline under a still pointer is asked for again when the picture chan
   hover.hoverAgain();
   await later();
   assert.equal(asked.length, 3, 'not once the pointer left');
+
+  // dragged from 40 to 300 and let go: the picture loads with the drag written, the pointer is no longer at 40
+  canvas.onResponderTerminate();
+  canvas.onMouseMove(at(40));
+  const before = asked.length;
+  canvas.onResponderGrant(at(40));
+  canvas.onResponderMove(at(300));
+  canvas.onResponderTerminate();
+  hover.hoverAgain();
+  await later();
+  assert.equal(asked.length, before, 'not where the drag was pressed');
 });
 
 test('a row the pointer rests on is found again on each frame drawn, and only by the surface under the pointer', async () => {
@@ -302,7 +313,9 @@ test('an edit made before the rows are read again waits for the first, and names
   let project = 'http://moga/p/one';
   const call = (name: string, input: object) =>
     new Promise((done, fail) => sent.push({ name, input, answer: (r) => (r instanceof Error ? fail(r) : done(r)) }));
-  const { writeOnRows } = run('own-writes.ts', {
+  let saving = 0;
+  const { writeOnRows, stepHistory } = run('own-writes.ts', {
+    retainForSave: () => (saving++, () => saving--),
     perScope: (make: () => object) => {
       const made = make();
       return () => made;
@@ -326,6 +339,7 @@ test('an edit made before the rows are read again waits for the first, and names
   const second = drag();
   await tick();
   assert.equal(sent.length, 1, 'the second waits: the first has no version yet');
+  assert.equal(saving, 1, 'the window closing waits for it');
   sent[0]!.answer({ elements: ['card'], version: 'v1' });
   await tick();
   assert.deepEqual(plain(sent[1]!.input), { composition: 'main', elements: ['card'], at: 0, base: 'v0', own: ['v1'] });
@@ -343,4 +357,16 @@ test('an edit made before the rows are read again waits for the first, and names
   await tick();
   assert.deepEqual(plain(sent[3]!.input.own), ['v1', 'v3']);
   assert.deepEqual(elsewhere, ['http://moga/p/one']);
+  // an undo takes back the edit just made, not the one before it that is still being written
+  void drag();
+  void stepHistory('undo', {});
+  sent[3]!.answer({ elements: ['card'], version: 'v4' });
+  await tick();
+  assert.equal(sent.length, 5);
+  sent[4]!.answer({ elements: ['card'], version: 'v5' });
+  await tick();
+  assert.equal(sent[5]!.name, 'undo');
+  sent[5]!.answer({});
+  await tick();
+  assert.equal(saving, 0);
 });

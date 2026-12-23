@@ -34,18 +34,20 @@ const KEYS = {
 const point = <D extends string>(description: D) =>
   ({ type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } }, description }) as const;
 
+/** Read by the operations that name it, which compare a composition with `base` (othersSince, ops/history.ts). */
+const own = {
+  type: 'array',
+  items: { type: 'string' },
+  maxItems: 50,
+  description: "Commits of the caller's own changes since base (the version each answered): what they changed is no reason to refuse",
+} as const;
+
 export const editFields = {
   composition: timeFields.composition,
   base: {
     type: 'string',
     description:
       'The version (a commit id, from history) the change was worked out on: if another device or an agent has changed what it reads since, it is refused and nothing is written. Leave it out to change the composition as it is now.',
-  },
-  own: {
-    type: 'array',
-    items: { type: 'string' },
-    maxItems: 50,
-    description: "Commits of the caller's own changes since base (the version each answered): what they changed is no reason to refuse",
   },
   elements: {
     type: 'array',
@@ -152,7 +154,7 @@ export const timelineEditInputs = {
     properties: {
       composition: timeFields.composition,
       base: editFields.base,
-      own: editFields.own,
+      own,
       element: { type: 'string', description: 'Element id or name' },
       at: {
         ...timeFields.time,
@@ -366,7 +368,7 @@ export const timelineEditInputs = {
     properties: {
       composition: editFields.composition,
       base: editFields.base,
-      own: editFields.own,
+      own,
       elements: editFields.elements,
       at: { type: 'number', minimum: 0, description: 'Composition seconds: the moment changed (the playhead)' },
       move: point('Frame pixels to move by'),
@@ -529,7 +531,7 @@ export const timelineEditInputs = {
   delete_keyframes: {
     type: 'object',
     required: ['composition', 'keys'],
-    properties: { composition: timeFields.composition, base: editFields.base, own: editFields.own, keys: KEYS },
+    properties: { composition: timeFields.composition, base: editFields.base, keys: KEYS },
   },
   ease_keyframes: {
     type: 'object',

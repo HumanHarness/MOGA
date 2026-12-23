@@ -6,14 +6,14 @@
 // refused, and so is a change against a version of the rows that another device or an agent changed since.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { rpc, stillInProject } from '../api';
+import { stillInProject } from '../api';
 import { here, type Win } from '../scope';
 import { loadProject, refresh, selection, tell, tellError, timelineComposition, type Selection } from '../store';
 import { picksOf } from './feedback';
 import { clearHover } from './element-hover';
 import { rows } from './timeline-rows';
 import { errorWords } from './error-words';
-import { writeOnRows } from './own-writes';
+import { stepHistory, writeOnRows } from './own-writes';
 import { magneticOn, trackOfElement } from './timeline-gaps';
 
 /** The element ids a delete would take out of the composition: the picked elements, or the nested composition picked. */
@@ -66,7 +66,7 @@ export async function deletePicked(how: { ripple?: boolean; cut?: boolean } = {}
 /** The snack bar's undo: the project's last change, which is the delete unless something changed it since. */
 async function undoDelete(w: Win) {
   try {
-    await rpc('undo', {}, w);
+    await stepHistory('undo', w);
   } catch (e) {
     w.run(() => tellError(errorWords(e), e));
   }

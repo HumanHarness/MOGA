@@ -217,12 +217,13 @@ async function observeOp<T>(
 
 /** An operation run in a project by its id, whichever project this window is in (a Home card's cover). Its failure
  * is the caller's to note. */
-export const rpcIn = <N extends RpcName>(id: string, name: N, input: RpcInput<N>, signal?: AbortSignal) => rpcAt(`${server()}/p/${id}`, name, input, signal);
+export const rpcIn = <N extends RpcName>(id: string, name: N, input: RpcInput<N> & object, signal?: AbortSignal) =>
+  rpcAt(`${server()}/p/${id}`, name, input, signal);
 
 /** Runs an operation where a project is served (`base`, taken while a window showed it). */
-export async function rpcAt<N extends RpcName>(at: string, name: N, input: RpcInput<N>, signal?: AbortSignal): Promise<RpcResults[N]> {
+export async function rpcAt<N extends RpcName>(at: string, name: N, input: RpcInput<N> & object, signal?: AbortSignal): Promise<RpcResults[N]> {
   const t0 = Date.now();
-  const body = await (await requestOperation(at, name, input, signal)).json();
+  const body = await (await requestOperation(at, name, operationBody(name, input) as RpcInput<N>, signal)).json();
   return appliedResult(body, at, name, Date.now() - t0);
 }
 
