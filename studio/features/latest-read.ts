@@ -4,7 +4,7 @@
 export function latestRead() {
   let latest = 0;
   let done: Promise<void> = Promise.resolve();
-  let landings: { after: number; run: () => void }[] = [];
+  let landings: { after: number; run: () => void; values: boolean }[] = [];
   const at = (n: number) => () => n === latest;
   return {
     /** Starts a read, now the newest; `newest` says whether it still is. */
@@ -15,12 +15,13 @@ export function latestRead() {
     },
     /** Whether the read that is the newest now still is, for a read that goes with it. */
     current: () => at(latest),
-    /** A write was answered: `run` belongs with the first read sent from now on, which has it. */
-    afterWrite(run: () => void) {
-      landings.push({ after: latest, run });
+    /** A write was answered: `run` belongs with the first read sent from now on, which has it (`values`: and has to wait
+     * for what is read after it). */
+    afterWrite(run: () => void, values = true) {
+      landings.push({ after: latest, run, values });
     },
-    /** Whether the newest read has a write to land. */
-    landing: () => landings.some((l) => l.after < latest),
+    /** Whether the newest read has a write to land that waits for the values. */
+    landing: () => landings.some((l) => l.values && l.after < latest),
     /** The newest read shows what it read: call it in the same batch. */
     land() {
       const due = landings.filter((l) => l.after < latest);

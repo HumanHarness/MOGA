@@ -108,6 +108,49 @@ fn check_and_render_warn_only_without_usable_fonts() {
     assert_eq!(report["diagnostics"], serde_json::json!([]));
 }
 
+/// A runtime with faces of other families only (as the stage's icon and emoji faces are, without its fontsource
+/// packages) still leaves a text blank: the check and the render say which characters no face draws, and a text in a
+/// face that has them stays quiet.
+#[test]
+fn faces_for_other_characters_still_warn() {
+    let p = Project::new(
+        "font-subset",
+        r##"<Text id="word" x={80} y={30} text="MOGA" size={28} color="#fff" />
+            <Text id="own" x={80} y={60} text="MOGA" size={28} font="Fixture Face" color="#fff" />"##,
+    );
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/fixture/source");
+    fs::copy(
+        Path::new(fixture).join("fonts/fixture-face.woff2"),
+        p.0.join("runtime/icons.woff2"),
+    )
+    .unwrap();
+    fs::write(
+        p.0.join("runtime/icons.css"),
+        "@font-face { font-family: Icons; src: url(icons.woff2); }",
+    )
+    .unwrap();
+    fs::write(
+        p.0.join("runtime/stage.html"),
+        r#"<link rel="stylesheet" href="icons.css">"#,
+    )
+    .unwrap();
+    let report = check(p.source(&["--check"]));
+    let d = &report["diagnostics"][0];
+    assert_eq!(d["code"], "no-fonts", "{report}");
+    assert!(d["message"].as_str().unwrap().contains("\"MOGA\""), "{d}");
+    let run = p.source(&["--to", "0", "--out", "blank"]);
+    let stderr = String::from_utf8(run.stderr).unwrap();
+    assert!(
+        stderr.contains("no-fonts") && stderr.contains("MOGA"),
+        "{stderr}"
+    );
+
+    // the same texts with the project's face: the one naming it draws, the other still has none
+    let report = check(p.source(&["--check", "--media", fixture]));
+    assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1);
+    assert_eq!(report["diagnostics"][0]["code"], "no-fonts");
+}
+
 #[test]
 fn choose_one_input_and_sample_source_frames_inclusively() {
     let p = Project::new(

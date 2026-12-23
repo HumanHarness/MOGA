@@ -27,6 +27,8 @@ oxc_span = "0.162"
 oxc_diagnostics = "0.162"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# subtitle files (src/captions.rs): SubRip, WebVTT and ASS/SSA read and written with exact times
+craft-captions = { git = "https://github.com/storytold/craft-libs", rev = "7d318385bc28770d45c5da2f2e5d1a82eed6ee95" }
 # compile: geometry (paths, flattening, strokes), CSS colours, a <Shader>'s GLSL checked and turned into WGSL, booleans
 kurbo = { version = "0.13", optional = true }
 color = { version = "0.3", optional = true }

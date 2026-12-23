@@ -484,19 +484,26 @@ test('a child on its group’s clock keeps the expression time after a split', a
   assert.deepEqual(await read(), before);
 });
 
-for (const effects of ['plain', 'glow', 'shadow', 'both']) {
+for (const effects of ['plain', 'glow', 'shadow', 'both', 'displace', 'grade, displace']) {
   test(`nested copies keep one editable box per node path (${effects})`, async () => {
     const dir = tmpProject(),
       rel = 'compositions/film.tsx';
     fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
     const shadow = effects === 'shadow' || effects === 'both';
     const glow = effects === 'glow' || effects === 'both';
+    const displace = effects.includes('displace');
+    const grade = effects.startsWith('grade');
+    // what a Displace moves is listed in it
+    const owner = (layer: string, path: string) => (displace ? `${path}/move` : layer);
     const layer = (id: string, start: number) => `<Layer id="${id}" start={${start}} duration={3}>
       <Rect id="r" w={[{at:0,value:40},{at:2,value:240}]} x={(t)=>100+50*t} h={40} y={100} fill="#ffddee"/>
       <Draw id="draw" in={[ref("r")]} />
       ${shadow ? '<Shadow id="shade" in={ref("draw")} x={70} y={40} blur={6}/>' : ''}
       ${glow ? '<Glow id="glow" in={ref("' + (shadow ? 'shade' : 'draw') + '")} radius={4}/>' : ''}
-      <Output id="out" in={ref("${glow ? 'glow' : shadow ? 'shade' : 'draw'}")} />
+      ${displace ? '<Group id="map"><Rect id="fill" x={100} y={100} w={400} h={400} fill="#c08040"/></Group>' : ''}
+      ${grade ? '<Grade id="grade" in={ref("draw")} saturation={0.5}/>' : ''}
+      ${displace ? `<Displace id="move" in={ref("${grade ? 'grade' : 'draw'}")} map={ref("map")} x={8} y={8}/>` : ''}
+      <Output id="out" in={ref("${displace ? 'move' : glow ? 'glow' : shadow ? 'shade' : 'draw'}")} />
     </Layer>`;
     fs.writeFileSync(
       path.join(dir, rel),
@@ -508,17 +515,19 @@ for (const effects of ['plain', 'glow', 'shadow', 'both']) {
     const read = async () => {
       const frame = (await registry.run('elements_at', { composition: 'film', t: 1.5 }, ctx)) as PlacedFrame;
       assert.ok(frame.elements.every((e) => !e.element.endsWith(':picture')));
+      const whole = (await registry.run('timeline', { composition: 'film' }, ctx)) as unknown;
+      assert.doesNotMatch(JSON.stringify(whole), /:picture/);
       return frame.elements.filter((e) => e.element === 'r').map(({ in: owner, box: { x, y, w } }) => [owner, x, y, w]);
     };
     assert.deepEqual(await read(), [
-      ['card', 80, 80, 190],
-      ['card-2', 80, 80, 90],
+      [owner('card', 'g/card'), 80, 80, 190],
+      [owner('card-2', 'g/card-2'), 80, 80, 90],
     ]);
     await registry.run('paste_elements', { composition: 'film', elements: ['g'], at: 1 }, ctx);
     assert.deepEqual(await read(), [
-      ['g/card', 80, 80, 190],
-      ['g/card-2', 80, 80, 90],
-      ['g-2/card', 80, 80, 90],
+      [owner('g/card', 'g/card'), 80, 80, 190],
+      [owner('g/card-2', 'g/card-2'), 80, 80, 90],
+      [owner('g-2/card', 'g-2/card'), 80, 80, 90],
     ]);
     const params = (await registry.run('element_params', { composition: 'film', element: 'g-2/card/r', t: 0.5 }, ctx)) as ElementParams;
     assert.equal(params.now!.w, 90);

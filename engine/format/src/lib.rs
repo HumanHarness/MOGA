@@ -6,6 +6,7 @@
 //! `check` below, JSON in and out, and with `compile` also `compile` and `at`; scripts/format-wasm.ts builds both: the
 //! web's without `compile`, to stay small, and Node's with it).
 
+pub mod captions;
 pub mod light;
 pub mod parse;
 pub mod sound_effects;
@@ -221,6 +222,18 @@ mod web {
     #[wasm_bindgen]
     pub fn check(text: &str) -> String {
         super::check_json(text)
+    }
+
+    /// A subtitle file's cues (super::captions::read) as JSON; a file it cannot read is the JsError's message.
+    #[wasm_bindgen]
+    pub fn captions_read(bytes: &[u8], ext: &str) -> Result<String, JsError> {
+        super::captions::read_json(bytes, ext).map_err(|e| JsError::new(&e))
+    }
+
+    /// Cues (`[{ start, end, text, speaker? }]`) written as a subtitle file, `srt` or `vtt`.
+    #[wasm_bindgen]
+    pub fn captions_write(lines: &str, format: &str) -> Result<String, JsError> {
+        super::captions::write_json(lines, format).map_err(|e| JsError::new(&e))
     }
 
     // A colour configuration (src/ocio/): its bundle as the paths, each file's length and their bytes one after
