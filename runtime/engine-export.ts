@@ -1,7 +1,7 @@
 // Export in the browser with the engine (docs/decisions/web.md, section 10, row 8): each frame is drawn by the engine
 // and converted on the GPU into the planes every export encodes (`planes`: BT.709 Y′CbCr, limited range, NV12, the
 // same pass as the desktop's, engine/src/encode/mod.rs `Convert`), then encoded by the browser's own encoder
-// (WebCodecs, H.264) and written into an MP4 by Mediabunny. The frames read back wait for every clip frame and page
+// (WebCodecs, H.264 or H.265) and written into an MP4 by Mediabunny. The frames read back wait for every clip frame and page
 // they show, as `pixels` does (runtime/engine-serve.ts `exactly`), so frame n is always frame n. The film's sound is
 // mixed by the engine (`mix`, engine/src/mix.rs, the desktop's mixer) from the sounds this browser decodes
 // (`decodeSound`, handed in with `sound`), and encoded as AAC (Opus where the browser has no AAC) beside the picture.
@@ -9,7 +9,11 @@ import { load } from './engine-media.ts';
 import type { Answered, Ask, Rate } from './engine-serve.ts';
 import { ceilingAt, type Loudness, type Mixed, type SoundMaster } from '../core/sound-track.ts';
 
+export type FilmCodec = 'h264' | 'h265';
+
 export type FilmExport = {
+  /** H.264 unless set; H.265 only where this browser encodes it */
+  codec?: FilmCodec;
   /** the film's frame rate, as `meta` answers it */
   rate: Rate;
   /** frames [from, to) */
@@ -71,12 +75,13 @@ const BT709: VideoColorSpaceInit = {
   fullRange: false,
 };
 
-/** Mediabunny's high quality for H.264 at this size and rate: 6 Mbps for 1080p30, in proportion to the pixels a second. */
-export const bitrateFor = (width: number, height: number, rate: Rate) =>
-  Math.round(6_000_000 * ((width * height) / (1920 * 1080)) * (rate.num / rate.den / 30));
+/** Mediabunny's high quality at this size and rate: 6 Mbps for 1080p30 in H.264, in proportion to the pixels a second;
+ * H.265 needs 0.6 of it for the same picture. */
+export const bitrateFor = (width: number, height: number, rate: Rate, codec: FilmCodec = 'h264') =>
+  Math.round((codec === 'h265' ? 3_600_000 : 6_000_000) * ((width * height) / (1920 * 1080)) * (rate.num / rate.den / 30));
 
-/** Exports frames [from, to) of the loaded composition to an MP4 (H.264) through `ask`: the engine's protocol, in its
- * worker or on the page (runtime/engine-client.ts). Throws where this browser cannot encode H.264 at the film's size. */
+/** Exports frames [from, to) of the loaded composition to an MP4 (H.264 or H.265) through `ask`: the engine's protocol, in its
+ * worker or on the page (runtime/engine-client.ts). Throws where this browser cannot encode the codec at the film's size. */
 export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<Answered>, o: FilmExport): Promise<FilmExported> {
   const {
     AudioSample,
@@ -109,9 +114,11 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   };
   const first = await read(o.from);
   const { width, height } = first;
-  const bitrate = o.bitrate ?? bitrateFor(width, height, o.rate);
-  if (!(await canEncodeVideo('avc', { width, height, bitrate })))
-    throw new Error(`this browser cannot encode H.264 at ${width}×${height}: export from the desktop app`);
+  const film = o.codec ?? 'h264';
+  const track = film === 'h265' ? ('hevc' as const) : ('avc' as const);
+  const bitrate = o.bitrate ?? bitrateFor(width, height, o.rate, film);
+  if (!(await canEncodeVideo(track, { width, height, bitrate })))
+    throw new Error(`this browser cannot encode ${film === 'h265' ? 'H.265' : 'H.264'} at ${width}×${height}: export from the desktop app`);
   const target = new BufferTarget();
   const output = new Output({
     format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
@@ -120,7 +127,7 @@ export async function exportFilm(ask: (req: Ask, bytes?: Uint8Array) => Promise<
   let codec = '';
   let rate = '';
   const source = new VideoSampleSource({
-    codec: 'avc',
+    codec: track,
     bitrate: o.crf === undefined ? bitrate : new Quality({ quantizer: o.crf, bitrate }),
     keyFrameInterval: o.keyframe ?? 2,
     latencyMode: 'quality',
