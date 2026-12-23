@@ -14,6 +14,9 @@
 //   for the design in docs/decisions/frame-supply.md#broker.
 // - VideoMemory.tla: what one process keeps on the GPU under the figure the system gives it. It stands for
 //   engine/src/memory/video.rs and the caches that fill to what it allows.
+// - DiskTotal.tla: every project's caches on a volume under one total. It stands for ops/cache-sweep.ts,
+//   ops/disk-budget.ts and engine/src/disk_room.rs.
+// - DecodeTurns.tla: clips' decoders taking turns. It stands for engine/src/media/ahead.rs.
 // TLC takes what the machine gives it; to hold it down, JAVA_TOOL_OPTIONS="-Xmx1g -XX:ActiveProcessorCount=2".
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -116,10 +119,37 @@ const VIDEO_MEMORY = {
   NeverRegains: 'temporal',
 };
 
+const DISK_TOTAL = {
+  // the design
+  DiskTotal: 'pass',
+  // a write that does not look at the room left takes the last of the volume
+  BlindWrite: 'RoomLeft violated',
+  // each project sweeps its own caches alone (disk-budget.ts before #2380): all of them together stay past the total
+  OwnOnly: 'temporal',
+  // a file chosen, read by a person meanwhile, and let go all the same
+  OldLook: 'UseSpared violated',
+  // the lock of a process that ended mid-sweep is never taken over: nothing is swept again
+  DeadLock: 'temporal',
+  // no lock: two sweeps each let go of all that is over
+  TwoSweeps: 'OneSweep violated',
+};
+
+const TURNS = {
+  // the design
+  DecodeTurns: 'pass',
+  // a decoder waits with what its clip needed when the wait began: one the playhead jumped to since stays behind every
+  // clip on screen, and one that is closed waits for a turn before it ends
+  FixedTurn: 'temporal',
+  // the decoder moves its own wait once it runs again: a turn coming free before then goes by what was wanted before
+  LateRank: 'SoonestFirst violated',
+};
+
 check(here, 'FrameSupply', FRAMES, [
   { module: 'Lending', expect: LENDING },
   { module: 'Quality', expect: QUALITY },
   { module: 'Broker', expect: BROKER },
   { module: 'Windows', expect: WINDOWS },
   { module: 'VideoMemory', expect: VIDEO_MEMORY },
+  { module: 'DiskTotal', expect: DISK_TOTAL },
+  { module: 'DecodeTurns', expect: TURNS },
 ]);

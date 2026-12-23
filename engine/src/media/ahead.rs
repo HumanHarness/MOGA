@@ -78,11 +78,42 @@ struct Queue {
     /// The frame being decoded, when a jump may give it up ([`Decoder::gives_up_on_jumps`]). Several workers share one
     /// flag and decode single frames: never set.
     decoding: Option<usize>,
+    /// how many of its workers wait for a turn, and what each is counted with in [`Turns`] ([`Wanted::rank`])
+    waiting: usize,
+    waits: Option<Due>,
     stop: bool,
+}
+
+impl Queue {
+    /// The next frame no worker has taken; None when there is none, or the reader is gone.
+    fn next(&mut self) -> Option<usize> {
+        if self.stop {
+            return None;
+        }
+        while let Some(&i) = self.frames.get(self.at) {
+            if !self.taken.contains(&i) {
+                return Some(i);
+            }
+            self.at += 1;
+        }
+        None
+    }
+
+    fn due(&self, i: usize) -> Due {
+        if self.urgent == Some(i) {
+            Due::Now
+        } else if self.shown && !self.pinned.contains(&i) {
+            Due::OnScreen
+        } else {
+            Due::Coming
+        }
+    }
 }
 
 struct Wanted {
     arrivals: Arc<Arrivals>,
+    /// where its workers take turns with other readers' ([`Turns`])
+    turns: Arc<Turns>,
     /// where each frame asked for is counted, from when it is asked for until the last hold on it goes
     /// ([`crate::memory`], [`Reader::ask`])
     ledger: Arc<Ledger>,
@@ -94,9 +125,10 @@ struct Wanted {
 }
 
 impl Wanted {
-    fn new(arrivals: Arc<Arrivals>, ledger: Arc<Ledger>) -> Arc<Self> {
+    fn new(arrivals: Arc<Arrivals>, turns: Arc<Turns>, ledger: Arc<Ledger>) -> Arc<Self> {
         Arc::new(Self {
             arrivals,
+            turns,
             ledger,
             queue: Mutex::default(),
             more: Condvar::new(),
@@ -104,34 +136,78 @@ impl Wanted {
         })
     }
 
-    /// The next frame to decode, whether the playhead waits on it, and when it is due ([`Due`]); None once the reader
-    /// is dropped.
-    fn take(&self, gives_up: bool) -> Option<(usize, bool, Due)> {
+    /// Waits until a frame is wanted. False once the reader is dropped.
+    fn wait(&self) -> bool {
         let mut q = self.queue.lock().unwrap();
         q.decoding = None;
-        loop {
-            if q.stop {
-                return None;
-            }
-            while let Some(&i) = q.frames.get(q.at) {
-                q.at += 1;
-                if q.taken.insert(i) {
-                    let urgent = q.urgent == Some(i);
-                    let due = if urgent {
-                        Due::Now
-                    } else if q.shown && !q.pinned.contains(&i) {
-                        Due::OnScreen
-                    } else {
-                        Due::Coming
-                    };
-                    if gives_up {
-                        q.decoding = Some(i);
-                        self.cancel.store(false, Ordering::Relaxed);
-                    }
-                    return Some((i, urgent, due));
-                }
-            }
+        while !q.stop && q.next().is_none() {
             q = self.more.wait(q).unwrap();
+        }
+        !q.stop
+    }
+
+    /// Counts its waiting workers in `waits`, the turns' own, with when the frame they would take now is due, which it
+    /// answers: None when none is wanted any more. Also whether that moved any.
+    fn rank(&self, waits: &mut [usize; 3]) -> (Option<Due>, bool) {
+        let mut q = self.queue.lock().unwrap();
+        let now = q.next().map(|i| q.due(i));
+        let moved = q.waiting > 0 && q.waits != now;
+        if moved {
+            if let Some(d) = q.waits {
+                waits[d as usize] -= q.waiting;
+            }
+            if let Some(d) = now {
+                waits[d as usize] += q.waiting;
+            }
+        }
+        q.waits = now;
+        (now, moved)
+    }
+
+    /// One worker more waits for a turn.
+    fn joins(&self, waits: &mut [usize; 3]) {
+        let mut q = self.queue.lock().unwrap();
+        q.waiting += 1;
+        if let Some(d) = q.waits {
+            waits[d as usize] += 1;
+        }
+    }
+
+    /// One worker fewer waits for a turn: it has one, or nothing is wanted.
+    fn leaves(&self, waits: &mut [usize; 3]) {
+        let mut q = self.queue.lock().unwrap();
+        q.waiting -= 1;
+        if let Some(d) = q.waits {
+            waits[d as usize] -= 1;
+        }
+    }
+
+    /// The next frame to decode, and whether the playhead waits on it: what the reader wants most now, which may not
+    /// be what it wanted when its worker began to wait for a turn. None when another worker took the last one.
+    fn take(&self, gives_up: bool) -> Option<(usize, bool)> {
+        let mut q = self.queue.lock().unwrap();
+        let i = q.next()?;
+        q.at += 1;
+        q.taken.insert(i);
+        if gives_up {
+            q.decoding = Some(i);
+            self.cancel.store(false, Ordering::Relaxed);
+        }
+        Some((i, q.due(i) == Due::Now))
+    }
+
+    /// What is wanted changed: the workers waiting for a frame look again, and those waiting for a turn wait on with
+    /// what the reader wants now. That is counted here, not by the worker once it runs again: a turn coming free
+    /// meanwhile would go by what was wanted before.
+    fn changed(&self) {
+        self.more.notify_all();
+        let mut q = self.queue.lock().unwrap();
+        let now = q.next().map(|i| q.due(i));
+        // a play asks with every frame drawn, and most asks change nothing for a worker waiting its turn
+        let moved = q.waiting > 0 && q.waits != now;
+        drop(q);
+        if moved {
+            self.turns.rank(self);
         }
     }
 
@@ -141,7 +217,7 @@ impl Wanted {
         q.stop = true;
         self.cancel.store(true, Ordering::Relaxed);
         drop(q);
-        self.more.notify_all();
+        self.changed();
     }
 
     /// Whether frame `i` was given up for a jump: it may be asked for again.
@@ -168,7 +244,10 @@ pub(super) enum Due {
 /// before this nothing chose between them: eight tracks cutting between 4K files had some 40 decoders queued in one
 /// hardware decoder at once (Mac mini, AVFoundation), each seeking from a key frame to its cut, and none came back in
 /// time. As many decode at once as the computer has cores, and a frame starts only while no frame due sooner waits, so
-/// what the playhead waits on goes first, then what clips on screen show next, then coming cuts. One set is shared by
+/// what the playhead waits on goes first, then what clips on screen show next, then coming cuts. A reader waits with
+/// what it wants now, not with what it wanted when it began to wait: a clip the playhead jumps to while it waits for a
+/// coming cut's frame goes first from then on, and one that is closed waits no more
+/// (`formal/frame-supply/DecodeTurns.tla`). One set is shared by
 /// every backend decoding on the computer's own hardware ([`Turns::shared`], [`super::Backend::turns`]).
 pub struct Turns {
     state: Mutex<([usize; 3], usize)>,
@@ -198,16 +277,37 @@ impl Turns {
             .clone()
     }
 
-    fn take(&self, due: Due) -> Turn<'_> {
-        let d = due as usize;
+    /// A turn for the frame `reader` wants most, by when that is due while it waits. None once it wants nothing.
+    fn take(&self, reader: &Wanted) -> Option<Turn<'_>> {
         let mut s = self.state.lock().unwrap();
-        s.0[d] += 1;
-        while s.1 >= self.cap || s.0[..d].iter().any(|&n| n > 0) {
+        reader.joins(&mut s.0);
+        loop {
+            let (due, moved) = reader.rank(&mut s.0);
+            if moved {
+                // those behind it may go before it now
+                self.free.notify_all();
+            }
+            let Some(due) = due else {
+                reader.leaves(&mut s.0);
+                return None;
+            };
+            if s.1 < self.cap && s.0[..due as usize].iter().all(|&n| n == 0) {
+                reader.leaves(&mut s.0);
+                s.1 += 1;
+                if s.1 < self.cap {
+                    self.free.notify_all();
+                }
+                return Some(Turn(self));
+            }
             s = self.free.wait(s).unwrap();
         }
-        s.0[d] -= 1;
-        s.1 += 1;
-        Turn(self)
+    }
+
+    /// Moves `reader`'s waiting workers to where what it wants now belongs. Called with its queue not locked.
+    fn rank(&self, reader: &Wanted) {
+        if reader.rank(&mut self.state.lock().unwrap().0).1 {
+            self.free.notify_all();
+        }
     }
 }
 
@@ -222,16 +322,19 @@ impl Drop for Turn<'_> {
 type Read = (usize, Result<Picture, Error>, f64);
 
 /// A worker's loop: take a frame, decode it, hand it back.
-fn work(
-    mut decoder: Box<dyn Decoder>,
-    wanted: &Wanted,
-    turns: &Turns,
-    put: &Sender<Read>,
-    alone: bool,
-) {
+fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, put: &Sender<Read>, alone: bool) {
     decoder.cancel_with(wanted.cancel.clone());
-    while let Some((i, urgent, due)) = wanted.take(alone && decoder.gives_up_on_jumps()) {
-        let turn = turns.take(due);
+    while wanted.wait() {
+        let Some(turn) = wanted.turns.take(wanted) else {
+            continue;
+        };
+        let Some((i, urgent)) = wanted.take(alone && decoder.gives_up_on_jumps()) else {
+            continue;
+        };
+        if !alone {
+            // the reader's other workers wait on for what is left
+            wanted.changed();
+        }
         let t = Instant::now();
         let got = if urgent {
             decoder.urgent(i)
@@ -373,11 +476,10 @@ impl Reader {
         arrivals: Arc<Arrivals>,
         ledger: Arc<Ledger>,
     ) -> Result<Self, Error> {
-        let wanted = Wanted::new(arrivals, ledger);
+        let wanted = Wanted::new(arrivals, backend.turns(), ledger);
         let (put, read) = channel::<Read>();
         let (opened, open) = channel::<Result<(Timing, Option<&'static str>, PathBuf), Error>>();
         let w = wanted.clone();
-        let turns = backend.turns();
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
             // below the drawing thread, with every thread a decoder starts from here (`cpu`)
             super::cpu::lower();
@@ -399,7 +501,7 @@ impl Reader {
                         d.start_preview();
                     }
                     let _ = opened.send(Ok((timing, d.backend(), file)));
-                    work(d, &w, &turns, &put, true);
+                    work(d, &w, &put, true);
                 }
                 Err(e) => {
                     let _ = opened.send(Err(e));
@@ -421,7 +523,7 @@ impl Reader {
         arrivals: Arc<Arrivals>,
         ledger: Arc<Ledger>,
     ) -> Result<Self, Error> {
-        let wanted = Wanted::new(arrivals, ledger);
+        let wanted = Wanted::new(arrivals, Turns::shared(), ledger);
         let (put, read) = channel::<Read>();
         let threads = (0..frames.workers().max(1))
             .map(|k| {
@@ -429,7 +531,7 @@ impl Reader {
                 let alone = frames.workers() <= 1;
                 crate::parallel::spawn(format!("moga-decode-{k}"), move || {
                     super::cpu::lower();
-                    work(f.decoder(), &w, &Turns::shared(), &put, alone)
+                    work(f.decoder(), &w, &put, alone)
                 })
                 .map_err(|e| err(format!("decode thread: {e}")))
             })
@@ -451,8 +553,9 @@ impl Reader {
     pub fn only(&mut self, index: usize) -> Option<Result<Arc<Picture>, Error>> {
         self.drain();
         self.let_go(index);
-        self.ask([index]);
+        // said first: a worker takes the frame up as soon as it is asked for
         self.urge(index);
+        self.ask([index]);
         match self.failed.remove(&index) {
             Some(e) => Some(Err(e)),
             None => self.ready.get(&index).cloned().map(Ok),
@@ -567,7 +670,10 @@ impl Reader {
 
     /// The playhead waits on frame `index`: when a worker takes it, it decodes it as fast as it can.
     pub fn urge(&mut self, index: usize) {
-        self.wanted.queue.lock().unwrap().urgent = Some(index);
+        let before = self.wanted.queue.lock().unwrap().urgent.replace(index);
+        if before != Some(index) {
+            self.wanted.changed();
+        }
     }
 
     /// Frames a coming cut will show (replacing the ones pinned before): decoded behind the ones asked for, and kept
@@ -674,7 +780,7 @@ impl Reader {
             q.pinned = self.pinned.iter().copied().collect();
             q.shown = shown;
             drop(q);
-            self.wanted.more.notify_all();
+            self.wanted.changed();
         }
     }
 
@@ -741,10 +847,10 @@ impl Reader {
         self.live = Some((index, index));
         self.drain();
         self.let_go(index);
-        self.ask(std::iter::once(index).chain(next));
         if !self.ready.contains_key(&index) {
             self.urge(index);
         }
+        self.ask(std::iter::once(index).chain(next));
         loop {
             if let Some(p) = self.ready.get(&index) {
                 let p = p.clone();
@@ -823,8 +929,8 @@ impl Reader {
         }
         let next: Vec<usize> = next.into_iter().collect();
         self.forward = next.first().copied().unwrap_or(first + 1);
-        self.ask(std::iter::once(first).chain(next));
         self.urge(first);
+        self.ask(std::iter::once(first).chain(next));
         Ok(None)
     }
 
@@ -938,5 +1044,152 @@ impl Reader {
             self.give_up_passed();
         }
         ready.unwrap_or_else(|| held.clone())
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Readers with one worker each, sharing one turn, that say which reader's frame they decode.
+    struct Rig {
+        turns: Arc<Turns>,
+        readers: Vec<Arc<Wanted>>,
+        picks: Receiver<(usize, usize, bool)>,
+        workers: Vec<std::thread::JoinHandle<()>>,
+    }
+
+    impl Rig {
+        fn new(readers: usize) -> Self {
+            let turns = Turns::new(1);
+            let (tell, picks) = channel();
+            let readers: Vec<_> = (0..readers)
+                .map(|_| {
+                    let ledger = Arc::new(Ledger::new(1 << 30));
+                    Wanted::new(Arc::default(), turns.clone(), ledger)
+                })
+                .collect();
+            let workers = readers
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(r, wanted)| {
+                    let tell = tell.clone();
+                    std::thread::spawn(move || {
+                        while wanted.wait() {
+                            let Some(_turn) = wanted.turns.take(&wanted) else {
+                                continue;
+                            };
+                            let Some((i, urgent)) = wanted.take(true) else {
+                                continue;
+                            };
+                            let _ = tell.send((r, i, urgent));
+                        }
+                    })
+                })
+                .collect();
+            Self {
+                turns,
+                readers,
+                picks,
+                workers,
+            }
+        }
+
+        /// A reader of no worker that wants a frame now: for the one turn to be taken.
+        fn other(&self) -> Arc<Wanted> {
+            let ledger = Arc::new(Ledger::new(1 << 30));
+            let other = Wanted::new(Arc::default(), self.turns.clone(), ledger);
+            other.queue.lock().unwrap().frames = vec![0];
+            other
+        }
+
+        /// Asks `reader` for one frame, due as given.
+        fn want(&self, reader: usize, frame: usize, due: Due) {
+            let mut q = self.readers[reader].queue.lock().unwrap();
+            q.frames = vec![frame];
+            q.at = 0;
+            q.shown = due == Due::OnScreen;
+            q.urgent = (due == Due::Now).then_some(frame);
+            drop(q);
+            self.readers[reader].changed();
+        }
+
+        /// Until the workers wait for a turn with `due` each: the counts by class.
+        fn settled(&self, due: impl Iterator<Item = Due>) {
+            let mut counts = [0; 3];
+            due.for_each(|d| counts[d as usize] += 1);
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while self.turns.state.lock().unwrap().0 != counts {
+                assert!(Instant::now() < deadline, "{counts:?} never waited");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
+    impl Drop for Rig {
+        fn drop(&mut self) {
+            self.readers.iter().for_each(|r| r.stop());
+            for w in self.workers.drain(..) {
+                let _ = w.join();
+            }
+        }
+    }
+
+    /// The walk of `formal/frame-supply/DecodeTurns.tla`: while every worker waits for the one turn, what each reader
+    /// wants moves at random. When the turn comes free the frames go in the order they are due then, and each reader's
+    /// worker decodes the frame wanted then.
+    #[test]
+    fn decode_turns_monkey_goes_by_what_is_wanted_now() {
+        for seed in 1..=60u64 {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut random = |n: u64| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x % n) as usize
+            };
+            let rig = Rig::new(5);
+            let other = rig.other();
+            let busy = rig.turns.take(&other).unwrap();
+            let mut wants = [(0, Due::Coming); 5];
+            for step in 0..30 {
+                let r = if step < 5 { step } else { random(5) };
+                wants[r] = (step, [Due::Now, Due::OnScreen, Due::Coming][random(3)]);
+                rig.want(r, step, wants[r].1);
+                if random(4) == 0 && step >= 5 {
+                    rig.settled(wants.iter().map(|w| w.1));
+                }
+            }
+            rig.settled(wants.iter().map(|w| w.1));
+            drop(busy);
+            let got: Vec<_> = (0..5)
+                .map(|_| rig.picks.recv_timeout(Duration::from_secs(20)).unwrap())
+                .collect();
+            for &(r, frame, urgent) in &got {
+                assert_eq!((frame, urgent), (wants[r].0, wants[r].1 == Due::Now));
+            }
+            let order: Vec<Due> = got.iter().map(|g| wants[g.0].1).collect();
+            assert!(order.is_sorted(), "seed {seed}: {order:?}");
+        }
+    }
+
+    /// A clip closed while its decoder waits for a turn ends at once: the drawing thread joins it.
+    #[test]
+    fn a_closed_clip_does_not_wait_for_its_turn() {
+        let rig = Rig::new(1);
+        let turns = rig.turns.clone();
+        let other = rig.other();
+        let busy = turns.take(&other).unwrap();
+        rig.want(0, 0, Due::Coming);
+        rig.settled([Due::Coming].into_iter());
+        let (done, ended) = channel();
+        std::thread::spawn(move || {
+            drop(rig);
+            let _ = done.send(());
+        });
+        assert!(ended.recv_timeout(Duration::from_secs(20)).is_ok());
+        drop(busy);
     }
 }
