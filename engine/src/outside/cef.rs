@@ -383,10 +383,13 @@ fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
     }
     // waited on only when the queue took it (wgpu 31: no index otherwise)
     if let Some(idx) = want.queue.submit([enc.finish()]) {
-        let _ = want.device.poll(wgpu::PollType::Wait {
-            submission_index: Some(idx),
-            timeout: None,
-        });
+        let _ = crate::gpu::poll(
+            &want.device,
+            wgpu::PollType::Wait {
+                submission_index: Some(idx),
+                timeout: None,
+            },
+        );
     }
 }
 

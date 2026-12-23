@@ -746,7 +746,9 @@ fn run() -> Result<(), String> {
             for line in &list {
                 let (prims, _) = painter.paint(&line.frame);
                 gpu.draw(&prims, &view);
-                gpu::wait(&gpu.device, &gpu.queue, wgpu::PollType::wait_indefinitely())?;
+                check_frame(&gpu, line.n)?;
+                gpu::wait(&gpu.device, &gpu.queue, wgpu::PollType::wait_indefinitely())
+                    .map_err(|e| format!("frame {}: {e}", line.n))?;
                 timed_frames += 1;
             }
         }

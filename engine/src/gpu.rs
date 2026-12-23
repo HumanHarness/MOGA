@@ -868,12 +868,33 @@ impl Renderer {
             .clone()
     }
 
+    /// Draws and submits the frame, or says in `refused_frame` why it could not. What the device refuses meanwhile
+    /// would go to its uncaptured-error handler, which panics unless a host set another: filling a buffer made as the
+    /// device was lost is one such, and it can be lost at any moment. A browser answers only later, so there the
+    /// handler has it.
     fn draw_into(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
+        #[cfg(target_arch = "wasm32")]
+        self.draw_frame(prims, view);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let device = self.device.clone();
+            let drawn = refused_while(&device, || self.draw_frame(prims, view));
+            if let Err(e) = pollster::block_on(drawn) {
+                self.refused_frame = Some(if alive(&self.queue) {
+                    format!("the GPU refused the frame: {e}")
+                } else {
+                    LOST.into()
+                });
+            }
+        }
+    }
+
+    fn draw_frame(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
         // WebGPU compiles the entire reachable OCIO interpreter even when the
         // uniform selects ordinary output. A view change must select a new pipeline.
         let full_output = !cfg!(target_arch = "wasm32") || self.view.is_some();
-        // Hands back the buffers of frames staged for this device that the GPU has read (`media::staging`), and asks
-        // whether the device was lost since the last frame: filling a buffer made on a lost one panics.
+        // hands back the buffers of frames staged for this device that the GPU has read (`media::staging`), and asks
+        // whether the device was lost since the last frame
         if let Err(why) = wait(&self.device, &self.queue, wgpu::PollType::Poll) {
             self.refused_frame = Some(why);
             return;
@@ -955,11 +976,6 @@ impl Renderer {
             *o = Observation::default();
         }
         self.upload(prims);
-        // the pictures' and shaders' own submissions may have been what lost it
-        if !alive(&self.queue) {
-            self.refused_frame = Some(LOST.into());
-            return;
-        }
         // the views (gpu/targets.rs) and the present pass draw in the working space the frame was painted for
         self.working = prims.working;
         let working = prims.working;
@@ -2675,14 +2691,15 @@ impl Renderer {
                 level(&mips, l - 1)
             };
             let to = mips.size().mip_level_size(l, wgpu::TextureDimension::D2);
-            let size = wgpu::util::DeviceExt::create_buffer_init(
-                device,
-                &wgpu::util::BufferInitDescriptor {
-                    label: None,
-                    contents: bytemuck::cast_slice(&[to.width as f32, to.height as f32]),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                },
-            );
+            // filled through the queue: one made mapped panics when the device is lost
+            let px: [f32; 2] = [to.width as f32, to.height as f32];
+            let size = device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: size_of_val(&px) as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.queue.write_buffer(&size, 0, bytemuck::cast_slice(&px));
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &pipeline.get_bind_group_layout(0),
@@ -4506,6 +4523,11 @@ fn alive(queue: &wgpu::Queue) -> bool {
     cfg!(target_arch = "wasm32") || queue.submit(std::iter::empty()).is_some()
 }
 
+/// [`wait`] where there is no queue to ask: on D3D12 a device lost meanwhile is not said.
+pub(crate) fn poll(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
+    no_panic(|| device.poll(how))?.map_err(|e| e.to_string())
+}
+
 /// Waits for the GPU, or takes what it has finished; an error when its device is lost ([`LOST`]), also when it was
 /// lost doing what was waited for.
 pub fn wait(
@@ -4513,7 +4535,7 @@ pub fn wait(
     queue: &wgpu::Queue,
     how: wgpu::PollType,
 ) -> Result<wgpu::PollStatus, String> {
-    let status = no_panic(|| device.poll(how))?.map_err(|e| e.to_string())?;
+    let status = poll(device, how)?;
     if alive(queue) {
         Ok(status)
     } else {
@@ -4532,19 +4554,17 @@ fn no_panic<T>(poll: impl FnOnce() -> T) -> Result<T, String> {
 }
 
 /// A submission the queue took, or why not: since wgpu 31 a submission that could not start (the device lost, a
-/// command buffer invalid) returns no index to wait on.
+/// command buffer invalid) returns no index to wait on. One that went in as the device was found lost has an index, so
+/// the device is asked either way.
 pub fn taken(
     queue: &wgpu::Queue,
     index: Option<wgpu::SubmissionIndex>,
     what: &str,
 ) -> Result<wgpu::SubmissionIndex, String> {
-    index.ok_or_else(|| {
-        if alive(queue) {
-            format!("the GPU did not take {what}")
-        } else {
-            LOST.into()
-        }
-    })
+    if !alive(queue) {
+        return Err(LOST.into());
+    }
+    index.ok_or_else(|| format!("the GPU did not take {what}"))
 }
 
 /// What a device refused while something was made on it ([`Renderer::checked`]): wgpu's own words, the backend's
