@@ -905,6 +905,7 @@ impl Renderer {
         self.mip_pipes.clear();
         self.shader_pipes.clear();
         self.layer_cache.clear();
+        self.programs.forget();
     }
 
     fn draw_frame(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
@@ -923,6 +924,7 @@ impl Renderer {
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
+        self.programs.fit(&self.device, &self.queue);
         // the colour configuration's inputs its pictures are read through: where each program starts in
         // `colour_programs` (kept once, so a program drawn every frame is uploaded the first time only)
         // and the conversions its colour space transforms end in, found the same way

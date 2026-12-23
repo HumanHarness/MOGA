@@ -246,6 +246,25 @@ mod tests {
         let why = read(&mut gpu, &film).unwrap_err();
         assert!(why.starts_with(gpu::REFUSED), "{why}");
         assert!(read(&mut gpu, &film).unwrap() == whole);
+        // nor do the colour programs, which every frame binds
+        let scope = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let broken = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: Default::default(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::empty(),
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        gpu.programs.view = broken.create_view(&Default::default());
+        assert!(pollster::block_on(scope.pop()).is_some());
+        gpu.programs.rebind = true;
+        let why = read(&mut gpu, &film).unwrap_err();
+        assert!(why.starts_with(gpu::REFUSED), "{why}");
+        assert!(read(&mut gpu, &film).unwrap() == whole);
     }
 
     /// wgpu panics in a poll that finds the driver gone, which no test here can bring about: the panic is the error.

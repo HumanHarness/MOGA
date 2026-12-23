@@ -453,9 +453,8 @@ impl FrameCache {
         let pages_late = gpu.outside_stale + gpu.outside_behind;
         gpu.draw(prims, &texture.create_view(&Default::default()));
         // a frame the GPU could not hold was not drawn (`Renderer::refused_frame`): the texture holds an older one,
-        // which is neither shown nor kept; the host says why
+        // which is neither shown nor kept; the host says why. Nor is it drawn into again: it may be what could not be made
         if gpu.refused_frame().is_some() {
-            self.spare = Some(texture);
             return false;
         }
         if let Some(view) = view {
@@ -744,6 +743,40 @@ mod tests {
             hit,
             pollster::block_on(copy.take(&gpu.device, &gpu.queue)).unwrap(),
         )
+    }
+
+    #[test]
+    fn a_texture_that_could_not_be_made_refuses_one_frame_only() {
+        let mut gpu = renderer();
+        let mut painter = crate::Painter::new(false);
+        let mut cache = FrameCache::new(Arc::new(Ledger::new(1 << 20)));
+        let red = frame("#ff0000", None);
+        let (prims, _) = painter.paint(&red);
+        let size = (16, 8, wgpu::TextureFormat::Rgba8Unorm);
+        // as the Studio's device does: an error outside a frame is logged
+        gpu.device.on_uncaptured_error(Arc::new(|_| {}));
+        // one with no usage is refused, and still says its size and format
+        let scope = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        cache.spare = Some(gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: size.2,
+            usage: wgpu::TextureUsages::empty(),
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        }));
+        assert!(pollster::block_on(scope.pop()).is_some());
+        assert!(!cache.fill(&mut gpu, SEVEN, &prims, true, size));
+        assert!(gpu.refused_frame().is_some());
+        assert!(cache.fill(&mut gpu, SEVEN, &prims, true, size));
+        assert_eq!(gpu.refused_frame(), None);
     }
 
     #[test]
