@@ -44,7 +44,7 @@ It fails on two points: the first play skips about 7 frames more, and the second
 
 **Goal.** The native preview keeps a whole frame with `<Html>` pages only when every page answered for exactly that frame, input and file version. Late or failing pages neither stop playback nor get saved as final. This is F1, F2, F7 and part of F24 in `docs/decisions/frame-supply.md`.
 
-**State.** Not on the remote. Commit `3aa35310d` is on the owner's Linux machine; the owner has the location. The earlier `e06b857e3` failed two render tests in the full check, because the web side read the frame number from the wrong channel. The fix is in, and both tests pass when run alone. The full check has not run at this head. There is no pull request.
+**State.** Pushed at `3aa35310df50636f7f52f5b0c127be7abbcaf9c7`, draft https://github.com/HumanHarness/MOGA/pull/2478, based on `fix/2385-cache`. The full pre-push check passed. Nobody has reviewed it.
 
 **What is verified.** At `e06b857e3`, before the last fix: 53 native preview tests pass, 3 skipped, `pages::tests` included; 365 engine tests pass and 3 fail on the author's Mac. All 3 concern fonts, and the checkout there had no front-end dependencies, which probably explains them; the same tests passed on Linux before the last trunk merge. On an earlier commit, several copies of one page shared one browser: a four-card export opened 1 instead of 92 and took 55 ms a frame instead of 172 (one run each).
 
@@ -55,7 +55,7 @@ It fails on two points: the first play skips about 7 frames more, and the second
 3. After stopping, look on disk before filling a frame again. Not written.
 4. A page whose folder hash is not ready within 500 ms is drawn but not kept until the next load. Adding the hash later is not written.
 5. In `moga-gpu --pages`, a request asks once and then waits. A late picture can be lost, and a texture never drawn can be sent back, which may flash empty.
-6. Run `pages::tests` in CI, extend the Sequence model, add a seeded random test, update the docs, measure, open the PR.
+6. Run `pages::tests` in CI, extend the Sequence model, add a seeded random test, update the docs, and measure.
 7. Not started: F14 (the renderer's version in frame names) and the rest of F24 (the export check, dropping frames when a page is seen using the network).
 
 **Traps.**
