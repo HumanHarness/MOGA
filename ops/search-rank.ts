@@ -121,7 +121,7 @@ export async function rank(scope: string, all: Hit[], terms: string[], fieldsOf:
   const whole = await matching(scope, docs, alts);
   const part =
     terms.length && !whole.size
-      ? partly(
+      ? await partly(
           scope,
           docs,
           terms.map((t) => pieces(t).map(alternatives)),

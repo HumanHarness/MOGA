@@ -1220,6 +1220,12 @@ impl Media {
         self.forget_all();
     }
 
+    /// Whether the project has a colour configuration its files may be read through.
+    pub fn has_colour_config(&mut self) -> bool {
+        self.read_project_colours(false);
+        self.inputs.has_config()
+    }
+
     /// What a layer said to be recorded in `id` (its `logPreset`) is drawn from, resolved as a file's own is.
     pub(crate) fn resolve_colour(&mut self, id: &str) -> Option<crate::colour::Source> {
         self.read_project_colours(false);

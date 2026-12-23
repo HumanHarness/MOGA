@@ -222,6 +222,12 @@ fn main() {
         eprintln!("moga-gpu: {e}");
         std::process::exit(1);
     }
+    // `run` has let go of everything it held: the film is closed, the page frames are written and CEF is shut down.
+    // Asked for by ops/engine-run.ts, which then need not wait for CEF's processes to let go of these pipes (#2336)
+    if std::env::var_os("MOGA_DONE").is_some() {
+        println!("moga-gpu: done");
+        eprintln!("moga-gpu: done");
+    }
 }
 
 /// The drawing pool and the window share already set aside by Node (ops/engine-render.ts).
