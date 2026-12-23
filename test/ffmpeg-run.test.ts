@@ -64,7 +64,7 @@ test('a stop kills the process', async () => {
   assert.ok(!alive(pid));
 });
 
-test('a background run is below the Studio, and Windows may not hold it to the efficiency cores', async () => {
+test('a background run is below the Studio, and Windows does not throttle its power', async () => {
   const stop = new AbortController();
   const pidFile = path.join(dir, 'background-pid');
   const run = runFfmpeg(silent, ['-e', `require('node:fs').writeFileSync(process.argv[1], String(process.pid)); ${wait[1]}`, pidFile], {

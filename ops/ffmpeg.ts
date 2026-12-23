@@ -211,11 +211,11 @@ export function placeChildren(place: (pid: number) => void): void {
   placed = place;
 }
 
-/** Hears once why Windows or Node would not take a background run off the efficiency cores (ops/log-store.ts logs it). */
+/** Hears once why Windows or Node would not take a background run off power throttling, or keep it to the performance cores (ops/log-store.ts logs it). */
 export const throttled = { say: (_why: string) => {} };
 let throttleSaid = false; // each child would be refused alike
-/** Puts a background run below the Studio. On Windows that is below normal and on the performance cores:
- * it would wait for seconds in the queue of efficiency cores that other programs keep busy (#2396). */
+/** Puts a background run below the Studio. On Windows that is below normal, off power throttling and on the performance
+ * cores: it would wait for seconds in the queue of efficiency cores that other programs keep busy (#2396). */
 function lower(pid: number): void {
   const { PRIORITY_LOW, PRIORITY_BELOW_NORMAL } = os.constants.priority;
   try {

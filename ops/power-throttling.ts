@@ -43,7 +43,7 @@ function windows(): Kernel {
   return kernel;
 }
 
-/** Lets a process (`pid`, or this one) run on every core whatever its priority. Returns why not, if Windows or Node
+/** Takes a process (`pid`, or this one) off power throttling, whatever its priority. Returns why not, if Windows or Node
  * refuses: its work goes on all the same, as slow as the system makes it. Nothing to do on another system. */
 export function neverThrottled(pid?: number): string | undefined {
   if (process.platform !== 'win32') return;
