@@ -11,7 +11,9 @@ import { registry } from '../ops/registry.ts';
 import { adopt, LiveSync, type Agreed, type MediaMover } from '../ops/live-sync.ts';
 import { projectWorking } from '../ops/project-working.ts';
 import { syncedBytes, syncKind } from '../ops/sync-kinds.ts';
-import { memoryRoom, project, settle } from './live-room.ts';
+import { memoryRoom, project, settle, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const FIXTURE = path.resolve(import.meta.dirname, '../engine/fixture/ocio/mini-v1');
 const COPY = 'media/colour/mini-v1';

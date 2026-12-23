@@ -7,7 +7,9 @@ import { formatFile } from '../core/sync-patch.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import type { Lint } from '../core/chat-rpc.ts';
 import { file, member, ready, until } from './collaboration-member.ts';
-import { memoryRoom } from './live-room.ts';
+import { memoryRoom, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const source = `export default (
   <Composition id="main" width={1280} height={720} fps={30} duration={3}>

@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync } from '../ops/live-sync.ts';
-import { memoryRoom, project, settle, tick, write } from './live-room.ts';
+import { memoryRoom, project, settle, tick, write, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 async function until(cond: () => boolean, ms = 5000) {
   for (const end = Date.now() + ms; !cond() && Date.now() < end;) await tick();
