@@ -85,10 +85,11 @@ export const unmounts: (() => void)[] = [];
 export const stubs: Record<string, Record<string, unknown>> = {
   nsh: { signal, batch, untracked, cleanup: (f: () => void) => void unmounts.push(f) },
   'nsh/i18n': { t: (k: string) => k },
-  scope: { here: () => win, bind: <F>(f: F) => f, perScope, scoped: signal, scopedComputed: computed },
+  scope: { here: () => win, retainForSave: () => () => {}, bind: <F>(f: F) => f, perScope, scoped: signal, scopedComputed: computed },
   api: {
     rpc,
-    base: () => '',
+    rpcAt: (_: string, name: string, input: Record<string, unknown>) => rpc(name, input),
+    base: signal(''),
     server: () => '',
     stillInProject: () =>
       (
