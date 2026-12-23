@@ -648,8 +648,8 @@ fn run() -> Result<(), String> {
         if let Some(c) = &page_counts {
             let c = c.get();
             eprintln!(
-                "moga-gpu: html frames: {} read from disk, {} drawn, {} kept, {} skipped",
-                c.kept, c.drawn, c.written, c.skipped
+                "moga-gpu: html frames: {} read from disk, {} drawn, {} kept, {} skipped, {} of a page not kept",
+                c.kept, c.drawn, c.written, c.skipped, c.live
             );
         }
     };
@@ -1519,7 +1519,14 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                     ..page_request(w)
                 };
                 match cef.frame(&request, &target) {
-                    Ok(Got::Fresh) => baked.push(w.key.clone()),
+                    Ok(Got::Fresh) => match cef.live(&w.src) {
+                        None => baked.push(w.key.clone()),
+                        Some(what) => errors.push(serde_json::json!({
+                            "key": w.key,
+                            "error": format!("its frames are not kept: it {what}"),
+                            "live": what,
+                        })),
+                    },
                     Ok(_) => errors.push(
                         serde_json::json!({ "key": w.key, "error": "not drawn at its frame" }),
                     ),
@@ -1593,6 +1600,7 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                 "height": page.pixels.size().1,
                 "offset": offset,
                 "len": bytes.len() - offset,
+                "live": cef.live(&w.src),
             }));
             page.sent = true;
         }

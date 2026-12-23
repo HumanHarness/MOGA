@@ -55,3 +55,31 @@ test("a page's random values and ids are the same each time it is opened", { tim
   assert.deepEqual(later.random, first.random);
   assert.notDeepEqual(later.ids, first.ids);
 });
+
+test('a page says what it does that its clock does not reach, and an ordinary page nothing', { timeout: 60_000 }, async () => {
+  const page = await browser.newPage();
+  await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: '<body></body>' }));
+  await page.addInitScript(shim);
+  const after = async (what: string) => {
+    await page.goto('https://fixture.invalid/card');
+    return page.evaluate(async (what) => {
+      await (0, eval)(`(async () => { ${what} })()`);
+      return (window as unknown as { __moga: { live(): string | null } }).__moga.live();
+    }, what);
+  };
+  assert.equal(
+    await after(
+      'requestAnimationFrame(() => {}); setTimeout(() => {}, 5); await fetch("/data.json"); await new OfflineAudioContext(1, 128, 48000).startRendering();',
+    ),
+    null,
+  );
+  assert.equal(await after('const c = new OfflineAudioContext(1, 128, 48000); c.currentTime;'), null);
+  assert.match((await after('const w = new Worker("data:text/javascript,"); if (!(w instanceof Worker)) throw 0;'))!, /worker/);
+  assert.match(
+    (await after('class Feed extends EventSource {} const f = new Feed("/feed"); if (!(f instanceof Feed)) throw 0; f.close();'))!,
+    /live connection/,
+  );
+  assert.match((await after('new WebSocket("wss://fixture.invalid/").close();'))!, /live connection/);
+  assert.match((await after('new AudioContext().currentTime;'))!, /audio clock/);
+  await page.close();
+});

@@ -377,14 +377,15 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     anything else in the composition keeps them.
   - **Named by what decides the pixels**: every file in the page's folder (by content; hidden files, `node_modules`
     and `out/` left out), its src, CSS size, scale, frame rate, frame, length, its `param:` values at that frame, the
-    clock shim, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
+    clock shim, the version of CEF, and the mode. A page's files edited name new frames; the old ones are never shown again and age out.
     A page that reads files outside its own folder is not followed there.
   - **An edit reaches a page that is open** (#2550). A browser kept open shows the files it was opened from, so when a
     page's files are others than it was opened with, it is closed and the next frame opens it again. The files are looked at again once a
     frame is drawn: one drawn while they changed is not kept, as nobody can say which files it shows.
   - **A preview takes an export's frame** of the same size (the same frame, waited for), never the other way round:
     a page may draw less in a preview (`moga.mode`).
-  - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a preview's late frames (only
+  - **Not kept**: pages on the web (an http(s) src: they change without MOGA knowing); a page seen loading from the web, or doing
+    what its clock does not reach ([frame-supply.md](frame-supply.md#pages)); a preview's late frames (only
     the frame asked for, `Got::Fresh`); a run of `--unexact`, which draws each frame twice to compare them.
   - **Where**: `out/baked/pages/<XXH3-128>.rgba.z`, MOG2 (`engine/src/baked.rs`), written off the drawing thread and
     renamed into place. At most 1 GiB (`PAGE_FRAME_BUDGET`, ops/disk-budget.ts), beside the rest of out/baked/;

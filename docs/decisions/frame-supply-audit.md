@@ -186,6 +186,8 @@ gives them.
 
 ### F14. A page frame's name leaves out the page renderer
 
+- **Closed in part**: the version of CEF is in the name (`RENDERER`, held to engine/Cargo.toml by a test). Open: a file
+  the page reads from elsewhere in the project.
 - Evidence (direct): `engine/src/outside/mod.rs:103-128` hashes a frame version, the shim's text, the folder's
   hash, the src, the CSS size, the scale, the rate, the frame, the length, the parameters and export or preview.
   It has no version of the page renderer (CEF), and (survey) the folder hash covers the page's own folder only.
@@ -195,8 +197,9 @@ gives them.
 
 ### F24. A local page that is not exact is kept
 
-- **First part closed**: the shim seeds `crypto.getRandomValues` and `crypto.randomUUID` too. Open: a page that leaves
-  the project or starts real-time work is still kept.
+- **Closed**: the shim seeds `crypto.getRandomValues` and `crypto.randomUUID` too, and a page seen loading from the
+  web or starting real-time work is not kept (`OutsideRenderer::live`, `__moga.live()`). Open, as the standing check:
+  drawing one kept frame in many again and comparing.
 - Evidence (direct): `outside::kept` (`engine/src/outside/mod.rs:94-96`) refuses only an `http(s)` src. A page in
   the project that loads from the network, starts a worker or opens a socket when it runs is kept like any other.
   The lint sees it in the page's text (`html/network`, a warning; `html/clock`, for review;

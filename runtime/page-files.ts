@@ -79,6 +79,15 @@ export function webAddress(u: URL, own: string[]): boolean {
   return host.includes('.') && !/\.(localhost|local|internal|intranet|lan|home|corp|home\.arpa|test|invalid)$/.test(host);
 }
 
+/** Whether what is at this address never changes: a published version of a package, at a host that never changes one.
+ * The page's own files name it, so their hash says what it is. The same rule as `fixed_address` in
+ * engine/src/outside/mod.rs (engine/fixture/outside/addresses.json holds both to it). */
+export function fixedAddress(at: string): boolean {
+  const version = String.raw`\d+\.\d+\.\d+(?:[-+][^/?#]*)?(?=[/?#]|$)`;
+  const name = String.raw`(?:@[^/?#]+/)?[^/@?#]+@`;
+  return new RegExp(`^https://(?:(?:cdn\\.jsdelivr\\.net/npm|unpkg\\.com)/${name}|cdnjs\\.cloudflare\\.com/ajax/libs/[^/?#]+/)${version}`).test(at);
+}
+
 export type PageReader = {
   /** A file of the project, by its path in it. */
   read(path: string): Promise<Response>;
@@ -97,6 +106,8 @@ type Got = { blob: Blob; type: string; url: URL } | null;
 export function pageFiles(o: PageReader) {
   const web = o.web ?? fetch;
   const got = new Map<string, Promise<Got>>();
+  /** The first file read from an address where another may be the next time. */
+  let loads: string | undefined;
   let bytes = 0,
     webFiles = 0,
     asks = 0;
@@ -106,6 +117,7 @@ export function pageFiles(o: PageReader) {
 
   const fromWeb = async (u: URL): Promise<Got> => {
     if (!webAddress(u, o.own)) throw new Error(`${u.href}: a page's files come from its project or from a public https address`);
+    if (!fixedAddress(u.href)) loads ??= u.href.slice(0, 200);
     if (++webFiles > LIMITS.webFiles) throw new Error(`the page names over ${LIMITS.webFiles} files on the web`);
     const over = AbortSignal.timeout(LIMITS.webMs);
     const signal = o.signal ? AbortSignal.any([o.signal, over]) : over;
@@ -165,6 +177,8 @@ export function pageFiles(o: PageReader) {
   };
   return {
     file,
+    /** What was read that its address does not hold to one content, if anything. */
+    live: () => loads && `loads ${loads}`,
     /** A project file the page asks for while it runs; null when there is none it may have. */
     async later(at: string): Promise<Blob | null> {
       if (++asks > LIMITS.asks || !at.startsWith(PROJECT)) return null;

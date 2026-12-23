@@ -144,7 +144,7 @@ export async function serveEngine(
     const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + n))) as {
       error?: string;
       waiting?: string;
-      pages?: { key: string; frame: number; width: number; height: number; offset: number; len: number }[];
+      pages?: { key: string; frame: number; width: number; height: number; offset: number; len: number; live?: string | null }[];
       errors?: { key: string; error: string }[];
     };
     if (head.error) throw new Error(head.error);
@@ -157,6 +157,7 @@ export async function serveEngine(
     stats.asks++;
     stats.fetchMs += fetched - began;
     stats.bytes += bytes.length;
+    for (const p of head.pages ?? []) pageLive(p.key.split('#')[0]!, p.live);
     for (const p of head.pages ?? [])
       await ask({ op: 'outside', key: p.key, frame: p.frame, width: p.width, height: p.height }, bytes.slice(p.offset, p.offset + p.len));
     stats.handMs += performance.now() - fetched;
@@ -192,7 +193,9 @@ export async function serveEngine(
         if (signal?.aborted || epoch !== pageEpoch) return [];
         pageWithout(w.src, d.missing);
         // a frame without a file is not kept: read back, it would say nothing of it
-        if (!got.errors.length && !d.missing) kept?.keep(w, d.bitmap, d.folder);
+        pageLive(w.src, d.live);
+        // nor is one its page may draw otherwise the next time
+        if (!got.errors.length && !d.missing && !d.live) kept?.keep(w, d.bitmap, d.folder);
         const run = queue.then(() => {
           if (!signal?.aborted && epoch === pageEpoch) {
             engine.handPage(d.key, d.frame, d.bitmap);
@@ -227,6 +230,7 @@ export async function serveEngine(
         if (e.error !== unfinished && e.error !== letGo) console.warn(`moga: html bake ${w.src}: ${e.error}`);
         if (!signal.aborted && e.error === unsupported) kept!.refuse(w);
       }
+      if (d && !signal.aborted) pageLive(w.src, d.live);
       try {
         if (
           signal.aborted ||
@@ -234,6 +238,7 @@ export async function serveEngine(
           got.errors.length ||
           got.drawn.length !== 1 ||
           d.missing ||
+          d.live ||
           d.key !== w.key ||
           d.frame !== w.frame ||
           d.bitmap.width !== w.width ||
@@ -248,15 +253,18 @@ export async function serveEngine(
     const res = await fetch(pagesUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pages: [w], bake: true }) });
     const buf = new Uint8Array(await res.arrayBuffer());
     const n = new DataView(buf.buffer).getUint32(0, true);
-    const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + n))) as { baked?: string[]; errors?: { error: string }[] };
-    for (const e of head.errors ?? []) console.warn(`moga: html bake ${w.src}: ${e.error}`);
+    const head = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + n))) as { baked?: string[]; errors?: { error: string; live?: string }[] };
+    for (const e of head.errors ?? []) {
+      if (e.live) pageLive(w.src, e.live);
+      else console.warn(`moga: html bake ${w.src}: ${e.error}`);
+    }
     return !!head.baked?.length;
   };
   // pages drawn here or by the page server: each baked whole while the preview rests (runtime/engine-page-bake.ts)
   const pageBake = kept
     ? pageBaker({
         ask,
-        frames: kept,
+        frames: { ...kept, refuses: (src: string) => unkept.has(src) || kept.refuses(src) },
         bake: bakeOne,
         preview: opts.pages === 'canvas',
         scale: () => scale,
@@ -280,14 +288,20 @@ export async function serveEngine(
     failedSaid.add(src + '\n' + error);
     emit({ moga: 'unplayable', src, error, html: true, failed: true });
   };
-  /** Pages drawn without a file they name, until their files change: no frame showing one is kept, whole or its own,
-   * so the next opening of the composition draws it and says so again. */
-  const lacking = new Set<string>();
+  /** Pages no frame of which is kept, whole or its own, until their files change: one drawn without a file it names, so
+   * the next opening of the composition draws it and says so again, and one that does what its clock does not reach
+   * (docs/decisions/frame-supply.md#pages), so what it draws may be another picture the next time. */
+  const unkept = new Set<string>();
+  const pageLive = (src: string, what: string | null | undefined) => {
+    if (!what || unkept.has(src)) return;
+    unkept.add(src);
+    console.warn(`moga: html ${src}: ${what}, so its frames are not kept and each is drawn when it is shown`);
+  };
   /** A page drawn without files it names: said once while its composition is open, all of them together (the Studio
    * shows one notice at a time), and again with those it asks for later. */
   const pageWithout = (src: string, missing: string[] | undefined) => {
     if (!missing?.length) return;
-    lacking.add(src);
+    unkept.add(src);
     const fresh = missing.filter((file) => !failedSaid.has(`${src}\nwithout ${file}`));
     if (!fresh.length) return;
     for (const file of fresh) failedSaid.add(`${src}\nwithout ${file}`);
@@ -499,8 +513,8 @@ export async function serveEngine(
   // the preview's own bake (runtime/engine-bake.ts): what it cannot play in time is baked while it rests
   const whole = kept && {
     ...kept,
-    refuses: (src: string) => lacking.has(src) || kept.refuses(src),
-    same: async (pages: Record<string, string>) => !Object.keys(pages).some((src) => lacking.has(src)) && kept.same(pages),
+    refuses: (src: string) => unkept.has(src) || kept.refuses(src),
+    same: async (pages: Record<string, string>) => !Object.keys(pages).some((src) => unkept.has(src)) && kept.same(pages),
   };
   const bake =
     target && !opts.opfs && !opts.files
@@ -513,7 +527,7 @@ export async function serveEngine(
     pageEpoch++;
     fromDisk = [];
     tries = 0;
-    lacking.clear();
+    unkept.clear();
     bake?.renew();
     pageBake?.forget();
     if (market || playingNow) return;
@@ -628,7 +642,7 @@ export async function serveEngine(
           // read back (a still, an export), each load is a work of its own, which says all it lacks
           if (!target || req.entry !== entry) failedSaid.clear();
           entry = req.entry;
-          lacking.clear();
+          unkept.clear();
         }
         lastAt = null;
         bake?.forget();

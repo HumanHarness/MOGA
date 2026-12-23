@@ -43,6 +43,43 @@
       const hex = Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
       return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
     };
+  // what the page does that no clock of ours reaches, once it does it: its frames may be others the next time, so none is
+  // kept (docs/decisions/frame-supply.md#pages). Read as `__moga.live()`, and logged for the CEF renderer
+  let alive = null;
+  const live = (what) => {
+    if (alive) return;
+    alive = what;
+    console.debug('moga:live ' + what);
+  };
+  const lives = (what, names) => {
+    for (const name of names)
+      if (typeof window[name] === 'function')
+        window[name] = new Proxy(window[name], {
+          construct(made, args, by) {
+            live(what);
+            return Reflect.construct(made, args, by);
+          },
+        });
+  };
+  lives('starts a worker', ['Worker', 'SharedWorker']);
+  lives('opens a live connection', ['WebSocket', 'EventSource', 'RTCPeerConnection', 'WebTransport']);
+  if (window.MediaDevices?.prototype.getUserMedia) {
+    const asks = MediaDevices.prototype.getUserMedia;
+    MediaDevices.prototype.getUserMedia = function (...a) {
+      live('reads a camera or a microphone');
+      return asks.apply(this, a);
+    };
+  }
+  const audio = window.BaseAudioContext && Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'currentTime');
+  if (audio)
+    Object.defineProperty(BaseAudioContext.prototype, 'currentTime', {
+      ...audio,
+      get() {
+        // an OfflineAudioContext's time is that of what it renders
+        if (this instanceof AudioContext) live('reads the audio clock');
+        return audio.get.call(this);
+      },
+    });
   const realRAF = window.requestAnimationFrame.bind(window);
   const realTimeout = window.setTimeout.bind(window);
   performance.now = () => now;
@@ -310,6 +347,7 @@
     // what the marker shows: the frame shown plus one, 0 while loading or working, FAILED or LATE (a page drawn by
     // HTML-in-Canvas reads it here rather than from its pixels)
     shown: () => (ready ? shown : 0),
+    live: () => alive,
   };
   // a frame a promise finished is shown for one tick before a newer one starts, so a page slower than the frames asked
   // of it still shows each it finishes

@@ -538,6 +538,87 @@ fn a_page_edited_while_open_is_drawn_from_its_new_files() {
     let _ = std::fs::remove_dir_all(&project);
 }
 
+/// Pages that do what their clock does not reach, each in its own way, beside one that does not: only the last is baked
+/// and on disk, and the others say why.
+#[test]
+#[ignore = "needs CEF"]
+fn a_page_that_loads_from_the_web_or_starts_real_time_work_is_not_kept() {
+    use std::io::{BufRead, Write};
+    use std::process::Stdio;
+    let project = scratch("live");
+    // a server of the test's own, for the page that reads from one
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
+            while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+            let _ = (&stream).write_all(
+                b"HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+            );
+        }
+    });
+    let pages = [
+        (
+            "web",
+            format!("fetch('http://127.0.0.1:{port}/data')"),
+            Some("loads http://127.0.0.1"),
+        ),
+        (
+            "worker",
+            "new Worker('data:text/javascript,')".to_owned(),
+            Some("worker"),
+        ),
+        ("still", "requestAnimationFrame(() => {})".to_owned(), None),
+    ];
+    for (name, script, _) in &pages {
+        std::fs::create_dir_all(project.join(name)).unwrap();
+        let html = format!(
+            "<!doctype html><style>html{{background:#336699}}</style><body><script>{script}</script></body>"
+        );
+        std::fs::write(project.join(name).join("index.html"), html).unwrap();
+    }
+    let kept = project.join("out/baked/pages");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .arg("--pages")
+        .arg(&project)
+        .arg("--page-cache")
+        .arg(&kept)
+        .current_dir(&project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("moga-gpu --pages runs");
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    for (name, _, why) in &pages {
+        let src = format!("{name}/index.html");
+        // more than one frame: what is seen a moment after the first was drawn takes that one away too
+        let mut last = serde_json::Value::Null;
+        for frame in 0..4 {
+            let ask = serde_json::json!({ "bake": true, "pages": [{
+                "key": format!("{src}#0"), "src": src, "t": f64::from(frame) / 30.0, "frame": frame, "fps": 30.0,
+                "css": [80, 40], "scale": 1.0, "width": 80, "height": 40, "params": [], "duration": 2.0, "owed": true,
+            }]});
+            stdin.write_all(&framed(&ask, &[])).unwrap();
+            stdin.flush().unwrap();
+            last = read_framed(&mut stdout).expect("an answer").0;
+        }
+        let on_disk = std::fs::read_dir(&kept).unwrap().count();
+        match why {
+            Some(why) => {
+                let said = last["errors"][0]["live"].as_str().unwrap_or_default();
+                assert!(said.contains(why), "{name}: {last}");
+                assert_eq!(on_disk, 0, "{name}");
+            }
+            None => assert_eq!((last["baked"].as_array().unwrap().len(), on_disk), (1, 4)),
+        }
+    }
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&project);
+}
+
 /// Frames kept (`--page-cache`, engine/src/outside/cache.rs): a second export of the same film draws no page and gives
 /// the same bytes; the page's files edited, it draws them all again.
 #[test]

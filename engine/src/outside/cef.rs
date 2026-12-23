@@ -242,6 +242,8 @@ struct PageState {
     done: bool,
     /// the last `moga:` message the page logged (why a frame failed)
     said: Option<String>,
+    /// what it was seen doing that its clock does not reach ([`OutsideRenderer::live`])
+    live: Option<String>,
     /// whether the page has `window.seek` (it says so once it is ready): it goes back in time without a reload
     seeks: bool,
     /// the marker of the picture last copied into the engine's texture
@@ -694,7 +696,17 @@ wrap_resource_request_handler! {
     struct Fetches { _x: (), }
     impl ResourceRequestHandler {
         // every load goes ahead: the trait's default answer is RV_CANCEL (0), which would cancel the page itself
-        fn on_before_resource_load(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut cef::Request>, _callback: Option<&mut Callback>) -> ReturnValue {
+        fn on_before_resource_load(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut cef::Request>, _callback: Option<&mut Callback>) -> ReturnValue {
+            if let (Some(b), Some(request)) = (browser, request) {
+                let url = CefString::from(&request.url()).to_string();
+                let web = ["http://", "https://", "ws://", "wss://"].iter().any(|s| url.starts_with(s));
+                if web && !super::fixed_address(&url) {
+                    let url: String = url.chars().take(200).collect();
+                    // on CEF's IO thread, as below
+                    let mut task = SeenLive::new(b.identifier(), format!("loads {url}"));
+                    post_task(ThreadId::UI, Some(&mut task));
+                }
+            }
             ReturnValue::CONTINUE
         }
         // A file a page asks for (a module, a picture, a stylesheet, a fetch) that does not come is a failure of the
@@ -737,6 +749,24 @@ wrap_task! {
     }
 }
 
+wrap_task! {
+    struct SeenLive { id: i32, what: String, }
+    impl Task {
+        fn execute(&self) {
+            seen_live(self.id, &self.what);
+        }
+    }
+}
+
+/// The first thing seen stays: it is what the person is told.
+fn seen_live(id: i32, what: &str) {
+    PAGES.with_borrow_mut(|p| {
+        if let Some(s) = p.get_mut(&id) {
+            s.live.get_or_insert_with(|| what.to_owned());
+        }
+    });
+}
+
 wrap_request_handler! {
     struct Requests { fetches: ResourceRequestHandler, }
     impl RequestHandler {
@@ -754,6 +784,10 @@ wrap_display_handler! {
             let m = m.to_string();
             if m == "moga:seeks" {
                 PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.seeks = true; });
+                return 1;
+            }
+            if let Some(what) = m.strip_prefix("moga:live ") {
+                seen_live(b.identifier(), what);
                 return 1;
             }
             if let Some(m) = m.strip_prefix("moga: ") {
@@ -1433,6 +1467,14 @@ impl OutsideRenderer for Cef {
         for key in idle {
             self.close(&key);
         }
+    }
+
+    fn live(&self, src: &str) -> Option<String> {
+        PAGES.with_borrow(|p| {
+            (self.pages.iter())
+                .filter(|((of, ..), _)| of == src)
+                .find_map(|(_, page)| p.get(&page.id)?.live.clone())
+        })
     }
 
     fn edited(&mut self, src: &str) {
