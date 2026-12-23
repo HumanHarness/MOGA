@@ -682,13 +682,13 @@ _Avoid_: budget (one account's size), pool (one account's form), scheduler
 How urgently a piece of work needs what it takes: `now`, `ahead`, `asked`, `later` or `upkeep`. A higher class may make a lower one give back, never the other way round ([decision](docs/decisions/resources.md#classes)).
 _Avoid_: priority number, QoS (the system's own setting)
 
-**Broker** (总管进程):
-The one process on a device that lends memory, and later cores, decoder places and the disk sweep, to every MOGA process; it only lends and runs no operation. Proposed in `docs/decisions/frame-supply.md#broker`.
+**Broker** (资源总管):
+The one part of MOGA on a device that lends memory, and later cores, decoder places and the disk sweep, to every MOGA process; it runs in the shared serve on a thread of its own, only lends and runs no operation. Proposed in `docs/decisions/frame-supply.md#broker`.
 _Avoid_: daemon, service (nobody installs or starts it), scheduler, manager
 
 **Shared serve** (共用服务):
 The one `moga serve` on a device that runs every local agent's operations, renders and sync; `moga mcp` only forwards to it. Proposed in `docs/decisions/shared-serve.md`.
-_Avoid_: backend, host process; broker (that one only lends)
+_Avoid_: backend, host process; broker (the part of it that only lends)
 
 **Outside change** (外部修改):
 A change to a project's files that no MOGA operation made and no agent said was its own: recorded with no author guessed.

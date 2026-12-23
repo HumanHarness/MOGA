@@ -15,7 +15,7 @@ const rate = { num: 10, den: 1 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** An engine and a server in memory: frames are keyed by their number, read back as one byte, "encoded" as is. */
-function world(files = new Map<string, Uint8Array>()) {
+function world(files = new Map<string, Uint8Array>(), owed = false) {
   const asked: string[] = [];
   const shown: number[] = [];
   const ask = async (req: Ask, bytes?: Uint8Array): Promise<Answered> => {
@@ -30,7 +30,7 @@ function world(files = new Map<string, Uint8Array>()) {
     return { answer: {} };
   };
   const exactly = async (req: Ask): Promise<Answered> => ({
-    answer: { width: 2, height: 1 },
+    answer: { width: 2, height: 1, pages: [{ owed }] },
     bytes: new Uint8Array([(req.at as { frame: number }).frame, 0, 0, 0, 0, 0, 0, 0]),
   });
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
@@ -196,4 +196,183 @@ test('another process can grow a frame before its watch event reaches the next P
   assert.equal(fs.readFileSync(file('a'), 'utf8'), 'abc1234567890');
   assert.equal(fs.readFileSync(file('b'), 'utf8'), 'x');
   assert.equal(within(out, 'pages', limit * 2, cacheTotal(out) + limit * 2), limit * 2 - 14);
+});
+
+test('a readback with an owed page never fills the composition cache, even when bytes arrived', async () => {
+  const { files, b, asked } = world(new Map(), true);
+  for (let f = 0; f < 10; f++) b.played(f, rate, 0, true);
+  b.rest(0, rate);
+  await sleep(900);
+  assert.ok(asked.includes('key'));
+  assert.ok(!asked.includes('encode'));
+  assert.equal(files.size, 0);
+  assert.equal(await b.show({ frame: 0, rate }), false);
+  b.stop();
+});
+
+test('a stopped or replaced preview cannot show a late file, and the next playback still hits', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+  });
+  const at = { frame: 0, rate: { num: 1, den: 1 } };
+  for (const cancel of ['stop', 'forget'] as const) {
+    let resume!: () => void, started!: () => void;
+    const gate = new Promise<void>((r) => {
+      resume = r;
+    });
+    const pending = new Promise<void>((r) => {
+      started = r;
+    });
+    let reads = 0,
+      shows = 0;
+    globalThis.fetch = async (u) => {
+      if (String(u).includes('stamp')) return Response.json({ stamp: 's' });
+      if (++reads === 2) {
+        started();
+        await gate;
+      }
+      return new Response(new Uint8Array([1]));
+    };
+    const b = baker(
+      async (q) => {
+        if (q.op === 'meta') return { answer: { width: 1, height: 1 } };
+        if (q.op === 'key') return { answer: { key: 'a'.repeat(32) } };
+        if (q.op === 'show') shows++;
+        return { answer: {} };
+      },
+      async () => {
+        throw Error('unexpected capture');
+      },
+      'http://localhost/',
+      'web-preview-v1:',
+    );
+    const warm = async () => {
+      b.played(0, at.rate, 1, true);
+      b.rest(0, at.rate);
+      await sleep(900);
+    };
+    await warm();
+    assert.equal(await b.show(at), true);
+    const late = b.show(at);
+    await pending;
+    b[cancel]();
+    resume();
+    assert.equal(await late, false);
+    assert.equal(shows, 1);
+    if (cancel === 'forget') await warm();
+    assert.equal(await b.show(at), true);
+    assert.equal(shows, 2);
+    b.forget();
+  }
+});
+
+test('a GET-like 200 carrying previous bytes cannot acknowledge a write', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+  });
+  const { b } = world();
+  const read = globalThis.fetch;
+  let attempts = 0;
+  globalThis.fetch = async (u, init) => {
+    if (init?.method !== 'PUT') return read(u, init);
+    attempts++;
+    return new Response(new Uint8Array([9]), { status: 200 });
+  };
+  b.played(0, rate, 10, true);
+  b.rest(0, rate);
+  await sleep(900);
+  assert.equal(attempts, 1);
+  assert.equal(await b.show({ frame: 0, rate }), false);
+  b.forget();
+});
+
+/** A preview whose bake is stopped inside `hold` (a keep, or the read of a frame kept before) while the document
+ * changes, and then goes on. What the engine draws is the picture's first byte. */
+async function changedDuring(hold: 'PUT' | 'GET', kept = new Map<string, Uint8Array>()) {
+  const w = world(kept);
+  const real = globalThis.fetch;
+  let go!: () => void, reached!: () => void;
+  const gate = new Promise<void>((r) => (go = r));
+  const there = new Promise<void>((r) => (reached = r));
+  let first = true;
+  globalThis.fetch = async (u, init) => {
+    const res = await real(u, init);
+    if (first && String(u).includes('/baked/engine/') && (init?.method ?? 'GET') === hold && res.ok) {
+      first = false;
+      reached();
+      await gate;
+    }
+    return res;
+  };
+  w.b.played(0, rate, 9, true);
+  w.b.rest(0, rate);
+  await there;
+  w.b.forget();
+  go();
+  await sleep(50);
+  return w;
+}
+
+test('a frame kept as the document changed is never shown for the new one (F6)', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+  });
+  const { b, files, shown } = await changedDuring('PUT');
+  // the old picture stays under its own key, taken before it was drawn; the new document has baked nothing yet
+  assert.deepEqual([...files.keys()], [`${'0'.repeat(32)}.rgba.z`]);
+  assert.equal(await b.show({ frame: 0, rate }), false);
+  assert.deepEqual(shown, []);
+  b.forget();
+});
+
+test('a frame found kept as the document changed is never shown for the new one (F6)', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+  });
+  const { b, shown } = await changedDuring('GET', new Map([[`${'0'.repeat(32)}.rgba.z`, new Uint8Array([7, 0])]]));
+  assert.equal(await b.show({ frame: 0, rate }), false);
+  assert.deepEqual(shown, []);
+  b.forget();
+});
+
+test('a frame read back or packed as the document changed is not kept (F6)', async (t) => {
+  const prior = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = prior;
+  });
+  for (const during of ['pixels', 'encode'] as const) {
+    const { files } = world();
+    let puts = 0;
+    const real = globalThis.fetch;
+    globalThis.fetch = (u, init) => {
+      if (init?.method === 'PUT') puts++;
+      return real(u, init);
+    };
+    let changed = false;
+    const change = () => {
+      changed = true;
+      b.forget();
+    };
+    const b = baker(
+      async (q, bytes) => {
+        if (q.op === 'meta') return { answer: { width: 2, height: 1 } };
+        if (q.op === 'key') return { answer: { key: 'a'.repeat(32) } };
+        if (q.op === 'encode' && during === 'encode') change();
+        return { answer: {}, bytes };
+      },
+      async () => {
+        if (during === 'pixels') change();
+        return { answer: { width: 2, height: 1, pages: [] }, bytes: new Uint8Array(8) };
+      },
+      'http://stage/',
+    );
+    b.played(0, rate, 9, true);
+    b.rest(0, rate);
+    await sleep(700);
+    assert.deepEqual([changed, puts, files.size], [true, 0, 0], during);
+  }
 });
