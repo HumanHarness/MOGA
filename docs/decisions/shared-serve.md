@@ -6,8 +6,8 @@ Status: **proposed** (2026-12-22). Nothing here is built, and no product code is
 changed without MOGA. What is still a person's to choose is in [§10](#decisions).
 
 Beside it: the broker ([frame-supply.md](./frame-supply.md#broker)) lends the device's resources and runs nothing;
-the shared `moga serve` runs operations, renders and the sync, and is one of the broker's clients. They are two
-processes so that the account outlives a `moga serve` that dies. The room a cloud project syncs through is
+the shared `moga serve` runs operations, renders and the sync. The broker runs inside the serve on a thread of its
+own, and the rest of the serve is one of its clients (settled 2026-12-23, [why](./frame-supply.md#broker-where)). The room a cloud project syncs through is
 [sync.md](./sync.md); the Hub's remote MCP server is not part of this.
 
 ## 1. Today
@@ -139,7 +139,8 @@ Nothing checks this paragraph: it is a product behaviour, to be tested on the ap
 | (b) stays until the person signs out  | no start to wait for; a room is never left     | a process nobody asked for, holding a renderer's memory                                  |
 | (c) leaves with its last connection   | simplest                                       | an agent that makes a call a minute starts it every minute; a room is left between calls |
 
-**Settled 2026-12-22: (a)**, in two cases, both with no connection, no job running and nothing unsent to a room:
+**Settled 2026-12-22: (a)**, in two cases, both with no connection, no job running and nothing unsent to a room (a
+connection to the [broker](./frame-supply.md#broker) counts, unless it is of a process the serve started itself):
 
 - **The app quits and nothing else uses the serve: it leaves at once.** This is a person using the desktop app
   alone: the app's quit is a message to the serve, the serve looks whether it is idle, and it is. Nothing is left
@@ -656,8 +657,8 @@ implementation; it is specified by the acceptance list of #2410 and **was not wr
 
 <a id="steps"></a>
 
-After the broker ([frame-supply.md](./frame-supply.md) step 4a, #2102) and after this is reviewed. Each step
-leaves the product working.
+Step 3 comes before the broker ([frame-supply.md](./frame-supply.md) step 4a, #2102), which runs in the serve and
+needs one that is found and is nobody's child; steps 4 and 5 come after it. Each step leaves the product working.
 
 | Step | What                                                                                                                                                                                                                                                   | Closes                     |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |

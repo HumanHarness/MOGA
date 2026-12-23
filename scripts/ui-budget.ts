@@ -19,7 +19,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { boxOf, heldDrag } from './ui-perf/model.ts';
 import { judge, machine, type Machine } from './ui-perf/machine.ts';
-import { REPO, UI_PERF, frameGaps, launch, openStudio, rssPeak, serve, serveDesktop, serverRss, watchPerf, type Engine } from './ui-perf/studio.ts';
+import { openedInTsx } from './ui-perf/opened.ts';
+import {
+  REPO,
+  UI_PERF,
+  conversionLog,
+  frameGaps,
+  launch,
+  openStudio,
+  rssPeak,
+  serve,
+  serveDesktop,
+  serverRss,
+  watchPerf,
+  type Engine,
+} from './ui-perf/studio.ts';
 
 const arg = (k: string, d: string) => {
   const i = process.argv.indexOf(k);
@@ -97,18 +111,22 @@ try {
   const gaps = await frameGaps(page);
   const mem = () => s.sample();
 
-  // pick: in JSON the sample opens on a chapter card, whose title is drawn here
+  // the sample opens on the film its chapter cards are nested in, in TSX, drawn by the engine's page
+  const film = await openedInTsx({
+    testIDs: () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-testid^="tab-"]')].map((e) => e.dataset.testid!)),
+    why: () => conversionLog(s),
+  });
+  console.log(`opened on ${film}`);
+
   const frame = await boxOf(page, 'stage-frame');
   if (!frame) throw new Error('no preview on screen');
-  let at = { x: 0.6, y: 0.45 };
-  const engineFrame = (frame?: number) =>
+  const engineFrame = (frame: number) =>
     s.stage()?.evaluate(async (frame) => {
       // the engine's page draws into its canvas: the frame drawn again and read at once (a WebGPU canvas keeps its
       // picture only until the task ends), a small copy of it, and where its ground is not
       const c = document.getElementById('stage');
       const w = window as unknown as { MOGA?: { drawn?: unknown }; renderFrameIndex?: (n: number) => Promise<void> };
-      if (!(c instanceof HTMLCanvasElement) || !w.MOGA?.drawn) return null;
-      if (frame === undefined) return [];
+      if (!(c instanceof HTMLCanvasElement) || !w.MOGA?.drawn) return [];
       await w.renderFrameIndex!(frame);
       const W = 96,
         H = Math.round((96 * c.height) / c.width);
@@ -132,21 +150,18 @@ try {
         }
       return marks;
     }, frame);
-  const opensOnPromo = !!(await engineFrame());
-  if (opensOnPromo) {
-    // opened as TSX, drawn by the engine's page, the sample opens on the promo its chapter cards are nested in, whose
-    // first frame is empty: the pick presses what the frame at 2 s draws nearest that point
-    // the clock takes a time typed over the one it shows (it counts time unless asked for frames)
-    await page.locator('[data-testid="clock"]').first().click();
-    await page.keyboard.press('ControlOrMeta+A');
-    await page.keyboard.type('0:02');
-    await page.keyboard.press('Enter');
-    await page.waitForTimeout(1000);
-    const marks = (await engineFrame(60)) ?? [];
-    const near = marks.toSorted((a, b) => Math.hypot(a[0] - at.x, a[1] - at.y) - Math.hypot(b[0] - at.x, b[1] - at.y))[0];
-    if (!near) throw new Error('the engine page drew nothing at 2 s');
-    at = { x: near[0], y: near[1] };
-  }
+  // the film's first frame is empty: the pick presses what the frame at 2 s draws nearest this point
+  const aim = { x: 0.6, y: 0.45 };
+  // the clock takes a time typed over the one it shows (it counts time unless asked for frames)
+  await page.locator('[data-testid="clock"]').first().click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('0:02');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1000);
+  const marks = (await engineFrame(60)) ?? [];
+  const near = marks.toSorted((a, b) => Math.hypot(a[0] - aim.x, a[1] - aim.y) - Math.hypot(b[0] - aim.x, b[1] - aim.y))[0];
+  if (!near) throw new Error('the engine page drew nothing at 2 s');
+  const at = { x: near[0], y: near[1] };
   s.takeOps();
   const p0 = Date.now();
   await page.mouse.click(frame.x + frame.width * at.x, frame.y + frame.height * at.y);
@@ -234,13 +249,9 @@ try {
   if (!from) throw new Error('no start chip on the feedback toolbar');
   await held('drag-start', { x: from.x + from.width / 2, y: from.y + from.height / 2 }, 4);
 
-  // MOGA 宣传片, the 94 s film the chapter card is used in: scrubbed, then played (opened as TSX, the sample opens on it)
+  // MOGA 宣传片, the 94 s film the sample opens on: scrubbed, then played
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  if (!opensOnPromo) {
-    await page.locator('[data-testid="used-in"]').first().click({ timeout: 5000 });
-    await page.waitForTimeout(4000);
-  }
   const bar = await boxOf(page, 'playbar');
   if (!bar) throw new Error('no play bar');
   await held('scrub', { x: bar.x + bar.width * 0.2, y: bar.y + bar.height / 2 }, Math.max(2, Math.round((bar.width * 0.6) / Math.round((DRAG * 1000) / 300))));

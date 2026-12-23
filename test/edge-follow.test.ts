@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { edgeFollowController } from '../studio/features/edge-follow-state.ts';
-import { rng } from './live-room.ts';
+import { rng, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const release = { key: 'r', code: 'KeyR' };
 function windowState() {
