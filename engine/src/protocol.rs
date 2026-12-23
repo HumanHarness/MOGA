@@ -58,6 +58,8 @@
 //!                                              interpretation's id (colour::camera, such as "slog3-sgamut3cine"),
 //!                                              "ocio:" and a space of the project's colour configuration, or null to
 //!                                              go by its tags again; its frames are asked for again
+//!   { op: "proxies", src? }                    → {}: a proxy of the file was made or, with no `src`, another was chosen:
+//!                                              the clips open now move to it as the preview rests (media::Media::rest)
 //!   { op: "colourConfig", config, working, paths, lengths } + the files' bytes one after another → {}: the
 //!                                              project's colour configuration for an engine that reads no files (the
 //!                                              web's), as ops/colour-config.ts bundles it: the config's text (`config`)
@@ -310,6 +312,12 @@ pub enum Request {
     PreviewOriginal {
         src: String,
         held: bool,
+    },
+    /// A proxy of `src` was made, or with none another proxy was chosen: the clips open now move to it as the preview
+    /// rests.
+    Proxies {
+        #[serde(default)]
+        src: Option<String>,
     },
     /// What a file was recorded in when its tags do not say: a colour interpretation's id (`colour::camera`, such as
     /// `slog3-sgamut3cine`), `ocio:` and a space of the project's colour configuration, or none to go by its tags
@@ -747,6 +755,10 @@ impl Session {
             }
             Request::PreviewOriginal { src, held } => {
                 self.media().preview_original(&src, held);
+                json!({})
+            }
+            Request::Proxies { src } => {
+                self.media().proxies_changed(src.as_deref());
                 json!({})
             }
             Request::Working { from_bt709 } => {

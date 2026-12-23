@@ -1965,9 +1965,17 @@ impl GpuRenderer for Stage {
         {
             session.painter.follow_clips(&sampled);
         }
-        if prims.is_some()
-            && !self.playback.playing()
+        // at rest, clips whose proxy came move to it, whatever drew the frame
+        if let Some(media) = &mut session.painter.media {
+            if self.playback.playing() {
+                media.play();
+            } else if media.rest(prims.is_some()) {
+                gpu.let_go_of_pictures();
+            }
+        }
+        if !self.playback.playing()
             && let (Some(media), Some(waker)) = (&session.painter.media, &self.waker)
+            && (prims.is_some() || media.moving())
         {
             let waker = waker.clone();
             media.redraw_when_ready(move || waker.wake());
@@ -2060,8 +2068,10 @@ impl GpuRenderer for Stage {
             let held =
                 |c: &FrameCache, f: i64| c.holds_place(place_of(f, (width, height), placed, seen));
             let rested = *self.rested.get_or_insert(begun);
-            // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back
-            let next = held(cache, film)
+            // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back;
+            // and once no clip is moving to another file, which wakes the draw through the same arrivals as a fill's
+            let moving = (session.painter.media.as_ref()).is_some_and(|m| m.moving());
+            let next = (!moving && held(cache, film))
                 .then(|| self.heavy.to_fill(film, fps, ends, |f| held(cache, f)))
                 .flatten();
             if let Some(f) = next {
