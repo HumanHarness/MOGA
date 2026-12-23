@@ -781,16 +781,21 @@ impl Renderer {
         self.layer_cache.clear();
     }
 
-    /// Lets go of the textures of the pictures drawn last, for a preview that rests on a kept frame and whose clips have
-    /// moved to other files: they go two draws after their last one otherwise, and none may come. A picture drawn again
-    /// is uploaded again.
+    /// Lets go of the textures of the pictures drawn last and the spare ones of their sizes, for a preview that rests on
+    /// a kept frame and whose clips have moved to other files: they go some draws after their last one otherwise, and
+    /// none may come. A picture drawn again is uploaded again.
     pub fn let_go_of_pictures(&mut self) {
         self.textures.clear();
+        self.spare.clear();
         // imports of a closed decoder's textures (`shared_texture`)
         #[cfg(windows)]
         if let Some(opened) = &mut self.opened {
             opened.retain(|_, (keep, _)| keep.strong_count() > 0);
         }
+        // the device frees what nothing holds when it is polled
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        #[cfg(windows)]
+        crate::media::windows::free_closed();
     }
 
     /// A texture a frame can be drawn into, then read back or shown: in [`FORMAT`] for an sRGB output, in

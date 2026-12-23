@@ -22,11 +22,13 @@ pub(super) struct Moves {
     /// clips to look at, whose file may have changed
     waiting: Vec<Stream>,
     now: Option<(Stream, Next)>,
+    /// answers, or closes, once the decoder a clip moved from has ended
+    leaving: Option<Receiver<()>>,
 }
 
 impl Moves {
     pub fn busy(&self) -> bool {
-        self.now.is_some()
+        self.now.is_some() || self.leaving.is_some()
     }
 
     /// Media goes: a reader still opening is waited for, as `Media::opening`'s are.
@@ -82,8 +84,8 @@ impl Media {
         }
     }
 
-    /// The preview rests: takes the next step of moving clips ([`Media::proxies_changed`]). Whether a clip moved: the
-    /// pictures of its old file can go. More is to come while [`Media::redraw_when_ready`] listens.
+    /// The preview rests: takes the next step of moving clips ([`Media::proxies_changed`]). Whether a clip moved and its
+    /// old decoder ended: the textures of its old file can go. More is to come while [`Media::redraw_when_ready`] listens.
     ///
     /// `drawn` is whether the clips drew the frame shown (it was not found in the cache). While one of them still owes
     /// its frame nothing moves: the reader it has now is the one asked for it, and the draw it wakes comes back here.
@@ -92,6 +94,14 @@ impl Media {
             return false;
         }
         let mut moved = false;
+        if let Some(leaving) = &self.moves.leaving {
+            // the next clip waits, so there are two decoders at most
+            if matches!(leaving.try_recv(), Err(TryRecvError::Empty)) {
+                return false;
+            }
+            self.moves.leaving = None;
+            moved = true;
+        }
         loop {
             let Some((key, next)) = self.moves.now.take() else {
                 // one still opening is looked at once it is open
@@ -149,11 +159,34 @@ impl Media {
                     if let Source::Ahead(mut old) =
                         std::mem::replace(&mut clip.decoder, Source::Ahead(reader))
                     {
-                        old.stop(&mut self.retiring);
+                        self.leave(&mut old);
+                    }
+                    if self.moves.leaving.is_some() {
+                        return moved;
                     }
                     moved = true;
                 }
             }
+        }
+    }
+
+    /// Stops the reader a clip moved from and has the preview woken once its decoder is gone. Its frames on the GPU are
+    /// the decoder's, held until then, and a preview at rest draws nothing that would let go of them later.
+    fn leave(&mut self, old: &mut Reader) {
+        let mut threads = vec![];
+        old.stop(&mut threads);
+        let (gone, leaving) = std::sync::mpsc::channel();
+        let arrivals = self.arrivals.clone();
+        let wait = move || {
+            for thread in threads {
+                let _ = thread.join();
+            }
+            let _ = gone.send(());
+            arrivals.notify();
+        };
+        if let Ok(thread) = crate::parallel::spawn("moga-close".into(), wait) {
+            self.retiring.push(thread);
+            self.moves.leaving = Some(leaving);
         }
     }
 

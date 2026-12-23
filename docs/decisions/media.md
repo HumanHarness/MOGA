@@ -214,7 +214,9 @@ its proxies were ready read its originals, and held their larger pictures, until
 tells the desktop's stage (`proxy-ready`), as choosing another proxy does (`proxy-settings`), and the clips of that file
 move at the preview's next rest (`Media::rest`, `media/moving.rs`): a second reader opens the file chosen now, decodes the
 frame shown beside the first, and takes its place. The picture shown never goes blank, a clip that plays is not
-disturbed, and one clip moves at a time, so at most one has two decoders. While a clip still owes the frame shown nothing
+disturbed, and one clip moves at a time, so at most one has two decoders. The old file's textures go once its decoder has
+ended, for which the preview is woken: at rest nothing else would draw and let go of them. On Windows the decoders'
+D3D11 device is flushed then too, as it destroys nothing before (`windows::free_closed`). While a clip still owes the frame shown nothing
 moves (its reader is the one asked for it), and a play drops a move half done. Frames already in the cache stay as they
 were drawn: their keys do not say which file a clip was read from, before this too.
 
