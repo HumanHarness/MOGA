@@ -55,15 +55,12 @@ export type EngineServer = {
 /** What the page server answers while the desktop app's Chromium is still downloading. */
 const WAITING = 'waiting' as const;
 
-/** Where a clip or picture of the composition is read from: the stage's own routes (/media/…), on its origin. */
-const originBase = () => (typeof document === 'undefined' ? location.href : document.baseURI);
-const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL('/', originBase())).href);
-
 /** Opens the engine on `target` (none: headless, frames only read back). Throws where there is no WebGPU. */
 /** `browserRgb`: clips' frames in the browser's own conversion to RGB, not the engine's from their planes (the A/B of
  * web.md, section 4). `pages`: who draws `<Html>` pages: the desktop's page server (`server`, the default), this
  * browser with HTML-in-Canvas (`canvas`, web.md section 7a, through `drawPages`), or nobody (`none`: a browser without
- * it, which says so); `pageBase`, where the page's thread reads a page's src from (the stage's root by default).
+ * it, which says so); `root`, the project's own address, ending in `/` (`/p/<id>/` of a server with several): its media,
+ * pages and caches are read under it, the origin's root when not said; `pageBase`, where the page's thread reads a page's src from (the stage's root by default).
  * `opfs`: the project's folder in OPFS, which clips, pictures and files are read from (the web version) rather than
  * the stage's routes. `files`, where the engine runs on the thread that has the project's files (the web version's
  * kernel worker, web/src/engine-draw.ts): each file as that thread reads it; never sent to a worker. */
@@ -73,6 +70,7 @@ export type EngineOptions = {
   pages?: 'server' | 'canvas' | 'none';
   marketBitmap?: boolean;
   pageBase?: string;
+  root?: string;
   opfs?: string;
   files?: ProjectFiles;
 };
@@ -89,6 +87,9 @@ export async function serveEngine(
   const pkg = (await import('/engine/pkg/moga_gpu.js' as string)) as Wasm;
   await pkg.default(opts.wasm ? { module_or_path: opts.wasm } : undefined);
   const engine = await pkg.createEngine(target);
+  const root = opts.root ?? new URL('/', typeof document === 'undefined' ? location.href : document.baseURI).href;
+  /** Where a clip or picture of the composition is read from: the project's own routes (media/…). */
+  const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), root).href);
   // one request at a time: the engine is borrowed for the whole of each, a read back included
   let queue: Promise<unknown> = Promise.resolve();
   let pageEpoch = 0;
@@ -118,7 +119,7 @@ export async function serveEngine(
    * drawn at that many pixels. A read back asked by an export or a check is the composition's own size. */
   let scale = 1;
   const atScale = () => (scale < 1 ? { scale } : {});
-  const pagesUrl = new URL('/api/pages', originBase()).href;
+  const pagesUrl = new URL('api/pages', root).href;
   // how the pages keep up while playing: frames drawn with pages, and those shown with every page at its time (at
   // some draw); the time to fetch pages and to hand them to the engine. Read as `mogaPages` in the engine's worker.
   const stats = { frames: 0, onTime: 0, asks: 0, fetchMs: 0, handMs: 0, bytes: 0 };
@@ -132,7 +133,7 @@ export async function serveEngine(
   // (and by the page server's cache, --page-cache, on the desktop: these name its frames for the bake)
   const kept =
     (opts.pages === 'canvas' && drawPages) || (opts.pages ?? 'server') === 'server'
-      ? pageFrames(ask, originBase(), opts.pages === 'canvas', () => filesChanged(), !target)
+      ? pageFrames(ask, root, opts.pages === 'canvas', () => filesChanged(), !target)
       : null;
   /** The page server's frames for `list`, handed in; the pages that came. */
   const fromServer = async (list: PageWanted[], budget: number) => {
@@ -260,7 +261,7 @@ export async function serveEngine(
         preview: opts.pages === 'canvas',
         scale: () => scale,
         keptOf: async (names) => {
-          const res = await fetch(new URL(`/api/pages-kept?names=${names.join(',')}`, originBase()).href).catch(() => null);
+          const res = await fetch(new URL(`api/pages-kept?names=${names.join(',')}`, root).href).catch(() => null);
           return res?.ok ? (((await res.json()) as { kept?: string[] }).kept ?? []) : [];
         },
         busy: () => playingNow || paging,
@@ -503,7 +504,7 @@ export async function serveEngine(
   };
   const bake =
     target && !opts.opfs && !opts.files
-      ? baker(ask, exactly, originBase(), opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : 'preview:', whole, () => scale)
+      ? baker(ask, exactly, root, opts.pages === 'canvas' || opts.pages === 'none' ? 'web-preview-v2:' : 'preview:', whole, () => scale)
       : null;
   let restRate: Rate | null = null;
   /** A page shown here has other files now: nothing drawn from the old ones is shown or kept, and the frame on screen

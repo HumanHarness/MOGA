@@ -266,6 +266,9 @@ gives them.
 
 ### F19. Root-relative addresses break a project opened by id (web)
 
+- **Closed**: the web stage reads its project's media, pages, folders and baked frames under the project's own address
+  (`root`, `runtime/engine-serve.ts`). Before, a project served at `/p/<id>/` asked the server's first project for them,
+  which could answer with a page or a clip of the same name.
 - Evidence (survey): bake addresses start at `/`, wrong under `/p/<id>`.
 - Recommendation: resolve against the project's base.
 

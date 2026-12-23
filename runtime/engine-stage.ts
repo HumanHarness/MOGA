@@ -134,11 +134,8 @@ if (!served()) {
   globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
     if (input instanceof URL && !init && url.pathname.endsWith('/moga_gpu_bg.wasm')) return stageEngine(url, own);
-    // Page and composition caches use origin-relative URLs. Send them back through
-    // this preview's project even when its base includes /p/<id>/.
-    const cache = url.origin === new URL(projectRoot).origin && /^\/(?:baked\/|api\/(?:baked-stamp|page-folder|pages-kept)$)/.test(url.pathname);
-    if (!cache && !ofProject(url)) return own(input, init);
-    const relative = cache ? url.pathname.slice(1) + url.search : url.href.slice(projectRoot.length);
+    if (!ofProject(url)) return own(input, init);
+    const relative = url.href.slice(projectRoot.length);
     const from = input instanceof Request ? input : undefined;
     return viaApp(relative, init?.method ?? from?.method ?? 'GET', shown?.package ? undefined : cacheSeq, {
       headers: init?.headers ?? from?.headers,
@@ -245,6 +242,7 @@ function onPlay(e: PlayEvent) {
 
 async function boot(): Promise<EngineClient> {
   engine ??= openEngine(canvas, onPlay, {
+    root: projectRoot,
     // A sandboxed Studio frame has an opaque origin and cannot start a module worker.
     page: window.origin === 'null' || new URLSearchParams(location.search).has('page'),
     // where there is no MOGA to ask (the web version), there is no page server either: this browser draws the <Html>
