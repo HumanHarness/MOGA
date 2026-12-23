@@ -276,7 +276,6 @@ call that needs it, and it is let go when that call's work is done instead of st
 
 - Whether NSH runs every window in one process, and whether it can tell an app that a window is fully covered: its
   inside is not in this repository. Rule 5 does not depend on the second.
-- Whether the page server opens a device of its own: not read.
 - Whether CEF can draw a component's page for its picture as the headless browser does now, and what else in a TSX project still reaches `Renderer.browser()`: the three callers of [§5a](#browser) were found by reading `ops/render.ts` and `ops/engine-draw.ts`, not by running every operation.
 - The "why a process" column is read from how the code is built; no earlier document records those choices.
 - No figure on this page was measured. The measurements still to take are listed where each rule is designed.
