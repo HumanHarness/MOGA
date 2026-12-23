@@ -87,9 +87,9 @@ frame cache, the layer cache and the Node pool ("used minus what is below `later
 seven-eighths limit twice), so changing the rule of FR18.4 means changing three budgets. Resolved by DP18.4 owning
 that sum and the caches asking it.
 
-The broker changes no row of the matrix: it is DP18.3 and DP18.5 done by one process where files did them, and
-DP18.4's ask to give back sent where it was read. DP18.1, DP18.2, DP18.6 and DP18.7 do not know which of the two
-is in use, which is what lets PR #2358 land first and the broker replace the files behind it.
+The broker changes no row of the matrix: it is DP18.3 and DP18.5 done in one place, the shared serve ([§2.3a](#broker)),
+where files did them, and DP18.4's ask to give back sent where it was read. DP18.1, DP18.2, DP18.6 and DP18.7 do not
+know which of the two is in use, which is what lets PR #2358 land first and the broker replace the files behind it.
 
 ### 1.4 The frame supply decomposed
 
@@ -230,19 +230,24 @@ the dead holder and that two jobs of one class settle stay.
 
 <a id="broker"></a>
 
-D1, decided 2026-12-22: **in the long run one broker process keeps the device's memory account**; the file per
-process of §2.3 (PR #2358) is the way there and stays as the record a broker is rebuilt from. Model:
+D1, decided 2026-12-22: **in the long run one broker keeps the device's memory account**; the file per process of
+§2.3 (PR #2358) is the way there and stays as the record a broker is rebuilt from. Decided 2026-12-23: **the broker
+runs inside the shared `moga serve`, on a thread of its own** ([why](#broker-where)). Model:
 `formal/frame-supply/Broker.tla`.
 
-**What it is.** A role of the `moga` program (Node) that the desktop app and an `npx` copy both carry, not a
-program of its own, and not a system service: nobody installs it, starts it or restarts it (RC3). It **only lends**: it draws nothing, decodes nothing,
+**What it is.** A module of the `moga` program (Node) that the shared serve ([shared-serve.md](./shared-serve.md#life))
+runs on a worker thread, not a program or a process of its own, and not a system service: nobody installs it, starts
+it or restarts it (RC3). It has its own lock, its own channel and its own messages, and shares no state with the rest
+of the serve, which is a client like any other. It **only lends**: it draws nothing, decodes nothing,
 opens no project. It keeps memory first; cores, decoder places and the disk sweep of §2.5 rule 6 (its "one sweeper
 at a time") move to it later, each as its own step, and nothing in the protocol below is about memory alone.
 
 **One at a time.** A broker holds a lock the system itself releases when the process ends (an exclusive lock on
 `<home>/broker.lock`; on Windows the first instance of a named pipe does the same), and only the holder listens: a
-socket in the MOGA home, a named pipe on Windows. A process that cannot connect starts a broker; of two started at
-once, one takes the lock and the other leaves at once (`TwoBrokers`). Each broker has a **term**, one more than the
+socket in the MOGA home, a named pipe on Windows. A process that cannot connect finds or starts the serve, and the
+broker comes with it; of two started at once, one takes the lock and the other leaves at once (`TwoBrokers`). If the
+thread ends while the serve lives, the serve lets the lock go and starts the thread again: to a client that is a
+broker that died, and the next has a higher term. Each broker has a **term**, one more than the
 last, kept in the lock file and written under the lock; every message carries it.
 
 **Who may speak.** Only the same user: the socket sits in the MOGA home with the home's rights, the pipe's rights
@@ -285,14 +290,17 @@ priority is the class of §2.1, per holding, not one figure per program.
 6. **Each process still measures itself and listens to the system** (§2.4, F9). The broker is told what a client
    measures (`holds`) and lends against the larger of said and measured; it is not the backstop, the process is.
 
-**Leaving.** A broker with no client for some minutes leaves; to a client this is a broker that died, and the next
-process that needs one starts one.
+**Leaving.** The broker leaves with its serve and has no idle time of its own. A client's connection to it keeps the
+serve from leaving, as a session does ([shared-serve.md](./shared-serve.md#life)), except that of a process the serve
+started itself: a job there already keeps it, and an engine merely kept for the next still must not. To a client a
+serve that left is a broker that died, and the next process that needs one starts the serve.
 
 **Versions.** The desktop app and an `npx` copy are updated apart, so the broker a process finds may be older or
 newer than itself. `hello` settles one version both speak; within a version, fields unknown to a reader are
 ignored and none is ever given a new meaning. If no version is shared the client is `refused`, behaves as rule 4
-says, and tells a person once which copy is the older. A newer program never replaces a running older broker: it
-would cut off the others; the older one leaves when idle.
+says, and tells a person once which copy is the older. A newer program never replaces a running older broker by
+itself: it asks the serve for the handover of [shared-serve.md](./shared-serve.md#door), and the broker goes with it.
+To the clients that is a broker that died: they keep what they were lent and say it to the next (rule 2).
 
 **With processes that only know the files** (the way there). While any released version still keeps the account
 in files:
@@ -319,10 +327,31 @@ version lacks the broker; they stay as what rule 2 reads.
 
 PR #2358 goes on as it is. File coordination gets nothing beyond what that pull request needs.
 
-**Not the shared `moga serve`.** Local agents sharing one `moga serve` (#2410) is another design,
-[shared-serve.md](./shared-serve.md): that one runs operations, renders and the sync; this one runs none of them.
-They are two processes so that the account outlives a `moga serve` that dies. `moga serve` is a client here like
-any other, and so are the processes it starts.
+<a id="broker-where"></a>
+
+**Where it runs.** Settled by a person on 2026-12-23. This document first said two processes, so that the account
+outlives a `moga serve` that dies. Three places were weighed:
+
+|                                                 | For                                                                                        | Against                                                                                                     |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| (a) in the shared serve, on a thread of its own | no process more; found, started, left and updated by the serve's rules, which exist anyway | a serve that dies or is updated takes the account with it, until the next one has heard (rule 2)            |
+| (b) a process of its own                        | the account outlives the serve                                                             | a second process always there, with a second set of rules for finding, leaving and versions; it can die too |
+| (c) in whichever MOGA process takes the lock    | no process more                                                                            | a command that runs for seconds may be the broker, and every end of one is an account to rebuild            |
+
+**(a).** A process of its own spares none of the recovery: rules 2 to 5 are needed as soon as a broker can die at
+all, and the model checks them wherever it runs. What (a) costs is that the account is lost more often, by as much
+as the serve dies more often than a broker alone would; **how often that is was not measured**. While there is none,
+rule 4 holds: what was lent stays lent, and the frame a person looks at asks nobody. A command that renders with no
+serve running starts one, or has rule 4's allowance only.
+
+A thread, not the serving thread, because a call that holds that thread ([shared-serve.md](./shared-serve.md#beside),
+S4) would hold every ask on the device. Measured 2026-12-22 in a Linux container with Node 26.15, a bare program with one socket
+and nothing of MOGA in it: with the main thread held for a second, 200 answers from the worker each took under 1 ms;
+the thread added about 10 MB of resident memory, where a second process took about 47 MB (11 MB of it its own). Not
+measured on Windows or a Mac.
+
+**It can be moved.** A client knows a channel and a lock, not a process. If serves turn out to die often, the same
+module becomes a process with no change to the protocol or to any client.
 
 ### 2.4 Pressure
 
@@ -803,7 +832,7 @@ of an exact frame (C2).
 
 |        | Question                                                   | Options                                                                                                                                                                                                                                     | Recommended                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **D1** | Who keeps the device's memory account?                     | (a) a file per process, read by all (built; PR #2358 makes it race-free) · (b) one broker process that every member registers with (Adobe's memory balancer) · (c) no account, only the system's pressure signals (Chromium)                | **(b) in the long run, with (a) as the way there and (c) as the backstop**, decided 2026-12-22. PR #2358 goes on unchanged; file coordination grows no further than it needs. The design is [§2.3a](#broker). [Practice](#practice-memory).                                                                                                                                                                                                                                     |
+| **D1** | Who keeps the device's memory account?                     | (a) a file per process, read by all (built; PR #2358 makes it race-free) · (b) one broker process that every member registers with (Adobe's memory balancer) · (c) no account, only the system's pressure signals (Chromium)                | **(b) in the long run, with (a) as the way there and (c) as the backstop**, decided 2026-12-22. PR #2358 goes on unchanged; file coordination grows no further than it needs. The broker runs in the shared serve on a thread of its own, decided 2026-12-23 ([why](#broker-where)). The design is [§2.3a](#broker). [Practice](#practice-memory).                                                                                                                              |
 | **D2** | Video memory (#2104)                                       | (a) no account, estimates at admission · (b) an account per process against the figure the system gives that process, halved on an out-of-memory error and grown back slowly · (c) one account across processes                             | **(b), and where video memory is the system's memory it is also said to the memory account, once**, agreed 2026-12-22 (a person confirmed the shared-memory rule that (b) was proposed with). Every platform gives a figure per process that moves and tells the app to watch it and shed ([practice](#practice-gpu)); (c) needs every driver to report alike, which they do not. The rule is [§2.6](#video-memory); #2104's "one account per device" is to be rewritten to it. |
 | **D3** | Which frames with a page are kept (#2385)                  | (a) none (today, native) · (b) every local page by default; not a page on the web, not one seen loading from the network or starting real-time work, not one the `html/unexact` check failed · (c) only pages that declare themselves exact | **(b)**, direction agreed 2026-12-22. The rule is [§3.6](#pages).                                                                                                                                                                                                                                                                                                                                                                                                               |
 | **D4** | What browser storage gives up first                        | (a) today: synced media first, caches never · (b) caches first, then synced media, never what is not synced; ask to persist and show the answer                                                                                             | **(b)**, decided 2026-12-22: caches first, then media that is synced, never what is not synced, and nothing that is in use, whichever kind; persistence is asked for and a person is told the answer. RC5.                                                                                                                                                                                                                                                                      |
@@ -1104,20 +1133,20 @@ bounds.
 Each step leaves the product working. The first is other people's work in progress and is listed only because the
 rest stands on it; nothing here changes its scope.
 
-| Step | What                                                                                                                                                                                                                                                                   | Closes                  | Issues and pull requests                                            |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------- |
-| 0    | The window, read epoch and write generation (native, no pages); claims for the memory files                                                                                                                                                                            | F16 in part; F5 in part | PR #2386, PR #2358 (both drafts, not merged); #2378, #2102          |
-| 1    | **Tags** on page asks and answers, a limit and retries on an ask; "exact" worked out once and carried                                                                                                                                                                  | F2, F7                  | #2385                                                               |
-| 2    | **Whole**: frames with pages kept and filled when exact (native), pages kept by default under the rule of §3.6; the web baker refuses a frame not exact and keeps the key from the start                                                                               | F1, F4, F6, F24         | #2385, #2378 (A1–A3)                                                |
-| 2a   | **Quality**: who drew a frame in the whole frame's name; the picked resolution reaching the engine, with stand-ins                                                                                                                                                     | F15, F23                | #2385                                                               |
-| 3    | **Receipt** on the web: the relay carries method and body; a write counts on a receipt                                                                                                                                                                                 | F3, F19                 | #2378                                                               |
-| 4    | **Members and counting**: every process has an entry, one counting rule, removal on exit, "gone" decided by what the system answers and "cannot tell" counted while fresh (§2.3)                                                                                       | F5                      | #2102                                                               |
-| 4a   | **The broker** ([§2.3a](#broker)), after step 4 and after this design is reviewed: memory first, the files kept beside it; then cores, decoder places and the disk sweep, each its own step                                                                            | D1                      | #2102 (its first text was a broker; to be rewritten to this)        |
-| 5    | **Giving back**: the idle tick and the system's signal; the unsaid holdings charged or bounded; bakes through the background queue with a class, paused for an export                                                                                                  | F8, F9, F13             | #2379 (A5–A9)                                                       |
-| 5a   | **Windows** ([§2.7](#windows)): a stage's class from its window's state; the floor of one shown frame; the focus first; a minimised window kept and quiet; a closed one given back; holdings carry their project                                                       | —                       | —                                                                   |
-| 6    | **Disk**: one pruner and one total for all of MOGA (§2.5: first a list of the projects' cache folders, then one folder), last use kept on a hit, the floor raised, half-written files swept, the page renderer's version in a page frame's name; browser storage order | F11, F12, F14           | #2380, #2105 (done for one project)                                 |
-| 7    | **Video memory and decoders**: per D2; places on macOS, admission for libav and NVDEC; cores in the entry                                                                                                                                                              | F10, F18                | #2104, #2389 (capture by capability sits beside this, not under it) |
-| 8    | **The record**: FR18, FR2.1–2.6, FR4.3 into `design/axioms.json`, files moved, `resources.md` and the documents of F21 brought up to date; `Layers` named in the classes                                                                                               | F21                     | #2100, #2091, #2094                                                 |
+| Step | What                                                                                                                                                                                                                                                                                       | Closes                  | Issues and pull requests                                     |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- | ------------------------------------------------------------ |
+| 0    | The window, read epoch and write generation (native, no pages); claims for the memory files                                                                                                                                                                                                | F16 in part; F5 in part | PR #2386 (a draft), PR #2358 (merged); #2378, #2102          |
+| 1    | **Tags** on page asks and answers, a limit and retries on an ask; "exact" worked out once and carried                                                                                                                                                                                      | F2, F7                  | #2385                                                        |
+| 2    | **Whole**: frames with pages kept and filled when exact (native), pages kept by default under the rule of §3.6; the web baker refuses a frame not exact and keeps the key from the start                                                                                                   | F1, F4, F6, F24         | #2385, #2378 (A1–A3)                                         |
+| 2a   | **Quality**: who drew a frame in the whole frame's name; the picked resolution reaching the engine, with stand-ins                                                                                                                                                                         | F15, F23                | #2385                                                        |
+| 3    | **Receipt** on the web: the relay carries method and body; a write counts on a receipt                                                                                                                                                                                                     | F3, F19                 | #2378                                                        |
+| 4    | **Members and counting**: every process has an entry, one counting rule, removal on exit, "gone" decided by what the system answers and "cannot tell" counted while fresh (§2.3)                                                                                                           | F5                      | #2102                                                        |
+| 4a   | **The broker** ([§2.3a](#broker)), after step 4 and after step 3 of [shared-serve.md](./shared-serve.md#steps) (it runs in the serve, which must be found and be nobody's child): memory first, the files kept beside it; then cores, decoder places and the disk sweep, each its own step | D1                      | #2102 (its first text was a broker; to be rewritten to this) |
+| 5    | **Giving back**: the idle tick and the system's signal; the unsaid holdings charged or bounded; bakes through the background queue with a class, paused for an export                                                                                                                      | F8, F9, F13             | #2379 (A5–A9)                                                |
+| 5a   | **Windows** ([§2.7](#windows)): a stage's class from its window's state; the floor of one shown frame; the focus first; a minimised window kept and quiet; a closed one given back; holdings carry their project                                                                           | —                       | —                                                            |
+| 6    | **Disk**: one pruner and one total for all of MOGA (§2.5: first a list of the projects' cache folders, then one folder), last use kept on a hit, the floor raised, half-written files swept, the page renderer's version in a page frame's name; browser storage order                     | F11, F12, F14           | #2380, #2105 (done for one project)                          |
+| 7    | **Video memory and decoders**: per D2; places on macOS, admission for libav and NVDEC; cores in the entry                                                                                                                                                                                  | F10, F18                | #2104                                                        |
+| 8    | **The record**: FR18, FR2.1–2.6, FR4.3 into `design/axioms.json`, files moved, `resources.md` and the documents of F21 brought up to date; `Layers` named in the classes                                                                                                                   | F21                     | #2100, #2091, #2094                                          |
 
 Steps 1–3 are the ones that stop a wrong picture and come first. 4 and 5 make the account true. 6–8 can go in any
 order.

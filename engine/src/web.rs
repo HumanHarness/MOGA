@@ -197,6 +197,14 @@ impl WebEngine {
         }
     }
 
+    /// A new document cannot inherit another document's held textures or folder hashes.
+    #[wasm_bindgen(js_name = resetPages)]
+    pub fn reset_pages(&mut self, preview: bool) {
+        let mut pages = self.session.handed.borrow_mut();
+        *pages = Default::default();
+        pages.preview_pages = preview;
+    }
+
     /// The protocol's `outside` with a browser picture in place of bytes: a page's frame for `key` (a drawn frame's
     /// `pages`), copied to its texture on the GPU, transferred, never read back.
     #[wasm_bindgen(js_name = handPage)]
@@ -270,6 +278,9 @@ impl WebEngine {
                     &prims,
                     &target.create_view(&wgpu::TextureViewDescriptor::default()),
                 );
+                if let Some(why) = self.gpu.refused_frame() {
+                    return Err(why.to_owned());
+                }
                 if let Some(Shown::Picture(canvas)) = shown {
                     let mut enc = self
                         .gpu
@@ -298,6 +309,9 @@ impl WebEngine {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         self.gpu.draw(&prims, &view);
+        if let Some(why) = self.gpu.refused_frame() {
+            return Err(why.to_owned());
+        }
         self.gpu.queue.present(texture);
         Ok(self.session.drawn(tally))
     }
