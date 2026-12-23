@@ -47,7 +47,7 @@ fn motion_blur_off_is_another_frame() {
     }
 }
 
-/// What a frame of a 4K composition costs at each resolution, in a view that shows all its pixels:
+/// What a frame of a 3840 × 3840 composition costs at each resolution, in a view that shows all its pixels:
 /// `cargo test --release --lib -- --ignored --nocapture what_a_resolution_costs`
 #[test]
 #[ignore = "a measurement"]
