@@ -192,12 +192,14 @@ impl Meter {
         enc.copy_buffer_to_buffer(&self.light, 0, &self.read, 0, 16);
         let index = crate::gpu::taken(queue.submit([enc.finish()]), "the film's light measure")?;
         self.read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device
-            .poll(wgpu::PollType::Wait {
+        crate::gpu::wait(
+            device,
+            wgpu::PollType::Wait {
                 submission_index: Some(index),
                 timeout: Some(std::time::Duration::from_secs(5)),
-            })
-            .map_err(|e| format!("the GPU did not finish measuring the film's light: {e}"))?;
+            },
+        )
+        .map_err(|e| format!("the GPU did not finish measuring the film's light: {e}"))?;
         let v: [u32; 4] = {
             let data = self
                 .read

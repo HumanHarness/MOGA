@@ -423,12 +423,14 @@ impl GpuPlanes {
             return Ok(false);
         };
         // a GPU that never finishes fails the export instead of hanging it
-        self.device
-            .poll(wgpu::PollType::Wait {
+        crate::gpu::wait(
+            &self.device,
+            wgpu::PollType::Wait {
                 submission_index: Some(index),
                 timeout: Some(std::time::Duration::from_millis(TIMEOUT_MS as u64)),
-            })
-            .map_err(|e| format!("frame {n}: the GPU did not finish converting it: {e}"))?;
+            },
+        )
+        .map_err(|e| format!("frame {n}: the GPU did not finish converting it: {e}"))?;
         let sample = self.sample(n)?;
         let (texture, slice) = texture_of(&sample)?;
         let views = self.views_of(&texture, slice)?;

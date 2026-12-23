@@ -1270,9 +1270,7 @@ impl Copy {
                 let _ = tx.send(r);
             });
         #[cfg(not(target_arch = "wasm32"))]
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| format!("poll: {e}"))?;
+        crate::gpu::wait(device, wgpu::PollType::wait_indefinitely())?;
         #[cfg(target_arch = "wasm32")]
         let _ = device;
         rx.await

@@ -147,6 +147,25 @@ shared surface its own size budget at this depth. Count the original sizes in th
 allocating them so an unrelated picture or filter keeps the same origin and texture size.
 [Compare both paths](../ax/gpu.md#compare-sibling-batching) on the same composition.
 
+## A frame in several submissions (#2467)
+
+A frame can be any number of passes: particles that each need a layer cost about two, so tens of thousands of particles
+are tens of thousands of passes (40,000 took 1.4 s on an RTX 3090). All of them used to be one submission, and Windows
+resets the graphics driver when one keeps the GPU for about 2 s, which ends the preview or the export.
+
+- **What a submission holds** (`engine/src/gpu/submissions.rs`): at most 256 passes and 2^30 reads, where a draw's reads
+  are the pixels it covers times what its shader reads for each (a path's segments, a blur's taps, a motion blur's
+  travel). Passes alone would miss the other way there: many large shapes, one over another, in a single pass. An author's
+  shader cannot be known and counts as 64 a pixel. An ordinary frame is well within it and stays one submission.
+- **Where it is cut**: between passes, or between two instances of one pass, whose rest goes on over what was drawn. The
+  order is the same and the working texture keeps its half floats, so the pixels are the same to the bit (tested with a
+  submission for nearly every instance).
+- **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
+  can still lose the device. It does not make the frame faster either.
+- **A lost device is an error, not a panic** (`gpu::LOST`): wgpu panics when a wait finds the device lost, so the waits
+  of drawing, reading back and exporting go through `gpu::wait`, and `moga-gpu` names the frame.
+- `moga-gpu --observe --json` says how many submissions each frame took (`work.submissions`).
+
 ## Pictures and video
 
 Decoding is a seam with a backend per platform (`engine/src/media`), so the phone needs no ffmpeg process: AVFoundation

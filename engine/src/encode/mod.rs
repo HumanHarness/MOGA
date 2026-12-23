@@ -674,12 +674,14 @@ impl Encoder {
         } else {
             timeout
         };
-        device
-            .poll(wgpu::PollType::Wait {
+        crate::gpu::wait(
+            device,
+            wgpu::PollType::Wait {
                 submission_index: Some(pending.index),
                 timeout: Some(timeout),
-            })
-            .map_err(|e| format!("frame {n}: the GPU did not finish the plane conversion: {e}"))?;
+            },
+        )
+        .map_err(|e| format!("frame {n}: the GPU did not finish the plane conversion: {e}"))?;
         self.submit(n, start, pending.recorded)
     }
 

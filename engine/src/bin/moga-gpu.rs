@@ -701,8 +701,9 @@ fn run() -> Result<(), String> {
         }
         let b = Instant::now();
         gpu.draw(&prims, &view);
-        check_pages(&gpu)?;
-        let pixels = read_back(&gpu, &target, w, h)?;
+        check_frame(&gpu, line.n)?;
+        let pixels =
+            read_back(&gpu, &target, w, h).map_err(|e| format!("frame {}: {e}", line.n))?;
         let c = Instant::now();
         if observe {
             let snapshot = gpu
@@ -745,9 +746,7 @@ fn run() -> Result<(), String> {
             for line in &list {
                 let (prims, _) = painter.paint(&line.frame);
                 gpu.draw(&prims, &view);
-                gpu.device
-                    .poll(wgpu::PollType::wait_indefinitely())
-                    .map_err(|e| format!("poll: {e}"))?;
+                gpu::wait(&gpu.device, wgpu::PollType::wait_indefinitely())?;
                 timed_frames += 1;
             }
         }
@@ -827,9 +826,7 @@ fn read_back(gpu: &Renderer, texture: &wgpu::Texture, w: u32, h: u32) -> Result<
     gpu.queue.submit([enc.finish()]);
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| format!("poll: {e}"))?;
+    gpu::wait(&gpu.device, wgpu::PollType::wait_indefinitely())?;
     let data = slice.get_mapped_range().map_err(|e| format!("map: {e}"))?;
     let mut out = Vec::with_capacity((row * h) as usize);
     for y in 0..h as usize {
@@ -1023,7 +1020,7 @@ impl Export {
             }
             let b = Instant::now();
             let working = gpu.draw_working(&prims);
-            check_pages(gpu)?;
+            check_frame(gpu, n)?;
             times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
             encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
         }
@@ -1094,8 +1091,9 @@ fn unexact_check(
     for (line, before) in list.iter().zip(first).rev() {
         let (prims, _) = painter.paint(&line.frame);
         gpu.draw(&prims, view);
-        check_pages(gpu)?;
-        if digest(&read_back(gpu, target, w, h)?) != *before {
+        check_frame(gpu, line.n)?;
+        let again = read_back(gpu, target, w, h).map_err(|e| format!("frame {}: {e}", line.n))?;
+        if digest(&again) != *before {
             differ.push(line);
         }
     }
@@ -1148,15 +1146,20 @@ fn outside_done(gpu: &mut Renderer) -> Result<(), String> {
 
 /// An exact draw must fail before readback or encoding. Otherwise a failed page can
 /// spend its full timeout again on every remaining frame and even print a success report.
-/// Err when the frame just drawn was not: it held more than the GPU draws in a frame, or a page could not be given.
 fn check_pages(gpu: &Renderer) -> Result<(), String> {
-    if let Some(why) = gpu.refused_frame() {
-        return Err(why.to_owned());
-    }
     if gpu.outside_errors.is_empty() {
         return Ok(());
     }
     Err(gpu.outside_errors.join("\n"))
+}
+
+/// Err when frame `n`, just drawn, was not: it held more than the GPU draws in a frame, the GPU was lost, or a page
+/// could not be given.
+fn check_frame(gpu: &Renderer, n: u64) -> Result<(), String> {
+    if let Some(why) = gpu.refused_frame() {
+        return Err(format!("frame {n}: {why}"));
+    }
+    check_pages(gpu)
 }
 
 /// One message of `--serve`: its JSON and the bytes beside it; None at the end of the input.
@@ -1612,9 +1615,7 @@ fn read_rgba(
     );
     queue.submit([enc.finish()]);
     buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| format!("poll: {e}"))?;
+    gpu::wait(device, wgpu::PollType::wait_indefinitely())?;
     let data = buffer
         .slice(..)
         .get_mapped_range()

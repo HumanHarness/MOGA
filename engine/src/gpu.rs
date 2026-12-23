@@ -12,12 +12,14 @@ mod programs;
 mod programs_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod step_tests;
+mod submissions;
 pub(crate) mod targets;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod view_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod working_tests;
 pub use observe::Observation;
+use submissions::Load;
 use targets::{Slot, Surface, Target, VIEW_STRIDE};
 
 use std::collections::HashMap;
@@ -361,6 +363,8 @@ pub struct Renderer {
     layer_batching: bool,
     /// why the last frame asked for was not drawn ([`Renderer::refused_frame`])
     refused_frame: Option<String>,
+    /// how much of a frame one submission holds ([`submissions`]); a test makes it smaller
+    most: Load,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     group0: wgpu::BindGroupLayout,
@@ -718,6 +722,7 @@ impl Renderer {
             layout_budget_percent: 100,
             layer_batching: true,
             refused_frame: None,
+            most: Load::MOST,
             presents,
             #[cfg(windows)]
             opened,
@@ -817,7 +822,7 @@ impl Renderer {
     }
 
     /// Why the last frame drawn was not, when it was not: it held more shapes, paths or layers than one storage
-    /// binding of the device holds. Nothing was drawn for it.
+    /// binding of the device holds, and nothing was drawn for it; or the device was lost ([`LOST`]).
     pub fn refused_frame(&self) -> Option<&str> {
         self.refused_frame.as_deref()
     }
@@ -1743,142 +1748,187 @@ impl Renderer {
             Some(_) => &fresh[&i],
             None => &self.stack[&targets[i].slot],
         };
-        let mut enc = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("moga-gpu frame"),
-            });
-        for pass in &passes {
-            // a filter's steps, each into its picture, before the pass that reads them
-            if let [(Kind::Filter(i), _)] = pass.draws[..] {
-                let j = &filter_jobs[i];
-                let shaders = filters[j.filter].steps.iter().map(|s| &s.shader);
-                for ((job, groups), shader) in j.steps.iter().zip(&filter_groups[i].0).zip(shaders)
-                {
-                    let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("moga-gpu step"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: &self.steps[&job.picture].1,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
-                        depth_stencil_attachment: None,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-                    rp.set_pipeline(&self.shader_pipes[&job.key]);
-                    groups.set(&mut rp, shader.takes_in.then(|| &surface(j.from).sampled));
-                    let [w, h] = job.size.map(|v| v as f32);
-                    rp.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
-                    rp.draw(0..3, 0..1);
+        let parts = submissions::split(passes, self.most, |target, kind, i| {
+            let t = &targets[target];
+            let i = i as usize;
+            let (bounds, each) = match kind {
+                Kind::Box | Kind::Picture(..) => (boxes[i].bounds, submissions::SHAPE),
+                Kind::Path => {
+                    let [_, fill, _, stroke] = paths[i].ranges;
+                    let each = submissions::SHAPE + u64::from(fill) + u64::from(stroke);
+                    (paths[i].bounds, each)
                 }
-            }
-            let target = &surface(pass.target).view;
-            let load = match pass.clear {
-                Some(c) => wgpu::LoadOp::Clear(wgpu::Color {
-                    r: c[0] as f64,
-                    g: c[1] as f64,
-                    b: c[2] as f64,
-                    a: c[3] as f64,
-                }),
-                None => wgpu::LoadOp::Load,
+                Kind::Blur(_) => (layers[i].bounds, 1 + 2 * layers[i].streak[3] as u64),
+                // each texel averages the square of px it stands for
+                Kind::Shrink(_) => (layers[i].bounds, u64::from(t.scale() * t.scale())),
+                // motion blur reads the layer once for each px of its travel
+                Kind::Layer(..) | Kind::Masked(..) | Kind::Blend(..) | Kind::Grow(_) => (
+                    layers[i].bounds,
+                    submissions::SHAPE + layers[i].streak[2].ceil() as u64,
+                ),
+                Kind::Filter(j) => {
+                    let j = &filter_jobs[*j];
+                    let px = |[w, h]: [f32; 2]| (w * h) as u64;
+                    let [x0, y0, x1, y1] = j.bounds;
+                    let steps = j.steps.iter().map(|s| px(s.size.map(|v| v as f32)));
+                    return submissions::SHADER * (px([x1 - x0, y1 - y0]) + steps.sum::<u64>());
+                }
             };
-            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            rp.set_bind_group(0, group, &[pass.target as u32 * VIEW_STRIDE]);
-            for (kind, range) in &pass.draws {
-                match kind {
-                    Kind::Box => rp.set_pipeline(&self.boxes),
-                    Kind::Path => rp.set_pipeline(&self.paths),
-                    Kind::Layer(d, mode) => {
-                        rp.set_pipeline(&self.layers[*mode]);
-                        rp.set_bind_group(1, &surface(*d).read, &[]);
-                    }
-                    Kind::Masked(d, mask, mode) => {
-                        rp.set_pipeline(&self.masked[*mode]);
-                        rp.set_bind_group(1, &surface(*d).read, &[]);
-                        rp.set_bind_group(2, &surface(*mask).read, &[]);
-                    }
-                    Kind::Blend(d, mask, backdrop) => {
-                        rp.set_pipeline(&self.blend);
-                        rp.set_bind_group(1, &surface(*d).read, &[]);
-                        rp.set_bind_group(2, &surface(mask.unwrap_or(*d)).read, &[]);
-                        rp.set_bind_group(3, &surface(*backdrop).read, &[]);
-                    }
-                    Kind::Picture(id, raw, srgb) => {
-                        let (pipe, fs) = if *srgb {
-                            (&self.srgb_pictures, "srgb_picture_fs")
-                        } else {
-                            (&self.pictures, "picture_fs")
-                        };
-                        rp.set_pipeline(pipe.get_or_init(|| {
-                            render_pipeline(
-                                &self.device,
-                                &self.shader,
-                                &self.with_picture,
-                                "picture_vs",
-                                fs,
-                                WORK,
-                                Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                            )
-                        }));
-                        let t = &self.textures[id];
-                        if let Some(o) = self.observation.as_deref_mut() {
-                            o.mip_bindings += usize::from(t.mips.is_some());
-                        }
-                        rp.set_bind_group(1, t.mips.as_ref().map_or(&t.group, |m| &m.1), &[]);
-                        let t = &self.textures[raw];
-                        rp.set_bind_group(2, t.mips.as_ref().map_or(&t.group, |m| &m.1), &[]);
-                    }
-                    Kind::Blur(d) => {
-                        rp.set_pipeline(&self.blur);
-                        rp.set_bind_group(1, &surface(*d).read, &[]);
-                    }
-                    Kind::Shrink(d) => {
-                        rp.set_pipeline(&self.shrink);
-                        rp.set_bind_group(1, &surface(*d).read, &[]);
-                    }
-                    Kind::Grow(d) => {
-                        rp.set_pipeline(&self.grow);
-                        rp.set_bind_group(1, &surface(*d).read, &[]);
-                    }
-                    Kind::Filter(i) => {
-                        let j = &filter_jobs[*i];
-                        let [x0, y0, x1, y1] = j.bounds;
-                        rp.set_pipeline(&self.shader_pipes[&j.key]);
-                        filter_groups[*i].1.set(
-                            &mut rp,
-                            filters[j.filter]
-                                .shader
-                                .takes_in
-                                .then(|| &surface(j.from).sampled),
-                        );
-                        let [x, y] = targets[j.from].origin;
-                        rp.set_viewport(x0 - x, y0 - y, x1 - x0, y1 - y0, 0.0, 1.0);
+            let k = t.scale() as f32;
+            let [x, y] = t.origin;
+            let [w, h] = t.slot.size.map(|n| n as f32 * k);
+            let [x0, y0, x1, y1] = clamp_bounds(bounds, [x, y, x + w, y + h]);
+            let px = (x1 - x0).max(0.0) * (y1 - y0).max(0.0) / (k * k);
+            px.ceil().max(1.0) as u64 * each
+        });
+        if let Some(o) = self.observation.as_deref_mut() {
+            o.submissions = parts.len();
+        }
+        let encoder = || {
+            self.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("moga-gpu frame"),
+                })
+        };
+        let mut enc = encoder();
+        for (n, part) in parts.iter().enumerate() {
+            if n > 0 {
+                let before = std::mem::replace(&mut enc, encoder());
+                self.queue.submit([before.finish()]);
+            }
+            for pass in part {
+                // a filter's steps, each into its picture, before the pass that reads them
+                if let [(Kind::Filter(i), _)] = pass.draws[..] {
+                    let j = &filter_jobs[i];
+                    let shaders = filters[j.filter].steps.iter().map(|s| &s.shader);
+                    for ((job, groups), shader) in
+                        j.steps.iter().zip(&filter_groups[i].0).zip(shaders)
+                    {
+                        let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("moga-gpu step"),
+                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                view: &self.steps[&job.picture].1,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            })],
+                            depth_stencil_attachment: None,
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                            multiview_mask: None,
+                        });
+                        rp.set_pipeline(&self.shader_pipes[&job.key]);
+                        groups.set(&mut rp, shader.takes_in.then(|| &surface(j.from).sampled));
+                        let [w, h] = job.size.map(|v| v as f32);
+                        rp.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
                         rp.draw(0..3, 0..1);
-                        continue;
                     }
                 }
-                rp.draw(0..6, range.clone());
+                let target = &surface(pass.target).view;
+                let load = match pass.clear {
+                    Some(c) => wgpu::LoadOp::Clear(wgpu::Color {
+                        r: c[0] as f64,
+                        g: c[1] as f64,
+                        b: c[2] as f64,
+                        a: c[3] as f64,
+                    }),
+                    None => wgpu::LoadOp::Load,
+                };
+                let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: None,
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: target,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                rp.set_bind_group(0, group, &[pass.target as u32 * VIEW_STRIDE]);
+                for (kind, range) in &pass.draws {
+                    match kind {
+                        Kind::Box => rp.set_pipeline(&self.boxes),
+                        Kind::Path => rp.set_pipeline(&self.paths),
+                        Kind::Layer(d, mode) => {
+                            rp.set_pipeline(&self.layers[*mode]);
+                            rp.set_bind_group(1, &surface(*d).read, &[]);
+                        }
+                        Kind::Masked(d, mask, mode) => {
+                            rp.set_pipeline(&self.masked[*mode]);
+                            rp.set_bind_group(1, &surface(*d).read, &[]);
+                            rp.set_bind_group(2, &surface(*mask).read, &[]);
+                        }
+                        Kind::Blend(d, mask, backdrop) => {
+                            rp.set_pipeline(&self.blend);
+                            rp.set_bind_group(1, &surface(*d).read, &[]);
+                            rp.set_bind_group(2, &surface(mask.unwrap_or(*d)).read, &[]);
+                            rp.set_bind_group(3, &surface(*backdrop).read, &[]);
+                        }
+                        Kind::Picture(id, raw, srgb) => {
+                            let (pipe, fs) = if *srgb {
+                                (&self.srgb_pictures, "srgb_picture_fs")
+                            } else {
+                                (&self.pictures, "picture_fs")
+                            };
+                            rp.set_pipeline(pipe.get_or_init(|| {
+                                render_pipeline(
+                                    &self.device,
+                                    &self.shader,
+                                    &self.with_picture,
+                                    "picture_vs",
+                                    fs,
+                                    WORK,
+                                    Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                                )
+                            }));
+                            let t = &self.textures[id];
+                            if let Some(o) = self.observation.as_deref_mut() {
+                                o.mip_bindings += usize::from(t.mips.is_some());
+                            }
+                            rp.set_bind_group(1, t.mips.as_ref().map_or(&t.group, |m| &m.1), &[]);
+                            let t = &self.textures[raw];
+                            rp.set_bind_group(2, t.mips.as_ref().map_or(&t.group, |m| &m.1), &[]);
+                        }
+                        Kind::Blur(d) => {
+                            rp.set_pipeline(&self.blur);
+                            rp.set_bind_group(1, &surface(*d).read, &[]);
+                        }
+                        Kind::Shrink(d) => {
+                            rp.set_pipeline(&self.shrink);
+                            rp.set_bind_group(1, &surface(*d).read, &[]);
+                        }
+                        Kind::Grow(d) => {
+                            rp.set_pipeline(&self.grow);
+                            rp.set_bind_group(1, &surface(*d).read, &[]);
+                        }
+                        Kind::Filter(i) => {
+                            let j = &filter_jobs[*i];
+                            let [x0, y0, x1, y1] = j.bounds;
+                            rp.set_pipeline(&self.shader_pipes[&j.key]);
+                            filter_groups[*i].1.set(
+                                &mut rp,
+                                filters[j.filter]
+                                    .shader
+                                    .takes_in
+                                    .then(|| &surface(j.from).sampled),
+                            );
+                            let [x, y] = targets[j.from].origin;
+                            rp.set_viewport(x0 - x, y0 - y, x1 - x0, y1 - y0, 0.0, 1.0);
+                            rp.draw(0..3, 0..1);
+                            continue;
+                        }
+                    }
+                    rp.draw(0..6, range.clone());
+                }
             }
         }
         if let Some(view) = view {
@@ -1904,8 +1954,13 @@ impl Renderer {
             rp.set_bind_group(1, &surface(0).read, &[]);
             rp.draw(0..3, 0..1);
         }
-        self.queue.submit([enc.finish()]);
+        let last = self.queue.submit([enc.finish()]);
         drop(cache);
+        // a browser gives no index, and says a device is lost in its own way
+        if cfg!(not(target_arch = "wasm32")) && last.is_none() {
+            self.refused_frame = Some(LOST.into());
+            return;
+        }
         // the steady elements' layers drawn this frame are kept, as their textures were drawn; then those drawn longest ago give
         // way to the frame cache and the budget
         for (target, key, area) in keeping {
@@ -1923,7 +1978,7 @@ impl Renderer {
     fn upload(&mut self, prims: &Prims) {
         let frame = self.frame;
         // hands back the buffers of frames staged for this device that the GPU has read (`media::staging`)
-        let _ = self.device.poll(wgpu::PollType::Poll);
+        let _ = wait(&self.device, wgpu::PollType::Poll);
         // every picture's copies and conversions, in one submission
         let mut enc = self
             .device
@@ -2138,7 +2193,19 @@ impl Renderer {
         let frame = self.frame;
         let mut enc = self.device.create_command_encoder(&Default::default());
         let mut keep = vec![];
+        let mut load = Load::NONE;
         for job in &prims.shaders {
+            let reads = submissions::SHADER * u64::from(job.size[0]) * u64::from(job.size[1]);
+            if load.passes > 0
+                && (load.passes == self.most.passes || load.reads + reads > self.most.reads)
+            {
+                let next = self.device.create_command_encoder(&Default::default());
+                self.queue
+                    .submit([std::mem::replace(&mut enc, next).finish()]);
+                load = Load::NONE;
+            }
+            load.passes += 1;
+            load.reads += reads;
             let id = shader_id(job);
             let fresh = match self.textures.get(&id) {
                 Some(t) => t.texture.width() != job.size[0] || t.texture.height() != job.size[1],
@@ -4409,7 +4476,23 @@ fn clamp_bounds(b: [f32; 4], full: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-/// The first adapter wgpu offers (the high-performance one), and a device on it.
+/// What a frame asked of a lost device fails with.
+pub const LOST: &str = "the GPU stopped drawing: its driver was reset, as Windows does when one piece of work takes too long, or it ran out of memory";
+
+/// Waits for the GPU, or takes what it has finished. wgpu panics when it finds the device lost there, which would end
+/// an export or a preview without a word on the frame it was at; it is an error here ([`LOST`]). wgpu panics once it
+/// has marked the device lost and let go of its locks, so the device can still be asked, and refuses.
+pub fn wait(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
+    #[cfg(target_arch = "wasm32")]
+    let polled = Ok(device.poll(how));
+    #[cfg(not(target_arch = "wasm32"))]
+    let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| device.poll(how)));
+    match polled {
+        Ok(polled) => polled.map_err(|e| e.to_string()),
+        Err::<_, Box<dyn std::any::Any + Send>>(_) => Err(LOST.into()),
+    }
+}
+
 /// A submission the queue took, or why not: since wgpu 31 a submission that could not start (the device lost, a
 /// command buffer invalid) returns no index to wait on.
 pub fn taken(
@@ -4456,6 +4539,7 @@ async fn refused_while<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Re
     }
 }
 
+/// The first adapter wgpu offers (the high-performance one), and a device on it.
 pub async fn device(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
