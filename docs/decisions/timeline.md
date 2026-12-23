@@ -165,6 +165,18 @@ Each is an operation of the registry (`mutates`), so the CLI, MCP and HTTP have 
 Hono client (`requestOperation`). Every one takes `composition` and `base` (the version the gesture started from,
 [§6](#held)), makes one commit, and over MCP answers only what an agent needs next (`commit`, ids added or removed).
 
+The rows, and so `base`, are read again only after a write came back, so an edit made right after another one of the same
+window (an element dragged twice on the canvas, a drag then a split) still starts from the version before the first. The
+Studio's drags, nudges, splits, deletes and keyframe edits, and undo and redo, go one after the other
+(`writeOnRows` and `stepHistory` in `studio/features/own-writes.ts`), and each write answers the `version` it made. The
+rest (a track's switches, a group, a gap closed, a parameter set, the camera) is sent at once. `transform_elements`, and
+`split_element` and `delete_elements` in a layer composition, take the window's earlier ones of that line as `own`: they
+compare only the stretches of history between those commits (`othersSince` in `ops/history.ts`), so what another device,
+an agent, an undo or an edit sent outside that line changed in between still refuses them. `move_elements` and
+`delete_keyframes` compare everything since `base`, the window's own edits included: a clip moved again before the rows
+are read is refused ([#2457](https://github.com/HumanHarness/MOGA/issues/2457)), and a keyframe is named by its time,
+which an own move changed.
+
 `Reads` is what the conflict check compares against `base`; `Writes` is what it changes. A refusal names the element
 and why, in words the Studio shows as they are.
 

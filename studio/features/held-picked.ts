@@ -6,7 +6,6 @@
 // Design: docs/decisions/timeline.md#keyframe-rows, §6 held gestures.
 import { batch, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { rpc } from '../api';
 import { playhead, refresh, tell, timelineComposition } from '../store';
 import { here, scoped } from '../scope';
 import { held, picture, type Adapter } from './held-stage';
@@ -15,6 +14,7 @@ import { sampler } from './param-now';
 import { keyPicked } from './key-picked';
 import { keyParams, landWithRows, rows } from './timeline-rows';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 
 export { keyPicked } from './key-picked';
 /** How many frames over the picked keyframes are drawn while they are held or being written (0: where they are). */
@@ -91,7 +91,7 @@ export function pickedHeld(d: PickedDrag): Adapter {
       if (!n) return Promise.resolve(true);
       const base = d.version ? { base: d.version } : {};
       const copy = d.copy ? { copy: true } : {};
-      return rpc('move_keyframes', { composition: d.composition, keys: keysInput(d.picked, d.fps), by: n, ...copy, ...base }, w).then(
+      return writeOnRows('move_keyframes', { composition: d.composition, keys: keysInput(d.picked, d.fps), by: n, ...copy, ...base }, w).then(
         () => (landWithRows(() => batch(() => land(n)), w), true),
         (e: unknown) => (w.run(() => tell(errorWords(e))), false),
       );
@@ -117,7 +117,7 @@ export function easePicked(ease: string | number[], w = here(), picked: Readonly
   const r = rows();
   if (!picked.size || !r) return;
   const base = r.version ? { base: r.version } : {};
-  void rpc('ease_keyframes', { composition: timelineComposition(), keys: keysInput(picked, r.fps), ease, ...base }, w).then(
+  void writeOnRows('ease_keyframes', { composition: timelineComposition(), keys: keysInput(picked, r.fps), ease, ...base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );
@@ -129,7 +129,7 @@ export function deletePickedKeys(w = here(), picked: ReadonlySet<string> = keyPi
   if (!picked.size || !r) return false;
   keyPicked.set(new Set([...keyPicked()].filter((id) => !picked.has(id))));
   const base = r.version ? { base: r.version } : {};
-  void rpc('delete_keyframes', { composition: timelineComposition(), keys: keysInput(picked, r.fps), ...base }, w).then(
+  void writeOnRows('delete_keyframes', { composition: timelineComposition(), keys: keysInput(picked, r.fps), ...base }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );
@@ -165,7 +165,7 @@ export function pasteKeys(w = here()): boolean {
   const keys = pastedKeys(copied, Math.round(playhead() * fps), starts);
   if (!keys.length) return false;
   const base = r.version ? { base: r.version } : {};
-  void rpc(
+  void writeOnRows(
     'paste_keyframes',
     {
       composition: timelineComposition(),

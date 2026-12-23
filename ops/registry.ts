@@ -2995,7 +2995,7 @@ export const registry = {
       // an extension may have lost its access while this waited for the lock
       admit(ctx, name, input);
       const run = history.asAsked(i, (x) => op.run(ctx, x, prepared));
-      return carried(ctx.project, name, i, () => (op.keepsHistory ? run() : history.around(ctx.project, who, run)));
+      return carried(ctx.project, name, i, () => (op.keepsHistory ? run() : history.versioned(ctx.project, who, i.base, run)));
     };
     // the composition as the change left it is read in the same lock, before another process writes it again
     const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);
