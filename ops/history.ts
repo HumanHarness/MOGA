@@ -381,6 +381,15 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
  * body it wrote there, and the file each was flushed as before its rename (ops/write-atomic.ts). */
 type Wrote = { before: Before; bodies: Set<string>; landed: (Landed & { hash: string })[] };
 
+/** `around`, for a change worked out on a version (`base`): it answers the one it made too, which the caller's next one
+ * names as its own (`own`) while it still reads from before this one. */
+export async function versioned<T>(p: Project, c: Parameters<typeof around>[1], base: unknown, run: () => T | Promise<T>): Promise<T> {
+  const was = head(p)?.id;
+  const r = await around(p, c, run);
+  const made = head(p);
+  return base !== undefined && r && typeof r === 'object' && !Array.isArray(r) && made?.op === c.op && made.id !== was ? { ...r, version: made.id } : r;
+}
+
 /**
  * Wraps one operation that changes the project: an edit made outside MOGA since the last commit is recorded first (as
  * the person), then the operation's own change is recorded under its author.

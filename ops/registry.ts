@@ -2991,18 +2991,12 @@ export const registry = {
     // one change at a time across processes: each conversation's operations run in its own
     const prepared = op.prepare ? await op.prepare(ctx, i) : undefined;
     // the feedback about what it changes is carried with it (ops/feedback-carry.ts)
-    const change = async () => {
+    const change = () => {
       // an extension may have lost its access while this waited for the lock
       admit(ctx, name, input);
-      const was = i.base === undefined ? undefined : history.head(ctx.project)?.id;
-      const r = await carried(ctx.project, name, i, () =>
-        op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared)),
+      return carried(ctx.project, name, i, () =>
+        op.keepsHistory ? op.run(ctx, i, prepared) : history.versioned(ctx.project, who, i.base, () => op.run(ctx, i, prepared)),
       );
-      // a change worked out on a version answers the one it made, which the caller's next one names as its own (`own`)
-      // while it still reads from before this one
-      if (i.base === undefined || !locked || op.keepsHistory || !r || typeof r !== 'object' || Array.isArray(r)) return r;
-      const made = history.head(ctx.project);
-      return made && made.id !== was && made.op === who.op ? { ...r, version: made.id } : r;
     };
     // the composition as the change left it is read in the same lock, before another process writes it again
     const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);
