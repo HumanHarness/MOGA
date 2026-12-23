@@ -191,17 +191,42 @@ mod tests {
         assert!(whole == divided);
     }
 
-    /// A lost device is an error to whoever asked for the frame, not a panic.
+    /// A lost device is an error to whoever asked for the frame, not a panic: for one like the frame before, one that
+    /// needs larger buffers, one with a shader's, and the first a renderer draws.
     #[test]
     fn a_frame_on_a_lost_device_fails_with_why() {
-        let frame = frame(
-            r##"export default (<Composition id="c" width={32} height={18} fps={30} duration={1} background="#000">
-  <Rect id="a" x={16} y={9} w={8} h={8} fill="#fff" />
-</Composition>);"##,
+        let film = |inside: &str| {
+            frame(&format!(
+                r##"export default (<Composition id="c" width={{32}} height={{18}} fps={{30}} duration={{1}} background="#000">{inside}</Composition>);"##
+            ))
+        };
+        let one = film(r##"<Rect id="a" x={16} y={9} w={8} h={8} fill="#fff" />"##);
+        let many = film(
+            r##"<Repeat id="r" count={500} gap={0}><Rect id="a" w={2} h={2} fill="#fff" /></Repeat>"##,
+        );
+        let shader = film(
+            r##"<Shader id="s" x={16} y={9} w={32} h={18} frag="void main() { gl_FragColor = vec4(1.0); }" />"##,
         );
         let mut gpu = renderer();
-        read(&mut gpu, &frame).unwrap();
+        read(&mut gpu, &one).unwrap();
         gpu.device.destroy();
-        assert_eq!(read(&mut gpu, &frame).unwrap_err(), gpu::LOST);
+        let mut new = renderer();
+        new.device.destroy();
+        for frame in [&one, &many, &shader] {
+            assert_eq!(read(&mut gpu, frame).unwrap_err(), gpu::LOST);
+            assert_eq!(read(&mut new, frame).unwrap_err(), gpu::LOST);
+        }
+        // what an export asks for, before anything was drawn
+        new.draw_working(&Painter::new(false).paint(&one).0);
+        assert_eq!(new.refused_frame(), Some(gpu::LOST));
+    }
+
+    /// wgpu panics in a poll that finds the driver gone, which no test here can bring about: the panic is the error.
+    #[test]
+    fn a_panic_in_a_poll_is_a_lost_device() {
+        assert_eq!(
+            gpu::no_panic(|| panic!("lost")),
+            Err::<(), _>(gpu::LOST.into())
+        );
     }
 }

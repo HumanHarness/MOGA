@@ -190,10 +190,15 @@ impl Meter {
             label: Some("moga-gpu light"),
         });
         enc.copy_buffer_to_buffer(&self.light, 0, &self.read, 0, 16);
-        let index = crate::gpu::taken(queue.submit([enc.finish()]), "the film's light measure")?;
+        let index = crate::gpu::taken(
+            queue,
+            queue.submit([enc.finish()]),
+            "the film's light measure",
+        )?;
         self.read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         crate::gpu::wait(
             device,
+            queue,
             wgpu::PollType::Wait {
                 submission_index: Some(index),
                 timeout: Some(std::time::Duration::from_secs(5)),

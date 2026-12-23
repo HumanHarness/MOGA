@@ -1136,7 +1136,7 @@ pub async fn read(
     };
     let copy = Copy::new(&gpu.device, &mut enc, &[(&read, 4)]);
     gpu.queue.submit([enc.finish()]);
-    Ok((w, h, copy.take(&gpu.device).await?))
+    Ok((w, h, copy.take(&gpu.device, &gpu.queue).await?))
 }
 
 /// Draws `frame` as [`read`] does and converts it into the planes an export encodes ([`crate::encode::Convert`], made
@@ -1209,7 +1209,7 @@ pub async fn planes(
     );
     let copy = Copy::new(&gpu.device, &mut enc, &[(&y, 1), (&uv, 2)]);
     gpu.queue.submit([enc.finish()]);
-    Ok((w, h, copy.take(&gpu.device).await?))
+    Ok((w, h, copy.take(&gpu.device, &gpu.queue).await?))
 }
 
 /// Textures copied into one buffer to read back, each at rows padded to 256 bytes as wgpu copies them.
@@ -1262,7 +1262,11 @@ impl Copy {
     }
 
     /// The copies, once submitted, mapped and packed one after another, rows without padding.
-    pub(crate) async fn take(self, device: &wgpu::Device) -> Result<Vec<u8>, String> {
+    pub(crate) async fn take(
+        self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Vec<u8>, String> {
         let (tx, rx) = futures_channel::oneshot::channel();
         self.buffer
             .slice(..)
@@ -1270,9 +1274,9 @@ impl Copy {
                 let _ = tx.send(r);
             });
         #[cfg(not(target_arch = "wasm32"))]
-        crate::gpu::wait(device, wgpu::PollType::wait_indefinitely())?;
+        crate::gpu::wait(device, queue, wgpu::PollType::wait_indefinitely())?;
         #[cfg(target_arch = "wasm32")]
-        let _ = device;
+        let _ = (device, queue);
         rx.await
             .map_err(|_| "read back dropped".to_string())?
             .map_err(|e| format!("map: {e}"))?;

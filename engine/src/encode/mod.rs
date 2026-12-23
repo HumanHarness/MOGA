@@ -616,7 +616,7 @@ impl Encoder {
     ) -> Result<(), String> {
         // The next draw is already queued behind the previous conversion. Return the previous
         // planes to the encoder before borrowing another pair.
-        self.drain(device)?;
+        self.drain(device, queue)?;
         let start = Instant::now();
         let planes = self.backend.planes()?;
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -638,10 +638,13 @@ impl Encoder {
             (queue.submit([commands]), None)
         };
         #[cfg(target_vendor = "apple")]
-        let index = crate::gpu::taken(index, &format!("frame {n}'s conversion"))?;
+        let index = crate::gpu::taken(queue, index, &format!("frame {n}'s conversion"))?;
         #[cfg(not(target_vendor = "apple"))]
-        let index =
-            crate::gpu::taken(queue.submit([commands]), &format!("frame {n}'s conversion"))?;
+        let index = crate::gpu::taken(
+            queue,
+            queue.submit([commands]),
+            &format!("frame {n}'s conversion"),
+        )?;
         if wait {
             self.pending = Some(Pending {
                 index,
@@ -658,7 +661,7 @@ impl Encoder {
 
     /// Submit any pending in-place frame before reading the complete stage timings.
     /// Calling finish also drains the last frame, even for a single-frame export.
-    pub fn drain(&mut self, device: &wgpu::Device) -> Result<(), String> {
+    pub fn drain(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), String> {
         let Some(pending) = self.pending.take() else {
             return Ok(());
         };
@@ -676,6 +679,7 @@ impl Encoder {
         };
         crate::gpu::wait(
             device,
+            queue,
             wgpu::PollType::Wait {
                 submission_index: Some(pending.index),
                 timeout: Some(timeout),
@@ -701,7 +705,7 @@ impl Encoder {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<(Summary, Option<light::Light>), String> {
-        self.drain(device)?;
+        self.drain(device, queue)?;
         let measured = match &self.light {
             Some((meter, path)) => Some((meter.light(device, queue)?, path.clone())),
             None => None,

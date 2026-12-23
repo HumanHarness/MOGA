@@ -161,9 +161,13 @@ resets the graphics driver when one keeps the GPU for about 2 s, which ends the 
   order is the same and the working texture keeps its half floats, so the pixels are the same to the bit (tested with a
   submission for nearly every instance).
 - **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
-  can still lose the device. It does not make the frame faster either.
-- **A lost device is an error, not a panic** (`gpu::LOST`): wgpu panics when a wait finds the device lost, so the waits
-  of drawing, reading back and exporting go through `gpu::wait`, and `moga-gpu` names the frame.
+  can still lose the device. It does not make the frame faster either, and an
+  export still gives up on a frame whose GPU work passes 5 s.
+- **A lost device is an error, not a panic** (`gpu::LOST`). Vulkan reports it in a wait, where wgpu panics; D3D12 lets
+  the wait succeed and reports it at the next submission. `gpu::wait`, which drawing, reading back and exporting go
+  through, takes both. A frame asks before it makes any buffer, since filling one made on a lost device panics too.
+  `moga-gpu` names the frame, and `--serve` answers and ends, so the next still starts an engine on a new device
+  (`ops/engine-session.ts`). wgpu does not report a command buffer Metal ended with an error.
 - `moga-gpu --observe --json` says how many submissions each frame took (`work.submissions`).
 
 ## Pictures and video

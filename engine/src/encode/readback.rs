@@ -135,6 +135,7 @@ impl Readback {
             ch,
         );
         let index = crate::gpu::taken(
+            &self.queue,
             self.queue.submit([enc.finish()]),
             &format!("frame {n}'s copy"),
         )?;
@@ -154,6 +155,7 @@ impl Readback {
         // a GPU that never finishes fails the export instead of hanging it
         crate::gpu::wait(
             &self.device,
+            &self.queue,
             wgpu::PollType::Wait {
                 submission_index: Some(index),
                 timeout: Some(std::time::Duration::from_secs(5)),

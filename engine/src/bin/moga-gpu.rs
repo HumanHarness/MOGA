@@ -746,7 +746,7 @@ fn run() -> Result<(), String> {
             for line in &list {
                 let (prims, _) = painter.paint(&line.frame);
                 gpu.draw(&prims, &view);
-                gpu::wait(&gpu.device, wgpu::PollType::wait_indefinitely())?;
+                gpu::wait(&gpu.device, &gpu.queue, wgpu::PollType::wait_indefinitely())?;
                 timed_frames += 1;
             }
         }
@@ -826,7 +826,7 @@ fn read_back(gpu: &Renderer, texture: &wgpu::Texture, w: u32, h: u32) -> Result<
     gpu.queue.submit([enc.finish()]);
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |_| {});
-    gpu::wait(&gpu.device, wgpu::PollType::wait_indefinitely())?;
+    gpu::wait(&gpu.device, &gpu.queue, wgpu::PollType::wait_indefinitely())?;
     let data = slice.get_mapped_range().map_err(|e| format!("map: {e}"))?;
     let mut out = Vec::with_capacity((row * h) as usize);
     for y in 0..h as usize {
@@ -1022,9 +1022,14 @@ impl Export {
             let working = gpu.draw_working(&prims);
             check_frame(gpu, n)?;
             times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
-            encoder.frame(&gpu.device, &gpu.queue, &working, n - base)?;
+            encoder
+                .frame(&gpu.device, &gpu.queue, &working, n - base)
+                .map_err(|e| lost_at(n, e))?;
         }
-        encoder.drain(&gpu.device)?;
+        let last = frames.last().map_or(0, |f| f.0);
+        encoder
+            .drain(&gpu.device, &gpu.queue)
+            .map_err(|e| lost_at(last, e))?;
         // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
         let stage = |v: Vec<f64>| {
             let total: f64 = v.iter().sum();
@@ -1043,7 +1048,9 @@ impl Export {
             "convert": stage(encoder.times.iter().map(|t| t.0).collect()),
             "submit": stage(encoder.times.iter().map(|t| t.1).collect()),
         });
-        let (summary, light) = encoder.finish(&gpu.device, &gpu.queue)?;
+        let (summary, light) = encoder
+            .finish(&gpu.device, &gpu.queue)
+            .map_err(|e| lost_at(last, e))?;
         let secs = t1.elapsed().as_secs_f64();
         let fps = count as f64 / secs;
         if json {
@@ -1160,6 +1167,16 @@ fn check_frame(gpu: &Renderer, n: u64) -> Result<(), String> {
         return Err(format!("frame {n}: {why}"));
     }
     check_pages(gpu)
+}
+
+/// An encoder's error at frame `n` of the film. A lost GPU is said with that frame: the encoder counts from the
+/// export's first, and one it was still waiting for may be a few before.
+fn lost_at(n: u64, e: String) -> String {
+    if e.contains(gpu::LOST) {
+        format!("frame {n}: {}", gpu::LOST)
+    } else {
+        e
+    }
 }
 
 /// One message of `--serve`: its JSON and the bytes beside it; None at the end of the input.
@@ -1306,6 +1323,15 @@ fn serve(device_fonts: bool, media: Option<String>) -> Result<(), String> {
             });
         match answered {
             Ok((v, px)) => put(&mut out, &v, &px)?,
+            // the device draws nothing more, so this process ends and whoever asks next starts another
+            Err(e) if e.contains(gpu::LOST) => {
+                put(
+                    &mut out,
+                    &serde_json::json!({ "error": e, "lost": true }),
+                    &[],
+                )?;
+                return Err(e);
+            }
             Err(e) => put(&mut out, &serde_json::json!({ "error": e }), &[])?,
         }
     }
@@ -1615,7 +1641,7 @@ fn read_rgba(
     );
     queue.submit([enc.finish()]);
     buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    gpu::wait(device, wgpu::PollType::wait_indefinitely())?;
+    gpu::wait(device, queue, wgpu::PollType::wait_indefinitely())?;
     let data = buffer
         .slice(..)
         .get_mapped_range()

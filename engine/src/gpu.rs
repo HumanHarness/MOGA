@@ -858,6 +858,10 @@ impl Renderer {
             return t;
         }
         self.draw_into(prims, None);
+        if self.refused_frame.is_some() {
+            // nothing may have been drawn into the stack yet; the caller asks why before it reads this
+            return self.texture(prims.width, prims.height, WORK);
+        }
         self.stack[&Target::frame(prims.width, prims.height).slot]
             .view
             .texture()
@@ -868,6 +872,12 @@ impl Renderer {
         // WebGPU compiles the entire reachable OCIO interpreter even when the
         // uniform selects ordinary output. A view change must select a new pipeline.
         let full_output = !cfg!(target_arch = "wasm32") || self.view.is_some();
+        // Hands back the buffers of frames staged for this device that the GPU has read (`media::staging`), and asks
+        // whether the device was lost since the last frame: filling a buffer made on a lost one panics.
+        if let Err(why) = wait(&self.device, &self.queue, wgpu::PollType::Poll) {
+            self.refused_frame = Some(why);
+            return;
+        }
         if let Some(view) = view {
             self.present_for(view.texture().format(), full_output);
         }
@@ -945,6 +955,11 @@ impl Renderer {
             *o = Observation::default();
         }
         self.upload(prims);
+        // the pictures' and shaders' own submissions may have been what lost it
+        if !alive(&self.queue) {
+            self.refused_frame = Some(LOST.into());
+            return;
+        }
         // the views (gpu/targets.rs) and the present pass draw in the working space the frame was painted for
         self.working = prims.working;
         let working = prims.working;
@@ -1761,11 +1776,16 @@ impl Renderer {
                 Kind::Blur(_) => (layers[i].bounds, 1 + 2 * layers[i].streak[3] as u64),
                 // each texel averages the square of px it stands for
                 Kind::Shrink(_) => (layers[i].bounds, u64::from(t.scale() * t.scale())),
-                // motion blur reads the layer once for each px of its travel
-                Kind::Layer(..) | Kind::Masked(..) | Kind::Blend(..) | Kind::Grow(_) => (
-                    layers[i].bounds,
-                    submissions::SHAPE + layers[i].streak[2].ceil() as u64,
-                ),
+                // motion blur reads the layer once for each px of its travel, up to its cap where that varies
+                Kind::Layer(..) | Kind::Masked(..) | Kind::Blend(..) | Kind::Grow(_) => {
+                    let [dx, dy, cap, _] = layers[i].streak;
+                    let travel = if layers[i].gradient == [0.0; 4] {
+                        dx.hypot(dy).min(cap)
+                    } else {
+                        cap
+                    };
+                    (layers[i].bounds, submissions::SHAPE + travel.ceil() as u64)
+                }
                 Kind::Filter(j) => {
                     let j = &filter_jobs[*j];
                     let px = |[w, h]: [f32; 2]| (w * h) as u64;
@@ -1956,9 +1976,11 @@ impl Renderer {
         }
         let last = self.queue.submit([enc.finish()]);
         drop(cache);
-        // a browser gives no index, and says a device is lost in its own way
-        if cfg!(not(target_arch = "wasm32")) && last.is_none() {
-            self.refused_frame = Some(LOST.into());
+        // a browser gives no index
+        if cfg!(not(target_arch = "wasm32"))
+            && let Err(why) = taken(&self.queue, last, "the frame")
+        {
+            self.refused_frame = Some(why);
             return;
         }
         // the steady elements' layers drawn this frame are kept, as their textures were drawn; then those drawn longest ago give
@@ -1977,8 +1999,6 @@ impl Renderer {
     /// last two frames did not draw (a video's earlier frames).
     fn upload(&mut self, prims: &Prims) {
         let frame = self.frame;
-        // hands back the buffers of frames staged for this device that the GPU has read (`media::staging`)
-        let _ = wait(&self.device, wgpu::PollType::Poll);
         // every picture's copies and conversions, in one submission
         let mut enc = self
             .device
@@ -4479,27 +4499,52 @@ fn clamp_bounds(b: [f32; 4], full: [f32; 4]) -> [f32; 4] {
 /// What a frame asked of a lost device fails with.
 pub const LOST: &str = "the GPU stopped drawing: its driver was reset, as Windows does when one piece of work takes too long, or it ran out of memory";
 
-/// Waits for the GPU, or takes what it has finished. wgpu panics when it finds the device lost there, which would end
-/// an export or a preview without a word on the frame it was at; it is an error here ([`LOST`]). wgpu panics once it
-/// has marked the device lost and let go of its locks, so the device can still be asked, and refuses.
-pub fn wait(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
-    #[cfg(target_arch = "wasm32")]
-    let polled = Ok(device.poll(how));
-    #[cfg(not(target_arch = "wasm32"))]
-    let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| device.poll(how)));
-    match polled {
-        Ok(polled) => polled.map_err(|e| e.to_string()),
-        Err::<_, Box<dyn std::any::Any + Send>>(_) => Err(LOST.into()),
+/// Whether `queue`'s device still takes work. Vulkan says it was lost when it is waited on; D3D12 lets that wait
+/// succeed and says so at the next submission, so an empty one asks both. A browser gives no index for any: it says a
+/// device is lost in its own way.
+fn alive(queue: &wgpu::Queue) -> bool {
+    cfg!(target_arch = "wasm32") || queue.submit(std::iter::empty()).is_some()
+}
+
+/// Waits for the GPU, or takes what it has finished; an error when its device is lost ([`LOST`]), also when it was
+/// lost doing what was waited for.
+pub fn wait(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    how: wgpu::PollType,
+) -> Result<wgpu::PollStatus, String> {
+    let status = no_panic(|| device.poll(how))?.map_err(|e| e.to_string())?;
+    if alive(queue) {
+        Ok(status)
+    } else {
+        Err(LOST.into())
     }
+}
+
+/// What `poll` answers, or [`LOST`]: wgpu panics when it finds the device lost in a poll, which would end an export or
+/// a preview without a word on the frame it was at. It has marked the device lost and let go of its locks by then, so
+/// the device can still be asked, and refuses.
+fn no_panic<T>(poll: impl FnOnce() -> T) -> Result<T, String> {
+    #[cfg(target_arch = "wasm32")]
+    return Ok(poll());
+    #[cfg(not(target_arch = "wasm32"))]
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(poll)).map_err(|_| LOST.into())
 }
 
 /// A submission the queue took, or why not: since wgpu 31 a submission that could not start (the device lost, a
 /// command buffer invalid) returns no index to wait on.
 pub fn taken(
+    queue: &wgpu::Queue,
     index: Option<wgpu::SubmissionIndex>,
     what: &str,
 ) -> Result<wgpu::SubmissionIndex, String> {
-    index.ok_or_else(|| format!("the GPU did not take {what}"))
+    index.ok_or_else(|| {
+        if alive(queue) {
+            format!("the GPU did not take {what}")
+        } else {
+            LOST.into()
+        }
+    })
 }
 
 /// What a device refused while something was made on it ([`Renderer::checked`]): wgpu's own words, the backend's

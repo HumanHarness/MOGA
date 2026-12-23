@@ -740,7 +740,10 @@ mod tests {
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let copy = Copy::new(&gpu.device, &mut enc, &[(&target, 4)]);
         gpu.queue.submit([enc.finish()]);
-        (hit, pollster::block_on(copy.take(&gpu.device)).unwrap())
+        (
+            hit,
+            pollster::block_on(copy.take(&gpu.device, &gpu.queue)).unwrap(),
+        )
     }
 
     #[test]
@@ -931,7 +934,10 @@ mod tests {
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let copy = Copy::new(&gpu.device, &mut enc, &[(&target, 4)]);
         gpu.queue.submit([enc.finish()]);
-        (hit, pollster::block_on(copy.take(&gpu.device)).unwrap())
+        (
+            hit,
+            pollster::block_on(copy.take(&gpu.device, &gpu.queue)).unwrap(),
+        )
     }
 
     /// Asks for the frame at `place` from disk and waits until the read is back.

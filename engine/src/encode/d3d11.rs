@@ -406,6 +406,7 @@ impl GpuPlanes {
         let i = self.lent.take().ok_or("no planes lent")?;
         // the submission behind every one before it: the conversion just submitted
         let index = crate::gpu::taken(
+            &self.queue,
             self.queue.submit(std::iter::empty()),
             &format!("frame {n}'s conversion"),
         )?;
@@ -425,6 +426,7 @@ impl GpuPlanes {
         // a GPU that never finishes fails the export instead of hanging it
         crate::gpu::wait(
             &self.device,
+            &self.queue,
             wgpu::PollType::Wait {
                 submission_index: Some(index),
                 timeout: Some(std::time::Duration::from_millis(TIMEOUT_MS as u64)),
