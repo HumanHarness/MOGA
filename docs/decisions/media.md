@@ -332,9 +332,14 @@ The stage does not keep frames that show an Html page. Exports never consult thi
 The reader queues up to 16 names including up to three charged reads. A jump outside the window, edit or stamp
 change retires old requests. An upload checks the current window again. Read grants cover the file and decoded
 pixels through transfer. Write grants cover padded readback and encoding buffers. Both borrow from the supplied
-ledger, with reads ranked ahead and writes later. A simple boxes-only redraw measured below the last successful
-read, decode and upload submission can skip prefetch. Video, particles and effects keep their prefetch because
-CPU submission time alone can miss their cost. Count a successful read, upload and first use separately.
+ledger, with reads ranked ahead and writes later. Count a successful read, upload and first use separately.
+
+A frame is kept on disk because getting it back costs less than drawing it (docs/decisions/frame-supply.md
+§3.1a). What a draw costs runs from its start on the drawing thread to the end of its GPU work, which the writer
+thread waits for between writes. A frame that costs less than the last read, decode and upload is not
+prefetched, not written, and takes no kept frame's place: it stays in memory where there is room and is drawn straight into the
+view otherwise, as without a disk. A frame with video or pictures is not timed, as it owes decoder work no draw waits
+for: it is always written and prefetched.
 
 A paused view asks once per place. When memory is tight it leaves those names in the same bounded queue
 without holding any read bytes. Registering a one-shot wake rechecks admission, covering a grant returned
@@ -362,11 +367,10 @@ A write that fits while reads wait for more room skips the check of its file, wh
 
 On a fresh process a simple draw gives the first estimate for nearby unknown keys. Probe the next frame
 before filling the queue. Compare read, decode and upload against the draw measured after taking in reads.
+Before any frame was read back, one just written is read for its cost alone, so a first play knows both sides.
 Refresh each side within 32 frames of continuous simple playback. A jump, edit or source change clears the
-local prediction. A draw with media or effects ends the run. Known places keep their own draw measurements.
-After a cheap draw, one slow sample alone cannot open a full prefetch window. The reader can check the
-next cheap frame ahead of its redraw, dropping the decoded buffer on the worker. With a confirmed file,
-a simple redraw can go straight to the view without rotating the resident textures.
+local prediction. A draw with media ends the run. Known places keep their own draw measurements.
+After a cheap draw, one slow sample alone cannot open a full prefetch window.
 
 A playing window drops queued requests it has passed. Each read already running keeps its reservation
 until it returns. Before copying a redraw back, the Stage lets an outstanding read finish. For an unknown

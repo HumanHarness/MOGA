@@ -1932,25 +1932,18 @@ impl GpuRenderer for Stage {
                     && painted_whole(&session.painter, &prims)
                     && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
+                // what it costs decides whether it is worth a file; decoding, which a draw does not wait for, cannot be timed
+                if self.playback.playing() && whole && prims.pictures.is_empty() {
+                    cache.time_redraw(redraw);
+                } else {
+                    cache.end_simple_draws();
+                }
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
                 if let Some(why) = gpu.refused_frame() {
                     // too much for one of the GPU's tables: nothing was drawn or kept, and the stage says why; it is
                     // not a frame that found no room, so the fill does not wait for memory
                     events.push(("error", json!({ "message": why })));
-                    cache.end_simple_draws();
                 } else {
-                    if self.playback.playing()
-                        && whole
-                        && prims.pictures.is_empty()
-                        && prims
-                            .ops
-                            .iter()
-                            .all(|op| matches!(op, moga_gpu::Op::Box(_)))
-                    {
-                        cache.note_redraw(key, redraw.elapsed());
-                    } else {
-                        cache.end_simple_draws();
-                    }
                     refused = whole && !cache.holds(key);
                 }
                 Some(prims)

@@ -573,12 +573,12 @@ fn a_fresh_window_samples_one_read_and_reconsiders_after_a_change() {
         film,
     };
     c.playhead(0, 15);
-    c.note_redraw(c.place_key(place(0)), Duration::from_millis(1));
+    c.note_redraw(c.place_key(place(0)), 0, Duration::from_millis(1));
     for i in 1..=15 {
         c.want(place(i), size);
     }
     assert_eq!(c.stats().disk.pending_reads, 1);
-    c.last_upload = Some(1);
+    c.last_read = Some(1);
     c.reuse_cost = Some(Duration::from_millis(6));
     c.playhead(1, 16);
     for i in 2..=16 {
@@ -586,10 +586,10 @@ fn a_fresh_window_samples_one_read_and_reconsiders_after_a_change() {
     }
     assert_eq!(c.stats().disk.pending_reads, 1);
     c.playhead(2, 17);
-    c.note_redraw(c.place_key(place(2)), Duration::from_millis(15));
+    c.note_redraw(c.place_key(place(2)), 2, Duration::from_millis(15));
     assert!(c.prefer_draw(c.place_key(place(3)), 3));
     c.playhead(3, 18);
-    c.note_redraw(c.place_key(place(3)), Duration::from_millis(15));
+    c.note_redraw(c.place_key(place(3)), 3, Duration::from_millis(15));
     for i in 4..=18 {
         c.want(place(i), size);
     }
@@ -602,19 +602,19 @@ fn a_sample_expires_and_never_predicts_across_media_edits_or_seeks() {
     let store = Arc::new(TestStore::default());
     let mut cache = with_disk(&store);
     cache.playhead(0, 15);
-    cache.note_redraw(0, Duration::from_millis(1));
-    cache.last_upload = Some(1);
+    cache.note_redraw(0, 0, Duration::from_millis(1));
+    cache.last_read = Some(1);
     cache.reuse_cost = Some(Duration::from_millis(8));
     assert!(cache.prefer_draw(1, 2));
     cache.playhead(33, 48);
     assert!(!cache.prefer_draw(1, 34));
-    cache.note_redraw(33, Duration::from_millis(1));
-    cache.last_upload = Some(1);
+    cache.note_redraw(33, 33, Duration::from_millis(1));
+    cache.last_read = Some(1);
     assert!(!cache.prefer_draw(1, 34));
     assert!(cache.prefer_draw(1, 35));
     cache.end_simple_draws();
     assert!(!cache.prefer_draw(1, 35));
-    cache.note_redraw(33, Duration::from_millis(1));
+    cache.note_redraw(33, 33, Duration::from_millis(1));
     cache.set_edit(12, |_| true);
     assert!(!cache.prefer_draw(1, 35));
 }
@@ -815,41 +815,88 @@ fn a_small_folder_rechecks_pruned_files_before_repair() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A draw that costs less than a read is not written, takes no kept frame's place, and is shown as it is drawn; one
+/// that costs more is written and takes the place of a frame just passed.
 #[test]
-fn an_already_verified_cheap_draw_needs_no_second_texture_or_write() {
-    use std::time::{Duration, Instant};
-    let store = Arc::new(TestStore::default());
+fn only_a_frame_dearer_to_draw_than_to_read_is_written_or_takes_a_place() {
+    use std::time::Duration;
     let mut gpu = renderer();
-    let format = gpu.target(16, 8).format();
     let mut painter = crate::Painter::new(false);
     let red = frame("#ff0000", None);
-    let mut first = with_disk(&store);
-    let place = Place { at: 8, film: 1 };
-    let original = at_place(&mut first, &mut gpu, &mut painter, &red, place).1;
-    assert!(first.disk.as_mut().unwrap().wait_for_write());
-    drop(first);
-    let mut c = with_disk(&store);
-    c.verify_writes();
-    c.playhead(0, 15);
-    c.note_redraw(c.place_key(SEVEN), Duration::from_millis(1));
-    c.last_upload = Some(0);
-    c.reuse_cost = Some(Duration::from_millis(7));
-    c.want(place, (16, 8, format));
-    let until = Instant::now() + Duration::from_secs(3);
-    while c.reading_back() {
-        c.tend(&gpu);
-        assert!(Instant::now() < until);
-        std::thread::sleep(Duration::from_millis(1));
+    for (draw, dear) in [(1, false), (20, true)] {
+        let store = Arc::new(TestStore::default());
+        let mut c = with_disk(&store);
+        // room for twelve frames, or for four and the copy of one on its way to disk
+        c.ledger.set_budget(12 * 512 * HEADROOM / (HEADROOM - 1) + 1);
+        c.reuse_cost = Some(Duration::from_millis(7));
+        let mut shown = vec![];
+        for film in 0..24 {
+            let place = Place {
+                at: film as u64,
+                film,
+            };
+            c.playhead(film, film);
+            c.last_read = Some(film);
+            c.note_redraw(c.place_key(place), film, Duration::from_millis(draw));
+            shown.push(at_place(&mut c, &mut gpu, &mut painter, &red, place).1);
+            while c.stats().disk.pending_writes > 0 {
+                c.disk.as_mut().unwrap().wait_for_write();
+            }
+        }
+        assert!(shown.iter().all(|p| *p == shown[0]));
+        let first = Place { at: 0, film: 0 };
+        assert_eq!(c.stats().disk.readbacks > 0, dear);
+        assert_eq!(c.stats().evicted > 0, dear);
+        assert!(dear || c.holds_place(first));
     }
-    assert_eq!(c.stats().disk.verified, 1);
-    c.playhead(1, 16);
-    assert_eq!(
-        at_place(&mut c, &mut gpu, &mut painter, &red, place),
-        (false, original)
-    );
-    assert!(!c.holds_place(place));
-    assert_eq!(c.stats().disk.readbacks, 0);
+}
+
+/// A write put off is dropped once its frame turns out cheap to draw, so a view at rest does not come back for it.
+#[test]
+fn a_write_put_off_is_dropped_when_the_frame_is_cheap() {
+    use std::time::Duration;
+    let store = Arc::new(TestStore::default());
+    let mut c = with_disk(&store);
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    c.playhead(0, 0);
+    at_place(&mut c, &mut gpu, &mut painter, &frame("#ff0000", None), SEVEN);
+    c.disk.as_mut().unwrap().wait_for_write();
+    let key = c.place_key(SEVEN);
+    c.disk.as_mut().unwrap().retry.insert(key);
+    c.reuse_cost = Some(Duration::from_millis(7));
+    c.note_redraw(key, 0, Duration::from_millis(1));
+    assert!(c.maintain(&gpu).is_none());
+    assert_eq!(c.stats().disk.deferred, 0);
+}
+
+/// Playing for the first time, a cache learns what a draw costs from the GPU and what a read costs from a file it
+/// has just written, with no frame of it shown from disk.
+#[test]
+fn a_first_play_learns_both_costs() {
+    use std::time::{Duration, Instant};
+    let store = Arc::new(TestStore::default());
+    let mut c = with_disk(&store);
+    let mut gpu = renderer();
+    let mut painter = crate::Painter::new(false);
+    let red = frame("#ff0000", None);
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut film = 0;
+    while c.redraw.is_empty() || c.reuse_cost.is_none() {
+        assert!(Instant::now() < until, "{:?}", c.stats());
+        c.playhead(film, film + 15);
+        c.tend(&gpu);
+        c.time_redraw(Instant::now());
+        let place = Place {
+            at: film as u64,
+            film,
+        };
+        at_place(&mut c, &mut gpu, &mut painter, &red, place);
+        film += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(c.stats().disk.uploaded, 0);
+    assert!(c.stats().disk.verified > 0);
 }
 
 /// A paused host draws only when `maintain` asks for another turn or the cache wakes it. Returns the turns it took.

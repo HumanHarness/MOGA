@@ -145,6 +145,54 @@ struct Write {
     height: u32,
 }
 
+/// What the writer thread is asked for, in turn.
+enum Job {
+    Write(Write),
+    Time(Drawn),
+}
+
+/// A frame just drawn, whose GPU work is to be timed.
+struct Drawn {
+    epoch: usize,
+    key: u128,
+    film: i64,
+    /// when the drawing thread began it
+    began: Instant,
+    device: wgpu::Device,
+    submitted: Option<wgpu::SubmissionIndex>,
+}
+
+/// What drawing a frame cost, the GPU's work included ([`Disk::take_timed`]).
+pub(crate) struct Timed {
+    epoch: usize,
+    pub key: u128,
+    pub film: i64,
+    pub cost: Duration,
+    /// false when the GPU was done before the writer looked: the frame cost `cost` at most
+    pub exact: bool,
+}
+
+/// Waits for the GPU to finish a frame drawn. None when it does not in the time a readback gets.
+fn time(d: &Drawn) -> Option<Timed> {
+    let wait = |timeout| {
+        d.device.poll(wgpu::PollType::Wait {
+            submission_index: d.submitted.clone(),
+            timeout: Some(timeout),
+        })
+    };
+    let done = wait(Duration::ZERO).is_ok();
+    if !done {
+        wait(Duration::from_secs(5)).ok()?;
+    }
+    Some(Timed {
+        epoch: d.epoch,
+        key: d.key,
+        film: d.film,
+        cost: d.began.elapsed(),
+        exact: !done,
+    })
+}
+
 /// A frame to read: its key, where it shows, the composition it was asked in, its file, and its size.
 struct Read {
     epoch: usize,
@@ -175,7 +223,10 @@ pub(crate) struct Loaded {
 
 pub(crate) struct Disk {
     stamp: String,
-    writes: Sender<Write>,
+    writes: Sender<Job>,
+    timed: Receiver<Option<Timed>>,
+    /// a frame drawn is on its way to be timed ([`Disk::time`])
+    timing: bool,
     reads: Sender<(Read, Charge)>,
     queue: VecDeque<Read>,
     paused: Option<u128>,
@@ -284,10 +335,11 @@ impl DiskSlot {
 
 impl Disk {
     pub fn new(store: Arc<dyn Store>, stamp: &str) -> Self {
-        let (writes, write_rx) = channel::<Write>();
+        let (writes, write_rx) = channel::<Job>();
         let (reads, read_rx) = channel::<(Read, Charge)>();
         let (loaded_tx, loaded) = channel::<Loaded>();
         let (put_tx, put) = channel();
+        let (timed_tx, timed) = channel();
         let in_flight = Arc::new(AtomicUsize::new(0));
         let epoch = Arc::new(AtomicUsize::new(0));
         let current = epoch.clone();
@@ -302,7 +354,14 @@ impl Disk {
             std::thread::Builder::new()
                 .name("moga frame cache write".into())
                 .spawn(move || {
-                    while let Ok(mut w) = write_rx.recv() {
+                    while let Ok(job) = write_rx.recv() {
+                        let mut w = match job {
+                            Job::Write(w) => w,
+                            Job::Time(d) => {
+                                let _ = timed_tx.send(time(&d));
+                                continue;
+                            }
+                        };
                         // The file name is immutable even if a PUT already in progress finishes after a switch.
                         let kept = source.load(Ordering::Acquire) == w.generation
                             && encode(&mut w, Duration::from_secs(5)).is_some_and(|bytes| {
@@ -311,8 +370,9 @@ impl Disk {
                             });
                         drop(w.buffer);
                         drop(w.reservation);
-                        let _ = put_tx.send((w.name, kept));
+                        // before the answer: a host that has it finds the place free
                         in_flight.fetch_sub(1, Ordering::SeqCst);
+                        let _ = put_tx.send((w.name, kept));
                         if slot.swap(false, Ordering::SeqCst) {
                             let wake = ended.lock().unwrap().clone();
                             if let Some(wake) = wake {
@@ -374,6 +434,8 @@ impl Disk {
         Self {
             stamp: stamp.to_owned(),
             writes,
+            timed,
+            timing: false,
             reads,
             epoch,
             generation,
@@ -511,7 +573,7 @@ impl Disk {
             width,
             height,
         };
-        if self.writes.send(write).is_err() {
+        if self.writes.send(Job::Write(write)).is_err() {
             self.in_flight.fetch_sub(1, Ordering::Relaxed);
             return;
         }
@@ -760,6 +822,34 @@ impl Disk {
         kept
     }
 
+    /// Has the GPU's work on the frame just drawn timed on the writer thread. Not behind
+    /// another one or a write, where it would be timed late, so before the frame's own write is asked for.
+    pub fn time(&mut self, gpu: &crate::gpu::Renderer, key: u128, film: i64, began: Instant) {
+        if self.timing || self.in_flight.load(Ordering::Relaxed) > 0 {
+            return;
+        }
+        // an empty submission ends once all before it have
+        let submitted = gpu.queue.submit([]);
+        self.timing = self
+            .writes
+            .send(Job::Time(Drawn {
+                epoch: self.epoch.load(Ordering::Acquire),
+                key,
+                film,
+                began,
+                device: gpu.device.clone(),
+                submitted,
+            }))
+            .is_ok();
+    }
+
+    /// The frame timed since the last call, unless a jump or an edit came between.
+    pub fn take_timed(&mut self) -> Option<Timed> {
+        let timed = self.timed.try_recv().ok()?;
+        self.timing = false;
+        timed.filter(|t| t.epoch == self.epoch.load(Ordering::Acquire))
+    }
+
     pub fn settle(&mut self) {
         while let Ok(result) = self.put.try_recv() {
             self.finish(result);
@@ -978,13 +1068,13 @@ fn stalled_map_releases_writer() {
         }
         drop(tell);
         outstanding.fetch_add(1, Ordering::Relaxed);
-        disk.writes.send(write).unwrap();
+        disk.writes.send(Job::Write(write)).unwrap();
         assert!(!disk.put.recv_timeout(Duration::from_secs(2)).unwrap().1);
         assert_eq!(outstanding.load(Ordering::Relaxed), 0);
     }
     let (tell, write) = pending_write(&gpu);
     outstanding.fetch_add(1, Ordering::Relaxed);
-    disk.writes.send(write).unwrap();
+    disk.writes.send(Job::Write(write)).unwrap();
     let result = disk.put.recv_timeout(std::time::Duration::from_secs(7));
     drop(tell);
     drop(disk);
