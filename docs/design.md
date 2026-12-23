@@ -126,6 +126,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/history-files.ts`
   - `ops/history-lock.ts`
   - `ops/history-aside.ts`
+  - `ops/history-fields.ts`
   - `core/atomic-temp.ts`
   - `ops/branch-migrate.ts`
   - `ops/branch-packages.ts`
@@ -187,6 +188,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`
+  - `core/unsound.ts`
   - `core/node-edits.ts`
   - `core/effect-presets.ts`
   - `core/presets.ts`
@@ -354,6 +356,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sheet.ts`
   - `ops/engine-render.ts`
   - `ops/engine-draw.ts`
+  - `ops/engine-run.ts`
   - `ops/tsx-target.ts`
   - `ops/cef.ts`
   - `ops/engine-history.ts`
@@ -630,6 +633,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-sealed.ts`
   - `ops/live-unread.ts`
   - `ops/live-stamps.ts`
+  - `ops/history-names.ts`
+  - `ops/project-watch.ts`
   - `ops/live-options.ts`
   - `ops/live-over.ts`
   - `ops/live-undo.ts`
