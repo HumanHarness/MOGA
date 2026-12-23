@@ -64,3 +64,11 @@ export class ChangedMeanwhile extends Error {
     this.file = file;
   }
 }
+
+/** An operation to run in history.around, which runs it again when a file changed under it: then on its input as it was
+ * asked, not as the first run left it. */
+export function asAsked<I, T>(input: I, run: (input: I) => T): () => T {
+  const again = structuredClone(input);
+  let runs = 0;
+  return () => run(runs++ ? again : input);
+}

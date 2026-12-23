@@ -39,6 +39,7 @@ import { ChangedMeanwhile, dropAside, putAsideBack, readOrNull, setAside, type B
 import { breakIfLeft, lockTiming, newOwner, ownerOf } from './history-lock.ts';
 export { lockTiming } from './history-lock.ts';
 export { tracked } from './history-files.ts';
+export { asAsked } from './history-aside.ts';
 
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
 export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
