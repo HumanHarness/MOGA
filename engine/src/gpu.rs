@@ -4653,7 +4653,7 @@ fn alive(queue: &wgpu::Queue) -> bool {
 }
 
 /// [`wait`] where there is no queue to ask: on D3D12 a device lost meanwhile is not said.
-pub(crate) fn poll(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
+pub fn poll(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, String> {
     no_panic(|| device.poll(how))?.map_err(|e| e.to_string())
 }
 

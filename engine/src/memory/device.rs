@@ -128,7 +128,7 @@ const LOOK: Duration = Duration::from_millis(250);
 const SOON: Duration = Duration::from_millis(100);
 
 /// What a view does when its process holds more than the others leave it: it lets go of what it keeps for later, and
-/// polls its device so that the memory is free before the grant is.
+/// polls its device, which frees what the GPU is done with. The grant goes a refresh later, whether it was or not.
 pub type Shed = dyn Fn() + Send + Sync;
 static SHED: Mutex<Vec<Weak<Shed>>> = Mutex::new(Vec::new());
 
@@ -923,6 +923,27 @@ mod tests {
         assert_eq!(claimed() * MIB, DEFAULT_BUDGET);
         drop(device);
         assert_eq!(claimed(), 0);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_claim_that_could_not_be_deleted_goes_at_a_later_refresh() {
+        let home = temp();
+        let dir = home.join("memory");
+        let ledger = Ledger::new(0);
+        let mut grants = Grants::default();
+        grants.refresh(&ledger, &dir, 512 * MIB, Some(0));
+        let held = dir.join(&grants.names()[0]);
+        // something else is there under its name, which deleting a file does not take away
+        std::fs::remove_file(&held).unwrap();
+        std::fs::create_dir(&held).unwrap();
+        grants.refresh(&ledger, &dir, 0, Some(0));
+        assert!(grants.names().is_empty() && held.exists());
+        std::fs::remove_dir(&held).unwrap();
+        std::fs::write(&held, []).unwrap();
+        grants.refresh(&ledger, &dir, 0, Some(0));
+        assert!(!held.exists());
+        drop(grants);
         std::fs::remove_dir_all(home).unwrap();
     }
 

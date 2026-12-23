@@ -1545,9 +1545,9 @@ impl GpuRenderer for Stage {
                 // the Studio's strip of kept frames follows
                 waker.wake();
             }
-            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. On a
-            // lost device this panics (Vulkan): the account then calls it no more, and a new device prepares again
-            let _ = device.poll(wgpu::PollType::Poll);
+            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. A
+            // lost device answers an error: what is kept is still given back the next time
+            let _ = moga_gpu::gpu::poll(&device, wgpu::PollType::Poll);
         });
         moga_gpu::memory::device::on_over(&shed);
         self.shed = Some(shed);
