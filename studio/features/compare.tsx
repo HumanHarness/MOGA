@@ -6,7 +6,7 @@ import { compositionIcon, compositionLabel, elementIcon, elementLabel, layerName
 import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { tsxAt } from './history-list';
-import { handsDoc } from './stage-asks';
+import { answerAsk, handsDoc } from './stage-asks';
 import { EngineView } from './native-stage';
 import { supportsNativePreview } from './preview-quality';
 import { Box } from '../ui/pick-box';
@@ -35,6 +35,9 @@ export { comparing, target, units };
  * EngineView), as the preview draws: on the desktop. The web version and the phone app are handed their documents and
  * draw on stage pages (the web's engine is its Wasm build in the page). */
 const native = () => supportsNativePreview && !handsDoc();
+/** Whether a composition in TSX has the engine's page to be drawn on, as the preview's does (stage-page.ts `stagePage`):
+ * the web version's asks this side for the version's source and files. The phone app has none. */
+const enginePage = () => WEB || !handsDoc();
 const unit = () => (whole() ? null : (units().find((u) => u.id === focused()) ?? null));
 /** Where the step's changes lie, on each side: drawn on the timeline, and what "align the changes" lines up. */
 export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after: changedSpan(stepUnits(), 'after') });
@@ -157,7 +160,7 @@ scopeEffect(() => {
   return page(at, 'stage', html.set);
 });
 scopeEffect(() => {
-  if (comparing() && !handsDoc() && !native()) return page(base(), 'engine-stage', engineHtml.set);
+  if (comparing() && enginePage() && !native()) return page(base(), 'engine-stage', engineHtml.set);
 });
 
 /** The layers to solo: the element looked at, or every layer an asset is used by. */
@@ -217,7 +220,7 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     const t = target();
     if (!t || disposed) return;
     if (props.branch !== undefined && (!props.composition || !props.branch || !props.version || props.version === 'now')) return why.set('failed');
-    if (tsx() && handsDoc()) return why.set('failed');
+    if (tsx() && !enginePage()) return why.set('failed');
     const alone = (scope() === 'alone' && t.asset) || !name();
     // the engine draws compositions: an asset's change is seen in the compositions that use it (an asset record is
     // the old project format's, archived when a project is converted)
@@ -238,9 +241,10 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
       theme: mode(),
       ...(lang() ? { lang: lang() } : {}),
     };
-    if (!WEB) post(msg);
-    // on the web the stage's frame has no origin of its own and cannot fetch: the app hands it the version's document,
-    // as the preview does (features/preview.tsx)
+    // the engine's page reads the version itself, asking for it below (`fetch`) where it has no origin
+    if (!WEB || tsx()) post(msg);
+    // on the web the DOM stage's frame has no origin of its own and cannot fetch: the app hands it the version's
+    // document, as the preview does (features/preview.tsx)
     else
       void fetch(
         `${base()}/api/stage?${new URLSearchParams({ ...what, ...(props.version !== 'now' ? { version: props.version } : {}), ...only, ...(lang() ? { lang: lang()! } : {}), inline: '1' })}`,
@@ -290,6 +294,9 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
     if (disposed) return;
     let m: SoundMsg & {
       type: string;
+      id?: number;
+      url?: string;
+      range?: string;
       version?: string;
       branch?: string;
       request?: number;
@@ -306,7 +313,10 @@ function Stage(props: { composition?: string; branch?: string; version: string; 
       return;
     }
     if ((m.type === 'loaded' || m.type === 'error') && m.seq !== tries) return;
-    if (m.type === 'compare-sound' && sound.accepts(post, m.request)) onStageSound(m);
+    if (m.type === 'fetch') answerAsk(m, post);
+    // a version is only looked at: its frames are not kept, and the page is told so rather than left waiting
+    else if (m.type === 'keepFrame') post({ type: 'fetched', id: m.id, status: 403 });
+    else if (m.type === 'compare-sound' && sound.accepts(post, m.request)) onStageSound(m);
     else if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
       clearTimeout(timeout);
