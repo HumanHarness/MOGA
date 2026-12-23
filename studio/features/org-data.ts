@@ -8,7 +8,7 @@ import { ask as cachedAsk } from '../query';
 
 export type { Org, OrgCard, OrgPlan, OrgRole, OrgState };
 /** What org-billing reads of an organization (hub_org). */
-export type OrgPay = Pick<Org, 'id' | 'state' | 'seats' | 'taken' | 'billing' | 'expires' | 'suspends'>;
+export type OrgPay = Pick<Org, 'id' | 'state' | 'seats' | 'taken' | 'billing' | 'payment_review' | 'expires' | 'suspends'>;
 
 /** The organizations one belongs to (null: not read yet). */
 export const myOrgs = signal<OrgCard[] | null>(null);
