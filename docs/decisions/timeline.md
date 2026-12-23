@@ -494,7 +494,8 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   moved out leaves it, a copy pasted away from its group is a layer of its own, a group left with no layers goes. In the
   Studio the group's row sits over its layers (indented under it), with its chevron (folded on this device), folder
   icon, name (pressed twice, renamed) and switches (mixed when its layers differ, setting them all); its bar spans its
-  layers and moves them all when dragged (`move_elements`, the clip move's held value with `members`). Shift on a clip
+  layers and moves them all when dragged (`move_elements`, the clip move's held value with `members`; each layer's start
+  moves by as much and the group keeps no time of its own, #2427). Shift on a clip
   adds it to the pick; ⌘G groups the picked layers, ⌘⇧G ungroups theirs; `studio/test/timeline-group.test.tsx` groups
   the headline of `intro`, drags the kicker into its row and folds it. Still to come: dragging the group's row up or
   down (its layers together in element order), the label colour picked on the folder icon.
