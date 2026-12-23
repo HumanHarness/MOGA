@@ -1,0 +1,62 @@
+// One run of moga-gpu from start to answer (ops/engine-draw.ts): what it wrote, and when it is over.
+//
+// The pipes of a build with CEF stay open after moga-gpu has exited, until the last of CEF's processes is gone: they
+// hold copies of them, which took seconds on Windows (#2336). So with MOGA_DONE set, moga-gpu ends both its outputs
+// with a line of their own once everything it writes is written and closed, and that line in both, with exit code 0,
+// ends the run. Any other end (an error, a crash, a kill, an engine without the line) still waits for `close`, which
+// alone proves nothing more will come.
+import { spawn } from 'node:child_process';
+
+/** The last line of each output (engine/src/bin/moga-gpu.rs `main`). */
+export const DONE = 'moga-gpu: done';
+const ended = (said: string) => /(?:^|\n)moga-gpu: done\r?\n$/.test(said);
+const without = (said: string) => said.replace(/moga-gpu: done\r?\n$/, '');
+
+export type Ran = { code: number | null; out: string; err: string };
+
+export function runEngine(bin: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<Ran> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    // without a window of its own: started from an agent's shell, whose console it would share, its threads started
+    // slowly enough to add 10 s to an export (#2336)
+    const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, MOGA_DONE: '1' }, windowsHide: true });
+    const abort = () => {
+      p.kill('SIGKILL');
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    let out = '',
+      err = '',
+      exit: number | null | undefined;
+    const over = (code: number | null) => {
+      signal?.removeEventListener('abort', abort);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve({ code, out: without(out), err: without(err) });
+    };
+    const maybe = () => {
+      if (exit !== 0 || signal?.aborted || !ended(out) || !ended(err)) return;
+      p.removeAllListeners('close');
+      // let go of: what still holds the other ends keeps neither this run nor this process waiting
+      p.stdout.destroy();
+      p.stderr.destroy();
+      over(0);
+    };
+    // decoded across chunks: a character may be split between two
+    p.stdout.setEncoding('utf8').on('data', (s: string) => {
+      out += s;
+      maybe();
+    });
+    p.stderr.setEncoding('utf8').on('data', (s: string) => {
+      err += s;
+      maybe();
+    });
+    p.on('exit', (code) => {
+      exit = code;
+      maybe();
+    });
+    p.on('error', (x) => {
+      signal?.removeEventListener('abort', abort);
+      reject(new Error(`moga-gpu (${bin}): ${x.message}`));
+    });
+    p.on('close', over);
+  });
+}

@@ -9,6 +9,7 @@ test/agent-surface.test.ts
 test/agent-tools.test.ts
 test/analytics.test.ts
 test/app-net.test.ts
+test/apply-look.test.ts
 test/ax-issue.test.ts
 test/axis-handles.test.ts
 test/backgrounds.test.ts
@@ -17,6 +18,7 @@ test/bake-expression.test.ts
 test/bake-key.test.ts
 test/baked-http.test.ts
 test/bench-gpu.test.ts
+test/bench-playback.test.ts
 test/bench-tobs.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
@@ -133,6 +135,7 @@ test/engine-media.test.ts
 test/engine-page-seek.test.ts
 test/engine-preview.test.ts
 test/engine-render.test.ts
+test/engine-run.test.ts
 test/engine-session-retire.test.ts
 test/engine-session.test.ts
 test/engine-tune.test.ts
@@ -421,6 +424,7 @@ test/sampler.test.ts
 test/scale-lock.test.ts
 test/scene-ci.test.ts
 test/sched-lint.test.ts
+test/search-said.test.ts
 test/search-words.test.ts
 test/secrets.test.ts
 test/send-keys.test.ts
@@ -435,6 +439,7 @@ test/shapes.test.ts
 test/share-rpc.test.ts
 test/shared-serve-monkey.test.ts
 test/sound-heard.test.ts
+test/sound-mux.test.ts
 test/source-covers.test.ts
 test/source-packages.test.ts
 test/space-audit.test.ts

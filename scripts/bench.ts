@@ -28,6 +28,10 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { accept, baselineOf, commit, compare, machine, print, type Metrics } from './baseline.ts';
+import { observePlayback, playbackMetrics } from './bench-playback.ts';
+
+process.env.MOGA_FILE_MANAGER = 'off';
+const windows = process.platform === 'win32' ? await import('./bench-windows.ts') : undefined;
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const COMPOSITIONS = ['teaser', 'teaser-slash'];
@@ -60,9 +64,14 @@ async function sampled<T>(work: () => Promise<T>): Promise<{ value: T; seconds: 
     const own = rows.filter(([pid]) => mine.has(pid));
     return { rss: own.reduce((s, r) => s + r[2], 0) / 1024, cpu: own.reduce((s, r) => s + r[3], 0) };
   };
+  const usage = windows?.windowsUsage();
   let peak = 0;
   const cpus: number[] = [];
   const timer = setInterval(() => {
+    if (usage) {
+      peak = Math.max(peak, usage().rss);
+      return;
+    }
     const s = tree();
     peak = Math.max(peak, s.rss);
     cpus.push(s.cpu);
@@ -70,11 +79,13 @@ async function sampled<T>(work: () => Promise<T>): Promise<{ value: T; seconds: 
   const t0 = performance.now();
   try {
     const value = await work();
+    const seconds = (performance.now() - t0) / 1000;
+    const end = usage?.();
     return {
       value,
-      seconds: +((performance.now() - t0) / 1000).toFixed(2),
-      peakMB: Math.round(peak),
-      cpu: Math.round(cpus.reduce((a, b) => a + b, 0) / Math.max(1, cpus.length)),
+      seconds: +seconds.toFixed(2),
+      peakMB: Math.round(Math.max(peak, end?.rss ?? 0)),
+      cpu: Math.round(end ? end.cores * 100 : cpus.reduce((a, b) => a + b, 0) / Math.max(1, cpus.length)),
     };
   } finally {
     clearInterval(timer);
@@ -177,8 +188,10 @@ for (const name of measures('render') ? COMPOSITIONS : []) {
 // ---- scrub: the stage page paints a drag across the film
 const server = await listen(createStageHandler(ctx.project), 0);
 const port = (server.address() as { port: number }).port;
-// on a Mac, full Chromium: the headless shell decodes video in software only, unlike the Studio's web view
-const browser = await chromium.launch(process.platform === 'darwin' ? { channel: 'chromium' } : {});
+// The Windows and Mac headless shells can lack the hardware H.264 decoder the stage asks for.
+// Use full Chromium headlessly on both, so playback can use WebCodecs instead of requesting a still per frame.
+const full = process.platform === 'darwin' || process.platform === 'win32';
+const browser = await chromium.launch(full ? { channel: 'chromium' } : {});
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   await page.goto(`http://127.0.0.1:${port}/runtime/stage.html`);
@@ -223,6 +236,7 @@ try {
   await browser.close();
   server.close();
   await ctx.renderer.close();
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 // ---- edit: the stage loading the composition it shows again, as the preview does after every edit
@@ -327,7 +341,7 @@ async function playback(browser: import('playwright').Browser, port: number) {
     }
     const media = path.join(dir, 'media', f.name);
     fs.mkdirSync(path.dirname(media), { recursive: true });
-    if (!fs.existsSync(media)) fs.symlinkSync(clips, media);
+    if (!fs.existsSync(media)) fs.symlinkSync(clips, media, process.platform === 'win32' ? 'junction' : 'dir');
     for (const n of f.tracks) {
       const cols = Math.ceil(Math.sqrt(n)),
         rows = Math.ceil(n / cols);
@@ -353,78 +367,28 @@ async function playback(browser: import('playwright').Browser, port: number) {
       await page.waitForFunction(() => typeof (window as any).TOTAL === 'number', null, { timeout: 300000 });
       // the stills for the first frame of each clip are made on first use: done before the clock starts, as on opening
       await page.evaluate(() => (window as any).renderFrame(0));
-      const before = cpuOf(process.pid);
-      const r = await page.evaluate(
-        async ({ secs, fps }) => {
-          const w = window as any;
-          const shown: Record<string, number> = {};
-          const lag: number[] = [];
-          let t0 = 0;
-          const clock = () => (performance.now() - t0) / 1000;
-          const seen = (layer: string, frame: number) => {
-            if (!t0) return;
-            shown[layer] = (shown[layer] || 0) + 1;
-            lag.push(Math.floor(clock() * fps + 1e-6) - frame);
-          };
-          // a still arriving in a layer's picture, or a video element presenting a frame
-          document.addEventListener(
-            'load',
-            (e) => {
-              const img = e.target as HTMLImageElement;
-              const m = img instanceof HTMLImageElement && /[?&]n=(\d+)/.exec(img.src);
-              if (m) seen(img.closest<HTMLElement>('[data-layer]')?.dataset.layer || '', +m[1]);
-            },
-            true,
-          );
-          const watch = () =>
-            document.querySelectorAll<HTMLVideoElement>('[data-layer] video').forEach((v) => {
-              if ((v as any).__seen) return;
-              (v as any).__seen = true;
-              const cb = (_: number, md: { mediaTime: number }) => {
-                seen(v.closest<HTMLElement>('[data-layer]')!.dataset.layer!, Math.round(md.mediaTime * fps));
-                v.requestVideoFrameCallback(cb);
-              };
-              v.requestVideoFrameCallback(cb);
-            });
-          const timer = setInterval(watch, 100);
-          // a frame decoded in the page reaching a layer's picture, with the frame the stage wanted then (a late layer
-          // keeps an earlier frame: that counts as lag, not as a frame shown)
-          document.addEventListener('moga:frame', (e) => {
-            const d = (e as CustomEvent).detail as { n: number; target: number; painted: boolean };
-            if (!t0) return;
-            const layer = (e.target as HTMLElement).dataset.layer || '';
-            if (d.painted) shown[layer] = (shown[layer] || 0) + 1;
-            lag.push(d.target - d.n);
-          });
-          // the stage plays on its own clock where it can; otherwise it is painted every display frame, as the Studio did
-          let raf = 0;
-          if (w.MOGA.play) await w.MOGA.play(0);
-          t0 = performance.now();
-          if (!w.MOGA.play) {
-            const step = () => {
-              w.renderFrame(clock());
-              raf = requestAnimationFrame(step);
-            };
-            raf = requestAnimationFrame(step);
-          }
-          await new Promise((r) => setTimeout(r, secs * 1000));
-          const wall = clock();
-          if (w.MOGA.pause) w.MOGA.pause();
-          cancelAnimationFrame(raf);
-          clearInterval(timer);
-          t0 = 0;
-          return { shown, lag, wall };
-        },
-        { secs: SECONDS, fps: f.fps },
-      );
-      const cores = (cpuOf(process.pid) - before) / r.wall;
+      const usage = windows?.windowsUsage();
+      const before = usage ? 0 : cpuOf(process.pid);
+      const sample = usage && setInterval(usage, 250);
+      const playbackRun = page.evaluate(observePlayback, { secs: SECONDS, fps: f.fps });
+      const r = await playbackRun.finally(() => clearInterval(sample));
+      // The Windows snapshots also span the decoder warmup before the playback clock starts.
+      const cores = usage ? usage().cores : (cpuOf(process.pid) - before) / r.wall;
       await page.close();
-      const per = Array.from({ length: n }, (_, k) => (r.shown[`t${k}`] || 0) / r.wall);
-      const lag = r.lag.map(Math.abs).sort((a, b) => a - b);
       const key = `playback.${f.name}.${n}`;
-      results[`${key}.mean.fps`] = +(per.reduce((a, b) => a + b, 0) / n).toFixed(1);
-      results[`${key}.worst.fps`] = +Math.min(...per).toFixed(1);
-      results[`${key}.lagFrames`] = lag.length ? lag[Math.floor(0.95 * (lag.length - 1))] : 99;
+      console.log(key, 'frames shown per track', r.shown);
+      // Keep the other scenarios and the render evidence in the report. An accuracy
+      // failure vetoes acceptance even on a new machine or with --update.
+      let metrics;
+      try {
+        metrics = playbackMetrics(key, n, r);
+      } catch (error) {
+        accuracy.push(String(error));
+        continue;
+      }
+      results[`${key}.mean.fps`] = metrics.mean;
+      results[`${key}.worst.fps`] = metrics.worst;
+      results[`${key}.lagFrames`] = metrics.lagFrames;
       results[`${key}.cores`] = +cores.toFixed(2);
     }
   }
@@ -492,4 +456,3 @@ if (update || !prior) {
   console.log(`${regressions.length} regression(s). If they are expected, say why in the commit and run with --update.`);
   process.exitCode = 1;
 }
-fs.rmSync(dir, { recursive: true, force: true });

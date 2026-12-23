@@ -7,6 +7,7 @@ mod batch_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod input_tests;
 mod observe;
+mod pipelines;
 mod programs;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod programs_tests;
@@ -18,6 +19,7 @@ mod view_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod working_tests;
 pub use observe::Observation;
+use pipelines::PictureShader;
 use targets::{Slot, Surface, Target, VIEW_STRIDE};
 
 use std::collections::HashMap;
@@ -226,7 +228,7 @@ enum Kind {
     /// A blend that reads the backdrop, with source, optional mask and backdrop targets.
     Blend(usize, Option<usize>, usize),
     /// a picture, sampled from the texture of this picture id
-    Picture(u64, u64, bool),
+    Picture(u64, u64, PictureShader),
     /// one direction of a Gaussian blur, read from the texture at this target
     Blur(usize),
     /// the texture at this target averaged into a smaller one, a texel for each `scale` × `scale` px
@@ -373,6 +375,8 @@ pub struct Renderer {
     blend: wgpu::RenderPipeline,
     srgb_pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
     pictures: std::sync::OnceLock<wgpu::RenderPipeline>,
+    /// pictures read through the project's colour configuration
+    config_pictures: pipelines::Config,
     with_picture: wgpu::PipelineLayout,
     blur: wgpu::RenderPipeline,
     /// a wide blur's picture averaged into a small texture, and the blurred small one drawn back ([`blur_scale`])
@@ -459,6 +463,12 @@ impl Renderer {
         self.programs.start(&self.device, &self.queue, program)
     }
 
+    /// Has what draws pictures read through a colour configuration made by the time one comes, off this thread: for a
+    /// project that has one ([`crate::media::Media::has_colour_config`]). Without this the first such picture waits.
+    pub fn expect_colour_config(&self) {
+        self.config_pictures.make();
+    }
+
     /// The display view frames leave through (docs/decisions/colour.md#views), or None for the output transform of
     /// section 2. `program` converts the working space to the display's code values (moga-format
     /// `Config::view_processor`); the present pass runs it once on the finished frame, straight colour, alpha kept,
@@ -495,16 +505,7 @@ impl Renderer {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu"),
-            source: wgpu::ShaderSource::Wgsl(
-                [
-                    crate::colour::wgsl().as_str(),
-                    include_str!("shaders.wgsl"),
-                    include_str!("ocio.wgsl"),
-                    include_str!("pictures.wgsl"),
-                ]
-                .concat()
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(shaders().into()),
         });
         let storage = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -632,8 +633,6 @@ impl Renderer {
                     .into(),
             ),
         });
-        let boxes = pipeline(&flat, "box_vs", "box_fs", WORK, over);
-        let paths = pipeline(&flat, "path_vs", "path_fs", WORK, over);
         let with_mask = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1)],
@@ -658,32 +657,72 @@ impl Renderer {
             modes(comp(F::One, F::OneMinusSrc)),
             modes(comp(F::One, F::One)),
         ];
-        let layers = blends.map(|b| pipeline(&with_layer, "layer_vs", "layer_fs", WORK, b));
-        let masked = blends.map(|b| pipeline(&with_mask, "layer_vs", "masked_fs", WORK, b));
         let with_backdrop = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1), Some(&group1)],
             immediate_size: 0,
         });
-        let blend = pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None);
-        // Cold WebGPU compilation of the colour transforms in picture_fs can stall
-        // even a vector-only preview. Keep native startup behaviour unchanged.
-        let pictures = std::sync::OnceLock::new();
-        #[cfg(not(target_arch = "wasm32"))]
-        pictures.get_or_init(|| pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over));
-        let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
-        let shrink = pipeline(&with_layer, "layer_vs", "shrink_fs", WORK, None);
-        let grow = pipeline(&with_layer, "layer_vs", "grow_fs", WORK, None);
-        let presents = [output, FORMAT]
+        // The presents without a display view: a frame that has one makes its own ([`Renderer::present_for`]). On the
+        // web a pipeline takes the browser long enough to stall even a vector-only preview, so pictures' and the
+        // presents are left to the first frame that draws one.
+        let native = crate::parallel::threads();
+        let formats: Vec<_> = [output, FORMAT].into_iter().filter(|_| native).collect();
+        let [
+            boxes,
+            paths,
+            layers,
+            masked,
+            blend,
+            picture,
+            blurs,
+            presents,
+        ] = pipelines::made(
+            &device,
+            vec![
+                Box::new(|| vec![pipeline(&flat, "box_vs", "box_fs", WORK, over)]),
+                Box::new(|| vec![pipeline(&flat, "path_vs", "path_fs", WORK, over)]),
+                Box::new(|| {
+                    blends
+                        .map(|b| pipeline(&with_layer, "layer_vs", "layer_fs", WORK, b))
+                        .into()
+                }),
+                Box::new(|| {
+                    blends
+                        .map(|b| pipeline(&with_mask, "layer_vs", "masked_fs", WORK, b))
+                        .into()
+                }),
+                Box::new(|| vec![pipeline(&with_backdrop, "layer_vs", "blend_fs", WORK, None)]),
+                Box::new(|| {
+                    let tagged = PictureShader::Tagged;
+                    let make = || pipelines::picture(&device, &shader, &with_picture, tagged);
+                    native.then(make).into_iter().collect()
+                }),
+                Box::new(|| {
+                    ["blur_fs", "shrink_fs", "grow_fs"]
+                        .map(|fs| pipeline(&with_layer, "layer_vs", fs, WORK, None))
+                        .into()
+                }),
+                Box::new(|| {
+                    formats
+                        .iter()
+                        .map(|f| present_pipeline(&device, &shader, &with_layer, *f, false))
+                        .collect()
+                }),
+            ],
+        )
+        .try_into()
+        .expect("a result a job");
+        let [boxes] = exactly(boxes);
+        let [paths] = exactly(paths);
+        let [blend] = exactly(blend);
+        let [blur, shrink, grow] = exactly(blurs);
+        let (layers, masked) = (exactly(layers), exactly(masked));
+        let pictures = picture
             .into_iter()
-            .filter(|_| !cfg!(target_arch = "wasm32"))
-            .map(|f| {
-                (
-                    (f, true),
-                    present_pipeline(&device, &shader, &with_layer, f, true),
-                )
-            })
-            .collect();
+            .next()
+            .map_or_else(Default::default, Into::into);
+        let presents = formats.iter().map(|f| (*f, false)).zip(presents).collect();
+        let config_pictures = pipelines::Config::new(&device, &shader, &with_picture);
         #[cfg(windows)]
         let opened = crate::windows_surface::enable(&device).then(HashMap::new);
         #[cfg(all(feature = "libav", target_os = "linux"))]
@@ -703,6 +742,7 @@ impl Renderer {
             blend,
             pictures,
             srgb_pictures: Default::default(),
+            config_pictures,
             with_picture,
             blur,
             shrink,
@@ -817,7 +857,8 @@ impl Renderer {
     }
 
     /// Why the last frame drawn was not, when it was not: it held more shapes, paths or layers than one storage
-    /// binding of the device holds. Nothing was drawn for it.
+    /// binding of the device holds, or needed the colour configuration's shader and the device refused that. Nothing
+    /// was drawn for it.
     pub fn refused_frame(&self) -> Option<&str> {
         self.refused_frame.as_deref()
     }
@@ -860,9 +901,9 @@ impl Renderer {
     }
 
     fn draw_into(&mut self, prims: &Prims, view: Option<&wgpu::TextureView>) {
-        // WebGPU compiles the entire reachable OCIO interpreter even when the
-        // uniform selects ordinary output. A view change must select a new pipeline.
-        let full_output = !cfg!(target_arch = "wasm32") || self.view.is_some();
+        // A compiler builds the whole OCIO interpreter into a present that may run it, whatever the uniform says:
+        // only a view asks for that one.
+        let full_output = self.view.is_some();
         if let Some(view) = view {
             self.present_for(view.texture().format(), full_output);
         }
@@ -1105,15 +1146,38 @@ impl Renderer {
                     } else {
                         id
                     };
-                    // These producers supply sRGB samples (see uv_t below). Keep the
-                    // general conversion for any placement with a Log or CST node.
-                    let srgb = cfg!(target_arch = "wasm32")
-                        && b.picture & (crate::SHADER_PICTURE | crate::OUTSIDE_PICTURE) != 0
+                    let made = b.picture & (crate::SHADER_PICTURE | crate::OUTSIDE_PICTURE) != 0;
+                    let [tf, prim] = if made {
+                        crate::colour::Source::SRGB.ids()
+                    } else {
+                        let p = &prims.pictures[b.picture as usize];
+                        let tags = p.tags.unwrap_or(crate::colour::Source::SRGB);
+                        ids(b.log.as_ref().map_or(p.colour, |l| l.source), tags)
+                    };
+                    // a configuration's target: minus one less its program's start (pictures.wgsl config_cst);
+                    // the painter only sends one the frame carries
+                    let cst = b.cst.map_or([0.; 4], |c| {
+                        let target = c
+                            .target_program
+                            .and_then(|k| inputs.iter().find(|(key, _)| *key == k))
+                            .map_or(c.target, |(_, start)| [-(*start as f32) - 1.0, 0.0]);
+                        [c.source[0], c.source[1], target[0], target[1]]
+                    });
+                    // a program is named by a number under 0: only then is the configuration's shader needed
+                    let with = if tf < 0.0 || original[0] < 0.0 || cst[2] < 0.0 {
+                        PictureShader::Config
+                    } else if cfg!(target_arch = "wasm32")
+                        && made
                         && b.log.is_none()
-                        && b.cst.is_none();
+                        && b.cst.is_none()
+                    {
+                        PictureShader::Srgb
+                    } else {
+                        PictureShader::Tagged
+                    };
                     add(
                         &mut passes,
-                        Kind::Picture(id, raw, srgb),
+                        Kind::Picture(id, raw, with),
                         boxes.len() as u32,
                     );
                     grow(
@@ -1145,30 +1209,10 @@ impl Renderer {
                         stroke: ink(b.stroke),
                         paints: [paint(b.paint), paint(b.stroke_paint), 0.0, 0.0],
                         uv: [b.uv[0], b.uv[1], b.uv[2], b.uv[3]],
-                        uv_t: {
-                            let [tf, prim] = if b.picture
-                                & (crate::SHADER_PICTURE | crate::OUTSIDE_PICTURE)
-                                != 0
-                            {
-                                crate::colour::Source::SRGB.ids()
-                            } else {
-                                let p = &prims.pictures[b.picture as usize];
-                                let tags = p.tags.unwrap_or(crate::colour::Source::SRGB);
-                                ids(b.log.as_ref().map_or(p.colour, |l| l.source), tags)
-                            };
-                            [b.uv[4], b.uv[5], tf, prim]
-                        },
+                        uv_t: [b.uv[4], b.uv[5], tf, prim],
                         dest: b.dest,
                         original,
-                        // a configuration's target: minus one less its program's start (pictures.wgsl layer_cst);
-                        // the painter only sends one the frame carries
-                        cst: b.cst.map_or([0.; 4], |c| {
-                            let target = c
-                                .target_program
-                                .and_then(|k| inputs.iter().find(|(key, _)| *key == k))
-                                .map_or(c.target, |(_, start)| [-(*start as f32) - 1.0, 0.0]);
-                            [c.source[0], c.source[1], target[0], target[1]]
-                        }),
+                        cst,
                     });
                 }
                 Op::Path(p) => {
@@ -1625,6 +1669,16 @@ impl Renderer {
             self.refused_frame = Some(why);
             return;
         }
+        let configured =
+            |(kind, _): &(Kind, _)| matches!(kind, Kind::Picture(_, _, PictureShader::Config));
+        if passes.iter().any(|p| p.draws.iter().any(configured))
+            && let Err(refused) = self.config_pictures.get()
+        {
+            let why =
+                format!("the GPU could not set up the project's colour configuration: {refused}");
+            self.refused_frame = Some(why);
+            return;
+        }
         self.refused_frame = None;
         let mut grown = self.group.is_none();
         for (i, bytes) in data.iter().enumerate() {
@@ -1824,23 +1878,24 @@ impl Renderer {
                         rp.set_bind_group(2, &surface(mask.unwrap_or(*d)).read, &[]);
                         rp.set_bind_group(3, &surface(*backdrop).read, &[]);
                     }
-                    Kind::Picture(id, raw, srgb) => {
-                        let (pipe, fs) = if *srgb {
-                            (&self.srgb_pictures, "srgb_picture_fs")
-                        } else {
-                            (&self.pictures, "picture_fs")
-                        };
-                        rp.set_pipeline(pipe.get_or_init(|| {
-                            render_pipeline(
+                    Kind::Picture(id, raw, with) => {
+                        let make = || {
+                            pipelines::picture(
                                 &self.device,
                                 &self.shader,
                                 &self.with_picture,
-                                "picture_vs",
-                                fs,
-                                WORK,
-                                Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                                *with,
                             )
-                        }));
+                        };
+                        rp.set_pipeline(match with {
+                            PictureShader::Srgb => self.srgb_pictures.get_or_init(make),
+                            PictureShader::Tagged => self.pictures.get_or_init(make),
+                            // refused, the frame was not begun
+                            PictureShader::Config => match self.config_pictures.get() {
+                                Ok(made) => made,
+                                Err(_) => continue,
+                            },
+                        });
                         let t = &self.textures[id];
                         if let Some(o) = self.observation.as_deref_mut() {
                             o.mip_bindings += usize::from(t.mips.is_some());
@@ -2934,6 +2989,22 @@ fn texels_per_pixel(b: &PicturePrim, width: u32, height: u32) -> f64 {
     (a * w).hypot(bb * h).max((c * w).hypot(d * h)) / scale
 }
 
+/// The renderer's own shaders, in one module.
+fn shaders() -> String {
+    [
+        crate::colour::wgsl().as_str(),
+        include_str!("shaders.wgsl"),
+        include_str!("ocio.wgsl"),
+        include_str!("pictures.wgsl"),
+    ]
+    .concat()
+}
+
+/// A job's pipelines, as many as it makes.
+fn exactly<const N: usize>(made: Vec<wgpu::RenderPipeline>) -> [wgpu::RenderPipeline; N] {
+    made.try_into().expect("as many pipelines as the job makes")
+}
+
 fn render_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
@@ -3671,8 +3742,16 @@ mod tests {
                 continue;
             };
             let name = adapter.get_info().name;
-            let mut r = pollster::block_on(Renderer::checked(device, queue, FORMAT))
+            let mut r = pollster::block_on(Renderer::checked(device.clone(), queue, FORMAT))
                 .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the renderer: {e}"));
+            // and what it leaves for a project with a colour configuration or a display view
+            if let Err(e) = r.config_pictures.get() {
+                panic!("{backends:?} ({name}) refused the configuration's: {e}");
+            }
+            pollster::block_on(refused_while(&device, || {
+                r.present_for(FORMAT, true);
+            }))
+            .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the view's present: {e}"));
             let red = crate::media::Picture::new(
                 4,
                 4,

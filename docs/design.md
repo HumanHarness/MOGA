@@ -226,6 +226,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/plays.ts`
   - `ops/search-text.ts`
   - `ops/search-index.ts`
+  - `ops/search-said.ts`
   - `core/element-search.ts`
   - `ops/element-search.ts`
   - `ops/search-words.ts`
@@ -357,6 +358,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sheet.ts`
   - `ops/engine-render.ts`
   - `ops/engine-draw.ts`
+  - `ops/engine-run.ts`
   - `ops/tsx-target.ts`
   - `ops/cef.ts`
   - `ops/engine-history.ts`
