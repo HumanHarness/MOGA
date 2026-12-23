@@ -281,7 +281,7 @@ straight into the view: through the cache's texture, each miss of 16 tracks of 4
 where the film is (`Painter::follow_clips`, no painting): otherwise a stretch shown from the cache left each reader
 where it began, and on 16 tracks of 4K every clip of the frame after it waited on a seek at once (300–460 frames drawn
 without their clips' own, BEAR-PC). An exact preview does not tell them, since it would wait for frames the cached
-frame already shows. Once full it keeps what it has
+frame already shows. Without a disk store, a full cache keeps what it has
 rather than let a new frame push out an older one: a looping play longer than the cache otherwise let each frame go
 just before it came round again, and on 4K, where 1 GiB holds about 31 frames, the second round found none. Frames
 last shown before the latest edit, or of another view size, make room for new ones. Each reader sets four frames' room
@@ -332,7 +332,77 @@ playing paces itself (#2093). Places are keyed by the composition's identity, wh
 maps in order, so they name the same frames after the project is opened again. Writing never holds up the drawing
 thread: the copy back from the GPU is waited for and the frame encoded and handed over on a thread of its own, and at
 most three frames (`IN_FLIGHT`, 33 MB each at 4K) are on their way; one kept while that many are is written the
-next time it is shown from memory. The writer waits for the map callback even after the GPU submission completes.
+next time it is shown from memory or on an idle draw while still resident.
+
+With a disk store (#2385), the playhead and its upcoming half second stay in memory. A complete draw or an upload
+can replace a resident outside that window. Prefer a frame without a deferred write, then one just passed so the next loop can reuse the earlier frames. The frame that replaces it is drawn or read into its texture. A pending write
+owns its copy independently of the resident. A deferred write owns no pixels and goes away with its resident.
+If the store stays slower than playback for longer than the window can absorb, some frames will need another pass.
+The stage does not keep frames that show an Html page. Exports never consult this cache.
+
+The reader queues up to 16 names including up to three charged reads. A jump outside the window, edit or stamp
+change retires old requests. An upload checks the current window again. Read grants cover the file and decoded
+pixels through transfer. Write grants cover padded readback and encoding buffers. Both borrow from the supplied
+ledger, with reads ranked ahead and writes later. Count a successful read, upload and first use separately.
+
+The reader's thread puts the pixels in a buffer the GPU reads, so taking a frame in is one copy recorded: writing
+them to the queue took the drawing thread about 5 ms a frame at 4K (Mac mini). Playing, a draw takes in the frame it
+shows and at most one ahead, and none ahead when it has to paint its own: the slowest draws of a second play were the
+ones that painted and took in up to three.
+
+A frame is kept on disk because getting it back costs less than drawing it (docs/decisions/frame-supply.md
+§3.1a). What a draw costs runs from its start on the drawing thread to the end of its GPU work, which the writer
+thread waits for between writes. A frame that costs less than the last read, decode and upload is not
+prefetched, not written, and takes no kept frame's place: it stays in memory where there is room and is drawn straight into the
+view otherwise, as without a disk. A frame with video or pictures is not timed, as it owes decoder work no draw waits
+for: it is always written and prefetched.
+
+A paused view asks once per place. When memory is tight it leaves those names in the same bounded queue
+without holding any read bytes. Registering a one-shot wake rechecks admission, covering a grant returned
+during registration. A charge or set-aside released, or a budget increase, wakes the view once enough space
+returns. The reader also wakes it after posting a result. A new paused place, resume, edit, stamp change or
+close retires the wait. The host needs no periodic timer for reads.
+
+A read to show takes no more than the cache fills the ledger to, seven eighths of the budget, once it has let go of the
+frames outside the window. When it could reach into the last eighth, the cache gave back a frame of the same window
+(`give_way`) for the read, and a host that asks for its window at each draw read that frame again, for as long as memory
+stayed short: a small budget looped so at rest, and a play whose window does not fit would read for nothing. A frame read
+that finds no room after all goes back to the queue of a paused view (`formal/frame-disk/PausedRead.tla`).
+
+The window's account can shrink while the view is hidden, and NSH draws nothing of a hidden view. The thread that keeps
+the account (`memory::device`) then takes back what is kept and what was read and not yet shown, under the lock a draw
+holds (`Shelf`). It never waits for a draw: it tries again at its next look. It wakes the view, or lets a wait of the
+cache do so, while it holds that lock, so a wake must only schedule a draw.
+
+A write put off waits the same way: for the room its copy needs, or for the writer to finish one when all three are
+on their way. Asking again at every idle tick instead drew a paused view short of memory about 30 times a second for
+as long as the shortage lasted. Room that comes back and is gone again by the draw wakes the view at most eight times
+for one place; the write is then tried every five seconds. The budget moves several times a second while other processes
+take and give back memory, so stopping there would leave a frame unwritten (`formal/frame-disk/DeferredWrite.tla`).
+A write that fits while reads wait for more room skips the check of its file, which would queue behind them.
+
+What each film frame's last draw cost is kept for the edit and the view's size. A frame not drawn yet goes by the
+nearest two within 32 frames, the lower of them; with none, or next to a draw with media, it is read. A film read
+back all the way so needs no draw to go on being read: drawing one every 32 frames to look again made a heavy film
+stall once a second. Before any frame was read back, one just written is read for its cost alone, so a first play
+knows both sides. The reader thread copies it into the texture it is kept in, which holds the same pixels, and waits
+for the GPU, so the drawing thread pays nothing and the read is timed to the same end as a draw. A read costs the
+middle of its last eight: a few slowed by whatever else the machine does must not turn a heavy film back to drawing,
+and the best of eight against one draw had a light film, where both cost the same, written over and over.
+A file that is not there gives its memory back as the reader finds out. Held until the next draw, it put the ledger
+past the cache's limit, so the cache let three frames go and kept the next three drawn, and a frame drawn to be kept
+costs one more copy (0.7 ms at 4K on a Mac mini). Where frames are cheap one is still read every 32 frames, as the
+disk may change.
+After a cheap draw, one slow sample alone cannot open a full prefetch window.
+
+A playing window drops queued requests it has passed. Each read already running keeps its reservation
+until it returns. Before copying a redraw back, the Stage lets an outstanding read finish. For an unknown
+name it uses the same reader and memory grants to validate the file without uploading. The reader gives
+playback priority over these checks. A miss can start a copy while the texture remains resident. A full
+queue defers the check. Count validated files, copies started and confirmed writes separately. Reopening
+rechecks the files so a pruned or damaged file can be repaired.
+
+The writer waits for the map callback even after the GPU submission completes.
 Another thread polling the device can still be delivering that callback. The submission and callback share the
 five-second limit used for export readback. Each local frame GET or PUT also gets five seconds so a stalled
 server cannot hold the writer open indefinitely when the cache closes. Only a successful store write counts as

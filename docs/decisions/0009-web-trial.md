@@ -6,7 +6,7 @@ Date: 2026-12-01 · Status: accepted
 
 Trying MOGA today means installing the desktop Studio and signing in to an agent. Most people who hear about it will
 not do that before they have seen it change a video for them. We want a page where someone picks a model provider,
-pastes their own key, optionally points at a GitHub repository, asks for a video, watches it change and exports it,
+pastes their own key, asks for a video, watches it change and exports it,
 with nothing installed and no MOGA backend holding their project or key.
 
 ## Options

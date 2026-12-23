@@ -386,6 +386,10 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Where**: `out/baked/pages/<XXH3-128>.rgba.z`, MOG2 (`engine/src/baked.rs`), written off the drawing thread and
     renamed into place. At most 1 GiB (`PAGE_FRAME_BUDGET`, ops/disk-budget.ts), beside the rest of out/baked/;
     past it the frames used longest ago go first, down to four fifths. A frame read back counts as used.
+  - **Drawing never waits for the disk**: at most 4 frames wait for the writer, and their copies are counted in the
+    memory account. A frame past either limit is drawn and not kept, so it is drawn again the next time; an export
+    says how many (`… kept, … skipped`). Its end waits for those already queued. A page baked ahead is there to be on
+    disk, so a bake does wait for the writer (at most 2 s) and calls a frame baked only once it is written.
   - **Built in** `engine/src/outside/cache.rs`, around any outside renderer: `moga-gpu --outside cef --page-cache`
     (exports and stills) and `moga-gpu --pages … --page-cache` (the desktop's preview, server/pages.ts). An export
     fills it for the preview and for the next export.
