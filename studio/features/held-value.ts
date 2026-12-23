@@ -104,7 +104,7 @@ export function pictures(stage: { run<T>(f: () => T): T; show(change: Change): v
 type Entry = { st: HeldState; a: Adapter; v: unknown; seq: number; sent?: { v: unknown; written: Promise<boolean>; back: boolean } };
 
 /** Every holder made, so a project turning read-only lets go of what each holds (cancelHeld). */
-const holders = new Set<WeakRef<{ cancelAll(): void }>>();
+const holders = new Set<WeakRef<{ cancelAll(): void; busy(): string[] }>>();
 
 /** The project may no longer change (a reader past its plan's limit, an unpaid organization's, a public link's view):
  * every value held is let go without writing, as Escape would. A write already on its way goes on: the server takes or
@@ -116,6 +116,9 @@ export function cancelHeld() {
     else holders.delete(r);
   }
 }
+
+/** Every value not idle, in every holder, as `key: state`. */
+export const heldNow = (): string[] => [...holders].flatMap((r) => r.deref()?.busy() ?? []);
 
 /** One window's held values: at most one holding at a time (holding another commits it first). `log` hears a move the
  * table does not allow, which is a bug, before it throws. */
@@ -224,6 +227,8 @@ export function holder(log: (msg: string) => void = console.error) {
       for (const k of entries.keys()) cancel(k);
     },
     forget,
+    /** Every value not idle, as `key: state`. */
+    busy: () => [...entries.values()].map((e) => `${e.a.key}: ${e.st}`),
     /** Every write sent so far was answered: a gesture that reads the document it starts from waits for it, or it would
      * start from before the last one. */
     landed: (): Promise<unknown> => Promise.all(writes),

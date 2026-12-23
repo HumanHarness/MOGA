@@ -404,6 +404,7 @@ test/proxy-variants.test.ts
 test/publish-pick.test.ts
 test/publish-rpc.test.ts
 test/quiet-menu.test.ts
+test/quote-parts.test.ts
 test/rate.test.ts
 test/recent-groups.test.ts
 test/reconnect-give-up.test.ts
@@ -558,6 +559,7 @@ test/tune-values.test.ts
 test/turn-lock.test.ts
 test/turn-stretches.test.ts
 test/uat-deploy.test.ts
+test/ui-hands-model.test.ts
 test/ui-nodes-model.test.ts
 test/ui-perf-machine.test.ts
 test/ui-perf-opened.test.ts

@@ -257,6 +257,17 @@ How the native stage draws a tune (`studio/ext/moga-native/src/stage.rs`, #1833)
 
 The web preview uses the same in-memory update as the native stage (#2314). The engine session replaces its previous tune with the newest one, restoring the original params on cancellation and discarding the temporary values when a document loads. While a draw is pending the stage keeps only the latest change. A transform's handles, name tab and hit testing share its draft geometry until the stage reports the boxes of the saved revision. An edit that cannot be applied to the compiled composition still goes through the source editor or converter.
 
+### Walked at random by a hand
+
+`node scripts/ui-fuzz.ts --hands` presses, drags, scrolls and types on two TSX compositions with any button and
+modifier, and has something else happen while a press is held: Escape, an undo, another tab, another tool, the wheel, the
+pointer gone (`scripts/ui-perf/hands-model.ts`, #1804). After each step nothing may still be held (the `held` and
+`gesture` probes of `studio/perf.ts`), the page may not have loaded again, and no more changes may be saved than the step
+has reasons for. At the end every change is undone, which must give the project it started from, then redone, which must
+give what the hands left (`scripts/ui-perf/hands-check.ts`). A failure keeps its seed and steps for `--replay`. The
+nightly job `hands` in `.github/workflows/ui-fuzz.yml` runs 400 steps. The order of events in one gesture is
+model-checked apart, in `formal/frame-gesture`, `formal/camera-gesture`, `formal/preview-canvas` and `formal/text-edit`.
+
 ### Adding a picture edit
 
 Import `held` and `picture` from [held-stage.ts](../../studio/features/held-stage.ts). [held-transform.ts](../../studio/features/held-transform.ts) shows a canvas drag and [held-param.ts](../../studio/features/held-param.ts) shows a single field. A window shares one holder across the frame, keyframe rows, timeline and fields. Its adapter exposes a key to the control. The state machine owns the callbacks.
