@@ -18,6 +18,8 @@ const PACE = {
   look: 1000,
   /** an app's requests end together, in any order: what is still open this long after is somebody else's */
   gone: 500,
+  /** how often an app's stream says something: macOS ends a connection that has been silent for a minute */
+  beat: 15_000,
 };
 
 export type Uses = {
@@ -81,7 +83,9 @@ export function sharedServe(o: {
     apps++;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
     res.write('\n');
+    const beat = setInterval(() => res.write('\n'), pace.beat);
     res.on('close', () => {
+      clearInterval(beat);
       const until = asked;
       if (!--apps) setTimeout(() => ((appWasLast = asked === until), look()), pace.gone);
     });

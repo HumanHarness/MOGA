@@ -91,7 +91,7 @@ async function serve(leaves: boolean, idle: number) {
     leaves,
     uses: { sessions: () => at.sessions, jobs: () => at.jobs, unsent: () => at.unsent },
     handingOver: () => (closed = true),
-    pace: { idle, look: 5, gone: 30 },
+    pace: { idle, look: 5, gone: 30, beat: 20 },
   });
   const answers: http.ServerResponse[] = [];
   const srv = http.createServer(shared.handler((_req, res) => (res.writeHead(200).flushHeaders(), answers.push(res))));
@@ -121,6 +121,16 @@ test('it leaves with the app once what the app left at work is done', async () =
   assert.equal(s.left(), '', 'a change is still on its way to its room');
   s.at.unsent = 0;
   await until('it leaves', () => !!s.left());
+});
+
+test('an app that only listens keeps hearing from it, so its system does not end the stream', async () => {
+  const s = await serve(true, LONG);
+  let heard = 0;
+  const app = http.get(`${s.url}/api/serve/app`, { agent: new http.Agent() }, (res) => res.on('data', () => heard++));
+  app.on('error', () => {});
+  await until('it has said something three times', () => heard >= 3);
+  assert.equal(s.left(), '');
+  app.destroy();
 });
 
 test('it stays for whoever else uses it when the app goes, and then waits before it leaves', async () => {
