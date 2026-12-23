@@ -7,7 +7,7 @@
 //! Like a preview, it never waits: a page whose frame has not come shows the last one handed in (stale), and one
 //! never handed in shows nothing.
 
-use super::{Got, OutsideRenderer, Request};
+use super::{Got, OutsideRenderer, Request, Target};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -270,13 +270,15 @@ pub fn frame_of(t: f64, fps: f64) -> i64 {
 }
 
 impl OutsideRenderer for HandedRenderer {
-    fn frame(
-        &mut self,
-        _device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        request: &Request,
-        target: &wgpu::Texture,
-    ) -> Result<Got, String> {
+    fn frame(&mut self, request: &Request, target: &Target) -> Result<Got, String> {
+        let Target::Texture {
+            queue,
+            texture: target,
+            ..
+        } = target
+        else {
+            return Err("a page handed in is drawn into a texture only".into());
+        };
         let mut h = self.0.borrow_mut();
         let preview;
         let request = if h.preview_pages {

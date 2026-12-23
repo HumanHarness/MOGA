@@ -5,6 +5,7 @@
 // after a failure or a cancel, holding the byte budget and the bandwidth.
 import { Effect, Schedule, Semaphore } from 'effect';
 import { coded } from '../core/error-code.ts';
+import { orgClosed } from './hub.ts';
 
 /**
  * Runs work on every item, at most n at a time and at most `budget` of their sizes at once (a few large files do not
@@ -86,9 +87,10 @@ export const liveDownloads = gate(openTuning.budget, () => openTuning.atOnce);
 export const hubTime = { callMs: 60_000, chunkMs: 300_000, retryMs: 600 };
 
 /** The Hub refused a chunk, a file's reservation or a save for a full space (413): coded with the space's numbers (an
- * older Hub's chunk refusal has none), so the Studio says it in its language with them (error-words.ts). */
-export const spaceFull = (message: string, b: { used?: number; quota?: number | null; need?: number } = {}) =>
-  Object.assign(coded('cloud/full', { used: b.used, quota: b.quota ?? undefined }, message), {
+ * older Hub's chunk refusal has none), so the Studio says it in its language with them (error-words.ts). An organization
+ * that keeps nothing new is refused the same way and is not full (orgClosed). */
+export const spaceFull = (message: string, b: { used?: number; quota?: number | null; need?: number; closed?: unknown } = {}) =>
+  Object.assign(orgClosed(message, b) ?? coded('cloud/full', { used: b.used, quota: b.quota ?? undefined }, message), {
     status: 413,
     full: { used: b.used, quota: b.quota, need: b.need },
   });
