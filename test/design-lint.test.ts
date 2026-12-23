@@ -211,12 +211,15 @@ test("files an agent changes with its own tools are its turn's change: kept in h
   const fs = await import('node:fs');
   const path = await import('node:path');
   const history = await import('../ops/history.ts');
+  const { nameChanges } = await import('../ops/history-names.ts');
   const by = { chat: 'c1', message: 'm1' };
   history.checkpoint(ctx.project);
   // the agent writes a code rule with its own Write tool, then runs a MOGA operation in the same turn
   const file = path.join(ctx.project.dir, 'lint', 'hand.ts');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, "export default { description: '手写的', check() { return []; } };\n");
+  const author = { kind: 'agent' as const, surface: 'mcp' as const, by };
+  await nameChanges(ctx.project, author, ['lint/hand.ts']);
   await history.around(ctx.project, { author: { kind: 'agent', surface: 'mcp', by }, op: 'set_props', message: 'set_props teaser' }, () => {});
   // the operation changed nothing itself, so the newest commit is the turn's own file change
   const files = history.head(ctx.project)!;
@@ -226,9 +229,10 @@ test("files an agent changes with its own tools are its turn's change: kept in h
     files.changes.map((c) => c.path),
     ['lint/hand.ts'],
   );
-  // and after its last operation, the turn's end records what is left
+  // and one after its last operation is the turn's too
   fs.writeFileSync(file, "export default { description: '改过的', check() { return []; } };\n");
-  const end = history.settle(ctx.project, { kind: 'agent', surface: 'mcp', by })!;
+  await nameChanges(ctx.project, author, ['lint/hand.ts']);
+  const end = history.head(ctx.project)!;
   assert.equal(end.op, 'files');
   await run('undo', {});
   assert.match(fs.readFileSync(file, 'utf8'), /手写的/);

@@ -2,7 +2,7 @@
 // does not reach for what is not there. Here, not in web/, so a live measurement in Node (pnpm bench:empty --web) sends
 // the same words.
 export const WEB_NOTE = `
-This is MOGA's web version: everything runs in the person's browser. Rendering video (render) and linking a video where it lies on a computer (references) are not available here. look works as on the desktop: look at a list of times (t: [0.5, 2, 4]) or a stretch in one call, and check with lint, motion and timeline (t, a list of times, or t and to for a stretch such as a transition: which layer ids are on screen and where). There is no shell and MOGA's own source is not here: what a transition type does is in taste, and a code rule (lint/<id>.ts) is plain JavaScript. The person exports the video themselves with the Export button. When the person gives a website address, take it first with add_site (it opens on this site's browsers and keeps its screens and design values under sites/), then build in its style from those values and its own words. When a <repository> block is given, it is the project the video is about: tell its story truthfully, use its own words and the pictures imported into media/ (image layers, src "/media/<file>"), and never invent features. To make a new video, write compositions/<name>.tsx (skill:elements has the shape; a composition for each stretch with its own background, camera or transition); search (kind component or preset) and taste say what there is to use: read one when the film needs it, not as a first step.`;
+This is MOGA's web version: everything runs in the person's browser. Rendering video (render) and linking a video where it lies on a computer (references) are not available here. look works as on the desktop: look at a list of times (t: [0.5, 2, 4]) or a stretch in one call, and check with lint, motion and timeline (t, a list of times, or t and to for a stretch such as a transition: which layer ids are on screen and where). There is no shell and MOGA's own source is not here: what a transition type does is in taste, and a code rule (lint/<id>.ts) is plain JavaScript. The person exports the video themselves with the Export button. To make a new video, write compositions/<name>.tsx (skill:elements has the shape; a composition for each stretch with its own background, camera or transition); search (kind component or preset) and taste say what there is to use: read one when the film needs it, not as a first step.`;
 
 /** What a tab cannot do, by operation, with why in words for the model: the one place that says so. The web version's
  * agent is not given these (webTool), a call that names one anyway is answered with the reason (webRefusal), and the
@@ -18,7 +18,6 @@ export const DESKTOP_ONLY: Record<string, string> = {
 
 /** Inputs of an operation that work everywhere else that a tab cannot run: a field, or some of its values. */
 export const DESKTOP_ONLY_INPUTS: Record<string, Record<string, { why: string; values?: string[] }>> = {
-  link_codebase: { url: { why: 'cloning a Git repository runs git, which a tab cannot' } },
   search: { kind: { values: ['computer_file'], why: "the computer's folders are not reachable from a tab" } },
 };
 

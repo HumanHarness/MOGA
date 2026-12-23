@@ -47,12 +47,13 @@ import {
   onEffectsOpen,
 } from './palette-effects';
 import { DragChip } from './effect-drop-cue';
-import { iconOfEntry, inkOfEntry, Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
+import { iconOfEntry, inkOfEntry, Results, saidInk, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 import { Icon } from '../ui/icon';
 import { Button } from '../ui/button';
 import { KeyCap } from '../ui/keycap';
 import { Button as Press } from 'nsh/base';
 import { drill, drillItems, DrillPath, frontLayers, goIn, goOut, opens as opensIn } from './palette-drill';
+import { askSaid, chooseSaid, enters, forgetSaid, saidEntries, SaidAround } from './palette-said';
 
 // ---- picking: @ in a note opens the palette to name several things at once. The arrows take the keys from the search
 // field to the cards (the highlighted one is the focused one), Space or Tab checks it, / goes back to the field to type
@@ -127,8 +128,8 @@ const PER_GROUP = 8;
 const PER_GROUP_FILTERED = 50;
 /** How many opened things a project keeps on this computer. */
 const RECENT_MAX = 50;
-/** Every kind the library lists: 素材 covers the components, videos, media, codebases, websites and documents. */
-const ASSET_KINDS: Kind[] = ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'];
+/** Every kind the library lists: 素材 covers the components, videos, media, codebases and documents. */
+const ASSET_KINDS: Kind[] = ['asset', 'component', 'reference', 'media', 'codebase', 'document'];
 const LISTED = SHOWN.flatMap((k) => (k === 'asset' ? ASSET_KINDS : [k]));
 
 // ---- matching: as written, or a Chinese title by its pinyin (面板: "mianban" or "mb")
@@ -170,10 +171,10 @@ export function matchScore(fields: string[], query: string): number {
 }
 
 // ---- what can be found: the library's rows, and the elements of every composition (found by name and words)
-/** The chips: the library's kinds, and elements after compositions. */
-const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', 'effect', ...SHOWN.slice(1), 'feedback'];
+/** The chips: the library's kinds, and elements and moments said after compositions. */
+const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', 'said', 'effect', ...SHOWN.slice(1), 'feedback'];
 /** The chips while picking: only kinds a note can name. */
-const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k !== 'skill' && k !== 'effect');
+const PICK_CHIPS: ChipKind[] = CHIPS.filter((k) => k !== 'skill' && k !== 'effect' && k !== 'said');
 /** Feedback already given (open comments on the composition in front, good and bad examples), as @ in the chat offers
  * it (chat-mentions.ts feedbackOptions), so the palette finds everything @ can name. */
 function feedbackEntries(): Entry[] {
@@ -280,7 +281,14 @@ const listed = scopedComputed<Item[]>(() => {
   const assetKinds = (e: Entry) => !media().length || !on.includes('asset') || e.chip !== 'asset' || (!!e.row?.media && media().includes(e.row.media));
   // effects to add (palette-effects.ts): found by words, or listed once their chip is on; never while picking
   const fx = !picking() && (q || on.includes('effect')) ? effectEntries() : [];
-  const all = [...rows().map(ofRow), ...feedbackEntries(), ...fx, ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
+  const all = [
+    ...rows().map(ofRow),
+    ...feedbackEntries(),
+    ...fx,
+    ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement)),
+    // moments said: found by words, never while picking (a note names things, not moments)
+    ...(q && !picking() ? saidEntries() : []),
+  ];
   // a pick starts with what is on screen now, matched like the rest
   const now: Item[] =
     picking() && (!on.length || on.includes('element'))
@@ -310,7 +318,8 @@ const listed = scopedComputed<Item[]>(() => {
         .map((entry) => ({ entry, group: g })),
     );
   if (q) {
-    const scores = new Map(shown.map((e) => [e.key, matchScore(e.fields, q)]));
+    // a moment is kept as the search ranked it: it matched there by synonyms and pinyin too (a stable sort keeps its order)
+    const scores = new Map(shown.map((e) => [e.key, e.said ? 1 : matchScore(e.fields, q)]));
     const score = (e: Entry) => scores.get(e.key) ?? 0;
     return [
       ...now,
@@ -350,23 +359,21 @@ const items = scopedComputed<Item[]>(() =>
     : listed(),
 );
 
-const groupTitle = (g: Group) =>
-  g === 'now'
-    ? tr('palette.g.now')
-    : g === 'open'
-      ? tr('palette.g.open')
-      : g === 'recent'
-        ? tr('palette.g.recent')
-        : g === 'element'
-          ? tr('palette.element')
-          : g === 'effect'
-            ? tr('effects.chip')
-            : g === 'feedback'
-              ? tr('chat.g.feedback')
-              : KIND_TITLE(g);
+/** A group's title (a chip's too): the palette's own groups, else the library's kind. */
+const OWN_TITLE: Partial<Record<Group, Parameters<typeof tr>[0]>> = {
+  now: 'palette.g.now',
+  open: 'palette.g.open',
+  recent: 'palette.g.recent',
+  element: 'palette.element',
+  said: 'palette.said',
+  effect: 'effects.chip',
+  feedback: 'chat.g.feedback',
+};
+const groupTitle = (g: Group) => (OWN_TITLE[g] ? tr(OWN_TITLE[g]) : KIND_TITLE(g as Kind));
 const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
 
+const leave = () => (close(), settingsOpen.set(false)); // out of the palette and Settings, to what was opened from it
 function close() {
   if (picking()) return endPick(null);
   // a wand's layer and the kind of cards it opened on are its own: the next search finds every effect
@@ -406,6 +413,7 @@ function choose(withShift: boolean, i = hi()) {
   const e = it.entry;
   // an effect goes on the layers picked (or the wand's, which close() forgets: applyEffect reads them before it waits)
   if (e.effect) return void (applyEffect(e.effect, undefined, reveal), close());
+  if (e.said) return chooseSaid(e.said.moment, leave);
   close();
   // an element opened is kept once it is picked, after its composition's tab
   if (!e.el || withShift) remember(e.key, e.el);
@@ -447,7 +455,7 @@ function menuAt(i: number): MenuEntries {
   const library = e.row
     ? menuOf(e.row)().filter((m) => !(m && !('type' in m) && (m.label === tr('library.menu_open') || m.label === tr('library.menu_cite'))))
     : [];
-  return [first, quote, { type: 'separator' }, ...closing(library)];
+  return [enters(e) && first, quote, { type: 'separator' }, ...closing(library)];
 }
 
 function Keys(props: { keys: string[]; label: string }) {
@@ -537,21 +545,27 @@ export function Palette() {
       () => setRows([]),
     );
   });
-  // elements: the search operation finds them by any field; the list keeps those whose name or words match. The last
-  // answer asked for wins
+  // elements: the search operation finds them by any field; the list keeps those whose name or words match. Moments
+  // said, by the same words (palette-said.tsx). The last answer asked for wins
   let asked = '';
   effect(() => {
     const q = query().trim();
     const on = kinds();
     const set = elements.set;
-    if (!paletteOpen() || !q || (on.length && !on.includes('element'))) return set([]);
+    const wants = (k: ChipKind) => paletteOpen() && !!q && (!on.length || on.includes(k));
+    const saidToo = wants('said') && !picking();
+    if (!saidToo) forgetSaid();
+    if (!wants('element')) set([]);
+    if (!wants('element') && !saidToo) return;
     const w = here();
     const wait = setTimeout(() => {
       asked = q;
-      rpc('search', { kind: 'element', q, limit: 50 }, w).then(
-        (r) => asked === q && set(r.filter((e) => e.id !== 'meta')),
-        () => asked === q && set([]),
-      );
+      if (saidToo) askSaid(q, w, () => asked === q);
+      if (wants('element'))
+        rpc('search', { kind: 'element', q, limit: 50 }, w).then(
+          (r) => asked === q && set(r.filter((e) => e.id !== 'meta')),
+          () => asked === q && set([]),
+        );
     }, 80);
     return () => clearTimeout(wait);
   });
@@ -671,10 +685,11 @@ export function Palette() {
           <View class="flex-row flex-wrap gap-(--space-2)" accessibilityLabel={tr('palette.filter')} testID="palette-kinds">
             {(picking() ? (picking()!.chips ?? PICK_CHIPS) : CHIPS).map((k) => (
               <Chip
-                label={k === 'element' ? tr('palette.element') : k === 'effect' ? tr('effects.chip') : k === 'feedback' ? tr('chat.g.feedback') : KIND_TITLE(k)}
-                icon={k === 'element' ? 'box' : k === 'effect' ? 'wand-sparkles' : k === 'feedback' ? 'feedback-pin' : KIND_ICON[k]}
-                ink={k === 'feedback' ? undefined : k === 'effect' ? 'label-green' : chipInk(k)}
-                count={k !== 'element' && k !== 'effect' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
+                // as its group of cards is titled
+                label={groupTitle(k)}
+                icon={k === 'element' ? 'box' : k === 'said' ? 'captions' : k === 'effect' ? 'wand-sparkles' : k === 'feedback' ? 'feedback-pin' : KIND_ICON[k]}
+                ink={k === 'feedback' ? undefined : k === 'effect' ? 'label-green' : k === 'said' ? saidInk() : chipInk(k)}
+                count={k !== 'element' && k !== 'said' && k !== 'effect' && k !== 'feedback' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
                 selected={kinds().includes(k)}
                 onPress={() => toggleKind(k)}
                 testID={`palette-kind-${k}`}
@@ -722,6 +737,8 @@ export function Palette() {
             refs={refs}
             empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}
           />
+          {/* a moment said, highlighted: the lines around it and where it is heard (palette-said.tsx) */}
+          <SaidAround entry={() => (picking() ? undefined : cur())} leave={leave} />
           {/* picking: what is checked (a press takes one out), and the one button that puts them all in */}
           {picking() ? (
             <View
@@ -768,7 +785,7 @@ export function Palette() {
           ) : (
             <View class="flex-row items-center gap-(--space-4) px-(--space-4) pt-(--space-1)" testID="palette-keys">
               <Keys keys={layout() === 'grid' ? ['left', 'up', 'down', 'right'] : ['up', 'down']} label={tr('palette.move')} />
-              <Keys keys={['enter']} label={cur() ? enterWord(cur()!) : tr('palette.open')} />
+              {enters(cur()) ? <Keys keys={['enter']} label={cur() ? enterWord(cur()!) : tr('palette.open')} /> : null}
               {cur() && citable(cur()!) ? <Keys keys={['shift+enter']} label={tr('palette.cite')} /> : null}
               <View class="flex-1" />
               <Keys keys={['escape']} label={tr('palette.close')} />

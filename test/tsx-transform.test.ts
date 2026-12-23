@@ -20,6 +20,46 @@ const SOURCE = `export default (
 );
 `;
 
+test('a change on the same element again names its own first one, and only what others did in between refuses it', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const file = path.join(dir, 'compositions', 'film.tsx');
+  fs.writeFileSync(file, SOURCE);
+  const ctx = createContext(dir);
+  const run = (op: string, input: object) => registry.run(op, { composition: 'film', ...input }, ctx) as Promise<{ version?: string }>;
+  const drag = (element: string, input: object) => run('transform_elements', { elements: [element], at: 0, move: { x: 0, y: 5 }, ...input });
+  const y = (id: string) => new RegExp(`id="${id}"[^>]* y=\\{(\\d+)\\}`).exec(fs.readFileSync(file, 'utf8'))?.[1];
+  await drag('dot', {});
+  const base = ((await registry.run('history', { limit: 1 }, ctx)) as { id: string }[])[0]!.id;
+  const first = await drag('dot', { base });
+  assert.ok(first.version && first.version !== base);
+  await assert.rejects(drag('dot', { base }), /changed since/);
+  // another element changed by others is no reason to refuse
+  await drag('plate', {});
+  const second = await drag('dot', { base, own: [first.version] });
+  assert.equal(y('dot'), '115');
+  const own = [first.version, second.version!];
+  // what others did to it after, or between two of the caller's own, still refuses
+  await assert.rejects(drag('plate', { base, own }), /changed since/);
+  await drag('dot', {});
+  await assert.rejects(drag('dot', { base, own }), /changed since/);
+  const third = await drag('dot', { base: second.version!, own: [] }).catch((e: Error) => e);
+  assert.ok(third instanceof Error);
+  // so does an undo of the caller's own
+  await registry.run('undo', {}, ctx);
+  await registry.run('undo', {}, ctx);
+  await assert.rejects(drag('dot', { base, own }), /changed since/);
+  // a cut and a delete look at the whole file the same way
+  const now = ((await registry.run('history', { limit: 1 }, ctx)) as { id: string }[])[0]!.id;
+  const moved = await drag('dot', { base: now });
+  await assert.rejects(run('split_element', { element: 'dot', at: 2, base: now }), /changed since/);
+  const cut = await run('split_element', { element: 'dot', at: 2, base: now, own: [moved.version] });
+  await assert.rejects(run('delete_elements', { elements: ['dot'], base: now, own: [moved.version] }), /changed since/);
+  await run('delete_elements', { elements: ['dot'], base: now, own: [moved.version, cut.version] });
+  // a change that writes nothing has no version of its own
+  assert.equal((await run('transform_elements', { elements: ['plate'], at: 0, move: { x: 0, y: 0 }, base: now })).version, undefined);
+});
+
 test('transform_elements moves, scales and turns, keying what has keyframes at the moment shown', async () => {
   const dir = tmpProject();
   fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });

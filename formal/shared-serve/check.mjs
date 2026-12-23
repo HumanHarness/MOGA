@@ -46,7 +46,7 @@ const WATCH = {
   StaleLock: 'temporal',
   // the preview and the room each read the file themselves: one shows or sends what the history does not have
   SeparateReads: 'NeverHalf, Recorded or Sound violated',
-  // an unnamed write recorded under whichever agent calls next (mcp/server.ts settleLocked today)
+  // a write nobody saw recorded under whichever agent calls next (mcp/server.ts before step 2)
   NextCallerClaims: 'Honest violated',
   // an operation writes over the file whatever it holds now
   BlindWrite: 'NoSilentOverwrite violated',

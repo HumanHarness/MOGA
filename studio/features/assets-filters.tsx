@@ -34,9 +34,9 @@ import {
   view,
 } from './assets-library';
 
-/** How many of a kind the listing holds: 素材 counts the videos, media, codebases and sites under it too. */
+/** How many of a kind the listing holds: 素材 counts the videos, media and codebases under it too. */
 export const countOf = (c: Partial<Record<Kind, number>> | undefined, k: Kind) =>
-  (c?.[k] ?? 0) + (k === 'asset' ? (c?.component ?? 0) + (c?.reference ?? 0) + (c?.media ?? 0) + (c?.codebase ?? 0) + (c?.site ?? 0) : 0);
+  (c?.[k] ?? 0) + (k === 'asset' ? (c?.component ?? 0) + (c?.reference ?? 0) + (c?.media ?? 0) + (c?.codebase ?? 0) : 0);
 /** What narrows the list beyond the search: a kind, a kind of 素材 (only while 素材 is on), or other projects. */
 export const filtersOn = () => (scope() !== 'here' ? 1 : 0) + kinds().length + (kinds().includes('asset') ? media().length : 0) + (tagFilter() ? 1 : 0);
 /** The tags to filter by: the view's own, most used first, and the one picked even when nothing here has it now. */

@@ -256,7 +256,7 @@ filled, renamed, removed), translates the film's texts into French, starts, rena
 and unlinks a codebase, accepts a taste rule into TASTE.md, brings a document in and lets it go, and cleans. Each is
 `silent`: the film's keys after it must be the keys before. The key monkey also keys the film in French once there are
 translations. Two kept sites with design values come with the fixture, and the film's colours can name one
-(`{site.brand.ink}`); deleting a site (and putting it back by hand) is a token step, not a silent one, since a key
+(`{site.brand.ink}`); a site changed by hand is a token step, not a silent one, since a key
 holds every token. Not in the monkey: `chat_send` (it runs an agent), `delete_reference` of a video under media/
 (a media step), `guard_example` and `delete_lint_rule` (lint rules).
 
@@ -266,9 +266,7 @@ outside the project; the monkey links it where it is (`link_reference`), has a v
 path, writes it over by hand with another video or the same one, moves it by hand to a second place and back, links
 it again where it went (`relink_reference`) and lets the link go (`delete_reference`). The key monkey's files hold the
 linked file's stamp wherever it is. Without ffmpeg these steps never run, and the coverage test says so; the check job
-installs ffmpeg. A web page served from the test process, its ink colour from its address, is taken for its look
-(`add_site`, in the renderer's browser) under the name the film's colours use (`brand`), one nothing uses, or a new
-one: a token step, since a key holds every token.
+installs ffmpeg.
 
 Added on 2026-12-12 (`test/monkey/build-ops.ts`, a category of its own, `build`): what makes compositions and
 components or brings them from elsewhere. The monkey moves one or two of a composition's own elements into a
@@ -457,7 +455,7 @@ What the first runs found:
   now, so its frames render again either way (`onlyLinked` in `ops/project.ts`; `test/frame-keys.test.ts`; found by
   the pixel oracle, seed 7, step 111: `delete_reference`).
 - **On Linux, live sync stopped hearing a folder put in place by a rename or deleted and made again**: a package
-  installed (`import_package`, `hub_import`), a component undone and started again, a site captured again. Node's
+  installed (`import_package`, `hub_import`), a component undone and started again, a site's colours written again. Node's
   recursive `fs.watch` reports nothing more from such a folder, so a later save in it (a restore, an undo, an edit by
   hand) never reached the other copies. The watch starts anew after each burst of writes, and the folders written in
   meanwhile are heard whole (`writes.watch` in `ops/live-sync.ts`; `test/live-sync-watch.test.ts`; found by the sync

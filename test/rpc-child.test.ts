@@ -107,6 +107,27 @@ else say({id:m.id,result:{}})});`);
   );
 });
 
+test('a Codex turn names each file its own edits wrote, a moved one by both names, before the turn is over', fakes, async () => {
+  const item = { type: 'fileChange', id: 'i1', status: 'completed', changes: [{ path: 'a.tsx', kind: { type: 'update', move_path: 'b.tsx' }, diff: '' }] };
+  const refused = { ...item, id: 'i2', status: 'declined', changes: [{ path: 'c.tsx', kind: { type: 'add' }, diff: '' }] };
+  const dir = fakeCodex(`
+const say=(m)=>process.stdout.write(JSON.stringify(m)+'\\n');
+require('readline').createInterface({input:process.stdin}).on('line',(l)=>{const m=JSON.parse(l);if(m.id===undefined)return;
+if(m.method==='thread/start')say({id:m.id,result:{thread:{id:'t1'}}});
+else if(m.method==='turn/start'){say({id:m.id,result:{turn:{id:'u1'}}});
+for(const item of ${JSON.stringify([item, refused])})say({method:'item/completed',params:{threadId:'t1',turnId:'u1',item}});
+say({method:'turn/completed',params:{threadId:'t1',turn:{id:'u1',status:'completed'}}})}
+else say({id:m.id,result:{}})});`);
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-turn-'));
+  const named: string[] = [];
+  const wrote = async (f: string) => {
+    await new Promise((r) => setTimeout(r, 30));
+    named.push(f);
+  };
+  await onPath(dir, () => ENGINES.codex.turn({ system: '', prompt: 'hi', conversation: 'c', projectDir: repo, repo, wrote }, () => {}));
+  assert.deepEqual(named, ['a.tsx', 'b.tsx']);
+});
+
 test('a Codex that never answers its first request fails the turn in time', fakes, async () => {
   const dir = fakeCodex(`process.stdin.resume()`);
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-turn-'));

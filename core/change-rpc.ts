@@ -84,6 +84,11 @@ export const historyInputs = {
     required: ['commit'],
     properties: { commit: { type: 'string', description: 'The commit to take back (history lists them)' } },
   },
+  restore_whole: {
+    type: 'object',
+    required: ['files'],
+    properties: { files: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Files in the project, e.g. compositions/teaser.tsx' } },
+  },
   snapshot: {
     type: 'object',
     required: ['name'],

@@ -42,6 +42,7 @@ import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 import { heardVolume } from './volume';
 import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
+import { clearHover, hoverAgain } from './element-hover';
 import { hoverPick, pickedNow } from './frame-pick';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
 import { stageTune, type Tuned } from './stage-tune';
@@ -445,10 +446,14 @@ export function onMessage(data: string, source?: WebViewRef | null) {
     stageLoads().finish(st().loadSeq);
     if (reference() && showingOriginal()) post({ type: 'previewOriginal', held: true });
     if (playing()) playAt(refresh ? heldTime() : playhead());
-    else post({ type: 'frame', t: playhead() });
+    else {
+      post({ type: 'frame', t: playhead() });
+      hoverAgain();
+    }
   } else if (m.type === 'shown') {
     const { request, t } = m as { request?: number; t?: number };
     shown(request, t);
+    if (!playing()) hoverAgain();
   } else if (m.type === 'progress') {
     const p = m as { done?: number; total?: number };
     if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
@@ -640,6 +645,8 @@ scopeEffect(() => {
 scopeEffect(() => {
   if (playing()) {
     frameReset();
+    // the picture leaves what was outlined under a still pointer; `shown` asks again once it stops
+    clearHover();
     // the probe samples frames while a stage page plays (it shares the main thread on the web); the native stage draws
     // at the film's rate on its own thread, and a frame loop here would hold the display at its highest rate
     return untracked(nativeStageShown) ? undefined : watch();

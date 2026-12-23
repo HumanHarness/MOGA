@@ -147,6 +147,33 @@ shared surface its own size budget at this depth. Count the original sizes in th
 allocating them so an unrelated picture or filter keeps the same origin and texture size.
 [Compare both paths](../ax/gpu.md#compare-sibling-batching) on the same composition.
 
+## A frame in several submissions (#2467)
+
+A frame can be any number of passes: particles that each need a layer cost about two, so tens of thousands of particles
+are tens of thousands of passes (40,000 took 1.4 s on an RTX 3090). All of them used to be one submission, and Windows
+resets the graphics driver when one keeps the GPU for about 2 s, which ends the preview or the export.
+
+- **What a submission holds** (`engine/src/gpu/submissions.rs`): at most 256 passes and 2^30 reads, where a draw's reads
+  are the pixels it covers times what its shader reads for each (a path's segments, a blur's taps, a motion blur's
+  travel). Passes alone would miss the other way there: many large shapes, one over another, in a single pass. An author's
+  shader cannot be known and counts as 64 a pixel. An ordinary frame is well within it and stays one submission.
+- **Where it is cut**: between passes, or between two instances of one pass, whose rest goes on over what was drawn. The
+  order is the same and the working texture keeps its half floats, so the pixels are the same to the bit (tested with a
+  submission for nearly every instance).
+- **What it does not do**: one instance is never divided, so one shape, blur or author's shader that alone takes 2 s
+  can still lose the device. It does not make the frame faster either, and an
+  export still gives up on a frame whose GPU work passes 5 s.
+- **A lost device is an error, not a panic** (`gpu::LOST`). Vulkan reports it in a wait, where wgpu panics; D3D12 lets
+  the wait succeed and reports it at the next submission. `gpu::wait`, which reading back and exporting go through, takes
+  both. A frame asks when it begins and when it is submitted, and what the device refuses in between is caught too
+  (`Renderer::draw_into`). The renderer then lets go of everything a refused frame can leave broken. Still a panic,
+  inside wgpu: a loss in the instant between a frame's last submission and making the buffer it is read back into, or
+  an export's first conversion; and running out of memory making a texture or buffer outside a frame.
+  `moga-gpu` names the frame, and `--serve` answers and ends for any frame the device refused, so the next still starts
+  an engine on a new device
+  (`ops/engine-session.ts`). wgpu does not report a command buffer Metal ended with an error.
+- `moga-gpu --observe --json` says how many submissions each frame took (`work.submissions`).
+
 ## Pictures and video
 
 Decoding is a seam with a backend per platform (`engine/src/media`), so the phone needs no ffmpeg process: AVFoundation
@@ -359,6 +386,10 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **Where**: `out/baked/pages/<XXH3-128>.rgba.z`, MOG2 (`engine/src/baked.rs`), written off the drawing thread and
     renamed into place. At most 1 GiB (`PAGE_FRAME_BUDGET`, ops/disk-budget.ts), beside the rest of out/baked/;
     past it the frames used longest ago go first, down to four fifths. A frame read back counts as used.
+  - **Drawing never waits for the disk**: at most 4 frames wait for the writer, and their copies are counted in the
+    memory account. A frame past either limit is drawn and not kept, so it is drawn again the next time; an export
+    says how many (`… kept, … skipped`). Its end waits for those already queued. A page baked ahead is there to be on
+    disk, so a bake does wait for the writer (at most 2 s) and calls a frame baked only once it is written.
   - **Built in** `engine/src/outside/cache.rs`, around any outside renderer: `moga-gpu --outside cef --page-cache`
     (exports and stills) and `moga-gpu --pages … --page-cache` (the desktop's preview, server/pages.ts). An export
     fills it for the preview and for the next export.
@@ -482,8 +513,10 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     frames. The clock shim is `engine/src/outside/shim.js`, so a browser page can inject the same file CEF does.
   - **The page server** is `moga-gpu --pages <project>`: the CEF outside renderer in `Mode::Preview`, as moga-play
     uses it, in a process of its own, never in the Studio server's. Each request names the wanted pages and a budget.
-    All the pages are asked, pumped together for the budget, then read back. Only frames that changed come back, with
-    the frame number, or -1 for an older frame from a late page.
+    All the pages are asked and pumped together for the budget. Only frames that changed come back, with
+    the frame number, or -1 for an older frame from a late page. It draws nothing itself, so it opens no GPU device: a
+    page's picture goes from CEF straight into memory (`outside::Target::Pixels`; an export's goes into a texture),
+    and on macOS CEF's IOSurface is read there. Until #2525 it had a device, only to copy each picture up and back.
   - **The relay** (`server/pages.ts`, `POST /api/pages`) starts one page server per project the first time a preview
     asks. It stops when the project closes or 30 seconds after the last outstanding request settles, matching
     the still engine's idle period. The next request starts a fresh relay with its own pipes. The disk cache
@@ -491,7 +524,8 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     one request at a time, and hands back what came. Playing never waits: it asks for the page's next frame, so the
     answer lands while the current frame shows. A still frame is drawn again when its pages land, and asks again
     while a page is loading.
-  - **Measured** (2026-12-14, M2 Pro, `fixture/outside/page.html`, 30 fps, budget 12 ms):
+  - **Measured** (2026-12-14, M2 Pro, `fixture/outside/page.html`, 30 fps, budget 12 ms, with the read back from the
+    GPU that is gone since):
 
     | where                                                   | frames on time      | copy cost (per frame)                       |
     | ------------------------------------------------------- | ------------------- | ------------------------------------------- |

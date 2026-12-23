@@ -50,7 +50,7 @@ The design token import batch migrates the library's one product call to `import
 
 The mention menu batch migrates the two reads of linked codebases and saved sites. At base `608a558c`, 215 product calls and 30 fixture calls remain. Opening @ starts both reads independently in the composer’s window. Narrowing the query searches files after a pause and reuses the two lists.
 
-The source linking batch migrates both library writes, `add_site` and `link_codebase`. At base `19b4bd20`, 213 product calls and 30 fixture calls remain. Site capture and Git cloning run outside the project lock. The window that started the request shows its result and refreshes its library.
+The source linking batch migrates both library writes, `add_site` and `link_codebase`. At base `19b4bd20`, 213 product calls and 30 fixture calls remain. The window that started the request shows its result and refreshes its library.
 
 The description batch migrates the library editor’s one `describe` call. At base `82c0d569`, 212 product calls and 30 fixture calls remain. Saving returns the item’s ref and fingerprinted, dated description, including any spans and tags. Clearing returns the ref and `removed: true`. Both refresh the library in the window that submitted the description.
 

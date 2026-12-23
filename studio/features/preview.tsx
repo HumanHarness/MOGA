@@ -6,12 +6,12 @@ import { previewFormat } from './preview-format';
 import { DEFAULT_ICON } from '../ui/labels';
 import { cleanup, computed, createMotion, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
 import { Button, IconButton } from '../ui/button';
-import { step } from '../shortcuts';
+import { step } from './undo-step';
 import { withKeys } from '../key-store';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
-import { middleHeld, previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
+import { previewHand, middleHeld, previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import { frameLayout, noteFrame } from './pick-toolbar';
 import { Edge } from '../ui/pick-box';
 import type { Region } from '../api';
@@ -76,7 +76,7 @@ import { pointerTake, TakeBar, TakeButton, TakePad } from './take-pad';
 import { PenOverlay, penPress, penMove, penRelease, resetPen } from './pen-tool';
 import { tsxShown, stageHtml } from './stage-page';
 import { tsxState } from './tsx-open';
-import { canvasHover } from './element-hover';
+import { canvasHover, clearHover } from './element-hover';
 import { frameEffectDrop } from './preview-effect-drop';
 import { SLOW_MS, copyDiagnosis, drawn, failed, hit, loadProgress, post, ready, retry, slow, st, trace, pickAt, stageOwner } from './preview-stage';
 import { clickTarget, enterTarget, pickedNow } from './frame-pick';
@@ -190,7 +190,9 @@ function Canvas(props: {
   const atFrame = <E extends { position: { x: number; y: number } }>(e: E): E => ({ ...e, position: { x: e.position.x + ax(), y: e.position.y + ay() } });
   const k = computed(() => props.width / (previewFormat()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
-  const hover = canvasHover((x, y, seq) => post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq, picked: pickedNow() }));
+  // not while a press holds the frame: the pointer is not where it last rested
+  // (its points are the canvas's own, which stay under a still pointer while the frame is zoomed or moved in it)
+  const hover = canvasHover((x, y, seq) => from() || post({ type: 'pick', x: (x + ax()) / k(), y: (y + ay()) / k(), hover: true, seq, picked: pickedNow() }));
   let mounted = true;
   cleanup(
     bind(() => {
@@ -302,6 +304,8 @@ function Canvas(props: {
     transforming = !guided && transformPress(e, k());
   };
   const move = (e: Point) => {
+    // a drag takes the pointer from where it rested: what is under it is asked for once it moves on its own again
+    hover.leave();
     if (!pressed) return void cameraMove(e);
     if (drawing) return void penMove(e, k());
     if (transforming && transformMove(e, k())) return;
@@ -311,7 +315,6 @@ function Canvas(props: {
       if (!candidates() && b && (b.w >= DRAG_SLOP || b.h >= DRAG_SLOP)) {
         const owner = pressed;
         candidates.set([]);
-        hover.leave();
         void drawn().then((all) => {
           if (mounted && owner === pressed && all) candidates.set(all);
         });
@@ -385,12 +388,19 @@ function Canvas(props: {
           const e = atFrame(m);
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
           if (cameraMiddle(e, k(), props.width)) return hover.leave();
-          if (props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          if (props.zoom?.middle(e)) return hover.leave();
+          // a right press may open its menu only when let go: it is about what is outlined
+          if (e.pressedButton === 'right' || from()) return;
+          if (e.pressedButton) return hover.leave();
+          // playing, nothing is outlined: only where the pointer is, for when it stops
+          if (playing()) return hover.rest(m.position.x, m.position.y);
           noteFrame(e.pagePosition, e.position, k());
-          hover.move(e.position.x, e.position.y);
+          hover.move(m.position.x, m.position.y);
         })}
         onMouseUp={bind((e) => (middleHeld.set(false), cameraMiddleUp(e)))}
-        onMouseLeave={bind(() => (cameraLeave(), frameCursor.set(null), hover.leave()))}
+        // Space held puts the hand over the canvas under a pointer that did not move: a tap plays, and where it stops the
+        // pointer is still here (preview-zoom.tsx HandLayer says when it did move)
+        onMouseLeave={bind(() => (cameraLeave(), frameCursor.set(null), previewHand() ? clearHover() : hover.leave()))}
         style={{
           cursor: middleHeld()
             ? dragCursor(true)
@@ -408,10 +418,7 @@ function Canvas(props: {
           if (cameraWheel(atFrame(e), k(), props.width)) return hover.leave();
           if (props.zoom?.wheel(atFrame(e))) {
             // refresh hover under the pointer after wheel pan/zoom
-            if (!playing() && !from()) {
-              const p = atFrame(e).position;
-              hover.move(p.x, p.y);
-            }
+            if (!playing() && !from()) hover.move(e.position.x, e.position.y);
             return;
           }
           const t = wheelScrub(e, playhead(), duration(), props.width, previewFormat()?.fps ?? 30);
@@ -433,7 +440,8 @@ function Canvas(props: {
         // as under the pointer (preview-effect-drop.ts)
         {...frameEffectDrop(
           (x, y) => ({ x: (x + ax()) / k(), y: (y + ay()) / k() }),
-          bind((x: number, y: number) => hover.move(x + ax(), y + ay())),
+          bind((x: number, y: number) => hover.move(x, y)),
+          bind(() => hover.leave()),
         )}
         testID="inspector"
       >

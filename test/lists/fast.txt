@@ -9,6 +9,7 @@ test/agent-surface.test.ts
 test/agent-tools.test.ts
 test/analytics.test.ts
 test/app-net.test.ts
+test/apply-look.test.ts
 test/ax-issue.test.ts
 test/axis-handles.test.ts
 test/backgrounds.test.ts
@@ -17,6 +18,7 @@ test/bake-expression.test.ts
 test/bake-key.test.ts
 test/baked-http.test.ts
 test/bench-gpu.test.ts
+test/bench-playback.test.ts
 test/bench-tobs.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
@@ -49,6 +51,7 @@ test/chat-store-rpc.test.ts
 test/chat-tsx.test.ts
 test/chat-turn-rpc.test.ts
 test/chat.test.ts
+test/check-scope.test.ts
 test/ci-apt.test.ts
 test/clip-stills.test.ts
 test/cloud-cover.test.ts
@@ -133,6 +136,7 @@ test/engine-media.test.ts
 test/engine-page-seek.test.ts
 test/engine-preview.test.ts
 test/engine-render.test.ts
+test/engine-run.test.ts
 test/engine-session-retire.test.ts
 test/engine-session.test.ts
 test/engine-tune.test.ts
@@ -192,6 +196,7 @@ test/held-writes-lint.test.ts
 test/held.test.ts
 test/history-atomic.test.ts
 test/history-list.test.ts
+test/history-names.test.ts
 test/history.test.ts
 test/home-account.test.ts
 test/home-link.test.ts
@@ -287,6 +292,7 @@ test/live-undo.test.ts
 test/live-unheard.test.ts
 test/live-unread.test.ts
 test/live-view.test.ts
+test/live-watch.test.ts
 test/local-guard.test.ts
 test/locales.test.ts
 test/log-hint.test.ts
@@ -339,6 +345,7 @@ test/org-rpc.test.ts
 test/packages.test.ts
 test/page-bake.test.ts
 test/page-edit.test.ts
+test/page-files.test.ts
 test/page-frames.test.ts
 test/pages-relay.test.ts
 test/panel-events.test.ts
@@ -385,6 +392,7 @@ test/project-open-rpc.test.ts
 test/project-packages.test.ts
 test/project-settings-rpc.test.ts
 test/project-tabs-monkey.test.ts
+test/project-watch.test.ts
 test/projects.test.ts
 test/provider-setup.test.ts
 test/providers.test.ts
@@ -402,6 +410,7 @@ test/region.test.ts
 test/registry.test.ts
 test/render-queue-rpc.test.ts
 test/reply-mentions.test.ts
+test/restore-whole.test.ts
 test/reveal.test.ts
 test/review.test.ts
 test/room-ask-away.test.ts
@@ -417,6 +426,7 @@ test/sampler.test.ts
 test/scale-lock.test.ts
 test/scene-ci.test.ts
 test/sched-lint.test.ts
+test/search-said.test.ts
 test/search-words.test.ts
 test/secrets.test.ts
 test/send-keys.test.ts
@@ -431,6 +441,7 @@ test/shapes.test.ts
 test/share-rpc.test.ts
 test/shared-serve-monkey.test.ts
 test/sound-heard.test.ts
+test/sound-mux.test.ts
 test/source-covers.test.ts
 test/source-packages.test.ts
 test/space-audit.test.ts

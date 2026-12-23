@@ -10,14 +10,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Author, Change, Commit } from '../core/history.ts';
+import { brokenIn, named, type Author, type Change, type Commit } from '../core/history.ts';
 export type { Author, Change, Commit } from '../core/history.ts';
 import type { Project } from './project.ts';
 import { fileMemo, kept } from './memo.ts';
 import { guarded } from './disk-guard.ts';
 import { applyPlan, hasPending, recoverPlan, type Write } from './history-recovery.ts';
 import { coded } from '../core/error-code.ts';
-import { migrate } from '../core/migrate.ts';
 import {
   applyAll,
   diff as changesBetween,
@@ -30,17 +29,18 @@ import {
   type Change as Patch,
 } from '../core/sync-patch.ts';
 import { isTree, isTsxPath } from '../core/tsx-tree.ts';
+import { unreadable } from '../core/unsound.ts';
 import { signalWrite } from './write-signal.ts';
 import { beforeReplace, tempBeside, writeFileAtomic, type Landed } from './write-atomic.ts';
 import { flushFiles, foldersAbove, syncFolder, writeDurable } from './history-flush.ts';
 import { keeps, pagePath, sweepTemps, tracked } from './history-files.ts';
-import { dropAside, putAsideBack, setAside, type Before } from './history-aside.ts';
+import { ChangedMeanwhile, dropAside, putAsideBack, readOrNull, setAside, type Before } from './history-aside.ts';
+import { current, fieldsOf } from './history-fields.ts';
 import { breakIfLeft, lockTiming, newOwner, ownerOf } from './history-lock.ts';
 export { lockTiming } from './history-lock.ts';
 export { tracked } from './history-files.ts';
-
-/** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
-export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
+export { asAsked } from './history-aside.ts';
+export { current, fieldDiff, type FieldChange } from './history-fields.ts';
 
 const dirOf = (p: Pick<Project, 'dir'>) => path.join(p.dir, 'history');
 const logFile = (p: Pick<Project, 'dir'>) => path.join(dirOf(p), 'commits.jsonl');
@@ -93,7 +93,7 @@ function putObject(p: Pick<Project, 'dir'>, h: string, b: Buffer): boolean {
   }
 }
 
-const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
+export const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 function treeNow(p: Project) {
   const tree: Record<string, string> = {};
   const bodies = new Map<string, Buffer>();
@@ -106,9 +106,20 @@ function treeNow(p: Project) {
   return { tree, bodies };
 }
 
+function treeWith(was: Record<string, string>, files: Map<string, Buffer | null>) {
+  const tree = { ...was };
+  const bodies = new Map<string, Buffer>();
+  for (const [f, b] of files) {
+    if (!b) delete tree[f];
+    else bodies.set((tree[f] = hash(b)), b);
+  }
+  return { tree, bodies };
+}
+
 // The log, read once per change of commits.jsonl, with its commits by id.
-const memo = fileMemo<{ list: Commit[]; byId: Map<string, Commit> }>();
-function log(p: Pick<Project, 'dir'>): { list: Commit[]; byId: Map<string, Commit> } {
+type Log = { list: Commit[]; byId: Map<string, Commit> };
+const memo = fileMemo<Log>();
+function log(p: Pick<Project, 'dir'>): Log {
   const f = logFile(p);
   return memo(f, [f], () => {
     // each commit is one line ending in a newline; another process may be half way through appending the last, which
@@ -126,12 +137,36 @@ function log(p: Pick<Project, 'dir'>): { list: Commit[]; byId: Map<string, Commi
         // not a whole commit
       }
     }
-    return { list, byId: new Map(list.map((c) => [c.id, c])) };
+    const whole = named(list);
+    return { list: whole, byId: new Map(whole.map((c) => [c.id, c])) };
   });
 }
 /** Every commit, oldest first (a new array; the commits in it are shared, never change one). */
 export const commits = (p: Project): Commit[] => log(p).list.slice();
 export const head = (p: Pick<Project, 'dir'>): Commit | null => log(p).list.at(-1) ?? null;
+/** The files whose last version does not parse, each with that version's hash. */
+export function brokenNow(p: Pick<Project, 'dir'>): Map<string, string> {
+  return brokenIn(log(p).list);
+}
+/** The stretches of history since `base` that are not the caller's `own` commits, each as the versions it is between: a
+ * change worked out on `base` is refused when what it changes differs across one of them. */
+export function othersSince(p: Project, base: string, own: string[] = []): [from: string, to: string][] {
+  const { list } = log(p);
+  const mine = new Set(own);
+  const out: [string, string][] = [];
+  let from = base;
+  const at = list.findIndex((c) => c.id === base);
+  // a base that is no longer in the log has no stretch to follow: all of it is compared
+  for (let k = at + 1; at >= 0 && k < list.length; k++) {
+    if (!mine.has(list[k]!.id)) continue;
+    const before = list[k - 1]!.id;
+    if (before !== from) out.push([from, before]);
+    from = list[k]!.id;
+  }
+  const last = list.at(-1)?.id;
+  if (last && last !== from) out.push([from, last]);
+  return out;
+}
 export function get(p: Project, id: string): Commit {
   const { list, byId } = log(p);
   const c = byId.get(id) ?? list.find((x) => x.id.startsWith(id));
@@ -164,9 +199,13 @@ export function record(
     device?: Device;
     synced?: boolean;
     superseded?: Commit['superseded'];
+    down?: true;
+    beside?: Commit['beside'];
   },
   base?: Record<string, string>,
   wrote?: Map<string, Wrote>,
+  /** Only these files, as they were just read (null: gone); any other stays as the last commit has it. */
+  only?: Map<string, Buffer | null>,
 ): Commit | null {
   let last = head(p);
   // the start's bodies were stored before the operation ran (around): their folder, history's that names it, and the
@@ -187,7 +226,7 @@ export function record(
       tree: base,
     });
   }
-  const { tree, bodies } = treeNow(p);
+  const { tree, bodies } = only ? treeWith(last?.tree ?? {}, only) : treeNow(p);
   const changes = diffTrees(last?.tree ?? {}, tree);
   if (!changes.length && !c.snapshot && !c.superseded?.length) return null;
   // a project copied without its history (an example) starts one here
@@ -217,10 +256,13 @@ export function record(
       ...changes.filter((ch) => !ch.before).flatMap((ch) => foldersAbove(p.dir, ch.path)),
     ],
   );
-  return write(p, { id: newId(), parent: last?.id ?? null, at: new Date().toISOString(), ...c, changes, tree });
+  // what no operation wrote may not parse: marked, so nothing shows or syncs it
+  const broken = c.op === 'outside' || c.op === 'files' ? changes.filter((x) => x.after && unreadable(x.path, bodies.get(x.after)!)).map((x) => x.path) : [];
+  return write(p, { id: newId(), parent: last?.id ?? null, at: new Date().toISOString(), ...c, ...(broken.length ? { broken } : {}), changes, tree });
 }
-const newId = () => Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
-function write(p: Project, c: Commit): Commit {
+export const newId = () => Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+/** Adds a line to the log, on the disk before this answers. Under the project's lock. */
+export function write(p: Project, c: Commit): Commit {
   c.device ??= thisDevice();
   fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
   dropTornTail(logFile(p));
@@ -362,11 +404,31 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
  * body it wrote there, and the file each was flushed as before its rename (ops/write-atomic.ts). */
 type Wrote = { before: Before; bodies: Set<string>; landed: (Landed & { hash: string })[] };
 
+/** `around`, for a change worked out on a version (`base`): it answers the one it made too, which the caller's next one
+ * names as its own (`own`) while it still reads from before this one. */
+export async function versioned<T>(p: Project, c: Parameters<typeof around>[1], base: unknown, run: () => T | Promise<T>): Promise<T> {
+  const was = head(p)?.id;
+  const r = await around(p, c, run);
+  const made = head(p);
+  return base !== undefined && r && typeof r === 'object' && !Array.isArray(r) && made?.op === c.op && made.id !== was ? { ...r, version: made.id } : r;
+}
+
 /**
  * Wraps one operation that changes the project: an edit made outside MOGA since the last commit is recorded first (as
- * the person), then the operation's own change is recorded under its author.
+ * the person), then the operation's own change is recorded under its author. When a program writes a file directly
+ * between the operation reading it and replacing it, that is recorded and the operation runs again on it, once.
  */
-export async function around<T>(
+export async function around<T>(p: Project, c: Parameters<typeof attempt>[1], run: () => T | Promise<T>): Promise<T> {
+  for (let again = false; ; again = true)
+    try {
+      return await attempt(p, c, run);
+    } catch (e) {
+      if (!(e instanceof ChangedMeanwhile)) throw e;
+      if (again) throw coded('history/changed_meanwhile', { file: e.file }, `${e.file} changed while it was being edited: read it and try again`);
+    }
+}
+
+async function attempt<T>(
   p: Project,
   c: { author: Author; op: string; message: string; feedback?: string[]; basis?: string[] },
   run: () => T | Promise<T>,
@@ -376,7 +438,11 @@ export async function around<T>(
   if (!head(p)) {
     fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
     for (const [h, b] of base.bodies) putObject(p, h, b);
-  } else record(p, outsideOf(c.author));
+  } else record(p, OUTSIDE);
+  // under the lock nothing of MOGA's wrote beside it, and what changed outside MOGA was recorded first: every change
+  // since base is this operation's. An operation that runs without the lock (a conversation's whole turn) shares the
+  // project with every other one meanwhile.
+  const locked = holding.getStore() === p.dir;
   // a body the operation writes beside a file goes to the store before it replaces the file: a full disk there stops
   // the operation with the file as it was (ops/write-atomic.ts beforeReplace). Each file it writes so is noted with
   // what the disk held before and the body it wrote, so a failure puts back this operation's writes and nothing else.
@@ -390,6 +456,11 @@ export async function around<T>(
     if (rel.startsWith('../') || path.isAbsolute(rel) || !keeps(p, rel)) return;
     const b = typeof data === 'string' ? Buffer.from(data) : data;
     const h = hash(b);
+    // a program that takes no lock wrote it since this operation read it: a content the history does not have is never
+    // replaced (formal/shared-serve/Watch.tla NoSilentOverwrite). One this operation removed itself is no content
+    const there = locked ? readOrNull(file) : null;
+    const on = there && hash(there);
+    if (on && !wrote.get(rel)?.bodies.has(on) && on !== head(p)?.tree[rel] && on !== base.tree[rel]) throw new ChangedMeanwhile(rel);
     // the same body written again in this operation is in the store already
     if (!stored.has(h))
       try {
@@ -410,13 +481,9 @@ export async function around<T>(
     // what it replaces is kept aside until the commit lands: putting it back is then a rename (history-aside.ts)
     else wrote.set(rel, { before: setAside(file), bodies: new Set([h]), landed: [{ ...landed, hash: h }] });
   };
-  // under the lock nothing of MOGA's wrote beside it, and what changed outside MOGA was recorded first: every change
-  // since base is this operation's. An operation that runs without the lock (a conversation's whole turn) shares the
-  // project with every other one meanwhile.
-  const locked = holding.getStore() === p.dir;
   // under the lock no other operation can have named one of them meanwhile; without it one may, so they stay
   const undo = (e: unknown) => {
-    putBack(p, locked ? base : null, wrote, e);
+    putBack(p, locked ? base : null, wrote, e, e instanceof ChangedMeanwhile ? e.file : undefined);
     if (locked) for (const h of added) fs.rmSync(objFile(p, h), { force: true });
   };
   let out: T;
@@ -441,14 +508,6 @@ export async function around<T>(
   }
   return out;
 }
-const readOrNull = (file: string): Buffer | null => {
-  try {
-    return fs.readFileSync(file);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw e;
-  }
-};
 
 /** Puts back the files an operation changed when it failed or its change could not be recorded (#2046). Under the
  * project's lock (base given) that is every change since base, from the bodies in memory and in history's store. Without it, only
@@ -458,8 +517,15 @@ const readOrNull = (file: string): Buffer | null => {
  * undone. A file still holding this operation's body that another wrote over in between cannot be
  * told apart and goes back too. When the disk refuses, the error the operation answers says so: those files stay
  * changed, and the next change records them as made outside MOGA (undo takes them back). */
-function putBack(p: Project, base: { tree: Record<string, string>; bodies: Map<string, Buffer> } | null, wrote: Map<string, Wrote>, cause: unknown) {
+function putBack(
+  p: Project,
+  base: { tree: Record<string, string>; bodies: Map<string, Buffer> } | null,
+  wrote: Map<string, Wrote>,
+  cause: unknown,
+  theirs?: string,
+) {
   const mine = (f: string) => {
+    if (f === theirs) return false;
     const w = wrote.get(f);
     if (!w) return true;
     const now = readOrNull(path.join(p.dir, f));
@@ -488,22 +554,9 @@ function putBack(p: Project, base: { tree: Record<string, string>; bodies: Map<s
   }
 }
 
-/**
- * Files changed since the last commit, without an operation: by a person (in an editor), or by an agent with its own
- * tools (Edit, Write, bash): one in a MOGA conversation, whose turn's change it is, or one connected from outside over
- * MCP, which edits a composition as its file (issue #1905) and is its session's change. Either is attributed and
- * undone like one of its operations.
- */
-function outsideOf(a?: Author): { author: Author; op: string; message: string } {
-  return a?.kind === 'agent' && (a.by || a.session)
-    ? { author: a, op: 'files', message: '用自己的工具改了文件' }
-    : { author: { kind: 'person' }, op: 'outside', message: '在 MOGA 之外改的' };
-}
-/** What an agent's turn changed in the project's files with its own tools since its last operation, as its commit.
- * Outside an operation, call it as `settleLocked`. */
-export function settle(p: Project, author: Author): Commit | null {
-  return head(p) ? record(p, outsideOf(author)) : null;
-}
+/** Files changed since the last commit without an operation, by nobody known: an editor, git, or an agent outside MOGA
+ * using its own file tools. What a chat's agent was seen to write is put to its name (nameChanges). */
+export const OUTSIDE = { author: { kind: 'person' as const }, op: 'outside', message: '在 MOGA 之外改的' };
 
 /** What undo would take back and redo put back now. Files changed since the last commit without an operation (by
  * hand, or an agent's own tools) are recorded first by either (checkpoint), so undo takes that change back and there
@@ -520,10 +573,7 @@ export function undoState(p: Project) {
 /** The version the project is at now, recorded first if it changed outside MOGA: where a conversation turn starts.
  * Outside an operation, call it as `checkpointLocked`. */
 export function checkpoint(p: Project): string {
-  const c = record(
-    p,
-    head(p) ? { author: { kind: 'person' }, op: 'outside', message: '在 MOGA 之外改的' } : { author: { kind: 'person' }, op: 'start', message: '开始记录' },
-  );
+  const c = record(p, head(p) ? OUTSIDE : { author: { kind: 'person' }, op: 'start', message: '开始记录' });
   return (c ?? head(p))!.id;
 }
 
@@ -540,7 +590,8 @@ function object(p: Project, h: string, file: string): unknown {
   const key = `${objFile(p, h)}:${file.endsWith('.json') ? (file.startsWith('compositions/') ? 'composition' : 'json') : 'text'}`;
   if (objects.has(key)) return objects.get(key);
   const text = fs.readFileSync(objFile(p, h), 'utf8');
-  const v = kept(file.endsWith('.json') ? current(file, JSON.parse(text)) : text);
+  // JSON that does not parse is its text, as live sync reads it (core/sync-patch.ts parseFile)
+  const v = kept(file.endsWith('.json') ? current(file, parseFile(file, text)) : text);
   if (objects.size > 4000) objects.clear();
   objects.set(key, v);
   return v;
@@ -560,9 +611,11 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
     if (to[f]) {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       // comments outlive versions: a composition goes back, its notes (threads, reviews, what is kept) stay as they are
-      if (f.startsWith('compositions/') && f.endsWith('.json') && now[f]) {
-        const doc = JSON.parse(fs.readFileSync(objFile(p, to[f]), 'utf8'));
-        const { notes } = JSON.parse(fs.readFileSync(abs, 'utf8'));
+      // (a side that does not parse, written so without MOGA, has none to keep and is put back as it was)
+      const both =
+        f.startsWith('compositions/') && f.endsWith('.json') && now[f] ? [objFile(p, to[f]), abs].map((x) => parseFile(f, fs.readFileSync(x, 'utf8'))) : [];
+      if (both.length && both.every((v) => v && typeof v === 'object')) {
+        const [doc, { notes }] = both as [object, { notes?: unknown }];
         fs.writeFileSync(abs, JSON.stringify({ ...doc, ...(notes ? { notes } : {}) }, null, 2) + '\n');
       } else fs.copyFileSync(objFile(p, to[f]), abs);
     } else fs.rmSync(abs, { force: true });
@@ -708,43 +761,11 @@ function take(p: Project, author: Author, op: 'undo' | 'redo') {
 export const undo = (p: Project, author: Author): Commit => take(p, author, 'undo');
 export const redo = (p: Project, author: Author): Commit => take(p, author, 'redo');
 
-export type FieldChange = { path: string; before?: unknown; after?: unknown };
-/** What changed inside a JSON document, field by field (arrays of items with ids are matched by id). */
-export function fieldDiff(a: unknown, b: unknown, at = ''): FieldChange[] {
-  if (JSON.stringify(a) === JSON.stringify(b)) return [];
-  const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
-  const byId = (x: unknown): x is { id: string }[] => Array.isArray(x) && x.every((y) => obj(y) && typeof y.id === 'string');
-  if (byId(a) && byId(b)) {
-    const ids = [...new Set([...a.map((x) => x.id), ...b.map((x) => x.id)])];
-    return ids.flatMap((id) =>
-      fieldDiff(
-        a.find((x) => x.id === id),
-        b.find((x) => x.id === id),
-        `${at}/${id}`,
-      ),
-    );
-  }
-  if (obj(a) && obj(b)) return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => fieldDiff(a[k], b[k], `${at}/${k}`));
-  return [{ path: at || '/', ...(a === undefined ? {} : { before: a }), ...(b === undefined ? {} : { after: b }) }];
-}
-
 /** What changed between two commits (`to` defaults to now), file by file, and field by field for JSON. */
 export function diff(p: Project, from: string, to?: string, file?: string) {
   const a = get(p, from).tree;
   const b = to ? get(p, to).tree : treeNow(p).tree;
-  const read = (h: string | undefined, f: string) => {
-    if (!h) return undefined;
-    const text = fs.existsSync(objFile(p, h)) ? fs.readFileSync(objFile(p, h), 'utf8') : fs.readFileSync(path.join(p.dir, f), 'utf8');
-    return f.endsWith('.json') ? current(f, JSON.parse(text)) : isTsxPath(f) ? parseFile(f, text) : text;
-  };
-  // a TSX composition that parses on both sides changes element by element (children by id, attributes by name)
-  const fields = (path: string, before?: string | null, after?: string | null) => {
-    if (path.endsWith('.json')) return fieldDiff(read(before ?? undefined, path), read(after ?? undefined, path));
-    if (!isTsxPath(path)) return [];
-    const x = read(before ?? undefined, path);
-    const y = read(after ?? undefined, path);
-    return (x === undefined || isTree(x)) && (y === undefined || isTree(y)) ? fieldDiff(x, y) : [];
-  };
+  const read = (h: string, f: string) => fs.readFileSync(fs.existsSync(objFile(p, h)) ? objFile(p, h) : path.join(p.dir, f), 'utf8');
   return {
     from,
     to: to ?? 'now',
@@ -753,18 +774,16 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
       .map((c) => ({
         path: c.path,
         status: !c.before ? 'added' : !c.after ? 'removed' : 'changed',
-        changes: fields(c.path, c.before, c.after),
+        changes: fieldsOf(c, read),
       })),
   };
 }
 
 /**
- * `checkpoint` and `settle` for a conversation turn, which runs outside any operation: under the project's lock. Both
- * record whatever changed since the last commit, so run unlocked they could take another process's change half way
- * (its files written, its commit not yet: an assignment's MCP server editing beside this one) as made outside MOGA or
- * as this agent's own, and that change's own commit would then find nothing left to record.
+ * `checkpoint` for a conversation turn, which runs outside any operation: under the project's lock. It records whatever
+ * changed since the last commit, so run unlocked it could take another process's change half way (its files written,
+ * its commit not yet: an assignment's MCP server editing beside this one) as made outside MOGA, and that change's own
+ * commit would then find nothing left to record.
  */
 type RecordWrites = <T>(run: () => T) => T;
 export const checkpointLocked = (p: Project, write: RecordWrites = (run) => run()): Promise<string> => exclusive(p, () => write(() => checkpoint(p)));
-export const settleLocked = (p: Project, author: Author, write: RecordWrites = (run) => run()): Promise<Commit | null> =>
-  exclusive(p, () => write(() => settle(p, author)));
