@@ -608,7 +608,7 @@ fn run() -> Result<(), String> {
     gpu.output = colour;
     gpu.set_view(view.as_ref());
     painter.draws_with(&gpu);
-    // how many <Html> frames were read from disk, drawn and kept, said when the run ends
+    // how many <Html> frames were read from disk, drawn, kept and not kept, said when the run ends
     let page_counts: Option<std::rc::Rc<std::cell::Cell<moga_gpu::outside::cache::Counts>>> =
         match outside.as_deref() {
             None => None,
@@ -648,8 +648,8 @@ fn run() -> Result<(), String> {
         if let Some(c) = &page_counts {
             let c = c.get();
             eprintln!(
-                "moga-gpu: html frames: {} read from disk, {} drawn, {} kept",
-                c.kept, c.drawn, c.written
+                "moga-gpu: html frames: {} read from disk, {} drawn, {} kept, {} skipped",
+                c.kept, c.drawn, c.written, c.skipped
             );
         }
     };
@@ -1493,13 +1493,18 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
     let (_, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     use moga_gpu::outside::cef::Cef;
     let base = project.to_owned();
+    let mut counts = None;
     let mut cef: Box<dyn OutsideRenderer> = match cache {
-        Some(dir) => Box::new(moga_gpu::outside::cache::Cached::new(
-            move || Ok(Box::new(Cef::new(base)?)),
-            project,
-            dir,
-            budget,
-        )?),
+        Some(dir) => {
+            let cached = moga_gpu::outside::cache::Cached::new(
+                move || Ok(Box::new(Cef::new(base)?)),
+                project,
+                dir,
+                budget,
+            )?;
+            counts = Some(cached.counts());
+            Box::new(cached)
+        }
         None => Box::new(Cef::new(base)?),
     };
     let mut held: std::collections::HashMap<String, Page> = Default::default();
@@ -1508,6 +1513,8 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
         let ask: Ask = serde_json::from_slice(&json).map_err(|e| format!("pages: {e}"))?;
         if ask.bake {
             let (mut baked, mut errors) = (vec![], vec![]);
+            let skipped = || counts.as_ref().map_or(0, |c| c.get().skipped);
+            let before = skipped();
             for w in &ask.pages {
                 let texture = device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("moga-gpu page bake"),
@@ -1539,8 +1546,15 @@ fn pages(project: &str, cache: Option<&str>, budget: u64) -> Result<(), String> 
                     Err(e) => errors.push(serde_json::json!({ "key": w.key, "error": e })),
                 }
             }
-            // the frames drawn go to the cache's writer
+            // the frames drawn go to the cache's writer, and are baked only once on disk. Which one is not there is not
+            // said, so none of this ask counts then (a bake asks for one at a time); a frame that did get there is
+            // found when it is asked for again. Without a cache there is no disk to be on
             cef.end_frame();
+            if counts.is_some() && (skipped() > before || !cef.saved()) {
+                errors.extend(baked.drain(..).map(|key: String| {
+                    serde_json::json!({ "key": key, "error": "drawn but not saved to disk" })
+                }));
+            }
             put(
                 &mut out,
                 &serde_json::json!({ "baked": baked, "errors": errors }),

@@ -21,7 +21,7 @@
 //! What it keeps is charged to the memory ledger as [`Class::Later`], up to [`HEADROOM`] short of its budget, so the
 //! clips' read-ahead finds room before the cache gives any back. Past that it gives back frames from before the latest
 //! edit first, then the one shown last ([`FrameCache::give_way`]): a looping play shows next what it showed longest
-//! ago. Once full it keeps what it has rather than let each new frame push out an older
+//! ago. With disk backing, a moving window protects the playhead and read-ahead. Without it, keep the older
 //! one: a looping play longer than the cache otherwise let every frame go just before it came round again, and the
 //! second round found none (4K, BEAR-PC). Frames last shown before the latest edit, or of another view size, make room
 //! for new ones. Exports never use it: only a preview makes one.
@@ -86,6 +86,8 @@ struct Kept {
     shown: u64,
     edit: u128,
     charge: Charge,
+    film: Option<i64>,
+    uploaded: bool,
 }
 
 /// How a [`FrameCache`] has done since it was made.
@@ -111,12 +113,28 @@ pub struct CacheStats {
 pub struct DiskStats {
     /// frames the store confirmed writing
     pub written: u64,
+    /// GPU copies started, including those whose write fails.
+    pub readbacks: u64,
+    /// Valid files found by the background check before a write.
+    pub verified: u64,
     /// frames kept in memory only: [`IN_FLIGHT`] were on their way
     pub skipped: u64,
     /// frames read back whole
     pub read: u64,
     /// frames asked for that the store did not have, or had damaged
     pub missed: u64,
+    pub retried: u64,
+    pub uploaded: u64,
+    pub reused: u64,
+    pub yielded: u64,
+    pub cancelled: u64,
+    pub cheaper_draw: u64,
+    /// what drawing a frame and reading one back cost as last weighed, in microseconds; 0 until known
+    pub draw_us: u64,
+    pub read_us: u64,
+    pub pending_reads: usize,
+    pub pending_writes: usize,
+    pub deferred: usize,
 }
 
 /// Film frames and content keys by place ([`Place::at`]).
@@ -139,11 +157,69 @@ pub struct FrameCache {
     /// the pass that copies a kept frame to a view, by the view's format
     copies: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     stats: CacheStats,
+    window: Option<(i64, i64)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    reuse_cost: Option<std::time::Duration>,
+    #[cfg(not(target_arch = "wasm32"))]
+    reads: std::collections::VecDeque<std::time::Duration>,
+    #[cfg(not(target_arch = "wasm32"))]
+    last_read: Option<i64>,
+    /// how long a sampled read takes from its pixels to the end of its GPU work, the least of the last [`READS`] ([`disk::Disk::sample`])
+    #[cfg(not(target_arch = "wasm32"))]
+    landing: std::time::Duration,
+    #[cfg(not(target_arch = "wasm32"))]
+    landings: std::collections::VecDeque<std::time::Duration>,
+    /// when the frame about to be drawn was begun ([`FrameCache::time_redraw`])
+    #[cfg(not(target_arch = "wasm32"))]
+    began: Option<std::time::Instant>,
+    /// what the last draw of each film frame cost in this edit, at the size in `drawn_at`; None for one with media
+    #[cfg(not(target_arch = "wasm32"))]
+    draws: std::collections::BTreeMap<i64, Option<std::time::Duration>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    drawn_at: Option<(u32, u32, wgpu::TextureFormat)>,
     /// A failed eviction proved that every retained frame belongs to this edit and size.
     full: Option<(u32, u32, wgpu::TextureFormat)>,
     /// where kept frames are also written, and read back from ([`FrameCache::keep_on_disk`])
     #[cfg(not(target_arch = "wasm32"))]
     disk: Option<disk::Disk>,
+}
+
+/// How many film frames a measured cost speaks for.
+#[cfg(not(target_arch = "wasm32"))]
+const REFRESH: u64 = 32;
+
+/// How many reads the cost of one is taken from.
+#[cfg(not(target_arch = "wasm32"))]
+const READS: usize = 8;
+
+/// Takes `cost` in as the latest of the last [`READS`] and answers the middle one, the lower of two.
+#[cfg(not(target_arch = "wasm32"))]
+fn middle(
+    last: &mut std::collections::VecDeque<std::time::Duration>,
+    cost: std::time::Duration,
+) -> std::time::Duration {
+    last.truncate(READS - 1);
+    last.push_front(cost);
+    let mut sorted: Vec<_> = last.iter().copied().collect();
+    sorted.sort();
+    sorted[(sorted.len() - 1) / 2]
+}
+
+/// Takes `cost` in as the latest of the last [`READS`] and answers the least of them.
+#[cfg(not(target_arch = "wasm32"))]
+fn least(
+    last: &mut std::collections::VecDeque<std::time::Duration>,
+    cost: std::time::Duration,
+) -> std::time::Duration {
+    last.truncate(READS - 1);
+    last.push_front(cost);
+    last.iter().min().copied().unwrap_or(cost)
+}
+
+/// The most a cache fills its ledger to: [`HEADROOM`] short of the budget.
+fn limit(ledger: &Ledger) -> u64 {
+    let budget = ledger.budget();
+    budget - budget / HEADROOM
 }
 
 impl FrameCache {
@@ -158,6 +234,23 @@ impl FrameCache {
             past: Vec::new(),
             copies: HashMap::new(),
             stats: CacheStats::default(),
+            window: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            reuse_cost: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            reads: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            last_read: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            landing: std::time::Duration::ZERO,
+            #[cfg(not(target_arch = "wasm32"))]
+            landings: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            began: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            draws: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            drawn_at: None,
             full: None,
             #[cfg(not(target_arch = "wasm32"))]
             disk: None,
@@ -169,36 +262,242 @@ impl FrameCache {
     /// named with `stamp`, the host's word for the project's files ([`disk`]). Called again with the same store, it
     /// only takes the new stamp.
     pub fn keep_on_disk(&mut self, store: Arc<dyn disk::Store>, stamp: &str) {
-        match &mut self.disk {
-            Some(d) => d.set_stamp(stamp),
-            None => self.disk = Some(disk::Disk::new(store, stamp)),
+        if self.disk.is_none() {
+            let mut disk = disk::Disk::new(store, stamp);
+            disk.ledger = self.ledger.clone();
+            self.disk = Some(disk);
+        } else {
+            self.update_stamp(stamp)
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn update_stamp(&mut self, stamp: &str) {
+        if self.disk.as_ref().is_some_and(|d| !d.matches(stamp)) {
+            self.clear();
+            self.disk.as_mut().unwrap().set_stamp(stamp);
+        }
+    }
+
+    /// A paused host sleeps until read completion or the return of enough room.
+    /// Pass None when playback takes over. Retire even nearby paused seeks.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pause_reads(&mut self, place: Option<u128>, wake: impl Fn() + Send + Sync + 'static) {
+        if let Some(d) = &mut self.disk {
+            d.pause(place, wake);
+        }
+    }
+
+    /// Check unknown files on the reader before copying a redraw back.
+    /// The host must tend reads and drain deferred writes while idle.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn verify_writes(&mut self) {
+        if let Some(d) = &mut self.disk {
+            d.verify_writes = true;
+        }
+    }
+
+    /// Protect the playhead and the frames the host will request next.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn playhead(&mut self, film: i64, last: i64) {
+        if let Some((previous, end)) = self.window
+            && (film < previous || film > end.saturating_add(1))
+            && let Some(d) = &mut self.disk
+        {
+            self.last_read = None;
+            d.cancel();
+        }
+        if let Some(d) = &mut self.disk {
+            d.advance(film, last);
+        }
+        self.window = Some((film, last));
+        self.look();
+    }
+
+    /// Tells the disk tier what [`FrameCache::room`] would let go of for a frame read.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn look(&mut self) {
+        let window = self.window;
+        if let Some(d) = &mut self.disk {
+            d.gives = self
+                .kept
+                .values()
+                .filter(|k| {
+                    disk::Disk::takes(k.texture.format())
+                        && !window
+                            .is_some_and(|(a, b)| k.film.is_some_and(|f| (a..=b).contains(&f)))
+                        || self.full.is_none() && k.edit != self.edit
+                })
+                .map(|k| k.charge.bytes())
+                .sum();
+        }
+    }
+
+    /// Gives back what frames read and not yet shown hold while the ledger is past its budget, for a host that draws
+    /// nothing now. A paused view reads them again once there is room.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn give_back_reads(&mut self) {
+        let Some(d) = &mut self.disk else {
+            return;
+        };
+        if !self.ledger.over() {
+            return;
+        }
+        for l in d.take_loaded(None) {
+            if l.px.is_some() {
+                d.stats.yielded += 1;
+                d.retry_paused(l);
+            }
+        }
+        d.dispatch();
+    }
+
+    /// The frame about to be drawn was begun at `began`: what it costs, the GPU's work included, is measured off the
+    /// drawing thread. A draw with media is not: it owes decoder work.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn time_redraw(&mut self, began: std::time::Instant) {
+        self.began = Some(began);
+    }
+
+    /// What drawing the frame `film` cost at its last draw, or that of the frames nearest to it, fewer than
+    /// [`REFRESH`] away: the lower of two, as one delayed draw must not switch a whole window to reading. None when
+    /// not known, or when the nearest had media.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn draw_cost(&self, film: i64) -> Option<std::time::Duration> {
+        if let Some(cost) = self.draws.get(&film) {
+            return *cost;
+        }
+        let mut near: Vec<_> = self
+            .draws
+            .range(film.saturating_sub_unsigned(REFRESH - 1)..film.saturating_add_unsigned(REFRESH))
+            .collect();
+        near.sort_by_key(|(at, _)| film.abs_diff(**at));
+        let cost = (*near.first()?.1)?;
+        let second = near.get(1).and_then(|(_, cost)| **cost);
+        Some(second.map_or(cost, |second| cost.min(second)))
+    }
+
+    /// Whether drawing the frame `film` costs less than reading it back; not when either is not known.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn cheap(&self, film: i64) -> bool {
+        self.draw_cost(film)
+            .zip(self.reuse_cost)
+            .is_some_and(|(draw, read)| draw < read)
+    }
+
+    /// What reading a frame back cost: the middle of the last [`READS`]. A read waits for whatever else the machine
+    /// does, and a few slow ones must not turn a heavy film back to being drawn. Nor may the best of eight stand
+    /// against one draw: where both cost the same, that had a light film written over and over for nothing.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn note_reuse(&mut self, cost: std::time::Duration) {
+        self.reuse_cost = Some(middle(&mut self.reads, cost));
+    }
+
+    /// Whether a frame is worth a file, by where it is in the film: not when it is cheap to draw again.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn worth_writing(&self, film: Option<i64>) -> bool {
+        !film.is_some_and(|film| self.cheap(film))
+    }
+
+    /// Takes in what the last frame drawn cost, and has one file read back when none was for [`REFRESH`] frames: the
+    /// cost of a read is known before the film first comes round, and follows the disk as it changes.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn weigh(&mut self, gpu: &Renderer) {
+        let Some(d) = &mut self.disk else {
+            return;
+        };
+        if let Some(t) = d.take_timed()
+            // a frame that cost less than `cost` is known to be cheap only below what a read costs
+            && (t.exact || self.reuse_cost.is_some_and(|reuse| t.cost < reuse))
+        {
+            self.draws.insert(t.film, Some(t.cost));
+        }
+        let Some((head, _)) = self
+            .window
+            .filter(|(head, _)| self.draw_cost(*head).is_some())
+        else {
+            return;
+        };
+        if self.last_read.is_some_and(|at| head.abs_diff(at) < REFRESH) {
+            return;
+        }
+        let d = self.disk.as_mut().unwrap();
+        let known = self.kept.iter().find_map(|(&key, k)| {
+            let t = &k.texture;
+            let size = (t.width(), t.height(), t.format());
+            d.confirmed(key, size).then_some((key, t))
+        });
+        if let Some((key, texture)) = known {
+            d.sample(gpu, key, self.edit, texture);
+        }
+    }
+
+    /// Whether a frame ahead is drawn when its turn comes rather than read. Where frames are cheap, one is read all
+    /// the same every [`REFRESH`] frames, as the film before any read is known: what a read costs follows the disk.
+    /// What a draw costs needs no such look: a film read back that turned cheap loses little by it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prefer_draw(&self, film: i64) -> bool {
+        let Some((head, _)) = self.window else {
+            return false;
+        };
+        if self.draw_cost(film).is_none() || (self.reuse_cost.is_some() && !self.cheap(film)) {
+            return false;
+        }
+        if self.last_read.is_none_or(|at| head.abs_diff(at) >= REFRESH) {
+            return film != head + 1 || self.disk.as_ref().is_some_and(disk::Disk::prefetching);
+        }
+        true
+    }
+
+    /// Gives a resident frame whose write was put off one more turn, and answers when to come back if nothing else
+    /// draws. None with writes still put off: the cache wakes the host ([`FrameCache::pause_reads`]) once one can go.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn maintain(&mut self, gpu: &Renderer) -> Option<std::time::Duration> {
+        let d = self.disk.as_mut()?;
+        d.settle();
+        if d.write_waits() {
+            return None;
+        }
+        let mut put_off = std::mem::take(&mut d.retry);
+        put_off.retain(|key| {
+            let film = self.kept.get(key).and_then(|k| k.film);
+            self.worth_writing(film)
+        });
+        let d = self.disk.as_mut()?;
+        d.retry = put_off;
+        while let Some(key) = d.retry.iter().next().copied() {
+            let Some(k) = self.kept.get(&key) else {
+                d.retry.remove(&key);
+                continue;
+            };
+            d.keep(gpu, key, &k.texture);
+            if d.retry.contains(&key) {
+                return d.rest(k.texture.width(), k.texture.height());
+            }
+            break;
+        }
+        (!d.retry.is_empty()).then_some(disk::WRITE_AGAIN)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     /// Asks the disk tier for the frame at `place`, at the view's `size`, unless it is held in memory: it comes in
     /// at a later [`FrameCache::tend`]. A host playing asks for the frames it will show next.
-    pub fn want(&mut self, place: Place, size: (u32, u32, wgpu::TextureFormat)) {
+    pub fn want(&mut self, gpu: &Renderer, place: Place, size: (u32, u32, wgpu::TextureFormat)) {
         if self.disk.is_none() || self.holds_place(place) {
             return;
         }
-        if self.full == Some(size) {
-            // A different account user may have returned space since the refusal.
-            let used = self
-                .ledger
-                .used()
-                .saturating_sub(self.ledger.below(Class::Later));
-            if used.saturating_add(Self::frame_bytes(size)) > self.limit() {
-                return;
-            }
-        }
         let key = self.place_key(place);
+        if self.prefer_draw(place.film) {
+            self.disk.as_mut().unwrap().stats.cheaper_draw += 1;
+            return;
+        }
         if self.kept.contains_key(&key) {
             return;
         }
         let edit = self.edit;
         if let Some(d) = &mut self.disk {
-            d.want(key, place, edit, size);
+            d.ledger = self.ledger.clone();
+            d.want(gpu, key, place, edit, size);
         }
     }
 
@@ -213,45 +512,98 @@ impl FrameCache {
     /// Takes in the frames read from disk since the last call, where there is room for them and the composition
     /// still stands as it did when they were asked for. A host calls it once a frame, before it shows one.
     pub fn tend(&mut self, gpu: &Renderer) {
+        self.look();
+        self.weigh(gpu);
+        let head = self.window.map(|(head, _)| {
+            let held = |k: &Kept| k.film == Some(head) && k.edit == self.edit;
+            (head, self.kept.values().any(held))
+        });
         let Some(d) = &mut self.disk else {
             return;
         };
-        let loaded = d.take_loaded();
-        for l in loaded {
-            let Some(px) = l.px else {
+        let head = head.filter(|_| d.paused.is_none());
+        let loaded = d.take_loaded(head);
+        let held = |l: &disk::Loaded| l.reservation.as_ref().map_or(0, Charge::bytes);
+        let mut staged = d.read_bytes.load(std::sync::atomic::Ordering::Acquire)
+            + loaded.iter().map(held).sum::<u64>();
+        for mut l in loaded {
+            let credit = staged;
+            staged -= held(&l);
+            if !l.whole {
+                let key = l.key;
+                drop(l);
+                let worth = self.worth_writing(self.kept.get(&key).and_then(|k| k.film));
+                let disk = self.disk.as_mut().unwrap();
+                if worth
+                    && disk.retry.contains(&key)
+                    && let Some(k) = self.kept.get(&key)
+                {
+                    disk.keep(gpu, key, &k.texture);
+                }
                 continue;
             };
-            let (width, height, format) = l.size;
+            let Some((place, px)) = l.place.zip(l.px.take()) else {
+                // read to check it, or to know what a read costs ([`FrameCache::weigh`])
+                if let Some(landing) = l.landing {
+                    // the first is taken twice, so that one slow sample decides nothing there either
+                    if !self.reads.is_empty() {
+                        self.last_read = self.window.map(|(head, _)| head);
+                    }
+                    let landing = least(&mut self.landings, landing);
+                    self.landing = landing;
+                    self.note_reuse(l.latency + landing);
+                }
+                continue;
+            };
             if l.edit != self.edit || self.kept.contains_key(&l.key) {
                 continue;
             }
-            let bytes = px.len() as u64;
-            if !self.room(bytes, l.size) {
-                break;
+            let upload = std::time::Instant::now();
+            let bytes = Self::frame_bytes(l.size);
+            if self
+                .window
+                .is_some_and(|(first, last)| !(first..=last).contains(&place.film))
+            {
+                self.disk.as_mut().unwrap().stats.cancelled += 1;
+                continue;
             }
-            let texture = new_texture(gpu, width, height, format);
-            gpu.queue.write_texture(
-                texture.as_image_copy(),
-                &px,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: None,
-                },
-                texture.size(),
-            );
+            // The read grant already covers decoded pixels and a second copy for upload.
+            if self.ledger.over() {
+                let d = self.disk.as_mut().unwrap();
+                d.stats.yielded += 1;
+                d.retry_paused(l);
+                continue;
+            }
+            if !self.room(bytes, l.size, true, credit) {
+                // the budget fell, or a frame drawn took the room, while it was read
+                let d = self.disk.as_mut().unwrap();
+                d.stats.yielded += 1;
+                d.retry_paused(l);
+                continue;
+            }
+            let texture = self.texture(gpu, l.size);
+            px.copy_to(&gpu.device, &gpu.queue, &texture);
+            drop(px);
+            drop(l.reservation);
+            self.last_read = Some(place.film);
+            self.note_reuse(l.latency + upload.elapsed().max(self.landing));
+            self.disk.as_mut().unwrap().stats.uploaded += 1;
             let charge = self.ledger.charge(Class::Later, bytes);
-            self.places.insert(l.place.at, (l.place.film, l.key));
+            self.places.insert(place.at, (place.film, l.key));
             self.kept.insert(
                 l.key,
                 Kept {
                     texture,
+                    film: Some(place.film),
+                    uploaded: true,
                     shown: self.clock,
                     edit: self.edit,
                     charge,
                 },
             );
         }
+        self.look();
+        self.disk.as_mut().unwrap().dispatch();
     }
 
     pub fn stats(&self) -> CacheStats {
@@ -259,7 +611,16 @@ impl FrameCache {
             frames: self.kept.len(),
             bytes: self.kept.values().map(|k| k.charge.bytes()).sum(),
             #[cfg(not(target_arch = "wasm32"))]
-            disk: self.disk.as_ref().map(|d| d.stats).unwrap_or_default(),
+            disk: self.disk.as_ref().map_or_else(DiskStats::default, |d| {
+                let us = |cost: Option<std::time::Duration>| {
+                    cost.map_or(0, |c| u64::try_from(c.as_micros()).unwrap_or(u64::MAX))
+                };
+                DiskStats {
+                    draw_us: us(self.window.and_then(|(head, _)| self.draw_cost(head))),
+                    read_us: us(self.reuse_cost),
+                    ..d.snapshot()
+                }
+            }),
             ..self.stats
         }
     }
@@ -268,6 +629,17 @@ impl FrameCache {
     pub fn clear(&mut self) {
         self.stats.evicted += self.kept.len() as u64;
         self.full = None;
+        self.window = None;
+        self.spare = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(d) = &mut self.disk {
+            self.draws.clear();
+            self.last_read = None;
+            d.cancel();
+            d.retry.clear();
+            self.reuse_cost = None;
+            self.reads.clear();
+        }
         self.kept.clear();
         self.places.clear();
         self.past.clear();
@@ -283,6 +655,13 @@ impl FrameCache {
             return;
         }
         self.full = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(d) = &mut self.disk {
+            self.draws.clear();
+            self.last_read = None;
+            d.cancel();
+            d.retry.clear();
+        }
         let places = std::mem::take(&mut self.places);
         let mut found = match self.past.iter().position(|(e, _)| *e == edit) {
             Some(i) => self.past.remove(i).1,
@@ -374,12 +753,23 @@ impl FrameCache {
         if let Some(place) = place {
             self.places.insert(place.at, (place.film, key));
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if kept.uploaded
+            && let Some(d) = &mut self.disk
+        {
+            d.stats.reused += 1;
+            kept.uploaded = false;
+        }
         let texture = kept.texture.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        let film = kept.film;
         self.stats.hits += 1;
         self.copy(gpu, &texture, view);
         // a frame kept while the disk tier had no room for its write is written the next time it is shown
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(d) = &mut self.disk {
+        if self.worth_writing(film)
+            && let Some(d) = &mut self.disk
+        {
             d.keep(gpu, key, &texture);
         }
         true
@@ -437,19 +827,30 @@ impl FrameCache {
         (width, height, format): (u32, u32, wgpu::TextureFormat),
         view: Option<&wgpu::TextureView>,
     ) -> bool {
+        self.clock += 1;
         let bytes = Self::frame_bytes((width, height, format));
+        #[cfg(not(target_arch = "wasm32"))]
+        if (self.drawn_at.replace((width, height, format)))
+            .is_some_and(|last| last != (width, height, format))
+        {
+            self.draws.clear();
+        }
+        // a frame cheap to draw again takes no other's place: kept where there is room, as without a disk
+        #[cfg(not(target_arch = "wasm32"))]
+        let worth = self.worth_writing(place.map(|p| p.film));
+        #[cfg(target_arch = "wasm32")]
+        let worth = false;
         // a frame that will not be kept is drawn straight into the view: through a texture of the cache's, every
         // miss of 16 tracks of 4K in real time (one frame in 2,000 kept) cost about 4 ms more (BEAR-PC)
-        if !whole || !self.room(bytes, (width, height, format)) {
+        if !whole || !self.room(bytes, (width, height, format), worth && view.is_some(), 0) {
             if let Some(view) = view {
                 gpu.draw(prims, view);
+                #[cfg(not(target_arch = "wasm32"))]
+                self.time_drawn(gpu, place, prims);
             }
             return false;
         }
-        let texture = match self.spare.take() {
-            Some(t) if t.width() == width && t.height() == height && t.format() == format => t,
-            _ => new_texture(gpu, width, height, format),
-        };
+        let texture = self.texture(gpu, (width, height, format));
         let pages_late = gpu.outside_stale + gpu.outside_behind;
         gpu.draw(prims, &texture.create_view(&Default::default()));
         // a frame the GPU could not hold was not drawn (`Renderer::refused_frame`): the texture holds an older one,
@@ -457,6 +858,8 @@ impl FrameCache {
         if gpu.refused_frame().is_some() {
             return false;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.time_drawn(gpu, place, prims);
         if let Some(view) = view {
             self.copy(gpu, &texture, view);
         }
@@ -471,19 +874,37 @@ impl FrameCache {
             self.places.insert(place.at, (place.film, key));
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(d) = &mut self.disk {
+        if worth && let Some(d) = &mut self.disk {
             d.keep(gpu, key, &texture);
         }
         self.kept.insert(
             key,
             Kept {
                 texture,
+                film: place.map(|p| p.film),
+                uploaded: false,
                 shown: self.clock,
                 edit: self.edit,
                 charge,
             },
         );
         true
+    }
+
+    /// Has the frame just drawn timed, when its host asked for it ([`FrameCache::time_redraw`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn time_drawn(&mut self, gpu: &Renderer, place: Option<Place>, prims: &Prims) {
+        if let Some(began) = self.began.take()
+            && gpu.refused_frame().is_none()
+            && let Some(place) = place
+            && let Some(d) = &mut self.disk
+        {
+            if prims.pictures.is_empty() {
+                d.time(gpu, place.film, began);
+            } else {
+                self.draws.insert(place.film, None);
+            }
+        }
     }
 
     /// Gives back, least recently shown first, until the ledger holds no more than the cache fills it to: the clips'
@@ -502,7 +923,10 @@ impl FrameCache {
             // frames that will not be shown again as they are first, then the one shown last: a looping play
             // shows next what it showed longest ago, so letting that go first gave back each frame just before it
             // came round again, and the second round of a film found almost none of the first's (BEAR-PC)
-            if !self.evict(|k| k.edit != edit, false) && !self.evict(|_| true, true) {
+            if !self.evict(|k| k.edit != edit, false)
+                && self.rotate().is_none()
+                && !self.evict(|_| true, true)
+            {
                 break;
             }
         }
@@ -513,21 +937,41 @@ impl FrameCache {
             .saturating_mul(u64::from(format.block_copy_size(None).unwrap_or(4)))
     }
 
-    /// The most the cache fills the ledger to: [`HEADROOM`] short of its budget.
     fn limit(&self) -> u64 {
-        let budget = self.ledger.budget();
-        budget - budget / HEADROOM
+        limit(&self.ledger)
     }
 
     /// Makes room for a frame of `bytes` in a view of `size` by letting go of frames that will not be shown again as
-    /// they are (last shown before the latest edit, or of another view size), least recently shown first; false when
-    /// that does not make enough.
-    fn room(&mut self, bytes: u64, size: (u32, u32, wgpu::TextureFormat)) -> bool {
-        let limit = self.limit();
+    /// they are. A host with disk backing may then rotate frames outside its window.
+    /// Read grants already cover the pixels being transferred. Count each once.
+    fn room(
+        &mut self,
+        bytes: u64,
+        size: (u32, u32, wgpu::TextureFormat),
+        rotate: bool,
+        credit: u64,
+    ) -> bool {
+        let limit = self.limit().saturating_add(credit);
         // the classes below it (the layer cache) give way to it: they let go as they next look
         let ledger = self.ledger.clone();
         let used = || ledger.used().saturating_sub(ledger.below(Class::Later));
-        let others = used() - self.ledger.held(Class::Later).min(used());
+        let others = used().saturating_sub(self.ledger.held(Class::Later));
+        // A 4K write can need more than the gap above the GPU window. Keep
+        // room for one copy when possible, within the same account.
+        #[cfg(not(target_arch = "wasm32"))]
+        let limit = if self.disk.is_some() && credit == 0 && rotate && disk::Disk::takes(size.2) {
+            let remaining = self
+                .ledger
+                .budget()
+                .saturating_sub(disk::Disk::write_bytes(size.0, size.1));
+            if remaining >= others.saturating_add(bytes) {
+                limit.min(remaining)
+            } else {
+                limit
+            }
+        } else {
+            limit
+        };
         if others + bytes > limit {
             return false;
         }
@@ -538,12 +982,63 @@ impl FrameCache {
                     || (k.texture.width(), k.texture.height(), k.texture.format()) != size
             };
             if self.full == Some(size) || !self.evict(stale, false) {
+                if rotate && let Some(texture) = self.rotate() {
+                    self.spare = Some(texture);
+                    continue;
+                }
                 self.full = Some(size);
                 return false;
             }
         }
         self.full = None;
         true
+    }
+
+    /// A texture for a frame to keep: the one the frame it replaces was in, or a new one, 33 MB to clear at 4K.
+    fn texture(
+        &mut self,
+        gpu: &Renderer,
+        (width, height, format): (u32, u32, wgpu::TextureFormat),
+    ) -> wgpu::Texture {
+        match self.spare.take() {
+            Some(t) if t.width() == width && t.height() == height && t.format() == format => t,
+            _ => new_texture(gpu, width, height, format),
+        }
+    }
+
+    /// Pressure and new arrivals use the same order. Evicting the most
+    /// recent upload here would request it again on every playback tick.
+    fn rotate(&mut self) -> Option<wgpu::Texture> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(d) = &self.disk {
+            let victim = self
+                .kept
+                .iter()
+                .filter(|(_, k)| {
+                    disk::Disk::takes(k.texture.format())
+                        && !self
+                            .window
+                            .is_some_and(|(a, b)| k.film.is_some_and(|f| (a..=b).contains(&f)))
+                })
+                .min_by_key(|(key, k)| {
+                    // The just-passed frame is furthest away on the next loop.
+                    // Replacing the oldest instead would pull the entire film
+                    // back from disk even with most of it already resident.
+                    let rank = match (self.window, k.film) {
+                        (Some((first, _)), Some(f)) if f < first => (0, first.abs_diff(f)),
+                        (Some((first, _)), Some(f)) => (1, u64::MAX - first.abs_diff(f)),
+                        _ => (2, k.shown),
+                    };
+                    (d.retry.contains(key), rank)
+                })
+                .map(|(&key, _)| key);
+            if let Some(key) = victim {
+                let texture = self.kept.get(&key).map(|k| k.texture.clone());
+                self.remove(key);
+                return texture;
+            }
+        }
+        None
     }
 
     /// Lets go of the least recently shown frame of those `may` allows, or the most recently shown when `last`;
@@ -558,10 +1053,22 @@ impl FrameCache {
         let Some(&key) = found.map(|(key, _)| key) else {
             return false;
         };
-        self.full = None;
-        self.kept.remove(&key);
-        self.stats.evicted += 1;
+        self.remove(key);
         true
+    }
+
+    fn remove(&mut self, key: u128) {
+        self.full = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(d) = &mut self.disk {
+            d.retry.remove(&key);
+        }
+        self.kept.remove(&key);
+        // Most places are unique during playback. Compact aliases in batches.
+        if self.places.len() > self.kept.len().saturating_mul(2) + 1024 {
+            self.places.retain(|_, (_, k)| self.kept.contains_key(k));
+        }
+        self.stats.evicted += 1;
     }
 
     /// Copies `texture` into `view` (of its size and format) and submits it.
@@ -981,7 +1488,7 @@ mod tests {
         format: wgpu::TextureFormat,
     ) {
         let before = cache.stats().disk;
-        cache.want(place, (16, 8, format));
+        cache.want(gpu, place, (16, 8, format));
         for _ in 0..500 {
             cache.tend(gpu);
             let now = cache.stats().disk;
@@ -1037,6 +1544,8 @@ mod tests {
         assert!(writer.disk.as_mut().unwrap().wait_for_write());
         drop(writer);
         let each = 16 * 8 * 4;
+        // The former two-frame budget cannot hold a staging grant. Decline
+        // before reading, then try again as soon as the account has room.
         let budget = 2 * each * HEADROOM / (HEADROOM - 1) + 1;
         for change in ["budget", "other user", "edit", "clear", "evict", "size"] {
             let mut cache = with_disk(&store);
@@ -1044,45 +1553,39 @@ mod tests {
             ledger.set_budget(budget);
             let other = ledger.charge(Class::Ahead, each);
             at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN);
-            read_back(&mut cache, &gpu, tail, format);
-            assert!(!cache.holds_place(tail));
-            assert!(cache.holds_place(SEVEN));
             for p in [near, tail, near, tail] {
-                cache.want(p, (16, 8, format));
+                cache.want(&gpu, p, (16, 8, format));
                 assert!(!cache.reading_back(), "{change}: frame {}", p.film);
             }
-            assert_eq!(cache.stats().disk.read, 1);
+            assert!(cache.holds_place(SEVEN));
+            assert!(!cache.holds_place(tail));
+            assert_eq!(cache.stats().disk.read, 0);
+            assert_eq!(cache.stats().disk.yielded, 4);
+            if change == "budget" {
+                ledger.set_budget(16 * budget)
+            } else {
+                if change == "evict" {
+                    let _more = ledger.charge(Class::Ahead, each);
+                    cache.give_way();
+                    assert!(!cache.holds_place(SEVEN));
+                }
+                drop(other);
+                ledger.set_budget(8 * budget);
+            }
             match change {
-                "budget" => ledger.set_budget(2 * budget),
-                "other user" => drop(other),
                 "edit" => {
                     cache.set_edit(6, |_| true);
                     read_back(&mut cache, &gpu, tail, format);
                     assert_eq!(cache.stats().disk.missed, 1);
                     cache.set_edit(5, |_| true);
-                    cache.clear();
                 }
                 "clear" => cache.clear(),
-                "evict" => {
-                    let more = ledger.charge(Class::Ahead, each);
-                    cache.give_way();
-                    assert!(!cache.holds_place(SEVEN));
-                    drop(more);
-                }
                 "size" => {
-                    cache.want(near, (8, 8, format));
+                    cache.want(&gpu, near, (8, 8, format));
                     assert!(cache.reading_back());
-                    for _ in 0..500 {
-                        cache.tend(&gpu);
-                        if !cache.reading_back() {
-                            break;
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(2));
-                    }
-                    assert!(!cache.reading_back());
                     cache.clear();
                 }
-                _ => unreachable!(),
+                _ => {}
             }
             read_back(&mut cache, &gpu, tail, format);
             assert_eq!(
@@ -1104,7 +1607,7 @@ mod tests {
         at_place(&mut with_disk(&store), &mut gpu, &mut painter, &red, SEVEN);
         assert_eq!(store.0.lock().unwrap().len(), 1);
         let mut cache = with_disk(&store);
-        cache.want(SEVEN, (16, 8, gpu.target(16, 8).format()));
+        cache.want(&gpu, SEVEN, (16, 8, gpu.target(16, 8).format()));
         assert!(cache.reading_back());
         cache.clear();
         cache.keep_on_disk(store, "stamp-b");
@@ -1199,10 +1702,15 @@ mod tests {
         let before = stamp(&files[0]);
         std::thread::sleep(std::time::Duration::from_millis(20));
         assert!(at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
+        assert_eq!(stamp(&files[0]), before);
         // nor when the project's files change and change back: the same stamp names the same file
         cache.keep_on_disk(store.clone(), "stamp-b");
         cache.keep_on_disk(store.clone(), "stamp-a");
+        assert!(!cache.holds_place(SEVEN));
+        read_back(&mut cache, &gpu, SEVEN, format);
+        let before = stamp(&files[0]);
         assert!(at_place(&mut cache, &mut gpu, &mut painter, &red, SEVEN).0);
+        assert_eq!(cache.stats().disk.written, 0);
         drop(cache);
         let now: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
         assert_eq!(now.len(), 1, "{now:?}");

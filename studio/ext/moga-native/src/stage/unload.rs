@@ -87,21 +87,28 @@ fn a_drawn_stage_releases_pages_while_its_accepted_write_finishes() {
         drop(shelf);
         stage.stamp = "first".into();
         stage.edited();
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let mut events = vec![];
-        stage.render(&mut GpuFrame::new(GpuFrameParts::new(
-            &device,
-            &queue,
-            &view,
-            format,
-            (64, 64),
-            1.,
-            Duration::ZERO,
-            &mut encoder,
-            &mut events,
-        )));
-        queue.submit([encoder.finish()]);
-        pending.recv_timeout(Duration::from_secs(10)).unwrap();
+        // drawn again as its waker has it, once the reader said the store does not hold the frame
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let mut events = vec![];
+            stage.render(&mut GpuFrame::new(GpuFrameParts::new(
+                &device,
+                &queue,
+                &view,
+                format,
+                (64, 64),
+                1.,
+                Duration::ZERO,
+                &mut encoder,
+                &mut events,
+            )));
+            queue.submit([encoder.finish()]);
+            if pending.recv_timeout(Duration::from_millis(20)).is_ok() {
+                break;
+            }
+            assert!(Instant::now() < until, "never written");
+        }
         assert_eq!(handed.strong_count(), 2);
         (stage, handed, release, result, weak)
     };

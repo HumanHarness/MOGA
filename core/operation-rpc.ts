@@ -279,10 +279,10 @@ export const rpcInputs = {
   list_templates: empty,
   link_codebase: {
     type: 'object',
+    required: ['path'],
     properties: {
       path: { type: 'string', description: 'Absolute path of the folder' },
-      url: { type: 'string', description: 'Or a Git remote: https://…, ssh://… or git@host:path' },
-      name: { type: 'string', description: 'What @ calls it (default: the folder or repository name)' },
+      name: { type: 'string', description: 'What @ calls it (default: the name of the folder)' },
     },
   },
   list_codebases: empty,
@@ -547,7 +547,6 @@ type TimelineTarget =
 export type RpcInput<N extends RpcName> = Inputs[N] &
   // Studio reads version lists. The public operation also dispatches to pending_changes, show and changes.
   (N extends 'history' ? { pending?: never; all?: never; commit?: never; from?: never; to?: never } : unknown) &
-  (N extends 'link_codebase' ? { path: string } | { url: string } : unknown) &
   (N extends 'import_file' | 'relink_media' ? FileSource : unknown) &
   (N extends 'set_cover' ? SetCover : unknown) &
   (N extends 'restore' ? RestoreTarget : unknown) &

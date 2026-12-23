@@ -312,14 +312,13 @@
       "panel": "library",
       "en": {
         "title": "Link a codebase",
-        "what": "Link a repository the film is about, so the agent tells its story with its own words."
+        "what": "Link the source folder the film is about, so the agent tells its story with its own words."
       },
       "zh": {
         "title": "关联代码库",
-        "what": "关联片子要讲的代码库，让 Agent 用它自己的内容来讲。"
+        "what": "关联片子要讲的源码文件夹，让 Agent 用它自己的内容来讲。"
       },
-      "controls": ["codebase-path", "codebase-link"],
-      "keywords": ["GitHub", "repository"]
+      "controls": ["codebase-path", "codebase-link"]
     },
     {
       "id": "market-browse",
