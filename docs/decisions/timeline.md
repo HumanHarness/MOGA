@@ -167,8 +167,10 @@ Hono client (`requestOperation`). Every one takes `composition` and `base` (the 
 
 The rows, and so `base`, are read again only after a write came back, so an edit made right after another one of the same
 window (an element dragged twice on the canvas, a drag then a split) still starts from the version before the first. The
-Studio's drags, nudges, splits, deletes and keyframe edits, and undo and redo, go one after the other
-(`writeOnRows` and `stepHistory` in `studio/features/own-writes.ts`), and each write answers the `version` it made. The
+Studio's drags, nudges, splits, deletes (a sound's effect taken away too) and keyframe edits, and undo and redo, go one
+after the other (`writeOnRows` and `stepHistory` in `studio/features/own-writes.ts`, checked by `formal/own-writes` and
+`test/own-writes-monkey.test.ts`), and each write answers the `version` it made. A window closing waits for those still in
+line and says when one was not saved; an undo with nothing to undo lost nothing. The
 rest (a track's switches, a group, a gap closed, a parameter set, the camera) is sent at once. `transform_elements`,
 and `split_element` and `delete_elements` in a layer composition, take the window's earlier ones of that line as `own`:
 they compare only the stretches of history between those commits (`othersSince` in `ops/history.ts`), so what another

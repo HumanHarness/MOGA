@@ -342,6 +342,7 @@ test/orbit-under-cursor.test.ts
 test/orchestrate.test.ts
 test/org-life.test.ts
 test/org-rpc.test.ts
+test/own-writes-monkey.test.ts
 test/packages.test.ts
 test/page-bake.test.ts
 test/page-edit.test.ts
@@ -413,6 +414,7 @@ test/reply-mentions.test.ts
 test/restore-whole.test.ts
 test/reveal.test.ts
 test/review.test.ts
+test/right-press-monkey.test.ts
 test/room-ask-away.test.ts
 test/room-inflight.test.ts
 test/room-keep.test.ts
