@@ -35,6 +35,10 @@ export function layerOnly(tree: TsxTree, what: string) {
     );
 }
 
+/** The layer switches an element drawn on the clock may carry, as attributes of their own names
+ * (docs/decisions/tsx-format.md#switches): four switches and a label colour. */
+export const LAYER_SWITCHES = ['off', 'solo', 'muted', 'locked', 'label'] as const;
+
 /** A switch as written: `{true}` or `{false}`, undefined when left out or written another way. */
 export function switchOf(el: TsxEl, name: string): boolean | undefined {
   const src = el.attrs[name];

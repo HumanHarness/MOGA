@@ -575,7 +575,7 @@ track into one clip, moved, scaled or given an effect as a whole.
 Each caption keeps its own look, and `apply_look` gives one caption's look to more of them in one write and one undo
 step, as a slide transition is set on one slide and applied to the rest: the texts named, its track (its group in a
 layer composition), every track of only texts in its composition, or, for a font and the like, the attributes named on
-every text in the project. A look is every attribute but the words, the time, the name and the switches, so an
+every text in the project. A look is every attribute but the words, the clock, the name, the switches and the parent, so an
 entrance (split, stagger, unit keyframes counted from each text's own start) moves with it. A locked text is passed over
 and named, and refused when named on its own.
 
