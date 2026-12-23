@@ -21,6 +21,7 @@ import {
   trackId,
   trimClip,
   unlocked,
+  elementUnlocked,
   type Clip,
   type Lane,
 } from './tsx-tracks.ts';
@@ -65,7 +66,7 @@ export function planTrackMove(tree: TsxTree, i: TrackInput & { elements: string[
   if (how && els.length !== 1) throw new Error(`${how} moves one element at a time`);
   if (i.track !== undefined && i.new_track !== undefined) throw new Error('track or new_track, one of them');
   for (const { clip, lane } of els) {
-    unlocked(lane, clip.id, 'the move');
+    unlocked(lane, clip, 'the move');
     if (clip.from + i.by < 0) throw coded('timeline/before_zero', { id: clip.id }, `\`${clip.id}\` would start before the composition`);
   }
   // a new empty track at that place (counted from the bottom, as add_track's at) takes them, in the same change
@@ -120,7 +121,7 @@ export function planTrackTrim(tree: TsxTree, i: TrackInput & { elements: string[
   const changed: string[] = [];
   for (const e of els) {
     const { clip: c, lane } = clipOf(tree, e.clip.id);
-    unlocked(lane, c.id, 'the trim');
+    unlocked(lane, c, 'the trim');
     const old = i.edge === 'head' ? c.from : c.to;
     const delta = (i.to !== undefined ? framesOf(tree, i.to) : old + framesOf(tree, i.by!)) - old;
     if (!delta) continue;
@@ -147,6 +148,7 @@ export function planSlip(tree: TsxTree, i: { elements: string[]; by: number }) {
   for (const name of i.elements) {
     const f = findElement(tree, name);
     if ('why' in f) throw refused(f);
+    elementUnlocked(f.el);
     if (f.el.tag !== 'Video' && f.el.tag !== 'Audio')
       throw coded('timeline/wrong_kind', { id: f.el.id }, `"${name}" plays no source: only a <Video> or an <Audio> slips`);
     const v = f.el.attrs.offset === undefined ? null : valueOf(f.el.attrs.offset);

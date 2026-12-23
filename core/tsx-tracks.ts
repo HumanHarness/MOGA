@@ -16,7 +16,8 @@ import type { AttrWritten } from './tsx-attr.ts';
 import { coded, refused } from './error-code.ts';
 
 /** A clip on a track, from its first frame to the frame after its last, on the composition's clock. */
-export type Clip = { id: string; track: string; from: number; to: number };
+/** `locked`: the element itself is locked (set_layers), whatever its track. */
+export type Clip = { id: string; track: string; from: number; to: number; locked?: boolean };
 /** A track, numbered from the bottom (track 1 is the main track), with its clips in time order. */
 export type Lane = { id: string; number: number; locked: boolean; sync: boolean; clips: Clip[] };
 
@@ -100,7 +101,7 @@ export function lanes(tree: TsxTree): Lane[] {
         .map((c) => {
           const span = clipSpan(tree, c);
           if (!span) throw unreadTime(c);
-          return { id: c.id, track: t.id, ...span };
+          return { id: c.id, track: t.id, ...span, ...(switchOf(c, 'locked') === true ? { locked: true } : {}) };
         })
         .sort((a, b) => a.from - b.from),
     }));
@@ -130,14 +131,22 @@ export function clipOf(tree: TsxTree, name: string): { clip: Clip; lane: Lane } 
   throw coded('element/missing', { id: name }, `\`${name}\` is not a clip on a track: a track composition's timeline edits the clips its tracks hold`);
 }
 
-/** Refuses a change to what is on a locked track (I7). */
-export function unlocked(lane: Lane, clip?: string, what = 'it'): void {
+/** Refuses a timing edit of an element that is locked itself (set_layers locked), as the JSON timeline operations do
+ * (#1844): moving, trimming, slipping, cutting or taking it out. Its values may still be set. */
+export function elementUnlocked(el: TsxEl): void {
+  if (switchOf(el, 'locked') === true) throw coded('element/locked', { id: el.id }, `\`${el.id}\` is locked: unlock it first (set_layers locked false)`);
+}
+
+/** Refuses a change to `clip` when it or its track is locked (I7), or, with no clip, any change to what is on the track. */
+export function unlocked(lane: Lane, clip?: Clip, what = 'it'): void {
+  if (clip?.locked)
+    throw coded('element/locked', { id: clip.id }, `\`${clip.id}\` is locked, and ${what} would change it: unlock it first (set_layers locked false)`);
   if (!lane.locked) return;
   if (clip)
     throw coded(
       'element/on_locked_track',
-      { id: clip, n: lane.number },
-      `\`${clip}\` is on ${trackName(lane)}, which is locked, and ${what} would change it: unlock the track first (set_track locked false)`,
+      { id: clip.id, n: lane.number },
+      `\`${clip.id}\` is on ${trackName(lane)}, which is locked, and ${what} would change it: unlock the track first (set_track locked false)`,
     );
   throw coded('track/locked', { n: lane.number }, `${trackName(lane)} is locked: unlock it first (set_track locked false)`);
 }
@@ -281,7 +290,7 @@ export function takeOut(tree: TsxTree, track: string, from: number, to: number, 
   const changed: string[] = [];
   const split: [string, string][] = [];
   for (const x of lane.clips.filter((c) => !but.has(c.id) && c.from < to && c.to > from)) {
-    unlocked(lane, x.id, 'the overwrite');
+    unlocked(lane, x, 'the overwrite');
     if (x.from >= from && x.to <= to) {
       t = done(editTree(t, { edit: 'delete', elements: [pathOf(t, x)] }));
       removed.push(x.id);
@@ -311,7 +320,7 @@ export function pushFrom(tree: TsxTree, track: string, at: number, by: number, b
   const changed: string[] = [];
   for (const l of lanes(tree).filter((x) => moves(x, track)))
     for (const x of l.clips.filter((c) => !but.has(c.id) && c.to > at)) {
-      unlocked(l, x.id, 'the insert');
+      unlocked(l, x, 'the insert');
       if (x.from < at) {
         const cut = cutClip(t, x, at);
         t = moveClip(cut.tree, { id: cut.part, track: x.track }, by);
@@ -334,7 +343,7 @@ export function shiftAfter(tree: TsxTree, track: string, at: number, by: number,
     const moving = l.clips.filter((c) => !but.has(c.id) && c.from >= at);
     const staying = l.clips.filter((c) => !but.has(c.id) && c.from < at);
     for (const x of moving) {
-      unlocked(l, x.id, 'the ripple');
+      unlocked(l, x, 'the ripple');
       if (x.from + by < 0) throw coded('timeline/before_zero', { id: x.id }, `the ripple would move \`${x.id}\` before the composition`);
       const last = staying.reduce<Clip | null>((m, c) => (!m || c.to > m.to ? c : m), null);
       if (by < 0 && last && x.from + by < last.to)

@@ -19,7 +19,7 @@ import { tsxOf } from './tsx-read.ts';
 import { copyVersion } from './timeline-paste.ts';
 import { show } from '../history.ts';
 import { parseTsx } from '../tsx-parse.ts';
-import { fpsOf, nodeAttr } from './tsx-timeline.ts';
+import { checkLayerBase, fpsOf, nodeAttr } from './tsx-timeline.ts';
 import { refused } from '../../core/error-code.ts';
 import { freeClipId, inOrder, isTrackTree, land, lanes, laneOf, overlapIn, unlocked } from '../../core/tsx-tracks.ts';
 
@@ -158,7 +158,8 @@ export function tsxPasteKeyframes(ctx: Context, rel: string, i: { keys: CopiedKe
   return { keys: i.keys.length * (i.elements?.length ?? 1) };
 }
 
-export function tsxSlipElements(ctx: Context, rel: string, i: { elements: string[]; by: number }) {
+export function tsxSlipElements(ctx: Context, rel: string, i: { elements: string[]; by: number; base?: string; own?: string[] }) {
+  checkLayerBase(ctx, rel, i.base, i.own);
   const plan = planSlip(readTsx(ctx.project.dir, rel).tree, i);
   writeTsxTree(ctx.project.dir, rel, plan.tree);
   return { elements: plan.elements };
