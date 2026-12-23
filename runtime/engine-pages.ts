@@ -449,7 +449,8 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       for (let bit = 0; bit < 16; bit++) {
         const i = (bit * 4 + 2) * 4;
         const on = !!((w.frame + 1) & (1 << (15 - bit)));
-        if (row[i + 3]! < 250 || row[i]! > 127 !== on) return false;
+        // the frame is in the cells' green; their red is the ask it is of, which only CEF sends
+        if (row[i + 3]! < 250 || row[i + 1]! > 127 !== on) return false;
       }
       return true;
     };
