@@ -417,3 +417,65 @@ fn aces_13_inverse_near_the_magenta_limit() {
         );
     }
 }
+
+/// A device that will not build the shader of the project's colour configuration leaves the frames that need it
+/// undrawn and says why, as it did when the renderer made that shader itself (#2262); the other frames are drawn.
+#[test]
+fn a_frame_whose_configuration_the_device_refuses_says_why() {
+    let mut gpu = renderer();
+    let program = std::sync::Arc::new(programs().remove(0).1);
+    let frame = |cst: Option<crate::LayerCst>| Prims {
+        width: 8,
+        height: 8,
+        ops: vec![Op::Picture(PicturePrim {
+            log: None,
+            cst,
+            paint: None,
+            stroke_paint: None,
+            transform: Affine::IDENTITY,
+            size: [8.0, 8.0],
+            radius: 0.0,
+            border: 0.0,
+            fill: [0.0; 4],
+            stroke: [0.0; 4],
+            opacity: 1.0,
+            picture: 0,
+            uv: [0.125, 0.0, 0.0, 0.125, 0.0, 0.0],
+            dest: [0.0, 0.0, 8.0, 8.0],
+        })],
+        pictures: vec![std::sync::Arc::new(crate::media::Picture::new(
+            8,
+            8,
+            crate::media::Layout::Rgba8,
+            vec![128; 8 * 8 * 4],
+            0,
+        ))],
+        cst_targets: vec![program.clone()],
+        ..Default::default()
+    };
+    let configured = frame(Some(crate::LayerCst {
+        source: [0.0; 2],
+        target: [-1.0, 0.0],
+        target_program: Some(program.key()),
+        strength: 1.0,
+    }));
+    let target = gpu.target(8, 8).create_view(&Default::default());
+    gpu.draw_target(&configured, &target);
+    assert_eq!(gpu.refused_frame(), None);
+
+    // a shader without the entry stands for one the backend's compiler refuses
+    let broken = gpu
+        .device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(
+                "@vertex fn picture_vs() -> @builtin(position) vec4f { return vec4f(); }".into(),
+            ),
+        });
+    gpu.config_pictures = pipelines::Config::new(&gpu.device, &broken, &gpu.with_picture);
+    gpu.draw_target(&configured, &target);
+    let why = gpu.refused_frame().expect("the frame is refused");
+    assert!(why.contains("config_picture_fs"), "{why}");
+    gpu.draw_target(&frame(None), &target);
+    assert_eq!(gpu.refused_frame(), None);
+}

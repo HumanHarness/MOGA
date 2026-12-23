@@ -857,7 +857,8 @@ impl Renderer {
     }
 
     /// Why the last frame drawn was not, when it was not: it held more shapes, paths or layers than one storage
-    /// binding of the device holds. Nothing was drawn for it.
+    /// binding of the device holds, or needed the colour configuration's shader and the device refused that. Nothing
+    /// was drawn for it.
     pub fn refused_frame(&self) -> Option<&str> {
         self.refused_frame.as_deref()
     }
@@ -1668,6 +1669,16 @@ impl Renderer {
             self.refused_frame = Some(why);
             return;
         }
+        let configured =
+            |(kind, _): &(Kind, _)| matches!(kind, Kind::Picture(_, _, PictureShader::Config));
+        if passes.iter().any(|p| p.draws.iter().any(configured))
+            && let Err(refused) = self.config_pictures.get()
+        {
+            let why =
+                format!("the GPU could not set up the project's colour configuration: {refused}");
+            self.refused_frame = Some(why);
+            return;
+        }
         self.refused_frame = None;
         let mut grown = self.group.is_none();
         for (i, bytes) in data.iter().enumerate() {
@@ -1879,7 +1890,11 @@ impl Renderer {
                         rp.set_pipeline(match with {
                             PictureShader::Srgb => self.srgb_pictures.get_or_init(make),
                             PictureShader::Tagged => self.pictures.get_or_init(make),
-                            PictureShader::Config => self.config_pictures.get(),
+                            // refused, the frame was not begun
+                            PictureShader::Config => match self.config_pictures.get() {
+                                Ok(made) => made,
+                                Err(_) => continue,
+                            },
                         });
                         let t = &self.textures[id];
                         if let Some(o) = self.observation.as_deref_mut() {
@@ -3730,11 +3745,13 @@ mod tests {
             let mut r = pollster::block_on(Renderer::checked(device.clone(), queue, FORMAT))
                 .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the renderer: {e}"));
             // and what it leaves for a project with a colour configuration or a display view
+            if let Err(e) = r.config_pictures.get() {
+                panic!("{backends:?} ({name}) refused the configuration's: {e}");
+            }
             pollster::block_on(refused_while(&device, || {
-                r.config_pictures.get();
                 r.present_for(FORMAT, true);
             }))
-            .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the configuration's: {e}"));
+            .unwrap_or_else(|e| panic!("{backends:?} ({name}) refused the view's present: {e}"));
             let red = crate::media::Picture::new(
                 4,
                 4,

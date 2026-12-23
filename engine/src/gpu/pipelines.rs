@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use super::{WORK, render_pipeline};
+use super::{Refused, WORK, render_pipeline};
 
 /// Which of pictures.wgsl's shaders draws a picture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -65,7 +65,7 @@ pub(super) struct Config {
     device: wgpu::Device,
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
-    made: Arc<OnceLock<wgpu::RenderPipeline>>,
+    made: Arc<OnceLock<Result<wgpu::RenderPipeline, Refused>>>,
     #[cfg(not(target_arch = "wasm32"))]
     making: std::sync::Once,
 }
@@ -106,21 +106,38 @@ impl Config {
             let made = self.made.clone();
             // no thread to be had: as elsewhere
             let _ = crate::parallel::spawn("moga-gpu-config".into(), move || {
-                made.get_or_init(|| picture(&device, &shader, &layout, PictureShader::Config));
+                made.get_or_init(|| for_config(&device, &shader, &layout));
             });
         });
     }
 
-    pub(super) fn get(&self) -> &wgpu::RenderPipeline {
-        self.made.get_or_init(|| {
-            picture(
-                &self.device,
-                &self.shader,
-                &self.layout,
-                PictureShader::Config,
-            )
-        })
+    /// The pipeline, or why the device refused it: no frame that needs it can be drawn then.
+    pub(super) fn get(&self) -> Result<&wgpu::RenderPipeline, &Refused> {
+        self.made
+            .get_or_init(|| for_config(&self.device, &self.shader, &self.layout))
+            .as_ref()
     }
+}
+
+/// Whichever thread makes it, what the device refuses is kept with it: the device's own handler only logs it.
+#[cfg(not(target_arch = "wasm32"))]
+fn for_config(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+) -> Result<wgpu::RenderPipeline, Refused> {
+    pollster::block_on(super::refused_while(device, || {
+        picture(device, shader, layout, PictureShader::Config)
+    }))
+}
+/// The web cannot wait for its error scopes in the middle of a frame: the device's handler hears of a refusal.
+#[cfg(target_arch = "wasm32")]
+fn for_config(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+) -> Result<wgpu::RenderPipeline, Refused> {
+    Ok(picture(device, shader, layout, PictureShader::Config))
 }
 
 /// The pipeline that draws pictures with `with`.
@@ -230,6 +247,17 @@ mod tests {
                 refused.message.contains("picture_fs"),
                 "{backends:?}: {refused}"
             );
+            for ahead in [true, false] {
+                let config = Config::new(&device, &shader, &layout);
+                if ahead {
+                    config.make_on_a_thread();
+                }
+                let refused = config.get().expect_err("the configuration's too");
+                assert!(
+                    refused.message.contains("config_picture_fs"),
+                    "{backends:?}: {refused}"
+                );
+            }
         }
     }
 }
