@@ -12,7 +12,9 @@ import { Fences } from '../ops/live-fence.ts';
 import { LiveSync, type LiveSyncOptions, type MediaMover } from '../ops/live-sync.ts';
 import { Arrived, Unread } from '../ops/live-unread.ts';
 import { gate } from './live-ask-devices.ts';
-import { busy, memoryRoom, project, tick } from './live-room.ts';
+import { busy, memoryRoom, project, tick, virtualClock, wait } from './live-room.ts';
+
+virtualClock();
 
 Unread.RETRY = 50;
 const X = 'media/clip.mp4';
@@ -25,7 +27,6 @@ async function until(ok: () => boolean, what: string) {
   for (let i = 0; i < 600 && !ok(); i++) await tick();
   assert.ok(ok(), what);
 }
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const copies = new Set<LiveSync>();
 afterEach(() => {

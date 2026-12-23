@@ -771,9 +771,9 @@ export class Chats {
           });
         })
         .finally(async () => {
-          // what the agent changed with its own tools since its last operation is this turn's (history.settleLocked); history
-          // that cannot be written does not end the turn badly, the next change records it
-          await versions.settleLocked(this.project, { kind: 'agent', surface: 'mcp', by: { chat: c.id, message: reply.id } }, write).catch(() => {});
+          // what it wrote with its own file tools is recorded as it writes (TurnInput.wrote); anything else changed is
+          // nobody's known. History that cannot be written does not end the turn badly, the next change records it
+          await versions.checkpointLocked(this.project, write).catch(() => {});
           this.running.delete(c.id);
           this.held.end(c);
           stopWorking(here);

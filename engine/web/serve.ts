@@ -32,6 +32,7 @@ export function serve(port: number, out: string, at: { sources?: string; media?:
     // what the runtime imports from the project's model (core/sound-track.ts's loudness ceiling, its types)
     '/core/': path.join(root, '..', 'core'),
     '/node_modules/mediabunny/': path.join(root, '..', 'node_modules', 'mediabunny'),
+    '/node_modules/es-module-lexer/': path.join(root, '..', 'node_modules', 'es-module-lexer'),
     // the sources' pictures and clips, as the stage serves a project's media/
     '/media/': at.media ?? path.join(at.sources ?? path.join(root, 'fixture', 'source'), 'media'),
     // the example projects' media, which the converted fixtures (engine/fixture/projects) reach by a path up to them

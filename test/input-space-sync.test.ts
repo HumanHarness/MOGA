@@ -10,7 +10,9 @@ import { test } from 'node:test';
 import { PNG } from 'pngjs';
 import { lookOf } from '../ops/input-look.ts';
 import { member, ready, until } from './collaboration-member.ts';
-import { memoryRoom } from './live-room.ts';
+import { memoryRoom, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const FIXTURE = path.resolve(import.meta.dirname, '../engine/fixture/ocio/mini-v1');
 const MEDIA = 'media/shot.png';

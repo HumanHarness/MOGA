@@ -334,15 +334,11 @@ fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
         b.get_or_insert_with(|| StdRc::new(Blit::new(&want.device)))
             .clone()
     });
-    let origin_buf = {
-        use wgpu::util::DeviceExt;
-        want.device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: None,
-                contents: bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
-                usage: wgpu::BufferUsages::UNIFORM,
-            })
-    };
+    let origin_buf = crate::gpu::uniform(
+        &want.device,
+        &want.queue,
+        bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
+    );
     let view = src.create_view(&Default::default());
     let group = want.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
@@ -383,10 +379,13 @@ fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
     }
     // waited on only when the queue took it (wgpu 31: no index otherwise)
     if let Some(idx) = want.queue.submit([enc.finish()]) {
-        let _ = want.device.poll(wgpu::PollType::Wait {
-            submission_index: Some(idx),
-            timeout: None,
-        });
+        let _ = crate::gpu::poll(
+            &want.device,
+            wgpu::PollType::Wait {
+                submission_index: Some(idx),
+                timeout: None,
+            },
+        );
     }
 }
 

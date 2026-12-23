@@ -12,6 +12,8 @@
 // line of summary; lookup returns one in full.
 import { tsxDefinition } from './tsx-components.ts';
 import { tsxNames, tsxSummary } from './tsx-list.ts';
+import { compileTsx } from './tsx-compile.ts';
+import type { PlacedSound } from '../core/sound-track.ts';
 import { filePath } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +33,7 @@ import * as tokens from './tokens.ts';
 import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
+import { clock, moment, MOMENT, usesOf } from './search-said.ts';
 import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 import { coded } from '../core/error-code.ts';
 export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
@@ -158,6 +161,12 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
       return one({ title: r.name, summary: `${r.duration} s · ${r.width}×${r.height}` });
     }
     case 'media': {
+      // a moment of a file, by what is said then (search-said.ts): media:<id>@<from>-<to>
+      if (MOMENT.test(id)) {
+        const m = moment(p.dir, id);
+        if (!m) throw coded('media/missing', { name: id }, `nothing is said in "${id}" (its transcript names no line then)`);
+        return one({ title: m.line.text, summary: `${path.basename(m.said.path)} · ${clock(m.line.start)}–${clock(m.line.end)}` });
+      }
       // a file by its id (media:<id>, as an element names it) or its path
       const at = filePath(p.dir, id);
       const m = listMedia(p.dir).find((x) => x.path === at);
@@ -234,6 +243,27 @@ export const describeAll = (ctx: RefScope, refs: string[]): (RefBrief & { gone?:
     }
   });
 
+/** One ref in full, as lookup answers it. A line of a transcript also says where it is heard: heard, each composition
+ * and clip whose sound plays it and its seconds there; not_heard when every composition was read and none plays it;
+ * unchecked, the compositions that could not be read to say. A subtitle file's line says none of these: a subtitle file
+ * is not a sound, and nothing says which clip its lines go with. */
+export async function lookup(ctx: RefScope, ref: string, max?: number): Promise<RefBrief & { detail: unknown }> {
+  const r = open(ctx, ref, max);
+  const at = r.kind === 'media' && r.id ? moment(ctx.project.dir, r.id) : null;
+  if (!at || at.said.from !== 'transcript') return r;
+  const sounds = async (name: string) => {
+    const s = await compileTsx(ctx.project.dir, `compositions/${name}.tsx`);
+    if (!s.composition) throw new Error(`does not compile: ${s.diagnostics.map((d) => d.message).join('; ')}`);
+    return (s.composition as { sounds?: PlacedSound[] }).sounds ?? [];
+  };
+  const u = await usesOf(ctx.project.dir, at.said, at.line, tsxNames(ctx.project), sounds);
+  const where = {
+    ...(u.heard.length ? { heard: u.heard } : u.unchecked.length ? {} : { not_heard: true }),
+    ...(u.unchecked.length ? { unchecked: u.unchecked } : {}),
+  };
+  return { ...r, detail: { ...(r.detail as object), ...where } };
+}
+
 /** One ref in full: what lookup returns. Text is capped at max characters, saying how much was left out. */
 export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detail: unknown } {
   const b = describe(ctx, ref);
@@ -303,6 +333,19 @@ export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detai
       case 'reference':
         return listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, b.id));
       case 'media': {
+        const at = moment(p.dir, b.id);
+        if (at) {
+          const { line, before, after } = at;
+          return {
+            media: `media:${at.said.media}`,
+            file: path.join(p.dir, at.said.path),
+            start: line.start,
+            end: line.end,
+            said: line.text,
+            before: before?.text,
+            after: after?.text,
+          };
+        }
         const m = listMedia(p.dir).find((x) => x.path === filePath(p.dir, b.id))!;
         return { ...m, file: path.join(p.dir, m.path) };
       }

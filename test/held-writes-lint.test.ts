@@ -254,6 +254,16 @@ test('a namespaced helper and a renamed control do not hide writes', () => {
   assert.match(check(files, true).join(' '), /Slider/);
 });
 
+test('an edit sent through writeOnRows is known by the operation it names', () => {
+  const files = {
+    'studio/features/own-writes.ts': "import { rpc } from '../api'; export function writeOnRows(name, input) { return rpc(name, input) }",
+    'studio/features/c.tsx':
+      "import { writeOnRows } from './own-writes'; const a=<View onPointerMove={v=>writeOnRows('set_param',{v})} onPointerUp={()=>writeOnRows('read_rows',{})}/>;",
+  };
+  assert.deepEqual(check(files), ['studio/features/c.tsx:1 <View> onPointerMove writes the project while it is held (set_param)']);
+  assert.deepEqual(check(files, true), []);
+});
+
 test('the move handler cannot choose a write dynamically or pass a handwritten writer to the holder', () => {
   const file = 'studio/features/size.tsx';
   assert.match(check({ [file]: 'const a=<View onPointerMove={v=>rpc(action,v)}/>;' }).join(' '), /dynamic operation/);

@@ -18,7 +18,7 @@
 (* On Windows, an AAC bitrate Media Foundation does not take (it takes 96, *)
 (* 128, 160 and 192 kbps) is written by the other route, Rule "mux": the   *)
 (* encoder writes the picture alone, then ffmpeg muxes the whole mix       *)
-(* (as long as the film, -shortest) beside it (ops/engine-draw.ts          *)
+(* (cut at the film's end, atrim) beside it (ops/engine-draw.ts            *)
 (* MF_AAC_KBPS, ops/sound-mix.ts muxFilmSound). "muxuncut" is that route   *)
 (* with the mix not cut at the film's end.                                *)
 (*                                                                         *)

@@ -7,17 +7,11 @@ import { actionsIn, normal, slot, type Action, type Scope } from './key-presets'
 import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction, shown } from './key-store';
 
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
-import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { composition, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline } from './store';
 import { openNewComposition } from './features/format';
 import { settingsOpen } from './features/settings-open';
-import { rpc } from './api';
-import { paramWrites } from './timeline-read';
-import { here } from './scope';
 import { newWindow } from './windows';
-import { opName } from './features/history';
-import { errorCode } from '../core/error-code.ts';
-import { errorWords } from './features/error-words';
-import { undoLook } from './features/visibility';
+import { step } from './features/undo-step';
 import {
   focusSay,
   commentOnPreviewed,
@@ -45,13 +39,14 @@ import { closePickedGap, toggleMagnetic } from './features/timeline-gaps';
 import { moveLayer, moveToPlayhead, splitPicked, trimToPlayhead } from './features/timeline-split';
 import { shuttleBack, shuttleForward, shuttleStop } from './features/shuttle';
 import { TRACK_ACTIONS } from './track-actions';
+import { toggleSnapping } from './features/timeline-say';
 import { duplicatePicked } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { finishPen, undoPoint } from './features/pen-tool';
 import { cancelGesture } from './features/frame-owner';
 import { nextCameraTool, selectTool } from './features/camera-tool';
 import { edgePreview } from './features/timeline-edge-follow';
-import { setParamsView, snapping } from './features/params';
+import { setParamsView } from './features/params';
 import { centrePicked, fitPicked } from './features/transform-box';
 import { fitTime, zoomTimeIn, zoomTimeOut } from './features/timeline-view';
 import { canvasZoom, spaceOverPreview } from './features/preview-zoom';
@@ -70,30 +65,6 @@ const toFrame = (f: number) => seek(Math.max(0, Math.min(Math.round(f), Math.max
 const frameNow = () => Math.round(playhead() * fps());
 /** Scene starts (and the end), for jumping cut to cut. */
 const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start), ...cameraCuts(), end()])].sort((a, b) => a - b);
-
-/** Undo or redo the last change to the project, a person's or an agent's, and say which (its keys, and the play
- * bar's buttons). */
-export async function step(name: 'undo' | 'redo') {
-  // showing everything again (visibility.tsx) is the newest step until the project changes
-  if (name === 'undo' && undoLook()) return;
-  const w = here();
-  try {
-    const r = await (name === 'undo' ? rpc('undo', {}, w) : rpc('redo', {}, w));
-    await w.run(() => {
-      // An element tab can read from the parameter cache when the timeline
-      // only includes its children. Invalidate that cache before the reload.
-      paramWrites.update((n) => n + 1);
-      return loadProject();
-    });
-    // the server says "撤回：set_format teaser"; in words, in the app's language: Undid: change format teaser
-    const m = /^(撤回|重做)：([a-z_]+)(.*)$/s.exec(r.message);
-    w.run(() => tell(m ? tr(m[1] === '撤回' ? 'shortcut.undid' : 'shortcut.redid', { what: opName(m[2]!) + m[3] }) : r.message));
-  } catch (e) {
-    const code = errorCode(e)?.code;
-    const empty = code === 'history/nothing_to_undo' || code === 'history/nothing_to_redo' || /nothing to/.test(String(e));
-    w.run(() => (empty ? tell(tr(name === 'undo' ? 'shortcut.nothing_to_undo' : 'shortcut.nothing_to_redo')) : tellError(errorWords(e), e)));
-  }
-}
 
 /** Zooms the interface and says to what, for a moment, as a browser shows its zoom. */
 export function zoomAndSay(how: () => void) {
@@ -394,7 +365,7 @@ export const ACTIONS: Action[] = [
     },
     // the magnet (the play bar's, the timeline's and the canvas's): drags stop at the playhead, edges, keyframes and whole
     // seconds, and an element moved on the frame at the frame's and the other elements' edges and centres
-    run: () => setParamsView({ snap: !snapping() }),
+    run: toggleSnapping,
   },
   // the timeline's time zoom (timeline-view.ts), as the keys of §7.6: = in, - out, \ the whole composition
   {

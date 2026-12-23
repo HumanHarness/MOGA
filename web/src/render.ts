@@ -16,7 +16,7 @@ import { exportVideo } from './export.ts';
 import { mediaStill, probe } from './media.ts';
 
 export type { Theme };
-export type Still = { frame: number; t: number; file: string };
+export type Still = { frame: number; t: number; file: string; missing?: string[] };
 export type Progress = JobProgress;
 export type VideoResult = {
   out: string;

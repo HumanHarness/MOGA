@@ -69,6 +69,8 @@ export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
 /** Told every operation's failure, with the window it was asked from (read-only.ts: a project this device only views
  * says so once, whoever asked). */
 export const opFailed: { hear?: (e: Error, s: Win) => void } = {};
+/** Told every operation that succeeded, with the window it was asked from (timeline-say.ts says the timeline's edits). */
+export const opDone: { hear?: (name: string, s: Win) => void } = {};
 
 /** Told when a window reads the project it opens (the preview's monitor view reads the project's colour views). */
 export const projectRead: { hear?: (s: Win) => void } = {};
@@ -204,6 +206,7 @@ async function observeOp<T>(
     // the export carries the Studio's own log: it would only repeat itself
     if (body.ok && name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
     afterOp(name);
+    if (!s.closed) opDone.hear?.(name, s);
     return { result, confirmed: body.ok };
   } catch (e) {
     // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
@@ -217,10 +220,13 @@ async function observeOp<T>(
 
 /** An operation run in a project by its id, whichever project this window is in (a Home card's cover). Its failure
  * is the caller's to note. */
-export async function rpcIn<N extends RpcName>(id: string, name: N, input: RpcInput<N>, signal?: AbortSignal): Promise<RpcResults[N]> {
-  const at = `${server()}/p/${id}`;
+export const rpcIn = <N extends RpcName>(id: string, name: N, input: RpcInput<N> & object, signal?: AbortSignal) =>
+  rpcAt(`${server()}/p/${id}`, name, input, signal);
+
+/** Runs an operation where a project is served (`base`, taken while a window showed it). */
+export async function rpcAt<N extends RpcName>(at: string, name: N, input: RpcInput<N> & object, signal?: AbortSignal): Promise<RpcResults[N]> {
   const t0 = Date.now();
-  const body = await (await requestOperation(at, name, input, signal)).json();
+  const body = await (await requestOperation(at, name, operationBody(name, input) as RpcInput<N>, signal)).json();
   return appliedResult(body, at, name, Date.now() - t0);
 }
 

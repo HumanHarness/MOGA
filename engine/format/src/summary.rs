@@ -14,6 +14,9 @@ pub struct Element {
     /// An extra draw made by Glow or Shadow, never an authored group.
     #[serde(rename = "effectPass", skip_serializing_if = "std::ops::Not::not")]
     pub effect_pass: bool,
+    /// The group Glow, Shadow or Displace puts the picture it takes in: not authored, though what it holds is.
+    #[serde(rename = "effectPicture", skip_serializing_if = "std::ops::Not::not")]
+    pub effect_picture: bool,
     /// seconds from its parent's start, when written as a number
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<f64>,
@@ -59,6 +62,7 @@ fn element(n: &Node, c: &Comp) -> Element {
         id: n.id.clone(),
         kind: format!("{:?}", n.kind),
         effect_pass: n.effect_pass,
+        effect_picture: n.effect_picture,
         start: number(n, "start"),
         duration: number(n, "duration"),
         children: n.children.iter().map(|k| element(k, c)).collect(),

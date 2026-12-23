@@ -274,12 +274,14 @@ impl Link {
         }
         let slot = &mut self.slots[i];
         if let Some(read) = slot.read.take() {
-            device
-                .poll(wgpu::PollType::Wait {
+            crate::gpu::poll(
+                device,
+                wgpu::PollType::Wait {
                     submission_index: Some(read),
                     timeout: None,
-                })
-                .ok()?;
+                },
+            )
+            .ok()?;
         }
         let [(y_at, y_pitch), (uv_at, uv_pitch)] = frame.planes();
         let cuda = self.cuda;

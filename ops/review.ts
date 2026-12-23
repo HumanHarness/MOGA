@@ -42,7 +42,7 @@ function rawAt(p: Project, version: Version, file: string): unknown {
     const abs = path.join(p.dir, file);
     if (!fs.existsSync(abs)) return undefined;
     const text = fs.readFileSync(abs, 'utf8');
-    return file.endsWith('.json') ? history.current(file, JSON.parse(text)) : text;
+    return file.endsWith('.json') ? history.current(file, parseFile(file, text)) : text;
   }
   return history.get(p, version).tree[file] ? history.show(p, version, file) : undefined;
 }

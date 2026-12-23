@@ -45,6 +45,8 @@ impl Arrivals {
     pub fn listen(&self, wake: impl FnOnce() + Send + 'static) {
         let mut state = self.0.lock().unwrap();
         if matches!(*state, SinceDraw::Arrived) {
+            // told once: a frame shown from the cache begins no new draw, and would be woken for the same one for ever
+            *state = SinceDraw::Quiet;
             drop(state);
             wake();
         } else {
@@ -260,6 +262,8 @@ pub(super) struct Reader {
     read: Receiver<Read>,
     timing: Timing,
     backend: Option<&'static str>,
+    /// the file a video clip is read from: its own, or a proxy of it
+    file: Option<PathBuf>,
     /// frames that came back, until the caller moves past them
     ready: BTreeMap<usize, Arc<Picture>>,
     failed: HashMap<usize, Error>,
@@ -335,6 +339,7 @@ impl Reader {
             read,
             timing,
             backend,
+            file: None,
             ready: BTreeMap::new(),
             failed: HashMap::new(),
             asked: Vec::new(),
@@ -370,7 +375,7 @@ impl Reader {
     ) -> Result<Self, Error> {
         let wanted = Wanted::new(arrivals, ledger);
         let (put, read) = channel::<Read>();
-        let (opened, open) = channel::<Result<(Timing, Option<&'static str>), Error>>();
+        let (opened, open) = channel::<Result<(Timing, Option<&'static str>, PathBuf), Error>>();
         let w = wanted.clone();
         let turns = backend.turns();
         let thread = crate::parallel::spawn("moga-decode".into(), move || {
@@ -384,11 +389,16 @@ impl Reader {
                 }
             };
             match super::proxy::select(project.as_deref(), &path, open) {
-                Ok((mut d, timing, _reader)) => {
+                Ok(super::proxy::Opened {
+                    decoder: mut d,
+                    timing,
+                    file,
+                    pin: _pin,
+                }) => {
                     if project.is_some() {
                         d.start_preview();
                     }
-                    let _ = opened.send(Ok((timing, d.backend())));
+                    let _ = opened.send(Ok((timing, d.backend(), file)));
                     work(d, &w, &turns, &put, true);
                 }
                 Err(e) => {
@@ -397,10 +407,12 @@ impl Reader {
             }
         })
         .map_err(|e| err(format!("decode thread: {e}")))?;
-        let (timing, backend) = open
+        let (timing, backend, file) = open
             .recv()
             .map_err(|_| err("the decode thread ended before opening the clip"))??;
-        Ok(Self::new(wanted, read, timing, backend, vec![thread]))
+        let mut reader = Self::new(wanted, read, timing, backend, vec![thread]);
+        reader.file = Some(file);
+        Ok(reader)
     }
 
     /// Frames that decode on their own: `frames.workers()` workers, each with a decoder of its own.
@@ -429,6 +441,22 @@ impl Reader {
             None,
             threads,
         ))
+    }
+
+    pub fn file(&self) -> Option<&std::path::Path> {
+        self.file.as_deref()
+    }
+
+    /// Frame `index` alone, asked for and not waited for: None until it is back.
+    pub fn only(&mut self, index: usize) -> Option<Result<Arc<Picture>, Error>> {
+        self.drain();
+        self.let_go(index);
+        self.ask([index]);
+        self.urge(index);
+        match self.failed.remove(&index) {
+            Some(e) => Some(Err(e)),
+            None => self.ready.get(&index).cloned().map(Ok),
+        }
     }
 
     pub fn timing(&self) -> &Timing {

@@ -50,6 +50,12 @@
       "url": "https://github.com/Effect-TS/effect/tree/HEAD/packages/effect"
     },
     {
+      "name": "es-module-lexer",
+      "version": "3.0.6",
+      "license": "MIT",
+      "url": "https://github.com/guybedford/es-module-lexer"
+    },
+    {
       "name": "esbuild",
       "version": "0.28.2",
       "license": "MIT",
@@ -105,7 +111,7 @@
     },
     {
       "name": "hono",
-      "version": "5.0.1",
+      "version": "5.0.3",
       "license": "MIT",
       "url": "https://github.com/honojs/hono"
     },
@@ -207,13 +213,13 @@
     },
     {
       "name": "oxfmt",
-      "version": "0.82.0",
+      "version": "0.83.0",
       "license": "MIT",
       "url": "https://github.com/oxc-project/oxc/tree/HEAD/npm/oxfmt"
     },
     {
       "name": "oxlint",
-      "version": "1.97.0",
+      "version": "1.98.0",
       "license": "MIT",
       "url": "https://github.com/oxc-project/oxc/tree/HEAD/npm/oxlint"
     },
@@ -321,7 +327,7 @@
     },
     {
       "name": "vite",
-      "version": "8.4.2",
+      "version": "8.4.3",
       "license": "MIT",
       "url": "https://github.com/vitejs/vite/tree/HEAD/packages/vite"
     },
@@ -345,7 +351,7 @@
     },
     {
       "name": "@zumer/snapdom",
-      "version": "3.10.0",
+      "version": "3.10.1",
       "license": "MIT",
       "url": "https://github.com/zumerlab/snapdom"
     }

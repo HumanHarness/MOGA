@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { stamp } from './memo.ts';
+import { atomicWrites } from './write-atomic.ts';
 
 /** The file an operation stamps when it wrote the project (history/ is each copy's own, never synced). */
 export const WRITTEN = path.join('history', 'written');
@@ -49,3 +50,22 @@ export function onWritten(dir: string, f: () => void): () => void {
     clearInterval(t);
   };
 }
+
+/** How this MOGA hears of the files written in a project: the web version's file system tells every write; on a
+ * computer, an operation in any process (the app, the CLI, an agent's MCP server) says it wrote (ops/write-signal.ts),
+ * and what this process writes beside a file and renames over it (a conversation as it is saved) is told at once. No
+ * folder watcher: live sync finds what anything else wrote (an editor, git) by its files' stamps (ops/live-stamps.ts).
+ * Answers how to stop listening. */
+export const writes: { watch: (dir: string, f: (abs: string) => void) => () => void } = {
+  watch(dir, f) {
+    const marker = path.join(path.resolve(dir), WRITTEN);
+    const stop = onWritten(dir, () => f(marker));
+    const root = path.resolve(dir) + path.sep;
+    const heard = (file: string) => path.resolve(file).startsWith(root) && f(path.resolve(file));
+    atomicWrites.add(heard);
+    return () => {
+      stop();
+      atomicWrites.delete(heard);
+    };
+  },
+};

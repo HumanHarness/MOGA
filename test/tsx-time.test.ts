@@ -55,6 +55,42 @@ test('a move changes where an element starts, and its keyframes go with it', () 
   assert.ok(!r.ok && /before the composition/.test(r.why));
 });
 
+test('a group with no time of its own moves by what it is moved, with its keyframes, wherever what it holds starts, and one undo restores the file', async () => {
+  for (const first of [0, 1]) {
+    const src = `export default <Composition id="film" width={640} height={480} fps={30} duration={6}>
+    <Group id="folder" opacity={[{ at: ${first}, value: 0 }, { at: ${first + 1}, value: 1 }]}>
+      <Rect id="a" start={${first}} duration={1} w={40} h={20} x={[{ at: 0, value: 0 }, { at: 1, value: 100 }]} />
+      <Group id="inner" y={[{ at: ${first + 1}, value: 0 }, { at: ${first + 2}, value: 50 }]}>
+        <Rect id="b" start={${first + 1}} duration={1} w={40} h={20} />
+      </Group>
+    </Group>
+  </Composition>`;
+    const dir = tmpProject(),
+      rel = 'compositions/film.tsx',
+      file = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, src);
+    const ctx = createContext(dir);
+    const was = parseTsx(src);
+    await registry.run('move_elements', { composition: 'film', elements: ['folder'], by: 60 }, ctx);
+    const t = parseTsx(fs.readFileSync(file, 'utf8'));
+    for (const id of ['folder', 'a', 'inner', 'b']) assert.equal(win(t, id).start, win(was, id).start + 2, `${id}, first at ${first} s`);
+    assert.deepEqual(stops(t, 'a', 'x'), stops(was, 'a', 'x'), 'keyframes go with what holds them');
+    // a folder's own keyframes are on its parent's clock, as is a folder's in it: they move as far
+    for (const [id, attr] of [
+      ['folder', 'opacity'],
+      ['inner', 'y'],
+    ] as const)
+      assert.deepEqual(
+        stops(t, id, attr),
+        stops(was, id, attr).map(([at, v]) => [(at as number) + 2, v]),
+        `${id}'s ${attr}, first at ${first} s`,
+      );
+    await registry.run('undo', {}, ctx);
+    assert.equal(fs.readFileSync(file, 'utf8'), src);
+  }
+});
+
 test('a head trim keeps what is on screen at its time; a tail trim changes the length', () => {
   const t = ok(timeEdit(parseTsx(SOURCE), { edit: 'trim', elements: ['clip'], edge: 'head', by: 1 }));
   assert.deepEqual(win(t, 'clip'), { start: 1.5, end: 3.5, parentStart: 0 });
@@ -484,19 +520,26 @@ test('a child on its group’s clock keeps the expression time after a split', a
   assert.deepEqual(await read(), before);
 });
 
-for (const effects of ['plain', 'glow', 'shadow', 'both']) {
+for (const effects of ['plain', 'glow', 'shadow', 'both', 'displace', 'grade, displace']) {
   test(`nested copies keep one editable box per node path (${effects})`, async () => {
     const dir = tmpProject(),
       rel = 'compositions/film.tsx';
     fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
     const shadow = effects === 'shadow' || effects === 'both';
     const glow = effects === 'glow' || effects === 'both';
+    const displace = effects.includes('displace');
+    const grade = effects.startsWith('grade');
+    // what a Displace moves is listed in it
+    const owner = (layer: string, path: string) => (displace ? `${path}/move` : layer);
     const layer = (id: string, start: number) => `<Layer id="${id}" start={${start}} duration={3}>
       <Rect id="r" w={[{at:0,value:40},{at:2,value:240}]} x={(t)=>100+50*t} h={40} y={100} fill="#ffddee"/>
       <Draw id="draw" in={[ref("r")]} />
       ${shadow ? '<Shadow id="shade" in={ref("draw")} x={70} y={40} blur={6}/>' : ''}
       ${glow ? '<Glow id="glow" in={ref("' + (shadow ? 'shade' : 'draw') + '")} radius={4}/>' : ''}
-      <Output id="out" in={ref("${glow ? 'glow' : shadow ? 'shade' : 'draw'}")} />
+      ${displace ? '<Group id="map"><Rect id="fill" x={100} y={100} w={400} h={400} fill="#c08040"/></Group>' : ''}
+      ${grade ? '<Grade id="grade" in={ref("draw")} saturation={0.5}/>' : ''}
+      ${displace ? `<Displace id="move" in={ref("${grade ? 'grade' : 'draw'}")} map={ref("map")} x={8} y={8}/>` : ''}
+      <Output id="out" in={ref("${displace ? 'move' : glow ? 'glow' : shadow ? 'shade' : 'draw'}")} />
     </Layer>`;
     fs.writeFileSync(
       path.join(dir, rel),
@@ -508,17 +551,19 @@ for (const effects of ['plain', 'glow', 'shadow', 'both']) {
     const read = async () => {
       const frame = (await registry.run('elements_at', { composition: 'film', t: 1.5 }, ctx)) as PlacedFrame;
       assert.ok(frame.elements.every((e) => !e.element.endsWith(':picture')));
+      const whole = (await registry.run('timeline', { composition: 'film' }, ctx)) as unknown;
+      assert.doesNotMatch(JSON.stringify(whole), /:picture/);
       return frame.elements.filter((e) => e.element === 'r').map(({ in: owner, box: { x, y, w } }) => [owner, x, y, w]);
     };
     assert.deepEqual(await read(), [
-      ['card', 80, 80, 190],
-      ['card-2', 80, 80, 90],
+      [owner('card', 'g/card'), 80, 80, 190],
+      [owner('card-2', 'g/card-2'), 80, 80, 90],
     ]);
     await registry.run('paste_elements', { composition: 'film', elements: ['g'], at: 1 }, ctx);
     assert.deepEqual(await read(), [
-      ['g/card', 80, 80, 190],
-      ['g/card-2', 80, 80, 90],
-      ['g-2/card', 80, 80, 90],
+      [owner('g/card', 'g/card'), 80, 80, 190],
+      [owner('g/card-2', 'g/card-2'), 80, 80, 90],
+      [owner('g-2/card', 'g-2/card'), 80, 80, 90],
     ]);
     const params = (await registry.run('element_params', { composition: 'film', element: 'g-2/card/r', t: 0.5 }, ctx)) as ElementParams;
     assert.equal(params.now!.w, 90);

@@ -16,12 +16,16 @@ export const mac = { id: 'mac', name: 'Mac' };
 export const web = { id: 'web', name: 'Browser' };
 const CHILD = path.join(import.meta.dirname, 'live-ask-home.ts');
 
+/** What each device of the running test has seen, said when a wait gives up: a slow machine shows the work still
+ * moving (a process starting, stages coming), a lost message shows every side done and waiting (#2465). */
+const scene = new Set<() => string>();
 export async function until(ok: () => boolean, why: string, rounds = 600) {
+  const t0 = performance.now();
   for (let i = 0; i < rounds; i++) {
     if (ok()) return;
     await tick();
   }
-  assert.fail(why);
+  assert.fail(`${why} (gave up after ${rounds} rounds, ${Math.round(performance.now() - t0)} ms)\n${[...scene].map((f) => f()).join('\n')}`);
 }
 export function gate() {
   let resolve!: () => void;
@@ -124,7 +128,14 @@ export function homeDevice(t: TestContext, room: Room, gates: string[], token = 
     },
     ran: (chat: string, stage = 'took') => stages.filter((s) => s.chat === chat && s.stage === stage).length,
   };
+  const seen = () => {
+    const asks = [...(room.core.asks['asks'] as Map<string, { state?: string }>)].map(([id, a]) => `${id}:${a.state ?? '?'}`);
+    const last = stages.slice(-4).map((x) => `${x.chat}/${x.stage}@${x.pid}`);
+    return `  home: process ${child ? `${child.pid} ${child.exitCode === null && child.signalCode === null ? 'running' : 'exited'}` : 'none'}, state ${device.state || '-'}, sockets ${live.size}${offline ? ', offline' : ''}, last stages [${last.join(' ')}]\n  room asks: [${asks.join(' ')}]`;
+  };
+  scene.add(seen);
   t.after(async () => {
+    scene.delete(seen);
     if (child) await device.kill();
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(state, { force: true });
@@ -140,7 +151,10 @@ export function sender(t: TestContext, room: Room, token = 'good', files: Record
     token: () => token,
     connect: () => room.connect(token),
   });
+  const seen = () => `  sender ${device.id}: ${JSON.stringify(c.status())}`;
+  scene.add(seen);
   t.after(async () => {
+    scene.delete(seen);
     c.stop();
     await c.idle();
     fs.rmSync(c.dir, { recursive: true, force: true });

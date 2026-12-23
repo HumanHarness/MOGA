@@ -258,7 +258,7 @@ export const reviewed = {
   media: {
     person: [
       'hub_import import_item update_original set_media_info link_reference relink_reference refetch_media',
-      'add_font clip_height clip_stills clean interpret_media colour_hint import_package move_media delete_reference set_project_colour reset_project_colour set_delivery_view',
+      'export_captions add_font clip_height clip_stills clean interpret_media colour_hint import_package move_media delete_reference set_project_colour reset_project_colour set_delivery_view',
     ].join(' '),
     both: 'fetch_media relink_media import_file',
   },
@@ -270,7 +270,7 @@ export const reviewed = {
   structure: {
     both: 'nest_elements look_at slip_elements separate_audio bake_control cut add_captions',
     person: [
-      'edit_elements set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
+      'edit_elements apply_look set_props write_tsx_nodes set_tsx_attr set_tsx_attrs close_gaps insert_gap separate_compositions',
       'put_composition new_composition set_format set_label add_adjustment add_sound add_camera add_null',
       'link_value set_parent set_speed freeze_frame trim_elements move_elements set_layers',
       'set_track add_track move_track delete_track group_elements ungroup_elements set_group',
@@ -283,7 +283,7 @@ export const reviewed = {
     person: 'set_param set_keyframe move_keyframes paste_keyframes delete_keyframes ease_keyframes apply_take',
   },
   history: {
-    person: 'edit_change review_change restore revert',
+    person: 'edit_change review_change restore revert restore_whole',
   },
   reversal: {
     person: 'undo redo',
@@ -349,7 +349,7 @@ export const prior = {
     'hub_update hub_cover hub_unlist hub_relist hub_delete list_models list_agent_models beta beta_tags',
     'beta_related_tags list_chats get_chat orchestration undo_state feedback_state read_picture list_strings',
     'list_engines list_providers memory usage activity analytics list_prices indexed_folders cloud_render',
-    'cloud_render_delete hub_request_public hub_creator hub_review hub_trust hub_plan doctor pack_folder',
+    'cloud_render_delete hub_request_public hub_creator hub_review hub_trust hub_plan hub_org_give doctor pack_folder',
     'pack_component pack_project_package pack_media create_proxy proxy_settings cloud_sync_status',
     'cloud_projects cloud_renders cloud_render_link hub_users hub_search hub_hot_tags hub_items hub_info',
     'hub_outdated diff changes show list_notes list_features recall_feedback list_examples get_example',

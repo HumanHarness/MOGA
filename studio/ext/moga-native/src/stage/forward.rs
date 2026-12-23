@@ -9,6 +9,7 @@ fn film() -> Stage {
     assert!(session.comp.is_some());
     let mut stage = Stage {
         shown: Some(Loaded {
+            config: false,
             session,
             rate: RateIn { num: 24, den: 1 },
             tracks: true,

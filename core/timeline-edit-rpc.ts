@@ -34,6 +34,14 @@ const KEYS = {
 const point = <D extends string>(description: D) =>
   ({ type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } }, description }) as const;
 
+/** Read by the operations that name it, which compare a composition with `base` (othersSince, ops/history.ts). */
+const own = {
+  type: 'array',
+  items: { type: 'string' },
+  maxItems: 50,
+  description: "Commits of the caller's own changes since base (the version each answered): what they changed is no reason to refuse",
+} as const;
+
 export const editFields = {
   composition: timeFields.composition,
   base: {
@@ -146,6 +154,7 @@ export const timelineEditInputs = {
     properties: {
       composition: timeFields.composition,
       base: editFields.base,
+      own,
       element: { type: 'string', description: 'Element id or name' },
       at: {
         ...timeFields.time,
@@ -245,6 +254,40 @@ export const timelineEditInputs = {
       elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The clips to caption, by id (default: every sound heard)' },
       from: { type: 'string', description: 'A track whose clips to caption, by id' },
       into: { type: 'string', description: 'A track (or group) of captions to make again: its texts are replaced, in the look of its first' },
+      subtitles: {
+        type: 'string',
+        description: 'A subtitle file (.srt, .vtt, .ass, .ssa: media:<id> or its path) whose lines are placed as written, instead of a transcript',
+      },
+      at: {
+        type: 'number',
+        description: "With subtitles and no clips named: the second on the composition's clock its times count from (default 0)",
+      },
+    },
+  },
+  export_captions: {
+    type: 'object',
+    required: ['composition', 'track'],
+    properties: {
+      composition: { type: 'string', description: 'The composition (written in TSX)' },
+      track: { type: 'string', description: 'The captions track, or in a layer composition the group of captions, by id' },
+      format: { type: 'string', enum: ['srt', 'vtt'], description: 'srt (default) or vtt' },
+      out: { type: 'string', description: 'The file to write (default out/<composition>-<track>.<format>)' },
+    },
+  },
+  apply_look: {
+    type: 'object',
+    required: ['composition', 'from'],
+    properties: {
+      composition: { type: 'string', description: 'The composition the source text is in (written in TSX)' },
+      from: { type: 'string', description: 'The text whose look is given' },
+      scope: {
+        type: 'string',
+        enum: ['elements', 'track', 'tracks', 'project'],
+        description: 'elements (named), track (its track or group), tracks (every track of only texts), project (every text; attrs required)',
+      },
+      elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'With scope elements: the texts' },
+      attrs: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Only these attributes (required with scope project)' },
+      dry: { type: 'boolean', description: 'Count only, write nothing' },
     },
   },
   separate_audio: {
@@ -359,6 +402,7 @@ export const timelineEditInputs = {
     properties: {
       composition: editFields.composition,
       base: editFields.base,
+      own,
       elements: editFields.elements,
       at: { type: 'number', minimum: 0, description: 'Composition seconds: the moment changed (the playhead)' },
       move: point('Frame pixels to move by'),
@@ -690,7 +734,23 @@ export type TimelineEditResults = {
   ungroup_elements: { elements: string[] };
   set_group: { group: string };
   freeze_frame: { element: string; start?: number; end?: number; later: string | null };
-  add_captions: { tracks: { track: string; lines: number }[]; start?: number; untranscribed?: string[] };
+  add_captions: {
+    tracks: { track: string; lines: number }[];
+    start?: number;
+    untranscribed?: string[];
+    /** with subtitles: the format read (srt, vtt, ass) */
+    format?: string;
+    /** with subtitles: what of the file was not carried over (an ASS file's look, inline italic or bold, lines skipped) */
+    left_out?: string[];
+  };
+  apply_look: {
+    texts: number;
+    changed: number;
+    compositions: { composition: string; texts: number; changed: number }[];
+    locked?: { composition: string; element: string }[];
+    dry?: true;
+  };
+  export_captions: { out: string; lines: number; skipped?: number };
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };

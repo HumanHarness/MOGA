@@ -478,9 +478,7 @@ impl App {
         }
         r.queue.submit([enc.finish()]);
         // the upload and the draw, done on the GPU
-        r.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| e.to_string())?;
+        moga_gpu::gpu::wait(&r.device, &r.queue, wgpu::PollType::wait_indefinitely())?;
         self.stats.gpu_ms.push(t1.elapsed().as_secs_f64() * 1e3);
         r.window.pre_present_notify();
         r.queue.present(texture);

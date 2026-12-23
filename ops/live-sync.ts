@@ -28,9 +28,10 @@ import { idOf, onMoved } from './projects.ts';
 import { projectE2ee, sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
-import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 import { checkedPath } from './branch-migrate.ts';
-import { onWritten, WRITTEN } from './write-signal.ts';
+import { writes } from './write-signal.ts';
+import type { SharedLooks } from './live-stamps.ts';
 import { putBackKept, restorable } from './live-over.ts';
 import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import { askOffline, GATE_WORDS, unknownOutcome } from './ask-words.ts';
@@ -83,24 +84,7 @@ export function commitOf(from: Origin | undefined): { author: history.Author; op
 /** A room's name: letters, digits, `-` and `_`. */
 export const ROOM = /^[A-Za-z0-9_-]{8,64}$/;
 
-/** How this MOGA hears of the files written in a project: the web version's file system tells every write; on a
- * computer, an operation in any process (the app, the CLI, an agent's MCP server) says it wrote (ops/write-signal.ts),
- * and what this process writes beside a file and renames over it (a conversation as it is saved) is told at once. No
- * folder watcher: live sync finds what anything else wrote (an editor, git) by its files' stamps (ops/live-stamps.ts).
- * Answers how to stop listening. */
-export const writes: { watch: (dir: string, f: (abs: string) => void) => () => void } = {
-  watch(dir, f) {
-    const marker = path.join(path.resolve(dir), WRITTEN);
-    const stop = onWritten(dir, () => f(marker));
-    const root = path.resolve(dir) + path.sep;
-    const heard = (file: string) => path.resolve(file).startsWith(root) && f(path.resolve(file));
-    atomicWrites.add(heard);
-    return () => {
-      stop();
-      atomicWrites.delete(heard);
-    };
-  },
-};
+export { writes } from './write-signal.ts';
 
 /** A conversation is sent whole when its turn ends (sync.md#chats): the agent says whether a turn runs in a project,
  * and pokes live sync when one ends. */
@@ -244,8 +228,17 @@ export function hubMedia(
 
 /** keep: how this host keeps a small file where it outlives the process before the promise resolves (sync.md#reconnect):
  * set where one process is this computer's one copy of a project (`moga serve`, the phone app's engine), never in a
- * browser tab, whose storage the other tabs share. */
-export const host: { on: boolean; media: boolean | 'lazy'; keep?: (file: string, text: string) => Promise<void> } = { on: false, media: true };
+ * browser tab, whose storage the other tabs share. watch: the one watch of an open project (ops/project-watch.ts), where
+ * a program outside MOGA can write its files; without it a copy looks at them itself. */
+export const host: {
+  on: boolean;
+  media: boolean | 'lazy';
+  keep?: (file: string, text: string) => Promise<void>;
+  watch?: (dir: string) => { watch: SharedLooks; leave: () => void };
+} = {
+  on: false,
+  media: true,
+};
 
 /** Who hears that what a file shows changed in a project (by its resolved folder) without the Studio seeing a write: a
  * chat whose reply another device is making, a media file on its way here or to the Hub. The Studio's event streams. */
@@ -359,11 +352,13 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
   let last: Agreed | null = null;
   let offlineSince: number | null = null;
   const project = new Project(dir);
+  const held = holdChats(dir);
   // a viewer keeps nothing agreed (its owner's copy on this computer may share the room): it takes the room whole on
   // joining, and sends nothing (live-copy.ts share)
   const view = viewOf(dir);
   const kept = view ? null : owner.readAgreed(owner.agreedFile(room));
   const keep = view ? undefined : host.keep;
+  const looks = host.watch?.(dir);
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
   const told = new Set<string>();
@@ -379,7 +374,8 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
     connect: (lifetime) => pinging(new WebSocket(view ? `${view.hub.replace(/^http/, 'ws')}/v1/rooms/${room}` : roomUrl(room)), lifetime),
     media: host.media ? hubMedia(room, say, host.media === 'lazy', view?.token, dir) : undefined,
     lock: (fn) => history.exclusiveAfter(dir, fn),
-    holds: holdChats(dir),
+    holds: (rel) => held(rel) || !!looks?.watch.pending(rel),
+    stamps: looks?.watch.stamps,
     device: thisDevice(),
     fp: fingerprint(),
     run: (chat, input, id) => asks.run(dir, chat, input, id),
@@ -429,8 +425,11 @@ function openCopy(dir: string, room: string, release: () => void): LiveSync {
   sync.start();
   present = presenceLink(dir, (list, fresh) => sync.sayPresence(list, fresh));
   const watching = writes.watch(dir, (abs) => sync.noteWrite(abs));
+  const unfollow = looks?.watch.synced(({ files, broken }) => [...files, ...broken].forEach((f) => sync.noteWrite(path.join(dir, f))));
   const unwatch = () => {
     watching();
+    unfollow?.();
+    looks?.leave();
     present?.stop();
     closed = true;
     if (saving) clearTimeout(saving);

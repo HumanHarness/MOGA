@@ -16,7 +16,6 @@ import {
   diffFiles,
   formatFile,
   hasTsxParser,
-  jsonDocument,
   same,
   tsxReady,
   movedAdds,
@@ -27,13 +26,11 @@ import {
   type Moved,
 } from '../core/sync-patch.ts';
 import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
+import { unsound, type HeldWhy } from '../core/unsound.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import './tsx-parse.ts'; // reads compositions' TSX into trees here (core/sync-patch.ts parseFile)
 
-/** TypeScript's and JavaScript's project settings: named .json, written as JSON with comments. */
-const JSONC = /(^|\/)[jt]sconfig(\.[^/]+)?\.json$/;
-/** Why a file is held: it does not parse, or it is empty where it was not. */
-export type HeldWhy = 'parse' | 'empty';
+export type { HeldWhy };
 
 export class TsxFiles {
   /** per file: the tree on disk as sync last had it (read, or written by sync); for another document only while it is
@@ -69,11 +66,9 @@ export class TsxFiles {
   /** Whether the file read is not one to sync as it is: a document that does not parse, an empty TSX file, or any file
    * left with no bytes where sync knew some. */
   private broken(f: string, v: unknown, text: string, known: unknown): HeldWhy | null {
-    if (isTsxPath(f)) return !isTree(v) ? 'parse' : text.trim() ? null : 'empty';
-    // a JSON document's value is its own text only when it does not parse (a JSON string parses to its contents). One
-    // the room has only ever had as text (written by hand with comments), or TypeScript's settings, which allow
-    // comments and trailing commas (JSONC), is text, as any other file
-    if (jsonDocument(f) && v === text && !JSONC.test(f) && (known === undefined || typeof known !== 'string')) return text ? 'parse' : 'empty';
+    const why = unsound(f, v, text);
+    // a JSON document the room has only ever had as text (written by hand with comments) is text, as any other file
+    if (why && (isTsxPath(f) || known === undefined || typeof known !== 'string')) return why;
     return text === '' && typeof known === 'string' && known !== '' ? 'empty' : null;
   }
 

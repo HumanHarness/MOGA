@@ -11,7 +11,9 @@ import * as history from '../ops/history.ts';
 import { commitOf, LiveSync, writes } from '../ops/live-sync.ts';
 import { registry } from '../ops/registry.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
-import { memoryRoom, project, rng, tick } from './live-room.ts';
+import { memoryRoom, project, rng, tick, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const file = 'compositions/main.tsx';
 const source = `export default (

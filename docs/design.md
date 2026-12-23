@@ -85,6 +85,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/speech/`
   - `core/transcript.ts`
   - `ops/transcripts.ts`
+  - `ops/subtitles.ts`
   - `ops/browse-media.ts`
   - `ops/kept-files.ts`
   - `ops/footage-cache.ts`
@@ -124,6 +125,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/history-files.ts`
   - `ops/history-lock.ts`
   - `ops/history-aside.ts`
+  - `ops/history-fields.ts`
+  - `ops/history-whole.ts`
   - `core/atomic-temp.ts`
   - `ops/branch-migrate.ts`
   - `ops/branch-packages.ts`
@@ -185,6 +188,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `core/tsx-refactor.ts`
   - `core/keyframe-merge.ts`
   - `core/tsx-tree.ts`
+  - `core/unsound.ts`
   - `core/node-edits.ts`
   - `core/effect-presets.ts`
   - `core/presets.ts`
@@ -221,6 +225,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/plays.ts`
   - `ops/search-text.ts`
   - `ops/search-index.ts`
+  - `ops/search-said.ts`
   - `core/element-search.ts`
   - `ops/element-search.ts`
   - `ops/search-words.ts`
@@ -299,6 +304,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `runtime/engine-media.ts`
   - `runtime/engine-colours.ts`
   - `runtime/engine-pages.ts`
+  - `runtime/page-document.ts`
+  - `runtime/page-files.ts`
   - `runtime/engine-export.ts`
   - `runtime/engine-worker.ts`
   - `runtime/engine-stage.html`
@@ -352,6 +359,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/sheet.ts`
   - `ops/engine-render.ts`
   - `ops/engine-draw.ts`
+  - `ops/engine-run.ts`
   - `ops/tsx-target.ts`
   - `ops/cef.ts`
   - `ops/engine-history.ts`
@@ -550,8 +558,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `hub/billing-live.ts`
   - `hub/billing-dodo.ts`
   - `hub/billing-pay.ts`
+  - `hub/billing-sold.ts`
   - `hub/org-life.ts`
   - `hub/org-pay.ts`
+  - `hub/org-recovery.ts`
+  - `hub/org-delete.ts`
   - `hub/sub-life.ts`
   - `hub/orgs.ts`
   - `hub/plans.ts`
@@ -625,6 +636,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - `ops/live-sealed.ts`
   - `ops/live-unread.ts`
   - `ops/live-stamps.ts`
+  - `ops/history-names.ts`
+  - `ops/project-watch.ts`
   - `ops/live-options.ts`
   - `ops/live-over.ts`
   - `ops/live-undo.ts`
