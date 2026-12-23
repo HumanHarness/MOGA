@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkTsx as checkOf, parseTsx as treeOf, printTsx as printOf, TsxError } from '../ops/tsx-parse.ts';
-import { printTree, type TsxTree } from '../core/tsx-tree.ts';
+import { printTree, synced, type TsxTree } from '../core/tsx-tree.ts';
 import { oxcParseTsx as parseTsx } from './oxc-tsx-oracle.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -28,7 +28,8 @@ const answer = (read: (text: string) => TsxTree, text: string): Answer => {
 
 function same(text: string, where: string) {
   const want = answer(parseTsx, text);
-  const got = answer(treeOf, text);
+  // what the file says: the oracle does not work out the shared values (test/tsx-shared.test.ts tests those)
+  const got = answer((t) => synced(treeOf(t)), text);
   assert.deepEqual(got, want, where);
   // attributes in the order written: the printer and the Studio's rows follow it
   assert.equal(JSON.stringify(got), JSON.stringify(want), `${where}: in the order written`);
