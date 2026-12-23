@@ -26,6 +26,7 @@ import { BetaPage, beta, betaBuild } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
 import { rpc, server, DEFAULT_SERVER, WEB } from '../api';
+import { ensureEngine } from './engine';
 import { defaultEngine, engineLabel, engines, info, lang, loadProject, saveSettings, scheme, sendKey, replySteps } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { section, settingsOpen, type Section } from './settings-open';
@@ -645,9 +646,15 @@ export function Page(props: { id: Section }) {
               value={address()}
               onChange={address.set}
               onSubmit={() => {
-                server.set(address().trim() || DEFAULT_SERVER);
-                void Storage.setItem('moga.server', server());
-                void loadProject();
+                const typed = address().trim();
+                if (typed) {
+                  server.set(typed);
+                  void Storage.setItem('moga.server', typed);
+                  void loadProject();
+                } else
+                  void Storage.removeItem('moga.server')
+                    .then(ensureEngine)
+                    .then(() => loadProject());
               }}
               label={tr('settings.server_address')}
               placeholder={DEFAULT_SERVER}
