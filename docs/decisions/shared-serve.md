@@ -1,6 +1,6 @@
 # Shared serve: one `moga serve` for every local agent
 
-Status: **being built** (#2410): steps 1 to 3 of [§12](#steps) are, each said there as built; the rest is proposed. The direction was agreed by a person on 2026-12-22: local agents on a device share one `moga serve`,
+Status: **being built** (#2410): steps 1 to 3 and 6a of [§12](#steps) are, each said there as built; the rest is proposed. The direction was agreed by a person on 2026-12-22: local agents on a device share one `moga serve`,
 `moga mcp` stays the command an agent starts and only forwards, and the shared `moga serve` notices a project file
 changed without MOGA. What is still a person's to choose is in [§10](#decisions).
 
@@ -128,7 +128,7 @@ system's notification, and with nothing else to do the app then quits. On a Mac,
 an app, the same holds with the Dock in place of the tray. **Until the serve is nobody's child** (step 3 of
 [§12](#steps)) only the lesser form can be built: the app's process stays and its windows are unloaded, because
 today the serve and the export under it end two seconds after the app does (`cli/moga.ts:141-154`).
-Nothing checks this paragraph: it is a product behaviour, to be tested on the app when built.
+Built as step 6a of [§12](#steps), which says what checks it.
 
 **Leaving.** Options:
 
@@ -748,3 +748,20 @@ Steps 1 and 2 need no shared serve and are worth having by themselves: they are 
 edit" asks, for the serve there is today. Steps 3–5 are the sharing. A `moga mcp` of a version before step 5 goes
 on working in its own process beside a shared serve: its edits are safe under the project's lock, it is refused a
 second place in a room, and its direct edits are seen by the watch like any outside change.
+
+**Step 6a as built** (2026-12-24, #2419): closing the last window.
+
+- **The rule** (`studio/features/last-window.ts`): the serve says what it is used for (`GET /api/serve/work`: agents
+  connected, jobs, projects with unsent changes), the app knows its own exports. A reply, a transcription or a download
+  under way keeps the app as an agent does. It looks every two seconds, and quits once nothing is left. A serve that
+  does not answer for thirty seconds counts as nothing to wait for: its work goes on without the app anyway.
+- **Exports**: the app gives its videos to the serve one after another, so the ones waiting need the app. A window's
+  exports keep its state after it closes (`retainForWork`, `studio/scope.ts`); before, those still waiting were lost
+  with it, whichever window it was.
+- **The tray** (`studio/features/tray.tsx`): the videos left and how far the one being made is, open, stop exporting,
+  quit. Quitting there asks first while videos are left. Opening comes back on the project of the window closed last.
+  Launching MOGA again on Windows or Linux does the same (`singleInstance`), which is the way back on a desktop that
+  shows no tray icon (GNOME). On a Mac the Dock's icon opens a window again.
+- **Checked by** `formal/shared-serve/Tray.tla` (no video lost, no quitting under a window, and it does end; both guards
+  turned off are found), `test/last-window-monkey.test.ts` (that and the person's answers, a silent serve and the Mac)
+  and `studio/test/tray.test.tsx`, `tray-agent.test.tsx` on the app.

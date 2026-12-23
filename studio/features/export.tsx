@@ -6,7 +6,7 @@
 // The dialog's 图片 writes one frame as a picture instead (export_frame, export-frame.tsx), listed with the files.
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
-import { Scroll, Text, View } from 'nsh';
+import { computed, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -20,7 +20,7 @@ import { composition, info, mode, playhead, selection, shownComposition, tabs, t
 import { tabComposition } from './history-list';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
-import { here, perScope, scoped, scopedComputed } from '../scope';
+import { here, retainForWork, scoped, scopedComputed, type Win } from '../scope';
 import { GuideLayer } from './guide';
 import { askPermission, notify } from '../notify';
 import { exportPath } from '../file-url';
@@ -371,12 +371,28 @@ export { EXPORTS, titleOf };
 
 // ---------------------------------------------------------------- the queue
 
-const draining = perScope(() => ({ on: false }));
+/** The windows whose exports are being made: they go on after the window closes (./tray.tsx). */
+const draining = signal<Win[]>([]);
+/** Every video still to be exported, of every window, closed ones too. */
+export const exporting = computed(() =>
+  draining().flatMap((w) =>
+    queue
+      .of(w)()
+      .filter((e) => e.status === 'running' || e.status === 'waiting'),
+  ),
+);
+export const stopExports = () => {
+  for (const w of untracked(draining))
+    w.run(() => {
+      for (const e of queue()) if (e.status === 'running' || e.status === 'waiting') void stop(e);
+    });
+};
 /** Renders the waiting entries one after another (each window its own project's). */
 async function drain() {
   const w = here();
-  if (draining().on) return;
-  draining().on = true;
+  if (untracked(draining).includes(w)) return;
+  draining.update((l) => [...l, w]);
+  const release = retainForWork(w);
   const next = () =>
     queue
       .of(w)()
@@ -388,7 +404,8 @@ async function drain() {
       if (last.status === 'done') finished.push(last);
     }
   } finally {
-    w.run(() => (draining().on = false));
+    draining.update((l) => l.filter((x) => x !== w));
+    release();
   }
   // one notification for the queue, not one per video (a failure has said so on its own)
   if (finished.length)

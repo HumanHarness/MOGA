@@ -41,7 +41,7 @@ import { isSound } from './tab-look';
 import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
 export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
+import { here, perScope, scoped, scopedComputed, scopedLinked, scopeEffect } from '../scope';
 import { layerName } from './labels';
 import { carryNodePick, pickedNode } from './node-pick';
 import { pickedNodes } from './graph-select';
@@ -541,11 +541,12 @@ export const life = scopedComputed<{ start: number; end: number } | null>(() => 
 // ---- saying something about it
 export const writing = scoped<'note' | 'good' | 'bad' | null>(null);
 export const draft = scoped('');
+const sayInput = perScope(() => ({ now: null as { focus(): void; clear?(): void } | null }));
 const reset = () => {
   writing.set(null);
   draft.set('');
   // the toolbar's words are an editor of their own (chips and all): emptied with the draft
-  sayInput?.clear?.();
+  sayInput().now?.clear?.();
 };
 // a half-written comment belongs to the tab it was started in
 scopeEffect(() => {
@@ -719,11 +720,11 @@ export function toggleFocus() {
   if (ts.length) soloTracks.set(isFocused() ? [] : ts);
 }
 /** The selection toolbar's words, given the focus by Enter once something is picked. */
-let sayInput: { focus(): void; clear?(): void } | null = null;
-export const setSayInput = (r: { focus(): void; clear?(): void } | null) => (sayInput = r);
+export const setSayInput = (r: ReturnType<typeof sayInput>['now']) => (sayInput().now = r);
 export function focusSay() {
-  if (!selection() || !sayInput) return false;
-  sayInput.focus();
+  const input = sayInput().now;
+  if (!selection() || !input) return false;
+  input.focus();
   return true;
 }
 /** Comment on what was just picked: the toolbar shows for the pick a turn later, then its words take the focus. */
