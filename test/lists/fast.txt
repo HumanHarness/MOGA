@@ -578,6 +578,7 @@ test/web-handles.test.ts
 test/web-local-copy.test.ts
 test/web-opfs-baked.test.ts
 test/web-resample.test.ts
+test/web-site-frames-monkey.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
 test/windows-monkey.test.ts

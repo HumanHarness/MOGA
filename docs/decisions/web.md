@@ -314,6 +314,11 @@ Space: a 4K frame is 1.3–2.7 MB here, so a minute of 4K at 60 fps is 5–10 GB
 draws (the canvas's device pixels), which is exact for what is shown; export never reads baked frames. The bake
 budget is a share of `storage.estimate()`'s quota, and the oldest baked stretches go first.
 
+The frames of every project of the site are one cache (_changed 2026-12-23_, #2422; `web/src/site-frames.ts`): 15 % of the
+quota, at most 8 GiB, beside each project's own limit. Past it, past the site's budget, or when storage refuses a write,
+the project opened longest ago gives its frames first, and they all go before any media file. A frame used in the last five
+minutes stays, unless a document needs its room. `formal/site-frames` checks the order.
+
 ## 7a. Html elements on the web: HTML-in-Canvas, or a clear refusal
 
 <a id="html-in-canvas"></a>
