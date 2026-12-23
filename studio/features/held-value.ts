@@ -31,7 +31,7 @@ export type Adapter = {
   frame: 'tuned' | { not: string };
   /** What the document has now: letting go at it writes nothing. */
   doc(): unknown;
-  /** The row and the stage show v (the stage once a display frame at most). */
+  /** The row and the stage show v (the stage as the turn ends). */
   draw(v: unknown): void;
   /** The one write; true once written, false when it failed (said). */
   write(v: unknown): Promise<boolean>;
