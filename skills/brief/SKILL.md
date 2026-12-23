@@ -27,7 +27,7 @@ Write the one idea as one sentence: what the viewer should feel, understand or r
 | people or animals that act                                           | character  | characters |
 | music, a beat, narration, sound effects                              | sound-led  | sound      |
 
-A website to promote is `/site-promo`; a reference video to remake is `/fork`.
+A reference video to remake is `/fork`.
 
 ## 3. Defaults when nothing is said
 

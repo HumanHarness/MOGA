@@ -311,15 +311,15 @@
       "id": "library-codebase",
       "panel": "library",
       "en": {
-        "title": "Link a codebase or site",
-        "what": "Link a repository or website the film is about, so the agent tells its story with its own words."
+        "title": "Link a codebase",
+        "what": "Link a repository the film is about, so the agent tells its story with its own words."
       },
       "zh": {
-        "title": "关联代码库或网站",
-        "what": "关联片子要讲的代码库或网站，让 Agent 用它自己的内容来讲。"
+        "title": "关联代码库",
+        "what": "关联片子要讲的代码库，让 Agent 用它自己的内容来讲。"
       },
       "controls": ["codebase-path", "codebase-link"],
-      "keywords": ["GitHub", "网站", "repository"]
+      "keywords": ["GitHub", "repository"]
     },
     {
       "id": "market-browse",
@@ -14247,8 +14247,8 @@
       "panel": "library",
       "kind": "TextField",
       "label": {
-        "en": "Codebase or website",
-        "zh": "代码库或网站"
+        "en": "Codebase",
+        "zh": "代码库"
       },
       "file": "studio/features/assets.tsx",
       "features": ["library-codebase"]

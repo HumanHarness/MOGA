@@ -6,7 +6,7 @@
 import { fileURLToPath } from 'node:url';
 import { LABELS } from '../../core/labels.ts';
 import { flat, OUTSIDE, pick, type Operation, type Scope } from './catalogue.ts';
-import { SITES } from './fixture.ts';
+import { SITES, siteOf } from './fixture.ts';
 
 const COMPOSITIONS = (s: Scope) => Object.keys(s.docs);
 /** The media set_media_info describes: pictures, videos and sounds (not colour looks or scripts). */
@@ -217,21 +217,19 @@ export const QUIET: Operation[] = [
     category: 'token',
     name: 'site',
     enabled: (s) => s.library.sites.length > 0,
-    // a kept site let go: its colours leave the tokens, so a frame's key changes (a key holds every token), and the
-    // film's colours that name it are no longer there
-    make: (s, _, r) => ({ op: 'delete_site', input: { name: pick(r, s.library.sites) } }),
+    // a kept site taken away by hand: its colours leave the tokens, so a frame's key changes (a key holds every
+    // token), and the film's colours that name it are no longer there
+    make: (s, _, r) => ({ op: OUTSIDE, input: { from: `sites/${pick(r, s.library.sites)}/site.json`, to: null } }),
   },
   {
     category: 'token',
     name: 'site-again',
-    enabled: (s) => Object.keys(SITES).some((n) => !s.library.sites.includes(n)),
-    // a kept site put back by hand, as a sync or a copy from another project brings it
-    make: (s, _, r) => {
-      const name = pick(
-        r,
-        Object.keys(SITES).filter((n) => !s.library.sites.includes(n)),
-      );
-      return { op: OUTSIDE, input: { write: `sites/${name}/site.json`, data: Buffer.from(JSON.stringify(SITES[name])).toString('base64') } };
+    enabled: () => true,
+    // a kept site put back, or its colours changed, as a sync or a copy from another project brings it
+    make: (_, __, r) => {
+      const name = pick(r, Object.keys(SITES));
+      const site = siteOf(name, pick(r, ['#c62828', '#1565c0', '#2e7d32']));
+      return { op: OUTSIDE, input: { write: `sites/${name}/site.json`, data: Buffer.from(JSON.stringify(site)).toString('base64') } };
     },
   },
 ];

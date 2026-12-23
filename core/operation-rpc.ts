@@ -31,7 +31,6 @@ import type {
   Media,
   MediaState,
   Reference,
-  Site,
   TemplateSummary,
 } from './library.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
@@ -278,14 +277,6 @@ export const rpcInputs = {
     },
   },
   list_templates: empty,
-  add_site: {
-    type: 'object',
-    required: ['url'],
-    properties: {
-      url: { type: 'string', description: 'http or https address' },
-      name: { type: 'string', description: 'What @ calls it (default: its host)' },
-    },
-  },
   link_codebase: {
     type: 'object',
     properties: {
@@ -295,7 +286,6 @@ export const rpcInputs = {
     },
   },
   list_codebases: empty,
-  list_sites: empty,
   source_uses: {
     type: 'object',
     required: ['path'],
@@ -510,9 +500,7 @@ export type RpcResults = CurvePresetResults &
     }[];
     list_templates: TemplateSummary[];
     link_codebase: CodebaseSummary;
-    add_site: Site;
     list_codebases: CodebaseSummary[];
-    list_sites: Site[];
     list_media: Media[];
     list_references: (Reference & { good: string[]; bad: string[] })[];
     list_projects: (ProjectEntry & { working?: boolean })[];
@@ -535,7 +523,6 @@ type Inputs = {
           | 'import_file'
           | 'relink_media'
           | 'link_codebase'
-          | 'add_site'
           | 'apply_take'
           | 'set_param'
           | 'restore'

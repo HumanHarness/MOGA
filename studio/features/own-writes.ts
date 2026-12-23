@@ -7,9 +7,9 @@ import { base, rpc, rpcAt, stillInProject } from '../api';
 import { here, perScope, retainForSave, type Win } from '../scope';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
 
-/** The operations that take `base`. Those below read `own`: what they change is named by element and worked out from what
- * was drawn under the hand. A keyframe is named by its time, which an own move changed, and a clip's move is not yet
- * compared without the window's own (#2457). */
+/** The operations that take `base`. Those below read `own`: what they change is named by element. A keyframe is named by
+ * its time, which an own move changed. A clip's move is by an amount from where the rows had it, so it names as its own
+ * only the moves of that clip it goes on from (held-timing.ts aheadOf, #2457). */
 type Based =
   | 'transform_elements'
   | 'trim_elements'

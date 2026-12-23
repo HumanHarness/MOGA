@@ -4,7 +4,6 @@ const at = (project: string, op: string) => `http://127.0.0.1:8790/p/${project}/
 const listing = { body: { ok: true, result: { items: [], folders: [], counts: {}, tags: [], folder: '' } } };
 
 for (const [op, input, result, pending, done] of [
-  ['add_site', { url: 'https://fixture.invalid' }, { title: 'Badge design', name: 'design' }, 'Opening', 'Added the website Badge design'],
   ['link_codebase', { url: 'ssh://fixture.invalid/cards' }, { name: 'cards', files: 3 }, 'Cloning', 'Linked the codebase cards (3 files)'],
   ['link_codebase', { path: '/missing/folder' }, null, '', 'E-1234'],
 ] as const)
@@ -35,3 +34,19 @@ for (const [op, input, result, pending, done] of [
     expect(app.shows(field)).toBe(!result);
     expect(app.shows('text:other: /other/draft true quiet clear')).toBe(true);
   });
+
+test('a web page that is no repository is refused, and nothing is asked of the server', async () => {
+  const app = await open('./link-sources-entry.tsx', {
+    width: 1000,
+    height: 750,
+    locale: 'en',
+    network: { ['POST ' + at('author', 'browse')]: listing, ['POST ' + at('other', 'browse')]: listing },
+  });
+  const field = 'id:codebase-path';
+  await app.waitFor(field);
+  await app.type(field, 'https://fixture.invalid');
+  await app.press('id:codebase-link');
+  await app.waitUntil(() => app.texts().some((s) => s.startsWith('https://fixture.invalid is a web page')));
+  expect(app.requests().some((r) => r.url === at('author', 'link_codebase'))).toBe(false);
+  expect(app.shows(field)).toBe(true);
+});
