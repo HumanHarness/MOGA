@@ -25,7 +25,7 @@ export type Operation = {
   destructive?: boolean;
   /** Calling it again with the same input changes nothing more (MCP idempotentHint; read-only operations always are). */
   idempotent?: boolean;
-  /** Reaches a service on the internet (MCP openWorldHint): MOGA Hub, a website, a Git remote. */
+  /** Reaches a service on the internet (MCP openWorldHint): MOGA Hub, a package's web address. */
   openWorld?: boolean;
   /** Writes the history itself (restore and snapshot are not wrapped in a commit of their own). */
   keepsHistory?: boolean;
