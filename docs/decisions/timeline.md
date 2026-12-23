@@ -1222,7 +1222,8 @@ own handles (spatial tangents, [§7.18](#interpolation)), which come with the wg
 - **TLC (interaction level).** `formal/timeline-held/` (`pnpm verify:timeline-held`) extends `Held.tla` with gestures
   over several elements, the `base` check and remote edits and agent edits during a hold: `OneWritePerRelease`,
   `NoFlashBack`, `Settles`, and `NoSilentOverwrite` (a write never replaces a value another copy set after `base` among those it
-  read), each with a config that takes its guard out and must fail. `formal/timeline-drop/`: an import and its add as
+  read), and `NoLostHold` (rows read again while a hand holds never end the hold; its next move takes what they
+  have as `base`, `DropOnRead` drops it instead), each with a config that takes its guard out and must fail. `formal/timeline-drop/`: an import and its add as
   one action, with cancel, failure, a project switched mid-import and undo (the media stays, the element goes).
 - **Studio tests.** Each interaction of [§7](#interactions) in `studio/test/`, web target, light and dark.
 - **Reference.** The clickable [prototype](https://claude.ai/artifact/98g6NsWdBCHm88Y7UboKMj) shows the layouts,
