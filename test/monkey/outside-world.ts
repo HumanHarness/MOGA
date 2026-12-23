@@ -1,9 +1,7 @@
 // What the monkey's project points at outside itself (test/monkey/elsewhere-ops.ts): a real video at one of two places
-// on disk, made with ffmpeg (ffprobe reads it when it is linked), and a web page served from this process whose ink
-// colour is the address's ?ink=, for add_site.
+// on disk, made with ffmpeg (ffprobe reads it when it is linked).
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -37,21 +35,4 @@ export function linkedVideos(): { dir: string; linked: string[]; videos: string[
   const videos = [make('testsrc', linked[0]!), make('smptebars', path.join(dir, 'other.mp4'))];
   fs.rmSync(path.join(dir, 'other.mp4'));
   return { dir, linked, videos };
-}
-
-/** A page of a few colours, its ink the address's ?ink= (a hex colour without #). */
-export async function sitePage(): Promise<{ url: string; close: () => void }> {
-  const server = http.createServer((req, res) => {
-    const ink = /^[0-9a-f]{6}$/.exec(new URL(req.url ?? '/', 'http://x').searchParams.get('ink') ?? '')?.[0] ?? '000000';
-    res.setHeader('content-type', 'text/html; charset=utf-8');
-    res.end(`<!doctype html><html><head><title>Shop</title><style>
-:root { --ink: #${ink}; --paper: #fafafa; }
-@media (prefers-color-scheme: dark) { :root { --paper: #121212; } }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 16px sans-serif; }
-h1 { margin: 40px; } button { margin: 0 40px; border-radius: 12px; background: var(--ink); color: var(--paper); }
-</style></head><body><h1>Fresh every day</h1><button>Order now</button></body></html>`);
-  });
-  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
-  server.unref();
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, close: () => server.close() };
 }

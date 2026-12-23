@@ -144,10 +144,9 @@ features:
     controls: [new-composition, format-kind]
   - id: library-codebase
     panel: library
-    en: { title: 'Link a codebase or site', what: 'Link a repository or website the film is about, so the agent tells its story with its own words.' }
-    zh: { title: '关联代码库或网站', what: '关联片子要讲的代码库或网站，让 Agent 用它自己的内容来讲。' }
+    en: { title: 'Link a codebase', what: 'Link the source folder the film is about, so the agent tells its story with its own words.' }
+    zh: { title: '关联代码库', what: '关联片子要讲的源码文件夹，让 Agent 用它自己的内容来讲。' }
     controls: [codebase-path, codebase-link]
-    keywords: [GitHub, 网站, repository]
 
   - id: market-browse
     panel: market
@@ -370,10 +369,24 @@ features:
     en:
       {
         title: 'Search MOGA',
-        what: 'Search everything in the project and MOGA (⌘K), and find effects to add to a layer or a sound, a sound effect heard before it is added.',
+        what: 'Search everything in the project and MOGA (⌘K), the moments where words are said with where they are heard, and find effects to add to a layer or a sound, a sound effect heard before it is added.',
       }
-    zh: { title: '全局搜索', what: '搜索工程和 MOGA 里的一切（⌘K），也能找效果加到图层或声音上，声音效果可以先试听原声和加效果。' }
-    controls: [palette-input, palette-effect-target-*, palette-play-original-*, palette-play-effect-*]
+    zh:
+      {
+        title: '全局搜索',
+        what: '搜索工程和 MOGA 里的一切（⌘K），按说的话找到对应时刻和在哪里听到，也能找效果加到图层或声音上，声音效果可以先试听原声和加效果。',
+      }
+    controls:
+      [
+        palette-input,
+        palette-said-heard-*-*,
+        palette-said-unused,
+        palette-said-unchecked,
+        palette-said-subtitle,
+        palette-effect-target-*,
+        palette-play-original-*,
+        palette-play-effect-*,
+      ]
   - id: settings
     en: { title: 'Settings', what: 'Language, the default agent, notifications, the zoom of the interface, the onboarding again.' }
     zh: { title: '设置', what: '语言、默认 Agent、系统通知、界面缩放，重新看新手引导。' }
@@ -413,6 +426,15 @@ features:
         project-colour-delivery,
       ]
     keywords: [OCIO, ACES, 色彩空间, 交付视图]
+  - id: notices
+    en:
+      {
+        title: 'Notices and errors',
+        what: 'Read what MOGA says at the bottom of the window, close it, and for an error copy it or download the log to report it.',
+      }
+    zh: { title: '提示和报错', what: '看窗口底部的提示，看完关掉；报错可以复制内容，或者下载日志用来反馈。' }
+    controls: [notice-close, error-notice-copy, error-notice-download, error-notice-close]
+    keywords: [notification, toast, 通知, 弹窗, 日志]
   - id: org-payment
     en:
       {

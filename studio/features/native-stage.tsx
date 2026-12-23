@@ -99,6 +99,8 @@ type Msg = {
   /** a reference video, drawn as a composition of its own (/api/engine-source?reference=) */
   reference?: string;
   held?: boolean;
+  /** the video a proxy was made of (`proxy-ready`) */
+  src?: string;
   t?: number;
   to?: number;
   request?: number;
@@ -269,6 +271,11 @@ export function EngineView(props: {
       follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
       followIds.set(follow.map((p) => p.layer));
       return sayFollowed();
+    }
+    // the clips open now move to the proxy just made, or to the one chosen
+    if (m.type === 'proxy-ready' || m.type === 'proxy-settings') {
+      await ask({ op: 'proxies', ...(m.src ? { src: m.src } : {}) });
+      return;
     }
     if (!meta) return;
     const { width, height } = meta;

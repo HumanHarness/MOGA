@@ -176,6 +176,8 @@ struct Loaded {
     rate: RateIn,
     /// its videos are on tracks (`<Video track>`): it plays in real time unless the Studio says otherwise
     tracks: bool,
+    /// its project has a colour configuration
+    config: bool,
 }
 
 /// Whether a composition's videos are on tracks: the converter writes `track` on every video of a track composition
@@ -200,8 +202,10 @@ impl Compiled {
                 // a frame not decoded in time is skipped, the one before held
                 .pace(moga_gpu::media::Pace::Live),
         );
+        let mut config = false;
         if let Some(media) = &mut session.painter.media {
             media.set_real_time(real_time.unwrap_or(tracks));
+            config = media.has_colour_config();
         }
         moga_gpu::fonts::add_used(&mut session.painter, &self.faces, &self.comp.chars())?;
         session.painter.working = self.working;
@@ -214,6 +218,7 @@ impl Compiled {
             session,
             rate,
             tracks,
+            config,
         })
     }
 }
@@ -479,6 +484,9 @@ fn baked_store(origin: &str) -> Arc<dyn Store> {
 
 impl Store for Baked {
     fn get(&self, name: &str) -> Option<Vec<u8>> {
+        self.limited(name, 64 << 20)
+    }
+    fn limited(&self, name: &str, max: u64) -> Option<Vec<u8>> {
         let mut answer = ureq::get(format!("{}/baked/engine/{name}", self.origin))
             .config()
             .timeout_global(Some(self.timeout))
@@ -488,7 +496,7 @@ impl Store for Baked {
         answer
             .body_mut()
             .with_config()
-            .limit(64 << 20)
+            .limit(max.min(64 << 20))
             .read_to_vec()
             .ok()
     }
@@ -822,6 +830,7 @@ impl Shelf {
         }
         if let Some(frames) = &mut self.frames {
             frames.give_way();
+            frames.give_back_reads();
         }
         ledger.used() < before
     }
@@ -1731,6 +1740,12 @@ impl GpuRenderer for Stage {
                 }
             }
         }
+        // a clip read through the project's colour configuration may come first in the middle of a play
+        if self.shown.as_ref().is_some_and(|s| s.config)
+            && let Some((_, gpu)) = &self.gpu
+        {
+            gpu.expect_colour_config();
+        }
         // when this frame reaches the screen (#2225): the film shown is the one due then, and the sound is told where
         // the film is then. Where NSH cannot tell, it is shown once drawn.
         let (shown_at, clock) =
@@ -1824,6 +1839,9 @@ impl GpuRenderer for Stage {
                     || match prims {
                         Some(prims) => {
                             gpu.draw(prims, frame.target());
+                            if let Some(why) = gpu.refused_frame() {
+                                log::error!("moga-stage: {why}");
+                            }
                             true
                         }
                         None => shelf.frames.as_mut().is_some_and(|cache| {
@@ -1877,6 +1895,13 @@ impl GpuRenderer for Stage {
             self.disk
                 .attach(cache, || baked_store(&self.origin), &self.stamp);
         }
+        let place = place_of(film, (width, height), self.placed, self.seen_n);
+        if let Some(waker) = self.waker.clone() {
+            let paused = (!self.playback.playing()).then(|| cache.place_key(place));
+            cache.pause_reads(paused, move || waker.wake());
+        }
+        cache.verify_writes();
+        cache.playhead(film, (film + (fps * PREROLL).ceil() as i64).min(ends - 1));
         // read before anything is tried: what grows after it is seen by the ticker
         let budget = moga_gpu::memory::Ledger::shared().budget();
         // the frame drawn found no room to be kept
@@ -1884,7 +1909,7 @@ impl GpuRenderer for Stage {
         gpu.layer_shed().give_back();
         cache.give_way();
         cache.tend(gpu);
-        let place = place_of(film, (width, height), self.placed, self.seen_n);
+        let redraw = Instant::now();
         let prims = if cache.show_place(gpu, place, frame.target()) {
             None
         } else {
@@ -1921,9 +1946,13 @@ impl GpuRenderer for Stage {
                     && painted_whole(&session.painter, &prims)
                     && prims.outside.is_empty();
                 let key = key.unwrap_or_default();
+                // what it costs decides whether it is worth a file
+                if self.playback.playing() && whole {
+                    cache.time_redraw(redraw);
+                }
                 cache.draw(gpu, key, Some(place), &prims, whole, frame.target());
                 if let Some(why) = gpu.refused_frame() {
-                    // too much for one of the GPU's tables: nothing was drawn or kept, and the stage says why; it is
+                    // too much for one of the GPU's tables, or refused by the device: nothing was kept, and the stage says why; it is
                     // not a frame that found no room, so the fill does not wait for memory
                     events.push(("error", json!({ "message": why })));
                 } else {
@@ -1954,9 +1983,17 @@ impl GpuRenderer for Stage {
         {
             session.painter.follow_clips(&sampled);
         }
-        if prims.is_some()
-            && !self.playback.playing()
+        // at rest, clips whose proxy came move to it, whatever drew the frame
+        if let Some(media) = &mut session.painter.media {
+            if self.playback.playing() {
+                media.play();
+            } else if media.rest(prims.is_some()) {
+                gpu.let_go_of_pictures();
+            }
+        }
+        if !self.playback.playing()
             && let (Some(media), Some(waker)) = (&session.painter.media, &self.waker)
+            && (prims.is_some() || media.moving())
         {
             let waker = waker.clone();
             media.redraw_when_ready(move || waker.wake());
@@ -1974,6 +2011,7 @@ impl GpuRenderer for Stage {
             let paused = (!self.playback.playing()).then(|| cache.place_key(place));
             for f in self.paused_read.window(paused, film, fps, ends) {
                 cache.want(
+                    gpu,
                     place_of(f, (width, height), self.placed, self.seen_n),
                     (width, height, format),
                 );
@@ -2014,6 +2052,13 @@ impl GpuRenderer for Stage {
         }
         // resting, the frames of the heavy seconds nearest the playhead are filled into the cache, one a draw
         let resting = !self.playback.playing() && self.request.is_none();
+        if resting
+            && let Some(cache) = &mut shelf.frames
+            && let Some(wait) = cache.maintain(gpu)
+            && let Some(ticker) = &self.ticker
+        {
+            ticker.at(Instant::now() + wait);
+        }
         if self.filled_up && self.ticker.as_ref().is_some_and(|t| !t.full()) {
             self.filled_up = false;
             self.fill_failures = 0;
@@ -2031,12 +2076,9 @@ impl GpuRenderer for Stage {
             self.rested = None;
         }
         if !self.playback.playing() && shelf.frames.as_ref().is_some_and(FrameCache::reading_back) {
-            // The next tend takes in disk hits before we choose a missing frame to fill.
+            // The reader wakes the view after posting its result.
             if resting {
                 self.rested.get_or_insert(begun);
-            }
-            if let Some(ticker) = &self.ticker {
-                ticker.at(Instant::now() + Duration::from_millis(30));
             }
         } else if resting
             && self.fill_failures < FILL_TRIES
@@ -2049,8 +2091,10 @@ impl GpuRenderer for Stage {
             let held =
                 |c: &FrameCache, f: i64| c.holds_place(place_of(f, (width, height), placed, seen));
             let rested = *self.rested.get_or_insert(begun);
-            // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back
-            let next = held(cache, film)
+            // only once the frame shown is kept: else each fill moved the clips away from it, and its next draw back;
+            // and once no clip is moving to another file, which wakes the draw through the same arrivals as a fill's
+            let moving = (session.painter.media.as_ref()).is_some_and(|m| m.moving());
+            let next = (!moving && held(cache, film))
                 .then(|| self.heavy.to_fill(film, fps, ends, |f| held(cache, f)))
                 .flatten();
             if let Some(f) = next {
@@ -2223,6 +2267,7 @@ mod tests {
         );
         let handed = std::rc::Rc::downgrade(&session.handed);
         stage.shown = Some(Loaded {
+            config: false,
             session,
             rate: RateIn { num: 30, den: 1 },
             tracks: false,
@@ -2305,6 +2350,250 @@ mod tests {
         peer.join().unwrap().unwrap();
     }
 
+    /// Rests a paused `size` view for `time` with room for its frame but not for the copy that writes it, drawing
+    /// only when the view is woken, by its own ticker too. Answers the draws, and the writes once the room is back.
+    fn rest_short_of_memory(size: (u32, u32), time: Duration) -> (usize, u64) {
+        use moga_gpu::memory::{Class, Ledger};
+        #[derive(Default)]
+        struct Empty;
+        impl Store for Empty {
+            fn get(&self, _: &str) -> Option<Vec<u8>> {
+                None
+            }
+            fn put(&self, _: &str, _: &[u8]) -> bool {
+                true
+            }
+        }
+        let (_, device, queue) =
+            pollster::block_on(moga_gpu::gpu::device(&wgpu::Instance::default(), None)).unwrap();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let gpu =
+            pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)).unwrap();
+        let raw = u64::from(size.0) * u64::from(size.1) * 4;
+        // a read takes three frames' room, a write five and more
+        let ledger = Arc::new(Ledger::new(raw * 16));
+        let (tx, rx) = channel();
+        let mut stage = Stage::new();
+        stage.mute = true;
+        stage.prepare(
+            &GpuContext::new(&device, &queue).with_waker(GpuWaker::new(move || {
+                let _ = tx.send(());
+            })),
+        );
+        let mut session = Session::new(false);
+        session.comp = format::compile(&format!(
+            r##"export default <Composition id="film" width={{{}}} height={{{}}} fps={{30}} duration={{1}}><Rect id="a" w={{8}} h={{4}} fill="#ffffff"/></Composition>;"##,
+            size.0, size.1
+        ))
+        .comp;
+        assert!(session.comp.is_some());
+        stage.shown = Some(Loaded {
+            config: false,
+            session,
+            rate: RateIn { num: 30, den: 1 },
+            tracks: true,
+        });
+        open(&stage.shelf).frames = Some(FrameCache::new(ledger.clone()));
+        stage.edited();
+        open(&stage.shelf)
+            .frames
+            .as_mut()
+            .unwrap()
+            .keep_on_disk(Arc::new(Empty), "short");
+        let view = gpu.target(size.0, size.1).create_view(&Default::default());
+        stage.gpu = Some((format, gpu));
+        let until = |stage: &mut Stage, end: Instant| {
+            let mut draws = 0;
+            loop {
+                let mut encoder = device.create_command_encoder(&Default::default());
+                let mut events = vec![];
+                stage.render(&mut GpuFrame::new(nsh_gpu::GpuFrameParts::new(
+                    &device,
+                    &queue,
+                    &view,
+                    format,
+                    size,
+                    1.,
+                    Duration::ZERO,
+                    &mut encoder,
+                    &mut events,
+                )));
+                queue.submit([encoder.finish()]);
+                assert!(!events.iter().any(|e| e.name.as_ref() == "error"));
+                draws += 1;
+                // the display draws a woken view once a frame
+                std::thread::sleep(Duration::from_millis(16));
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() || rx.recv_timeout(left).is_err() {
+                    return draws;
+                }
+                while rx.try_recv().is_ok() {}
+            }
+        };
+        let block = ledger.charge(Class::Now, raw * 12);
+        let draws = until(&mut stage, Instant::now() + time);
+        let stats = open(&stage.shelf).frames.as_ref().unwrap().stats();
+        assert_eq!((stats.frames, stats.disk.written), (1, 0), "{stats:?}");
+        assert_eq!(stats.disk.deferred, 1, "{stats:?}");
+        drop(block);
+        until(&mut stage, Instant::now() + Duration::from_secs(2));
+        let stats = open(&stage.shelf).frames.as_ref().unwrap().stats().disk;
+        assert_eq!(stats.deferred, 0);
+        drop(stage);
+        assert_eq!(ledger.used(), 0);
+        (draws, stats.written)
+    }
+
+    #[test]
+    fn a_paused_view_short_of_memory_rests() {
+        let (draws, written) = rest_short_of_memory((64, 32), Duration::from_secs(2));
+        // a few to take in the reads that missed, then none: one a tick would be about 60
+        assert!(draws < 24, "{draws} draws in two seconds");
+        assert_eq!(written, 1);
+    }
+
+    #[test]
+    fn paused_read_resumes_after_pressure_without_another_request() {
+        use moga_gpu::memory::{Class, Ledger};
+        struct Saved;
+        impl Store for Saved {
+            fn get(&self, name: &str) -> Option<Vec<u8>> {
+                Some(moga_gpu::baked::encode(name, &[255; 512], 16))
+            }
+            fn put(&self, _: &str, _: &[u8]) -> bool {
+                false
+            }
+        }
+        let (_, device, queue) =
+            pollster::block_on(moga_gpu::gpu::device(&wgpu::Instance::default(), None)).unwrap();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let gpu =
+            pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)).unwrap();
+        let ledger = Arc::new(Ledger::new(1 << 20));
+        let mut cache = FrameCache::new(ledger.clone());
+        cache.keep_on_disk(Arc::new(Saved), "paused");
+        let mut read = PausedRead::default();
+        let place = Place { film: 0, at: 7 };
+        cache.playhead(0, 0);
+        let mut pressure = ledger.charge(Class::Now, ledger.budget() - 512);
+        let paused = Some(cache.place_key(place));
+        let (tx, rx) = channel();
+        let waker = GpuWaker::new(move || {
+            let _ = tx.send(());
+        });
+        cache.pause_reads(paused, move || waker.wake());
+        for film in read.window(paused, 0, 30., 1) {
+            assert_eq!(film, 0);
+            cache.want(&gpu, place, (16, 8, format));
+        }
+        assert!(read.window(paused, 0, 30., 1).is_empty());
+        assert!(!cache.reading_back());
+        for _ in 0..4 {
+            assert!(rx.try_recv().is_err());
+            drop(pressure);
+            rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            pressure = ledger.charge(Class::Now, ledger.budget() - 512);
+            cache.tend(&gpu);
+            assert!(!cache.reading_back());
+            assert_eq!(cache.stats().disk.pending_reads, 1);
+        }
+        drop(pressure);
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        cache.tend(&gpu);
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        cache.tend(&gpu);
+        assert_eq!(cache.stats().disk.uploaded, 1);
+        assert!(rx.try_recv().is_err());
+        assert!(
+            cache.holds_place(place),
+            "paused read lost after Now returned"
+        );
+        drop(cache);
+        assert_eq!(ledger.used(), 0);
+        // Render only in response to NSH notifications. No display ticks or
+        // idle-fill timer can rescue a lost read in this paused view.
+        let (tx, rx) = channel();
+        let mut stage = Stage::new();
+        stage.mute = true;
+        stage.prepare(
+            &GpuContext::new(&device, &queue).with_waker(GpuWaker::new(move || {
+                let _ = tx.send(());
+            })),
+        );
+        stage.ticker = None;
+        let mut session = Session::new(false);
+        session.comp=format::compile(r##"export default <Composition id="film" width={16} height={8} fps={30} duration={1}><Rect id="a" w={8} h={4} fill="#ffffff"/></Composition>;"##).comp;
+        assert!(session.comp.is_some());
+        stage.shown = Some(Loaded {
+            config: false,
+            session,
+            rate: RateIn { num: 30, den: 1 },
+            tracks: true,
+        });
+        open(&stage.shelf).frames = Some(FrameCache::new(ledger.clone()));
+        stage.edited();
+        open(&stage.shelf)
+            .frames
+            .as_mut()
+            .unwrap()
+            .keep_on_disk(Arc::new(Saved), "paused");
+        let view = gpu.target(16, 8).create_view(&Default::default());
+        stage.gpu = Some((format, gpu));
+        let render = |stage: &mut Stage| {
+            assert!(!stage.animating());
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let mut events = vec![];
+            stage.render(&mut GpuFrame::new(nsh_gpu::GpuFrameParts::new(
+                &device,
+                &queue,
+                &view,
+                format,
+                (16, 8),
+                1.,
+                Duration::ZERO,
+                &mut encoder,
+                &mut events,
+            )));
+            queue.submit([encoder.finish()]);
+            assert!(!events.iter().any(|e| e.name.as_ref() == "error"));
+        };
+        let block = ledger.charge(Class::Now, ledger.budget() - 512);
+        render(&mut stage);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(
+            open(&stage.shelf)
+                .frames
+                .as_ref()
+                .unwrap()
+                .stats()
+                .disk
+                .pending_reads,
+            16
+        );
+        drop(block);
+        for _ in 0..20 {
+            rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            render(&mut stage);
+            if open(&stage.shelf)
+                .frames
+                .as_ref()
+                .unwrap()
+                .stats()
+                .disk
+                .pending_reads
+                == 0
+            {
+                break;
+            }
+        }
+        let stats = open(&stage.shelf).frames.as_ref().unwrap().stats().disk;
+        assert_eq!(stats.pending_reads, 0);
+        assert_eq!(stats.read, 16);
+        assert!(stats.uploaded >= 15);
+        drop(stage);
+        assert_eq!(ledger.used(), 0);
+    }
+
     #[test]
     fn paused_reads_stop_at_the_end_and_do_not_repeat_on_a_wake() {
         let mut read = PausedRead::default();
@@ -2336,6 +2625,7 @@ mod tests {
         let mut session = Session::new(false);
         session.comp = format::compile(r#"export default <Composition id="film" width={40} height={40} fps={30} duration={8}/>;"#).comp;
         stage.shown = Some(Loaded {
+            config: false,
             session,
             rate: RateIn { num: 30, den: 1 },
             tracks: true,
@@ -2357,6 +2647,7 @@ mod tests {
             )
             .comp;
             stage.shown = Some(Loaded {
+                config: false,
                 session,
                 rate: RateIn { num: 30, den: 1 },
                 tracks: true,
@@ -2416,6 +2707,7 @@ mod tests {
             session.comp = format::compile(r#"export default (<Composition id="c" width={40} height={40} fps={30} duration={80}></Composition>);"#).comp;
             let held = std::rc::Rc::downgrade(&session.handed);
             stage.shown = Some(Loaded {
+                config: false,
                 session,
                 rate: RateIn { num: 30, den: 1 },
                 tracks: false,

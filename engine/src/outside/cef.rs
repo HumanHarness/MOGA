@@ -39,6 +39,7 @@ use objc2_metal::{
     MTLTextureUsage,
 };
 
+use super::leftovers;
 use super::{Got, Mode, OutsideRenderer, Request};
 
 /// CSS pixels under the page that hold the frame marker.
@@ -334,15 +335,11 @@ fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
         b.get_or_insert_with(|| StdRc::new(Blit::new(&want.device)))
             .clone()
     });
-    let origin_buf = {
-        use wgpu::util::DeviceExt;
-        want.device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: None,
-                contents: bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
-                usage: wgpu::BufferUsages::UNIFORM,
-            })
-    };
+    let origin_buf = crate::gpu::uniform(
+        &want.device,
+        &want.queue,
+        bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
+    );
     let view = src.create_view(&Default::default());
     let group = want.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
@@ -383,10 +380,13 @@ fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
     }
     // waited on only when the queue took it (wgpu 31: no index otherwise)
     if let Some(idx) = want.queue.submit([enc.finish()]) {
-        let _ = want.device.poll(wgpu::PollType::Wait {
-            submission_index: Some(idx),
-            timeout: None,
-        });
+        let _ = crate::gpu::poll(
+            &want.device,
+            wgpu::PollType::Wait {
+                submission_index: Some(idx),
+                timeout: None,
+            },
+        );
     }
 }
 
@@ -798,11 +798,6 @@ pub struct Cef {
     frames: u64,
 }
 
-/// CEF's own cache for this process: removed when CEF shuts down, or by a page server leaving without that.
-pub fn cache_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("moga-cef-{}", std::process::id()))
-}
-
 /// The job [`end_children_with_this_process`] made, as its raw handle: [`end_children`] ends the processes in it.
 #[cfg(windows)]
 static JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -905,7 +900,12 @@ impl Cef {
         #[cfg(windows)]
         end_children_with_this_process();
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let cache = cache_dir();
+        let temp = std::env::temp_dir();
+        let cache = temp.join(format!("{}{}", leftovers::CACHE, std::process::id()));
+        // one left by an earlier process that had this id
+        let _ = std::fs::remove_dir_all(&cache);
+        // sched: upkeep (a few small folders deleted; without a thread for it the next start does it)
+        let _ = crate::parallel::spawn("moga-cef-sweep".into(), move || leftovers::sweep(&temp));
         let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
         let settings = Settings {
             windowless_rendering_enabled: 1,

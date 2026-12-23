@@ -21,6 +21,7 @@ export const held = perScope((w) => {
     commit: h.commit,
     cancel: h.cancel,
     holding: h.holding,
+    landed: h.landed,
   };
 });
 const stage = perScope((w) =>

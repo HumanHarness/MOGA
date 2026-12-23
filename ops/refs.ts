@@ -6,12 +6,14 @@
 //   feedback:<id>           a comment, finding or good / bad mark
 //   commit:<id>             an earlier change in the history
 //   composition:<name>  asset:<name>  template:<name>  reference:<path>  media:<path>  skill:<name>
-//   token:<id>  component:<tag>  site:<name>  codebase:<name>
+//   token:<id>  component:<tag>  codebase:<name>
 //   document:<name>         a PDF, Word file or notes the person brought; document:<name>#p12 its page 12
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
 // line of summary; lookup returns one in full.
 import { tsxDefinition } from './tsx-components.ts';
 import { tsxNames, tsxSummary } from './tsx-list.ts';
+import { compileTsx } from './tsx-compile.ts';
+import type { PlacedSound } from '../core/sound-track.ts';
 import { filePath } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,10 +30,10 @@ import { RULES } from '../core/lint.ts';
 import { elementIds } from '../core/core.ts';
 import { descriptionOf } from './descriptions.ts';
 import * as tokens from './tokens.ts';
-import { listSites } from './sites.ts';
 import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
+import { CAPTION_MOMENT, captionMoment, clock, moment, MOMENT, usesOf } from './search-said.ts';
 import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 import { coded } from '../core/error-code.ts';
 export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
@@ -134,6 +136,12 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
     case 'commit':
       return commitBrief(history.get(p, id));
     case 'composition': {
+      // a caption it shows, by its track and the seconds on its clock (search-said.ts): composition:<name>/<track>@<from>-<to>
+      if (CAPTION_MOMENT.test(id)) {
+        const m = captionMoment(p.dir, id);
+        if (!m) throw coded('composition/missing', { name: id }, `no caption of "${id}" then`);
+        return one({ title: m.line.text, summary: `${m.said.media.replace('/', ' · ')} · ${clock(m.line.start)}–${clock(m.line.end)}` });
+      }
       if (tsxNames(p).includes(id)) {
         const s = tsxSummary(p, id);
         return one({
@@ -159,6 +167,12 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
       return one({ title: r.name, summary: `${r.duration} s · ${r.width}×${r.height}` });
     }
     case 'media': {
+      // a moment of a file, by what is said then (search-said.ts): media:<id>@<from>-<to>
+      if (MOMENT.test(id)) {
+        const m = moment(p.dir, id);
+        if (!m) throw coded('media/missing', { name: id }, `nothing is said in "${id}" (its transcript names no line then)`);
+        return one({ title: m.line.text, summary: `${path.basename(m.said.path)} · ${clock(m.line.start)}–${clock(m.line.end)}` });
+      }
       // a file by its id (media:<id>, as an element names it) or its path
       const at = filePath(p.dir, id);
       const m = listMedia(p.dir).find((x) => x.path === at);
@@ -186,11 +200,6 @@ export function describe(ctx: RefScope, ref: string): RefBrief {
       const c = p.components()[id];
       if (!c) throw new Error(`no component "${id}"`);
       return one({ title: c.title || id, summary: brief(c.description) });
-    }
-    case 'site': {
-      const w = listSites(p.dir).find((x) => x.name === id);
-      if (!w) throw new Error(`no site "${id}"`);
-      return one({ title: w.title || id, summary: w.url });
     }
     case 'codebase': {
       const c = codebases(p.config).find((x) => x.name === id);
@@ -239,6 +248,27 @@ export const describeAll = (ctx: RefScope, refs: string[]): (RefBrief & { gone?:
       return { ref: r, kind: (k < 0 ? r : r.slice(0, k)) as RefKind, id: k < 0 ? '' : r.slice(k + 1), title: r, gone: true as const };
     }
   });
+
+/** One ref in full, as lookup answers it. A line of a transcript also says where it is heard: heard, each composition
+ * and clip whose sound plays it and its seconds there; not_heard when every composition was read and none plays it;
+ * unchecked, the compositions that could not be read to say. A subtitle file's line says none of these: a subtitle file
+ * is not a sound, and nothing says which clip its lines go with. */
+export async function lookup(ctx: RefScope, ref: string, max?: number): Promise<RefBrief & { detail: unknown }> {
+  const r = open(ctx, ref, max);
+  const at = r.kind === 'media' && r.id ? moment(ctx.project.dir, r.id) : null;
+  if (!at || at.said.from !== 'transcript') return r;
+  const sounds = async (name: string) => {
+    const s = await compileTsx(ctx.project.dir, `compositions/${name}.tsx`);
+    if (!s.composition) throw new Error(`does not compile: ${s.diagnostics.map((d) => d.message).join('; ')}`);
+    return (s.composition as { sounds?: PlacedSound[] }).sounds ?? [];
+  };
+  const u = await usesOf(ctx.project.dir, at.said, at.line, tsxNames(ctx.project), sounds);
+  const where = {
+    ...(u.heard.length ? { heard: u.heard } : u.unchecked.length ? {} : { not_heard: true }),
+    ...(u.unchecked.length ? { unchecked: u.unchecked } : {}),
+  };
+  return { ...r, detail: { ...(r.detail as object), ...where } };
+}
 
 /** One ref in full: what lookup returns. Text is capped at max characters, saying how much was left out. */
 export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detail: unknown } {
@@ -289,7 +319,19 @@ export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detai
           ...(fields.length > 40 ? { more: fields.length - 40 } : {}),
         };
       }
-      case 'composition':
+      case 'composition': {
+        const at = CAPTION_MOMENT.test(b.id) ? captionMoment(p.dir, b.id) : null;
+        if (at)
+          return {
+            composition: at.said.media.split('/')[0],
+            track: at.said.media.slice(at.said.media.indexOf('/') + 1),
+            path: at.said.path,
+            start: at.line.start,
+            end: at.line.end,
+            said: at.line.text,
+            before: at.before?.text,
+            after: at.after?.text,
+          };
         if (tsxNames(p).includes(b.id)) return { path: `compositions/${b.id}.tsx`, read: 'Use your file tools to read the TSX.' };
         return {
           elements: (p.get('compositions', b.id).elements ?? []).map((l) => ({
@@ -300,6 +342,7 @@ export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detai
           })),
           read: `get_composition ${b.id}`,
         };
+      }
       case 'asset':
         return p.assets()[b.id];
       case 'template': {
@@ -309,6 +352,19 @@ export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detai
       case 'reference':
         return listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, b.id));
       case 'media': {
+        const at = moment(p.dir, b.id);
+        if (at) {
+          const { line, before, after } = at;
+          return {
+            media: `media:${at.said.media}`,
+            file: path.join(p.dir, at.said.path),
+            start: line.start,
+            end: line.end,
+            said: line.text,
+            before: before?.text,
+            after: after?.text,
+          };
+        }
         const m = listMedia(p.dir).find((x) => x.path === filePath(p.dir, b.id))!;
         return { ...m, file: path.join(p.dir, m.path) };
       }
@@ -327,10 +383,6 @@ export function open(ctx: RefScope, ref: string, max = 4000): RefBrief & { detai
         if (def) return { from: def.from, tag: def.tag, params: def.params };
         const c = p.components()[b.id]!;
         return { title: c.title, description: c.description, properties: c.properties };
-      }
-      case 'site': {
-        const { sections: _s, parts: _p, ...w } = listSites(p.dir).find((x) => x.name === b.id)!;
-        return w;
       }
       case 'codebase':
         return summarize(codebases(p.config).find((x) => x.name === b.id)!);

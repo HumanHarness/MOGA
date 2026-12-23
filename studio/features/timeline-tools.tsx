@@ -17,6 +17,7 @@ import type { IconName } from '../ui/icons';
 import { keysHere as keyLabel } from '../key-store';
 import { deletable, deletePicked } from './delete-elements';
 import { errorWords } from './error-words';
+import { writeOnRows } from './own-writes';
 import { closePickedGap } from './timeline-gaps';
 import { insertGap, pickForward } from './timeline-quick';
 import { rows } from './timeline-rows';
@@ -50,7 +51,7 @@ export function pressWithTool(tool: Tool, element: string, row: string, at: numb
   const frame = `${Math.round(at * r.fps)}f`;
   if (tool === 'pick') return pickForward(shift, Math.round(at * r.fps) / r.fps, row);
   if (tool !== 'blade') return false;
-  void rpc('split_element', { composition: name, element, at: frame, ...(r.version ? { base: r.version } : {}) }, w).then(
+  void writeOnRows('split_element', { composition: name, element, at: frame, ...(r.version ? { base: r.version } : {}) }, w).then(
     () => w.run(refresh),
     (e: unknown) => w.run(() => tell(errorWords(e))),
   );

@@ -13,7 +13,8 @@ import { createContext } from '../ops/context.ts';
 import { presenceHost } from '../ops/presence-agent.ts';
 import { dropRemote, heardRemote, reportHere } from '../ops/presence.ts';
 import { watchPresenceRequests } from '../ops/presence-view.ts';
-import { checkpoint, commitsAfter, head, settleLocked, show } from '../ops/history.ts';
+import { checkpoint, checkpointLocked, commitsAfter, head, show } from '../ops/history.ts';
+import { nameChanges } from '../ops/history-names.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import type { TurnInput } from '../agent/turn.ts';
 import { comparisonsOf } from '../studio/features/call-touches.ts';
@@ -185,6 +186,13 @@ test('a chat turn pins the directions it wrote, finds the person’s branches an
   const directions = ['dir-a', 'dir-b', 'dir-c'];
   for (const [k, n] of directions.entries()) fs.writeFileSync(path.join(dir, `compositions/${n}.tsx`), src(n, 100 * (k + 1)));
   const input = { compare: directions.map((composition) => ({ composition })), t: 0.5 };
+  // each file its own tools wrote is the turn's as it writes it (TurnInput.wrote)
+  const author = { kind: 'agent' as const, surface: 'mcp' as const, by: { chat: conversation, message: 'm1' } };
+  await nameChanges(
+    p,
+    author,
+    directions.map((n) => `compositions/${n}.tsx`),
+  );
   const linked = await call('link', input);
   const made = commitsAfter(p, base);
   assert.equal(made.length, 1, 'the turn’s files are one commit');
@@ -195,13 +203,12 @@ test('a chat turn pins the directions it wrote, finds the person’s branches an
     turn!.changes.map((c) => c.path).sort(),
     directions.map((n) => `compositions/${n}.tsx`),
   );
-  assert.equal(linked.commit, turn!.id);
   assert.deepEqual(
     linked.compare,
     directions.map((composition) => ({ composition, version: turn!.id })),
   );
-  // the turn's end settles nothing more
-  assert.equal(await settleLocked(p, { kind: 'agent', surface: 'mcp', by: { chat: conversation, message: 'm1' } }), null);
+  // the turn's end finds nothing more
+  assert.equal(await checkpointLocked(p), turn!.id);
   assert.equal(commitsAfter(p, base).length, 1);
   // the saved call reopens those versions, even after a later edit
   const saved = comparisonsOf([{ name: 'link', input, ok: true, result: linked }]);
@@ -340,8 +347,8 @@ schedules('a chat turn’s pins show what it wrote, whatever another writer does
     }
   }
   // the turn's end
-  await settleLocked(p, { kind: 'agent', surface: 'mcp', by: { chat: conversation, message: 'm1' } });
-  assert.equal(await settleLocked(p, { kind: 'agent', surface: 'mcp', by: { chat: conversation, message: 'm1' } }), null, 'nothing left after the turn’s end');
+  const end = await checkpointLocked(p);
+  assert.equal(await checkpointLocked(p), end, 'nothing left after the turn’s end');
   for (const c of commitsAfter(p, base)) assert.ok(c.changes.length > 0, `commit ${c.id} (${c.op}) records a change`);
   for (const pin of pins) assert.equal(show(p, pin.version, `compositions/${pin.composition}.tsx`), pin.text);
 });

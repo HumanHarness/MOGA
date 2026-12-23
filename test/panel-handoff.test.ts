@@ -10,6 +10,7 @@ import { answeredDraft } from '../studio/features/param-draft.ts';
 import { sharedNow, type Shared } from '../studio/features/tsx-layers.ts';
 import {
   addLayers,
+  aheadOf,
   answer,
   asked,
   calls,
@@ -28,6 +29,7 @@ import {
   keyParams,
   keyPicked,
   keyShift,
+  load,
   layersDrafts,
   loadSent,
   moveDraft,
@@ -512,3 +514,86 @@ for (const how of ['lane drawn anew', 'only pressed', 'panel closed'])
     assert.equal(calls.filter((c) => c.name === 'move_elements').length, 0);
     assert.equal(clipAt(), 3);
   });
+
+for (const first of ['written', 'refused'] as const)
+  test(`a clip taken again before the rows have its first move goes on from there, written after it and naming it as its own (first ${first}, #2457)`, async () => {
+    await open(1);
+    holdMove(drag, { by: 2, track: null, dy: 0 });
+    const done = dropMove(drag);
+    // pressed again at once: the rows still have it at 1 s, it was let go at 3 s
+    const again = { ...drag, ahead: aheadOf('card') };
+    assert.equal(again.ahead?.to.by, 2);
+    holdMove(again, { by: 3, track: null, dy: 0 });
+    const second = dropMove(again);
+    await turn();
+    // sent only once the first one was answered
+    assert.equal(calls.filter((c) => c.name === 'move_elements').length, 1);
+    if (first === 'written') await answer('move_elements', { version: 'v3' });
+    else await refuse('move_elements');
+    await turn();
+    const sent = asked('move_elements');
+    // as far from where the first one put it, against the rows' version with the first one named as the window's own;
+    // the first refused, from where the rows have it
+    assert.deepEqual({ by: sent.input.by, base: sent.input.base }, { by: first === 'written' ? 30 : 90, base: 'v1' });
+    assert.deepEqual(sent.input.own, first === 'written' ? ['v3'] : undefined);
+    sent.answer({ version: 'v4' });
+    await turn();
+    loadSent();
+    while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(4));
+    while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(4));
+    await Promise.all([done, second]);
+    loadSent();
+    assert.equal(aheadOf('card'), undefined);
+  });
+
+const { holdEdge, dropEdge } = await load('held-timing');
+for (const before of ['a head trim of it', 'a move of another clip'] as const)
+  test(`a clip moved right after ${before} the rows do not have yet names no edit as its own, so it is refused rather than moved from elsewhere (#2457)`, async () => {
+    await open(1);
+    const edit =
+      before === 'a head trim of it'
+        ? (holdEdge({ composition: 'main', element: 'card', edge: 'head', at: 1, fps: 30, version: 'v1' }, 1.5),
+          dropEdge({ composition: 'main', element: 'card', edge: 'head', at: 1, fps: 30, version: 'v1' }))
+        : (holdMove({ ...drag, element: 'title' }, { by: 1, track: null, dy: 0 }), dropMove({ ...drag, element: 'title' }));
+    await answer(before === 'a head trim of it' ? 'trim_elements' : 'move_elements', { version: 'v2' });
+    // pressed before the rows have that edit: a move by an amount from where they have it
+    holdMove(drag, { by: 2, track: null, dy: 0 });
+    const done = dropMove(drag);
+    await turn();
+    const sent = asked('move_elements');
+    assert.deepEqual({ base: sent.input.base, own: sent.input.own }, { base: 'v1', own: undefined });
+    sent.refuse(new Error('refused'));
+    await turn();
+    loadSent();
+    while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(1));
+    while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(1));
+    await Promise.all([edit, done]);
+    loadSent();
+  });
+
+test('a third move of a clip whose second was refused names neither as its own (#2457)', async () => {
+  await open(1);
+  holdMove(drag, { by: 2, track: null, dy: 0 });
+  const first = dropMove(drag);
+  const again = { ...drag, ahead: aheadOf('card') };
+  holdMove(again, { by: 3, track: null, dy: 0 });
+  const second = dropMove(again);
+  await answer('move_elements', { version: 'v3' });
+  await refuse('move_elements');
+  await turn();
+  // pressed again before the rows have the first: no move it goes on from
+  const third = { ...drag, ahead: aheadOf('card') };
+  assert.equal(third.ahead, undefined);
+  holdMove(third, { by: 1, track: null, dy: 0 });
+  const last = dropMove(third);
+  await turn();
+  const sent = asked('move_elements');
+  assert.deepEqual({ by: sent.input.by, own: sent.input.own }, { by: 30, own: undefined });
+  sent.refuse(new Error('refused'));
+  await turn();
+  loadSent();
+  while (calls.some((c) => c.name === 'timeline_rows')) await answer('timeline_rows', rowsAt(3));
+  while (calls.some((c) => c.name === 'element_params')) await answer('element_params', paramsAt(3));
+  await Promise.all([first, second, last]);
+  loadSent();
+});

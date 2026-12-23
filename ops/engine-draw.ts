@@ -9,11 +9,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { Effect } from 'effect';
 import { holdCores, shareOf } from './cores.ts';
 import { errorCode } from '../core/error-code.ts';
 import { audioCodecOf, audioCodecRefusal, ENCODE_DEFAULTS } from './encode.ts';
+import { runEngine, type Ran } from './engine-run.ts';
 import { ENGINE_MEMORY_UPGRADE, engineCommand, engineEncodeArgs, engineMemoryArgs, hasPages } from './engine-render.ts';
 import { projectWorking } from './project-working.ts';
 import { heardFor, type PlacedSound } from '../core/sound-track.ts';
@@ -29,30 +29,14 @@ import type { Progress } from './render-jobs.ts';
 import { tsxTarget } from './tsx-target.ts';
 import { sourceFiles } from './engine-preview.ts';
 
-type Ran = { code: number | null; out: string; err: string };
 /** moga-gpu with these arguments; with `pages`, the build that draws the composition's `<Html>` layers with CEF,
  * keeping their frames in `project`'s out/baked/pages/. */
-const gpu = (args: string[], pages = false, project?: string, signal?: AbortSignal): Promise<Ran> =>
-  new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const run = engineCommand(pages, project);
-    const p = spawn(run.bin, [...args, ...run.outside, ...(project ? engineMemoryArgs() : [])], { stdio: ['ignore', 'pipe', 'pipe'], env: run.env });
-    const abort = () => {
-      p.kill('SIGKILL');
-    };
-    signal?.addEventListener('abort', abort, { once: true });
-    let out = '',
-      err = '';
-    p.stdout.on('data', (b: Buffer) => (out += b));
-    p.stderr.on('data', (b: Buffer) => (err += b));
-    p.on('error', (x) => reject(new Error(`moga-gpu (${run.bin}): ${x.message}`)));
-    p.on('close', (code) => {
-      signal?.removeEventListener('abort', abort);
-      if (signal?.aborted) reject(signal.reason);
-      else if (code && project && /unknown (argument|option).*--memory-budget/i.test(err)) reject(new Error(ENGINE_MEMORY_UPGRADE));
-      else resolve({ code, out, err });
-    });
-  });
+const gpu = async (args: string[], pages = false, project?: string, signal?: AbortSignal): Promise<Ran> => {
+  const run = engineCommand(pages, project);
+  const r = await runEngine(run.bin, [...args, ...run.outside, ...(project ? engineMemoryArgs() : [])], run.env, signal);
+  if (r.code && project && /unknown (argument|option).*--memory-budget/i.test(r.err)) throw new Error(ENGINE_MEMORY_UPGRADE);
+  return r;
+};
 const lastLine = (r: Ran) => (r.err || r.out).trim().split('\n').at(-1) ?? `exit ${r.code}`;
 
 type Format = { width: number; height: number; fps: number; frames: number; pages: boolean; sounds: PlacedSound[]; master: SoundMaster };
@@ -302,7 +286,7 @@ async function videoFrom(file: string, dir: string, o: VideoOptions, signal?: Ab
     const m = /: (\d+) frames of \S+ with (.+?) in /.exec(r.out);
     if (r.code || !m) throw new Error(`moga-gpu could not encode: ${lastLine(r)}`);
     if (Number(m[1]) !== total) throw new Error(`moga-gpu wrote ${m[1]} frames, not ${total}`);
-    if (after) muxer!.run(() => muxFilmSound(partial, mix.file, kbps));
+    if (after) muxer!.run(() => muxFilmSound(partial, mix.file, kbps, total / f.fps));
     const sound = soundReport(mix?.mixed);
     fs.renameSync(partial, o.out);
     o.onFrame?.(total, total);

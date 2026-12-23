@@ -61,6 +61,16 @@ notify.export_done_many:
   de: 'Exportierte Videos: %{n}'
   fr: 'Vidéos exportées : %{n}'
   pt: 'Vídeos exportados: %{n}'
+notify.export_missing:
+  en: "Exported without files that aren't in the project: %{files}"
+  zh: '导出完成，但工程里没有这些文件，画面里缺了它们：%{files}'
+  zh-Hant: '匯出完成，但專案裡沒有這些檔案，畫面裡缺了它們：%{files}'
+  ja: 'プロジェクトにないファイルを除いて書き出しました：%{files}'
+  ko: '프로젝트에 없는 파일을 빼고 내보냈습니다: %{files}'
+  es: 'Exportado sin archivos que no están en el proyecto: %{files}'
+  de: 'Ohne Dateien exportiert, die im Projekt fehlen: %{files}'
+  fr: 'Exporté sans des fichiers absents du projet : %{files}'
+  pt: 'Exportado sem arquivos que não estão no projeto: %{files}'
 notify.export_failed:
   en: 'Export failed'
   zh: '导出失败'

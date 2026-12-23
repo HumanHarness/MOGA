@@ -10,6 +10,8 @@ import { spawn } from 'node:child_process';
 import type { Tool, Tools } from './api-chat.ts';
 import type { FileChange, TurnInput, WriteChecks } from './turn.ts';
 import { around, exclusive, exclusiveDir } from '../ops/history.ts';
+import { nameChanges } from '../ops/history-names.ts';
+import { logError } from '../core/log.ts';
 import type { Project } from '../ops/project.ts';
 import { denseTree, excerpts, overview } from './tsx-read.ts';
 import { FILE_MAX } from './results.ts';
@@ -409,12 +411,20 @@ export function turnWrites(
   project: Project,
   checks: WriteChecks | undefined,
   by: { chat: string; message: string },
-): Pick<TurnInput, 'record' | 'compiled' | 'affected'> {
+): Pick<TurnInput, 'record' | 'compiled' | 'affected' | 'wrote'> {
   return checks
     ? {
         affected: checks.affected ? (file) => checks.affected!(project.dir, file) : undefined,
         record: (w, write) => recordWrite(project, by, checks.refs, w, write),
         compiled: (p, before) => checks.compiled(project.dir, p, before),
+        // the write stands whatever becomes of its name: one not taken stays as made outside
+        wrote: (file) =>
+          nameChanges(project, { kind: 'agent', surface: 'mcp', by }, [
+            path.relative(project.dir, path.resolve(project.dir, file)).split(path.sep).join('/'),
+          ]).then(
+            () => {},
+            (e) => void logError('agent.wrote', e),
+          ),
       }
     : {};
 }
@@ -432,7 +442,9 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
         const go = () => bash(command, i.projectDir, Number(args.timeout) || 120, i.signal);
         // a command that may write (sed -i, a script, a move) runs under the project's lock, as a write does; one that
         // only reads does not wait for it
-        return readsOnly(command) ? go() : exclusiveDir(i.projectDir, go);
+        if (readsOnly(command)) return go();
+        // MOGA runs it and holds the lock meanwhile, so what it changed is the turn's, as an operation's is
+        return i.record ? i.record({ path: '', message: '运行了命令' }, go) : exclusiveDir(i.projectDir, go);
       }
       try {
         // a write in the project waits for its lock, as MOGA's own changes do, so it never lands over one made meanwhile,

@@ -6,7 +6,7 @@ Date: 2026-12-01 · Status: accepted
 
 Trying MOGA today means installing the desktop Studio and signing in to an agent. Most people who hear about it will
 not do that before they have seen it change a video for them. We want a page where someone picks a model provider,
-pastes their own key, optionally points at a GitHub repository, asks for a video, watches it change and exports it,
+pastes their own key, asks for a video, watches it change and exports it,
 with nothing installed and no MOGA backend holding their project or key.
 
 ## Options
@@ -73,13 +73,12 @@ it. Where there is no store (the web version, the phone app's engine page, a ser
 `MOGA_KEY_STORE=file`) the key stays in the file as before.
 
 On the web the first screen is the conversation and the preview: set up a model service (or look at the sample
-project first), then pick an example site (Hacker News, Shopify, Shopee) or paste one's own. The Control Rail shows a
+project first), then say what to make. The Control Rail shows a
 highlighted download switch for the desktop app, with the mark of the visitor's system.
 
 `web/worker.ts` is the only server code. It serves the build as Cloudflare assets, relays `/relay/<provider>/…` to
-providers that refuse browser calls (OpenCode Go, Anthropic, Gemini), and opens websites taken as references
-(`add_site`) on Cloudflare's browsers (Browser Rendering, `/capture`) with the same in-page reading as the desktop
-(`ops/site-style.ts`). Both are only for pages on its own origin, and it keeps nothing. It is deployed as `moga-web`
+providers that refuse browser calls (OpenCode Go, Anthropic, Gemini). The relay is only for pages on its own origin,
+and it keeps nothing. It is deployed as `moga-web`
 to trymoga.app on the same Cloudflare account as tobs.app (`pnpm web:deploy`).
 
 ## Consequences

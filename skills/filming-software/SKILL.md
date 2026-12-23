@@ -18,8 +18,7 @@ The film is one composition at the brief's size and frame rate. The screen, devi
 one code element (`<Html id="scene" src="media/scene.html" w={1920} h={1080} />`, a page whose `window.seek = (t) => { … }` draws time `t`, three.js for
 the 3D: read the `three-d` guide) or the `device-3d` component (`product-ui` guide) when its device fits;
 each shot is its own stretch of that page or its own nested composition, cut end to start with no
-transition. Captures are pictures in the project (`import_file`; a site the person @-mentioned brings its
-pictures). Words people may change or translate go in text elements over the code element. MOGA renders
+transition. Captures are pictures in the project (`import_file`). Words people may change or translate go in text elements over the code element. MOGA renders
 frame by frame already: skip any capture or encode loop below and use `look { composition, t: [...] }`
 for the contact sheets, `render { quality: "draft", scale: 0.5 }` for the preview and one `render` for
 the film, then measure the file it wrote. Sound is the `sound` guide's.
