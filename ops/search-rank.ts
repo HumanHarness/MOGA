@@ -7,6 +7,7 @@
 import type { Project } from './project.ts';
 import { codebases } from './codebases.ts';
 import { matching, partly } from './search-index.ts';
+import type { SaidMoment } from '../core/element-search.ts';
 import { textScore } from './search-text.ts';
 import { alternatives, colourWords, pieces } from './search-words.ts';
 import { listDocuments, wordsOf } from './documents.ts';
@@ -25,6 +26,8 @@ export type Hit = {
   ref?: string;
   /** More words it is found by, not shown. */
   words?: string[];
+  /** A moment said (kind said): what says it, the file (or, for a caption, the composition) and its seconds there. */
+  moment?: SaidMoment;
 };
 
 /** The ref a hit is opened with (lookup) and named by on a change (basis). */
