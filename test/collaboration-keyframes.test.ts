@@ -12,7 +12,9 @@ import { tsxProps } from '../ops/tsx-compile.ts';
 import { schedules } from './collaboration-seeds.ts';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { member, ready, until, file } from './collaboration-member.ts';
-import { memoryRoom } from './live-room.ts';
+import { memoryRoom, virtualClock } from './live-room.ts';
+
+virtualClock();
 
 const mapping = { element: 'bar', attr: 'x', channel: 'x', high: 200 } as const;
 const stroke = (from: number, to: number, x: number): PerformanceInput['takes'][number] => ({
