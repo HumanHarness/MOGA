@@ -250,8 +250,9 @@ function unique(els: TsxEl[]): TsxEl[] {
 //
 // - written as one line (a literal text with no line break) drops its `align`, which did nothing;
 // - along a `path` keeps it: there `align` says where on the path it stands, and its `x` places nothing;
-// - otherwise keeps it and is anchored at its middle, `anchorX={(t) => size("<id>").w / 2}`, so its lines are laid out
-//   as before and the whole stands where it stood.
+// - otherwise keeps it and is anchored at its own middle, `anchorX="50%"`, so its lines are laid out as before and the
+//   whole stands where it stood. A share, not `size("<id>")`: an id says one size in a frame, while a copy of a
+//   `<Repeat>`, a unit of a `<Units>` or a text of the same id in another group each has its own.
 //
 // The picture does not change: test/tsx-migrate3-frames.test.ts draws every case with 2.0's engine as written and
 // with 3.0's once migrated. Pure.
@@ -282,8 +283,5 @@ function standing(el: TsxEl): Record<string, string> {
     const { align: _, ...rest } = el.attrs;
     return rest;
   }
-  return {
-    ...el.attrs,
-    anchorX: `{(t) => size(${JSON.stringify(el.id)}).w / 2}`,
-  };
+  return { ...el.attrs, anchorX: '"50%"' };
 }

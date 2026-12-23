@@ -37,7 +37,8 @@ function drawn(bin: string, file: string, out: string): Buffer {
 
 const word = `font="DejaVu Sans" size={28} color="#fff"`;
 /** The step's space: a text with each align, on one line and on several, with and without a width or an anchor of
- * its own, along a path, turned and scaled, in a row, split into units and outlined. */
+ * its own, along a path, turned and scaled, in a row, outlined, and where one id is several texts of different sizes: a
+ * text's units, a repeat's copies, two groups holding the same id. */
 const CASES: Record<string, string> = {
   left: `<Text id="t" text="Left words" x={240} y={60} align="left" ${word} />`,
   right: `<Text id="t" text="Right words" x={240} y={60} align="right" ${word} />`,
@@ -52,10 +53,16 @@ const CASES: Record<string, string> = {
   row: `<Row id="r" x={240} y={120} gap={8}><Rect id="a" w={40} h={20} fill="#f80" /><Text id="t" text="In a row" align="left" ${word} /></Row>`,
   outline: `<Outline id="o" fill="#fff"><Text id="t" text="Outlined" x={240} y={120} align="right" ${word} /></Outline>`,
   'group-scaled': `<Group id="g" x={20} scale={0.8}><Text id="t" text={"Several\\nlines"} x={240} y={120} align="right" ${word} /></Group>`,
+  'units-source': `<Units id="u" split="words"><Text id="src" text={"Hi longerword\\nx"} align="left" x={240} y={120} ${word} /><Text id="t" /></Units>`,
+  'units-each': `<Units id="u" split="words"><Text id="src" text="Hi longerword x" x={240} y={120} ${word} /><Text id="t" align="left" /></Units>`,
+  'units-both': `<Units id="u" split="chars"><Text id="src" text={"Hi longerword\\nx"} align="right" x={240} y={120} ${word} /><Text id="t" align="right" /></Units>`,
+  'units-word': `<Units id="u" split="words"><Text id="src" text="Hi longerword x" x={240} y={120} ${word} /><Text id="t" text={"a\\nbcd"} align="left" ${word} /></Units>`,
+  'same-id': `<Group id="a"><Text id="t" text={"Two\\nlines"} x={120} y={120} align="left" ${word} /></Group><Group id="b"><Text id="t" text={"Two much wider\\nlines"} x={300} y={120} align="left" ${word} /></Group>`,
+  repeat: `<Repeat id="r" count={3} gapY={60} x={240} y={135}><Text id="t" text={"Two\\nlines"} size={(t, p) => 14 + 10 * p.i} align="left" font="DejaVu Sans" color="#fff" /></Repeat>`,
 };
 
-/** Random texts: each attribute the step reads or leaves, over each other and in a group, a turned group, a row, a column
- * or an outline. SEED and COUNT pick others and more. */
+/** Random texts: each attribute the step reads or leaves, over each other and in a group, a turned group, a row, a column,
+ * an outline, a repeat whose copies differ in size, the source or the unit of a `<Units>`, or two groups of one id. SEED and COUNT pick others and more. */
 function random(count: number, seed: number): Record<string, string> {
   let s = seed >>> 0;
   const r = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32;
@@ -75,6 +82,9 @@ function random(count: number, seed: number): Record<string, string> {
     const at = pick([`x={240} y={130}`, `x={[{ at: 0, value: 180 }, { at: 1, value: 300 }]} y={130}`]);
     const text = `<Text id="t" ${t} ${at} ${word} />`;
     const placed = `<Text id="t" ${t} ${word} />`;
+    const align = pick(['', `align="left"`, `align="right"`, `align="center"`]);
+    const other = `<Text id="t" text=${pick([`"A single longer line"`, `{"i\\nmmmm"}`, `{"wide first line\\nx"}`])} ${align} x={240} y={210} ${word} />`;
+    const split = pick(['chars', 'words', 'lines']);
     out[`random-${seed}-${k}`] = pick([
       text,
       text,
@@ -83,6 +93,10 @@ function random(count: number, seed: number): Record<string, string> {
       `<Row id="r" x={240} y={130} gap={8}><Rect id="a" w={40} h={20} fill="#f80" />${placed}</Row>`,
       `<Column id="r" x={240} y={130} gap={8}><Rect id="a" w={40} h={20} fill="#f80" />${placed}</Column>`,
       `<Outline id="o" fill="#fff">${text}</Outline>`,
+      `<Units id="u" split="${split}">${text.replace('id="t"', 'id="src"')}<Text id="t" ${align} /></Units>`,
+      `<Units id="u" split="${split}"><Text id="src" text={"Hi longerword\\nx"} ${align} x={240} y={130} ${word} />${placed}</Units>`,
+      `<Repeat id="r" count={3} gapY={70} x={240} y={135}>${placed.replace('size={28}', 'size={(t, p) => 14 + 8 * p.i}')}</Repeat>`,
+      `<Group id="a">${text}</Group><Group id="b">${other}</Group>`,
     ]);
   }
   return out;

@@ -122,3 +122,57 @@ fn units_of_a_text_without_a_width_in_a_row_stand_where_the_text_does() {
         );
     }
 }
+
+/// `anchorX="50%"` stands a text by its own middle whatever its `align`, which goes on laying its lines out: each copy
+/// of a `<Repeat>` and each text of one id by its own size.
+#[test]
+fn a_share_of_the_width_anchors_each_text_by_its_own_size() {
+    let word = |attrs: &str| {
+        format!(
+            r##"<Text id="t" x={{240}} y={{48}} text="Wide words" font="Fixture Face" color="#fff" {attrs} />"##
+        )
+    };
+    for align in ["left", "right"] {
+        for size in [14, 24, 40] {
+            assert_eq!(
+                lit(&word(&format!(
+                    r#"size={{{size}}} align="{align}" anchorX="50%""#
+                ))),
+                lit(&word(&format!("size={{{size}}}"))),
+                "{align}, {size}px"
+            );
+        }
+        // each copy by its own width, not one looked up by the id they share
+        let copies = |attrs: &str| {
+            lit(&format!(
+                r##"<Repeat id="r" count={{3}} gapY={{0}}>{}</Repeat>"##,
+                word(&format!("size={{(t, p) => 40 - 10 * p.i}} {attrs}"))
+            ))
+        };
+        assert_eq!(
+            copies(&format!(r#"align="{align}" anchorX="50%""#)),
+            copies("")
+        );
+    }
+    assert_eq!(columns(r#"anchorX="0%""#), columns(r#"align="left""#));
+    // it wins over a width's own middle too
+    assert_eq!(
+        columns(r#"w={200} align="left" anchorX="0%""#),
+        columns(r#"w={200} align="left" anchorX={0}"#)
+    );
+}
+
+/// A share of the width is a text's: another element's anchor is px, and is told so.
+#[test]
+fn a_share_is_refused_where_it_would_do_nothing() {
+    let codes = |body: &str| {
+        let src = format!(
+            r##"export default (<Composition id="c" width={{64}} height={{64}} fps={{30}} duration={{1}}>{body}</Composition>);"##
+        );
+        let out = compile(&src);
+        out.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>()
+    };
+    assert!(codes(r#"<Rect id="r" w={10} h={10} anchorX="50%" />"#).contains(&"wrong-type"));
+    assert!(codes(r#"<Text id="t" text="a" anchorX="wide%" />"#).contains(&"wrong-type"));
+    assert!(codes(r#"<Text id="t" text="a" anchorX="50%" />"#).is_empty());
+}

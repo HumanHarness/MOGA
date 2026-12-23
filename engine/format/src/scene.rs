@@ -90,7 +90,7 @@ pub struct Place {
     #[serde(default = "one")]
     pub opacity: f64,
     /// where along its width `x` falls when `anchor_x` is not given: 0 its left edge, ½ its centre, 1 its right edge
-    /// (a text without a width of its own sets it by its `align`)
+    /// (a text sets it by its `anchorX="50%"`, or without a width of its own by its `align`)
     #[serde(default = "half")]
     pub anchor_along_x: f64,
 }

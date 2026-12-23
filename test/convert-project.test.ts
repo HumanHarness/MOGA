@@ -387,7 +387,7 @@ test('a TSX project of format 2.0 is written in 3.0 once: a text without a width
   });
   const [one, two, boxed] = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8')).root[0]!.children;
   assert.equal(one!.attrs.align, undefined);
-  assert.deepEqual([two!.attrs.align, two!.attrs.anchorX], ['"right"', '{(t) => size("two").w / 2}']);
+  assert.deepEqual([two!.attrs.align, two!.attrs.anchorX], ['"right"', '"50%"']);
   assert.deepEqual([boxed!.attrs.align, boxed!.attrs.anchorX], ['"left"', undefined]);
   assert.equal(((await registry.run('convert_project', {}, ctx)) as Converted).migrated, undefined);
 });

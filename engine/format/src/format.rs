@@ -2147,6 +2147,8 @@ pub enum Value {
     },
     Marks(Arc<Vec<(String, String)>>),
     Pixels(f64),
+    /// a share of the element's own size: `anchorX="50%"` on a text
+    Share(f64),
     /// a spring by its stiffness and damping ratio (`followSpring={{ bounce: 0.2, duration: 0.6 }}`)
     Spring {
         k: f64,
@@ -8176,6 +8178,18 @@ impl Compiler<'_, '_> {
         {
             self.error("camera-orient-target", "a Camera cannot follow its path and aim at a target together; remove target for orient=\"path\", or remove orient to aim at the target", e.opening_element.span, id.as_deref(), Some("orient"), None);
         }
+        if kind != Some(Kind::Text)
+            && let Some(Param::Fixed(Value::Share(_))) = props.get("anchorX")
+        {
+            self.error(
+                "wrong-type",
+                "`anchorX` as a share of the width, such as \"50%\", is for a <Text>; elsewhere it is px from the left edge",
+                attr_span(e, "anchorX").unwrap_or(e.opening_element.span),
+                id.as_deref(),
+                Some("anchorX"),
+                None,
+            );
+        }
         if matches!(kind, Some(Kind::Row | Kind::Column))
             && let Some(anchor) = ["anchorX", "anchorY"]
                 .into_iter()
@@ -8305,6 +8319,18 @@ impl Compiler<'_, '_> {
             Type::Number if spec.name == "pathOffset" && v.trim().ends_with("px") => {
                 match v.trim().strip_suffix("px")?.trim().parse::<f64>() {
                     Ok(px) if px.is_finite() => Some(Param::Fixed(Value::Pixels(px))),
+                    _ => {
+                        self.type_error(span, spec, el, v);
+                        None
+                    }
+                }
+            }
+            // a point of the text's own box, whatever its words measure (`Node::anchor_along_x`)
+            Type::Number if spec.name == "anchorX" && v.trim().ends_with('%') => {
+                match v.trim().strip_suffix('%')?.trim().parse::<f64>() {
+                    Ok(share) if share.is_finite() => {
+                        Some(Param::Fixed(Value::Share(share / 100.0)))
+                    }
                     _ => {
                         self.type_error(span, spec, el, v);
                         None
@@ -13849,7 +13875,7 @@ impl Node {
             scale: self.num("scale", t, 1.0),
             scale_x: self.num("scaleX", t, 1.0),
             scale_y: self.num("scaleY", t, 1.0),
-            anchor_x: self.prop("anchorX").map(|_| self.num("anchorX", t, 0.0)),
+            anchor_x: self.anchored_x().then(|| self.num("anchorX", t, 0.0)),
             anchor_y: self.prop("anchorY").map(|_| self.num("anchorY", t, 0.0)),
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
             anchor_along_x: self.anchor_along_x(t),
@@ -13884,10 +13910,22 @@ impl Node {
         (path, key, crate::placed(&place, 0., 0.))
     }
 
-    /// Where along its width a box's `x` falls without an `anchorX`: its centre, except for a text without a `w` of its
-    /// own, which is as wide as its words and stands where its `align` says (left: its left edge at `x`, right: its
-    /// right edge), as After Effects' point text, SVG's text-anchor and a canvas's textAlign place a line.
+    /// Whether its `anchorX` is given in px; one given as a share of the width is `anchor_along_x`'s.
+    fn anchored_x(&self) -> bool {
+        !matches!(
+            self.prop("anchorX"),
+            None | Some(Param::Fixed(Value::Share(_)))
+        )
+    }
+
+    /// Where along its width a box's `x` falls without an `anchorX` in px: its centre, except for a text whose
+    /// `anchorX` is a share of its width, and for a text without a `w` of its own, which is as wide as its words and
+    /// stands where its `align` says (left: its left edge at `x`, right: its right edge), as After Effects' point text,
+    /// SVG's text-anchor and a canvas's textAlign place a line.
     fn anchor_along_x(&self, t: At) -> f64 {
+        if let Some(Param::Fixed(Value::Share(share))) = self.prop("anchorX") {
+            return *share;
+        }
         if self.kind != Kind::Text || self.props.contains_key("w") {
             return 0.5;
         }
@@ -14608,12 +14646,13 @@ impl Node {
     /// sits where its points are).
     fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let (size, mut centre) = self.unanchored_extent(t, cx);
-        if self.prop("anchorX").is_none() {
-            // a text without a width stands by the edge its align names
+        if !self.anchored_x() {
+            // a text stands by the point of its width its anchor or its align names
             centre[0] += size[0] * (0.5 - self.anchor_along_x(t));
         }
+        let given = [self.anchored_x(), self.prop("anchorY").is_some()];
         for (i, name) in ["anchorX", "anchorY"].iter().enumerate() {
-            if self.prop(name).is_some() {
+            if given[i] {
                 let anchor = self.num(name, t, 0.);
                 centre[i] = match self.kind {
                     Kind::Group | Kind::Repeat | Kind::Instances | Kind::Units => {
