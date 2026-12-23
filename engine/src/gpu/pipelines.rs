@@ -18,19 +18,22 @@ pub(super) enum PictureShader {
     Config,
 }
 
-/// Makes each job's pipelines, at once on threads of their own where there are threads, in the jobs' order.
+/// Makes some of the pipelines.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) type Job<'a> = Box<dyn Fn() -> Vec<wgpu::RenderPipeline> + Send + Sync + 'a>;
+/// Makes some of the pipelines (the web's device stays on its thread).
+#[cfg(target_arch = "wasm32")]
+pub(super) type Job<'a> = Box<dyn Fn() -> Vec<wgpu::RenderPipeline> + 'a>;
+
+/// Makes each job's pipelines, at once on threads of their own, in the jobs' order.
 ///
 /// wgpu tells an error to the scopes of the thread it happens on. So a job refused on its thread is made again on this
 /// one, where the caller's scopes ([`super::Renderer::checked`]) or the device's handler hear of it as of any other.
-pub(super) fn made(
-    device: &wgpu::Device,
-    jobs: Vec<Box<dyn Fn() -> Vec<wgpu::RenderPipeline> + Send + Sync + '_>>,
-) -> Vec<Vec<wgpu::RenderPipeline>> {
-    if !crate::parallel::threads() {
-        return jobs.iter().map(|job| job()).collect();
-    }
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn made(device: &wgpu::Device, jobs: Vec<Job>) -> Vec<Vec<wgpu::RenderPipeline>> {
+    // native wgpu answers its error scopes as they pop, so nothing waits here
     let tried = crate::parallel::each(jobs.iter().collect(), |job| {
-        answered(super::refused_while(device, job))
+        pollster::block_on(super::refused_while(device, job))
     });
     tried
         .into_iter()
@@ -38,15 +41,10 @@ pub(super) fn made(
         .map(|(made, job)| made.unwrap_or_else(|_| job()))
         .collect()
 }
-
-/// Native wgpu answers its error scopes as they pop, so nothing waits here; the web has no threads to come here from.
-#[cfg(not(target_arch = "wasm32"))]
-fn answered<T>(f: impl Future<Output = T>) -> T {
-    pollster::block_on(f)
-}
+/// Makes each job's pipelines: the web has no threads for them.
 #[cfg(target_arch = "wasm32")]
-fn answered<T>(_: impl Future<Output = T>) -> T {
-    unreachable!("made() has no threads on the web")
+pub(super) fn made(_: &wgpu::Device, jobs: Vec<Job>) -> Vec<Vec<wgpu::RenderPipeline>> {
+    jobs.iter().map(|job| job()).collect()
 }
 
 /// The pipeline of pictures read through the project's colour configuration, whose shader holds the whole of
@@ -56,6 +54,7 @@ pub(super) struct Config {
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
     made: Arc<OnceLock<wgpu::RenderPipeline>>,
+    #[cfg(not(target_arch = "wasm32"))]
     making: std::sync::Once,
 }
 
@@ -70,12 +69,15 @@ impl Config {
             shader: shader.clone(),
             layout: layout.clone(),
             made: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
             making: std::sync::Once::new(),
         }
     }
 
-    /// Starts making it on a thread of its own, once: a frame that needs it before it is there waits for it.
+    /// Starts making it on a thread of its own, once: a frame that needs it before it is there waits for it. On the
+    /// web, without threads, that frame makes it.
     pub(super) fn make(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
         self.making.call_once(|| {
             let (device, shader, layout) = (
                 self.device.clone(),
@@ -83,7 +85,7 @@ impl Config {
                 self.layout.clone(),
             );
             let made = self.made.clone();
-            // where there are no threads, the frame that needs it makes it
+            // no thread to be had: as on the web
             let _ = crate::parallel::spawn("moga-gpu-config".into(), move || {
                 made.get_or_init(|| picture(&device, &shader, &layout, PictureShader::Config));
             });
