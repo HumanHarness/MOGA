@@ -21,9 +21,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(800);
     await app.screenshot(`../out/studio-nsh/outside-notice-${colorScheme}.png`);
     // taken back, the file is whole again; a lock has nothing to take back
-    if (colorScheme === 'dark' && (await app.shows('id:notice-action'))) await app.press('id:notice-action');
+    if (colorScheme === 'dark' && app.shows('id:notice-action')) await app.press('id:notice-action');
     else await app.press('id:notice-close');
-    await app.waitUntil(async () => !(await app.shows('id:notice-text')), { timeout: 8000 });
+    await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 8000 });
     await app.wait(1500);
     await app.screenshot(`../out/studio-nsh/outside-notice-after-${colorScheme}.png`);
   });

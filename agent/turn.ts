@@ -74,8 +74,8 @@ export type TurnInput = {
    * engine without it leaves those messages to a turn of their own once this one ends. */
   steer?: () => string | undefined;
   /** Runs a write of the agent's file tools as one change in the project's history: under its lock, attributed to this
-   * turn, with what the write says it answers and follows. Without it, a write only waits for the lock and the turn's
-   * end records what it changed (history.settle). */
+   * turn, with what the write says it answers and follows. Without it, a write only waits for the lock and
+   * is recorded as made outside. */
   record?: <T>(c: FileChange, write: () => T) => Promise<T>;
   /** Asked before each tool the agent calls: null when it may run, else why not (the turn then stops). A turn that runs
    * a chat ask from another device asks its room that the ask's lease holds and its sender may still edit
