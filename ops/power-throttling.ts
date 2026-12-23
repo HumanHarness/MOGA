@@ -14,6 +14,7 @@ const CALLS = {
   SetProcessInformation: { arguments: ['pointer', 'i32', 'buffer', 'u32'], return: 'i32' },
   GetSystemCpuSetInformation: { arguments: ['buffer', 'u32', 'buffer', 'pointer', 'u32'], return: 'i32' },
   SetProcessDefaultCpuSets: { arguments: ['pointer', 'buffer', 'u32'], return: 'i32' },
+  GetConsoleCP: { arguments: [], return: 'u32' },
 } as const;
 type Kernel = WrappedFunctionsFromDefinitions<typeof CALLS>;
 
@@ -107,5 +108,20 @@ export function onFastCores(pid: number): string | undefined {
     }
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
+  }
+}
+
+let shared: boolean | undefined;
+/** Whether this process has a console, seen or not, that a child can share. A child hidden with `windowsHide` gets one
+ * of its own instead, run by a process Windows starts for it (conhost). That one takes over the child's lower priority
+ * but not its cores, and the child waits for it before it does anything: with the efficiency cores full a still took
+ * 2.3 s with a console of its own and 0.6 s with a shared one. The app's server has a hidden one (NSH starts it with
+ * CREATE_NO_WINDOW), a server in a terminal has the terminal. Without any, a child not hidden would open a window. */
+export function hasConsole(): boolean {
+  if (process.platform !== 'win32') return false;
+  try {
+    return (shared ??= windows().GetConsoleCP() !== 0);
+  } catch {
+    return false;
   }
 }

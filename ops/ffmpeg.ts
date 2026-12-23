@@ -14,7 +14,7 @@ import {
 } from 'node:child_process';
 import os from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { neverThrottled, onFastCores } from './power-throttling.ts';
+import { hasConsole, neverThrottled, onFastCores } from './power-throttling.ts';
 
 // Proxy, waveform, clip still and speech jobs already budget their decoders.
 // Scope that ownership to the job, even when independent calls overlap.
@@ -268,7 +268,7 @@ export async function* streamFfmpeg(cmd: string, args: string[], o: RunOptions =
     cmd,
     () =>
       spawn(cmd, isProbe ? args : ['-nostats', '-progress', 'pipe:2', ...args], {
-        windowsHide: true,
+        windowsHide: !(o.background && hasConsole()),
         stdio: [o.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       }),
     release,
