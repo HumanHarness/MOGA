@@ -33,6 +33,8 @@ type Msg = {
   type: string;
   /** a load's resolution, as a share of the composition's (studio/features/preview-quality.ts) */
   previewScale?: number;
+  /** how its motion blur is drawn (preview-quality.ts `MotionLevel`): the engine draws it whole, or leaves it out */
+  motion?: string;
   volume?: number;
   t?: number;
   to?: number;
@@ -499,7 +501,7 @@ async function load(m: Msg) {
   await stop(e, ++transport);
   if (gen !== loadGen) return;
   if (m.package) e.marketPage?.('');
-  await e.ask({ op: 'resolution', scale: m.previewScale ?? 1 });
+  await e.ask({ op: 'quality', scale: m.previewScale ?? 1, still: m.motion === 'off' });
   if (gen !== loadGen) return;
   const loading = shown;
   if (m.package) reply({ type: 'loading', seq: m.seq, phase: 'source' });

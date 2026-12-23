@@ -51,7 +51,7 @@ use moga_gpu::changed::{Fingerprint, Frames, files_named};
 use moga_gpu::format::{self, Comp};
 use moga_gpu::frame_cache::disk::{DiskSlot, Store};
 use moga_gpu::frame_cache::{FrameCache, Place, Target, content_key, painted_whole};
-use moga_gpu::gpu::Renderer;
+use moga_gpu::gpu::{Making, Renderer};
 use moga_gpu::playback::{FrameCosts, Heavy, PREROLL, Playback, REST, frame_start};
 use moga_gpu::protocol::{At, RateIn, Request, Session, Step, tune_in_place};
 use moga_gpu::time::Rate;
@@ -70,18 +70,24 @@ struct Placed {
     width: f64,
 }
 
-/// The view's pixels, and those its frames are drawn at: fewer when the preview is set to a lower resolution.
+/// The view's pixels, and how its frames are drawn: fewer pixels when the preview is set to a lower resolution, and
+/// `still` when its motion blur is off.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Sizes {
     view: (u32, u32),
     drawn: (u32, u32),
+    still: bool,
 }
 
 impl Sizes {
     /// Every pixel of the view drawn.
     #[cfg(test)]
     fn whole(view: (u32, u32)) -> Self {
-        Sizes { view, drawn: view }
+        Sizes {
+            view,
+            drawn: view,
+            still: false,
+        }
     }
 
     /// The picked resolution is a share of the composition's own pixels (`scale`). A view that shows it smaller than
@@ -95,12 +101,16 @@ impl Sizes {
         } else {
             view
         };
-        Sizes { view, drawn }
+        Sizes {
+            view,
+            drawn,
+            still: false,
+        }
     }
 }
 
 /// Where a frame is drawn, as the frame cache finds it ([`FrameCache::show_place`]): the film frame, the view's size,
-/// the pixels drawn, where the Studio puts the frame in it, and the viewpoint it is drawn from (its number, 0: the
+/// the pixels drawn and whether still, where the Studio puts the frame in it, and the viewpoint it is drawn from (its number, 0: the
 /// cameras'). What the composition is, the cache's edits count.
 fn place_of(film: i64, sizes: Sizes, placed: Option<Placed>, seen: u64) -> Place {
     let mut h = DefaultHasher::new();
@@ -470,6 +480,9 @@ const FILL_TRIES: u32 = 30;
 /// `drawn` laid out in a view: the composition where the Studio's canvas puts it (`placed`), or fitted and centred, at
 /// the pixels the view's frames are drawn at.
 fn lay_out(drawn: &mut moga_gpu::scene::Frame, sizes: Sizes, placed: Option<Placed>) {
+    if sizes.still {
+        drawn.stop();
+    }
     let (w, h) = (f64::from(sizes.view.0), f64::from(sizes.view.1));
     let (width, height) = (f64::from(sizes.drawn.0), f64::from(sizes.drawn.1));
     let [a, _, _, d, x, y] = placing((drawn.width, drawn.height), (w, h), placed);
@@ -733,7 +746,7 @@ struct Due {
     /// when to wake the view next (`None`: not until asked)
     at: Option<Instant>,
     /// the least budget seen since a fill found no room: the view is woken once there is more
-    full: Option<u64>,
+    full: Option<[u64; 2]>,
     /// the stage is gone
     gone: bool,
 }
@@ -757,12 +770,12 @@ impl Ticker {
                         waker.wake();
                     }
                     if let Some(least) = state.full {
-                        let budget = moga_gpu::memory::Ledger::shared().budget();
-                        if budget > least {
+                        let now = moga_gpu::memory::Ledger::shared().limits();
+                        if now.iter().zip(least).any(|(now, least)| *now > least) {
                             state.full = None;
                             waker.wake();
                         } else {
-                            state.full = Some(budget);
+                            state.full = Some(now);
                         }
                     }
                     let next = state.at.map(|at| at - now);
@@ -796,8 +809,8 @@ impl Ticker {
         changed.notify_one();
     }
 
-    /// Wakes the view once the budget is past `least`, or past what it falls to meanwhile.
-    fn grown(&self, least: u64) {
+    /// Wakes the view once one of the ledger's limits is past `least`, or past what it falls to meanwhile.
+    fn grown(&self, least: [u64; 2]) {
         let (lock, changed) = &*self.due;
         lock.lock().unwrap_or_else(|e| e.into_inner()).full = Some(least);
         changed.notify_one();
@@ -851,6 +864,28 @@ fn open(shelf: &Mutex<Shelf>) -> std::sync::MutexGuard<'_, Shelf> {
     shelf.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What is done for the first frame while the renderer that draws it is still being made: the `<Html>` pages it wants
+/// are asked for, and painting it opens its clips and decodes them. Each takes about as long as the renderer.
+#[derive(Default)]
+struct Ahead {
+    /// the film frame whose clips were opened
+    opened: Option<i64>,
+    /// what the Studio is told once the frame is drawn: `loaded` takes its loading cover off
+    events: Vec<(&'static str, JsonValue)>,
+}
+
+impl Ahead {
+    /// What was held, for the Studio: now that the film is drawn, or without its `loaded` when the device refused the
+    /// renderer, so that nothing takes the cover off.
+    fn told(&mut self, refused: bool) -> Vec<(&'static str, JsonValue)> {
+        let mut events = std::mem::take(self).events;
+        if refused {
+            events.retain(|(name, _)| *name != "loaded");
+        }
+        events
+    }
+}
+
 /// The `moga/stage` renderer.
 #[derive(Default)]
 pub struct Stage {
@@ -861,8 +896,13 @@ pub struct Stage {
     ticker: Option<Ticker>,
     /// gives back what is kept while the device's other jobs leave this process less than it holds
     shed: Option<std::sync::Arc<moga_gpu::memory::device::Shed>>,
+    /// what the system lets this process use of the GPU, asked by the account's thread
+    figure: Option<std::sync::Arc<moga_gpu::memory::video::Ask>>,
     /// the engine's renderer, made for the view's format the first time it draws (and again if that changes)
     gpu: Option<(wgpu::TextureFormat, Renderer)>,
+    /// the renderer being made for that format, and what is got ready meanwhile
+    making: Option<(wgpu::TextureFormat, Making)>,
+    ahead: Ahead,
     /// why the device would not make the renderer for that format (a shader its backend refused): said as each load's
     /// error, so the preview shows the reason instead of an empty frame
     refused: Option<(wgpu::TextureFormat, String)>,
@@ -904,6 +944,8 @@ pub struct Stage {
     /// the resolution the preview is drawn at, as a share of the composition's (`resolution`), or None for
     /// every pixel of the view
     scale: Option<f64>,
+    /// the preview's motion blur is off (`still`)
+    still: bool,
     /// the ids whose boxes each frame drawn while playing answers (`follow`)
     follow: Vec<String>,
     /// the Studio's choice of real time (`realTime`), or None for the composition's own
@@ -1036,6 +1078,9 @@ impl Stage {
         }
         self.attached = 0;
         self.pages = None;
+        self.ahead.opened = None;
+        // an ask is answered once: the Studio waits for it whatever is loaded since
+        self.ahead.events.retain(|(name, _)| *name == "answer");
         open(&self.shelf).frames = None;
         self.print = None;
         self.paused_read = PausedRead::default();
@@ -1072,6 +1117,51 @@ impl Stage {
         }
         if let Some(speaker) = &self.speaker {
             speaker.sounds(sounds, master, &self.origin);
+        }
+    }
+
+    /// Gets the frame at rest ready while its renderer is being made ([`Ahead`]), in a view of `view` pixels.
+    fn get_ready(&mut self, view: (u32, u32), events: &mut Vec<(&'static str, JsonValue)>) {
+        if self.playback.playing() || self.shown.is_none() {
+            return;
+        }
+        let t = self.now(Duration::ZERO, events);
+        let Some(Loaded { session, rate, .. }) = &mut self.shown else {
+            return;
+        };
+        let fps = rate.num as f64 / rate.den.max(1) as f64;
+        let film = image_frame(t, fps, session.comp.as_ref().map(|c| c.frames()));
+        // one that cannot be sampled says why once it is drawn
+        let Ok(mut frame) = session.frame_at(At {
+            frame: film,
+            rate: *rate,
+        }) else {
+            return;
+        };
+        let sizes = Sizes {
+            still: self.still,
+            ..Sizes::of((frame.width, frame.height), view, self.placed, self.scale)
+        };
+        lay_out(&mut frame, sizes, self.placed);
+        session.painter.set_stamp(&self.stamp);
+        // each time: the view, a tune or what is hidden may have changed the pages since
+        let jobs = session.painter.layout_only(&frame).outside;
+        if !jobs.is_empty() {
+            if self.pages.is_none() {
+                self.pages = crate::pages::Pages::new(self.waker.clone());
+            }
+            if let Some(pages) = &mut self.pages {
+                pages.take(&session.handed, events);
+                // as the renderer asks for them
+                let wanted =
+                    (session.handed.borrow()).wants(&jobs, moga_gpu::outside::Mode::Export);
+                pages.want(&self.origin, wanted, film, false);
+            }
+        }
+        // after its pages are asked for: painting waits for the first frame of a clip it opens
+        if self.ahead.opened != Some(film) {
+            self.ahead.opened = Some(film);
+            session.painter.paint(&frame);
         }
     }
 
@@ -1174,6 +1264,7 @@ impl Stage {
                                 self.heavy_of = id;
                             }
                             self.shown = Some(loaded);
+                            self.ahead.opened = None;
                             if let Some(pages) = &mut self.pages {
                                 pages.reset();
                             }
@@ -1559,12 +1650,17 @@ impl GpuRenderer for Stage {
                 // the Studio's strip of kept frames follows
                 waker.wake();
             }
-            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. On a
-            // lost device this panics (Vulkan): the account then calls it no more, and a new device prepares again
-            let _ = device.poll(wgpu::PollType::Poll);
+            // what went is freed once the GPU is done with it, and a view that draws nothing polls for nothing. A
+            // lost device answers an error: what is kept is still given back the next time
+            let _ = moga_gpu::gpu::poll(&device, wgpu::PollType::Poll);
         });
         moga_gpu::memory::device::on_over(&shed);
         self.shed = Some(shed);
+        let device = cx.device().clone();
+        let figure: Arc<moga_gpu::memory::video::Ask> =
+            Arc::new(move || moga_gpu::memory::video::figure(&device));
+        moga_gpu::memory::video::on_look(&figure);
+        self.figure = Some(figure);
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
@@ -1644,6 +1740,10 @@ impl GpuRenderer for Stage {
                 self.scale = value
                     .and_then(JsonValue::as_f64)
                     .filter(|s| *s > 0.0 && *s < 1.0);
+                self.last = None;
+            }
+            "still" => {
+                self.still = value.and_then(JsonValue::as_bool).unwrap_or(false);
                 self.last = None;
             }
             "cacheView" => {
@@ -1745,8 +1845,26 @@ impl GpuRenderer for Stage {
         {
             open(&self.shelf).layers = None;
             self.gpu = None;
-            // native wgpu answers its error scopes as they pop: nothing here waits on the GPU
-            match pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)) {
+            if self.making.as_ref().is_none_or(|(f, _)| *f != format) {
+                let waker = self.waker.clone();
+                let done = move || {
+                    if let Some(waker) = waker {
+                        waker.wake();
+                    }
+                };
+                let making = Making::start(device.clone(), queue.clone(), format, done);
+                self.making = Some((format, making));
+            }
+            let made = self.making.as_mut().and_then(|(_, making)| making.take());
+            let Some(made) = made else {
+                self.get_ready((width, height), &mut events);
+                self.ahead.events.append(&mut events);
+                clear(frame);
+                return;
+            };
+            self.making = None;
+            let waited = self.ahead.told(made.is_err());
+            match made {
                 Ok(renderer) => {
                     open(&self.shelf).layers = Some(renderer.layer_shed());
                     self.gpu = Some((format, renderer));
@@ -1759,6 +1877,7 @@ impl GpuRenderer for Stage {
                     self.refused = Some((format, message));
                 }
             }
+            events.splice(..0, waited);
         }
         // a clip read through the project's colour configuration may come first in the middle of a play
         if self.shown.as_ref().is_some_and(|s| s.config)
@@ -1826,7 +1945,10 @@ impl GpuRenderer for Stage {
         };
         let Loaded { session, rate, .. } = shown;
         let film_size = (session.comp.as_ref()).map_or((0.0, 0.0), |c| (c.width, c.height));
-        let sizes = Sizes::of(film_size, (width, height), self.placed, self.scale);
+        let sizes = Sizes {
+            still: self.still,
+            ..Sizes::of(film_size, (width, height), self.placed, self.scale)
+        };
         // from here on, the pixels drawn and kept: what is shown is scaled up to the view's
         let (width, height) = sizes.drawn;
         let view = frame.target().clone();
@@ -1931,7 +2053,7 @@ impl GpuRenderer for Stage {
         cache.verify_writes();
         cache.playhead(film, (film + (fps * PREROLL).ceil() as i64).min(ends - 1));
         // read before anything is tried: what grows after it is seen by the ticker
-        let budget = moga_gpu::memory::Ledger::shared().budget();
+        let limits = moga_gpu::memory::Ledger::shared().limits();
         // the frame drawn found no room to be kept
         let mut refused = false;
         gpu.layer_shed().give_back();
@@ -2095,7 +2217,7 @@ impl GpuRenderer for Stage {
             // giving back lets the frame shown last go first, which is this one: nothing is filled while it is not kept
             wait_for_room(
                 &self.ticker,
-                budget,
+                limits,
                 &mut self.fill_failures,
                 &mut self.filled_up,
             );
@@ -2154,7 +2276,7 @@ impl GpuRenderer for Stage {
                         // no room: the cache is full, until its budget grows
                         wait_for_room(
                             &self.ticker,
-                            budget,
+                            limits,
                             &mut self.fill_failures,
                             &mut self.filled_up,
                         );
@@ -2240,11 +2362,11 @@ impl GpuRenderer for Stage {
     }
 }
 
-/// The cache had no room for a frame at `budget`: resting, the preview stops filling until there is more.
-fn wait_for_room(ticker: &Option<Ticker>, budget: u64, failures: &mut u32, filled_up: &mut bool) {
+/// The cache had no room for a frame within `limits`: resting, the preview stops filling until there is more.
+fn wait_for_room(ticker: &Option<Ticker>, limits: [u64; 2], failures: &mut u32, filled_up: &mut bool) {
     *failures = FILL_TRIES;
     if let Some(ticker) = ticker {
-        ticker.grown(budget);
+        ticker.grown(limits);
         *filled_up = true;
     }
 }
@@ -2272,6 +2394,155 @@ fn clear(frame: &mut GpuFrame<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// While its renderer is being made, a film's `<Html>` page is asked for already, as the renderer would ask.
+    #[test]
+    fn a_page_is_asked_for_before_there_is_a_renderer() {
+        use std::io::Read;
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut session = Session::new(false);
+        session.comp = format::compile(
+            r#"export default (<Composition id="film" width={64} height={32} fps={30} duration={2}>
+              <Html id="page" x={32} y={16} w={64} h={32} src="page.html" />
+            </Composition>);"#,
+        )
+        .comp;
+        let mut stage = Stage {
+            origin: format!("http://{}", server.local_addr().unwrap()),
+            shown: Some(Loaded {
+                config: false,
+                session,
+                rate: RateIn { num: 30, den: 1 },
+                tracks: false,
+            }),
+            ..Stage::default()
+        };
+        stage.set_prop("t", Some(&json!(1.0)));
+        stage.get_ready((128, 64), &mut vec![]);
+        assert!(stage.gpu.is_none());
+
+        let (mut asked, _) = server.accept().unwrap();
+        let (mut got, mut buf) = (String::new(), [0; 4096]);
+        while !got.contains("\"budget\"") || !got.contains("\"pages\"") {
+            let n = asked.read(&mut buf).unwrap();
+            assert!(n > 0, "{got}");
+            got += std::str::from_utf8(&buf[..n]).unwrap();
+        }
+        assert!(got.starts_with("POST /api/pages "), "{got}");
+        got.retain(|c| !c.is_whitespace());
+        for want in [
+            "\"key\":\"page.html#0\"",
+            "\"frame\":30",
+            "\"width\":128",
+            "\"height\":64",
+            "\"owed\":true",
+        ] {
+            assert!(got.contains(want), "{want} in {got}");
+        }
+    }
+
+    /// A project let go of while its renderer is being made still has the Studio's asks answered, and nothing else.
+    #[test]
+    fn an_answer_held_for_the_renderer_outlives_its_project() {
+        let mut stage = Stage::default();
+        let held = [("loaded", json!({})), ("answer", json!({ "id": 1 }))];
+        stage.ahead.events.extend(held);
+        stage.set_prop("load", None);
+        assert_eq!(stage.ahead.events, [("answer", json!({ "id": 1 }))]);
+    }
+
+    /// Films loaded, switched and let go of, and asks made, in any order while the renderer is being made
+    /// (formal/stage-ready): once it is there, each ask taken is answered once, and only films still wanted are told as
+    /// loaded, the last one compiled among them.
+    #[test]
+    fn stage_ready_monkey() {
+        let compiled = || {
+            let body = json!({"entry":"film.tsx","files":{"film.tsx":r#"export default <Composition id="film" width={40} height={40} fps={30} duration={8}/>;"#}});
+            Box::new(compile(&body.to_string()).unwrap().0)
+        };
+        for seed in 1..=200u32 {
+            let mut random = seed.wrapping_mul(0x9e37_79b9) | 1;
+            let mut roll = |n: u32| {
+                random ^= random << 13;
+                random ^= random >> 17;
+                random ^= random << 5;
+                random % n
+            };
+            let mut stage = Stage::default();
+            let (mut reply, mut requests) = (None, None);
+            // the films asked for of the project shown, whether the last is compiled, and the asks the stage has taken
+            let (mut load, mut wanted, mut ready) = (0u64, vec![], false);
+            let (mut asks, mut taken) = (vec![], 0u64);
+            for _ in 0..roll(24) + 1 {
+                match roll(6) {
+                    0 | 1 => {
+                        if stage.loader.is_none() {
+                            let ((asks, asked), (send, answers)) = (channel(), channel());
+                            stage.loader = Some(Loader { asks, answers });
+                            (reply, requests) = (Some(send), Some(asked));
+                        }
+                        load += 1;
+                        let origin = format!("project-{}", roll(2));
+                        if origin != stage.origin {
+                            wanted.clear();
+                        }
+                        stage.set_prop("load", Some(&json!(format!("{load} film"))));
+                        let send = reply.as_ref().unwrap();
+                        send.send((load, Fetched::Loading(None, origin))).unwrap();
+                        wanted.push(load);
+                        ready = false;
+                    }
+                    2 | 3 if load > 0 && stage.loader.is_some() => {
+                        // a superseded film's answer may still come: it is not the stage's
+                        let of = load - u64::from(roll(3) == 0);
+                        let send = reply.as_ref().unwrap();
+                        send.send((of, Fetched::Compiled(of, compiled()))).unwrap();
+                        ready |= of == load;
+                    }
+                    4 => {
+                        asks.push(json!({ "id": asks.len() + 1, "ask": { "op": "meta" } }));
+                        stage.set_prop("asks", Some(&json!(asks)));
+                    }
+                    5 if roll(3) == 0 => {
+                        stage.set_prop("load", None);
+                        wanted.clear();
+                        ready = false;
+                    }
+                    _ => {}
+                }
+                // a frame while the renderer is being made, as `render` takes it
+                let mut events = vec![];
+                stage.take_loaded(&mut events);
+                stage.answer(&mut events);
+                stage.get_ready((40, 40), &mut events);
+                stage.ahead.events.append(&mut events);
+                if stage.shown.is_some() {
+                    taken = asks.len() as u64;
+                }
+            }
+            drop(requests);
+            let refused = roll(4) == 0;
+            let told = stage.ahead.told(refused);
+            let numbers = |kind: &str, field: &str| -> Vec<u64> {
+                (told.iter().filter(|(name, _)| *name == kind))
+                    .map(|(_, data)| data[field].as_u64().unwrap())
+                    .collect()
+            };
+            let answers: Vec<u64> = (1..=taken).collect();
+            assert_eq!(numbers("answer", "id"), answers, "seed {seed}: {told:?}");
+            let loaded = numbers("loaded", "seq");
+            assert!(
+                loaded.iter().all(|n| wanted.contains(n)),
+                "seed {seed}: {told:?}"
+            );
+            assert_eq!(
+                loaded.contains(&load),
+                ready && !refused,
+                "seed {seed}: {told:?}"
+            );
+            assert!(stage.ahead.events.is_empty());
+        }
+    }
 
     #[test]
     fn unchanged_load_keeps_the_session_and_clearing_twice_is_safe() {
@@ -2388,8 +2659,7 @@ mod tests {
         let (_, device, queue) =
             pollster::block_on(moga_gpu::gpu::device(&wgpu::Instance::default(), None)).unwrap();
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let gpu =
-            pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)).unwrap();
+        let gpu = Renderer::with_output(device.clone(), queue.clone(), format);
         let raw = u64::from(size.0) * u64::from(size.1) * 4;
         // a read takes three frames' room, a write five and more
         let ledger = Arc::new(Ledger::new(raw * 16));
@@ -2488,8 +2758,7 @@ mod tests {
         let (_, device, queue) =
             pollster::block_on(moga_gpu::gpu::device(&wgpu::Instance::default(), None)).unwrap();
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let gpu =
-            pollster::block_on(Renderer::checked(device.clone(), queue.clone(), format)).unwrap();
+        let gpu = Renderer::with_output(device.clone(), queue.clone(), format);
         let ledger = Arc::new(Ledger::new(1 << 20));
         let mut cache = FrameCache::new(ledger.clone());
         cache.keep_on_disk(Arc::new(Saved), "paused");

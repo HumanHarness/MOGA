@@ -9,7 +9,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cefArchive, cefEnv, cefFound, cefState, ensureCef, type CefState } from '../ops/cef.ts';
-import { pageCacheArgs, pagesBinary } from '../ops/engine-render.ts';
+import { engineMemoryArgs, pageCacheArgs, pagesBinary } from '../ops/engine-render.ts';
 import { partReader } from '../ops/parts.ts';
 
 /** One framed message: its JSON, and the bytes beside it. */
@@ -180,7 +180,7 @@ export function pagesFor(dir: string): PageServer | undefined {
     };
     servers.set(
       key,
-      releaseIdlePages(() => pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key)], key, env)),
+      releaseIdlePages(() => pageServer(pagesBinary(), ['--pages', key, ...pageCacheArgs(key), ...engineMemoryArgs()], key, env)),
     );
   }
   return servers.get(key);
