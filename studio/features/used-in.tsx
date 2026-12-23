@@ -7,13 +7,15 @@ import { Command, Popover, type CommandItem } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { CompositionUse } from '../../core/timeline-rpc.ts';
 import { rpc } from '../api';
-import { composition, info, openTab, playhead, revision, selection, stamp, timeline } from '../store';
+import { activeTab, info, playhead, revision, selection, shownComposition, stamp, timeline, tsxOpen } from '../store';
 import { here, scoped, scopeEffect } from '../scope';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
+import { timelineName } from './history-list';
 import { layerFocus, layerSpan } from './layer-focus';
+import { openComposition } from './open-composition';
 import { seek, subject } from './feedback';
 
 /** The uses of the composition in the preview, asked again when it or the project changes. */
@@ -29,7 +31,7 @@ const keyOf = (u: CompositionUse) => `${u.composition}#${u.element}`;
 /** The composition the uses were last asked for: another one's uses go at once, never shown while its own load. */
 const askedFor = scoped('');
 scopeEffect(() => {
-  const c = composition();
+  const c = shownComposition();
   revision();
   // a layer's tab (a code layer, a nested composition, any element played alone) is inside the composition that holds
   // it: up is that composition, at the same time (the tab plays on its clock)
@@ -56,7 +58,8 @@ scopeEffect(() => {
 scopeEffect(() => {
   const p = pending();
   const tl = timeline();
-  if (!p || !tl || composition() !== p.composition || tl.composition !== p.composition) return;
+  // a composition in TSX is in once its file is read (its tab holds no timeline)
+  if (!p || shownComposition() !== p.composition || (timelineName(tl) !== p.composition && tsxOpen()?.path !== activeTab()?.name)) return;
   untracked(() => {
     pending.set(null);
     seek(p.at);
@@ -68,7 +71,7 @@ scopeEffect(() => {
 /** Goes up to a use: where the playhead's time plays there (used_in with t), then its composition in a tab, nothing picked. */
 export async function goUp(u: CompositionUse) {
   const w = here();
-  const from = composition();
+  const from = shownComposition();
   const t = playhead();
   usesOpen.set(false);
   const f = layerFocus();
@@ -76,7 +79,7 @@ export async function goUp(u: CompositionUse) {
   w.run(() => {
     const at = f ? t : (now.find((x) => keyOf(x) === keyOf(u))?.at ?? u.start);
     // the tab first: a layer's tab is on the same composition, so its timeline must not count as the one gone up to
-    openTab({ kind: 'composition', name: u.composition });
+    openComposition(u.composition);
     pending.set({ composition: u.composition, at });
   });
 }
