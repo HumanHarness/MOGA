@@ -123,7 +123,12 @@ const cases: [string, string[] | null, World, ReturnType<typeof runs>][] = [
   ['a test another test imports', ['test/tsx-migrate.test.ts'], changed(), { fast: 'all', render: false, ui: false }],
   ['the key walk', ['test/monkey.test.ts'], changed(), { fast: 'all', render: false, ui: false }],
   ['a test the lint runs', ['test/feature-review.test.ts'], changed(), { fast: 'all', render: false, ui: false }],
-  ['a test something reads by its path', [SYNC], changed({ 'scripts/x.mjs': `readFileSync('test/cloud-sync.test.ts')` }), { fast: 'all', render: false, ui: false }],
+  [
+    'a test something reads by its path',
+    [SYNC],
+    changed({ 'scripts/x.mjs': `readFileSync('test/cloud-sync.test.ts')` }),
+    { fast: 'all', render: false, ui: false },
+  ],
   ['a web test', ['test/web-convert-open.test.ts'], changed(), { fast: 'all', render: false, ui: false }],
   ['a web test a render test imports', ['test/web-boot.test.ts'], changed({ 'test/render.test.ts': `import './web-boot.test.ts';` }), { ...ALL, ui: false }],
   ['a render test', ['test/render.test.ts'], changed(), { ...ALL, ui: false }],
@@ -146,8 +151,28 @@ test('any change with a path the rules do not know runs everything it ran before
   const pick = <T>(from: T[]) => from[Math.floor(rng() * from.length)]!;
   const world = changed({ ...PLAYBACK, ...added, [FAST]: list(here.now.fast, NEW, 'test/bench-playback.test.ts') });
   // each file's users are one search of the repository, so a walk takes some of the lists
-  const known = [...Array.from({ length: 40 }, () => pick(here.now.fast)), ...here.now.web.slice(0, 4), ...Object.keys(PLAYBACK), NEW, 'docs/guide.md', 'README.md', 'scripts/bench-tsx.ts', 'examples/depth/moga.json'];
-  const unknown = ['new-build-input', 'scripts/new.ts', 'scripts/check.ts', 'package.json', 'pnpm-lock.yaml', 'ops/render.ts', 'core/a.ts', 'web/src/a.ts', 'scripts/benches/a.ts', 'scripts/bench.json'];
+  const known = [
+    ...Array.from({ length: 40 }, () => pick(here.now.fast)),
+    ...here.now.web.slice(0, 4),
+    ...Object.keys(PLAYBACK),
+    NEW,
+    'docs/guide.md',
+    'README.md',
+    'scripts/bench-tsx.ts',
+    'examples/depth/moga.json',
+  ];
+  const unknown = [
+    'new-build-input',
+    'scripts/new.ts',
+    'scripts/check.ts',
+    'package.json',
+    'pnpm-lock.yaml',
+    'ops/render.ts',
+    'core/a.ts',
+    'web/src/a.ts',
+    'scripts/benches/a.ts',
+    'scripts/bench.json',
+  ];
   const odd = () => Array.from({ length: 1 + Math.floor(rng() * 12) }, () => pick([...'abz-_./ é'])).join('');
   let narrowed = 0;
   for (let i = 0; i < 400; i++) {
@@ -176,7 +201,10 @@ test('every fast test that reads the test files or the rules is one a narrowed r
       .split('\n')
       .filter((l) => !l.trim().startsWith('//'))
       .join('\n');
-  assert.deepEqual(testFiles('fast').filter((f) => reads.test(code(f))), TREE_CHECKS);
+  assert.deepEqual(
+    testFiles('fast').filter((f) => reads.test(code(f))),
+    TREE_CHECKS,
+  );
 });
 
 test('nothing but a person runs a benchmark command of package.json', () => {

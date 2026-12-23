@@ -181,7 +181,9 @@ function run(cmd: string[], limit: number, progress?: string[], start = Date.now
 let interrupted = false;
 await holdBadPorts();
 if (scope.narrowed)
-  console.log(`check: only tests that nothing else uses changed: ${scope.fast.length} of ${testFiles('fast').length} fast test files run\n  ${scope.fast.join('\n  ')}`);
+  console.log(
+    `check: only tests that nothing else uses changed: ${scope.fast.length} of ${testFiles('fast').length} fast test files run\n  ${scope.fast.join('\n  ')}`,
+  );
 const t0 = Date.now();
 const done: string[] = [];
 async function check(s: Step) {
