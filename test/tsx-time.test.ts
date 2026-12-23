@@ -55,6 +55,30 @@ test('a move changes where an element starts, and its keyframes go with it', () 
   assert.ok(!r.ok && /before the composition/.test(r.why));
 });
 
+test('a group with no time of its own moves by what it is moved, wherever what it holds starts, and one undo restores the file', async () => {
+  for (const first of [0, 1]) {
+    const src = `export default <Composition id="film" width={640} height={480} fps={30} duration={6}>
+    <Group id="folder">
+      <Rect id="a" start={${first}} duration={1} w={40} h={20} x={[{ at: 0, value: 0 }, { at: 1, value: 100 }]} />
+      <Rect id="b" start={${first + 1}} duration={1} w={40} h={20} />
+    </Group>
+  </Composition>`;
+    const dir = tmpProject(),
+      rel = 'compositions/film.tsx',
+      file = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, src);
+    const ctx = createContext(dir);
+    const was = parseTsx(src);
+    await registry.run('move_elements', { composition: 'film', elements: ['folder'], by: 60 }, ctx);
+    const t = parseTsx(fs.readFileSync(file, 'utf8'));
+    for (const id of ['folder', 'a', 'b']) assert.equal(win(t, id).start, win(was, id).start + 2, `${id}, first at ${first} s`);
+    assert.deepEqual(stops(t, 'a', 'x'), stops(was, 'a', 'x'), 'keyframes go with what holds them');
+    await registry.run('undo', {}, ctx);
+    assert.equal(fs.readFileSync(file, 'utf8'), src);
+  }
+});
+
 test('a head trim keeps what is on screen at its time; a tail trim changes the length', () => {
   const t = ok(timeEdit(parseTsx(SOURCE), { edit: 'trim', elements: ['clip'], edge: 'head', by: 1 }));
   assert.deepEqual(win(t, 'clip'), { start: 1.5, end: 3.5, parentStart: 0 });
