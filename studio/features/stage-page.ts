@@ -143,13 +143,13 @@ export function refusedByEngine(reason: string): boolean {
 /** The engine page's `unplayable`: a clip its browser cannot decode (HEVC where the system has no decoder), or an
  * `<Html>` page where it has no HTML-in-Canvas (`html`, web.md section 7a), is drawn without it, so the user is told
  * which and where it plays. False for any other message. */
-export function unplayable(m: { type?: string; src?: string; message?: string; html?: boolean; failed?: boolean; missing?: string }): boolean {
+export function unplayable(m: { type?: string; src?: string; message?: string; html?: boolean; failed?: boolean; missing?: string[] }): boolean {
   if (m.type !== 'unplayable') return false;
   note('warn', 'stage.unplayable', { data: { src: m.src ?? null, message: m.message ?? null, html: !!m.html, failed: !!m.failed } });
   // an <Html> page that could not be drawn here, or the page server that draws them (#1548): what went wrong, said
   const file = (m.src ?? '').split('/').pop() ?? '';
-  const text = m.missing
-    ? tr('preview.html_missing', { page: file, file: m.missing })
+  const text = m.missing?.length
+    ? tr('preview.html_missing', { page: file, files: m.missing.join(', ') })
     : m.failed
       ? WEB && m.message === 'page capture unsupported'
         ? tr('preview.html_web', { file })

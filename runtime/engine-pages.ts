@@ -209,6 +209,8 @@ function captureDocument(html: string, shim: string, nonce: string) {
 const OPENING = 60_000;
 /** The largest side of a picture taken from a page. */
 const SIDE = 16_384;
+/** The error of a frame nobody waits for any more: its page was let go (another document, an edit, a newer frame). */
+export const letGo = 'closed';
 /** The error of a page that has not shown the frame yet: it stays open, and goes on. */
 export const unfinished = 'the page has not shown this frame yet';
 
@@ -354,7 +356,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       // asked before the page is read: files changed since fail the check before a frame is kept (`same`), while a
       // hash asked after could name the page read before them
       const folder = await o.folder?.(w.src).catch(() => undefined);
-      if (signal.aborted) throw new Error('closed');
+      if (signal.aborted) throw new Error(letGo);
       const files = pageFiles({ read: local, three: o.three ?? '', own: own(), signal, web: o.web });
       const page = await files.file(at);
       if (!page) throw new Error(`${w.src}: 404`);
@@ -369,7 +371,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       const r = await reading;
       p.folder = r.folder;
       files = r.files;
-      if (controller.signal.aborted) throw new Error('closed');
+      if (controller.signal.aborted) throw new Error(letGo);
       if (r.html.startsWith(captureHeader)) {
         if (!transfersPages()) throw new Error(unsupported);
         const nonce = crypto.getRandomValues(new Uint32Array(4)).join('-');
@@ -379,7 +381,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
       }
       if (device || !drawsPages()) throw new Error(unsupported);
       const parts = await (r.parts ??= readPage(r.html, r.from, shim, r.files!));
-      if (controller.signal.aborted) throw new Error('closed');
+      if (controller.signal.aborted) throw new Error(letGo);
       for (const name of parts.missing) p.missing.add(name);
       p.port.postMessage({ parts });
       show(framed(pageDocument()), null);
@@ -402,7 +404,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
   const drop = (p: Page) => {
     const job = p.job;
     p.job = undefined;
-    job?.end(undefined, 'closed');
+    job?.end(undefined, letGo);
     job?.picture.then(
       (b) => b.close(),
       () => {},
@@ -458,7 +460,7 @@ export function pageDrawer(url: (src: string) => string, shim: string, device?: 
 
   /** One page at its frame, as the browser paints it; an error (`unfinished`) if it did not come within `budget` ms. */
   const one = async (w: PageWanted, budget: number): Promise<ImageBitmap> => {
-    if (disposed) throw new Error('closed');
+    if (disposed) throw new Error(letGo);
     if (typeof MessageChannel !== 'function') throw new Error(unsupported);
     if (
       typeof device !== 'string' &&

@@ -855,6 +855,20 @@
         "project-colour-delivery"
       ],
       "keywords": ["OCIO", "ACES", "色彩空间", "交付视图"]
+    },
+    {
+      "id": "notices",
+      "panel": null,
+      "en": {
+        "title": "Notices and errors",
+        "what": "Read what MOGA says at the bottom of the window, close it, and for an error copy it or download the log to report it."
+      },
+      "zh": {
+        "title": "提示和报错",
+        "what": "看窗口底部的提示，看完关掉；报错可以复制内容，或者下载日志用来反馈。"
+      },
+      "controls": ["notice-close", "error-notice-copy", "error-notice-download", "error-notice-close"],
+      "keywords": ["notification", "toast", "通知", "弹窗", "日志"]
     }
   ],
   "targets": [
@@ -4333,19 +4347,22 @@
         "en": "Close",
         "zh": "关闭"
       },
-      "file": "studio/features/snackbar.tsx"
+      "file": "studio/features/snackbar.tsx",
+      "features": ["notices"]
     },
     {
       "id": "error-notice-copy",
       "panel": null,
       "kind": "Action",
-      "file": "studio/features/snackbar.tsx"
+      "file": "studio/features/snackbar.tsx",
+      "features": ["notices"]
     },
     {
       "id": "error-notice-download",
       "panel": null,
       "kind": "Action",
-      "file": "studio/features/snackbar.tsx"
+      "file": "studio/features/snackbar.tsx",
+      "features": ["notices"]
     },
     {
       "id": "error-notice-ref",
@@ -7525,6 +7542,17 @@
       "panel": null,
       "kind": "Press",
       "file": "studio/features/snackbar.tsx"
+    },
+    {
+      "id": "notice-close",
+      "panel": null,
+      "kind": "Hint",
+      "label": {
+        "en": "Close",
+        "zh": "关闭"
+      },
+      "file": "studio/features/snackbar.tsx",
+      "features": ["notices"]
     },
     {
       "id": "notice-text",

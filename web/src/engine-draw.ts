@@ -63,7 +63,7 @@ const missing = new Set<string>();
 const without = () => (missing.size ? { missing: [...missing].sort() } : {});
 function heard(e: PlayEvent) {
   if (e.moga !== 'unplayable') return;
-  if (e.missing) missing.add(e.missing);
+  if (e.missing) for (const file of e.missing) missing.add(file);
   else unplayable.push(e);
 }
 /** The page's pages, drawn for this work: by the page around this worker, or here when MOGA runs in the page itself. */

@@ -19,4 +19,7 @@ for (const locale of ['zh-CN', 'en'] as const)
       await app.keyboard.press('f8');
       await app.wait(400);
       await app.screenshot(out(`unplayable-missing-${locale}-${colorScheme}`));
+      // it stays over what is under it (the play bar), so a person can close it
+      await app.press('id:notice-close');
+      await app.waitFor('id:notice-text', { state: 'gone' });
     });

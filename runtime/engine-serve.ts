@@ -6,7 +6,7 @@
 // is drawn again when it comes, and `pixels` (what an export and a check read) waits until every frame it shows is
 // there. docs/decisions/web.md, sections 1, 2 and 4.
 import { mediaDriver, type Answered, type Ask, type ProjectFiles, type Wanted } from './engine-media.ts';
-import { unfinished, unsupported, type PagesDrawn, type PageWanted } from './engine-pages.ts';
+import { letGo, unfinished, unsupported, type PagesDrawn, type PageWanted } from './engine-pages.ts';
 import { baker } from './engine-bake.ts';
 import { pageFrames } from './engine-page-frames.ts';
 import { pageBaker } from './engine-page-bake.ts';
@@ -23,8 +23,8 @@ export type At = { frame: number; rate: Rate };
 export type PlayEvent =
   | { moga: 'time'; playId?: number; frame: number; boxes?: unknown; decodedSamples?: number; decodeLate?: number }
   | { moga: 'ended'; playId?: number; frame: number }
-  /** `missing`: an `<Html>` page drawn, but without this file, which the project does not have */
-  | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean; missing?: string };
+  /** `missing`: an `<Html>` page drawn, but without these files, which the project does not have */
+  | { moga: 'unplayable'; src: string; error: string; html?: boolean; failed?: boolean; missing?: string[] };
 /** The composition loaded, as `meta` answers it. */
 export type Meta = {
   width: number;
@@ -202,11 +202,13 @@ export async function serveEngine(
       for (const d of got.drawn.slice(handed)) d.bitmap.close();
     }
     stats.handMs += performance.now() - drawn;
+    // nobody waits for these any more: a page let go on the way is not one that could not be drawn
+    if (signal?.aborted || epoch !== pageEpoch) return [];
     if (!whole) going = got.errors.some((e) => e.error === unfinished);
     for (const e of got.errors) {
       const w = rest.find((x) => x.key === e.key);
       if (w && e.error === unsupported) kept?.refuse(w);
-      if (e.error !== unfinished) pageFailed(e.key.split('#')[0]!, e.error);
+      if (e.error !== unfinished && e.error !== letGo) pageFailed(e.key.split('#')[0]!, e.error);
       if (whole) throw new Error(e.error === unfinished ? `${w?.src}: frame ${w?.frame} did not show within ${budget / 1000} s` : `${w?.src}: ${e.error}`);
     }
     return [...fromFile, ...got.drawn.map(({ key, frame }) => ({ key, frame }))];
@@ -217,7 +219,7 @@ export async function serveEngine(
       const got = await drawPages!([w], 20_000, (shim ||= pkg.pageShim()), signal);
       const d = got.drawn[0];
       for (const e of got.errors) {
-        if (e.error !== unfinished) console.warn(`moga: html bake ${w.src}: ${e.error}`);
+        if (e.error !== unfinished && e.error !== letGo) console.warn(`moga: html bake ${w.src}: ${e.error}`);
         if (!signal.aborted && e.error === unsupported) kept!.refuse(w);
       }
       try {
@@ -260,9 +262,12 @@ export async function serveEngine(
       })
     : null;
   const refused = new Set<string>();
-  /** A page that could not be drawn, or the page server itself (`src` empty), said to the Studio once (#1548): the
-   * frames go on without it, and the person is told why. */
+  /** A page that could not be drawn, or the page server itself (`src` empty), said to the Studio once (#1548) while
+   * its composition is open: an edit loads it again, and does not say it again. The frames go on without it, and the
+   * person is told why. */
   const failedSaid = new Set<string>();
+  /** The composition loaded, by its file. */
+  let entry: unknown;
   const pageFailed = (src: string, error: string) => {
     console.warn(`moga: html ${src || 'pages'}: ${error}`);
     if (failedSaid.has(src + '\n' + error)) return;
@@ -270,18 +275,19 @@ export async function serveEngine(
     emit({ moga: 'unplayable', src, error, html: true, failed: true });
   };
   /** Pages drawn without a file they name, until their files change: no frame showing one is kept, whole or its own,
-   * so the next opening of the document draws it and says so again. */
+   * so the next opening of the composition draws it and says so again. */
   const lacking = new Set<string>();
-  /** A page drawn without files it names: each said once for the document. */
+  /** A page drawn without files it names: said once while its composition is open, all of them together (the Studio
+   * shows one notice at a time), and again with those it asks for later. */
   const pageWithout = (src: string, missing: string[] | undefined) => {
-    if (missing?.length) lacking.add(src);
-    for (const file of missing ?? []) {
-      const error = `${file} is not in the project: the page is drawn without it`;
-      if (failedSaid.has(src + '\n' + error)) continue;
-      failedSaid.add(src + '\n' + error);
-      console.warn(`moga: html ${src}: ${error}`);
-      emit({ moga: 'unplayable', src, error, html: true, missing: file });
-    }
+    if (!missing?.length) return;
+    lacking.add(src);
+    const fresh = missing.filter((file) => !failedSaid.has(`${src}\nwithout ${file}`));
+    if (!fresh.length) return;
+    for (const file of fresh) failedSaid.add(`${src}\nwithout ${file}`);
+    const error = `not in the project: ${missing.join(', ')}. The page is drawn without`;
+    console.warn(`moga: html ${src}: ${error}`);
+    emit({ moga: 'unplayable', src, error, html: true, missing });
   };
   /** The frames of the pages in `list` drawn and handed in, by whoever draws them here; the pages that came. */
   const bring = (list: PageWanted[], budget: number, signal?: AbortSignal, whole = false): Promise<{ key: string; frame: number }[] | typeof WAITING> => {
@@ -604,7 +610,9 @@ export async function serveEngine(
           playingNow = false;
           restRate = null;
           market = req.market === true;
-          failedSaid.clear();
+          // read back (a still, an export), each load is a work of its own, which says all it lacks
+          if (!target || req.entry !== entry) failedSaid.clear();
+          entry = req.entry;
           lacking.clear();
         }
         lastAt = null;

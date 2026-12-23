@@ -10,7 +10,7 @@ keymap.bind(
   {
     f5: () => void unplayable({ type: 'unplayable', src: 'media/phone-hevc.mov', message: 'HEVC: no decoder' }),
     f6: () => void unplayable({ type: 'unplayable', src: 'page.html', html: true }),
-    f8: () => void unplayable({ type: 'unplayable', src: 'pages/card.html', message: 'x', html: true, missing: 'media/logo.png' }),
+    f8: () => void unplayable({ type: 'unplayable', src: 'pages/card.html', message: 'x', html: true, missing: ['media/logo.png', 'pages/card.css'] }),
     // in Chinese
     f7: () => setLocale('zh-CN'),
   },
