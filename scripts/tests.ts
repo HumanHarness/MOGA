@@ -67,6 +67,11 @@ if (import.meta.main) {
   const group = process.env.MOGA_FAST_GROUP;
   const selected = files.length ? files : list === 'fast' && group ? fastGroup(group) : undefined;
   await holdBadPorts();
-  const r = spawnSync(process.execPath, testArgs(list as List, selected), { cwd: REPO, stdio: 'inherit' });
+  const r = spawnSync(process.execPath, testArgs(list as List, selected), {
+    cwd: REPO,
+    stdio: 'inherit',
+    // a test keeps its frames on a nearly full disk too (ops/disk-budget.ts freeFloor)
+    env: { MOGA_DISK_FREE_MB: '1', ...process.env },
+  });
   process.exit(r.status ?? 1);
 }

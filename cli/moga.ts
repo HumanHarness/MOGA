@@ -12,6 +12,7 @@ import { runAsk } from '../agent/ask-turn.ts';
 import { keepNative } from '../ops/live-owner.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
 import { endPages } from '../server/pages.ts';
+import { keepSwept, noteCaches } from '../ops/cache-sweep.ts';
 import { idOf, listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -165,6 +166,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
   // a copy of the sample the first time
   const start = cmd === 'serve' && !project && !findProject() ? serveStart() : project;
   const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(start, { opened: cmd === 'serve' }), surface: 'cli' as const };
+  if (ctx.project) noteCaches(ctx.project.dir);
   if (cmd === 'serve') {
     // a project still in JSON opens in TSX: converted before the Studio reads it
     await convertOnOpen(
@@ -183,6 +185,7 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     const served = servedProjects((dir, id) => {
       const c = { ...createContext(dir, { opened: true }), surface: 'cli' as const };
       c.renderer.baseUrl = `${base}/p/${id}`;
+      noteCaches(dir);
       return { handler: handlerFor(c), ctx: c };
     });
     const handler = withProjects(handlerFor(ctx), served.of);
@@ -224,6 +227,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     keepLive(opened);
     // auto sync: this project and every other one opened here, unless it is live
     keepSynced(() => opened().filter((d) => !isLive(d)));
+    // every project's caches keep to one total on their disk
+    keepSwept();
     console.log(`MOGA → http://127.0.0.1:${port}/  (${ctx.project.dir})`);
     return;
   }
