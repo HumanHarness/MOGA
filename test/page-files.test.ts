@@ -2,8 +2,10 @@
 // served when they are opened by their address (ops/stage-server.ts).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
+import { init, parse } from 'es-module-lexer/minimal';
 import { createContext } from '../ops/context.ts';
 import { PROJECT } from '../runtime/page-document.ts';
 import { pageFiles, projectPath, webAddress } from '../runtime/page-files.ts';
@@ -122,4 +124,21 @@ test("a project's page or SVG opened by its address has an origin of its own", a
     assert.deepEqual(await head(`/${dir}/${name}`), [200, name!.endsWith('png') ? null : 'sandbox allow-scripts'], `${dir}/${name}`);
   }
   assert.deepEqual(await head('/runtime/stage.html'), [200, null], "MOGA's own pages keep theirs");
+});
+
+test("the desktop's stage loads with no package named in a static import: its files are served as they are", async () => {
+  await init();
+  const root = path.join(import.meta.dirname, '..');
+  const seen = new Set<string>();
+  const visit = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const { n, d } of parse(stripTypeScriptTypes(fs.readFileSync(file, 'utf8')))[0]) {
+      if (d !== -1 || n === undefined) continue; // import() and import.meta
+      assert.match(n, /^\.{0,2}\//, `${path.relative(root, file)} imports ${n}`);
+      if (n.startsWith('.')) visit(path.resolve(path.dirname(file), n));
+    }
+  };
+  for (const f of ['engine-stage.ts', 'engine-worker.ts']) visit(path.join(root, 'runtime', f));
+  assert.ok(seen.has(path.join(root, 'runtime/page-files.ts')), 'the files that read a page are among them');
 });

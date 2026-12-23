@@ -4,7 +4,7 @@
 // address, from there, with no credentials and no referrer, within limits, and never from this machine or a private
 // network. A file that cannot be had is said by its address: a page is never drawn without a module, a style sheet or
 // anything at a web address it names. A project file it asks for while it runs is read by the same rules (`later`).
-import { init, parse, type ImportSpecifier } from 'es-module-lexer/minimal';
+import type { ImportSpecifier } from 'es-module-lexer/minimal';
 import { bodyScript, headScript, PROJECT, type PageParts } from './page-document.ts';
 import { THREE_VERSION } from './code.ts';
 
@@ -210,6 +210,9 @@ const PATHS =
 
 /** The page at `src` (a project path, or an https address) with everything it names, ready to run under `shim`. */
 export async function readPage(html: string, at: URL, shim: string, files: ReturnType<typeof pageFiles>): Promise<PageParts> {
+  // loaded here and not above: the desktop's stage serves this file as it is, with no bundler to find a package by its
+  // name, and never reads a page
+  const { init, parse } = await import('es-module-lexer/minimal');
   await init();
   const token = `moga-${crypto.getRandomValues(new Uint32Array(3)).join('')}-`;
   const doc = new DOMParser().parseFromString(html, 'text/html');
