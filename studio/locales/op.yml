@@ -1351,6 +1351,16 @@ op.review_change:
   de: 'Änderung geprüft'
   fr: 'Modification examinée'
   pt: 'Alteração revisada'
+op.restore_whole:
+  en: 'Restored last whole version'
+  zh: '恢复到内容完整的版本'
+  zh-Hant: '恢復到內容完整的版本'
+  ja: '完全な版に復元'
+  ko: '온전한 버전으로 복원'
+  es: 'Última versión entera restaurada'
+  fr: 'Dernière version entière restaurée'
+  de: 'Letzte vollständige Version wiederhergestellt'
+  pt: 'Última versão inteira restaurada'
 op.revert:
   en: 'Reverted change'
   zh: '还原修改'

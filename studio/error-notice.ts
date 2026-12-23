@@ -21,18 +21,18 @@ export type ErrorNotice = {
 export const errorNotice = scoped<ErrorNotice | null>(null);
 /** A short word on what just happened (撤回了…, 引用了…), shown for a moment at the bottom of the window as a snack bar:
  * above all when it happened in another panel than the one pressed. `action` offers one step on (撤回, 去看看). One that `stays`
- * does so until it is closed or another takes its place. */
-export type Notice = { text: string; action?: { label: string; run: () => void }; stays?: boolean };
+ * does so until it is closed, which calls `closed`, or another takes its place. */
+export type Notice = { text: string; action?: { label: string; run: () => void }; stays?: boolean; closed?: () => void };
 export const notice = scoped<Notice | null>(null);
 const noticeTimer = perScope(() => ({ id: undefined as ReturnType<typeof setTimeout> | undefined, kept: undefined as string | undefined }));
-export function tell(text: string, action?: Notice['action'], stay = false /* until closed, pressed or replaced */) {
+export function tell(text: string, action?: Notice['action'], stay: boolean | (() => void) = false /* until closed (which calls it), pressed or replaced */) {
   const s = here();
   if (!action && noticeTimer().kept === text) {
     noticeTimer().kept = undefined;
     return;
   }
   noticeTimer().kept = undefined;
-  notice.set({ text, action, ...(stay ? { stays: true } : {}) });
+  notice.set({ text, action, ...(stay ? { stays: true } : {}), ...(typeof stay === 'function' ? { closed: stay } : {}) });
   clearTimeout(noticeTimer().id);
   if (!stay) noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
 }

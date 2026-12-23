@@ -53,6 +53,7 @@ import { pageFolderHash } from '../ops/page-frames.ts';
 import { followExtensions } from '../ops/extensions.ts';
 import { closePanels, onPanelChanged, panelsHear } from '../ops/panel/host.ts';
 import { Unconfirmed } from '../core/unconfirmed.ts';
+import type { OutsideTrouble } from '../core/history.ts';
 import { errorCode } from '../core/error-code.ts';
 import { halfCopy } from '../ops/rel.ts';
 
@@ -415,10 +416,14 @@ export function createHandler(
         // history has it (ops/project-watch.ts); a composition that does not parse is told too: its tab says why, and
         // the preview keeps the frame it has
         const { watch, leave } = watchProject(project.dir);
+        // what a person has to know of those files: one that does not parse, a lock git left behind
+        const trouble = (outside: OutsideTrouble) => res.write(`data: ${JSON.stringify({ outside })}\n\n`);
+        trouble(watch.trouble());
         const unfollow = watch.on({
           taken: ({ files, broken }) => {
             for (const f of [...files, ...broken.filter(isTsxPath)]) if (relevant(f)) changed(f);
           },
+          trouble,
           notice: (f) => {
             // an agent in another process said where it is (ops/presence.ts)
             if (isPresenceFile(f)) return readFiles(project.dir);

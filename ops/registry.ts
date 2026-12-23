@@ -29,6 +29,7 @@ import { EXTENSION_OPERATIONS } from './registry/extensions.ts';
 import { IN_PROJECT, PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
+import { GOING_BACK_OPERATIONS } from './registry/going-back.ts';
 import { ELEMENT_OPERATIONS, rowParams } from './registry/elements.ts';
 import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
 import { LINT_AFTER, mediaRef, mutateComposition } from './registry/editing.ts';
@@ -2785,14 +2786,7 @@ export const OPERATIONS: Operation[] = tsxRouted([
       return { id: c.id, message: c.message, redoes: c.redoes };
     },
   }),
-  {
-    name: 'undo_state',
-    fr: 'FR1',
-    description:
-      'What undo would take back and what redo would put back now (their messages), or null. Files changed outside MOGA since the last change are what undo takes back first, and leave nothing to redo.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => history.undoState(ctx.project),
-  },
+  ...GOING_BACK_OPERATIONS,
   rpcOperation('snapshot', {
     writes: true,
     fr: 'FR1',
@@ -2864,7 +2858,7 @@ function commitOf(ctx: Context, op: string, i: In) {
       ...(ctx.session ? { session: ctx.session } : {}),
     },
     op,
-    message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
+    message: i.message || (op === 'restore' ? back() : op === 'restore_whole' ? '恢复到内容完整的版本' : [op, what].filter(Boolean).join(' ')),
     ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
     ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),
   };

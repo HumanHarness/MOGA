@@ -283,7 +283,7 @@ export const reviewed = {
     person: 'set_param set_keyframe move_keyframes paste_keyframes delete_keyframes ease_keyframes apply_take',
   },
   history: {
-    person: 'edit_change review_change restore revert',
+    person: 'edit_change review_change restore revert restore_whole',
   },
   reversal: {
     person: 'undo redo',

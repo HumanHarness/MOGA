@@ -126,7 +126,11 @@ function NoticeSnack() {
         </If>
         <If when={n()!.stays}>
           <Press
-            onPress={() => notice.set(null)}
+            onPress={() => {
+              const closed = n()?.closed;
+              notice.set(null);
+              closed?.();
+            }}
             class="h-10 w-10 items-center justify-center rounded-(--radius-full) hover:bg-on-tertiary-container/10 active:bg-on-tertiary-container/20"
             accessibilityLabel={tr('diagnostics.notice_close')}
             tooltip={<Hint>{tr('diagnostics.notice_close')}</Hint>}

@@ -16,7 +16,7 @@ export const outputs = {
     'set_props edit_elements set_param set_keyframe trim_elements move_elements delete_elements split_element set_layers move_keyframes paste_keyframes',
     'delete_keyframes ease_keyframes set_track add_track move_track delete_track close_gaps insert_gap group_elements ungroup_elements set_group paste_elements slip_elements',
     'separate_audio add_elements transform_elements delete_composition write_tsx_nodes set_tsx_attr set_tsx_attrs edit_tsx convert_text convert_path apply_preset apply_take',
-    'apply_tool_console apply_tool_gesture bake_control bake_expression edit_change review_change restore undo redo revert adopt_branch use_template',
+    'apply_tool_console apply_tool_gesture bake_control bake_expression edit_change review_change restore undo redo revert restore_whole adopt_branch use_template',
     'add_camera add_null link_value set_parent move_camera look_at set_speed freeze_frame cut add_captions apply_look normalize_loudness add_sound_effect add_voice_preset duck_music',
   ].join(' '),
   'compositions/main.graph.json': 'place_nodes',
