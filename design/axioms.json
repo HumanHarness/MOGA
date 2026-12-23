@@ -562,6 +562,7 @@
       "dp": "DP6 Operation registry, and the command line, agent tool server and web interface generated from it.",
       "level": 7,
       "modules": [
+        "ops/json-as-tsx.ts",
         "ops/registry.ts",
         "ops/search-page.ts",
         "ops/search-graph.ts",
