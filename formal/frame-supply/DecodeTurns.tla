@@ -7,8 +7,10 @@
 (* its clip needs, which changes while it waits: the playhead jumps to it, *)
 (* or it is closed.                                                        *)
 (*                                                                         *)
-(*  Reranks  a change is heard while waiting: the wait goes on in the new  *)
-(*           place, or ends where nothing is wanted any more              *)
+(*  Reranks  when a change moves the wait to its new place, or ends it     *)
+(*           where nothing is wanted any more: "at once", by whoever       *)
+(*           changed it; "woken", by the decoder once it runs again;       *)
+(*           "never", with its next turn                                   *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -39,12 +41,15 @@ Init ==
   /\ need = [c \in Clips |-> Nothing] /\ waits = [c \in Clips |-> Nothing]
   /\ decoding = {} /\ gone = {}
 
+Place(n) == IF n = Closed THEN Nothing ELSE n
+
 \* A clip on screen always wants its next frame; the playhead waits on one, a cut comes, a clip closes. Playing asks
 \* for no less than it did: what was asked for is given up by a turn, or by closing.
 Want(c, n) ==
   /\ need[c] # Closed /\ (n < need[c] \/ n = Closed)
   /\ need' = [need EXCEPT ![c] = n]
-  /\ UNCHANGED <<waits, decoding, gone>>
+  /\ waits' = IF Reranks = "at once" /\ waits[c] < Nothing THEN [waits EXCEPT ![c] = Place(n)] ELSE waits
+  /\ UNCHANGED <<decoding, gone>>
 
 Wait(c) ==
   /\ c \notin decoding /\ waits[c] = Nothing /\ need[c] < Nothing
@@ -52,8 +57,8 @@ Wait(c) ==
   /\ UNCHANGED <<need, decoding, gone>>
 
 Rerank(c) ==
-  /\ Reranks /\ waits[c] < Nothing /\ need[c] # waits[c]
-  /\ waits' = [waits EXCEPT ![c] = IF need[c] = Closed THEN Nothing ELSE need[c]]
+  /\ Reranks = "woken" /\ waits[c] < Nothing /\ need[c] # waits[c]
+  /\ waits' = [waits EXCEPT ![c] = Place(need[c])]
   /\ UNCHANGED <<need, decoding, gone>>
 
 \* With its turn it decodes what the clip needs most by then.
@@ -81,6 +86,9 @@ Next == \E c \in Clips :
 Spec == Init /\ [][Next]_vars /\ \A c \in Clips :
   /\ WF_vars(Wait(c)) /\ WF_vars(Rerank(c)) /\ SF_vars(Take(c)) /\ WF_vars(Give(c)) /\ WF_vars(End(c))
 
+\* A turn goes to nobody while another decoder waits whose clip needs its frame sooner.
+SoonestFirst == [][\A c \in Clips : (c \in decoding' \ decoding) =>
+  \A d \in Clips : waits[d] < Nothing => need[d] >= need[c]]_vars
 \* What the playhead waits on is decoded, however much is wanted on screen meanwhile.
 PlayheadServed == \A c \in Clips : (need[c] = Now) ~> (need[c] # Now)
 \* A closed clip's decoder ends, and does not wait for the others to have nothing to do.
