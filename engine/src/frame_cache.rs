@@ -850,8 +850,12 @@ impl FrameCache {
         let (texture, charge) = match self.through.take() {
             Some(held) if fits(&held.0) => held,
             _ => {
+                let Some(texture) = new_texture(gpu, &self.ledger, width, height, format) else {
+                    // drawn straight into a view of more pixels, the frame would fill only its corner
+                    return gpu.refuse_frame("no room for the frame at the picked resolution");
+                };
                 let charge = (self.ledger).charge(Class::Now, Self::frame_bytes(target.drawn()));
-                (new_texture(gpu, width, height, format), charge)
+                (texture, charge)
             }
         };
         gpu.draw(prims, &texture.create_view(&Default::default()));
@@ -916,7 +920,8 @@ impl FrameCache {
         }
         let Some(texture) = self.texture(gpu, (width, height, format)) else {
             if let Some(view) = view {
-                gpu.draw(prims, view);
+                let size = (width, height);
+                self.draw_again(gpu, prims, Target { view, size });
             }
             return false;
         };

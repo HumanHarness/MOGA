@@ -885,6 +885,12 @@ impl Renderer {
         self.refused_frame.as_deref()
     }
 
+    /// Has the frame count as refused by the device ([`Renderer::refused_frame`]) when a texture it is drawn through
+    /// could not be made.
+    pub(crate) fn refuse_frame(&mut self, why: &str) {
+        self.refused_frame = Some(format!("{REFUSED}: {why}"));
+    }
+
     /// Draws a frame into `view` (a texture of the frame's size: a [`Renderer::target`], or a window's) in
     /// [`Renderer::output`]'s colour space, and submits it.
     pub fn draw(&mut self, prims: &Prims, view: &wgpu::TextureView) {
