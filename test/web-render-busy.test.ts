@@ -74,3 +74,50 @@ test('a render does not hold up the Studio: its page goes on while the engine ma
     await chrome.close();
   }
 });
+
+test('the agent makes a draft of a stretch, and measures a composition against it as a reference', { timeout: 120_000 }, async () => {
+  const chrome = await launchChromium();
+  try {
+    const page = await chrome.newPage();
+    await page.goto(base);
+    await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+    const op = (name: string, input: object) =>
+      page.evaluate(
+        async ([name, input]) =>
+          (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json(),
+        [name, input] as const,
+      );
+    // a white bar that crosses a black frame from `at` seconds on
+    const slide = (name: string, at: number) =>
+      `export default <Composition id="${name}" width={320} height={180} fps={30} duration={2} background="#000000">
+        <Rect id="bar" w={60} h={180} fill="#ffffff" y={0} x={[{ at: ${at}, value: 0 }, { at: ${at + 0.6}, value: 240 }]} />
+      </Composition>;`;
+    for (const [name, at] of [
+      ['first', 0.3],
+      ['late', 0.5],
+    ] as const) {
+      const r = await op('put_composition', { name, tsx: slide(name, at) });
+      assert.ok(r.ok, r.error);
+    }
+    const drawn = await op('preview', { composition: 'first', from: 0, to: 1.5, scale: 0.5, strip: 4 });
+    assert.ok(drawn.ok, drawn.error);
+    assert.equal(drawn.result.frames, 45);
+    const { video, file } = drawn.result as { video: string; file: string };
+    const strip = await page.evaluate(
+      async (u) => {
+        const pic = await createImageBitmap(await (await fetch(u)).blob());
+        return [pic.width, pic.height];
+      },
+      '/files/' + file.replace(/^out\//, ''),
+    );
+    assert.equal(strip[0], 4 * 480, 'four frames side by side');
+    const same = await op('compare', { composition: 'first', reference: video, ref_t: 0, dur: 1.4 });
+    assert.ok(same.ok, same.error);
+    assert.equal(same.result.lag, 0);
+    assert.deepEqual(same.result.findings, []);
+    const late = await op('compare', { composition: 'late', reference: video, ref_t: 0, dur: 1.4 });
+    assert.ok(late.result.position.rms > same.result.position.rms + 0.02, JSON.stringify([same.result, late.result]));
+  } finally {
+    await chrome.close();
+  }
+});

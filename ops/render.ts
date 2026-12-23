@@ -24,7 +24,7 @@ import { contactSheet, type Still } from './sheet.ts';
 export { contactSheet, lookSheet, type Still } from './sheet.ts';
 import { mixSounds } from './sound-mix.ts';
 import { soundReport, type SoundReport } from '../core/sound-track.ts';
-import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, type Crop, type Encode } from './encode.ts';
+import { audioCodecOf, ENCODE_DEFAULTS, frameCrop, stripFrames, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium, letGo } from './chromium.ts';
 import { holdPages, holdPagesSoon, keepForLater, leasePages, retryForMemory } from './memory-lease.ts';
 import { memoryWanted } from './memory-ledger.ts';
@@ -580,11 +580,10 @@ export class Renderer extends JobRunner {
         Object.assign(out, { video: v.out, rendered: v.rendered, cached: v.cached });
       }
       if (o.strip) {
-        const n = Math.min(o.strip, o.range.frames);
-        const frames = [...new Set(Array.from({ length: n }, (_, k) => o.range.fromFrame + Math.round(((o.range.frames - 1) * k) / Math.max(1, n - 1))))];
+        const frames = stripFrames(o.range, o.strip);
         const files = yield* this.stillsE(target, frames, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
         out.strip = yield* Effect.tryPromise({
-          try: () => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(n, 6)),
+          try: () => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(frames.length, 6)),
           catch: (e) => new RenderError({ message: String(e) }),
         });
       }

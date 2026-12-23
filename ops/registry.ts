@@ -50,7 +50,7 @@ import { clipTimeline } from './registry/clip-timeline.ts';
 import { renamedArgs } from './registry/renamed-args.ts';
 import { checkedInput, unquoteJson } from './registry/coerce.ts';
 export { unquoteJson, validator, inputErrors } from './registry/coerce.ts';
-import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { S, background, fpsOf, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { dropMade, dropMarks } from './registry/made.ts';
 import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
@@ -75,7 +75,8 @@ import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedIte
 import { layerMoves, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
-import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
+import { compareSeries, measure, MEASURED, type FrameStats } from './compare.ts';
+import { pictureGrey, videoGreys, type Greys } from './media-read.ts';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
 import { carried } from './feedback-carry.ts';
@@ -2254,25 +2255,19 @@ export const OPERATIONS: Operation[] = tsxRouted([
       }
       if (!i.reference || i.ref_t === undefined || !i.dur) throw new Error('give example, or reference, ref_t and dur');
       i.t ??= i.ref_t;
-      const c = ctx.project.compiled(target(i));
-      const fps = c.meta.fps;
+      const fps = fpsOf(ctx, i);
       const first = toFrame(ctx, i, i.t);
-      const n = Math.min(Math.round(i.dur * fps), c.frames - first);
+      const n = Math.min(Math.round(i.dur * fps), range(ctx, { composition: i.composition }).frames - first);
       const ref = referenceFile(ctx.project.dir, i.reference);
-      const region = i.region as Region | undefined;
+      const greys: Greys = { ...MEASURED, region: i.region };
       const stills = await ctx.renderer.stills(
         target(i),
         Array.from({ length: n }, (_, k) => first + k),
         { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'compare-' + i.composition) },
       );
-      const r = compareSeries(
-        videoFrames(ref, i.ref_t, n, fps, region).map(measure),
-        imageFrames(
-          stills.map((s) => s.file),
-          region,
-        ).map(measure),
-        fps,
-      );
+      const candidate: FrameStats[] = [];
+      for (const s of stills) candidate.push(measure(await pictureGrey(s.file, greys)));
+      const r = compareSeries((await videoGreys(ref, { ...greys, from: i.ref_t, frames: n, fps })).map(measure), candidate, fps);
       return {
         ...(i.example ? { example: i.example, reference: i.reference, ref_t: i.ref_t, dur: i.dur, region: i.region } : {}),
         ...(i.rows ? r : { ...r, rows: undefined }),

@@ -27,10 +27,10 @@ import type { Cube } from '../../core/grade.ts';
 import { countPlanes, emptyCounts, SAMPLE_FRAMES, type CodeCounts } from '../../core/log-hint.ts';
 import { footageFps } from '../../core/rate.ts';
 import { ycbcr } from '../../runtime/engine-media.ts';
-import type { MediaProbe, StillOptions } from '../../ops/media-read.ts';
+import type { Greys, MediaProbe, StillOptions } from '../../ops/media-read.ts';
 import type { Look } from '../../ops/input-look.ts';
 
-export type { MediaProbe, StillOptions };
+export type { Greys, MediaProbe, StillOptions };
 
 /** As on the desktop: the file itself is unreadable, not merely unread so far. */
 export class UnreadableMedia extends Error {}
@@ -265,6 +265,50 @@ export async function stillOf(input: { file: string } | { bytes: Uint8Array }, o
   }
 }
 
+/** A picture in grey as ffmpeg's `gray` is: BT.601 luma, full range. */
+function greyOf(src: Shown, o: Greys): Uint8Array {
+  const [x, y, w, h] = o.region ?? [0, 0, 1, 1];
+  const c = new OffscreenCanvas(o.width, o.height);
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.imageSmoothingQuality = 'high';
+  // the whole frame drawn so large that the region fills the canvas
+  src.draw(g, (-x / w) * o.width, (-y / h) * o.height, o.width / w, o.height / h);
+  const px = g.getImageData(0, 0, o.width, o.height).data;
+  return Uint8Array.from({ length: o.width * o.height }, (_, k) => Math.round(0.299 * px[k * 4]! + 0.587 * px[k * 4 + 1]! + 0.114 * px[k * 4 + 2]!));
+}
+
+/** As ops/media-read.ts pictureGrey. */
+export async function pictureGrey(file: string, o: Greys): Promise<Uint8Array> {
+  const pic = pictureShown(await createImageBitmap(new Blob([fs.readFileSync(file) as Uint8Array<ArrayBuffer>])));
+  try {
+    return greyOf(pic, o);
+  } finally {
+    pic.close();
+  }
+}
+
+/** As ops/media-read.ts videoGreys: each the frame ffmpeg's fps filter picks, the last to start before the middle of
+ * its interval. */
+export async function videoGreys(file: string, o: Greys & { from: number; frames: number; fps: number }): Promise<Uint8Array[]> {
+  const v = await inputOf(file).getPrimaryVideoTrack();
+  if (!v) throw new Error(`${path.basename(file)} has no video`);
+  const end = await v.computeDuration();
+  const bt601 = await untagged(v);
+  const times = Array.from({ length: o.frames }, (_, k) => o.from + (k + 0.5) / o.fps - 1e-3).filter((t) => t < end);
+  const out: Uint8Array[] = [];
+  for await (const sample of new VideoSampleSink(v).samplesAtTimestamps(times)) {
+    if (!sample) continue;
+    try {
+      const shown = await frameShown(sample, bt601);
+      out.push(greyOf(shown, o));
+      shown.close();
+    } finally {
+      sample.close();
+    }
+  }
+  return out;
+}
+
 /** A video's `frames` frames side by side, each `width` wide, one from each equal stretch of it: a JPEG. Each is the
  * frame shown just before the middle of its stretch, the one ffmpeg's fps filter picks for it. */
 export async function stripOf(file: string, o: { frames: number; width: number; duration: number; look?: Look }): Promise<Uint8Array> {
@@ -431,4 +475,14 @@ async function sampleStream(file: string, o: { rate: number; channels: number })
   parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
   return all;
 }
-(globalThis as { mogaMediaRead?: unknown }).mogaMediaRead = { readFacts, probeMedia, stillOf, stripOf, samplesOf, sampleStream, soundClip };
+(globalThis as { mogaMediaRead?: unknown }).mogaMediaRead = {
+  readFacts,
+  probeMedia,
+  stillOf,
+  stripOf,
+  samplesOf,
+  sampleStream,
+  soundClip,
+  pictureGrey,
+  videoGreys,
+};

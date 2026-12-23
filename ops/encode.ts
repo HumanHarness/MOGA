@@ -86,6 +86,11 @@ export const LOUDNESS_PRESETS = {
   atsc: { loudness: -24, truePeak: -2 },
 } as const;
 export type LoudnessPreset = keyof typeof LOUDNESS_PRESETS;
+/** The frames of a range a preview's strip shows: `count` of them, evenly, its first and last included. */
+export function stripFrames(range: { fromFrame: number; frames: number }, count: number): number[] {
+  const n = Math.min(count, range.frames);
+  return [...new Set(Array.from({ length: n }, (_, k) => range.fromFrame + Math.round(((range.frames - 1) * k) / Math.max(1, n - 1))))];
+}
 export const ENCODE_DEFAULTS = {
   final: { codec: 'h264', crf: 18, preset: 'veryfast', keyframe: 2, audio: 192 },
   draft: { codec: 'h264', crf: 26, preset: 'ultrafast', keyframe: 2, audio: 128 },

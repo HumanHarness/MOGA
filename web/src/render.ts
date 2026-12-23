@@ -4,10 +4,14 @@
 import { saveBackground } from './background-save.ts';
 import type { Look } from '../../ops/input-look.ts';
 import { EventEmitter } from 'events';
-import type { Crop, Encode } from '../../ops/encode.ts';
+import path from 'node:path';
+import type { Range } from '../../core/types.ts';
+import { stripFrames, type Crop, type Encode } from '../../ops/encode.ts';
+import type { PreviewResult } from '../../ops/render.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { JobProgress } from '../../ops/render-jobs.ts';
 import { mediaStill } from './media.ts';
+import { contactSheet } from './sheet.ts';
 
 export type Theme = 'light' | 'dark';
 export type Still = { frame: number; t: number; file: string; missing?: string[] };
@@ -87,10 +91,30 @@ export class Renderer extends EventEmitter {
   run<A>(task: Task<A>): Promise<A> {
     return task();
   }
-  previewE(): never {
-    throw new Error(
-      'preview (a draft video and strip of a stretch) is not available on the web. To see a stretch, call look with from/to (a grid of its frames) or t: [a list of times]; to watch it move, render { composition, from, to, quality: "draft" }',
-    );
+  /** A quick look at a range, as ops/render.ts previewE: a small draft video and a strip of its frames, in outDir. */
+  previewE(
+    target: Target,
+    o: { range: Range; theme?: Theme; scale: number; strip: number; video: boolean; outDir: string; name: string; onFrame?: Progress },
+  ): Task<PreviewResult> {
+    return async (signal) => {
+      const t0 = performance.now();
+      const { fromFrame, toFrame, frames } = o.range;
+      const out: PreviewResult = { fromFrame, toFrame, frames, seconds: 0 };
+      if (o.video) {
+        const options = { out: path.join(o.outDir, o.name + '.mp4'), theme: o.theme, range: o.range, scale: o.scale, fast: true };
+        const [v] = await this.videosE([{ target, options }], o.onFrame)(signal);
+        Object.assign(out, { video: v!.out, rendered: v!.rendered, cached: v!.cached });
+      }
+      if (o.strip) {
+        const at = stripFrames(o.range, o.strip);
+        // as wide as the sheet's tiles (contactSheet)
+        const stills = await this.stills(target, at, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), width: 480 });
+        signal?.throwIfAborted();
+        out.strip = await contactSheet(stills, path.join(o.outDir, o.name + '-strip.png'), Math.min(at.length, 6));
+      }
+      out.seconds = +((performance.now() - t0) / 1000).toFixed(1);
+      return out;
+    };
   }
   /** Each item's video, one after another: drawn by the engine (EngineRenderer). */
   videosE(_items: VideoItem[], _onFrame?: Progress): Task<VideoResult[]> {

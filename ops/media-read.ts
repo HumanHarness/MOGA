@@ -288,6 +288,29 @@ const encoded = (format: 'png' | 'jpeg') => [
   'pipe:1',
 ];
 
+/** Small grey pictures to measure (ops/compare.ts): their size, and the part of the frame they show, [x, y, w, h] as
+ * fractions of it (all of it when left out). */
+export type Greys = { width: number; height: number; region?: [number, number, number, number] };
+
+function greyFilter(o: Greys): string {
+  const [x, y, w, h] = o.region ?? [0, 0, 1, 1];
+  return `${o.region ? `crop=iw*${w}:ih*${h}:iw*${x}:ih*${y},` : ''}scale=${o.width}:${o.height},format=gray`;
+}
+
+/** A picture in grey, a byte a pixel. */
+export async function pictureGrey(file: string, o: Greys): Promise<Uint8Array> {
+  return runFfmpegBytes(ffmpeg(), ['-v', 'error', '-i', file, '-vf', greyFilter(o), '-f', 'rawvideo', '-']);
+}
+
+/** `frames` frames of a video from `from` seconds, resampled to `fps`, each in grey: fewer where it ends sooner. */
+export async function videoGreys(file: string, o: Greys & { from: number; frames: number; fps: number }): Promise<Uint8Array[]> {
+  const vf = `fps=${o.fps},${greyFilter(o)}`;
+  const args = ['-v', 'error', '-ss', String(o.from), '-i', file, '-vf', vf, '-frames:v', String(o.frames), '-f', 'rawvideo', '-'];
+  const all = await runFfmpegBytes(ffmpeg(), args);
+  const size = o.width * o.height;
+  return Array.from({ length: Math.floor(all.length / size) }, (_, k) => all.subarray(k * size, (k + 1) * size));
+}
+
 /** A video's `frames` frames side by side, each `width` wide, one from the middle of each equal stretch of it: a JPEG. */
 export async function stripOf(file: string, o: { frames: number; width: number; duration: number; look?: Look }): Promise<Uint8Array> {
   if (o.look) await readAhead([file]);

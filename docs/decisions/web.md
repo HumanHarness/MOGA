@@ -526,7 +526,8 @@ draws it 79.2 dB from native (at most 1 off), and a family the project lacks fal
 a shipped colour emoji face.
 
 Row 15: what a file is and what it looks like are read by one module, `ops/media-read.ts`: its facts (`probeMedia`), a
-still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`, or `sampleChunks` a stretch at a time) and a stretch to hear (`soundClip`).
+still (`stillOf`), a video's strip (`stripOf`), its sound as samples (`samplesOf`, or `sampleChunks` a stretch at a time) a stretch to hear (`soundClip`).
+and the small grey frames `compare` measures (`videoGreys`, `pictureGrey`).
 The desktop's runs ffprobe and ffmpeg; the tab's (`web/src/media-read.ts`, swapped in by the web build) reads with
 mediabunny over WebCodecs and createImageBitmap, and answers facts from what it read ahead of each request, since
 listing references asks synchronously. Measuring media for the Marketplace (its waveform, cover, strip and sound
@@ -537,6 +538,11 @@ frame BT.601 before drawing it (a browser draws it BT.709), as the engine does; 
 `test/web-media-read.test.ts`: the same facts; stills 39–45 dB from the desktop's (a frame off is 21 dB); the strip
 34.7 dB; the waveform's peaks within 0.3 %. Proxies are not made on the web: the tab plays a clip's own bytes through
 WebCodecs, and the web preview moves to the engine (rows 17 and 18), which decodes them itself.
+
+The agent's `preview` (a draft film of a stretch and a strip of its frames) and `compare` (a stretch measured against a
+reference video) run in the tab too: the engine draws, WebCodecs encodes, `web/src/sheet.ts` tiles. `compare` takes a TSX
+composition on both now; it read a composition's clock from its JSON, which a TSX one does not have
+(`test/web-render-busy.test.ts`).
 
 Row 8, in the web version: a TSX composition's stills and videos are the engine's in the tab, as the desktop's are
 moga-gpu's (`ops/engine-draw.ts`). `web/src/engine-draw.ts` (swapped in by the web build) runs the engine's Wasm build

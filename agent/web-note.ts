@@ -2,14 +2,12 @@
 // does not reach for what is not there. Here, not in web/, so a live measurement in Node (pnpm bench:empty --web) sends
 // the same words.
 export const WEB_NOTE = `
-This is MOGA's web version: everything runs in the person's browser. Rendering video (render) and linking a video where it lies on a computer (references) are not available here. look works as on the desktop: look at a list of times (t: [0.5, 2, 4]) or a stretch in one call, and check with lint, motion and timeline (t, a list of times, or t and to for a stretch such as a transition: which layer ids are on screen and where). There is no shell and MOGA's own source is not here: what a transition type does is in taste, and a code rule (lint/<id>.ts) is plain JavaScript. The person exports the video themselves with the Export button. To make a new video, write compositions/<name>.tsx (skill:elements has the shape; a composition for each stretch with its own background, camera or transition); search (kind component or preset) and taste say what there is to use: read one when the film needs it, not as a first step.`;
+This is MOGA's web version: everything runs in the person's browser. Rendering the finished video (render) is the person's, and linking a video where it lies on a computer (references) is not available here. look, preview (a draft video of a stretch) and compare (against a reference video in the project) work as on the desktop: look at a list of times (t: [0.5, 2, 4]) or a stretch in one call, and check with lint, motion and timeline (t, a list of times, or t and to for a stretch such as a transition: which layer ids are on screen and where). There is no shell and MOGA's own source is not here: what a transition type does is in taste, and a code rule (lint/<id>.ts) is plain JavaScript. The person exports the video themselves with the Export button. To make a new video, write compositions/<name>.tsx (skill:elements has the shape; a composition for each stretch with its own background, camera or transition); search (kind component or preset) and taste say what there is to use: read one when the film needs it, not as a first step.`;
 
 /** What a tab cannot do, by operation, with why in words for the model: the one place that says so. The web version's
  * agent is not given these (webTool), a call that names one anyway is answered with the reason (webRefusal), and the
  * Studio greys out what calls them (需要桌面版). */
 export const DESKTOP_ONLY: Record<string, string> = {
-  preview: 'a draft video of a stretch is made with ffmpeg. To see a stretch, call look with from/to or a list of times',
-  compare: 'measuring against a reference decodes both with ffmpeg',
   reveal: "it shows a file in the computer's file manager",
   link_reference: 'it links a video where it lies on the computer; bring the file in with import_file instead',
   relink_reference: 'it links a video where it lies on the computer; bring the file in with import_file instead',
