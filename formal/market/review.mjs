@@ -367,7 +367,7 @@ test('a second frame at the same time or a new load supersedes pending boxes and
     const late = handle(frame);
     await started.promise;
     const next = handle(replace === 'frame' ? { ...frame, request: 2 } : { type: 'load', seq: 4 });
-    boot.resolve({});
+    boot.resolve({ ask: async () => ({ answer: {} }) });
     await next;
     delayed.resolve([{ id: 'a', box: 'old' }]);
     await late;
@@ -842,6 +842,7 @@ test('market draws wait for HTML and fail closed without consulting the project'
       media: { want() {} },
       playingNow: false,
       market: true,
+      atScale: () => ({}),
       shim: 'clock',
       queue: Promise.resolve(),
       drawPages,
