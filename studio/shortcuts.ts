@@ -9,6 +9,7 @@ import { custom, keysAt, PRESETS, presetKeysAt, same, scopesNow, scopesOfAction,
 export { choosePreset, chosen, custom, keysAt, PRESETS, presetNow, resetScope, shown } from './key-store';
 import { composition, loadProject, noteAt, noteComposition, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { openNewComposition } from './features/format';
+import { stillInProject } from './api';
 import { settingsOpen } from './features/settings-open';
 import { stepHistory } from './features/own-writes';
 import { paramWrites } from './timeline-read';
@@ -77,8 +78,10 @@ export async function step(name: 'undo' | 'redo') {
   // showing everything again (visibility.tsx) is the newest step until the project changes
   if (name === 'undo' && undoLook()) return;
   const w = here();
+  const current = stillInProject(w);
   try {
     const r = await stepHistory(name, w);
+    if (!current()) return;
     await w.run(() => {
       // An element tab can read from the parameter cache when the timeline
       // only includes its children. Invalidate that cache before the reload.
@@ -89,6 +92,7 @@ export async function step(name: 'undo' | 'redo') {
     const m = /^(撤回|重做)：([a-z_]+)(.*)$/s.exec(r.message);
     w.run(() => tell(m ? tr(m[1] === '撤回' ? 'shortcut.undid' : 'shortcut.redid', { what: opName(m[2]!) + m[3] }) : r.message));
   } catch (e) {
+    if (!current()) return;
     const code = errorCode(e)?.code;
     const empty = code === 'history/nothing_to_undo' || code === 'history/nothing_to_redo' || /nothing to/.test(String(e));
     w.run(() => (empty ? tell(tr(name === 'undo' ? 'shortcut.nothing_to_undo' : 'shortcut.nothing_to_redo')) : tellError(errorWords(e), e)));

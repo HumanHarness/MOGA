@@ -2,8 +2,7 @@
 // another device, an agent or an undo changed what they change since. The rows are read again only after a write came
 // back, so an edit made right after another (an element dragged twice, a drag then a split) is still worked out on the
 // version before this window's own first one: it waits for that write and names it (`own`), and the operations that read
-// `own` refuse it only for a change made otherwise. An undo waits in the same line, or it would take back the edit before
-// the one just made.
+// `own` refuse it only for a change made otherwise. An undo waits in the same line, or it would overtake the ones waiting.
 import { base, rpc, rpcAt, stillInProject } from '../api';
 import { here, perScope, retainForSave, type Win } from '../scope';
 import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
@@ -49,13 +48,14 @@ export function writeOnRows<N extends Based>(name: N, input: RpcInput<N> & objec
 export const stepHistory = (name: 'undo' | 'redo', w: Win = here()) => {
   const at = base.of(w)();
   const current = stillInProject(w);
-  return inOrder(() => (current() ? rpc(name, {}, w) : rpcAt(at, name, {})), w);
+  // one with nothing to take back lost no edit
+  return inOrder(() => (current() ? rpc(name, {}, w) : rpcAt(at, name, {})), w, true);
 };
 
 /** Runs `send` once what this window sent before it was answered. A window closed meanwhile is kept until it was sent. */
-function inOrder<T>(send: () => Promise<T>, w: Win): Promise<T> {
+function inOrder<T>(send: () => Promise<T>, w: Win, savedAnyway = false): Promise<T> {
   const m = mine(w);
-  const sent = m.going ? keepWindow(m.going.then(send), w) : send();
+  const sent = m.going ? keepWindow(m.going.then(send), w, savedAnyway) : send();
   const going: Promise<unknown> = sent
     .catch(() => undefined)
     .then(() => {
@@ -66,12 +66,12 @@ function inOrder<T>(send: () => Promise<T>, w: Win): Promise<T> {
 }
 
 /** Holds the window's closing for an edit that is not yet on its way. */
-function keepWindow<T>(waiting: Promise<T>, w: Win): Promise<T> {
+function keepWindow<T>(waiting: Promise<T>, w: Win, savedAnyway: boolean): Promise<T> {
   if (w.closed) return waiting;
   const release = retainForSave(w);
   void waiting.then(
     () => release(true),
-    () => release(false),
+    () => release(savedAnyway),
   );
   return waiting;
 }

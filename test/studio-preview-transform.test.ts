@@ -396,7 +396,13 @@ test('an element dragged again before the timeline has read the first drag is wr
   const left = async () => Math.round((await cardSpan(page, frame, row))!.left);
   const [x, y] = at(350, 225); // off its middle, where the anchor's handle is
   await page.mouse.click(x, y);
-  await page.getByTestId('transform-box').first().waitFor();
+  // the box has been measured, not only its canvas laid: its corner is under the pointer. A drag before is a marquee
+  const [cx, cy] = at(500, 350);
+  const cursor = () => page.getByTestId('inspector').evaluate((e) => getComputedStyle(e).cursor);
+  for (const until = Date.now() + 10_000; !/resize/.test(await cursor()); await page.waitForTimeout(50)) {
+    assert.ok(Date.now() < until, 'the picked card has its box');
+    await page.mouse.move(cx + (Date.now() % 2), cy);
+  }
   const first = await left();
   // the rows are read late, as a long timeline's are: the second drag is pressed on those from before the first
   // (in the page: the tab's own MOGA answers in a service worker, which a route here does not see)
@@ -436,7 +442,8 @@ test('an element dragged again before the timeline has read the first drag is wr
   let written = 0;
   for (const until = Date.now() + 10_000; written < 2 && Date.now() < until; await page.waitForTimeout(50)) written += takeOps().transform_elements ?? 0;
   await page.waitForTimeout(1500);
-  assert.equal(written + (takeOps().transform_elements ?? 0), 2);
+  written += takeOps().transform_elements ?? 0;
+  assert.equal(written, 2, `both drags are sent; the card is ${(await left()) - first} along`);
   assert.ok(Math.abs((await left()) - first - 120) < 4, `both drags are written: ${(await left()) - first}`);
   assert.deepEqual(errors, []);
 });

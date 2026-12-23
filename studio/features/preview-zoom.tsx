@@ -338,7 +338,7 @@ function HandLayer(props: { move: (dx: number, dy: number) => void }) {
     <View
       class="absolute inset-0"
       style={{ cursor: dragCursor(held()) }}
-      onMouseMove={restLost}
+      onMouseMove={bind(restLost)}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e: GestureResponderEvent) => {
         at = page(e);

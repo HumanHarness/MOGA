@@ -145,7 +145,8 @@ test('the outline under a still pointer is asked for again when the picture chan
     ['Canvas'],
     seen,
   );
-  Canvas({ width: 1920, height: 1080 });
+  const frame = { width: 1920, height: 1080, around: { x: 0, y: 0, width: 1920, height: 1080 } };
+  Canvas(frame);
   const canvas = seen.find((p) => p.testID === 'inspector')!;
   const at = (x: number) => ({ position: { x, y: 10 }, pagePosition: { x, y: 10 }, locationX: x, locationY: 10 });
   const later = () => new Promise((done) => setTimeout(done, 60));
@@ -162,8 +163,11 @@ test('the outline under a still pointer is asked for again when the picture chan
   assert.equal(hover.hovered(), null, 'an answer from before it played outlines nothing');
 
   playing.set(false);
+  // zoomed out about its corner and moved right by 10 while it played, the pointer still
+  Object.assign(frame, { width: 960, around: { ...frame.around, x: -10 } });
   hover.hoverAgain(); // the frame it stopped on was drawn
-  assert.deepEqual([asked.length, asked[1]!.x], [2, 40], 'asked where the pointer is now');
+  assert.deepEqual([asked.length, asked[1]!.x], [2, 60], 'asked where the pointer is now, on the frame as it lies now');
+  Object.assign(frame, { width: 1920, around: { ...frame.around, x: 0 } });
   hover.showHover(asked[1]!.seq, { layer: 'card', box: { x: 0, y: 0, w: 20, h: 20 } });
   assert.equal(hover.hovered().layer, 'card');
 

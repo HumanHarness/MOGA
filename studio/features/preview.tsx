@@ -191,7 +191,8 @@ function Canvas(props: {
   const k = computed(() => props.width / (previewFormat()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
   // not while a press holds the frame: the pointer is not where it last rested
-  const hover = canvasHover((x, y, seq) => from() || post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq, picked: pickedNow() }));
+  // (its points are the canvas's own, which stay under a still pointer while the frame is zoomed or moved in it)
+  const hover = canvasHover((x, y, seq) => from() || post({ type: 'pick', x: (x + ax()) / k(), y: (y + ay()) / k(), hover: true, seq, picked: pickedNow() }));
   let mounted = true;
   cleanup(
     bind(() => {
@@ -387,12 +388,14 @@ function Canvas(props: {
           const e = atFrame(m);
           frameCursor.set(transformCursor(e.position.x, e.position.y, k())); // over a handle, its shape (transform-box.tsx)
           if (cameraMiddle(e, k(), props.width)) return hover.leave();
-          if (props.zoom?.middle(e) || e.pressedButton) return hover.leave();
-          if (from()) return;
+          if (props.zoom?.middle(e)) return hover.leave();
+          // a right press may open its menu only when let go: it is about what is outlined
+          if (e.pressedButton === 'right' || from()) return;
+          if (e.pressedButton) return hover.leave();
           // playing, nothing is outlined: only where the pointer is, for when it stops
-          if (playing()) return hover.rest(e.position.x, e.position.y);
+          if (playing()) return hover.rest(m.position.x, m.position.y);
           noteFrame(e.pagePosition, e.position, k());
-          hover.move(e.position.x, e.position.y);
+          hover.move(m.position.x, m.position.y);
         })}
         onMouseUp={bind((e) => (middleHeld.set(false), cameraMiddleUp(e)))}
         // Space held puts the hand over the canvas under a pointer that did not move: a tap plays, and where it stops the
@@ -415,10 +418,7 @@ function Canvas(props: {
           if (cameraWheel(atFrame(e), k(), props.width)) return hover.leave();
           if (props.zoom?.wheel(atFrame(e))) {
             // refresh hover under the pointer after wheel pan/zoom
-            if (!playing() && !from()) {
-              const p = atFrame(e).position;
-              hover.move(p.x, p.y);
-            }
+            if (!playing() && !from()) hover.move(e.position.x, e.position.y);
             return;
           }
           const t = wheelScrub(e, playhead(), duration(), props.width, previewFormat()?.fps ?? 30);
@@ -440,7 +440,7 @@ function Canvas(props: {
         // as under the pointer (preview-effect-drop.ts)
         {...frameEffectDrop(
           (x, y) => ({ x: (x + ax()) / k(), y: (y + ay()) / k() }),
-          bind((x: number, y: number) => hover.move(x + ax(), y + ay())),
+          bind((x: number, y: number) => hover.move(x, y)),
           bind(() => hover.leave()),
         )}
         testID="inspector"
