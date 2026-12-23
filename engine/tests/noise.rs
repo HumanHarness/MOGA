@@ -421,3 +421,116 @@ fn large_neighbouring_seeds_draw_different_pictures() {
     let want = hash([0, 0, 0], 20261223) * 255.0 + dither(0, 0);
     assert!((f64::from(red[0]) - want).abs() <= ROUNDING);
 }
+
+/// Random noises drawn one after another by one renderer: every kind, seed, size, octaves, evolution, speed, rate,
+/// contrast, brightness, colour, box and resolution, and a `<Shader>` of the same id between them, whose texture holds
+/// 8 bits where a noise's holds half floats. Each frame is the same bytes drawn again in another order, and by a
+/// renderer that has drawn nothing else; a mono noise is grey; a grain's pixels are its cells' hashes.
+#[test]
+fn random_noises_draw_the_same_frame_in_any_order() {
+    let mut state = 20261223u32;
+    let mut roll = |n: u32| {
+        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        (state >> 8) % n
+    };
+    struct Case {
+        source: String,
+        at: f64,
+        mono: bool,
+        grain: Option<(i64, f64, i32)>,
+    }
+    let cases: Vec<Case> = (0..60)
+        .map(|k| {
+            let at = f64::from(roll(60)) / 30.0;
+            // even sizes about a whole centre, so the box covers whole pixels
+            let (w, h) = (2 * (4 + roll(29)), 2 * (4 + roll(29)));
+            if k % 7 == 6 {
+                let body = format!(
+                    r#"<Shader id="n" x={{32}} y={{32}} w={{{w}}} h={{{h}}} frag="precision highp float; void main() {{ gl_FragColor = vec4(fract(gl_FragCoord.x / 9.0), 0.5, 0.25, 1.0); }}" />"#
+                );
+                let source = film(&body, 64, 64);
+                return Case { source, at, mono: false, grain: None };
+            }
+            let kind = ["fractal", "turbulent", "cells", "grain"][roll(4) as usize];
+            let seed = [0, 1, -1, 7, -40, 16_777_217, 20_261_223, -2_147_483_648][roll(8) as usize];
+            let size = [1.0, 1.5, 2.0, 3.0, 16.0, 80.0][roll(6) as usize];
+            let rate = [1, 12, 24, 60][roll(4) as usize];
+            let mono = roll(2) == 0;
+            // a plain square one, whose grain can be told from its hash
+            let plain = roll(2) == 0;
+            let h = if plain { w } else { h };
+            let look = if plain {
+                String::new()
+            } else {
+                format!(
+                    "contrast={{{}}} brightness={{{}}} octaves={{{}}} roughness={{{}}} evolution={{{}}} speed={{{}}} resolution={{{}}}",
+                    [0.0, 0.5, 3.0, 100.0][roll(4) as usize],
+                    [-1.0, -0.2, 0.3, 1.0][roll(4) as usize],
+                    1 + roll(10),
+                    [0.0, 0.5, 1.0][roll(3) as usize],
+                    [-3.0, 0.0, 0.5, 100.0][roll(4) as usize],
+                    [-1.0, 0.0, 2.0][roll(3) as usize],
+                    [0.05, 0.5, 1.0][roll(3) as usize],
+                )
+            };
+            let colour = if mono { "mono" } else { "rgb" };
+            let source = film(
+                &format!(
+                    r#"<Noise id="n" x={{32}} y={{32}} w={{{w}}} h={{{h}}} type="{kind}" seed={{{seed}}} size={{{size}}} rate={{{rate}}} color="{colour}" {look} />"#
+                ),
+                64,
+                64,
+            );
+            let frame = (at * f64::from(rate) + 1e-6).floor() as i32;
+            let grain = (kind == "grain" && plain).then_some((seed, size, frame));
+            Case { source, at, mono, grain }
+        })
+        .collect();
+
+    let mut g = Gpu::new();
+    let first: Vec<Vec<u8>> = cases.iter().map(|c| g.draw(&c.source, c.at)).collect();
+    let mut order: Vec<usize> = (0..cases.len()).collect();
+    for i in (1..order.len()).rev() {
+        order.swap(i, roll(i as u32 + 1) as usize);
+    }
+    let mut fresh = Gpu::new();
+    for &i in &order {
+        let c = &cases[i];
+        assert!(g.draw(&c.source, c.at) == first[i], "again: {}", c.source);
+        assert!(
+            fresh.draw(&c.source, c.at) == first[i],
+            "fresh: {}",
+            c.source
+        );
+    }
+    let mut grains = 0;
+    for (c, pixels) in cases.iter().zip(&first) {
+        let red = channel(pixels, 0);
+        if c.mono {
+            assert_eq!(red, channel(pixels, 1), "{}", c.source);
+            assert_eq!(red, channel(pixels, 2), "{}", c.source);
+        }
+        let Some((seed, size, frame)) = c.grain else {
+            continue;
+        };
+        grains += 1;
+        // the box's top left: the first column with a pixel of the box (outside it the picture is black)
+        let edge = (0..32)
+            .find(|&k| red[k * 64..k * 64 + 64].iter().any(|&v| v > 0))
+            .unwrap();
+        for y in edge..64 - edge {
+            for x in edge..64 - edge {
+                let cell =
+                    |v: usize| (((v - edge) as f64 + 0.5) / size + 1.0 / 4096.0).floor() as i32;
+                let want = hash([cell(x), cell(y), frame], seed) * 255.0 + dither(x, y);
+                let got = f64::from(red[y * 64 + x]);
+                assert!(
+                    (got - want).abs() <= ROUNDING,
+                    "({x}, {y}): {got} against {want:.1}: {}",
+                    c.source
+                );
+            }
+        }
+    }
+    assert!(grains > 0, "no plain grain was drawn");
+}
