@@ -136,6 +136,7 @@ test/engine-bake.test.ts
 test/engine-build.test.ts
 test/engine-download.test.ts
 test/engine-draw.test.ts
+test/engine-export.test.ts
 test/engine-history.test.ts
 test/engine-media.test.ts
 test/engine-page-seek.test.ts

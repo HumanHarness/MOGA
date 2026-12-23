@@ -1225,6 +1225,16 @@ impl Media {
         self.forget_all();
     }
 
+    /// The config's conversion from the working space through a display's view ([`inputs::Inputs::view`]).
+    pub(crate) fn view_program(
+        &mut self,
+        display: &str,
+        view: &str,
+    ) -> Result<crate::ocio::Program, String> {
+        self.read_project_colours(false);
+        self.inputs.view(display, view)
+    }
+
     /// Whether the project has a colour configuration its files may be read through.
     pub fn has_colour_config(&mut self) -> bool {
         self.read_project_colours(false);

@@ -5,6 +5,7 @@ import { saveBackground } from './background-save.ts';
 import type { Look } from '../../ops/input-look.ts';
 import { EventEmitter } from 'events';
 import path from 'node:path';
+import type { DisplayView } from '../../core/project-colour.ts';
 import type { Range } from '../../core/types.ts';
 import { stripFrames, type Crop, type Encode } from '../../ops/encode.ts';
 import type { PreviewResult } from '../../ops/render.ts';
@@ -55,8 +56,8 @@ type VideoItem = {
     encode?: Encode;
     alpha?: boolean;
     crop?: Crop;
-    /** a display and view to draw through: only the desktop's engine does (web/src/engine-draw.ts refuses it) */
-    view?: unknown;
+    /** a display and view of the project's colour configuration to draw through */
+    view?: DisplayView;
   };
 };
 export class RenderError extends Error {}
