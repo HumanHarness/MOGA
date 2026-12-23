@@ -536,6 +536,7 @@ test/turn-stretches.test.ts
 test/uat-deploy.test.ts
 test/ui-nodes-model.test.ts
 test/ui-perf-machine.test.ts
+test/ui-perf-opened.test.ts
 test/undo.test.ts
 test/usage.test.ts
 test/used-in.test.ts

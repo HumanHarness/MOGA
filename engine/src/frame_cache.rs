@@ -452,6 +452,12 @@ impl FrameCache {
         };
         let pages_late = gpu.outside_stale + gpu.outside_behind;
         gpu.draw(prims, &texture.create_view(&Default::default()));
+        // a frame the GPU could not hold was not drawn (`Renderer::refused_frame`): the texture holds an older one,
+        // which is neither shown nor kept; the host says why
+        if gpu.refused_frame().is_some() {
+            self.spare = Some(texture);
+            return false;
+        }
         if let Some(view) = view {
             self.copy(gpu, &texture, view);
         }
