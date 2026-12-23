@@ -9,6 +9,7 @@ test/agent-surface.test.ts
 test/agent-tools.test.ts
 test/analytics.test.ts
 test/app-net.test.ts
+test/apply-look.test.ts
 test/ax-issue.test.ts
 test/axis-handles.test.ts
 test/backgrounds.test.ts
@@ -343,6 +344,7 @@ test/org-rpc.test.ts
 test/packages.test.ts
 test/page-bake.test.ts
 test/page-edit.test.ts
+test/page-files.test.ts
 test/page-frames.test.ts
 test/pages-relay.test.ts
 test/panel-events.test.ts
@@ -407,6 +409,7 @@ test/region.test.ts
 test/registry.test.ts
 test/render-queue-rpc.test.ts
 test/reply-mentions.test.ts
+test/restore-whole.test.ts
 test/reveal.test.ts
 test/review.test.ts
 test/room-ask-away.test.ts
@@ -422,6 +425,7 @@ test/sampler.test.ts
 test/scale-lock.test.ts
 test/scene-ci.test.ts
 test/sched-lint.test.ts
+test/search-said.test.ts
 test/search-words.test.ts
 test/secrets.test.ts
 test/send-keys.test.ts

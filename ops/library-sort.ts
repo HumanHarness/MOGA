@@ -39,8 +39,6 @@ function fileOf(dir: string, r: Sortable): string | undefined {
     case 'reference':
     case 'media':
       return at(r.name);
-    case 'site':
-      return at('sites', r.name);
     case 'document':
       return at('documents', r.name);
     case 'skill':

@@ -492,6 +492,17 @@ preview.html_failed:
   fr: "Un calque HTML n'a pas pu être dessiné, l'aperçu le laisse de côté : %{error}"
   pt: 'Não foi possível desenhar uma camada HTML, então a pré-visualização a deixa de fora: %{error}'
 
+preview.html_missing:
+  en: "Missing from the project: %{files}. The HTML layer %{page} is shown without this. Add what's missing or change its path"
+  zh: '工程里没有 %{files}，HTML 图层 %{page} 先不带这些内容显示。请补上文件或改正路径'
+  zh-Hant: '專案裡沒有 %{files}，HTML 圖層 %{page} 先不帶這些內容顯示。請補上檔案或改正路徑'
+  ja: 'プロジェクトに %{files} がないため、HTML レイヤー %{page} はその分を除いて表示されます。ファイルを追加するか、パスを直してください'
+  ko: '프로젝트에 없는 파일: %{files}. HTML 레이어 %{page}은(는) 이를 빼고 표시합니다. 파일을 추가하거나 경로를 고쳐 주세요'
+  es: 'Falta en el proyecto: %{files}. La capa HTML %{page} se muestra sin eso. Añade lo que falta o corrige la ruta'
+  de: 'Im Projekt fehlt: %{files}. Die HTML-Ebene %{page} wird ohne das angezeigt. Füge das Fehlende hinzu oder korrigiere den Pfad'
+  fr: "Absent du projet : %{files}. Le calque HTML %{page} s'affiche sans. Ajoutez ce qui manque ou corrigez le chemin"
+  pt: 'Não está no projeto: %{files}. A camada HTML %{page} aparece sem isso. Adicione o que falta ou corrija o caminho'
+
 preview.html_web:
   en: "The web preview can't draw the HTML layer %{file} yet, so it leaves it out. The MOGA desktop app shows it"
   zh: '网页版预览还画不了 HTML 图层 %{file}，先空着。用 MOGA 桌面端可以看到'

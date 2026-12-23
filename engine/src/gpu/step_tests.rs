@@ -94,5 +94,5 @@ fn removing_the_view_after_submit_preserves_the_last_draw() {
     let mut enc = device.create_command_encoder(&Default::default());
     let copy = crate::protocol::Copy::new(&device, &mut enc, &[(&target, 4)]);
     queue.submit([enc.finish()]);
-    check_pair(&pollster::block_on(copy.take(&device)).unwrap());
+    check_pair(&pollster::block_on(copy.take(&device, &queue)).unwrap());
 }

@@ -1007,7 +1007,7 @@ pub(super) mod tests {
         }
         // Exercise both the CLI's explicit drain for timing and finish alone on a single frame.
         if frames > 1 {
-            encoder.drain(&device).unwrap();
+            encoder.drain(&device, &queue).unwrap();
             assert!(encoder.pending.is_none());
             assert_eq!(encoder.times.len(), frames as usize);
         }

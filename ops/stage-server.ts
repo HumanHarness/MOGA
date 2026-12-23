@@ -78,7 +78,11 @@ function sendTs(res: Res, f: string) {
     .end(hit.js);
 }
 
-export function sendFile(res: Res, f: string, range?: string, cors = false): boolean {
+/** Files a browser opens as a page, scripts and all. */
+const PAGES = /\.(html?|xhtml|svg|xml)$/i;
+
+/** Sends the file `f`. A page or an SVG opened by its address has an origin of its own, unless it is MOGA's own (`ours`). */
+export function sendFile(res: Res, f: string, range?: string, cors = false, ours = false): boolean {
   if (!f || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return false;
   if (f.endsWith('.ts')) {
     sendTs(res, f);
@@ -86,7 +90,10 @@ export function sendFile(res: Res, f: string, range?: string, cors = false): boo
   }
   const type = MIME[path.extname(f).toLowerCase()] || 'application/octet-stream';
   // a code layer's page has no origin of its own (a sandboxed frame): its module scripts load media/ across origins
-  const open = cors ? { 'access-control-allow-origin': '*' } : {};
+  const open = {
+    ...(cors ? { 'access-control-allow-origin': '*' } : {}),
+    ...(!ours && PAGES.test(f) ? { 'content-security-policy': 'sandbox allow-scripts' } : {}),
+  };
   // videos seek by byte ranges
   const m = range && /^bytes=(\d*)-(\d*)$/.exec(range);
   if (m) {
@@ -231,7 +238,7 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
   if (STATIC.some((p) => u.pathname.startsWith(p))) {
     const f = path.join(REPO, path.normalize(u.pathname));
     // three.js is imported by code layers, whose sandboxed pages load it across origins
-    return f.startsWith(REPO) && sendFile(res, fromModules(f) || f, undefined, u.pathname.startsWith('/node_modules/three/'));
+    return f.startsWith(REPO) && sendFile(res, fromModules(f) || f, undefined, u.pathname.startsWith('/node_modules/three/'), true);
   }
   return false;
 }

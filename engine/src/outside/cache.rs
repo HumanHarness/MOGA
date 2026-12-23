@@ -310,7 +310,7 @@ impl Cached {
         if self.copies.is_empty() {
             return;
         }
-        if device.poll(wgpu::PollType::wait_indefinitely()).is_err() {
+        if crate::gpu::poll(device, wgpu::PollType::wait_indefinitely()).is_err() {
             self.copies.clear();
             return;
         }

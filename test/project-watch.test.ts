@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { OutsideTrouble } from '../core/history.ts';
 import * as history from '../ops/history.ts';
 import { nameChanges } from '../ops/history-names.ts';
 import { LOOK_MS, type Taken } from '../ops/live-stamps.ts';
@@ -14,6 +15,9 @@ import { Project } from '../ops/project.ts';
 import { GIT_MAX_MS, GIT_QUIET_MS, ProjectWatch, SET_MS, SETTLE_MS, watchProject } from '../ops/project-watch.ts';
 import { signalWrite } from '../ops/write-signal.ts';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
+import { createContext } from '../ops/context.ts';
+import { forgetMemos } from '../ops/memo.ts';
+import { registry } from '../ops/registry.ts';
 import { tmpProject } from './helpers.ts';
 
 const SHOT = 'compositions/shot.tsx';
@@ -262,6 +266,36 @@ test('an outside agent connected is listed beside a change made outside, never a
   assert.deepEqual([x.commits().at(-1)!.id, x.commits().at(-1)!.author.by, x.commits().at(-1)!.beside], [last.id, by, undefined]);
 });
 
+test('a person is told once of a version that does not parse and of a git lock left behind, and when each is over', async (t) => {
+  const x = await open(t);
+  const told: OutsideTrouble[] = [];
+  x.w.on({ trouble: (o) => void told.push(o) });
+  x.write(SHOT, shot('cut').slice(0, HALF));
+  for (let i = 0; i < 4; i++) await x.look(LOOK_MS, true);
+  assert.deepEqual(
+    told.map((o) => [o.broken.map((b) => b.file), o.gitLock]),
+    [[[SHOT], false]],
+  );
+  assert.deepEqual(x.w.trouble(), told[0], 'a window that opens later hears it too');
+  x.write(SHOT, shot('whole'));
+  await x.look();
+  await x.look(SETTLE_MS);
+  assert.deepEqual(told.at(-1), { broken: [], gitLock: false });
+  // the lock is said once it held a change back, and is over though nothing waits any more
+  const lock = path.join(x.dir, '.git', 'index.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  fs.writeFileSync(lock, '');
+  x.write(SHOT, shot('late'));
+  await x.look();
+  await x.look(GIT_QUIET_MS);
+  await x.look(LOOK_MS);
+  assert.equal(told.at(-1)!.gitLock, true);
+  const n = told.length;
+  fs.rmSync(lock);
+  await x.look(LOOK_MS);
+  assert.deepEqual([told.length, told.at(-1)!.gitLock], [n + 1, false]);
+});
+
 test('a project whose folder goes away loses no file in its history', async (t) => {
   const x = await open(t);
   const n = x.commits().length;
@@ -423,4 +457,29 @@ test('on its own it hears an operation, the system and time, and one watch serve
   fs.writeFileSync(path.join(dir, SHOT), shot('said'));
   signalWrite(dir);
   await t.waitFor(() => assert.deepEqual(given, [SHOT, SHOT]), { timeout: 2500 });
+});
+
+test('rows read once the watch has recorded a save made outside MOGA name a version that has it, so a move on them is written (#2450)', async (t) => {
+  const dir = tmpProject();
+  const file = path.join(dir, 'compositions/cut.tsx');
+  const cut = (b: number) =>
+    `export default (\n  <Composition id="cut" duration={15} fps={30} height={360} timeline="tracks" width={640}>\n    <Track id="v1">\n      <Rect id="a" duration={3} fill="#ffffff" h={60} start={0} w={80} />\n      <Rect id="b" duration={3} fill="#ffffff" h={60} start={${b}} w={80} />\n    </Track>\n  </Composition>\n);\n`;
+  fs.writeFileSync(file, cut(3));
+  const ctx = createContext(dir);
+  const { watch, leave } = watchProject(dir);
+  t.after(async () => (leave(), await ctx.renderer.close(), forgetMemos(dir)));
+  history.checkpoint(ctx.project);
+  const rows = async () => ((await registry.run('timeline_rows', { composition: 'cut' }, ctx)) as { version: string }).version;
+  const move = async () => registry.run('move_elements', { composition: 'cut', elements: ['v1/b'], by: 30, base: await rows() }, ctx);
+  await move();
+  const moved = history.head(ctx.project)!.id;
+  // put back from a text editor
+  const given: string[] = [];
+  watch.on({ taken: ({ files }) => given.push(...files) });
+  fs.writeFileSync(file, cut(3));
+  signalWrite(dir);
+  await t.waitFor(() => assert.ok(given.length), { timeout: 5000 });
+  assert.notEqual(await rows(), moved);
+  await move();
+  assert.match(fs.readFileSync(file, 'utf8'), /id="b"[^>]*start=\{4\}/);
 });

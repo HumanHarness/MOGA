@@ -149,14 +149,11 @@ export const ASSETS: Record<string, readonly Asset[]> = {
   ],
 };
 
-/** Two kept sites with design values (sites/<name>/site.json): {site.brand.ink} is among the colours the monkey sets,
- * spare's are used by nothing, so deleting spare changes no frame (row 13). */
-export const SITES: Record<string, object> = Object.fromEntries(
-  [
-    ['brand', '#c62828'],
-    ['spare', '#1565c0'],
-  ].map(([name, ink]) => [name, { name, url: `https://${name}.example`, title: name, style: { vars: { '--ink': ink }, colors: [] } }]),
-);
+/** A kept site with one design value, its ink. */
+export const siteOf = (name: string, ink: string) => ({ name, url: `https://${name}.example`, title: name, style: { vars: { '--ink': ink }, colors: [] } });
+/** Two kept sites (sites/<name>/site.json): {site.brand.ink} is among the colours the monkey sets, spare's are used by
+ * nothing, so taking spare away changes no frame (row 13). */
+export const SITES: Record<string, object> = { brand: siteOf('brand', '#c62828'), spare: siteOf('spare', '#1565c0') };
 
 /** The other project's card (test/monkey/build-ops.ts): a mark in its own colours, which import_item copies in. */
 export const UPSTREAM_CARD: Doc = {

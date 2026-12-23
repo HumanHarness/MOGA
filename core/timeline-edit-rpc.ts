@@ -110,6 +110,7 @@ export const timelineEditInputs = {
     required: ['composition', 'elements', 'by'],
     properties: {
       ...editFields,
+      own,
       ifOrigin: { type: 'string', description: 'Only move elements in the TSX composition with this origin.' },
       by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-); their keyframes go with them' },
       track: { type: 'string', description: 'Track compositions only: the track they go to (its id)' },
@@ -272,6 +273,22 @@ export const timelineEditInputs = {
       track: { type: 'string', description: 'The captions track, or in a layer composition the group of captions, by id' },
       format: { type: 'string', enum: ['srt', 'vtt'], description: 'srt (default) or vtt' },
       out: { type: 'string', description: 'The file to write (default out/<composition>-<track>.<format>)' },
+    },
+  },
+  apply_look: {
+    type: 'object',
+    required: ['composition', 'from'],
+    properties: {
+      composition: { type: 'string', description: 'The composition the source text is in (written in TSX)' },
+      from: { type: 'string', description: 'The text whose look is given' },
+      scope: {
+        type: 'string',
+        enum: ['elements', 'track', 'tracks', 'project'],
+        description: 'elements (named), track (its track or group), tracks (every track of only texts), project (every text; attrs required)',
+      },
+      elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'With scope elements: the texts' },
+      attrs: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Only these attributes (required with scope project)' },
+      dry: { type: 'boolean', description: 'Count only, write nothing' },
     },
   },
   separate_audio: {
@@ -726,6 +743,13 @@ export type TimelineEditResults = {
     format?: string;
     /** with subtitles: what of the file was not carried over (an ASS file's look, inline italic or bold, lines skipped) */
     left_out?: string[];
+  };
+  apply_look: {
+    texts: number;
+    changed: number;
+    compositions: { composition: string; texts: number; changed: number }[];
+    locked?: { composition: string; element: string }[];
+    dry?: true;
   };
   export_captions: { out: string; lines: number; skipped?: number };
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
